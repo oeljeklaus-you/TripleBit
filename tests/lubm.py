@@ -153,6 +153,8 @@ def main():
                 expected = result
             ordinary = run(cli, "query", snapshot, query)
             check(name, triplebit_result(ordinary.stdout, ask), expected)
+            disk = run(cli, "query", snapshot, query, "--memory-mib", "1")
+            check(f"disk {name}", triplebit_result(disk.stdout, ask), expected)
             profiled = run(cli, "profile", snapshot, query, "--threads", "8")
             check(f"profile {name}", triplebit_result(profiled.stdout, ask), expected)
             if "actual_workers=" not in profiled.stderr or "output_rows=" not in profiled.stderr:

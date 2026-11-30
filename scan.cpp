@@ -1,6 +1,7 @@
-#include "graph.hpp"
+#include "disk.hpp"
 
 #include <iterator>
+#include <stdexcept>
 
 namespace triplebit::detail {
 namespace {
@@ -49,12 +50,35 @@ void Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
                           QueryProfile::Scan* stats) {
+    auto previous_block = std::move(disk_block_);
+    const auto previous_index = graph_ == &graph ? cached_block_ : std::nullopt;
     *this = Cursor{};
+    disk_block_ = std::move(previous_block);
+    cached_block_ = previous_index;
     graph_ = &graph;
     stats_ = stats;
     if (stats_) ++stats_->opens;
     filter = terms;
     object_order = prefer_object;
+    if (graph.disk_) {
+        const auto& disk = *graph.disk_;
+        const auto [s, p, o] = terms;
+        disk_bucket_end_ = disk.count(Disk::Buckets);
+        if (p != 0) {
+            disk_bucket_ = disk.lower(Disk::Buckets, 0, disk_bucket_end_, 0, p);
+            disk_bucket_end_ = disk_bucket_ == disk_bucket_end_ ||
+                disk.record(Disk::Buckets, disk_bucket_)[0] != p ? disk_bucket_ : disk_bucket_ + 1;
+        } else if (s != 0 || o != 0) {
+            const auto outgoing = s == 0 ? std::pair<std::uint64_t, std::uint64_t>{} : disk.postings(false, s);
+            const auto incoming = o == 0 ? std::pair<std::uint64_t, std::uint64_t>{} : disk.postings(true, o);
+            disk_posting_ = true;
+            disk_incoming_ = s == 0 || (o != 0 && incoming.second - incoming.first < outgoing.second - outgoing.first);
+            const auto range = disk_incoming_ ? incoming : outgoing;
+            disk_post_ = range.first;
+            disk_post_end_ = range.second;
+        }
+        return;
+    }
     bucket = graph.buckets_.begin();
     bucket_end = graph.buckets_.end();
     const auto [subject, predicate, object] = filter;
@@ -79,17 +103,29 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
 }
 
 bool Graph::Cursor::next(Triple& triple) {
+    const auto* disk = graph_->disk_.get();
     for (;;) {
         if (row < end) {
-            const auto& block = direction->blocks[block_index - 1];
+            const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
             const auto [key, value] = block.decode(offset);
             ++row;
             if (stats_) ++stats_->rows;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
             return true;
         }
-        if (direction != nullptr && block_index < block_end) {
-            const auto& block = direction->blocks[block_index++];
+        if (block_index < block_end) {
+            if (disk) {
+                if (cached_block_ != block_index || disk_block_.object_first != reversed) {
+                    cached_block_.reset();
+                    disk->load_block(block_index, reversed, disk_block_);
+                    cached_block_ = block_index;
+                    if (stats_) ++stats_->disk_reads;
+                } else if (stats_) {
+                    ++stats_->disk_hits;
+                }
+            }
+            const auto& block = disk ? disk_block_ : direction->blocks[block_index];
+            ++block_index;
             if (stats_) ++stats_->chunks;
             range(block);
             if (row < end) {
@@ -129,6 +165,7 @@ void Graph::Cursor::range(const Block& block) {
 }
 
 bool Graph::Cursor::next_bucket() {
+    if (graph_->disk_) return next_disk_bucket();
     const Bucket* selected = nullptr;
     if (candidates != nullptr) {
         while ((predicate = posting_iterator.next(*candidates)) != 0) {
@@ -153,6 +190,45 @@ bool Graph::Cursor::next_bucket() {
                                               : direction->chunk_range(key_filter);
     block_index = first;
     block_end = last;
+    return true;
+}
+
+bool Graph::Cursor::next_disk_bucket() {
+    const auto& disk = *graph_->disk_;
+    const auto [s, p, o] = filter;
+    Disk::Record selected{};
+    for (;;) {
+        if (disk_posting_) {
+            if (disk_post_ == disk_post_end_) return false;
+            const auto entry = disk.record(disk_incoming_ ? Disk::Incoming : Disk::Outgoing, disk_post_++);
+            if (entry[1] == 0 || entry[1] > disk.count(Disk::Terms)) {
+                throw std::runtime_error("invalid disk index predicate");
+            }
+            selected = disk.bucket(static_cast<Id>(entry[1]));
+        } else {
+            if (disk_bucket_ == disk_bucket_end_) return false;
+            selected = disk.record(Disk::Buckets, disk_bucket_++);
+        }
+        if (selected[0] == 0 || selected[0] > disk.count(Disk::Terms) || selected[1] == 0 ||
+            selected[1] > graph_->size()) throw std::runtime_error("invalid disk predicate bucket");
+        predicate = static_cast<Id>(selected[0]);
+        const auto sd = s == 0 ? 0 : disk.degree(false, s, predicate);
+        const auto od = o == 0 ? 0 : disk.degree(true, o, predicate);
+        if ((s != 0 && sd == 0) || (o != 0 && od == 0)) continue;
+        reversed = s == 0 && o == 0 ? object_order : o != 0 && (s == 0 || od < sd);
+        break;
+    }
+    key_filter = reversed ? o : s;
+    value_filter = reversed ? s : o;
+    const auto chunks = (selected[1] - 1) / block_rows + 1;
+    const auto first = selected[reversed ? 3 : 2];
+    if (first > disk.count(Disk::Chunks) || chunks > disk.count(Disk::Chunks) - first) {
+        throw std::runtime_error("invalid disk bucket chunk range");
+    }
+    const auto last = first + chunks;
+    block_index = key_filter == 0 ? first : disk.lower(Disk::Chunks, first, last, 1, key_filter);
+    block_end = key_filter == 0 ? last :
+        disk.lower(Disk::Chunks, block_index, last, 0, std::uint64_t{key_filter} + 1);
     return true;
 }
 

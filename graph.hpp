@@ -4,6 +4,7 @@
 
 #include <array>
 #include <map>
+#include <memory_resource>
 #include <unordered_map>
 
 namespace triplebit::detail {
@@ -20,12 +21,16 @@ public:
     std::uint64_t size() const { return triple_count_; }
     Id lookup(const std::string& term) const;
     std::string_view term(Id id) const { return dictionary_[id]; }
+    bool on_disk() const { return static_cast<bool>(disk_); }
+    std::size_t memory_budget() const { return memory_budget_; }
+    void read_term(Id id, std::pmr::string& term) const;
     std::uint64_t estimate(Id subject, Id predicate, Id object) const;
     std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;
 
 private:
     friend struct Snapshot;
+    struct Disk;
 
     static constexpr std::size_t block_rows = 1024;
     struct Block {
@@ -108,6 +113,8 @@ private:
     Buckets buckets_;
     Postings outgoing_, incoming_;
     std::uint64_t triple_count_ = 0;
+    std::shared_ptr<const Disk> disk_;
+    std::size_t memory_budget_ = 0;
 };
 
 class Graph::ScanChunk {
@@ -134,6 +141,7 @@ public:
 private:
     void range(const Block& block);
     bool next_bucket();
+    bool next_disk_bucket();
 
     const Graph* graph_ = nullptr;
     QueryProfile::Scan* stats_ = nullptr;
@@ -149,6 +157,11 @@ private:
     std::size_t row = 0, end = 0, offset = 0;
     Id predicate = 0, key_filter = 0, value_filter = 0;
     bool reversed = false, object_order = false;
+    Block disk_block_;
+    std::optional<std::uint64_t> cached_block_;
+    std::uint64_t disk_bucket_ = 0, disk_bucket_end_ = 0;
+    std::uint64_t disk_post_ = 0, disk_post_end_ = 0;
+    bool disk_posting_ = false, disk_incoming_ = false;
 };
 
 }  // namespace triplebit::detail

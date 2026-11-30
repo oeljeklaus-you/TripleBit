@@ -1,4 +1,4 @@
-#include "graph.hpp"
+#include "disk.hpp"
 #include "syntax.hpp"
 
 #include <algorithm>
@@ -174,8 +174,13 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit)
 }
 
 Id Graph::lookup(const std::string& term) const {
+    if (disk_) return disk_->lookup(term);
     const auto found = ids_.find(term);
     return found == ids_.end() ? 0 : found->second;
+}
+
+void Graph::read_term(Id id, std::pmr::string& term) const {
+    disk_->read_term(id, term);
 }
 
 Id Graph::intern(const std::string& term) {
@@ -417,6 +422,23 @@ void Graph::seal_indexes() {
 }
 
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
+    if (disk_) {
+        auto count = predicate != 0 ? disk_->bucket(predicate)[1] : triple_count_;
+        if (count == 0) return 0;
+        if (subject != 0 && predicate != 0) count = std::min(count, disk_->degree(false, subject, predicate));
+        if (object != 0 && predicate != 0) count = std::min(count, disk_->degree(true, object, predicate));
+        if (predicate == 0 && subject != 0) {
+            const auto [first, last] = disk_->postings(false, subject);
+            if (first == last) return 0;
+            if (last - first == 1) count = std::min(count, disk_->record(Disk::Outgoing, first)[2]);
+        }
+        if (predicate == 0 && object != 0) {
+            const auto [first, last] = disk_->postings(true, object);
+            if (first == last) return 0;
+            if (last - first == 1) count = std::min(count, disk_->record(Disk::Incoming, first)[2]);
+        }
+        return count;
+    }
     auto count = triple_count_;
     if (predicate != 0) {
         const auto entry = buckets_.find(predicate);

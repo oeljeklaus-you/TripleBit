@@ -60,9 +60,17 @@ to run it with per-phase counts. Both accept the same arguments as
 
 ## Scope
 
-TripleBit loads the graph into RAM. Effective edits publish a complete
-replacement snapshot. The current writer produces v3 snapshots, and the
-reader accepts v1 through v3. The query subset covers basic graph patterns,
+By default, TripleBit opens the graph in RAM. Pass `--memory-mib` to run a
+query directly against a v4 snapshot under a per-query memory budget.
+
+```sh
+build/triplebit profile graph.tb query.rq --memory-mib 8
+build/triplebit pack old-graph.tb graph.tb
+```
+
+The writer produces v4 snapshots and the eager reader accepts v1–v4.
+Bulk builds and edits use RAM and publish a complete replacement snapshot.
+The query subset covers basic graph patterns,
 `SELECT`, `DISTINCT`, `ASK`, `LIMIT` and prefixes. Query output order
 is unspecified.
 

@@ -337,8 +337,8 @@ void snapshot_versions() {
     const Rows expected{{"<urn:a>"}, {"<urn:c>"}};
     require(run(legacy, incoming) == expected, "v1 inbound lookup");
     legacy.save(path);
-    require(read(path).starts_with("TRIPLEBIT\x03"), "v1 snapshot upgrades on save");
-    require(run(triplebit::Store::open(path), incoming) == expected, "v3 inbound lookup");
+    require(read(path).starts_with("TRIPLEBIT\x04"), "v1 snapshot upgrades on save");
+    require(run(triplebit::Store::open(path), incoming) == expected, "v4 inbound lookup");
 
     write(path, hex_bytes(
         "5452495042495402040000000100000007000000000000003c75726e3a61"
@@ -359,9 +359,9 @@ void snapshot_versions() {
             read(path) == legacy_v3, "no-op edit preserves the legacy snapshot");
     std::istringstream addition("<urn:d> <urn:p> <urn:b> .");
     require(triplebit::Store::edit_snapshot(path, addition, triplebit::Store::Edit::Insert) == 1 &&
-            read(path).starts_with("TRIPLEBIT\x03"), "effective edit writes the TripleBit signature");
+            read(path).starts_with("TRIPLEBIT\x04"), "effective edit writes the indexed snapshot");
     require(run(triplebit::Store::open(path), incoming) ==
-            Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "rewritten v3 preserves existing triples");
+            Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "rewritten snapshot preserves existing triples");
 
     // Valid CRC and ordering, but OS encodes a different subject for the second edge.
     write(path, hex_bytes(
@@ -469,7 +469,7 @@ void snapshot() {
     require(run(opened, parse("SELECT * { <hub> <out> <hub> }")).empty(), "missing pair in multi-chunk bucket");
     opened.save(copy);
     const auto good = read(path);
-    require(good.starts_with("TRIPLEBIT\x03"), "new snapshot signature");
+    require(good.starts_with("TRIPLEBIT\x04"), "new snapshot signature");
     require(good == read(copy), "snapshot round trip is deterministic");
     for (const auto length : {std::size_t{0}, good.size() / 2, good.size() - 1}) {
         write(copy, good.substr(0, length));
@@ -493,6 +493,76 @@ void snapshot() {
     require(triplebit::Store::open(path).size() == 0, "empty graph atomically replaces snapshot");
 }
 
+void disk_queries() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "disk.tb";
+    const auto copy = temp.path / "copy.tb";
+    constexpr std::size_t budget = 128 * 1024;
+    std::ostringstream data;
+    for (int i = 0; i < 9000; ++i) {
+        data << "<http://example.org/node/" << i << "> <urn:p> <urn:hub> .\n";
+    }
+    data << "<urn:hub> <urn:q> <urn:tail> .\n"
+         << "<urn:hub> <urn:r> <http://example.org/node/17> .\n";
+    const auto eager = build(data.str());
+    eager.save(path);
+    require(std::filesystem::file_size(path) > budget, "disk fixture exceeds the query budget");
+    const auto disk = Store::open_disk(path, budget);
+    require(disk.size() == eager.size(), "disk count matches the in-memory graph");
+    for (const auto text : {
+        "SELECT * { ?s ?p ?o }",
+        "SELECT * { <urn:hub> ?p ?o }",
+        "SELECT * { ?s ?p <urn:hub> }",
+        "SELECT * { <urn:hub> ?p <urn:tail> }",
+        "SELECT * { ?s <urn:p> <urn:hub> }",
+        "SELECT * { <http://example.org/node/17> <urn:p> ?x . ?x ?p ?y }",
+        "SELECT * { <http://example.org/node/17> <urn:p> ?x . ?x <urn:r> ?s . ?s <urn:p> ?x }",
+        "SELECT * { ?x ?p ?x }",
+        "SELECT * { <http://example.org/node/17000> ?p ?o }",
+        "SELECT DISTINCT ?o { ?s <urn:p> ?o }",
+        "SELECT * {}",
+        "SELECT * { ?s ?p ?o } LIMIT 4"
+    }) {
+        const auto query = parse(text);
+        require(run(disk, query) == run(eager, query), "disk/eager query mismatch");
+    }
+    const auto point = parse("SELECT ?o { <http://example.org/node/17> <urn:p> ?o }");
+    const auto profile = disk.profile(point, [](const auto&) {}, 8);
+    require(profile.workers == 1 && profile.output_rows == 1 &&
+            profile.plan.patterns[0].so_chunks == 1 && profile.patterns[0].probe.disk_reads == 1,
+            "a point lookup reads one candidate chunk on the calling thread");
+    const auto reused = disk.profile(parse(
+        "SELECT ?y { ?s <urn:p> ?x . ?s <urn:p> ?y } LIMIT 20"), [](const auto&) {});
+    require(reused.output_rows == 20 && reused.patterns[1].probe.disk_hits != 0,
+            "an indexed join reuses a chunk across repeated probes");
+    require_error([&] {
+        disk.select(parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }"), [](const auto&) {});
+    }, "oversized DISTINCT is rejected under the configured budget");
+    require(disk.ask(parse("ASK { ?s <urn:p> <urn:hub> }")), "disk ASK stops on existence");
+    disk.save(copy);
+    require(read(path) == read(copy), "a disk store can copy its pinned snapshot");
+
+    std::istringstream removal("<urn:hub> <urn:q> <urn:tail> .");
+    require(Store::edit_snapshot(path, removal, Store::Edit::Delete) == 1, "indexed snapshot remains editable");
+    const auto ask = parse("ASK { <urn:hub> <urn:q> <urn:tail> }");
+    require(disk.ask(ask) && !Store::open_disk(path, budget).ask(ask), "disk readers retain their snapshot inode");
+
+    // Corrupt the first compressed SO payload without touching its persisted descriptor.
+    auto corrupt = read(copy);
+    const auto footer = corrupt.size() - 124;
+    const auto u64 = [&](std::size_t at) {
+        std::uint64_t value = 0;
+        for (unsigned i = 0; i < 8; ++i) value |= std::uint64_t{static_cast<unsigned char>(corrupt[at + i])} << (i * 8);
+        return value;
+    };
+    const auto chunk_table = u64(footer + (2 + 2 * 3) * 8);
+    corrupt[u64(chunk_table + 16)] ^= 1;
+    write(copy, corrupt);
+    const auto damaged = Store::open_disk(copy, budget);
+    require_error([&] { damaged.select(point, [](const auto&) {}); }, "disk query rejects corrupted chunk payload");
+}
+
 }  // namespace
 
 int main() {
@@ -505,6 +575,7 @@ int main() {
         differential();
         snapshot_versions();
         snapshot();
+        disk_queries();
         fitted_chunks();
         edits();
         std::cout << "TripleBit engine tests passed\n";

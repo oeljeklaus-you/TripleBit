@@ -73,7 +73,7 @@ bool same_variables(const Pattern& pattern, const Triple& triple) {
 }
 
 struct RowHash {
-    std::size_t operator()(const std::vector<Id>& row) const {
+    std::size_t operator()(const std::pmr::vector<Id>& row) const {
         std::size_t hash = 0;
         for (const auto id : row) {
             hash ^= std::hash<Id>{}(id) + 0x9e3779b9U + (hash << 6) + (hash >> 2);
@@ -81,6 +81,45 @@ struct RowHash {
         return hash;
     }
 };
+
+class QueryMemory final : public std::pmr::memory_resource {
+public:
+    explicit QueryMemory(std::size_t remaining) : remaining_(remaining) {}
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        if (bytes > remaining_) throw std::runtime_error("disk query memory budget exceeded");
+        auto* result = std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        remaining_ -= bytes;
+        return result;
+    }
+    void do_deallocate(void* pointer, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(pointer, bytes, alignment);
+        remaining_ += bytes;
+    }
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+    std::size_t remaining_;
+};
+
+std::size_t query_memory(const Graph& storage, const Query& query) {
+    if (!storage.on_disk()) return std::numeric_limits<std::size_t>::max();
+    // Covers fixed query state and one 10 KiB compressed chunk plus restart
+    // offsets per active cursor. Variable-sized results use the resource above.
+    constexpr std::size_t fixed = 16384;
+    constexpr std::size_t pattern_bytes = 16384;
+    constexpr std::size_t column_bytes = 128;
+    auto remaining = storage.memory_budget() - fixed;
+    if (query.patterns.size() > remaining / pattern_bytes) {
+        throw std::runtime_error("disk query memory budget exceeded by join state");
+    }
+    remaining -= query.patterns.size() * pattern_bytes;
+    if (query.projection.size() > remaining / column_bytes) {
+        throw std::runtime_error("disk query memory budget exceeded by projection");
+    }
+    return remaining - query.projection.size() * column_bytes;
+}
 
 using Domains = std::unordered_map<std::size_t, std::unordered_set<Id>>;
 
@@ -194,9 +233,10 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
 void execute_query(const Graph& storage, const Query& query,
                    const std::function<void(const Store::Row&)>& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr) {
+    QueryMemory memory(query_memory(storage, query));
     std::vector<Pattern> patterns;
     patterns.reserve(query.patterns.size());
-    std::unordered_map<std::string, std::size_t> slots;
+    std::unordered_map<std::string_view, std::size_t> slots;
     bool missing_constant = false;
     for (const auto& source : query.patterns) {
         Pattern pattern{};
@@ -224,7 +264,7 @@ void execute_query(const Graph& storage, const Query& query,
     using Strategy = QueryPlan::Strategy;
     const bool existence_only = query.form == Query::Form::Ask;
     const bool skipped = missing_constant || query.limit == 0;
-    const auto hub = skipped ? std::nullopt : merge_key(patterns);
+    const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
     if (!skipped && patterns.empty()) {
@@ -234,7 +274,8 @@ void execute_query(const Graph& storage, const Query& query,
         const auto& [subject, predicate, object] = patterns.front();
         const auto independent = subject.variable && object.variable && subject.slot != object.slot &&
             (!predicate.variable || (predicate.slot != subject.slot && predicate.slot != object.slot));
-        if (!existence_only && workers > 1 && independent && (!query.limit || *query.limit >= 1024)) {
+        if (!storage.on_disk() && !existence_only && workers > 1 && independent &&
+            (!query.limit || *query.limit >= 1024)) {
             selected_workers = detail::scan_worker_count(storage, predicate.constant, workers);
             if (selected_workers > 1) strategy = Strategy::ParallelScan;
         }
@@ -249,7 +290,7 @@ void execute_query(const Graph& storage, const Query& query,
         if (smallest == 0) selected_workers = 0;
         else strategy = largest / smallest >= 16 ? Strategy::IndexedJoin : Strategy::MergeJoin;
     } else if (!skipped) {
-        strategy = Strategy::SemiJoin;
+        strategy = storage.on_disk() ? Strategy::IndexedJoin : Strategy::SemiJoin;
     }
 
     std::vector<bool> chosen(patterns.size(), false);
@@ -312,8 +353,10 @@ void execute_query(const Graph& storage, const Query& query,
     };
 
     Store::Row row(projection.size());
-    std::vector<Id> projected(projection.size());
-    std::unordered_set<std::vector<Id>, RowHash> seen;
+    std::pmr::vector<Id> projected(projection.size(), &memory);
+    std::pmr::unordered_set<std::pmr::vector<Id>, RowHash> seen(&memory);
+    std::pmr::vector<std::pmr::string> lexical(&memory);
+    if (storage.on_disk()) lexical.resize(projection.size());
     auto remaining = query.limit;
     const auto output = [&] {
         if (profile) ++profile->solutions;
@@ -327,7 +370,14 @@ void execute_query(const Graph& storage, const Query& query,
         }
         if (query.distinct && !seen.insert(projected).second) return false;
         if (profile) ++profile->output_rows;
-        for (std::size_t i = 0; i < row.size(); ++i) row[i] = storage.term(projected[i]);
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            if (storage.on_disk()) {
+                storage.read_term(projected[i], lexical[i]);
+                row[i] = lexical[i];
+            } else {
+                row[i] = storage.term(projected[i]);
+            }
+        }
         emit(row);
         return remaining && --*remaining == 0;
     };

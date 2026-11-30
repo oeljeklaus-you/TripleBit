@@ -3,6 +3,7 @@
 #include <charconv>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -10,13 +11,14 @@ namespace {
 void usage(std::ostream& out) {
     out << "Usage:\n"
         << "  triplebit build <triples.nt|-> <database.tb>\n"
+        << "  triplebit pack <input.tb> <output.tb>\n"
         << "  triplebit insert <database.tb> <triples.nt|->\n"
         << "  triplebit delete <database.tb> <triples.nt|->\n"
         << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|->\n"
-        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  triplebit info  <database.tb>\n";
+        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
+        << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
+        << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
+        << "  triplebit info <database.tb> [--memory-mib <N>]\n";
 }
 
 std::string_view strategy_name(triplebit::QueryPlan::Strategy strategy) {
@@ -60,7 +62,11 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
         const auto scan = [&](std::string_view phase, const triplebit::QueryProfile::Scan& counters) {
             if (counters.opens == 0) return;
             out << "pattern=" << i + 1 << " phase=" << phase << " opens=" << counters.opens
-                << " actual_rows=" << counters.rows << " chunks=" << counters.chunks << '\n';
+                << " actual_rows=" << counters.rows << " chunks=" << counters.chunks;
+            if (counters.disk_reads || counters.disk_hits) {
+                out << " disk_reads=" << counters.disk_reads << " disk_hits=" << counters.disk_hits;
+            }
+            out << '\n';
         };
         scan("reduction", pattern.reduction);
         scan("merge", pattern.merge);
@@ -81,15 +87,45 @@ void print_row(const triplebit::Store::Row& row) {
     std::cout << '\n';
 }
 
-std::size_t query_threads(std::string_view option, std::string_view value) {
-    std::size_t threads = 0;
+std::size_t number_option(std::string_view value, std::size_t max, const char* message) {
+    std::size_t number = 0;
     const auto end = value.data() + value.size();
-    const auto parsed = std::from_chars(value.data(), end, threads);
-    if (option != "--threads" || parsed.ec != std::errc{} || parsed.ptr != end ||
-        threads == 0 || threads > triplebit::Store::max_query_workers) {
-        throw std::invalid_argument("expected --threads <1..64>");
+    const auto parsed = std::from_chars(value.data(), end, number);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || number == 0 || number > max) {
+        throw std::invalid_argument(message);
     }
-    return threads;
+    return number;
+}
+
+struct QueryOptions {
+    std::size_t threads = 1;
+    std::size_t memory = 0;
+};
+
+QueryOptions query_options(int argc, char** argv, int first, bool allow_threads) {
+    QueryOptions options;
+    bool has_threads = false;
+    for (int i = first; i < argc; i += 2) {
+        if (i + 1 == argc) throw std::invalid_argument("missing query option value");
+        const std::string_view option = argv[i];
+        if (option == "--memory-mib" && options.memory == 0) {
+            constexpr std::size_t mib = 1024 * 1024;
+            options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
+                                                  "expected a positive --memory-mib value");
+        } else if (allow_threads && option == "--threads" && !has_threads) {
+            options.threads = number_option(argv[i + 1], triplebit::Store::max_query_workers,
+                                            "expected --threads <1..64>");
+            has_threads = true;
+        } else {
+            throw std::invalid_argument("unexpected or duplicate query option " + std::string(option));
+        }
+    }
+    return options;
+}
+
+triplebit::Store open_for_query(const char* path, QueryOptions options) {
+    return options.memory == 0 ? triplebit::Store::open(path) :
+                                 triplebit::Store::open_disk(path, options.memory);
 }
 
 template<class Action>
@@ -116,6 +152,11 @@ int main(int argc, char** argv) {
                 store.save(argv[3]);
                 std::cerr << "stored " << store.size() << " triples\n";
             });
+        } else if (command == "pack" && argc == 4) {
+            if (std::filesystem::exists(argv[3]) && std::filesystem::equivalent(argv[2], argv[3])) {
+                throw std::invalid_argument("pack requires a separate output snapshot");
+            }
+            triplebit::Store::open(argv[2]).save(argv[3]);
         } else if ((command == "insert" || command == "delete") && argc == 4) {
             const auto edit = command == "insert" ? triplebit::Store::Edit::Insert : triplebit::Store::Edit::Delete;
             with_input(argv[3], [&](std::istream& input) {
@@ -133,9 +174,10 @@ int main(int argc, char** argv) {
                 });
             });
         } else if ((command == "query" || command == "explain" || command == "profile") &&
-                   (argc == 4 || argc == 6)) {
-            const auto threads = argc == 6 ? query_threads(argv[4], argv[5]) : 1;
-            const auto store = triplebit::Store::open(argv[2]);
+                   argc >= 4) {
+            const auto options = query_options(argc, argv, 4, true);
+            const auto threads = options.threads;
+            const auto store = open_for_query(argv[2], options);
             with_input(argv[3], [&](std::istream& input) {
                 const auto query = triplebit::parse_query(input);
                 if (command == "explain") {
@@ -152,8 +194,8 @@ int main(int argc, char** argv) {
                     store.select_parallel(query, print_row, threads);
                 }
             });
-        } else if (command == "info" && argc == 3) {
-            std::cout << "triples\t" << triplebit::Store::open(argv[2]).size() << '\n';
+        } else if (command == "info" && argc >= 3) {
+            std::cout << "triples\t" << open_for_query(argv[2], query_options(argc, argv, 3, false)).size() << '\n';
         } else {
             usage(std::cerr);
             return 2;

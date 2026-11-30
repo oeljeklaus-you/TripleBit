@@ -38,7 +38,7 @@ The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
    sparse and compressed representations.
 4. The snapshot stores the dictionary and physical pair orderings. A query
    open validates the encoded data and rebuilds derived lookup metadata and
-   postings. A v1 open derives OS from SO. The reader accepts v1 through v3.
+   postings. A v1 open derives OS from SO. The eager reader accepts v1–v4.
 
 ## A two-hop query
 
@@ -124,13 +124,16 @@ An existing `Store` continues reading its original graph. A subsequent
 
 | Paper section | TripleBit design and implementation choices |
 | --- | --- |
-| §3.1 Dictionary | Shared endpoint IDs and bidirectional term lookup. v3 applies IRI prefix compression to the serialized dictionary. Queries use reconstructed lexical strings in memory. |
+| §3.1 Dictionary | Shared endpoint IDs and bidirectional term lookup. The serialized dictionary uses prefix compression. Disk queries resolve lexical terms through a sorted on-disk index. |
 | §§3.2–3.4 Triple Matrix | Predicate buckets, dual SO/OS orders, role-tagged 7-bit fields and signed endpoint deltas. TripleBit chunks are capped at 1,024 rows and use restart offsets. The paper's prototype used 64 KiB chunks. |
 | §4.1 ID–Chunk | Piecewise least-squares estimates narrow the chunk search. Conservative error bounds cover gaps and repeated endpoint IDs, then exact header search resolves the range. Directions with fewer than eight chunks search headers directly. |
 | §§4.2–4.3 Indexes | ID–Predicate membership and SP/OP degrees share posting records. Dense membership uses 7-bit literals and zero/one fills. Sparse membership uses sorted entries. |
 | §§5.1–5.2 Execution | Selective scans, merge joins and semi-join reduction followed by full joins. A bounded domain prepass and adaptive probing implement a subset of the paper's dynamic planning algorithm. |
 
-Bulk build, open and query currently need RAM for the graph. Indexed scans
-select chunks in memory. The project roadmap tracks changes to these limits.
+In bounded disk mode, the snapshot reader opens the footer and reads
+dictionary lookups, predicate postings and chunk boundaries with positional
+reads. Binary search on a bucket's persisted SO or OS boundaries chooses
+candidate chunks. Each cursor can reuse its last chunk across probes.
+Bulk build and edits materialize the graph in RAM.
 
 [TripleBit paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf) · [Roadmap](roadmap.md)

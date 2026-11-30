@@ -109,3 +109,25 @@ python3 tests/lubm.py build/triplebit --jena-bin /path/to/apache-jena/bin --data
 ```
 
 [LUBM query definitions](https://swat.cse.lehigh.edu/projects/lubm/queries-sparql.txt)
+
+## Bounded disk queries
+
+```sh
+python3 tests/benchmark_disk.py build/triplebit --rows 240000 --memory-mib 8
+```
+
+The script builds a chain graph, checks that the file exceeds the budget
+and compares disk and eager result digests. It reports end-to-end time,
+peak process RSS and chunk reads. On Linux it also requests cache eviction
+for the snapshot with `POSIX_FADV_DONTNEED` before a separate timed run.
+The eviction request is advisory.
+
+An Apple Silicon macOS run used a 29.41 MiB snapshot and an 8 MiB query
+budget. These were warm-cache measurements.
+
+| Operation | Eager time | Disk time | Eager peak RSS | Disk peak RSS | Disk chunk reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open and count | 159 ms | 3 ms | 128.58 MiB | 1.31 MiB | 0 |
+| Point lookup | 305 ms | 4 ms | 129.27 MiB | 1.39 MiB | 1 |
+| Two-hop lookup | 344 ms | 7 ms | 130.98 MiB | 1.41 MiB | 2 |
+| Full scan | 518 ms | 1,035 ms | 131.97 MiB | 1.41 MiB | 235 |

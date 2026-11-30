@@ -4,6 +4,9 @@
 
 ### Database behavior
 
+- Added v4 indexed snapshots and a bounded disk query mode for SELECT, ASK,
+  EXPLAIN and PROFILE. Added `pack` to upgrade older snapshots.
+
 - Renamed the database, CLI, C++ API and build targets to TripleBit.
   The reader opens existing snapshots. Newly written snapshots use the
   `TRIPLEBIT` signature.

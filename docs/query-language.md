@@ -113,3 +113,23 @@ probes, `merge` for ordered merge inputs, `probe` for indexed lookup,
 reads report zero chunk visits because their rows are already decoded.
 The report lists phases that opened an input. Embedded callers can use
 `Store::explain` and `Store::profile` to get the structured counters.
+
+## Disk queries
+
+`query`, `explain`, `profile` and `info` accept `--memory-mib N` for
+v4 snapshots. The disk reader takes a file descriptor and reads indexed
+metadata and candidate chunks on demand. `triplebit pack old.tb new.tb`
+upgrades v1–v3 snapshots using the eager reader. New builds already write v4.
+
+Embedded callers can use `Store::open_disk(path, bytes)` with at least
+64 KiB. Disk queries run on one thread, using indexed scans and joins.
+Each active scan cursor can retain one compressed chunk for reuse. Profile
+`disk_reads` counts chunk payload fetches and `disk_hits` counts reuse of
+the cursor's cached chunk. Metadata and dictionary reads are separate.
+
+The per-query budget reserves workspace for the plan and cursors, and bounds
+projection buffers and DISTINCT state. A query that exceeds it fails with a
+budget error. A streaming query may already have emitted rows when that
+happens. The query AST supplied by the caller, output retained by callbacks,
+and the operating system file cache are outside this budget. Disk result
+views remain valid during the callback. Copy rows that need to outlive it.

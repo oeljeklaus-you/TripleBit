@@ -16,6 +16,9 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
+      - name: Verify bounded disk queries above the memory budget
+        if: runner.os == 'Linux'
+        run: python3 tests/benchmark_disk.py build/triplebit
       - uses: actions/setup-java@v4
         if: runner.os == 'Linux'
         with:

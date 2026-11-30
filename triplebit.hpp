@@ -54,6 +54,8 @@ struct QueryProfile {
         std::uint64_t opens = 0;
         std::uint64_t rows = 0;
         std::uint64_t chunks = 0;
+        std::uint64_t disk_reads = 0;
+        std::uint64_t disk_hits = 0;
     };
     struct PatternProfile {
         Scan reduction;
@@ -80,6 +82,7 @@ public:
 
     static Store build(std::istream& triples);
     static Store open(const std::filesystem::path& path);
+    static Store open_disk(const std::filesystem::path& path, std::size_t memory_budget);
     void save(const std::filesystem::path& path) const;
     enum class Edit { Insert, Delete };
     static std::uint64_t edit_snapshot(const std::filesystem::path& path,
@@ -91,7 +94,8 @@ public:
     static UpdateResult update_snapshot(const std::filesystem::path& path,
                                         std::istream& deletions, std::istream& insertions);
 
-    // The row container is reused. Its views borrow strings from the queried graph.
+    // The row container is reused. With open_disk, views are valid during the callback.
+    // Other stores borrow views from the queried graph.
     void select(const Query& query, const std::function<void(const Row&)>& emit) const;
     // Workers decode eligible scans. The callback runs on the calling thread.
     static constexpr std::size_t max_query_workers = 64;
