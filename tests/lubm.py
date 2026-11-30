@@ -98,7 +98,7 @@ def jena_result(output, ask):
     return rows
 
 
-def tripbit_result(output, ask):
+def triplebit_result(output, ask):
     if ask:
         value = output.strip()
         if value not in {"true", "false"}:
@@ -117,7 +117,7 @@ def check(label, actual, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tripbit", type=Path)
+    parser.add_argument("triplebit", type=Path)
     parser.add_argument("--jena-bin", type=Path, help="directory containing the TDB2 commands")
     parser.add_argument("--data", type=Path, help="LUBM data already converted to N-Triples")
     parser.add_argument("--ontology", default=ONTOLOGY, help="LUBM vocabulary namespace including #")
@@ -126,13 +126,13 @@ def main():
         parser.error("--data requires --jena-bin to compute reference results")
     jena = args.jena_bin.resolve() if args.jena_bin else None
 
-    with TemporaryDirectory(prefix="tripbit-lubm-") as temp:
+    with TemporaryDirectory(prefix="triplebit-lubm-") as temp:
         work = Path(temp)
         data = args.data or work / "fixture.nt"
         if not args.data:
             fixture(data, args.ontology)
-        cli = args.tripbit.resolve()
-        snapshot = work / "tripbit.tb"
+        cli = args.triplebit.resolve()
+        snapshot = work / "triplebit.tb"
         tdb = work / "tdb2"
         run(cli, "build", data, snapshot)
         if jena:
@@ -152,9 +152,9 @@ def main():
                     check(f"Jena fixture {name}", result, expected)
                 expected = result
             ordinary = run(cli, "query", snapshot, query)
-            check(name, tripbit_result(ordinary.stdout, ask), expected)
+            check(name, triplebit_result(ordinary.stdout, ask), expected)
             profiled = run(cli, "profile", snapshot, query, "--threads", "8")
-            check(f"profile {name}", tripbit_result(profiled.stdout, ask), expected)
+            check(f"profile {name}", triplebit_result(profiled.stdout, ask), expected)
             if "actual_workers=" not in profiled.stderr or "output_rows=" not in profiled.stderr:
                 raise AssertionError(f"profile {name}: missing counters on stderr")
             plan = run(cli, "explain", snapshot, query, "--threads", "8")

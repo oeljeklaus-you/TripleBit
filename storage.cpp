@@ -8,7 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 
 namespace {
 
@@ -433,9 +433,9 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
     return count;
 }
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail
 
-namespace tripbit {
+namespace triplebit {
 
 Store::Store() : Store(std::make_shared<detail::Graph>()) {}
 
@@ -449,4 +449,4 @@ std::uint64_t Store::size() const {
     return graph_->size();
 }
 
-}  // namespace tripbit
+}  // namespace triplebit

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-namespace tripbit {
+namespace triplebit {
 namespace {
 
 using detail::Graph;
@@ -509,4 +509,4 @@ QueryProfile Store::profile(const Query& query, const std::function<void(const R
     return result;
 }
 
-}  // namespace tripbit
+}  // namespace triplebit

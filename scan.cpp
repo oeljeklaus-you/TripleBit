@@ -2,7 +2,7 @@
 
 #include <iterator>
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 namespace {
 
 template<class Predicate>
@@ -156,4 +156,4 @@ bool Graph::Cursor::next_bucket() {
     return true;
 }
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail

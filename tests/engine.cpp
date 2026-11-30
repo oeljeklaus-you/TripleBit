@@ -1,4 +1,4 @@
-#include "tripbit.hpp"
+#include "triplebit.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,24 +33,24 @@ void require_error(Function action, const char* message) {
     throw std::runtime_error(message);
 }
 
-tripbit::Store build(const std::string& data) {
+triplebit::Store build(const std::string& data) {
     std::istringstream stream(data);
-    return tripbit::Store::build(stream);
+    return triplebit::Store::build(stream);
 }
 
-tripbit::Query parse(const std::string& query) {
+triplebit::Query parse(const std::string& query) {
     std::istringstream stream(query);
-    return tripbit::parse_query(stream);
+    return triplebit::parse_query(stream);
 }
 
-Rows run(const tripbit::Store& store, const tripbit::Query& query) {
+Rows run(const triplebit::Store& store, const triplebit::Query& query) {
     Rows rows;
     store.select(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
     std::sort(rows.begin(), rows.end());
     return rows;
 }
 
-Rows reference(const std::set<Triple>& triples, const tripbit::Query& query) {
+Rows reference(const std::set<Triple>& triples, const triplebit::Query& query) {
     using Binding = std::map<std::string, std::string>;
     std::vector<Binding> bindings(1);
     for (const auto& pattern : query.patterns) {
@@ -84,7 +84,7 @@ Rows reference(const std::set<Triple>& triples, const tripbit::Query& query) {
 }
 
 void diagnostics() {
-    using Strategy = tripbit::QueryPlan::Strategy;
+    using Strategy = triplebit::QueryPlan::Strategy;
     const auto store = build(
         "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
         "<urn:b> <urn:q> <urn:d> .\n<urn:c> <urn:q> <urn:d> .\n");
@@ -291,7 +291,7 @@ void differential() {
 
 struct TempDirectory {
     TempDirectory() {
-        auto pattern = (std::filesystem::temp_directory_path() / "tripbit-tests-XXXXXX").string();
+        auto pattern = (std::filesystem::temp_directory_path() / "triplebit-tests-XXXXXX").string();
         if (::mkdtemp(pattern.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
         path = pattern;
     }
@@ -332,20 +332,36 @@ void snapshot_versions() {
         "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
         "3e07000000000000003c75726e3a633e0200000002000000000000000400"
         "000001840481b08786e3"));
-    const auto legacy = tripbit::Store::open(path);
+    const auto legacy = triplebit::Store::open(path);
     const auto incoming = parse("SELECT ?s { ?s <urn:p> <urn:b> }");
     const Rows expected{{"<urn:a>"}, {"<urn:c>"}};
     require(run(legacy, incoming) == expected, "v1 inbound lookup");
     legacy.save(path);
-    require(read(path)[7] == 3, "v1 snapshot upgrades on save");
-    require(run(tripbit::Store::open(path), incoming) == expected, "v3 inbound lookup");
+    require(read(path).starts_with("TRIPLEBIT\x03"), "v1 snapshot upgrades on save");
+    require(run(triplebit::Store::open(path), incoming) == expected, "v3 inbound lookup");
 
     write(path, hex_bytes(
         "5452495042495402040000000100000007000000000000003c75726e3a61"
         "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
         "3e07000000000000003c75726e3a633e0200000002000000000000000400"
         "0000018404810400000083038302997b6640"));
-    require(run(tripbit::Store::open(path), incoming) == expected, "v2 inbound lookup");
+    require(run(triplebit::Store::open(path), incoming) == expected, "v2 inbound lookup");
+
+    // A v3 snapshot written before the branding change has the original signature.
+    const auto legacy_v3 = hex_bytes(
+        "545249504249540304000000010000000000000000073c75726e3a613e00"
+        "073c75726e3a703e00073c75726e3a623e00073c75726e3a633e02000000"
+        "0200000000000000040000000184048104000000830383020c9f4a0a");
+    write(path, legacy_v3);
+    require(run(triplebit::Store::open(path), incoming) == expected, "legacy v3 inbound lookup");
+    std::istringstream no_change("<urn:a> <urn:p> <urn:b> .");
+    require(triplebit::Store::edit_snapshot(path, no_change, triplebit::Store::Edit::Insert) == 0 &&
+            read(path) == legacy_v3, "no-op edit preserves the legacy snapshot");
+    std::istringstream addition("<urn:d> <urn:p> <urn:b> .");
+    require(triplebit::Store::edit_snapshot(path, addition, triplebit::Store::Edit::Insert) == 1 &&
+            read(path).starts_with("TRIPLEBIT\x03"), "effective edit writes the TripleBit signature");
+    require(run(triplebit::Store::open(path), incoming) ==
+            Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "rewritten v3 preserves existing triples");
 
     // Valid CRC and ordering, but OS encodes a different subject for the second edge.
     write(path, hex_bytes(
@@ -353,7 +369,7 @@ void snapshot_versions() {
         "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
         "3e07000000000000003c75726e3a633e0200000002000000000000000400"
         "0000018404810400000083038300b51a68ae"));
-    require_error([&] { tripbit::Store::open(path); }, "inconsistent dual directions rejected");
+    require_error([&] { triplebit::Store::open(path); }, "inconsistent dual directions rejected");
 }
 
 void fitted_chunks() {
@@ -364,7 +380,7 @@ void fitted_chunks() {
         data << "<n" << i << "> <p> <hub> .\n";
         if (i % 4 == 0) data << "<hub> <p> <n" << i << "> .\n";
     }
-    const auto check = [](const tripbit::Store& store) {
+    const auto check = [](const triplebit::Store& store) {
         require(run(store, parse("SELECT * { ?s <p> <hub> }")).size() == 12300,
                 "fitted OS bounds cover duplicate keys across segments");
         require(run(store, parse("SELECT * { <hub> <p> ?o }")).size() == 3075,
@@ -381,11 +397,11 @@ void fitted_chunks() {
     const auto store = build(data.str());
     check(store);
     store.save(path);
-    check(tripbit::Store::open(path));
+    check(triplebit::Store::open(path));
 }
 
 void edits() {
-    using Store = tripbit::Store;
+    using Store = triplebit::Store;
     TempDirectory temp;
     const auto path = temp.path / "graph.tb";
     const auto prefix = "https://example.org/very-long-shared-prefix/";
@@ -444,7 +460,7 @@ void snapshot() {
     }
     auto store = build(triples.str());
     store.save(path);
-    const auto opened = tripbit::Store::open(path);
+    const auto opened = triplebit::Store::open(path);
     require(opened.size() == 4400, "chunked snapshot row count");
     for (const auto query : {"SELECT * { <hub> <out> ?o }", "SELECT * { ?s <in> <hub> }"}) {
         require(run(opened, parse(query)).size() == 2200, "lookup across chunk boundaries");
@@ -453,23 +469,28 @@ void snapshot() {
     require(run(opened, parse("SELECT * { <hub> <out> <hub> }")).empty(), "missing pair in multi-chunk bucket");
     opened.save(copy);
     const auto good = read(path);
+    require(good.starts_with("TRIPLEBIT\x03"), "new snapshot signature");
     require(good == read(copy), "snapshot round trip is deterministic");
     for (const auto length : {std::size_t{0}, good.size() / 2, good.size() - 1}) {
         write(copy, good.substr(0, length));
-        require_error([&] { tripbit::Store::open(copy); }, "truncation rejected");
+        require_error([&] { triplebit::Store::open(copy); }, "truncation rejected");
     }
     auto damaged = good;
+    damaged[8] ^= 1;
+    write(copy, damaged);
+    require_error([&] { triplebit::Store::open(copy); }, "damaged signature rejected");
+    damaged = good;
     damaged.back() ^= 1;
     write(copy, damaged);
-    require_error([&] { tripbit::Store::open(copy); }, "checksum mismatch rejected");
+    require_error([&] { triplebit::Store::open(copy); }, "checksum mismatch rejected");
     write(copy, good + "x");
-    require_error([&] { tripbit::Store::open(copy); }, "trailing data rejected");
+    require_error([&] { triplebit::Store::open(copy); }, "trailing data rejected");
     require_error([&] { store.save(temp.path); }, "directory replacement rejected");
     for (const auto& item : std::filesystem::directory_iterator(temp.path)) {
-        require(!item.path().filename().string().starts_with(".tripbit-"), "temp file cleaned");
+        require(!item.path().filename().string().starts_with(".triplebit-"), "temp file cleaned");
     }
     build("").save(path);
-    require(tripbit::Store::open(path).size() == 0, "empty graph atomically replaces snapshot");
+    require(triplebit::Store::open(path).size() == 0, "empty graph atomically replaces snapshot");
 }
 
 }  // namespace
@@ -486,7 +507,7 @@ int main() {
         snapshot();
         fitted_chunks();
         edits();
-        std::cout << "TripBit engine tests passed\n";
+        std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

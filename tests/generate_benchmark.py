@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit the deterministic TripBit benchmark graph to stdout."""
+"""Emit the deterministic TripleBit benchmark graph to stdout."""
 import argparse
 import sys
 

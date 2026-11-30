@@ -6,7 +6,7 @@
 #include <mutex>
 #include <thread>
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 namespace {
 
 constexpr std::size_t chunks_per_batch = 4;
@@ -106,4 +106,4 @@ void scan_parallel(const Graph& graph, Id predicate, std::size_t worker_count,
     }
 }
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "tripbit.hpp"
+#include "triplebit.hpp"
 
 #include <array>
 #include <map>
 #include <unordered_map>
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 
 using Triple = std::array<Id, 3>;
 struct Snapshot;
@@ -151,4 +151,4 @@ private:
     bool reversed = false, object_order = false;
 };
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail

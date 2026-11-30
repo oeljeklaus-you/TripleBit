@@ -1,12 +1,12 @@
-# TripBit
+# TripleBit
 
-TripBit is an embedded C++20 RDF database based on the
+TripleBit is an embedded C++20 RDF database based on the
 Triple Matrix design in the TripleBit paper. It loads a graph from a triple
 stream, stores it in a durable snapshot, runs SPARQL basic graph patterns
 and supports batched insertions, deletions and atomic updates. Queries default
 to one thread. Eligible scans can decode chunks in parallel.
 
-![TripBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
+![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
 
 ## Quickstart
 
@@ -19,11 +19,11 @@ demo_dir=$(mktemp -d)
 graph="$demo_dir/graph.tb"
 
 printf '%s\n' '<urn:alice> <urn:knows> <urn:bob> .' \
-  '<urn:bob> <urn:knows> <urn:carol> .' | build/tripbit build - "$graph"
+  '<urn:bob> <urn:knows> <urn:carol> .' | build/triplebit build - "$graph"
 
 printf '%s\n' 'PREFIX ex: <urn:> SELECT ?person WHERE {' \
   '  ex:alice ex:knows ?friend . ?friend ex:knows ?person' \
-  '}' | build/tripbit query "$graph" -
+  '}' | build/triplebit query "$graph" -
 ```
 
 The query returns `<urn:carol>`. Replace Bob's outgoing edge and open the
@@ -32,35 +32,35 @@ snapshot again to check the new two-hop path.
 ```sh
 printf '%s\n' '<urn:bob> <urn:knows> <urn:carol> .' > "$demo_dir/old.nt"
 printf '%s\n' '<urn:bob> <urn:knows> <urn:dana> .' | \
-  build/tripbit update "$graph" "$demo_dir/old.nt" -
+  build/triplebit update "$graph" "$demo_dir/old.nt" -
 
 printf '%s\n' 'ASK { <urn:alice> <urn:knows> ?friend . ?friend <urn:knows> <urn:dana> }' | \
-  build/tripbit query "$graph" -
-build/tripbit info "$graph"
+  build/triplebit query "$graph" -
+build/triplebit info "$graph"
 ```
 
 The ASK query prints `true`, and `info` reports two triples. Use
-`build/tripbit insert "$graph" additions.nt` or
-`build/tripbit delete "$graph" removals.nt` for a single-kind edit.
+`build/triplebit insert "$graph" additions.nt` or
+`build/triplebit delete "$graph" removals.nt` for a single-kind edit.
 
 ## Parallel scans
 
 ```sh
 printf '%s\n' 'SELECT * WHERE { ?s ?p ?o }' | \
-  build/tripbit query "$graph" - --threads 4
+  build/triplebit query "$graph" - --threads 4
 ```
 
 Use this option on a larger snapshot to run a parallel scan. The example
 graph is small enough to use the serial path. See the
 [scan eligibility and API contract](docs/query-language.md#parallel-scans).
 
-Use `tripbit explain` to see the initial query plan and `tripbit profile`
+Use `triplebit explain` to see the initial query plan and `triplebit profile`
 to run it with per-phase counts. Both accept the same arguments as
-`tripbit query`. [Query plans and profiles](docs/query-language.md#query-plans-and-profiles)
+`triplebit query`. [Query plans and profiles](docs/query-language.md#query-plans-and-profiles)
 
 ## Scope
 
-TripBit loads the graph into RAM. Effective edits publish a complete
+TripleBit loads the graph into RAM. Effective edits publish a complete
 replacement snapshot. The current writer produces v3 snapshots, and the
 reader accepts v1 through v3. The query subset covers basic graph patterns,
 `SELECT`, `DISTINCT`, `ASK`, `LIMIT` and prefixes. Query output order

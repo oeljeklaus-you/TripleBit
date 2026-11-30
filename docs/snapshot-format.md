@@ -1,11 +1,11 @@
-# TripBit snapshot v3
+# TripleBit snapshot v3
 
 All fixed-width integers are unsigned little-endian. Byte counts exclude
 padding. A snapshot contains exactly the following records.
 
 | Record | Fields |
 | --- | --- |
-| Header | Seven ASCII bytes `TRIPBIT`, one version byte `3`, dictionary term count (`u32`), predicate count (`u32`) |
+| Header | Nine ASCII bytes `TRIPLEBIT`, one version byte `3`, dictionary term count (`u32`), predicate count (`u32`) |
 | Prefix table | Prefix count (`u32`), then a variable-length byte count and the IRI prefix bytes for each entry in ID order starting at 1 |
 | Dictionary | In ID order starting at 1, a variable-length prefix ID (0 for no prefix), variable-length suffix byte count, then the suffix bytes |
 | Predicate bucket | Predicate ID (`u32`) and distinct triple count (`u64`), then all SO chunks followed by all OS chunks. Buckets have strictly increasing predicate IDs. |
@@ -40,10 +40,11 @@ checksum detects accidental corruption. The format provides no authentication.
 | v2 | Full lexical terms with `u64` lengths | SO and OS | Reads and validates both orders |
 | v3 | IRI prefix table and lexical suffixes | SO and OS | Reads and validates both orders |
 
-Every save writes v3. Opening an older snapshot for a query leaves its bytes
-as they were. An effective edit upgrades it to v3. A batch that changes no
-triples leaves the file untouched. Use the current library or CLI to read the
-upgraded file.
+The reader also accepts the original seven-byte signature `TRIPBIT` on v1,
+v2 and v3 snapshots. Every save and effective edit writes v3 with the
+`TRIPLEBIT` signature. Opening a snapshot and applying a batch that changes
+no triples both preserve its bytes. Files written with the new signature
+require the renamed library or CLI.
 
 ## Publication and recovery
 

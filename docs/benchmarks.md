@@ -1,6 +1,6 @@
 # Benchmarks
 
-The local benchmark exercises TripBit with a deterministic synthetic graph.
+The local benchmark exercises TripleBit with a deterministic synthetic graph.
 Each generated unit contains `<uI> <p> <vI>`, `<uI> <q> <wI>`,
 `<vI> <r> <wI>` and `<wI> <s> <uI>`, with a distinct integer `I` per
 unit. This graph is useful for regressions. The paper's LUBM, UniProt and
@@ -11,10 +11,10 @@ BTC datasets and results are separate workloads.
 Run from the project root with a C++20 compiler, GNU Make and Python 3.
 
 ```sh
-make build/tripbit_bench
+make build/triplebit_bench
 bench_dir=$(mktemp -d)
 python3 tests/generate_benchmark.py 250000 > "$bench_dir/graph.nt"
-build/tripbit_bench "$bench_dir/graph.nt" "$bench_dir/graph.tb"
+build/triplebit_bench "$bench_dir/graph.nt" "$bench_dir/graph.tb"
 ```
 
 To compare worker counts, pass `1`, `2`, `4` or `8` as the third argument
@@ -45,7 +45,7 @@ benchmark itself checks that the counts remain stable between iterations.
 
 The generator and driver live in [generate_benchmark.py](../tests/generate_benchmark.py)
 and [benchmark.cpp](../tests/benchmark.cpp). For comparisons, record the
-TripBit revision, hardware, filesystem, OS, compiler flags, dataset and
+TripleBit revision, hardware, filesystem, OS, compiler flags, dataset and
 whether the cache was warm. The shipped workload measures steady-state
 in-process queries and one build, save and open per invocation.
 
@@ -88,7 +88,7 @@ queries used the serial join executor at every setting.
 Run the fixture suite from the project root after building the CLI.
 
 ```sh
-python3 tests/lubm.py build/tripbit
+python3 tests/lubm.py build/triplebit
 ```
 
 It checks basic graph patterns adapted from LUBM Q1, Q2, Q9 and Q14 on a
@@ -104,8 +104,8 @@ generator output converted to a single N-Triples file. When the file uses
 another LUBM vocabulary namespace, supply it with `--ontology`.
 
 ```sh
-python3 tests/lubm.py build/tripbit --jena-bin /path/to/apache-jena/bin
-python3 tests/lubm.py build/tripbit --jena-bin /path/to/apache-jena/bin --data /path/to/lubm.nt
+python3 tests/lubm.py build/triplebit --jena-bin /path/to/apache-jena/bin
+python3 tests/lubm.py build/triplebit --jena-bin /path/to/apache-jena/bin --data /path/to/lubm.nt
 ```
 
 [LUBM query definitions](https://swat.cse.lehigh.edu/projects/lubm/queries-sparql.txt)

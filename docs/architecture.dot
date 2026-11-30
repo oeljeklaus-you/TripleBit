@@ -1,6 +1,6 @@
-digraph TripBit {
+digraph TripleBit {
     graph [bgcolor="#F8FAFC", pad=0.28, nodesep=0.55, ranksep=0.52,
-           fontname="Helvetica", labelloc=t, labeljust=l, label="TripBit architecture",
+           fontname="Helvetica", labelloc=t, labeljust=l, label="TripleBit architecture",
            fontsize=22, fontcolor="#12243A", splines=polyline]
     node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13,
           fontcolor="#12243A", margin="0.18,0.12", penwidth=1.3,

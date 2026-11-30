@@ -1,12 +1,12 @@
 # Architecture
 
-TripBit is an embedded C++20 engine for a single default RDF graph. The
+TripleBit is an embedded C++20 engine for a single default RDF graph. The
 `Store` handle exposes immutable graph reads and file-based batch writes.
 Operations default to the calling thread. Eligible scans can decode chunks
 on worker threads. The CLI opens a snapshot
 per query command. An embedded caller can open once and reuse a handle.
 
-![TripBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](architecture.svg)
+![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](architecture.svg)
 
 The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
 
@@ -15,7 +15,7 @@ The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
 | Component | Owns | Contract |
 | --- | --- | --- |
 | [CLI](../main.cpp) | Arguments, streams, exit status and output | Uses the public API only. |
-| [Public API](../tripbit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
+| [Public API](../triplebit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
 | [Syntax](../syntax.cpp) | Tokenization, triple syntax, prefixes and query parsing | Emits a lexical triple or a `Query`. The parser has no dependency on dictionary IDs, indexes or file paths. |
 | [Query execution](../execution.cpp) | Binding slots, cardinality-based pattern order, semi-join reduction, merge eligibility and result semantics | Reads through term lookup, estimates and `Graph::Cursor`. It cannot access the private buckets or postings. |
 | [Graph storage](../graph.hpp) | Dictionary, SO/OS chunks, membership and degree indexes | Encodes pairs in [storage.cpp](../storage.cpp). [scan.cpp](../scan.cpp) applies constraints and yields logical triples in subject–predicate–object order. |
@@ -122,10 +122,10 @@ An existing `Store` continues reading its original graph. A subsequent
 
 ## Relationship to the paper
 
-| Paper section | TripBit design and implementation choices |
+| Paper section | TripleBit design and implementation choices |
 | --- | --- |
 | §3.1 Dictionary | Shared endpoint IDs and bidirectional term lookup. v3 applies IRI prefix compression to the serialized dictionary. Queries use reconstructed lexical strings in memory. |
-| §§3.2–3.4 Triple Matrix | Predicate buckets, dual SO/OS orders, role-tagged 7-bit fields and signed endpoint deltas. TripBit chunks are capped at 1,024 rows and use restart offsets. The paper's prototype used 64 KiB chunks. |
+| §§3.2–3.4 Triple Matrix | Predicate buckets, dual SO/OS orders, role-tagged 7-bit fields and signed endpoint deltas. TripleBit chunks are capped at 1,024 rows and use restart offsets. The paper's prototype used 64 KiB chunks. |
 | §4.1 ID–Chunk | Piecewise least-squares estimates narrow the chunk search. Conservative error bounds cover gaps and repeated endpoint IDs, then exact header search resolves the range. Directions with fewer than eight chunks search headers directly. |
 | §§4.2–4.3 Indexes | ID–Predicate membership and SP/OP degrees share posting records. Dense membership uses 7-bit literals and zero/one fills. Sparse membership uses sorted entries. |
 | §§5.1–5.2 Execution | Selective scans, merge joins and semi-join reduction followed by full joins. A bounded domain prepass and adaptive probing implement a subset of the paper's dynamic planning algorithm. |

@@ -13,11 +13,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 namespace {
 
-constexpr std::array<std::uint8_t, 7> magic{'T', 'R', 'I', 'P', 'B', 'I', 'T'};
-constexpr std::uint8_t snapshot_version = 3;
+constexpr std::string_view magic = "TRIPLEBIT";
+constexpr std::string_view legacy_magic = "TRIPBIT";
+constexpr std::uint8_t last_legacy_version = 3;
+constexpr std::uint8_t first_triplebit_version = 3;
+constexpr std::uint8_t snapshot_version = first_triplebit_version;
 constexpr auto crc_table = [] {
     std::array<std::uint32_t, 256> result{};
     for (std::uint32_t i = 0; i < result.size(); ++i) {
@@ -50,7 +53,7 @@ private:
 }
 
 [[noreturn]] void invalid(const char* reason) {
-    throw std::runtime_error(std::string("invalid TripBit snapshot: ") + reason);
+    throw std::runtime_error(std::string("invalid TripleBit snapshot: ") + reason);
 }
 
 class Descriptor {
@@ -101,7 +104,7 @@ File stream(Descriptor& fd, const char* mode) {
 class TemporaryPath {
 public:
     explicit TemporaryPath(const std::filesystem::path& directory)
-        : path_((directory / ".tripbit-XXXXXX").string()) {}
+        : path_((directory / ".triplebit-XXXXXX").string()) {}
 
     ~TemporaryPath() {
         if (active_) ::unlink(path_.c_str());
@@ -313,11 +316,24 @@ Graph Snapshot::read(const std::filesystem::path& path, Access access) {
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular file");
     auto file = stream(fd, "rb");
     Reader in(file.get(), static_cast<std::uint64_t>(info.st_size));
-    std::array<std::uint8_t, magic.size()> header{};
+    std::array<char, legacy_magic.size()> header{};
     in.bytes(header.data(), header.size());
-    if (header != magic) invalid("unknown signature");
+    const std::string_view prefix(header.data(), header.size());
+    const bool legacy = prefix == legacy_magic;
+    if (!legacy) {
+        if (!magic.starts_with(prefix)) invalid("unknown signature");
+        std::array<char, magic.size() - legacy_magic.size()> suffix{};
+        in.bytes(suffix.data(), suffix.size());
+        if (std::string_view(suffix.data(), suffix.size()) != magic.substr(header.size())) {
+            invalid("unknown signature");
+        }
+    }
     const auto version = in.number<std::uint8_t>();
-    if (version < 1 || version > snapshot_version) invalid("unknown version");
+    const auto first_version = legacy ? 1 : first_triplebit_version;
+    const auto last_version = legacy ? last_legacy_version : snapshot_version;
+    if (version < first_version || version > last_version) {
+        invalid("unknown version");
+    }
     const auto terms = in.number<Id>();
     const auto predicates = in.number<Id>();
     if (predicates > terms) invalid("predicate count exceeds dictionary size");
@@ -432,9 +448,9 @@ Graph Snapshot::read(const std::filesystem::path& path, Access access) {
     return graph;
 }
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail
 
-namespace tripbit {
+namespace triplebit {
 
 Store Store::open(const std::filesystem::path& path) {
     using detail::Snapshot;
@@ -456,4 +472,4 @@ Store::UpdateResult Store::update_snapshot(const std::filesystem::path& path,
     return detail::Snapshot::edit(path, &deletions, &insertions);
 }
 
-}  // namespace tripbit
+}  // namespace triplebit

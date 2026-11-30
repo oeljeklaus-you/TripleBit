@@ -2,7 +2,7 @@
 
 #include "graph.hpp"
 
-namespace tripbit::detail {
+namespace triplebit::detail {
 
 // Returns one when the workload should use the serial cursor.
 std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t worker_limit);
@@ -12,4 +12,4 @@ void scan_parallel(const Graph& graph, Id predicate, std::size_t workers,
                    const std::function<bool(const Triple&)>& consume,
                    QueryProfile::PatternProfile* stats);
 
-}  // namespace tripbit::detail
+}  // namespace triplebit::detail

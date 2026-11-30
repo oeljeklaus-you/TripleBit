@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace tripbit {
+namespace triplebit {
 
 namespace detail { class Graph; }
 
@@ -110,4 +110,4 @@ private:
     std::shared_ptr<const detail::Graph> graph_;
 };
 
-}  // namespace tripbit
+}  // namespace triplebit

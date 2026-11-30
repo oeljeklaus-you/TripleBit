@@ -1,4 +1,4 @@
-#include "tripbit.hpp"
+#include "triplebit.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -20,7 +20,7 @@ double elapsed(Clock::time_point start) {
 int main(int argc, char** argv) {
     try {
         if (argc != 3 && argc != 4) {
-            std::cerr << "Usage: tripbit_bench <triples.nt> <new-snapshot.tb> [threads]\n";
+            std::cerr << "Usage: triplebit_bench <triples.nt> <new-snapshot.tb> [threads]\n";
             return 2;
         }
         std::size_t threads = 1;
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
             const auto end = value.data() + value.size();
             const auto parsed = std::from_chars(value.data(), end, threads);
             if (parsed.ec != std::errc{} || parsed.ptr != end ||
-                threads == 0 || threads > tripbit::Store::max_query_workers) {
+                threads == 0 || threads > triplebit::Store::max_query_workers) {
                 throw std::invalid_argument("thread count must be in 1..64");
             }
         }
@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
         if (!input) throw std::runtime_error("cannot open benchmark input");
         {
             auto start = Clock::now();
-            const auto store = tripbit::Store::build(input);
+            const auto store = triplebit::Store::build(input);
             std::cout << "triples " << store.size() << '\n'
                       << "build_s " << elapsed(start) << '\n';
             start = Clock::now();
@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
                       << "snapshot_bytes " << std::filesystem::file_size(path) << '\n';
         }
         auto start = Clock::now();
-        const auto store = tripbit::Store::open(path);
+        const auto store = triplebit::Store::open(path);
         std::cout << "open_s " << elapsed(start) << '\n'
                   << "query_threads " << threads << '\n';
 
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
         };
         for (const auto& [name, query_text] : workloads) {
             std::istringstream query_input{std::string(query_text)};
-            const auto query = tripbit::parse_query(query_input);
+            const auto query = triplebit::parse_query(query_input);
             std::uint64_t expected = 0;
             store.select_parallel(query, [&](const auto&) { ++expected; }, threads);
             start = Clock::now();
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
                       << name << "_mean_s " << elapsed(start) / repetitions << '\n';
         }
     } catch (const std::exception& error) {
-        std::cerr << "tripbit_bench: " << error.what() << '\n';
+        std::cerr << "triplebit_bench: " << error.what() << '\n';
         return 1;
     }
 }

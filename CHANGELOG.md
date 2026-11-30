@@ -4,6 +4,10 @@
 
 ### Database behavior
 
+- Renamed the database, CLI, C++ API and build targets to TripleBit.
+  The reader opens existing snapshots. Newly written snapshots use the
+  `TRIPLEBIT` signature.
+
 - Added `explain` and `profile` for SELECT and ASK, with initial pattern
   estimates and actual per-phase row and chunk counts.
 - Added optional parallel SO chunk decoding for eligible SELECT scans via

@@ -1,4 +1,4 @@
-#include "tripbit.hpp"
+#include "triplebit.hpp"
 
 #include <charconv>
 #include <fstream>
@@ -9,18 +9,18 @@ namespace {
 
 void usage(std::ostream& out) {
     out << "Usage:\n"
-        << "  tripbit build <triples.nt|-> <database.tb>\n"
-        << "  tripbit insert <database.tb> <triples.nt|->\n"
-        << "  tripbit delete <database.tb> <triples.nt|->\n"
-        << "  tripbit update <database.tb> <delete.nt|-> <insert.nt|->\n"
-        << "  tripbit query <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  tripbit explain <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  tripbit profile <database.tb> <query.rq|-> [--threads <1..64>]\n"
-        << "  tripbit info  <database.tb>\n";
+        << "  triplebit build <triples.nt|-> <database.tb>\n"
+        << "  triplebit insert <database.tb> <triples.nt|->\n"
+        << "  triplebit delete <database.tb> <triples.nt|->\n"
+        << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|->\n"
+        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>]\n"
+        << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>]\n"
+        << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>]\n"
+        << "  triplebit info  <database.tb>\n";
 }
 
-std::string_view strategy_name(tripbit::QueryPlan::Strategy strategy) {
-    using Strategy = tripbit::QueryPlan::Strategy;
+std::string_view strategy_name(triplebit::QueryPlan::Strategy strategy) {
+    using Strategy = triplebit::QueryPlan::Strategy;
     switch (strategy) {
         case Strategy::Empty: return "empty";
         case Strategy::Identity: return "identity";
@@ -33,7 +33,7 @@ std::string_view strategy_name(tripbit::QueryPlan::Strategy strategy) {
     throw std::logic_error("unknown query strategy");
 }
 
-void print_plan(std::ostream& out, const tripbit::Query& query, const tripbit::QueryPlan& plan) {
+void print_plan(std::ostream& out, const triplebit::Query& query, const triplebit::QueryPlan& plan) {
     out << "strategy=" << strategy_name(plan.strategy) << " planned_workers=" << plan.workers;
     if (plan.first_pattern) out << " initial_pattern=" << *plan.first_pattern + 1;
     out << '\n';
@@ -51,13 +51,13 @@ void print_plan(std::ostream& out, const tripbit::Query& query, const tripbit::Q
     }
 }
 
-void print_profile(std::ostream& out, const tripbit::Query& query, const tripbit::QueryProfile& profile) {
+void print_profile(std::ostream& out, const triplebit::Query& query, const triplebit::QueryProfile& profile) {
     print_plan(out, query, profile.plan);
     out << "actual_workers=" << profile.workers << " solutions=" << profile.solutions
         << " output_rows=" << profile.output_rows << '\n';
     for (std::size_t i = 0; i < profile.patterns.size(); ++i) {
         const auto& pattern = profile.patterns[i];
-        const auto scan = [&](std::string_view phase, const tripbit::QueryProfile::Scan& counters) {
+        const auto scan = [&](std::string_view phase, const triplebit::QueryProfile::Scan& counters) {
             if (counters.opens == 0) return;
             out << "pattern=" << i + 1 << " phase=" << phase << " opens=" << counters.opens
                 << " actual_rows=" << counters.rows << " chunks=" << counters.chunks << '\n';
@@ -73,7 +73,7 @@ void print_profile(std::ostream& out, const tripbit::Query& query, const tripbit
     }
 }
 
-void print_row(const tripbit::Store::Row& row) {
+void print_row(const triplebit::Store::Row& row) {
     for (std::size_t i = 0; i < row.size(); ++i) {
         if (i != 0) std::cout << '\t';
         std::cout << row[i];
@@ -86,7 +86,7 @@ std::size_t query_threads(std::string_view option, std::string_view value) {
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, threads);
     if (option != "--threads" || parsed.ec != std::errc{} || parsed.ptr != end ||
-        threads == 0 || threads > tripbit::Store::max_query_workers) {
+        threads == 0 || threads > triplebit::Store::max_query_workers) {
         throw std::invalid_argument("expected --threads <1..64>");
     }
     return threads;
@@ -112,14 +112,14 @@ int main(int argc, char** argv) {
             usage(std::cout);
         } else if (command == "build" && argc == 4) {
             with_input(argv[2], [&](std::istream& input) {
-                const auto store = tripbit::Store::build(input);
+                const auto store = triplebit::Store::build(input);
                 store.save(argv[3]);
                 std::cerr << "stored " << store.size() << " triples\n";
             });
         } else if ((command == "insert" || command == "delete") && argc == 4) {
-            const auto edit = command == "insert" ? tripbit::Store::Edit::Insert : tripbit::Store::Edit::Delete;
+            const auto edit = command == "insert" ? triplebit::Store::Edit::Insert : triplebit::Store::Edit::Delete;
             with_input(argv[3], [&](std::istream& input) {
-                const auto changed = tripbit::Store::edit_snapshot(argv[2], input, edit);
+                const auto changed = triplebit::Store::edit_snapshot(argv[2], input, edit);
                 std::cerr << (command == "insert" ? "inserted " : "deleted ") << changed << " triples\n";
             });
         } else if (command == "update" && argc == 5) {
@@ -128,32 +128,32 @@ int main(int argc, char** argv) {
             }
             with_input(argv[3], [&](std::istream& deletions) {
                 with_input(argv[4], [&](std::istream& insertions) {
-                    const auto result = tripbit::Store::update_snapshot(argv[2], deletions, insertions);
+                    const auto result = triplebit::Store::update_snapshot(argv[2], deletions, insertions);
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             });
         } else if ((command == "query" || command == "explain" || command == "profile") &&
                    (argc == 4 || argc == 6)) {
             const auto threads = argc == 6 ? query_threads(argv[4], argv[5]) : 1;
-            const auto store = tripbit::Store::open(argv[2]);
+            const auto store = triplebit::Store::open(argv[2]);
             with_input(argv[3], [&](std::istream& input) {
-                const auto query = tripbit::parse_query(input);
+                const auto query = triplebit::parse_query(input);
                 if (command == "explain") {
                     print_plan(std::cout, query, store.explain(query, threads));
                 } else if (command == "profile") {
                     const auto profile = store.profile(query, print_row, threads);
-                    if (query.form == tripbit::Query::Form::Ask) {
+                    if (query.form == triplebit::Query::Form::Ask) {
                         std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
                     }
                     print_profile(std::cerr, query, profile);
-                } else if (query.form == tripbit::Query::Form::Ask) {
+                } else if (query.form == triplebit::Query::Form::Ask) {
                     std::cout << (store.ask(query) ? "true" : "false") << '\n';
                 } else {
                     store.select_parallel(query, print_row, threads);
                 }
             });
         } else if (command == "info" && argc == 3) {
-            std::cout << "triples\t" << tripbit::Store::open(argv[2]).size() << '\n';
+            std::cout << "triples\t" << triplebit::Store::open(argv[2]).size() << '\n';
         } else {
             usage(std::cerr);
             return 2;
@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
         std::cout.flush();
         if (!std::cout) throw std::runtime_error("output write failed");
     } catch (const std::exception& error) {
-        std::cerr << "tripbit: " << error.what() << '\n';
+        std::cerr << "triplebit: " << error.what() << '\n';
         return 1;
     }
 }

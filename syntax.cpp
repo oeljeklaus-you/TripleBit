@@ -1,5 +1,5 @@
 #include "syntax.hpp"
-#include "tripbit.hpp"
+#include "triplebit.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace tripbit {
+namespace triplebit {
 namespace {
 
 bool space(int ch) {
@@ -225,4 +225,4 @@ Query parse_query(std::istream& input) {
     return query;
 }
 
-}  // namespace tripbit
+}  // namespace triplebit

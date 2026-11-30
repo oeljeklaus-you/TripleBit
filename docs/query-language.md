@@ -1,8 +1,8 @@
 # Query language and triple input
 
-TripBit queries one RDF graph stored in a snapshot. The CLI accepts the
-supported SPARQL subset shown below. The same parser is available to embedded
-callers as `tripbit::parse_query(std::istream&)`.
+TripleBit queries one RDF graph stored in a snapshot. The CLI accepts the
+supported SPARQL subset shown below. Embedded callers can include
+`triplebit.hpp` and use `triplebit::parse_query(std::istream&)`.
 
 ## Query forms
 
@@ -86,8 +86,8 @@ batches. Early completion and callback exceptions stop and join the workers.
 ## Query plans and profiles
 
 ```sh
-tripbit explain graph.tb query.rq --threads 4
-tripbit profile graph.tb query.rq --threads 4
+triplebit explain graph.tb query.rq --threads 4
+triplebit profile graph.tb query.rq --threads 4
 ```
 
 Both commands accept SELECT or ASK and support `-` for standard input.

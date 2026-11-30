@@ -1,6 +1,6 @@
 # Roadmap
 
-TripBit is an embedded C++20 RDF store. Apache Jena TDB2 is the closest
+TripleBit is an embedded C++20 RDF store. Apache Jena TDB2 is the closest
 comparison for RDF storage, SPARQL and transaction behavior. MonetDB is a
 column-oriented SQL analytics reference for single-node execution and query
 parallelism. Neo4j is a property-graph reference for query diagnostics and
