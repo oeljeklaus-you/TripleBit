@@ -15,6 +15,22 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - run: python3 tests/lubm.py build/tripbit
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compare LUBM queries with Jena TDB2
+        if: runner.os == 'Linux'
+        run: |
+          archive=apache-jena-5.4.0.tar.gz
+          curl -fsSL --retry 3 "https://archive.apache.org/dist/jena/binaries/$archive" -o "$RUNNER_TEMP/$archive"
+          cd "$RUNNER_TEMP"
+          echo "0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed  $archive" | sha512sum -c -
+          tar -xzf "$archive"
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/lubm.py build/tripbit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
 
   sanitizer:
     runs-on: ubuntu-latest

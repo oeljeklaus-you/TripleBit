@@ -83,6 +83,74 @@ Rows reference(const std::set<Triple>& triples, const tripbit::Query& query) {
     return rows;
 }
 
+void diagnostics() {
+    using Strategy = tripbit::QueryPlan::Strategy;
+    const auto store = build(
+        "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
+        "<urn:b> <urn:q> <urn:d> .\n<urn:c> <urn:q> <urn:d> .\n");
+    const auto traversal = parse("SELECT DISTINCT ?end { <urn:a> <urn:p> ?hop . ?hop ?p ?end }");
+    const auto plan = store.explain(traversal, 8);
+    require(plan.strategy == Strategy::SemiJoin && plan.workers == 1 && plan.first_pattern == 0,
+            "adaptive join plan selects the bound pattern first");
+    require(plan.patterns[0].estimated_rows == 2 && plan.patterns[0].so_chunks == 1 &&
+            plan.patterns[1].estimated_rows == 4 && plan.patterns[1].so_chunks == 2,
+            "plan derives row and chunk counts from existing indexes");
+
+    Rows rows;
+    const auto emit = [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); };
+    const auto prof = store.profile(traversal, emit, 8);
+    const auto& seed = prof.patterns[0];
+    const auto& adjacent = prof.patterns[1];
+    require(prof.workers == 1 && prof.solutions == 2 && prof.output_rows == 1 &&
+            rows == run(store, traversal), "profile preserves DISTINCT and reports complete bindings");
+    require(seed.reduction.opens == 1 && seed.reduction.rows == 2 && seed.reduction.chunks == 1 &&
+            adjacent.reduction.opens == 2 && adjacent.reduction.rows == 2 &&
+            adjacent.reduction.chunks == 2, "semi-join reduction counts both seed scans and probes");
+    require(adjacent.probe.opens == 2 && adjacent.probe.rows == 2 && adjacent.probe.chunks == 2,
+            "indexed join counts repeated chunk visits");
+
+    const auto merge = parse("SELECT ?hop { <urn:a> <urn:p> ?hop . ?hop <urn:q> <urn:d> }");
+    rows.clear();
+    const auto joined = store.profile(merge, emit);
+    std::sort(rows.begin(), rows.end());
+    require(joined.plan.strategy == Strategy::MergeJoin && joined.output_rows == 2 && rows == run(store, merge),
+            "merge join profile preserves results");
+    for (const auto& pattern : joined.patterns) {
+        require(pattern.merge.opens == 1 && pattern.merge.rows == 2 && pattern.merge.chunks == 1 &&
+                pattern.group_opens == 2 && pattern.group_rows == 2 && pattern.probe.opens == 0,
+                "merge scans and reads from buffered groups have separate counters");
+    }
+    const auto os = store.explain(parse("SELECT ?s { ?s <urn:q> <urn:d> }"));
+    require(os.patterns[0].os_chunks == 1 && os.patterns[0].so_chunks == 0, "OS plan");
+    const auto missing = store.profile(parse("ASK { ?s <urn:missing> ?o }"), {}, 8);
+    require(missing.plan.strategy == Strategy::Empty && missing.workers == 0 &&
+            missing.plan.patterns[0].estimated_rows == 0 && missing.output_rows == 0, "missing constant plan");
+    const auto identity = store.profile(parse("ASK { }"), {}, 8);
+    require(identity.plan.strategy == Strategy::Identity && identity.workers == 1 &&
+            identity.solutions == 1 && identity.output_rows == 1, "empty BGP profile");
+    const auto zero = store.profile(parse("SELECT * { ?s ?p ?o } LIMIT 0"), {});
+    require(zero.plan.strategy == Strategy::Empty && zero.solutions == 0 &&
+            zero.patterns[0].probe.opens == 0, "zero limit skips all operators");
+    const auto ask = store.profile(parse("ASK { ?s <urn:p> ?o }"), {}, 8);
+    require(ask.workers == 1 && ask.output_rows == 1 && ask.patterns[0].probe.rows == 1,
+            "ASK profile stops after the first match");
+
+    std::ostringstream data;
+    for (int i = 0; i < 8193; ++i) data << "<urn:s" << i << "> <urn:p> <urn:o> .\n";
+    const auto large = build(data.str());
+    const auto full = large.profile(parse("SELECT * { ?s <urn:p> ?o }"), [](const auto&) {}, 8);
+    require(full.plan.strategy == Strategy::ParallelScan && full.workers == 3 &&
+            full.plan.patterns[0].so_chunks == 9 && full.patterns[0].parallel.chunks == 9 &&
+            full.patterns[0].parallel.rows == 8193 && full.patterns[0].parallel_decoded_rows == 8193 &&
+            full.output_rows == 8193, "parallel profile reports selected workers and completed batches");
+    const auto limited = large.profile(parse("SELECT * { ?s <urn:p> ?o } LIMIT 1024"), [](const auto&) {}, 8);
+    const auto& parallel = limited.patterns[0];
+    require(limited.output_rows == 1024 && parallel.parallel.rows == 1024 &&
+            parallel.parallel.chunks >= 4 && parallel.parallel.chunks <= 9 &&
+            parallel.parallel_decoded_rows >= 4096 && parallel.parallel_decoded_rows <= 8193,
+            "parallel profile distinguishes speculative decoding from caller consumption");
+}
+
 void semantics() {
     const auto store = build(
         "<g:a> <g:p> <g:b> .\n<g:a> <g:p> <g:b> .\n<g:a> <g:p> <g:c> .\n"
@@ -409,6 +477,7 @@ void snapshot() {
 int main() {
     try {
         semantics();
+        diagnostics();
         predicate_matrix();
         high_degree_star();
         parallel_scan();

@@ -7,17 +7,28 @@
 #include <thread>
 
 namespace tripbit::detail {
+namespace {
 
-bool scan_parallel(const Graph& graph, Id predicate, std::size_t worker_limit,
-                   const std::function<bool(const Triple&)>& consume) {
-    constexpr std::size_t chunks_per_batch = 4;
+constexpr std::size_t chunks_per_batch = 4;
+
+std::size_t batch_count(std::size_t chunks) {
+    return chunks / chunks_per_batch + (chunks % chunks_per_batch != 0);
+}
+
+}  // namespace
+
+std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t worker_limit) {
     constexpr std::size_t min_scan_rows = 8192;
-    if (graph.estimate(0, predicate, 0) < min_scan_rows) return false;
+    if (graph.estimate(0, predicate, 0) < min_scan_rows) return 1;
+    return std::max(std::size_t{1}, std::min(worker_limit, batch_count(graph.scan_chunk_count(predicate))));
+}
 
+void scan_parallel(const Graph& graph, Id predicate, std::size_t worker_count,
+                   const std::function<bool(const Triple&)>& consume,
+                   QueryProfile::PatternProfile* stats) {
     const auto chunks = graph.scan_chunks(predicate);
-    const auto batches = (chunks.size() - 1) / chunks_per_batch + 1;
-    const auto worker_count = std::min(worker_limit, batches);
-    if (worker_count < 2) return false;
+    const auto batches = batch_count(chunks.size());
+    if (stats) ++stats->parallel.opens;
 
     struct Mailbox {
         std::mutex mutex;
@@ -25,6 +36,8 @@ bool scan_parallel(const Graph& graph, Id predicate, std::size_t worker_limit,
         bool ready = false;
         std::vector<Triple> rows;
         std::exception_ptr error;
+        std::uint64_t decoded_rows = 0;
+        std::uint64_t decoded_chunks = 0;
     };
     std::vector<Mailbox> mailboxes(worker_count);
     // Destroy the threads before the mailboxes, including when consume throws
@@ -44,6 +57,10 @@ bool scan_parallel(const Graph& graph, Id predicate, std::size_t worker_limit,
                     const auto first = batch * chunks_per_batch;
                     const auto last = first + std::min(chunks_per_batch, chunks.size() - first);
                     for (auto i = first; i < last; ++i) chunks[i].append_to(mailbox.rows);
+                    if (stats) {
+                        mailbox.decoded_rows += mailbox.rows.size();
+                        mailbox.decoded_chunks += last - first;
+                    }
                 } catch (...) {
                     mailbox.error = std::current_exception();
                 }
@@ -59,7 +76,8 @@ bool scan_parallel(const Graph& graph, Id predicate, std::size_t worker_limit,
     }
 
     std::vector<Triple> rows;
-    for (std::size_t batch = 0; batch < batches; ++batch) {
+    bool done = false;
+    for (std::size_t batch = 0; batch < batches && !done; ++batch) {
         auto& mailbox = mailboxes[batch % worker_count];
         {
             std::unique_lock lock(mailbox.mutex);
@@ -70,11 +88,22 @@ bool scan_parallel(const Graph& graph, Id predicate, std::size_t worker_limit,
         }
         mailbox.changed.notify_all();
         for (const auto& triple : rows) {
-            if (consume(triple)) return true;
+            if (stats) ++stats->parallel.rows;
+            if (consume(triple)) {
+                done = true;
+                break;
+            }
         }
         rows.clear();
     }
-    return true;
+    for (auto& thread : threads) thread.request_stop();
+    threads.clear();
+    if (stats) {
+        for (const auto& mailbox : mailboxes) {
+            stats->parallel.chunks += mailbox.decoded_chunks;
+            stats->parallel_decoded_rows += mailbox.decoded_rows;
+        }
+    }
 }
 
 }  // namespace tripbit::detail

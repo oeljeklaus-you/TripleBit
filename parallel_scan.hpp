@@ -4,9 +4,12 @@
 
 namespace tripbit::detail {
 
-// Returns false when the workload is too small to justify workers.
+// Returns one when the workload should use the serial cursor.
+std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t worker_limit);
+
 // A true result from consume ends the scan and stops the workers.
-bool scan_parallel(const Graph& graph, Id predicate, std::size_t workers,
-                   const std::function<bool(const Triple&)>& consume);
+void scan_parallel(const Graph& graph, Id predicate, std::size_t workers,
+                   const std::function<bool(const Triple&)>& consume,
+                   QueryProfile::PatternProfile* stats);
 
 }  // namespace tripbit::detail

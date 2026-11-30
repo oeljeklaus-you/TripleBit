@@ -21,6 +21,7 @@ public:
     Id lookup(const std::string& term) const;
     std::string_view term(Id id) const { return dictionary_[id]; }
     std::uint64_t estimate(Id subject, Id predicate, Id object) const;
+    std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;
 
 private:
@@ -125,14 +126,17 @@ class Graph::Cursor {
 public:
     // Reset before reading. Zero denotes an unbound position. The order
     // preference applies when neither endpoint is bound.
-    void reset(const Graph& graph, Triple terms, bool prefer_object = false);
+    void reset(const Graph& graph, Triple terms, bool prefer_object = false,
+               QueryProfile::Scan* stats = nullptr);
     bool next(Triple& triple);
+    QueryPlan::PatternPlan describe() &&;
 
 private:
     void range(const Block& block);
     bool next_bucket();
 
     const Graph* graph_ = nullptr;
+    QueryProfile::Scan* stats_ = nullptr;
     Triple filter{};
     Buckets::const_iterator bucket, bucket_end;
     const Posting* subjects = nullptr;

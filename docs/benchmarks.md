@@ -82,3 +82,30 @@ in one benchmark invocation per worker limit. The callback counted all
 The scan workers overlapped chunk decoding with serial result processing.
 This run showed similar scan times from 2 to 8 workers. The star and cycle
 queries used the serial join executor at every setting.
+
+## LUBM query correctness
+
+Run the fixture suite from the project root after building the CLI.
+
+```sh
+python3 tests/lubm.py build/tripbit
+```
+
+It checks basic graph patterns adapted from LUBM Q1, Q2, Q9 and Q14 on a
+small explicit N-Triples fixture. It also checks projected duplicates,
+DISTINCT, and both ASK outcomes. SELECT rows are compared as multisets, so
+row order is ignored and multiplicity is preserved. The fixture has
+positive matches for both cyclic queries and includes edges that must be
+rejected. It tests query correctness on asserted triples without OWL inference.
+
+To check the same results against [Apache Jena TDB2](https://jena.apache.org/documentation/tdb2/tdb2_cmds.html),
+pass the `bin` directory of a Jena binary distribution. Optionally supply
+generator output converted to a single N-Triples file. When the file uses
+another LUBM vocabulary namespace, supply it with `--ontology`.
+
+```sh
+python3 tests/lubm.py build/tripbit --jena-bin /path/to/apache-jena/bin
+python3 tests/lubm.py build/tripbit --jena-bin /path/to/apache-jena/bin --data /path/to/lubm.nt
+```
+
+[LUBM query definitions](https://swat.cse.lehigh.edu/projects/lubm/queries-sparql.txt)

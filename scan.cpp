@@ -17,6 +17,16 @@ std::size_t partition_point(std::size_t first, std::size_t last, Predicate befor
 
 }  // namespace
 
+std::size_t Graph::scan_chunk_count(Id predicate) const {
+    if (predicate != 0) {
+        const auto bucket = buckets_.find(predicate);
+        return bucket == buckets_.end() ? 0 : bucket->second.so.blocks.size();
+    }
+    std::size_t count = 0;
+    for (const auto& entry : buckets_) count += entry.second.so.blocks.size();
+    return count;
+}
+
 std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
     std::vector<ScanChunk> chunks;
     auto bucket = predicate == 0 ? buckets_.begin() : buckets_.find(predicate);
@@ -37,9 +47,12 @@ void Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
     }
 }
 
-void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object) {
+void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
+                          QueryProfile::Scan* stats) {
     *this = Cursor{};
     graph_ = &graph;
+    stats_ = stats;
+    if (stats_) ++stats_->opens;
     filter = terms;
     object_order = prefer_object;
     bucket = graph.buckets_.begin();
@@ -71,11 +84,13 @@ bool Graph::Cursor::next(Triple& triple) {
             const auto& block = direction->blocks[block_index - 1];
             const auto [key, value] = block.decode(offset);
             ++row;
+            if (stats_) ++stats_->rows;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
             return true;
         }
         if (direction != nullptr && block_index < block_end) {
             const auto& block = direction->blocks[block_index++];
+            if (stats_) ++stats_->chunks;
             range(block);
             if (row < end) {
                 offset = block.restarts[row / Block::restart_interval];
@@ -87,6 +102,15 @@ bool Graph::Cursor::next(Triple& triple) {
         }
         if (!next_bucket()) return false;
     }
+}
+
+QueryPlan::PatternPlan Graph::Cursor::describe() && {
+    QueryPlan::PatternPlan plan;
+    while (next_bucket()) {
+        auto& chunks = reversed ? plan.os_chunks : plan.so_chunks;
+        chunks += block_end - block_index;
+    }
+    return plan;
 }
 
 void Graph::Cursor::range(const Block& block) {

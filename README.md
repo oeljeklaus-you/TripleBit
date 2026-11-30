@@ -54,6 +54,10 @@ Use this option on a larger snapshot to run a parallel scan. The example
 graph is small enough to use the serial path. See the
 [scan eligibility and API contract](docs/query-language.md#parallel-scans).
 
+Use `tripbit explain` to see the initial query plan and `tripbit profile`
+to run it with per-phase counts. Both accept the same arguments as
+`tripbit query`. [Query plans and profiles](docs/query-language.md#query-plans-and-profiles)
+
 ## Scope
 
 TripBit loads the graph into RAM. Effective edits publish a complete

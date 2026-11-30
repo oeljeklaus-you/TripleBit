@@ -82,3 +82,34 @@ bound endpoints, repeated variables and smaller scans use the serial path.
 Workers decode disjoint SO chunk batches. Results are delivered from the
 calling thread, which applies projection, `DISTINCT` and `LIMIT` across all
 batches. Early completion and callback exceptions stop and join the workers.
+
+## Query plans and profiles
+
+```sh
+tripbit explain graph.tb query.rq --threads 4
+tripbit profile graph.tb query.rq --threads 4
+```
+
+Both commands accept SELECT or ASK and support `-` for standard input.
+The optional worker limit follows the rules for ordinary queries. `explain`
+prints the selected strategy and initial pattern estimates to stdout without
+executing the query operators. Opening the snapshot still follows the usual
+validation path. `profile` runs the query with instrumentation, writes the
+regular results to stdout, and prints the plan and counters to stderr.
+
+| Field | Meaning |
+| --- | --- |
+| `estimated_rows` | Cardinality estimate for each triple pattern with its query constants. Estimates precede repeated-variable checks, domain filtering and bindings from other patterns. |
+| `so_chunks`, `os_chunks` | Candidate chunks for that initial access, counted by direction. Runtime bindings can change the direction and candidate range. |
+| `initial_pattern` | One-based choice for the first indexed probe before optional domain reduction. The join chooses subsequent patterns using current bindings. |
+| `planned_workers`, `actual_workers` | Selected scan worker count. Serial execution counts as one and an empty plan counts as zero. The caller that delivers parallel results is excluded. |
+| `opens`, `actual_rows`, `chunks` | Per-phase cursor starts, candidate rows delivered to the consuming operator, and chunk visits. Repeated visits to a chunk are counted each time. |
+| `parallel_decoded_rows` | Rows decoded by workers. With early termination, workers can decode more rows than the caller consumes. Parallel chunks count all decoded chunks. |
+| `solutions`, `output_rows` | Complete bindings seen and rows emitted after projection deduplication. Both count up to early termination. ASK reports one on success and zero on failure. |
+
+The runtime phases are `reduction` for semi-join scans and existence
+probes, `merge` for ordered merge inputs, `probe` for indexed lookup,
+`group` for buffered merge rows, and `parallel` for worker scans. Group
+reads report zero chunk visits because their rows are already decoded.
+The report lists phases that opened an input. Embedded callers can use
+`Store::explain` and `Store::profile` to get the structured counters.

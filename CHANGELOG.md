@@ -4,6 +4,8 @@
 
 ### Database behavior
 
+- Added `explain` and `profile` for SELECT and ASK, with initial pattern
+  estimates and actual per-phase row and chunk counts.
 - Added optional parallel SO chunk decoding for eligible SELECT scans via
   `--threads` and `Store::select_parallel`. Query callbacks and global result
   semantics stay on the calling thread.

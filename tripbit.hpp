@@ -36,6 +36,41 @@ struct Query {
 
 Query parse_query(std::istream& input);
 
+struct QueryPlan {
+    enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin };
+    struct PatternPlan {
+        std::uint64_t estimated_rows = 0;
+        std::uint64_t so_chunks = 0;
+        std::uint64_t os_chunks = 0;
+    };
+    Strategy strategy = Strategy::Empty;
+    std::size_t workers = 0;  // Serial execution counts as one.
+    std::optional<std::size_t> first_pattern;  // Zero-based input index for an indexed scan/join.
+    std::vector<PatternPlan> patterns;
+};
+
+struct QueryProfile {
+    struct Scan {
+        std::uint64_t opens = 0;
+        std::uint64_t rows = 0;
+        std::uint64_t chunks = 0;
+    };
+    struct PatternProfile {
+        Scan reduction;
+        Scan merge;
+        Scan probe;
+        Scan parallel;
+        std::uint64_t parallel_decoded_rows = 0;
+        std::uint64_t group_opens = 0;
+        std::uint64_t group_rows = 0;
+    };
+    QueryPlan plan;
+    std::size_t workers = 0;
+    std::uint64_t solutions = 0;  // Complete bindings seen before projection deduplication.
+    std::uint64_t output_rows = 0;  // ASK counts one row on true, zero on false.
+    std::vector<PatternProfile> patterns;
+};
+
 // Immutable after construction. The ordinary read API runs on the calling thread.
 class Store {
 public:
@@ -63,6 +98,10 @@ public:
     void select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers) const;
     bool ask(const Query& query) const;
+    QueryPlan explain(const Query& query, std::size_t workers = 1) const;
+    // SELECT emits result rows. ASK is true when output_rows is one.
+    QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
+                         std::size_t workers = 1) const;
     std::uint64_t size() const;
 
 private:
