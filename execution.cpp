@@ -1,0 +1,406 @@
+#include "graph.hpp"
+#include "parallel_scan.hpp"
+
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <limits>
+#include <stdexcept>
+#include <unordered_set>
+
+namespace tripbit {
+namespace {
+
+using detail::Graph;
+using detail::Triple;
+
+struct Operand {
+    std::size_t slot;
+    Id constant;
+    bool variable;
+};
+using Pattern = std::array<Operand, 3>;
+
+bool same_variables(const Pattern& pattern, const Triple& triple) {
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        if (!pattern[i].variable) continue;
+        for (std::size_t j = 0; j < i; ++j) {
+            if (pattern[j].variable && pattern[j].slot == pattern[i].slot &&
+                triple[j] != triple[i]) return false;
+        }
+    }
+    return true;
+}
+
+struct RowHash {
+    std::size_t operator()(const std::vector<Id>& row) const {
+        std::size_t hash = 0;
+        for (const auto id : row) {
+            hash ^= std::hash<Id>{}(id) + 0x9e3779b9U + (hash << 6) + (hash >> 2);
+        }
+        return hash;
+    }
+};
+
+using Domains = std::unordered_map<std::size_t, std::unordered_set<Id>>;
+
+std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
+    // A common S/O variable and fixed predicates make every scan naturally ordered
+    // on the join key, including scans where the other endpoint is bound.
+    if (patterns.size() > 1 && !patterns.front()[1].variable) {
+        for (const auto endpoint : {0U, 2U}) {
+            const auto& candidate = patterns.front()[endpoint];
+            if (!candidate.variable) continue;
+            const auto slot = candidate.slot;
+            const auto supports_merge = [&](const Pattern& pattern) {
+                return !pattern[1].variable &&
+                       ((pattern[0].variable && pattern[0].slot == slot) ||
+                        (pattern[2].variable && pattern[2].slot == slot));
+            };
+            if (std::all_of(patterns.begin(), patterns.end(), supports_merge)) {
+                return slot;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
+                    std::size_t slot_count, Domains& domains) {
+    struct Incident {
+        std::size_t pattern, endpoint;
+        std::uint64_t estimate;
+    };
+    std::vector<std::vector<Incident>> incidents(slot_count);
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        const auto& pattern = patterns[i];
+        const auto count = storage.estimate(pattern[0].constant, pattern[1].constant, pattern[2].constant);
+        if (count == 0) return false;
+        for (std::size_t endpoint = 0; endpoint < pattern.size(); ++endpoint) {
+            const auto& term = pattern[endpoint];
+            if (!term.variable) continue;
+            auto& incident = incidents[term.slot];
+            if (incident.empty() || incident.back().pattern != i) {
+                incident.push_back({i, endpoint, count});
+            }
+        }
+    }
+    // Only initialize selective domains. The final join remains streaming,
+    // and a fixed budget bounds the extra work and memory of reduction.
+    std::vector<std::size_t> shared;
+    for (std::size_t slot = 0; slot < incidents.size(); ++slot) {
+        auto& incident = incidents[slot];
+        if (incident.size() < 2) continue;
+        std::stable_sort(incident.begin(), incident.end(), [](const auto& a, const auto& b) {
+            return a.estimate < b.estimate;
+        });
+        shared.push_back(slot);
+    }
+    std::stable_sort(shared.begin(), shared.end(), [&](auto a, auto b) {
+        return incidents[a].front().estimate < incidents[b].front().estimate;
+    });
+    std::uint64_t scan_budget = 4096;
+    std::uint64_t probe_budget = 8192;
+    const auto scan_values = [](const Pattern& pattern, std::size_t slot, Id value) {
+        Triple values{};
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            values[i] = operand.variable && operand.slot == slot ? value : operand.constant;
+        }
+        return values;
+    };
+    const auto matches_domains = [&](const Pattern& pattern, const Triple& triple, std::size_t current) {
+        if (!same_variables(pattern, triple)) return false;
+        for (std::size_t i = 0; i < pattern.size(); ++i) {
+            const auto& operand = pattern[i];
+            if (!operand.variable || operand.slot == current) continue;
+            const auto domain = domains.find(operand.slot);
+            if (domain != domains.end() && !domain->second.contains(triple[i])) return false;
+        }
+        return true;
+    };
+    for (const auto slot : shared) {
+        const auto& incident = incidents[slot];
+        const auto& seed = incident.front();
+        if (seed.estimate > scan_budget) break;
+        scan_budget -= seed.estimate;
+        const auto& pattern = patterns[seed.pattern];
+        auto& domain = domains[slot];
+        Graph::Cursor cursor;
+        cursor.reset(storage, scan_values(pattern, slot, 0));
+        Triple triple{};
+        while (cursor.next(triple)) {
+            if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
+        }
+        for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
+            if (domain.size() > probe_budget) break;
+            probe_budget -= domain.size();
+            const auto& adjacent = patterns[edge->pattern];
+            std::erase_if(domain, [&](Id candidate) {
+                cursor.reset(storage, scan_values(adjacent, slot, candidate));
+                while (cursor.next(triple)) {
+                    if (matches_domains(adjacent, triple, slot)) return false;
+                }
+                return true;
+            });
+        }
+        if (domain.empty()) return false;
+    }
+    return true;
+}
+
+void execute_query(const Graph& storage, const Query& query,
+                   const std::function<void(const Store::Row&)>& emit, std::size_t workers = 1) {
+    std::vector<Pattern> patterns;
+    patterns.reserve(query.patterns.size());
+    std::unordered_map<std::string, std::size_t> slots;
+    bool missing_constant = false;
+    for (const auto& source : query.patterns) {
+        Pattern pattern{};
+        const std::array terms{&source.subject, &source.predicate, &source.object};
+        for (std::size_t i = 0; i < terms.size(); ++i) {
+            const auto& term = *terms[i];
+            if (term.variable) {
+                const auto found = slots.try_emplace(term.text, slots.size()).first;
+                pattern[i] = {found->second, 0, true};
+            } else if (const auto found = storage.lookup(term.text); found != 0) {
+                pattern[i] = {0, found, false};
+            } else {
+                missing_constant = true;
+            }
+        }
+        patterns.push_back(pattern);
+    }
+
+    std::vector<std::size_t> projection;
+    for (const auto& name : query.projection) {
+        const auto found = slots.find(name);
+        if (found == slots.end()) throw std::invalid_argument("unbound projected variable ?" + name);
+        projection.push_back(found->second);
+    }
+    if (missing_constant || query.limit == 0) return;
+
+    struct Frame {
+        Graph::Cursor cursor;
+        std::size_t pattern = 0;
+        std::size_t next_row = 0;
+        std::array<std::size_t, 3> introduced{};
+        std::size_t introduced_count = 0;
+    };
+    std::vector<Frame> frames(patterns.size());
+    std::vector<bool> chosen(patterns.size(), false);
+    std::vector<Id> bindings(slots.size(), 0);
+    using Groups = std::vector<std::vector<Triple>>;
+    const auto start = [&](Frame& frame, const Groups* groups) {
+        auto best = std::numeric_limits<std::uint64_t>::max();
+        unsigned best_bound = 0;
+        Triple best_values{};
+        frame.pattern = patterns.size();
+        for (std::size_t i = 0; i < patterns.size(); ++i) {
+            if (chosen[i]) continue;
+            Triple values{};
+            unsigned bound = 0;
+            for (std::size_t j = 0; j < values.size(); ++j) {
+                const auto& operand = patterns[i][j];
+                values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
+                bound += values[j] != 0;
+            }
+            const auto cardinality = groups == nullptr ? storage.estimate(values[0], values[1], values[2])
+                                                      : (*groups)[i].size();
+            if (frame.pattern == patterns.size() || cardinality < best ||
+                (cardinality == best && bound > best_bound)) {
+                frame.pattern = i;
+                best = cardinality;
+                best_bound = bound;
+                best_values = values;
+            }
+            if (best == 0) return false;
+        }
+        if (groups == nullptr) frame.cursor.reset(storage, best_values);
+        frame.next_row = 0;
+        chosen[frame.pattern] = true;
+        return true;
+    };
+
+    Store::Row row(projection.size());
+    std::vector<Id> projected(projection.size());
+    std::unordered_set<std::vector<Id>, RowHash> seen;
+    const bool existence_only = query.form == Query::Form::Ask;
+    auto remaining = query.limit;
+    const auto output = [&] {
+        if (existence_only) {
+            emit(row);
+            return true;
+        }
+        for (std::size_t i = 0; i < projection.size(); ++i) {
+            projected[i] = bindings[projection[i]];
+        }
+        if (query.distinct && !seen.insert(projected).second) return false;
+        for (std::size_t i = 0; i < row.size(); ++i) row[i] = storage.term(projected[i]);
+        emit(row);
+        return remaining && --*remaining == 0;
+    };
+
+    if (frames.empty()) {
+        output();
+        return;
+    }
+    if (workers > 1 && patterns.size() == 1) {
+        const auto& pattern = patterns.front();
+        const auto& [subject, predicate, object] = pattern;
+        const auto independent = subject.variable && object.variable && subject.slot != object.slot &&
+            (!predicate.variable || (predicate.slot != subject.slot && predicate.slot != object.slot));
+        if (independent && (!remaining || *remaining >= 1024) &&
+            detail::scan_parallel(storage, predicate.constant, workers, [&](const Triple& triple) {
+                for (std::size_t i = 0; i < pattern.size(); ++i) {
+                    if (pattern[i].variable) bindings[pattern[i].slot] = triple[i];
+                }
+                return output();
+            })) return;
+    }
+    Domains domains;
+    const auto join = [&](const Groups* groups = nullptr) {
+        std::size_t depth = 0;
+        if (!start(frames.front(), groups)) return false;
+        for (;;) {
+            auto& frame = frames[depth];
+            while (frame.introduced_count != 0) {
+                bindings[frame.introduced[--frame.introduced_count]] = 0;
+            }
+            Triple triple{};
+            bool has_row;
+            if (groups == nullptr) {
+                has_row = frame.cursor.next(triple);
+            } else {
+                const auto& rows = (*groups)[frame.pattern];
+                has_row = frame.next_row < rows.size();
+                if (has_row) triple = rows[frame.next_row++];
+            }
+            if (!has_row) {
+                chosen[frame.pattern] = false;
+                if (depth == 0) return false;
+                --depth;
+                continue;
+            }
+            bool consistent = true;
+            for (std::size_t i = 0; i < triple.size(); ++i) {
+                const auto& term = patterns[frame.pattern][i];
+                if (!term.variable) continue;
+                auto& value = bindings[term.slot];
+                if (value == 0) {
+                    const auto domain = domains.find(term.slot);
+                    if (domain != domains.end() && !domain->second.contains(triple[i])) {
+                        consistent = false;
+                        break;
+                    }
+                    value = triple[i];
+                    frame.introduced[frame.introduced_count++] = term.slot;
+                } else if (value != triple[i]) {
+                    consistent = false;
+                    break;
+                }
+            }
+            if (!consistent) continue;
+            if (depth + 1 == frames.size()) {
+                if (output()) return true;
+            } else if (start(frames[depth + 1], groups)) {
+                ++depth;
+            }
+        }
+    };
+
+    struct MergeInput {
+        Graph::Cursor cursor;
+        std::size_t endpoint;
+        Triple triple{};
+
+        Id key() const { return triple[endpoint]; }
+        void advance() {
+            if (!cursor.next(triple)) triple[endpoint] = 0;
+        }
+    };
+    std::vector<MergeInput> scans;
+    const auto hub = merge_key(patterns);
+    if (!hub) {
+        if (reduce_domains(storage, patterns, slots.size(), domains)) join();
+        return;
+    }
+
+    auto smallest = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t largest = 0;
+    for (const auto& pattern : patterns) {
+        const Triple values{pattern[0].constant, pattern[1].constant, pattern[2].constant};
+        const auto count = storage.estimate(values[0], values[1], values[2]);
+        smallest = std::min(smallest, count);
+        largest = std::max(largest, count);
+        const bool subject_hub = pattern[0].variable && pattern[0].slot == *hub;
+        auto& scan = scans.emplace_back(MergeInput{Graph::Cursor{}, subject_hub ? 0U : 2U});
+        scan.cursor.reset(storage, values, !subject_hub);
+    }
+    if (smallest == 0) return;
+    // Probe directly when a selective input can drive a much larger input.
+    if (largest / smallest >= 16) {
+        join();
+        return;
+    }
+
+    // Merge on hub ID. Preserve matching groups for the final join, with a
+    // per-input cap so a high-degree hub cannot force materialization.
+    constexpr std::size_t row_budget = 4096;
+    const auto per_input = row_budget / scans.size();
+    Groups groups(scans.size());
+    for (auto& scan : scans) scan.advance();
+    Id target = 1;
+    for (;;) {
+        bool converged = true;
+        for (auto& scan : scans) {
+            while (scan.key() != 0 && scan.key() < target) scan.advance();
+            if (scan.key() == 0) return;
+            if (scan.key() > target) {
+                target = scan.key();
+                converged = false;
+            }
+        }
+        if (!converged) continue;
+
+        bool buffered = true;
+        for (std::size_t i = 0; i < scans.size() && buffered; ++i) {
+            auto& group = groups[i];
+            auto& scan = scans[i];
+            group.clear();
+            while (scan.key() == target && group.size() < per_input) {
+                group.push_back(scan.triple);
+                scan.advance();
+            }
+            buffered = scan.key() != target;
+        }
+        bindings[*hub] = target;
+        if (join(buffered ? &groups : nullptr) || target == std::numeric_limits<Id>::max()) return;
+        ++target;
+    }
+}
+
+}  // namespace
+
+void Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {
+    select_parallel(query, emit, 1);
+}
+
+void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
+                            std::size_t workers) const {
+    if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+    if (workers == 0 || workers > max_query_workers) {
+        throw std::invalid_argument("thread count must be in 1..64");
+    }
+    const auto graph = graph_;  // Keep the graph alive across callbacks.
+    execute_query(*graph, query, emit, workers);
+}
+
+bool Store::ask(const Query& query) const {
+    if (query.form != Query::Form::Ask) throw std::invalid_argument("expected an ASK query");
+    bool matched = false;
+    execute_query(*graph_, query, [&](const Row&) { matched = true; });
+    return matched;
+}
+
+}  // namespace tripbit

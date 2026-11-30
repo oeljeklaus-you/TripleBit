@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased
+
+### Database behavior
+
+- Added optional parallel SO chunk decoding for eligible SELECT scans via
+  `--threads` and `Store::select_parallel`. Query callbacks and global result
+  semantics stay on the calling thread.
+
+- Added batched insert, delete and atomic delete-then-insert operations for
+  snapshot files.
+- Added piecewise fitted ID–Chunk lookup and propagation of selective
+  bindings during the semi-join prepass.
+- Added v3 dictionary prefix compression. The reader continues to accept
+  v1 and v2 snapshots.
+
+### Internal design
+
+- Moved physical graph state behind the public Store interface.
+- Split lexical triple parsing, indexed scanning and query execution into
+  independent components.
+- Kept mutable edits private to snapshot publication. Query-only predicate
+  postings are built for readers and skipped on the edit path.
+
+### Documentation
+
+- Added architecture, query reference, reproducible benchmarks, contribution
+  guidance and the roadmap. Expanded the snapshot compatibility documentation.

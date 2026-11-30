@@ -1,0 +1,84 @@
+# Benchmarks
+
+The local benchmark exercises TripBit with a deterministic synthetic graph.
+Each generated unit contains `<uI> <p> <vI>`, `<uI> <q> <wI>`,
+`<vI> <r> <wI>` and `<wI> <s> <uI>`, with a distinct integer `I` per
+unit. This graph is useful for regressions. The paper's LUBM, UniProt and
+BTC datasets and results are separate workloads.
+
+## Reproduce
+
+Run from the project root with a C++20 compiler, GNU Make and Python 3.
+
+```sh
+make build/tripbit_bench
+bench_dir=$(mktemp -d)
+python3 tests/generate_benchmark.py 250000 > "$bench_dir/graph.nt"
+build/tripbit_bench "$bench_dir/graph.nt" "$bench_dir/graph.tb"
+```
+
+To compare worker counts, pass `1`, `2`, `4` or `8` as the third argument
+and use a new snapshot path per run. The full scan is eligible for parallel
+decoding. The point, star and cycle workloads continue to use the serial
+executor.
+
+The benchmark accepts a new output path. The build measurement includes
+text parsing, deduplication, encoding and in-memory indexing. Save measures
+snapshot serialization and file and directory sync. Open measures reloading,
+validation and index reconstruction immediately after save, with no cache
+flush. Query parsing happens before timing. Each query runs once to warm up
+and count an initial result, then reports the mean wall time over five runs.
+Query timings include result callbacks that count rows and exclude formatting
+and CLI I/O.
+
+## Workloads and expected results
+
+Compare the reported row counts against this table for 250,000 units. The
+benchmark itself checks that the counts remain stable between iterations.
+
+| Workload | Query | Expected rows |
+| --- | --- | ---: |
+| Full scan | `SELECT * { ?s ?p ?o }` | 1,000,000 |
+| Point lookup | `SELECT * { <u500> <p> <v500> }` | 1 |
+| Star join | `SELECT * { ?u <p> ?v . ?u <q> ?w }` | 250,000 |
+| Cycle join | `SELECT * { ?u <p> ?v . ?v <r> ?w . ?w <s> ?u }` | 250,000 |
+
+The generator and driver live in [generate_benchmark.py](../tests/generate_benchmark.py)
+and [benchmark.cpp](../tests/benchmark.cpp). For comparisons, record the
+TripBit revision, hardware, filesystem, OS, compiler flags, dataset and
+whether the cache was warm. The shipped workload measures steady-state
+in-process queries and one build, save and open per invocation.
+
+## Reference run
+
+One run on macOS 26.3.1 arm64 with Apple Clang 21 and `-O2`, using the
+250,000-unit graph. Results are wall-clock measurements on the local host.
+
+| Metric | Result |
+| --- | ---: |
+| Build and index | 627.0 ms |
+| Durable save | 136.7 ms |
+| Snapshot size | 15,880,597 bytes |
+| Open and rebuild indexes | 352.6 ms |
+| Full scan | 19.3 ms |
+| Point lookup | 2.1 μs |
+| Star join | 15.5 ms |
+| Cycle join | 319.2 ms |
+
+## Parallel full-scan run
+
+The same 1,000,000-triple synthetic workload on macOS arm64 with
+Apple Clang 21 and `-O2`. Each value is the mean of five warm queries
+in one benchmark invocation per worker limit. The callback counted all
+1,000,000 rows. These measurements exclude CLI formatting and output.
+
+| Worker limit | Full scan |
+| --- | ---: |
+| 1 | 19.16 ms |
+| 2 | 12.37 ms |
+| 4 | 12.80 ms |
+| 8 | 12.19 ms |
+
+The scan workers overlapped chunk decoding with serial result processing.
+This run showed similar scan times from 2 to 8 workers. The star and cycle
+queries used the serial join executor at every setting.

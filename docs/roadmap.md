@@ -1,0 +1,23 @@
+# Roadmap
+
+TripBit is an embedded C++20 RDF store. Apache Jena TDB2 is the closest
+comparison for RDF storage, SPARQL and transaction behavior. MonetDB is a
+column-oriented SQL analytics reference for single-node execution and query
+parallelism. Neo4j is a property-graph reference for query diagnostics and
+graph execution. Their data models and query languages differ.
+
+- [Apache Jena TDB2](https://jena.apache.org/documentation/tdb2/) and [TDB transaction behavior](https://jena.apache.org/documentation/tdb/tdb_transactions.html)
+- [MonetDB execution thread configuration](https://www.monetdb.org/documentation-Aug2024/admin-guide/manpages/monetdb/) and [transaction management](https://www.monetdb.org/documentation-Dec2025/user-guide/sql-manual/transactions/)
+- [Neo4j runtime concepts](https://neo4j.com/docs/cypher-manual/25/planning-and-tuning/runtimes/concepts/)
+
+| Priority | Area | Current gap | Acceptance criterion |
+| --- | --- | --- | --- |
+| P0 | Correctness and query diagnostics | Serial and parallel scan tests and a synthetic benchmark exist. The CLI exposes no plan or per-operator counters. | Add a reference-checked LUBM query subset and `EXPLAIN` / `PROFILE` with estimated and actual rows, chunk counts and selected worker count. |
+| P0 | Single-node storage and memory | Open loads the entire graph. Bulk build and complex joins are constrained by RAM. | Open and probe selected on-disk chunks under a configured memory budget. Demonstrate a graph larger than the budget with peak RSS and cold-cache measurements. |
+| P1 | Transactions and recovery | Each effective batch atomically replaces the complete snapshot. There are no explicit multi-statement transactions or incremental recovery. | Provide begin, commit and rollback over an incremental persistence design. Verify reader isolation and process-crash recovery at each publication stage. |
+| P1 | Parallel operators and resource control | An eligible SELECT scan can decode chunks in parallel. Query startup, joins and result processing remain serial. | Add reusable workers, parallel join work and cancellation. Verify result equivalence and publish latency, throughput and peak memory for 1, 2, 4 and 8 workers under both uniform and skewed workloads. |
+| P1 | SPARQL and RDF semantics | The current subset covers basic graph patterns and simple projection. | Add and validate the highest-value operators first, including FILTER, OPTIONAL, ORDER BY and aggregation. Follow with typed values, named graphs, property paths and SPARQL Update as needed by target workloads. |
+| P2 | Deployment and operations | The public interface is embedded C++ and the CLI. | Provide an optional SPARQL HTTP endpoint, client integration, operation metrics, backup and restore documentation, and versioned release artifacts. |
+| P3 | Multi-node operation | The engine targets one machine. | Evaluate replication or partitioning against specific single-node capacity and availability limits. |
+
+[Current architecture](architecture.md) · [Query language](query-language.md) · [Snapshot compatibility](snapshot-format.md)

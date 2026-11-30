@@ -1,0 +1,136 @@
+# Architecture
+
+TripBit is an embedded C++20 engine for a single default RDF graph. The
+`Store` handle exposes immutable graph reads and file-based batch writes.
+Operations default to the calling thread. Eligible scans can decode chunks
+on worker threads. The CLI opens a snapshot
+per query command. An embedded caller can open once and reuse a handle.
+
+![TripBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](architecture.svg)
+
+The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
+
+## Component boundaries
+
+| Component | Owns | Contract |
+| --- | --- | --- |
+| [CLI](../main.cpp) | Arguments, streams, exit status and output | Uses the public API only. |
+| [Public API](../tripbit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
+| [Syntax](../syntax.cpp) | Tokenization, triple syntax, prefixes and query parsing | Emits a lexical triple or a `Query`. The parser has no dependency on dictionary IDs, indexes or file paths. |
+| [Query execution](../execution.cpp) | Binding slots, cardinality-based pattern order, semi-join reduction, merge eligibility and result semantics | Reads through term lookup, estimates and `Graph::Cursor`. It cannot access the private buckets or postings. |
+| [Graph storage](../graph.hpp) | Dictionary, SO/OS chunks, membership and degree indexes | Encodes pairs in [storage.cpp](../storage.cpp). [scan.cpp](../scan.cpp) applies constraints and yields logical triples in subject–predicate–object order. |
+| [Parallel scan](../parallel_scan.cpp) | Chunk scheduling, bounded buffers and worker lifetime | Decodes immutable SO chunks. The query executor keeps control of projection, deduplication and early termination. |
+| [Snapshot I/O](../snapshot.cpp) | Versioned records, physical validation, write locking and atomic publication | Serializes the graph's private chunk representation. Disk format changes must preserve the documented version rules. |
+
+## Import and open
+
+1. The parser emits complete lexical triples. The graph interns subject,
+   predicate and object in one 32-bit ID space and groups endpoint pairs by
+   predicate. ID zero denotes an unbound query position.
+2. The graph sorts and deduplicates subject–object pairs, then builds a
+   subject-first (SO) and an object-first (OS) ordering. A graph with one
+   logical triple stores one encoded pair in each direction. Each direction
+   packs up to 1,024 pairs per chunk and records sparse offsets every eight
+   rows for random access.
+3. The graph builds ID–Chunk bounds per direction and builds endpoint-to-predicate
+   membership and degree data across all buckets. The posting sequences use
+   increasing predicate IDs, so membership and enumeration agree in both
+   sparse and compressed representations.
+4. The snapshot stores the dictionary and physical pair orderings. A query
+   open validates the encoded data and rebuilds derived lookup metadata and
+   postings. A v1 open derives OS from SO. The reader accepts v1 through v3.
+
+## A two-hop query
+
+Load these triples using the [quickstart](../README.md#quickstart).
+
+```nt
+<urn:alice> <urn:knows> <urn:bob> .
+<urn:bob> <urn:knows> <urn:carol> .
+```
+
+```sparql
+SELECT ?person WHERE {
+  <urn:alice> <urn:knows> ?friend .
+  ?friend <urn:knows> ?person
+}
+```
+
+The executor resolves constants to IDs and assigns a slot to each variable.
+The SP count estimates one row for the first pattern. The second pattern has
+a fixed predicate with two rows before `?friend` binds. A selective
+semi-join prepass can seed the candidate domain for `?friend` with Bob and
+verify that Bob has an outgoing `knows` edge.
+
+The final join picks the first pattern. The cursor opens the `knows` SO bucket,
+uses Alice's ID to locate the candidate chunks and finds the row range by
+binary search. With Bob bound, the second pattern probes the same bucket
+using Bob as its subject. It binds Carol, and the executor resolves Carol's
+ID back to a lexical term for projection. Starting with a known object instead
+would use OS. With both endpoints known, the cursor uses the lower-degree
+direction. With a variable predicate and a bound endpoint, it enumerates
+that endpoint's predicate postings. With both endpoints bound, it checks
+their intersection.
+
+When all patterns have fixed predicates and share an endpoint variable, the
+executor can merge ordered inputs on that variable. A 16× estimate skew
+favors indexed probing. The merge buffers at most 4,096 triples across
+inputs and probes oversized groups. Other patterns use adaptive indexed
+joins with an optional selective semi-join prepass. The prepass budgets
+4,096 estimated seed rows and 8,192 existence probes. A probe can inspect
+multiple rows. Result production streams by default. `DISTINCT` retains each
+unique projected ID tuple until completion.
+
+Eligible single-pattern scans may assign disjoint batches of up to four SO
+chunks to workers. Each worker has one batch buffer, and the caller consumes
+batches in scan order with an additional buffer. Pending decoded rows are
+therefore bounded by the worker count, independent of graph size. The scan
+also holds one descriptor per selected chunk. Joins and file I/O use the
+calling thread.
+
+## Updates and visibility
+
+```mermaid
+sequenceDiagram
+    participant W as Batch writer
+    participant S as Snapshot I/O
+    participant D as Snapshot file
+    participant R as Existing reader
+    W->>S: Submit removals and additions
+    S->>S: Lock directory
+    S->>D: Load current snapshot
+    S->>S: Apply batch to private graph
+    alt Effective batch succeeds
+        S->>D: Sync and atomically rename replacement
+    else Invalid input or no changes
+        S->>S: Discard private graph
+    end
+    S->>S: Release directory lock
+    R->>R: Continue querying original in-memory graph
+```
+
+An edit locks the snapshot's directory, then validates and loads the current
+snapshot into a private graph. This path can skip query-only predicate
+postings. The editor merges sorted additions or removals into affected SO
+buckets and encodes their OS counterparts. The replacement snapshot includes
+all buckets. `update` applies removals first and additions second under one
+lock. Invalid input or a failed write before rename discards the replacement.
+An existing `Store` continues reading its original graph. A subsequent
+`open` sees the published snapshot and rebuilds the query indexes.
+
+[Snapshot format and publication guarantees](snapshot-format.md)
+
+## Relationship to the paper
+
+| Paper section | TripBit design and implementation choices |
+| --- | --- |
+| §3.1 Dictionary | Shared endpoint IDs and bidirectional term lookup. v3 applies IRI prefix compression to the serialized dictionary. Queries use reconstructed lexical strings in memory. |
+| §§3.2–3.4 Triple Matrix | Predicate buckets, dual SO/OS orders, role-tagged 7-bit fields and signed endpoint deltas. TripBit chunks are capped at 1,024 rows and use restart offsets. The paper's prototype used 64 KiB chunks. |
+| §4.1 ID–Chunk | Piecewise least-squares estimates narrow the chunk search. Conservative error bounds cover gaps and repeated endpoint IDs, then exact header search resolves the range. Directions with fewer than eight chunks search headers directly. |
+| §§4.2–4.3 Indexes | ID–Predicate membership and SP/OP degrees share posting records. Dense membership uses 7-bit literals and zero/one fills. Sparse membership uses sorted entries. |
+| §§5.1–5.2 Execution | Selective scans, merge joins and semi-join reduction followed by full joins. A bounded domain prepass and adaptive probing implement a subset of the paper's dynamic planning algorithm. |
+
+Bulk build, open and query currently need RAM for the graph. Indexed scans
+select chunks in memory. The project roadmap tracks changes to these limits.
+
+[TripleBit paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf) · [Roadmap](roadmap.md)

@@ -1,0 +1,81 @@
+# TripBit
+
+TripBit is an embedded C++20 RDF database based on the
+Triple Matrix design in the TripleBit paper. It loads a graph from a triple
+stream, stores it in a durable snapshot, runs SPARQL basic graph patterns
+and supports batched insertions, deletions and atomic updates. Queries default
+to one thread. Eligible scans can decode chunks in parallel.
+
+![TripBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
+
+## Quickstart
+
+Use a C++20 compiler and GNU Make on macOS or Linux. For CMake, see the
+[contribution guide](CONTRIBUTING.md#build-and-test).
+
+```sh
+make -j4 all test
+demo_dir=$(mktemp -d)
+graph="$demo_dir/graph.tb"
+
+printf '%s\n' '<urn:alice> <urn:knows> <urn:bob> .' \
+  '<urn:bob> <urn:knows> <urn:carol> .' | build/tripbit build - "$graph"
+
+printf '%s\n' 'PREFIX ex: <urn:> SELECT ?person WHERE {' \
+  '  ex:alice ex:knows ?friend . ?friend ex:knows ?person' \
+  '}' | build/tripbit query "$graph" -
+```
+
+The query returns `<urn:carol>`. Replace Bob's outgoing edge and open the
+snapshot again to check the new two-hop path.
+
+```sh
+printf '%s\n' '<urn:bob> <urn:knows> <urn:carol> .' > "$demo_dir/old.nt"
+printf '%s\n' '<urn:bob> <urn:knows> <urn:dana> .' | \
+  build/tripbit update "$graph" "$demo_dir/old.nt" -
+
+printf '%s\n' 'ASK { <urn:alice> <urn:knows> ?friend . ?friend <urn:knows> <urn:dana> }' | \
+  build/tripbit query "$graph" -
+build/tripbit info "$graph"
+```
+
+The ASK query prints `true`, and `info` reports two triples. Use
+`build/tripbit insert "$graph" additions.nt` or
+`build/tripbit delete "$graph" removals.nt` for a single-kind edit.
+
+## Parallel scans
+
+```sh
+printf '%s\n' 'SELECT * WHERE { ?s ?p ?o }' | \
+  build/tripbit query "$graph" - --threads 4
+```
+
+Use this option on a larger snapshot to run a parallel scan. The example
+graph is small enough to use the serial path. See the
+[scan eligibility and API contract](docs/query-language.md#parallel-scans).
+
+## Scope
+
+TripBit loads the graph into RAM. Effective edits publish a complete
+replacement snapshot. The current writer produces v3 snapshots, and the
+reader accepts v1 through v3. The query subset covers basic graph patterns,
+`SELECT`, `DISTINCT`, `ASK`, `LIMIT` and prefixes. Query output order
+is unspecified.
+
+## Documentation
+
+| Guide | What's inside |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Component boundaries, a two-hop query walkthrough and the mapping to the TripleBit paper |
+| [Query language and input](docs/query-language.md) | Supported grammar, result behavior and C++ lifetimes |
+| [Snapshot format](docs/snapshot-format.md) | Disk layout, compatibility, integrity checks and publication rules |
+| [Benchmarks](docs/benchmarks.md) | Reproduction steps, expected result counts and measured results |
+| [Contributing](CONTRIBUTING.md) | Build instructions, testing and where changes belong |
+| [Changelog](CHANGELOG.md) and [roadmap](docs/roadmap.md) | Changes to behavior and planned milestones |
+
+## Reference
+
+Pingpeng Yuan, Pu Liu, Buwen Wu, Hai Jin, Wenya Zhang, and Ling Liu.
+“TripleBit: a Fast and Compact System for Large Scale RDF Data.”
+PVLDB 6(7), pages 517–528, 2013.
+[Paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)

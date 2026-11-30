@@ -1,0 +1,425 @@
+#include "tripbit.hpp"
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <random>
+#include <set>
+#include <sstream>
+#include <thread>
+#include <stdexcept>
+#include <unistd.h>
+
+namespace {
+
+using Rows = std::vector<std::vector<std::string>>;
+using Triple = std::array<std::string, 3>;
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+template<class Function>
+void require_error(Function action, const char* message) {
+    try {
+        action();
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    throw std::runtime_error(message);
+}
+
+tripbit::Store build(const std::string& data) {
+    std::istringstream stream(data);
+    return tripbit::Store::build(stream);
+}
+
+tripbit::Query parse(const std::string& query) {
+    std::istringstream stream(query);
+    return tripbit::parse_query(stream);
+}
+
+Rows run(const tripbit::Store& store, const tripbit::Query& query) {
+    Rows rows;
+    store.select(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+Rows reference(const std::set<Triple>& triples, const tripbit::Query& query) {
+    using Binding = std::map<std::string, std::string>;
+    std::vector<Binding> bindings(1);
+    for (const auto& pattern : query.patterns) {
+        std::vector<Binding> next;
+        const std::array terms{pattern.subject, pattern.predicate, pattern.object};
+        for (const auto& binding : bindings) {
+            for (const auto& triple : triples) {
+                auto candidate = binding;
+                bool match = true;
+                for (std::size_t i = 0; i < triple.size(); ++i) {
+                    if (!terms[i].variable) {
+                        match = terms[i].text == triple[i];
+                    } else {
+                        match = candidate.try_emplace(terms[i].text, triple[i]).first->second == triple[i];
+                    }
+                    if (!match) break;
+                }
+                if (match) next.push_back(std::move(candidate));
+            }
+        }
+        bindings = std::move(next);
+    }
+    Rows rows;
+    for (const auto& binding : bindings) {
+        auto& row = rows.emplace_back();
+        for (const auto& name : query.projection) row.push_back(binding.at(name));
+    }
+    std::sort(rows.begin(), rows.end());
+    if (query.distinct) rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    return rows;
+}
+
+void semantics() {
+    const auto store = build(
+        "<g:a> <g:p> <g:b> .\n<g:a> <g:p> <g:b> .\n<g:a> <g:p> <g:c> .\n"
+        "<g:b> <g:p> <g:a> .\n<g:a> <g:q> <g:a> .\n<g:c> <g:q> <g:a> .\n"
+        "<g:b> <g:q> \"hello # .\"@en .\n");
+    require(store.size() == 6, "RDF graph deduplication");
+    const auto star = "PREFIX g: <g:> SELECT ?x WHERE { ?x g:p ?value . ?x g:q ?other }";
+    require(run(store, parse(star)) == Rows{{"<g:a>"}, {"<g:a>"}, {"<g:b>"}}, "star bag");
+    require(run(store, parse("SELECT DISTINCT ?x { ?x <g:p> ?v . ?x <g:q> ?z } LIMIT 2")) ==
+            Rows{{"<g:a>"}, {"<g:b>"}}, "DISTINCT before LIMIT");
+    require(run(store, parse("SELECT ?x { ?x <g:q> ?x }")) == Rows{{"<g:a>"}}, "repeated variable");
+    require(run(store, parse("SELECT * { <g:a> ?p <g:a> }")) == Rows{{"<g:q>"}}, "predicate intersection");
+    require(run(store, parse("SELECT * { <g:b> <g:q> \"hello # .\"@en }")) == Rows(1), "quoted literal");
+    require(run(store, parse("SELECT * { }")) == Rows(1), "empty BGP identity");
+    require(run(store, parse("SELECT * { } LIMIT 0")).empty(), "zero limit");
+    require(run(store, parse("SELECT * { <g:missing> ?p ?o }")).empty(), "missing dictionary term");
+    require(store.ask(parse("PREFIX g: <g:> ASK WHERE { g:a g:p ?x . ?x g:q g:a }")),
+            "ASK finds a two-hop path");
+    require(!store.ask(parse("ASK { <g:b> <g:p> ?x . ?x <g:q> \"hello # .\"@en }")),
+            "ASK rejects a missing path between known terms");
+    require(store.ask(parse("ASK { }")), "ASK on an empty pattern is true");
+    require(!store.ask(parse("ASK { } LIMIT 0")), "ASK with LIMIT 0 is false");
+    require_error([] { parse("SELECT ?missing { ?s ?p ?o }"); }, "unbound projection rejected");
+    require_error([] { parse("SELECT * { ?s missing:p ?o }"); }, "undefined prefix rejected");
+    require_error([] { build("<x> <p> \"unterminated"); }, "malformed RDF rejected");
+}
+
+void predicate_matrix() {
+    std::ostringstream data;
+    for (int i = 0; i < 520; ++i) {
+        data << "<hub> <p" << i << "> <shared> .\n";
+    }
+    for (int i = 520; i < 990; ++i) {
+        data << "<distractor> <p" << i << "> <z> .\n";
+    }
+    for (int i = 990; i < 1050; ++i) {
+        data << "<hub> <p" << i << "> <other> .\n";
+    }
+    const auto store = build(data.str());
+    require(run(store, parse("SELECT * { <hub> ?p ?x }")).size() == 580, "compressed predicate rows");
+    require(run(store, parse("SELECT * { <hub> ?p <shared> }")).size() == 520, "compressed intersection");
+    require(run(store, parse("SELECT * { <hub> ?p <other> }")).size() == 60, "compressed zero-fill skip");
+    require(run(store, parse("SELECT * { <hub> <p800> ?x }")).empty(), "compressed absence");
+    require(run(store, parse("SELECT * { <hub> <p1049> ?x }")) == Rows{{"<other>"}}, "compressed rank");
+}
+
+void high_degree_star() {
+    std::ostringstream data;
+    for (int i = 0; i < 2200; ++i) {
+        data << "<a> <p> <n" << i << "> .\n";
+        data << "<n" << i << "> <q> <a> .\n";
+    }
+    const auto store = build(data.str());
+    const auto query = parse("SELECT ?a { ?a <p> ?x . ?x <q> ?a }");
+    require(run(store, query).size() == 2200, "oversized star groups preserve shared non-hub bindings");
+}
+
+void parallel_scan() {
+    std::ostringstream data;
+    for (int i = 0; i < 24000; ++i) {
+        data << "<hub> " << (i < 15000 ? "<p>" : "<q>") << " <n" << i << "> .\n";
+    }
+    const auto store = build(data.str());
+    const auto caller = std::this_thread::get_id();
+    for (const auto text : {
+        "SELECT * { ?s ?p ?o }",
+        "SELECT ?s { ?s <p> ?o }",
+        "SELECT DISTINCT ?s { ?s ?p ?o }",
+        "SELECT ?o { ?s ?p ?o } LIMIT 1100",
+        "SELECT * { ?x ?p ?x }",
+        "SELECT * { ?s <p> ?o . ?s <q> <n15000> }"
+    }) {
+        const auto query = parse(text);
+        Rows serial;
+        Rows parallel;
+        store.select(query, [&](const auto& row) { serial.emplace_back(row.begin(), row.end()); });
+        store.select_parallel(query, [&](const auto& row) {
+            require(std::this_thread::get_id() == caller, "parallel callbacks run on the caller");
+            parallel.emplace_back(row.begin(), row.end());
+        }, 4);
+        require(serial == parallel, "parallel query result differs from serial result");
+    }
+    const auto query = parse("SELECT * { ?s ?p ?o }");
+    require_error([&] {
+        store.select_parallel(query, [](const auto&) { throw std::runtime_error("callback failed"); }, 4);
+    }, "callback failure propagates and joins workers");
+    for (const auto workers : {0U, 65U}) {
+        try {
+            store.select_parallel(query, [](const auto&) {}, workers);
+            throw std::runtime_error("invalid thread count accepted");
+        } catch (const std::invalid_argument&) {}
+    }
+}
+
+void differential() {
+    std::mt19937 random(517);
+    const std::array nodes{"<a>", "<b>", "<c>", "<d>", "<e>", "<f>"};
+    const std::array predicates{"<p>", "<q>", "<r>"};
+    const std::array queries{
+        "SELECT * { ?s ?p ?o }",
+        "SELECT * { <a> ?p ?o }",
+        "SELECT * { ?s ?p <c> }",
+        "SELECT * { <d> ?p <b> }",
+        "SELECT * { ?s <p> ?o }",
+        "SELECT * { <d> <p> ?o }",
+        "SELECT * { ?s <p> <b> }",
+        "SELECT * { <d> <p> <b> }",
+        "SELECT * { ?x <p> ?y . ?y <q> ?z . ?z <r> ?x }",
+        "SELECT * { ?x <p> ?y . ?y <q> ?z . ?z <r> ?w }",
+        "SELECT * { ?h <p> ?x . ?y <q> ?h . ?h <r> ?z }",
+        "SELECT * { ?h <p> <a> . ?y <q> ?h . <b> <r> ?h }",
+        "SELECT * { ?h <p> ?h . ?h <q> ?y }",
+        "SELECT * { ?x <p> ?y . ?x <q> ?y }",
+        "SELECT * { ?x ?p ?y . ?y ?p ?x }",
+        "SELECT DISTINCT ?x { ?x <p> ?y . ?z <q> ?w }",
+        "SELECT * { ?x ?x ?y }"
+    };
+    for (int trial = 0; trial < 48; ++trial) {
+        std::set<Triple> graph;
+        std::ostringstream data;
+        for (int i = 0; i < trial; ++i) {
+            const Triple triple{nodes[random() % nodes.size()],
+                                predicates[random() % predicates.size()],
+                                nodes[random() % nodes.size()]};
+            graph.insert(triple);
+            data << triple[0] << ' ' << triple[1] << ' ' << triple[2] << " .\n";
+        }
+        const auto store = build(data.str());
+        require(store.size() == graph.size(), "deduplicated graph size mismatch");
+        for (const auto text : queries) {
+            const auto query = parse(text);
+            if (run(store, query) != reference(graph, query)) {
+                throw std::runtime_error(std::string("differential mismatch for ") + text);
+            }
+        }
+    }
+}
+
+struct TempDirectory {
+    TempDirectory() {
+        auto pattern = (std::filesystem::temp_directory_path() / "tripbit-tests-XXXXXX").string();
+        if (::mkdtemp(pattern.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
+        path = pattern;
+    }
+    ~TempDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+    std::filesystem::path path;
+};
+
+std::string read(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    require(static_cast<bool>(input), "read snapshot fixture");
+    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+void write(const std::filesystem::path& path, const std::string& contents) {
+    std::ofstream output(path, std::ios::binary);
+    output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    output.close();
+    require(static_cast<bool>(output), "write snapshot fixture");
+}
+
+std::string hex_bytes(std::string_view hex) {
+    std::string bytes;
+    for (std::size_t i = 0; i < hex.size(); i += 2) {
+        bytes.push_back(static_cast<char>(std::stoi(std::string(hex.substr(i, 2)), nullptr, 16)));
+    }
+    return bytes;
+}
+
+void snapshot_versions() {
+    TempDirectory temp;
+    const auto path = temp.path / "graph.tb";
+    // Generated by the v1 writer from <urn:a> and <urn:c> pointing to <urn:b>.
+    write(path, hex_bytes(
+        "5452495042495401040000000100000007000000000000003c75726e3a61"
+        "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
+        "3e07000000000000003c75726e3a633e0200000002000000000000000400"
+        "000001840481b08786e3"));
+    const auto legacy = tripbit::Store::open(path);
+    const auto incoming = parse("SELECT ?s { ?s <urn:p> <urn:b> }");
+    const Rows expected{{"<urn:a>"}, {"<urn:c>"}};
+    require(run(legacy, incoming) == expected, "v1 inbound lookup");
+    legacy.save(path);
+    require(read(path)[7] == 3, "v1 snapshot upgrades on save");
+    require(run(tripbit::Store::open(path), incoming) == expected, "v3 inbound lookup");
+
+    write(path, hex_bytes(
+        "5452495042495402040000000100000007000000000000003c75726e3a61"
+        "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
+        "3e07000000000000003c75726e3a633e0200000002000000000000000400"
+        "0000018404810400000083038302997b6640"));
+    require(run(tripbit::Store::open(path), incoming) == expected, "v2 inbound lookup");
+
+    // Valid CRC and ordering, but OS encodes a different subject for the second edge.
+    write(path, hex_bytes(
+        "5452495042495402040000000100000007000000000000003c75726e3a61"
+        "3e07000000000000003c75726e3a703e07000000000000003c75726e3a62"
+        "3e07000000000000003c75726e3a633e0200000002000000000000000400"
+        "0000018404810400000083038300b51a68ae"));
+    require_error([&] { tripbit::Store::open(path); }, "inconsistent dual directions rejected");
+}
+
+void fitted_chunks() {
+    TempDirectory temp;
+    const auto path = temp.path / "fitted.tb";
+    std::ostringstream data;
+    for (int i = 0; i < 12300; ++i) {
+        data << "<n" << i << "> <p> <hub> .\n";
+        if (i % 4 == 0) data << "<hub> <p> <n" << i << "> .\n";
+    }
+    const auto check = [](const tripbit::Store& store) {
+        require(run(store, parse("SELECT * { ?s <p> <hub> }")).size() == 12300,
+                "fitted OS bounds cover duplicate keys across segments");
+        require(run(store, parse("SELECT * { <hub> <p> ?o }")).size() == 3075,
+                "fitted SO bounds cover duplicate keys across chunks");
+        for (int i = 0; i < 12300; i += 47) {
+            const auto node = "<n" + std::to_string(i) + ">";
+            require(run(store, parse("SELECT * { " + node + " <p> ?o }")) == Rows{{"<hub>"}},
+                    "fitted SO point lookup");
+            const auto expected = i % 4 == 0 ? Rows{{"<hub>"}} : Rows{};
+            require(run(store, parse("SELECT * { ?s <p> " + node + " }")) == expected,
+                    "fitted OS point lookup");
+        }
+    };
+    const auto store = build(data.str());
+    check(store);
+    store.save(path);
+    check(tripbit::Store::open(path));
+}
+
+void edits() {
+    using Store = tripbit::Store;
+    TempDirectory temp;
+    const auto path = temp.path / "graph.tb";
+    const auto prefix = "https://example.org/very-long-shared-prefix/";
+    const std::string alice = std::string("<") + prefix + "alice>";
+    const std::string bob = std::string("<") + prefix + "bob>";
+    const std::string carol = std::string("<") + prefix + "carol>";
+    const auto old_edge = alice + " <knows> " + bob + " .\n";
+    const auto new_edge = alice + " <knows> " + carol + " .\n";
+    const auto link = carol + " <worksAt> \"Lab\"@en .\n";
+    build(old_edge).save(path);
+    const auto before = read(path);
+    const auto position = before.find(prefix);
+    require(position != std::string::npos && before.find(prefix, position + 1) == std::string::npos,
+            "shared IRI prefix is stored once");
+
+    std::istringstream duplicate(old_edge + old_edge);
+    require(Store::edit_snapshot(path, duplicate, Store::Edit::Insert) == 0 && read(path) == before,
+            "duplicate insertion preserves bytes");
+    std::istringstream unknown(new_edge);
+    require(Store::edit_snapshot(path, unknown, Store::Edit::Delete) == 0 && read(path) == before,
+            "missing deletion preserves bytes");
+
+    std::istringstream deletions(old_edge);
+    std::istringstream invalid(link + "<broken>");
+    require_error([&] { Store::update_snapshot(path, deletions, invalid); }, "invalid batch rejected");
+    require(read(path) == before, "invalid insertion rolls back preceding deletion");
+
+    const auto opened_before_update = Store::open(path);
+    const auto reader = opened_before_update;
+    std::istringstream remove_old(old_edge + old_edge);
+    std::istringstream add_new(new_edge + link + new_edge);
+    const auto changes = Store::update_snapshot(path, remove_old, add_new);
+    require(changes.deleted == 1 && changes.inserted == 2, "atomic update counts distinct changes");
+    const auto updated = Store::open(path);
+    require(updated.size() == 2, "update persists correct triple count");
+    require(updated.ask(parse("ASK { " + alice + " ?p ?x . ?x <worksAt> \"Lab\"@en }")),
+            "updated graph rebuilds indexes and supports traversal");
+    require(!updated.ask(parse("ASK { " + alice + " ?p " + bob + " }")), "deleted edge is absent");
+    require(reader.ask(parse("ASK { " + alice + " ?p " + bob + " }")),
+            "copied read handle retains the original snapshot");
+
+    std::istringstream remove_all(new_edge + link);
+    require(Store::edit_snapshot(path, remove_all, Store::Edit::Delete) == 2,
+            "delete final predicate buckets");
+    require(Store::open(path).size() == 0, "empty updated snapshot reopens");
+}
+
+void snapshot() {
+    TempDirectory temp;
+    const auto path = temp.path / "graph.tb";
+    const auto copy = temp.path / "copy.tb";
+    std::ostringstream triples;
+    for (int i = 0; i < 2200; ++i) {
+        triples << "<hub> <out> <node" << i << "> .\n";
+        triples << "<node" << i << "> <in> <hub> .\n";
+    }
+    auto store = build(triples.str());
+    store.save(path);
+    const auto opened = tripbit::Store::open(path);
+    require(opened.size() == 4400, "chunked snapshot row count");
+    for (const auto query : {"SELECT * { <hub> <out> ?o }", "SELECT * { ?s <in> <hub> }"}) {
+        require(run(opened, parse(query)).size() == 2200, "lookup across chunk boundaries");
+    }
+    require(run(opened, parse("SELECT * { <hub> <out> <node2048> }")) == Rows(1), "point lookup across chunks");
+    require(run(opened, parse("SELECT * { <hub> <out> <hub> }")).empty(), "missing pair in multi-chunk bucket");
+    opened.save(copy);
+    const auto good = read(path);
+    require(good == read(copy), "snapshot round trip is deterministic");
+    for (const auto length : {std::size_t{0}, good.size() / 2, good.size() - 1}) {
+        write(copy, good.substr(0, length));
+        require_error([&] { tripbit::Store::open(copy); }, "truncation rejected");
+    }
+    auto damaged = good;
+    damaged.back() ^= 1;
+    write(copy, damaged);
+    require_error([&] { tripbit::Store::open(copy); }, "checksum mismatch rejected");
+    write(copy, good + "x");
+    require_error([&] { tripbit::Store::open(copy); }, "trailing data rejected");
+    require_error([&] { store.save(temp.path); }, "directory replacement rejected");
+    for (const auto& item : std::filesystem::directory_iterator(temp.path)) {
+        require(!item.path().filename().string().starts_with(".tripbit-"), "temp file cleaned");
+    }
+    build("").save(path);
+    require(tripbit::Store::open(path).size() == 0, "empty graph atomically replaces snapshot");
+}
+
+}  // namespace
+
+int main() {
+    try {
+        semantics();
+        predicate_matrix();
+        high_degree_star();
+        parallel_scan();
+        differential();
+        snapshot_versions();
+        snapshot();
+        fitted_chunks();
+        edits();
+        std::cout << "TripBit engine tests passed\n";
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

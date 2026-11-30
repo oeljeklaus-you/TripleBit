@@ -1,0 +1,40 @@
+digraph TripBit {
+    graph [bgcolor="#F8FAFC", pad=0.28, nodesep=0.55, ranksep=0.52,
+           fontname="Helvetica", labelloc=t, labeljust=l, label="TripBit architecture",
+           fontsize=22, fontcolor="#12243A", splines=polyline]
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13,
+          fontcolor="#12243A", margin="0.18,0.12", penwidth=1.3,
+          fillcolor="#FFFFFF", color="#B4C4D5"]
+    edge [fontname="Helvetica", fontsize=10, color="#526D86", fontcolor="#304D66",
+          penwidth=1.25, arrowsize=0.68]
+
+    api [label="CLI / C++ Store API", fillcolor="#143B58", color="#143B58", fontcolor="#FFFFFF"]
+
+    writer [label="Build and batch edits\nParse RDF, sort and deduplicate",
+            fillcolor="#E5F5F1", color="#69A999"]
+    executor [label="SPARQL executor\nEstimate patterns and join bindings",
+              fillcolor="#E9F0FF", color="#7F9DD1"]
+    matrix [label="In-memory Triple Matrix\nTerm dictionary and predicate buckets\nCompressed SO / OS chunks",
+            fillcolor="#E5F5F1", color="#69A999"]
+    cursor [label="Indexed cursor and parallel scan\nSelect predicate buckets and decode matches",
+            fillcolor="#E9F0FF", color="#7F9DD1"]
+    snapshot [label="Snapshot I/O\nValidate on open, publish atomically",
+              fillcolor="#FFF3DF", color="#BE9658"]
+    indexes [label="Auxiliary indexes\nID–Chunk, ID–Predicate and SP / OP",
+             fillcolor="#E9F0FF", color="#7F9DD1"]
+    file [label="Snapshot file (.tb)", shape=cylinder, style=filled,
+          fillcolor="#FFF3DF", color="#BE9658"]
+
+    { rank=same; writer; executor }
+    { rank=same; matrix; cursor }
+    { rank=same; snapshot; indexes }
+
+    api -> writer [label="RDF input"]
+    api -> executor [label="SELECT / ASK"]
+    writer -> matrix [label="encode changed buckets"]
+    executor -> cursor [label="bound triple patterns"]
+    cursor -> matrix [label="scan SO / OS", constraint=false]
+    cursor -> indexes [label="locate candidates"]
+    matrix -> snapshot [label="save / open", dir=both]
+    snapshot -> file [dir=both]
+}

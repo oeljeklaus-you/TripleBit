@@ -1,0 +1,452 @@
+#include "graph.hpp"
+#include "syntax.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <iterator>
+#include <limits>
+#include <stdexcept>
+
+namespace tripbit::detail {
+
+namespace {
+
+void append_id(std::vector<std::uint8_t>& bytes, std::uint64_t value, unsigned role) {
+    do {
+        bytes.push_back(static_cast<std::uint8_t>((value & 0x7fU) | role));
+        value >>= 7;
+    } while (value != 0);
+}
+
+std::uint64_t read_id(const std::vector<std::uint8_t>& bytes, std::size_t& offset, unsigned role) {
+    std::uint64_t value = 0;
+    unsigned shift = 0;
+    unsigned digit;
+    do {
+        if (offset == bytes.size() || (bytes[offset] & 0x80U) != role || shift == 35) {
+            throw std::runtime_error("invalid Triple Matrix ID encoding");
+        }
+        digit = bytes[offset++] & 0x7fU;
+        value |= std::uint64_t{digit} << shift;
+        shift += 7;
+    } while (offset < bytes.size() && (bytes[offset] & 0x80U) == role);
+    if (shift > 7 && digit == 0) {
+        throw std::runtime_error("invalid Triple Matrix ID value");
+    }
+    return value;
+}
+
+}  // namespace
+
+Pair Graph::Block::decode(std::size_t& offset) const {
+    const auto key_role = object_first ? 0x80U : 0U;
+    const auto key = read_id(bytes, offset, key_role);
+    const auto encoded_delta = read_id(bytes, offset, key_role ^ 0x80U);
+    constexpr auto max_id = std::numeric_limits<Id>::max();
+    if (key == 0 || key > max_id || encoded_delta > 2 * std::uint64_t{max_id}) {
+        throw std::runtime_error("invalid Triple Matrix ID value");
+    }
+    const auto magnitude = static_cast<std::int64_t>(encoded_delta >> 1);
+    const auto delta = (encoded_delta & 1U) != 0 ? -magnitude - 1 : magnitude;
+    const auto value = static_cast<std::int64_t>(key) + delta;
+    if (value <= 0 || value > max_id) throw std::runtime_error("invalid Triple Matrix ID delta");
+    return {static_cast<Id>(key), static_cast<Id>(value)};
+}
+
+Pair Graph::Block::at(std::size_t row) const {
+    std::size_t offset = restarts[row / restart_interval];
+    for (std::size_t i = 0; i < row % restart_interval; ++i) decode(offset);
+    return decode(offset);
+}
+
+double Graph::ChunkIndex::Segment::predict(double key) const {
+    return std::clamp(std::fma(slope, key - origin, intercept),
+                      0.0, static_cast<double>(end - first));
+}
+
+void Graph::ChunkIndex::build(const std::vector<Block>& blocks, bool max_key) {
+    const auto boundary = max_key ? &Block::max_key : &Block::min_key;
+    count = std::min(segment_count, blocks.size());
+    const auto length = blocks.size() / count;
+    const auto extra = blocks.size() % count;
+    std::size_t first = 0;
+    for (std::size_t part = 0; part < count; ++part) {
+        auto& segment = segments[part];
+        segment = Segment{};
+        segment.first = first;
+        segment.end = first + length + (part < extra);
+        segment.last_key = blocks[segment.end - 1].*boundary;
+        segment.origin = blocks[first].*boundary;
+        double mean_key = 0, mean_row = 0, variance = 0, covariance = 0;
+        for (auto i = first; i < segment.end; ++i) {
+            const double key = blocks[i].*boundary - segment.origin;
+            const double row = static_cast<double>(i - first);
+            const double samples = row + 1;
+            const double delta_key = key - mean_key;
+            mean_key += delta_key / samples;
+            mean_row += (row - mean_row) / samples;
+            variance += delta_key * (key - mean_key);
+            covariance += delta_key * (row - mean_row);
+        }
+        if (variance > 0) segment.slope = covariance / variance;
+        segment.intercept = mean_row - segment.slope * mean_key;
+
+        // The exact lower bound is constant between consecutive boundary IDs.
+        // Include both ends of each interval to cover gaps and duplicate IDs.
+        std::uint64_t next = first == 0 ? 1 : std::uint64_t{blocks[first - 1].*boundary} + 1;
+        for (auto i = first; i < segment.end; ++i) {
+            const auto key = blocks[i].*boundary;
+            if (key < next) continue;
+            const auto row = static_cast<double>(i - first);
+            const auto low_error = row - segment.predict(static_cast<double>(next));
+            const auto high_error = row - segment.predict(key);
+            segment.min_error = std::min({segment.min_error, low_error, high_error});
+            segment.max_error = std::max({segment.max_error, low_error, high_error});
+            next = std::uint64_t{key} + 1;
+        }
+        first = segment.end;
+    }
+}
+
+std::size_t Graph::ChunkIndex::lower_bound(const std::vector<Block>& blocks,
+                                           std::uint64_t key, bool max_key) const {
+    const auto boundary = max_key ? &Block::max_key : &Block::min_key;
+    const auto end = segments.begin() + count;
+    const auto segment = std::lower_bound(segments.begin(), end, key,
+        [](const Segment& part, std::uint64_t value) { return part.last_key < value; });
+    if (segment == end) return blocks.size();
+    const auto predicted = segment->predict(static_cast<double>(key));
+    const auto length = static_cast<double>(segment->end - segment->first);
+    const auto low = std::clamp(std::floor(predicted + segment->min_error) - 1, 0.0, length);
+    const auto high = std::clamp(std::ceil(predicted + segment->max_error) + 1, 0.0, length);
+    const auto first = blocks.begin() + segment->first;
+    const auto found = std::lower_bound(first + static_cast<std::size_t>(low),
+        first + static_cast<std::size_t>(high), key,
+        [boundary](const Block& block, std::uint64_t value) { return block.*boundary < value; });
+    return static_cast<std::size_t>(found - blocks.begin());
+}
+
+void Graph::Direction::build_index() {
+    if (blocks.size() < 8 || blocks.size() > std::numeric_limits<Id>::max()) return;
+    index.resize(2);
+    index[0].build(blocks, true);
+    index[1].build(blocks, false);
+}
+
+std::pair<std::size_t, std::size_t> Graph::Direction::chunk_range(Id key) const {
+    if (!index.empty()) {
+        return {index[0].lower_bound(blocks, key, true),
+                index[1].lower_bound(blocks, std::uint64_t{key} + 1, false)};
+    }
+    const auto first = std::lower_bound(blocks.begin(), blocks.end(), key,
+        [](const Block& block, Id value) { return block.max_key < value; });
+    const auto last = std::upper_bound(first, blocks.end(), key,
+        [](Id value, const Block& block) { return value < block.min_key; });
+    return {static_cast<std::size_t>(first - blocks.begin()),
+            static_cast<std::size_t>(last - blocks.begin())};
+}
+
+Graph Graph::build(std::istream& triples) {
+    Graph graph;
+    auto groups = graph.read_triples(triples, Store::Edit::Insert);
+    for (auto& [predicate, pairs] : groups) graph.add_bucket(predicate, std::move(pairs), {});
+    graph.seal_indexes();
+    return graph;
+}
+
+Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit) {
+    TripleGroups groups;
+    const auto resolve = [&](const std::string& text) {
+        return edit == Store::Edit::Insert ? intern(text) : lookup(text);
+    };
+    parse_triples(triples, [&](const LexicalTriple& triple) {
+        const auto subject = resolve(triple[0]);
+        const auto predicate = resolve(triple[1]);
+        const auto object = resolve(triple[2]);
+        if (subject != 0 && predicate != 0 && object != 0) groups[predicate].emplace_back(subject, object);
+    });
+    for (auto& [predicate, pairs] : groups) {
+        std::sort(pairs.begin(), pairs.end());
+        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    }
+    return groups;
+}
+
+Id Graph::lookup(const std::string& term) const {
+    const auto found = ids_.find(term);
+    return found == ids_.end() ? 0 : found->second;
+}
+
+Id Graph::intern(const std::string& term) {
+    const auto existing = ids_.find(term);
+    if (existing != ids_.end()) return existing->second;
+    if (dictionary_.size() > std::numeric_limits<Id>::max()) {
+        throw std::length_error("32-bit dictionary ID space exhausted");
+    }
+    const auto id = static_cast<Id>(dictionary_.size());
+    dictionary_.push_back(term);
+    ids_.emplace(term, id);
+    return id;
+}
+
+Graph::Direction Graph::encode(const std::vector<Pair>& pairs, bool object_first) {
+    Direction result;
+    result.blocks.reserve(pairs.size() / block_rows + (pairs.size() % block_rows != 0));
+    for (std::size_t first = 0; first < pairs.size();) {
+        const auto last = first + std::min(block_rows, pairs.size() - first);
+        Block block;
+        block.min_key = pairs[first].first;
+        block.max_key = pairs[last - 1].first;
+        block.size = last - first;
+        block.object_first = object_first;
+        const auto key_role = object_first ? 0x80U : 0U;
+        for (auto row = first; row < last; ++row) {
+            if ((row - first) % Block::restart_interval == 0) {
+                block.restarts.push_back(static_cast<std::uint16_t>(block.bytes.size()));
+            }
+            const auto [key, value] = pairs[row];
+            append_id(block.bytes, key, key_role);
+            const auto delta = std::int64_t{value} - key;
+            const auto encoded_delta = delta < 0 ? -2 * delta - 1 : 2 * delta;
+            append_id(block.bytes, static_cast<std::uint64_t>(encoded_delta), key_role ^ 0x80U);
+        }
+        result.blocks.push_back(std::move(block));
+        first = last;
+    }
+    result.build_index();
+    return result;
+}
+
+void Graph::index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings) {
+    for (std::size_t first = 0; first < pairs.size();) {
+        const auto key = pairs[first].first;
+        auto end = first + 1;
+        while (end < pairs.size() && pairs[end].first == key) ++end;
+        auto& posting = postings[key];
+        const auto count = static_cast<Id>(end - first);  // One row per distinct opposite endpoint.
+        posting.total += count;
+        posting.entries.emplace_back(predicate, count);
+        first = end;
+    }
+}
+
+void Graph::add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index) {
+    if (index) index_direction(predicate, pairs, outgoing_);
+    auto bucket = make_bucket(pairs, std::move(primary));
+    if (index) index_direction(predicate, pairs, incoming_);
+    register_bucket(predicate, std::move(bucket));
+}
+
+Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
+    if (primary.blocks.empty()) primary = encode(pairs, false);
+    for (auto& [subject, object] : pairs) std::swap(subject, object);
+    std::sort(pairs.begin(), pairs.end());
+    return {std::move(primary), encode(pairs, true), pairs.size()};
+}
+
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit) {
+    const auto groups = read_triples(triples, edit);
+    std::uint64_t changed = 0;
+    for (const auto& [predicate, changes] : groups) {
+        const auto current = buckets_.find(predicate);
+        if (edit == Store::Edit::Delete && current == buckets_.end()) continue;
+
+        std::vector<Pair> existing;
+        if (current != buckets_.end()) {
+            existing.reserve(static_cast<std::size_t>(current->second.size));
+            for (const auto& block : current->second.so.blocks) {
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    existing.push_back(block.decode(offset));
+                }
+            }
+        }
+        std::vector<Pair> merged;
+        if (edit == Store::Edit::Insert) {
+            merged.reserve(std::max(existing.size(), changes.size()));
+            std::set_union(existing.begin(), existing.end(), changes.begin(), changes.end(),
+                           std::back_inserter(merged));
+            changed += merged.size() - existing.size();
+        } else {
+            merged.reserve(existing.size());
+            std::set_difference(existing.begin(), existing.end(), changes.begin(), changes.end(),
+                                std::back_inserter(merged));
+            changed += existing.size() - merged.size();
+        }
+        if (merged.size() == existing.size()) continue;
+        if (merged.empty()) buckets_.erase(current);
+        else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
+    }
+    if (changed == 0) return 0;
+    if (edit == Store::Edit::Insert) {
+        if (changed > std::numeric_limits<std::uint64_t>::max() - triple_count_) {
+            throw std::length_error("triple count overflow");
+        }
+        triple_count_ += changed;
+    } else {
+        triple_count_ -= changed;
+    }
+
+    return changed;
+}
+
+void Graph::register_bucket(Id predicate, Bucket bucket) {
+    if (bucket.size > std::numeric_limits<std::uint64_t>::max() - triple_count_) {
+        throw std::length_error("triple count overflow");
+    }
+    triple_count_ += bucket.size;
+    buckets_.emplace(predicate, std::move(bucket));
+}
+
+const Graph::Posting* Graph::posting(const Postings& postings, Id key) const {
+    const auto entry = postings.find(key);
+    return entry == postings.end() ? nullptr : &entry->second;
+}
+
+void Graph::Posting::seal() {
+    if (entries.size() < 8) return;
+
+    // A literal encodes one 7-bit group. A fill encodes 1–63 repeated
+    // all-zero or all-one groups. Leading and trailing zero groups are implicit.
+    std::vector<std::uint8_t> encoded;
+    const auto append_fill = [&](unsigned marker, std::uint64_t length) {
+        while (length != 0) {
+            if (!encoded.empty() && (encoded.back() & 0xc0U) == marker) {
+                const auto extra = std::min<std::uint64_t>(length, 63 - (encoded.back() & 0x3fU));
+                encoded.back() += static_cast<std::uint8_t>(extra);
+                length -= extra;
+                if (length == 0) return;
+            }
+            const auto run = std::min<std::uint64_t>(length, 63);
+            encoded.push_back(static_cast<std::uint8_t>(marker | run));
+            length -= run;
+        }
+    };
+    const auto start = entries.front().first / 7U;
+    std::uint64_t group = start;
+    const auto budget = entries.size() * sizeof(Id);
+    for (std::size_t i = 0; i < entries.size();) {
+        const auto next = entries[i].first / 7U;
+        const auto gap = next - group;
+        if (gap / 63 >= budget - encoded.size()) return;
+        append_fill(0x80U, gap);
+        unsigned literal = 0;
+        do {
+            literal |= 1U << (entries[i].first % 7U);
+            ++i;
+        } while (i < entries.size() && entries[i].first / 7U == next);
+        if (literal == 0x7fU) append_fill(0xc0U, 1);
+        else encoded.push_back(static_cast<std::uint8_t>(literal));
+        if (encoded.size() >= budget) return;
+        group = next + 1;
+    }
+    counts.reserve(entries.size());
+    for (const auto& [predicate, count] : entries) counts.push_back(count);
+    first_group = start;
+    bits = std::move(encoded);
+    std::vector<std::pair<Id, Id>>{}.swap(entries);
+}
+
+Id Graph::Posting::degree(Id predicate) const {
+    if (bits.empty()) {
+        const auto entry = std::lower_bound(entries.begin(), entries.end(), predicate,
+            [](const auto& item, Id id) { return item.first < id; });
+        return entry == entries.end() || entry->first != predicate ? 0 : entry->second;
+    }
+    const std::uint64_t target = predicate / 7U;
+    const auto bit = predicate % 7U;
+    if (target < first_group) return 0;
+    auto group = first_group;
+    std::size_t rank = 0;
+    for (const unsigned byte : bits) {
+        if (byte < 0x80U) {
+            if (target == group) {
+                const auto mask = 1U << bit;
+                return (byte & mask) == 0 ? 0 : counts[rank + std::popcount(byte & (mask - 1))];
+            }
+            rank += std::popcount(byte);
+            ++group;
+        } else {
+            const auto run = byte & 0x3fU;
+            const auto set = (byte & 0x40U) != 0;
+            if (target < group + run) {
+                return set ? counts[rank + (target - group) * 7 + bit] : 0;
+            }
+            if (set) rank += run * 7;
+            group += run;
+        }
+    }
+    return 0;
+}
+
+Id Graph::Posting::Iterator::next(const Posting& posting) {
+    if (posting.bits.empty()) {
+        return entry == posting.entries.size() ? 0 : posting.entries[entry++].first;
+    }
+    if (byte == 0) group = posting.first_group;
+    for (;;) {
+        if (literal != 0) {
+            const auto bit = std::countr_zero(literal);
+            literal &= literal - 1;
+            return static_cast<Id>((group - 1) * 7 + bit);
+        }
+        if (group < ones_end) {
+            ++group;
+            literal = 0x7fU;
+        } else if (byte < posting.bits.size()) {
+            const auto code = posting.bits[byte++];
+            if (code < 0x80U) {
+                literal = code;
+                ++group;
+            } else if ((code & 0x40U) != 0) {
+                ones_end = group + (code & 0x3fU);
+            } else {
+                group += code & 0x3fU;
+            }
+        } else {
+            return 0;
+        }
+    }
+}
+
+void Graph::seal_indexes() {
+    for (auto* index : {&outgoing_, &incoming_}) {
+        for (auto& [key, posting] : *index) posting.seal();
+    }
+}
+
+std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
+    auto count = triple_count_;
+    if (predicate != 0) {
+        const auto entry = buckets_.find(predicate);
+        if (entry == buckets_.end()) return 0;
+        count = entry->second.size;
+    }
+    const auto bound = [&](const Postings& index, Id id) -> std::uint64_t {
+        const auto* entries = posting(index, id);
+        if (entries == nullptr) return 0;
+        return predicate != 0 ? entries->degree(predicate) : entries->total;
+    };
+    if (subject != 0) count = std::min(count, bound(outgoing_, subject));
+    if (object != 0) count = std::min(count, bound(incoming_, object));
+    return count;
+}
+
+}  // namespace tripbit::detail
+
+namespace tripbit {
+
+Store::Store() : Store(std::make_shared<detail::Graph>()) {}
+
+Store::Store(std::shared_ptr<const detail::Graph> graph) : graph_(std::move(graph)) {}
+
+Store Store::build(std::istream& triples) {
+    return Store(std::make_shared<detail::Graph>(detail::Graph::build(triples)));
+}
+
+std::uint64_t Store::size() const {
+    return graph_->size();
+}
+
+}  // namespace tripbit

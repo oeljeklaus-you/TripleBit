@@ -1,0 +1,53 @@
+# Contributing
+
+Open an issue or pull request with the observed behavior, the expected
+behavior and a minimal reproducer. For a query issue, include both the RDF
+triples and the query. For a snapshot issue, include the snapshot version,
+the file creation command and the failing command.
+
+## Build and test
+
+Use a C++20 compiler and GNU Make, or CMake 3.20 or later, on macOS or Linux.
+
+```sh
+make -j4 all test
+```
+
+```sh
+cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cmake --parallel
+ctest --test-dir build-cmake --output-on-failure
+```
+
+Run AddressSanitizer and UndefinedBehaviorSanitizer in a separate build directory.
+
+```sh
+san_dir=$(mktemp -d)
+make -j4 BUILD="$san_dir" CXX=clang++ \
+  CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+  test
+```
+
+The existing engine suite covers query semantics and differential results,
+compressed predicate postings, fitted chunk bounds, high-degree joins,
+legacy snapshots, corruption handling and atomic updates. For bug fixes,
+include a focused regression example when the suite cannot already catch
+the failure. Compare results as bags or sets where appropriate. Unordered
+queries can legitimately emit rows in different orders.
+
+## Where changes belong
+
+- Parsing and token syntax belong in [syntax.cpp](syntax.cpp).
+- Pair encoding, dictionary logic and auxiliary indexes belong in
+  [storage.cpp](storage.cpp). Scan policy belongs in [scan.cpp](scan.cpp).
+- Join planning and result semantics belong in [execution.cpp](execution.cpp).
+  Use the graph's read interface to access storage.
+- File validation, format versions and publication belong in
+  [snapshot.cpp](snapshot.cpp). Update the format specification and exercise
+  compatibility fixtures when changing the disk layout.
+
+For a performance change, include the input size, workload, compiler flags and
+before/after results from the same environment. Keep user-visible behavior and
+format changes in the [changelog](CHANGELOG.md).
+
+[Architecture](docs/architecture.md) · [Benchmarks](docs/benchmarks.md)

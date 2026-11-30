@@ -1,0 +1,150 @@
+#pragma once
+
+#include "tripbit.hpp"
+
+#include <array>
+#include <map>
+#include <unordered_map>
+
+namespace tripbit::detail {
+
+using Triple = std::array<Id, 3>;
+struct Snapshot;
+
+class Graph {
+public:
+    class Cursor;
+    class ScanChunk;
+
+    static Graph build(std::istream& triples);
+    std::uint64_t size() const { return triple_count_; }
+    Id lookup(const std::string& term) const;
+    std::string_view term(Id id) const { return dictionary_[id]; }
+    std::uint64_t estimate(Id subject, Id predicate, Id object) const;
+    std::vector<ScanChunk> scan_chunks(Id predicate) const;
+
+private:
+    friend struct Snapshot;
+
+    static constexpr std::size_t block_rows = 1024;
+    struct Block {
+        static constexpr std::size_t restart_interval = 8;
+        Id min_key = 0, max_key = 0;
+        std::size_t size = 0;
+        bool object_first = false;
+        std::vector<std::uint8_t> bytes;
+        std::vector<std::uint16_t> restarts;
+
+        Pair decode(std::size_t& offset) const;
+        Pair at(std::size_t row) const;
+    };
+    struct ChunkIndex {
+        struct Segment {
+            Id last_key = 0;
+            std::size_t first = 0, end = 0;
+            double origin = 0, slope = 0, intercept = 0;
+            double min_error = 0, max_error = 0;
+
+            double predict(double key) const;
+        };
+        static constexpr std::size_t segment_count = 4;
+        std::array<Segment, segment_count> segments{};
+        std::size_t count = 0;
+
+        void build(const std::vector<Block>& blocks, bool max_key);
+        std::size_t lower_bound(const std::vector<Block>& blocks, std::uint64_t key,
+                                bool max_key) const;
+    };
+
+    struct Direction {
+        std::vector<Block> blocks;
+        // Small buckets use their chunk headers directly.
+        std::vector<ChunkIndex> index;
+
+        void build_index();
+        std::pair<std::size_t, std::size_t> chunk_range(Id key) const;
+    };
+
+    struct Bucket {
+        Direction so, os;
+        std::uint64_t size;
+    };
+    using Buckets = std::map<Id, Bucket>;
+    struct Posting {
+        struct Iterator {
+            Id next(const Posting& posting);
+            std::size_t byte = 0, entry = 0;
+            std::uint64_t group = 0, ones_end = 0;
+            unsigned literal = 0;
+        };
+
+        std::uint64_t total = 0;
+        std::vector<std::pair<Id, Id>> entries;
+        std::uint64_t first_group = 0;
+        std::vector<std::uint8_t> bits;
+        std::vector<Id> counts;
+
+        void seal();
+        std::size_t size() const { return bits.empty() ? entries.size() : counts.size(); }
+        Id degree(Id predicate) const;
+    };
+    using Postings = std::unordered_map<Id, Posting>;
+
+    Id intern(const std::string& term);
+    using TripleGroups = std::map<Id, std::vector<Pair>>;
+    TripleGroups read_triples(std::istream& triples, Store::Edit edit);
+    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit);
+    void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
+    static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
+    void register_bucket(Id predicate, Bucket bucket);
+    static Direction encode(const std::vector<Pair>& pairs, bool object_first);
+    static void index_direction(Id predicate, const std::vector<Pair>& pairs, Postings& postings);
+    void seal_indexes();
+    const Posting* posting(const Postings& postings, Id key) const;
+
+    std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
+    std::unordered_map<std::string, Id> ids_;
+    Buckets buckets_;
+    Postings outgoing_, incoming_;
+    std::uint64_t triple_count_ = 0;
+};
+
+class Graph::ScanChunk {
+public:
+    void append_to(std::vector<Triple>& rows) const;
+
+private:
+    friend class Graph;
+    ScanChunk(Id predicate, const Block& block) : predicate_(predicate), block_(&block) {}
+
+    Id predicate_;
+    const Block* block_;
+};
+
+class Graph::Cursor {
+public:
+    // Reset before reading. Zero denotes an unbound position. The order
+    // preference applies when neither endpoint is bound.
+    void reset(const Graph& graph, Triple terms, bool prefer_object = false);
+    bool next(Triple& triple);
+
+private:
+    void range(const Block& block);
+    bool next_bucket();
+
+    const Graph* graph_ = nullptr;
+    Triple filter{};
+    Buckets::const_iterator bucket, bucket_end;
+    const Posting* subjects = nullptr;
+    const Posting* objects = nullptr;
+    const Posting* candidates = nullptr;
+    const Posting* other = nullptr;
+    Posting::Iterator posting_iterator;
+    const Direction* direction = nullptr;
+    std::size_t block_index = 0, block_end = 0;
+    std::size_t row = 0, end = 0, offset = 0;
+    Id predicate = 0, key_filter = 0, value_filter = 0;
+    bool reversed = false, object_order = false;
+};
+
+}  // namespace tripbit::detail
