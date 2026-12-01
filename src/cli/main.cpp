@@ -37,6 +37,7 @@ void usage(std::ostream& out) {
         << "  Query, sparql-update and transaction accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
         << "  sparql-update and transaction accept --write-graph '<iri>' for WITH updates.\n"
         << "  query and profile also accept --timeout-ms <N>.\n"
+        << "  profile accepts --join indexed|merge|candidate for serial basic joins.\n"
         << "  triplebit info <database.tb> [--memory-mib <N>]\n";
 }
 
@@ -174,6 +175,7 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
     }
     for (std::size_t i = 0; i < profile.patterns.size(); ++i) {
         const auto& pattern = profile.patterns[i];
+        if (profile.patterns.size() > 1) out << "pattern=" << i + 1 << " intermediate_rows=" << pattern.intermediate_rows << '\n';
         const auto scan = [&](std::string_view phase, const triplebit::QueryProfile::Scan& counters) {
             if (counters.opens == 0) return;
             out << "pattern=" << i + 1 << " phase=" << phase << " opens=" << counters.opens
@@ -222,6 +224,7 @@ struct QueryOptions {
     std::size_t memory = 0;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
+    std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
@@ -242,6 +245,13 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             constexpr std::size_t mib = 1024 * 1024;
             options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
                                                   "expected a positive --memory-mib value");
+        } else if (allow_threads && option == "--join" && !options.join) {
+            using Algorithm = triplebit::Store::JoinAlgorithm;
+            const std::string_view value = argv[i + 1];
+            if (value == "indexed") options.join = Algorithm::Indexed;
+            else if (value == "merge") options.join = Algorithm::Merge;
+            else if (value == "candidate") options.join = Algorithm::Candidate;
+            else throw std::invalid_argument("expected --join indexed, merge or candidate");
         } else if (allow_threads && option == "--threads" && !has_threads) {
             options.threads = number_option(argv[i + 1], triplebit::Store::max_query_workers,
                                             "expected --threads <1..64>");
@@ -457,7 +467,10 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument("--timeout-ms applies to query and profile");
             }
             const auto threads = options.threads;
-            triplebit::Dataset store(open_for_query(argv[2], options));
+            if (options.join && (command != "profile" || threads != 1 || !options.named_graphs.empty()))
+                throw std::invalid_argument("--join requires a single-graph, single-worker profile");
+            auto graph = open_for_query(argv[2], options);
+            triplebit::Dataset store(graph);
             for (const auto& [name, path] : options.named_graphs) {
                 store.add_graph(name, open_for_query(path.c_str(), options));
             }
@@ -469,7 +482,8 @@ int main(int argc, char** argv) {
                     with_deadline(options.timeout, [&](std::stop_token stop) {
                         if (command == "profile") {
                             const auto emit = query.returns_graph() ? print_triple : print_row;
-                            const auto profile = store.profile(query, emit, threads, stop);
+                            const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
+                                                              : store.profile(query, emit, threads, stop);
                             if (query.form == triplebit::Query::Form::Ask) {
                                 std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
                             }

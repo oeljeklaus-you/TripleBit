@@ -17,6 +17,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/optimizer.py build/triplebit
+      - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2
       - name: Fetch pinned W3C SPARQL fixtures
         uses: actions/checkout@v4
         with:

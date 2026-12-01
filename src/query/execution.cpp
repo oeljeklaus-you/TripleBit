@@ -343,6 +343,7 @@ public:
             return false;
         }
         chosen_[index] = true;
+        if (stats_) ++(*stats_)[index].intermediate_rows;
         const bool done = run(emit, groups, stop, 1);
         chosen_[index] = false;
         clear(root);
@@ -368,8 +369,9 @@ public:
             if (!bind(frame, triple)) continue;
             if (depth + 1 == frames_.size()) {
                 if (emit()) return true;
-            } else if (start(frames_[depth + 1], groups)) {
-                ++depth;
+            } else {
+                if (frame.stats) ++frame.stats->intermediate_rows;
+                if (start(frames_[depth + 1], groups)) ++depth;
             }
         }
         return true;
@@ -550,6 +552,7 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
             probe.rows += extra.rows;
             probe.chunks += extra.chunks;
             probe.decoded_bytes += extra.decoded_bytes;
+            profile->patterns[i].intermediate_rows += local.patterns[i].intermediate_rows;
         }
     }
 }
@@ -557,14 +560,16 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
 void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
-                   std::stop_token cancellation = {}) {
+                   std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {}) {
     check_cancelled(cancellation);
+    if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
     if (query.returns_graph() || query.group || !query.order.empty() ||
         !query.aggregates.empty() || !query.group_by.empty() ||
         !query.group_expressions.empty() ||
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
+        if (algorithm) throw std::invalid_argument("join profiling requires a basic graph pattern");
         detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile, cancellation);
         return;
     }
@@ -636,6 +641,19 @@ void execute_query(const Graph& storage, const Query& query,
         strategy = storage.on_disk() ? Strategy::IndexedJoin : Strategy::SemiJoin;
     }
 
+    if (algorithm) {
+        if (storage.on_disk() && *algorithm != Store::JoinAlgorithm::Indexed)
+            throw std::invalid_argument("bounded readers support indexed join profiling");
+        if (*algorithm == Store::JoinAlgorithm::Merge && !merge_key(patterns))
+            throw std::invalid_argument("merge profiling requires an ordered endpoint shared by every pattern");
+        if (strategy != Strategy::Empty) {
+            switch (*algorithm) {
+                case Store::JoinAlgorithm::Indexed: strategy = Strategy::IndexedJoin; break;
+                case Store::JoinAlgorithm::Merge: strategy = Strategy::MergeJoin; break;
+                case Store::JoinAlgorithm::Candidate: strategy = Strategy::SemiJoin; break;
+            }
+        }
+    }
     const auto seed = [&] {
         if (pair) return Candidate{pair->first, constants(patterns[pair->first])};
         if (strategy == Strategy::Empty || strategy == Strategy::Identity ||
@@ -1014,19 +1032,32 @@ QueryPlan Store::explain(const Query& query, std::size_t workers) const {
     return plan;
 }
 
-QueryProfile Store::profile(const Query& query, const std::function<void(const Row&)>& emit,
-                            std::size_t workers, std::stop_token cancellation) const {
+namespace {
+
+QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& query,
+                           const std::function<void(const Store::Row&)>& emit, std::size_t workers,
+                           std::stop_token cancellation, std::optional<Store::JoinAlgorithm> algorithm) {
     check_workers(workers);
     QueryProfile result;
-    const auto graph = graph_;
-    if (query.form == Query::Form::Ask) {
-        execute_query(*graph, query, [](const Row&) { return true; }, workers, &result.plan, &result, cancellation);
-    } else {
-        execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
-                      workers, &result.plan, &result, cancellation);
-    }
+    const bool ask = query.form == Query::Form::Ask;
+    execute_query(*graph, query, [&](const Store::Row& row) {
+        if (!ask) emit(row);
+        return ask;
+    }, workers, &result.plan, &result, cancellation, algorithm);
     check_cancelled(cancellation);
     return result;
+}
+
+}  // namespace
+
+QueryProfile Store::profile(const Query& query, const std::function<void(const Row&)>& emit,
+                            std::size_t workers, std::stop_token cancellation) const {
+    return profile_graph(graph_, query, emit, workers, cancellation, {});
+}
+
+QueryProfile Store::profile_join(const Query& query, JoinAlgorithm algorithm,
+                                const std::function<void(const Row&)>& emit, std::stop_token cancellation) const {
+    return profile_graph(graph_, query, emit, 1, cancellation, algorithm);
 }
 
 void Dataset::add_graph(std::string name, Store graph) {

@@ -161,6 +161,7 @@ struct QueryProfile {
         Scan merge;
         Scan probe;
         Scan parallel;
+        std::uint64_t intermediate_rows = 0;
         std::uint64_t parallel_decoded_rows = 0;
         std::uint64_t group_opens = 0;
         std::uint64_t group_rows = 0;
@@ -299,6 +300,9 @@ public:
     // SELECT emits rows, graph queries emit triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
+    enum class JoinAlgorithm { Indexed, Merge, Candidate };
+    QueryProfile profile_join(const Query& query, JoinAlgorithm algorithm,
+                              const std::function<void(const Row&)>& emit, std::stop_token cancellation = {}) const;
     std::uint64_t size() const;
 
 private:

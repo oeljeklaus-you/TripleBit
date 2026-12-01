@@ -242,3 +242,36 @@ profile reports filter_index_bindings and filter_evaluations. The selective
 fixture evaluates the filter twice, down from 152 times. A hot value keeps
 the scan. OPTIONAL-only variables, UNION alternatives and correlated bindings
 retain their original filter scope.
+
+## Comparing JOIN algorithms
+
+Run `python3 tests/benchmark_joins.py build/triplebit` for seven observations
+per eligible plan. Each comparison uses the same analyzed snapshot, query,
+reader and single worker. The profiler accepts `--join indexed`, `merge` or
+`candidate`. Candidate reduction builds selective shared-term domains before
+index probing. Ordered merge requires a common ordered endpoint. Three-edge
+triangles compare the other two methods and check rejection of an ineligible
+merge. Every run checks projected multiplicities against fixture answers.
+
+On Linux x86-64 the following median query times included result delivery.
+Intermediate counts cover successful partial bindings passed to another join
+leg. The script prints those counts, spill bytes, process peak RSS, median
+and nearest-rank p95 latency for every case. These serial basic join paths
+use memory and index probes with no temporary spill files. All three stayed
+at 13.12 MiB process peak RSS on this run.
+
+| Fixture | Output rows | Indexed median | Candidate median | Merge median |
+| --- | ---: | ---: | ---: | ---: |
+| Skewed star | 623 | 0.159 ms | 0.185 ms | 0.135 ms |
+| Skewed chain | 646 | 0.147 ms | 0.187 ms | 0.128 ms |
+| Skewed three-edge cycle | 47 | 0.077 ms | 0.114 ms | Ineligible |
+| High-fan-out star | 2,200 | 0.388 ms | 0.363 ms | 0.459 ms |
+| High-fan-out two-edge cycle | 2,200 | 2.495 ms | 2.515 ms | 2.415 ms |
+
+A merge that exceeds its per-leg buffer replays the buffered prefix and
+streams its remaining seeds directly. It reuses complete peer groups or
+probes the remaining indexes when another group also exceeds its allowance.
+In the high-fan-out star, indexed and candidate execution each pass one
+partial binding across legs and merge passes 2,200. In the two-edge cycle all
+three pass 2,200. The tests cover secondary-key equality and the next hub
+after an oversized group.
