@@ -12,10 +12,12 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace triplebit::detail {
 namespace {
@@ -1219,29 +1221,67 @@ struct AggregateGroup {
 class AggregateBatch {
     using Kind = Query::Aggregate::Kind;
     using Integers = std::array<std::int64_t, 64>;
+    struct BinaryColumn {
+        Op op;
+        std::array<std::int32_t, 64> left{}, right{};
+        std::uint64_t pending = 0;
+
+        template<class Arithmetic>
+        void compute(Integers& dest, std::uint64_t mask, Arithmetic arithmetic) {
+            while (mask) {
+                const auto lane = std::countr_zero(mask);
+                dest[lane] = arithmetic(static_cast<std::int64_t>(left[lane]), static_cast<std::int64_t>(right[lane]));
+                mask &= mask - 1;
+            }
+        }
+
+        void materialize(Integers& dest, std::uint64_t mask) {
+            switch (op) {
+                case Op::Add: compute(dest, mask, std::plus<>{}); break;
+                case Op::Subtract: compute(dest, mask, std::minus<>{}); break;
+                case Op::Multiply: compute(dest, mask, std::multiplies<>{}); break;
+                default: throw std::logic_error("unexpected integer column operation");
+            }
+            pending &= ~mask;
+        }
+    };
+
+    static bool binary_terms(const Query::Expression& expr) {
+        return (expr.op == Op::Add || expr.op == Op::Subtract || expr.op == Op::Multiply) &&
+               expr.args.size() == 2 && expr.args[0].op == Op::Term && expr.args[1].op == Op::Term;
+    }
 public:
     static bool eligible(const std::vector<Query::Aggregate>& specs, std::size_t workspace) {
         if (specs.empty()) return false;
-        std::size_t numeric = 0;
+        auto allowance = workspace / 32;
         for (const auto& spec : specs) {
             if (spec.distinct) return false;
             if (spec.kind == Kind::Count) continue;
             if (spec.kind != Kind::Sum && spec.kind != Kind::Avg) return false;
-            ++numeric;
+            const auto bytes = sizeof(Integers) + (binary_terms(spec.expression) ? sizeof(BinaryColumn) : 0);
+            if (bytes > allowance) return false;
+            allowance -= bytes;
         }
         // Leave most of a bounded workspace to cursors, grouping and spill buffers.
-        return numeric <= workspace / 32 / sizeof(Integers);
+        return true;
     }
 
     AggregateBatch(const std::vector<Query::Aggregate>& specs, Memory* memory, QueryProfile::AlgebraProfile* stats)
         : specs_(specs), memory_(memory), stats_(stats), valid_(specs.size(), 0, memory),
-          numeric_index_(memory), integers_(memory) {
+          numeric_index_(memory), integers_(memory), expression_index_(memory), expressions_(memory) {
         const auto numeric = std::count_if(specs.begin(), specs.end(), [](const auto& s) { return s.kind != Kind::Count; });
         if (numeric) {
             integers_.resize(numeric);
             std::size_t index = 0;
-            for (const auto& spec : specs)
+            for (const auto& spec : specs) {
                 numeric_index_.push_back(spec.kind == Kind::Count ? 0 : index++);
+                if (spec.kind != Kind::Count && binary_terms(spec.expression)) {
+                    expression_index_.push_back(expressions_.size());
+                    expressions_.push_back(BinaryColumn{spec.expression.op});
+                } else {
+                    expression_index_.push_back(no_expression);
+                }
+            }
         }
     }
 
@@ -1252,6 +1292,17 @@ public:
             if (specs_[col].kind == Kind::Count) return present(col, row);
             auto& accumulator = group.accumulators[col];
             if (accumulator.failed()) return false;
+            const auto& expr = specs_[col].expression;
+            if (expression_index_[col] != no_expression && accumulator.exact_numeric()) {
+                auto& binary = expressions_[expression_index_[col]];
+                const auto left = resolve(expr.args[0].term, row);
+                const auto right = resolve(expr.args[1].term, row);
+                if (!left || !right) return false;
+                if (narrow_integer(*left, binary.left[lanes_]) && narrow_integer(*right, binary.right[lanes_])) {
+                    binary.pending |= std::uint64_t{1} << lanes_;
+                    return true;
+                }
+            }
             const auto take = [&](std::string_view value) {
                 std::int64_t integer;
                 auto& column = integers_[numeric_index_[col]];
@@ -1262,12 +1313,11 @@ public:
                 // Apply earlier exact values before a decimal, float, large integer,
                 // or invalid RDF term changes this group's accumulator state.
                 const auto pending = valid_[col] & group.batch_lanes;
-                accumulator.add_integers(column, pending);
+                reduce_integers(accumulator, col, pending);
                 valid_[col] &= ~pending;
                 accumulator.add_value(value);
                 return false;
             };
-            const auto& expr = specs_[col].expression;
             if (expr.op == Op::Term) {
                 const auto value = resolve(expr.term, row);
                 return value && take(*value);
@@ -1301,7 +1351,7 @@ public:
             for (std::size_t col = 0; col < specs_.size(); ++col) {
                 const auto mask = specs_[col].star ? group.batch_lanes : (valid_[col] & group.batch_lanes);
                 if (specs_[col].kind == Kind::Count) group.accumulators[col].add_count(std::popcount(mask));
-                else group.accumulators[col].add_integers(integers_[numeric_index_[col]], mask);
+                else reduce_integers(group.accumulators[col], col, mask);
             }
             group.batch_lanes = 0;
         }
@@ -1327,6 +1377,24 @@ private:
         return error == std::errc{} && last == end;
     }
 
+    static bool narrow_integer(std::string_view term, std::int32_t& result) {
+        std::int64_t value;
+        if (!machine_integer(term, value) || !std::in_range<std::int32_t>(value)) return false;
+        result = static_cast<std::int32_t>(value);
+        return true;
+    }
+
+    void reduce_integers(Accumulator& accumulator, std::size_t col, std::uint64_t mask) {
+        auto& values = integers_[numeric_index_[col]];
+        if (expression_index_[col] != no_expression) {
+            auto& expr = expressions_[expression_index_[col]];
+            const auto pending = expr.pending & mask;
+            expr.materialize(values, pending);
+            if (stats_) stats_->integer_expression_rows += std::popcount(pending);
+        }
+        accumulator.add_integers(values, mask);
+    }
+
     bool present(std::size_t col, const Binding& row) const {
         const auto& expr = specs_[col].expression;
         return expr.op == Op::Term ? resolve(expr.term, row).has_value()
@@ -1350,6 +1418,9 @@ private:
     std::pmr::vector<std::uint64_t> valid_;
     std::pmr::vector<std::size_t> numeric_index_;
     std::pmr::vector<Integers> integers_;
+    static constexpr auto no_expression = std::numeric_limits<std::size_t>::max();
+    std::pmr::vector<std::size_t> expression_index_;
+    std::pmr::vector<BinaryColumn> expressions_;
     std::array<AggregateGroup*, 64> groups_;
     unsigned lanes_ = 0, group_count_ = 0;
 };

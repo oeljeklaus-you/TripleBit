@@ -332,3 +332,16 @@ errors follow the aggregate's ordered evaluation rules.
 
 These Linux measurements use five executions per reader and kernel. The
 bounded grouped plans both spilled 87,423,004 bytes in this fixture.
+
+For arithmetic expressions, run the same script with `--expression` to
+measure `SUM(?o * ?o)` alongside AVG and COUNT. Signed 32-bit operands feed
+64-bit addition, subtraction and multiplication columns. Larger operands,
+mixed numeric types and other expressions retain their ordinary arithmetic
+semantics. The fixture checks the exact sum and the number of typed lanes.
+
+| Reader and grouping | Scalar rows/s | Batched rows/s | Scalar / batched peak RSS |
+| --- | ---: | ---: | ---: |
+| Eager, global | 835,109 | 2,601,314 | 32.33 / 32.33 MiB |
+| Disk, global | 465,505 | 735,335 | 12.75 / 12.75 MiB |
+| Eager, grouped | 939,940 | 1,531,352 | 32.26 / 32.32 MiB |
+| Disk, grouped | 285,182 | 355,891 | 12.88 / 12.88 MiB |

@@ -3079,6 +3079,14 @@ void numeric_aggregate_batches() {
         const auto q = parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 UNDEF } }");
         require(run(store, q) == Rows{{value("12", "integer"), value("4.0", "decimal")}},
                 "typed integer average uses the bound-value count");
+        std::string arithmetic = "SELECT (SUM(?x+?y) AS ?plus) (SUM(?x-?y) AS ?minus) (SUM(?x*?y) AS ?times) { VALUES (?x ?y) { ";
+        for (int i = 0; i < 70; ++i) arithmetic += "(3 -2) ";
+        arithmetic += "(2147483647 -2147483648) (2147483648 1) (UNDEF 2) (\"bad\" 1) } }";
+        const auto expr_query = parse(arithmetic);
+        require(run(store, expr_query) == Rows{{value("2147483718", "integer"), value("6442451292", "integer"),
+                                                value("-4611686014132421028", "integer")}} &&
+                store.profile(expr_query, [](const auto&) {}).algebra.integer_expression_rows == 213,
+                "batched arithmetic preserves wide fallback values, expression errors and missing operands");
         const auto floats = parse("SELECT (SUM(?v) AS ?s) { VALUES ?v { 3 2.5 1e0 4 5 } }");
         require(run(store, floats) == Rows{{value("15.5", "double")}},
                 "floating-point promotion incorporates pending exact integer lanes in order");

@@ -18,7 +18,10 @@ def main():
     parser.add_argument("--rows", type=int, default=100000)
     parser.add_argument("--grouped", action="store_true", help="group input by its 128 object keys")
     parser.add_argument("--numeric", action="store_true", help="measure integer SUM, AVG and COUNT")
+    parser.add_argument("--expression", action="store_true", help="measure SUM of a squared term column")
     args = parser.parse_args()
+    if args.expression:
+        args.numeric = True
     if args.rows < 1:
         parser.error("--rows must be positive")
     with TemporaryDirectory() as name:
@@ -36,7 +39,8 @@ def main():
         subprocess.run([args.scalar.resolve(), "build", nt, db], check=True, capture_output=True)
         counts = "(COUNT(*) AS ?n) (COUNT(?o) AS ?bound) (COUNT(?missing) AS ?unbound)"
         if args.numeric:
-            counts = "(SUM(?o) AS ?sum) (AVG(2) AS ?avg) (COUNT(?o) AS ?n)"
+            expr = "?o * ?o" if args.expression else "?o"
+            counts = f"(SUM({expr}) AS ?sum) (AVG(2) AS ?avg) (COUNT(?o) AS ?n)"
 
         def expected_counts(n, total):
             if args.numeric:
@@ -44,7 +48,8 @@ def main():
             return "\t".join(number(v) for v in (n, n, 0))
 
         sizes = [1 + (args.rows - i - 1) // 128 for i in range(min(128, args.rows))]
-        totals = [(i - 64) * n for i, n in enumerate(sizes)]
+        power = 2 if args.expression else 1
+        totals = [(i - 64) ** power * n for i, n in enumerate(sizes)]
         if args.grouped:
             query.write_text(f"SELECT ?o {counts} {{ ?s <p> ?o }} GROUP BY ?o")
             expected = sorted(obj(i) + "\t" + expected_counts(n, totals[i]) for i, n in enumerate(sizes))
@@ -66,6 +71,8 @@ def main():
                     count = re.search(rf"\b{label}=(\d+)", profile)
                     batches = int(count[1]) if count else 0
                     target = sum((n + 63) // 64 for n in sizes) if mode == "disk" else (args.rows + 63) // 64
+                    if args.expression and kernel == "batched" and f"integer_expression_rows={args.rows} " not in profile.replace("\n", " "):
+                        raise AssertionError(profile)
                     if batches != (target if kernel == "batched" else 0):
                         raise AssertionError(profile)
                     times.append(ns)
