@@ -155,8 +155,11 @@ private:
 class Graph::ScanChunk {
 public:
     std::size_t append_to(std::vector<Triple>& rows) const;
-    struct Equalities { bool subject_predicate, subject_object, predicate_object; };
-    std::uint64_t count_matches(Equalities equal, QueryProfile::Scan& scan, std::uint64_t& batches) const;
+    struct Match {
+        bool subject_predicate = false, subject_object = false, predicate_object = false;
+        Id subject = 0, object = 0;
+    };
+    std::uint64_t count_matches(const Match& equal, QueryProfile::Scan& scan, std::uint64_t& batches) const;
     Id predicate() const { return predicate_; }
 
 private:

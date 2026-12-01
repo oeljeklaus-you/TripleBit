@@ -1958,18 +1958,36 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         };
         if (count_scan) {
             auto work = clock.measure(Phase::Aggregate);
-            AggregateGroup group(&memory, query.aggregates);
-            const auto rows = run_count_scan(graph, *count_scan, profile, stop);
-            for (std::size_t i = 0; i < count_scan->bound.size(); ++i)
-                if (count_scan->bound[i]) group.accumulators[i].add_count(rows);
+            const auto result = run_count_scan(graph, *count_scan, profile, stop);
             if (stats) {
-                stats->aggregate_input_rows = rows;
-                stats->aggregate_groups = 1;
+                stats->aggregate_input_rows = result.matched;
+                stats->aggregate_groups = count_scan->per_predicate ? result.predicates.size() : 1;
+            }
+            const auto output_count = [&](Id predicate, std::uint64_t rows) {
+                evaluator.check();
+                AggregateGroup group(&memory, query.aggregates);
+                if (predicate) group.values.try_emplace(query.group_by.front(), graph.term(predicate));
+                for (std::size_t i = 0; i < count_scan->bound.size(); ++i)
+                    if (count_scan->bound[i]) group.accumulators[i].add_count(rows);
+                return emit_group(group);
+            };
+            // Match the ordinary group-key order before OFFSET or LIMIT.
+            std::pmr::map<Text, std::pair<Id, std::uint64_t>> ordered(&memory);
+            for (const auto& item : result.predicates) {
+                Text key(&memory);
+                key_part(key, graph.term(item.first));
+                ordered.emplace(std::move(key), item);
             }
             work.finish();
-            if (emit_group(group)) {
+            if (!count_scan->per_predicate && output_count(0, result.matched)) {
                 finish_graph();
                 return;
+            }
+            for (const auto& entry : ordered) {
+                if (output_count(entry.second.first, entry.second.second)) {
+                    finish_graph();
+                    return;
+                }
             }
         } else if (!explicit_group && batch) {
             AggregateGroup group(&memory, query.aggregates);

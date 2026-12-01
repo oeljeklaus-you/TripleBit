@@ -660,3 +660,14 @@ without opening the full graph in memory. Large checkpoints use external
 sorting for the lexical term index, both predicate triple orders and both
 endpoint posting indexes. Allow temporary disk space for the sort runs,
 index records and replacement snapshot.
+
+### Parallel COUNT profiles
+
+A sufficiently large single-pattern COUNT can reduce compressed eager-reader
+chunks directly. Repeated variables and eligible sameTerm filters select
+matching IDs. GROUP BY can reduce those matches by predicate. EXPLAIN
+labels the operator `count-id-scan`. PROFILE reports the admitted worker
+count, scanned rows and bytes, aggregate input rows, and the number of
+64-lane batches. Concurrent queries share the existing fixed-size pool.
+A caller that receives no worker slots runs the same reduction locally.
+Bounded readers use their query workspace and external grouping path.

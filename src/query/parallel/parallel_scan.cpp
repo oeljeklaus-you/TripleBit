@@ -24,8 +24,8 @@ std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t work
 
 std::optional<CountScan> plan_count_scan(const Graph& graph, const Query::Group& root,
                                          const Query& query, std::size_t workers) {
-    if (graph.on_disk() || query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty() ||
-        root.steps.size() != 1 || !root.filters.empty()) return {};
+    if (graph.on_disk() || query.aggregates.empty() || query.group_by.size() > 1 || !query.group_expressions.empty() ||
+        root.steps.size() != 1) return {};
     const auto& step = root.steps.front();
     const auto& [s, p, o] = step.pattern;
     if (step.kind != Query::Step::Kind::Triple || step.has_path() || !s.variable || !o.variable) return {};
@@ -34,10 +34,44 @@ std::optional<CountScan> plan_count_scan(const Graph& graph, const Query::Group&
         plan.predicate = graph.lookup(p.text);
         if (!plan.predicate) return {};
     }
-    constexpr std::size_t descriptor_budget = 2 * 1024 * 1024;
-    if (graph.estimate(0, plan.predicate, 0) < 8192 ||
-        graph.scan_chunk_count(plan.predicate) > descriptor_budget / sizeof(Graph::ScanChunk)) return {};
+    plan.per_predicate = !query.group_by.empty();
+    if (plan.per_predicate && (!p.variable || query.group_by.front() != p.text)) return {};
     plan.equal = {p.variable && s.text == p.text, s.text == o.text, p.variable && p.text == o.text};
+    const std::array<const Query::Term*, 3> fields{&s, &p, &o};
+    const auto position = [&](const Query::Term& term) {
+        for (std::size_t i = 0; i < fields.size(); ++i)
+            if (term.variable && fields[i]->variable && fields[i]->text == term.text) return i;
+        return fields.size();
+    };
+    for (const auto& filter : root.filters) {
+        using Op = Query::Expression::Op;
+        if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
+            filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) return {};
+        auto a = position(filter.args[0].term), b = position(filter.args[1].term);
+        if (a == fields.size() && b == fields.size()) return {};
+        if (a == fields.size() || b == fields.size()) {
+            const auto& term = filter.args[a == fields.size() ? 0 : 1].term;
+            if (term.variable) return {};
+            const auto id = graph.lookup(term.text);
+            if (!id) return {};
+            const auto col = std::min(a, b);
+            auto& required = col == 0 ? plan.equal.subject : col == 1 ? plan.predicate : plan.equal.object;
+            if (required && required != id) return {};
+            required = id;
+        } else {
+            if (a > b) std::swap(a, b);
+            if (a == 0 && b == 1) plan.equal.subject_predicate = true;
+            if (a == 0 && b == 2) plan.equal.subject_object = true;
+            if (a == 1 && b == 2) plan.equal.predicate_object = true;
+        }
+    }
+    constexpr std::size_t descriptor_budget = 2 * 1024 * 1024;
+    const auto bytes_per_chunk = sizeof(Graph::ScanChunk) + (plan.per_predicate ? sizeof(std::uint64_t) : 0);
+    const auto input_rows = graph.estimate(0, plan.predicate, 0);
+    if ((plan.equal.subject || plan.equal.object) &&
+        graph.estimate(plan.equal.subject, plan.predicate, plan.equal.object) < input_rows / 8) return {};
+    if (input_rows < 8192 ||
+        graph.scan_chunk_count(plan.predicate) > descriptor_budget / bytes_per_chunk) return {};
     for (const auto& spec : query.aggregates) {
         if (spec.kind != Query::Aggregate::Kind::Count || spec.distinct ||
             (!spec.star && spec.expression.op != Query::Expression::Op::Term)) return {};
@@ -49,7 +83,7 @@ std::optional<CountScan> plan_count_scan(const Graph& graph, const Query::Group&
     return plan;
 }
 
-std::uint64_t run_count_scan(const Graph& graph, const CountScan& plan, QueryProfile* profile,
+CountScanResult run_count_scan(const Graph& graph, const CountScan& plan, QueryProfile* profile,
                              std::stop_token cancellation) {
     const auto chunks = graph.scan_chunks(plan.predicate);
     QueryWorkers reservation(plan.workers);
@@ -59,24 +93,27 @@ std::uint64_t run_count_scan(const Graph& graph, const CountScan& plan, QueryPro
         QueryProfile::Scan scan;
     };
     std::vector<Partial> results(workers);
+    std::vector<std::uint64_t> chunk_counts(plan.per_predicate ? chunks.size() : 0);
     const auto worker = [&](std::size_t id, std::stop_token stop) {
         Partial local;
         for (auto i = id; i < chunks.size(); i += workers) {
             if (stop.stop_requested()) return;
-            local.matched += chunks[i].count_matches(plan.equal, local.scan, local.batches);
+            const auto rows = chunks[i].count_matches(plan.equal, local.scan, local.batches);
+            local.matched += rows;
+            if (plan.per_predicate) chunk_counts[i] = rows;
         }
         results[id] = local;
     };
     if (workers == 1) worker(0, cancellation);
     else reservation.run_all(worker, cancellation);
     if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
-    std::uint64_t matched = 0;
+    CountScanResult result;
     if (profile) {
         profile->workers = workers;
         ++profile->algebra.scans.opens;
     }
     for (const auto& local : results) {
-        matched += local.matched;
+        result.matched += local.matched;
         if (profile) {
             auto& counters = profile->algebra;
             counters.count_batches += local.batches;
@@ -85,7 +122,14 @@ std::uint64_t run_count_scan(const Graph& graph, const CountScan& plan, QueryPro
             counters.scans.decoded_bytes += local.scan.decoded_bytes;
         }
     }
-    return matched;
+    for (std::size_t i = 0; i < chunk_counts.size(); ++i) {
+        if (!chunk_counts[i]) continue;
+        const auto key = chunks[i].predicate();
+        if (result.predicates.empty() || result.predicates.back().first != key)
+            result.predicates.emplace_back(key, 0);
+        result.predicates.back().second += chunk_counts[i];
+    }
+    return result;
 }
 
 void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,

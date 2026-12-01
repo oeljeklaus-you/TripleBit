@@ -3119,6 +3119,21 @@ void parallel_id_counts() {
                     "ID counts match bounded cursor results for repeated variables and empty windows");
         }
     }
+    for (const auto& text : {
+            "SELECT ?p (COUNT(*) AS ?n) { ?s ?p ?o FILTER(sameTerm(?s,?o)) } GROUP BY ?p",
+            "SELECT ?p (COUNT(?s) AS ?n) { ?s ?p ?o FILTER(sameTerm(<other>,?o)) } GROUP BY ?p",
+            "SELECT ?p (COUNT(?s) AS ?n) { ?s ?p ?o FILTER(sameTerm(?p,<p>)) } GROUP BY ?p",
+            "SELECT ?p (COUNT(*) AS ?n) { ?s ?p ?o FILTER(sameTerm(?p,?s) && sameTerm(?p,?o)) } GROUP BY ?p"}) {
+        const auto q = parse(text);
+        Rows actual;
+        const auto profile = store.profile(q, [&](const auto& row) { actual.emplace_back(row.begin(), row.end()); }, 8);
+        require(actual == run(bounded, q), "grouped ID scans preserve repeated variables, RDF constants and filters");
+        if (std::string_view(text).find("&&") == std::string_view::npos)
+            require(profile.algebra.scans.rows == 32769 && profile.algebra.aggregate_groups == 1 &&
+                    std::find(profile.plan.operators.begin(), profile.plan.operators.end(), "count-id-scan") !=
+                    profile.plan.operators.end(), "eligible filters and predicate groups use the ID reduction");
+    }
+
 }
 
 void persisted_predicate_statistics() {
