@@ -1,5 +1,6 @@
 #include <triplebit.hpp>
 #include "storage/recovery_test.hpp"
+#include "storage/wal_dictionary.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2709,6 +2710,50 @@ void spilled_wal_terms() {
             "v5 checkpoint preserves lexical order and term IDs");
 }
 
+void fork_spilled_wal_dictionary() {
+    triplebit::detail::WalDictionary original;
+    for (int i = 0; i < 100; ++i) original.append(std::to_string(i));
+    auto fork = original;
+    const auto a = original.append("left");
+    const auto b = fork.append("right");
+    std::pmr::string value;
+    fork.read(b, value);
+    require(a == b && value == "right" && fork.find("left") == 0 && original.find("right") == 0,
+            "divergent dictionaries can reuse a local ID without leaking terms");
+    original.read(a, value);
+    require(value == "left" && fork.find("40") == original.find("40"), "both copies retain the common prefix");
+}
+
+void spilled_wal_term_index() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "short-terms.tb";
+    constexpr std::size_t budget = 256 * 1024;
+    const auto batch = [](unsigned first, unsigned end) {
+        std::ostringstream rows;
+        for (auto i = first; i < end; ++i)
+            rows << "<s:" << i << "> <p:" << i << "> <o:" << i << "> .\n";
+        return rows.str();
+    };
+    const auto prefix = batch(0, 80);
+    const auto suffix = batch(80, 800);
+    const auto all = parse("SELECT ?s ?p ?o { ?s ?p ?o }");
+    const auto expected = run(build(prefix + suffix), all);
+    build("").save(path);
+    auto tx = Store::begin_disk(path, budget);
+    std::istringstream seed(prefix), append(suffix + prefix);
+    require(tx.apply(seed, Store::Edit::Insert) == 80, "seed a spilled short-term index");
+    const auto pinned = tx.view();
+    require(tx.apply(append, Store::Edit::Insert) == 720 && tx.commit().inserted == 800,
+            "commit 2400 distinct short terms with duplicate probes after table growth");
+    require(run(pinned, all) == run(build(prefix), all), "old view retains its dictionary through index growth");
+    const auto replayed = Store::open_disk(path, budget);
+    require(run(replayed, all) == expected, "replay resolves every short term within the same budget");
+    Store::checkpoint(path, budget);
+    require(Store::verify(path) == 800 && run(Store::open_disk(path, budget), all) == expected,
+            "checkpoint preserves dictionary order and every triple after index spill");
+}
+
 void large_wal_batch() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2950,6 +2995,8 @@ int main() {
         bounded_writes();
         large_wal_batch();
         spilled_wal_terms();
+        fork_spilled_wal_dictionary();
+        spilled_wal_term_index();
         bounded_checkpoints();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

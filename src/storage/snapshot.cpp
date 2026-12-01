@@ -1722,7 +1722,7 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
                 const auto local = graph.wal_terms_.find(term);
                 if (local) triple[i] = static_cast<Id>(graph.disk_->count(Graph::Disk::Terms) + local);
                 else {
-                    charge(128);  // Offset, length and hash index; text is on disk.
+                    charge(graph.wal_terms_.append_workspace());
                     triple[i] = add_disk_term(graph, term);
                 }
             }
@@ -1783,7 +1783,7 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                 auto id = graph.lookup(term);
                 if (id == 0) {
                     if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
-                    charge(128);
+                    charge(graph.wal_terms_.append_workspace());
                     id = add_disk_term(graph, term);
                 }
                 triple[i] = id;
