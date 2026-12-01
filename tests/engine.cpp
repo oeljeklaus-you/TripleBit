@@ -1813,6 +1813,50 @@ void edits() {
     require(Store::open(path).size() == 0, "empty updated snapshot reopens");
 }
 
+void orphan_wal_cleanup() {
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "orphan.tb";
+    const auto wal = temp.path / "orphan.tb.wal";
+    const auto orphan = parse("ASK { <urn:orphan> <urn:p> <urn:b> }");
+    for (const auto budget : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        build("<urn:a> <urn:p> <urn:b> .").save(path);
+        const auto before = read(path);
+        const auto stage = [&](const char* triple) {
+            std::istringstream input(triple);
+            Store::edit_snapshot(path, input, Store::Edit::Insert, budget);
+        };
+        crash_at(RecoveryStage::WalSegmentSynced, [&] { stage("<urn:orphan> <urn:p> <urn:b> ."); });
+        const auto segment = std::filesystem::directory_iterator(wal)->path();
+        require(segment.extension() == ".txn" && !Store::open(path).ask(orphan),
+                "first unpublished WAL segment is invisible");
+
+        auto damaged = before;
+        damaged.at(54) ^= 1;
+        write(path, damaged);
+        require_error([&] { Store::checkpoint(path, budget); }, "orphan cleanup verifies the base");
+        require(std::filesystem::exists(segment), "damaged base prevents orphan removal");
+        write(path, before);
+
+        const auto unrelated = wal / "v5-0-0-1.1.txn";
+        write(unrelated, "unrelated");
+        Store::checkpoint(path, budget);
+        require(read(path) == before && !std::filesystem::exists(segment) &&
+                std::filesystem::exists(unrelated) && Store::verify(path) == 1,
+                "checkpoint removes only unpublished WAL without rewriting the base");
+
+        stage("<urn:committed> <urn:p> <urn:b> .");
+        crash_at(RecoveryStage::WalSegmentSynced, [&] { stage("<urn:orphan> <urn:p> <urn:b> ."); });
+        Store::checkpoint(path, budget);
+        require(Store::verify(path) == 2 && !Store::open(path).ask(orphan) &&
+                std::distance(std::filesystem::directory_iterator(wal),
+                              std::filesystem::directory_iterator{}) == 1,
+                "checkpoint folds committed WAL and removes the unpublished tail");
+        std::filesystem::remove(unrelated);
+    }
+}
+
 void transactions_and_recovery() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2482,6 +2526,7 @@ int main() {
         disk_distinct_aggregates();
         fitted_chunks();
         edits();
+        orphan_wal_cleanup();
         transactions_and_recovery();
         bounded_writes();
         bounded_checkpoints();

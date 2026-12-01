@@ -119,7 +119,7 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 | `update graph.tb old.nt new.nt` | 在同一笔事务内先删除再插入 |
 | `transaction graph.tb changes.txn` | 用 `BEGIN` 开启事务，执行 `INSERT`、`DELETE` 或 `SPARQL <文件>`，再用 `COMMIT` 或 `ROLLBACK` 结束 |
 | `sparql-update graph.tb request.ru` | 执行默认图上的数据插入、删除、带 `WHERE` 的修改，以及 `CLEAR DEFAULT` 和 `DROP DEFAULT` |
-| `checkpoint graph.tb` | 将已提交 WAL 合并进新快照。若进程在发布后中断，重跑会校验已发布快照并清理同一数据库的旧代 WAL。 |
+| `checkpoint graph.tb` | 将已提交 WAL 合并进新快照。重跑可清理同一数据库的旧代 WAL，以及没有提交记录的当前代 WAL。只有待清理文件时，校验后保留原快照。 |
 | `verify graph.tb` | 校验快照、索引和已提交 WAL |
 | `backup graph.tb backup.tb`、`restore backup.tb restored.tb` | 导出经过校验的已提交状态，从可移植备份恢复到新文件 |
 | `pack old.tb new.tb` | 将旧版快照迁移到 v5 |

@@ -129,9 +129,11 @@ recovery finds the previous base and its WAL. If it stops after replacement
 and before cleanup, the new base generation ignores the old segments.
 Retrying the checkpoint validates the replacement's sequential checksum
 and syncs its parent directory before removing retired WAL files for the
-same database ID. If only retired WAL remains, the retry leaves the base
-snapshot byte-for-byte intact. Current and future generations and files
-outside that database's WAL naming scheme are excluded from this cleanup.
+same database ID. If the active generation has no committed segments,
+checkpoint also reclaims its staged transaction segments. Cleanup with no
+committed changes leaves the base snapshot byte-for-byte intact. Future
+generations and files outside that database's WAL naming scheme are
+preserved.
 A directory sync error after a rename leaves the outcome uncertain.
 Reopen the database to establish what is visible before retrying.
 

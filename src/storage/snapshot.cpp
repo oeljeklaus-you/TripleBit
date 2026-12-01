@@ -527,9 +527,9 @@ void remove_segments(const Journal& journal) {
     if (::fsync(dir.get()) != 0) io_error("sync checkpointed WAL directory");
 }
 
-// Only names belonging to an older generation of this database can be retired.
-void prune_checkpointed_wal(const std::filesystem::path& directory, const Identity& current,
-                            const auto& before_unlink) {
+// The active generation is eligible only when it has no committed segments.
+void prune_wal(const std::filesystem::path& directory, const Identity& current,
+               bool active_is_uncommitted, const auto& before_unlink) {
     const auto prefix = "v5-" + std::to_string(current.high) + "-" + std::to_string(current.low) + "-";
     const auto positive = [](std::string_view text) {
         std::uint64_t value = 0;
@@ -549,10 +549,12 @@ void prune_checkpointed_wal(const std::filesystem::path& directory, const Identi
         const auto dot = name.find('.');
         if (dot == std::string_view::npos) continue;
         const auto version = positive(name.substr(0, dot));
-        if (version == 0 || version >= current.version) continue;
+        if (version == 0 || version > current.version) continue;
         const auto suffix = name.substr(dot + 1);
         const bool segment = suffix.ends_with(".txn") && positive(suffix.substr(0, suffix.size() - 4)) != 0;
-        if ((suffix != "head" && !segment) || !std::filesystem::is_regular_file(entry.symlink_status())) continue;
+        const bool retired = version < current.version;
+        const bool reclaim = (retired && suffix == "head") || ((retired || active_is_uncommitted) && segment);
+        if (!reclaim || !std::filesystem::is_regular_file(entry.symlink_status())) continue;
         if (!removing) {
             before_unlink();
             removing = true;
@@ -2121,8 +2123,8 @@ void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_bud
         throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
     }
     if (journal.segments.empty()) {
-        if (journal.identity && !journal.identity->backup() && journal.identity->version > 1) {
-            detail::prune_checkpointed_wal(journal.directory, *journal.identity, [&] {
+        if (journal.identity && !journal.identity->backup()) {
+            detail::prune_wal(journal.directory, *journal.identity, true, [&] {
                 const auto base = detail::Snapshot::open_disk(target, detail::minimum_disk_budget, journal);
                 detail::Snapshot::verify_base_checksum(base);
                 // The previous process may have stopped just after rename.
@@ -2142,7 +2144,7 @@ void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_bud
     detail::Snapshot::publish(graph, target, lock.parent_fd(), identity, false, memory_budget != 0);
     detail::observe_recovery_stage(detail::RecoveryStage::CheckpointPublished);
     detail::remove_segments(journal);
-    if (journal.identity) detail::prune_checkpointed_wal(journal.directory, identity, [] {});
+    if (journal.identity) detail::prune_wal(journal.directory, identity, false, [] {});
 }
 
 std::uint64_t Store::verify(const std::filesystem::path& path) {
