@@ -373,3 +373,19 @@ and skewed p95 was 1.48 ms. Four simultaneous 1 MiB bounded readers stayed
 at 179,638 tracked workspace bytes per query and 11.25 MiB process peak RSS.
 These bounded executions used external grouping. The engine tests exercise
 pool saturation, cancellation, worker exceptions and reservation reuse.
+
+### RDF term aggregate batches
+
+Use `tests/benchmark_counts.py --terms` with the scalar binary from
+`84c93538`. This workload checks all MIN, MAX, SAMPLE and COUNT(DISTINCT)
+results. Each batch uses length-delimited RDF term slices, validity bits
+and group membership. The variable-length buffer has a per-query byte cap.
+An oversized term is folded in sequence. DISTINCT collectors retain their
+existing ordered replay and bounded spill paths.
+
+On 100,000 triples, the eager global query increased from 2,316,073 to
+2,727,784 rows/s (32.27 to 32.32 MiB peak RSS). The bounded global query
+increased from 620,357 to 700,104 rows/s (12.88 MiB for both). The bounded
+grouped query measured 424,468 and 432,761 rows/s respectively. Eager grouped throughput fell from 2,222,916 to 2,193,570 rows/s. W3C
+aggregate fixtures and regression tests include empty input, unbound lanes,
+mixed DISTINCT collectors, GROUP_CONCAT order and oversized terms.

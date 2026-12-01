@@ -3097,6 +3097,34 @@ void numeric_aggregate_batches() {
     }
 }
 
+void lexical_aggregate_batches() {
+    const TempDirectory temp;
+    const auto path = temp.path / "terms.tb";
+    build("<s> <p> <o> .").save(path);
+    std::string select = "SELECT (MIN(?x) AS ?lo) (MAX(?x) AS ?hi) (SAMPLE(?x) AS ?s) "
+                         "(GROUP_CONCAT(?x; separator=\",\") AS ?text) (COUNT(DISTINCT ?x) AS ?n) "
+                         "(COUNT(DISTINCT *) AS ?rows) { VALUES ?x { UNDEF ";
+    std::string joined;
+    for (unsigned i = 0; i < 71; ++i) {
+        const std::string word = i % 2 ? "a" : "b";
+        select += "\"" + word + "\" ";
+        if (i) joined += ",";
+        joined += word;
+    }
+    const auto query = parse(select + "} }");
+    const std::string integer = "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const Rows expected{{"\"a\"", "\"b\"", "\"b\"", "\"" + joined + "\"", "\"2" + integer, "\"3" + integer}};
+    for (const auto& reader : {triplebit::Store::open(path), triplebit::Store::open_disk(path, 1024 * 1024)}) {
+        auto counters = reader.profile(query, [](const auto&) {});
+        require(run(reader, query) == expected && counters.algebra.term_batches == 2,
+                "term columns retain input order, first sample, distinct bindings and unbound lanes");
+    }
+    const std::string huge = "\"" + std::string(70000, 'z') + "\"";
+    const auto fallback = parse("SELECT (MAX(?x) AS ?m) (SAMPLE(?x) AS ?s) { VALUES ?x { \"a\" " + huge + " \"b\" } }");
+    require(run(triplebit::Store::open_disk(path, 1024 * 1024), fallback) == Rows{{huge, "\"a\""}},
+            "a term larger than the batch byte cap retains its place in the aggregate");
+}
+
 void parallel_id_counts() {
     const TempDirectory temp;
     const auto path = temp.path / "count-pool.tb";
@@ -3980,6 +4008,7 @@ int main(int argc, char** argv) {
         persisted_predicate_statistics();
         column_scan_batches();
         numeric_aggregate_batches();
+        lexical_aggregate_batches();
         disk_queries();
         bounded_builds();
         disk_distinct_aggregates();
