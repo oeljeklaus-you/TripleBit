@@ -1055,6 +1055,12 @@ void blank_property_lists() {
     check("SELECT * { <s> <p> [<q> [<r> ?o]] }", {{"<d>"}, {"<d>"}});
     check("SELECT * { [ <q> ?o ; ] <q> ?o }", {{"<c>"}, {"<c>"}});
     check("SELECT * { [ <q> <c> ] }", {{}, {}});
+    check("SELECT * { _:1 <q> ?o FILTER(?o = <c>) _:1 <q> ?o }", {{"<c>"}, {"<c>"}});
+    check("SELECT $学生 { _:x <r> $学生 }", {{"<d>"}});
+    check(R"(PREFIX ex.1: <urn:> SELECT (ex.1:a\?\#x\. AS ?a) (ex.1:b%3D:c AS ?b) {})",
+          {{"<urn:a?#x.>", "<urn:b%3D:c>"}});
+    require_error([&] { parse("ASK { _:x <q> ?v . OPTIONAL { _:x <r> ?o } }"); },
+                  "a blank label cannot span two basic graph patterns");
     check("SELECT (COUNT(DISTINCT *) AS ?count) { <s> <p> [] }",
           {{"\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
     require_error([&] { parse("ASK { [] }"); }, "empty anonymous node alone is not a triples block");

@@ -244,6 +244,11 @@ SELECT ?person ?name WHERE {
 }
 ```
 
+Prefixed names support percent-encoded sequences and SPARQL local-name escapes.
+Variables accept either `?` or `$` and Unicode names. A label such as `_:a`
+matches one term throughout a basic graph pattern, including across FILTER.
+Reusing the label in a different basic graph pattern is a syntax error.
+
 In triple patterns, `[]` matches an anonymous term and `[ p o ; q v ]`
 requires the same term to satisfy both properties. Lists may be nested.
 Their implicit variables stay outside SELECT projections and aggregate

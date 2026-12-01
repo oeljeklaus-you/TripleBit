@@ -1,5 +1,6 @@
 #include "syntax.hpp"
 #include "iri_reference.hpp"
+#include "names.hpp"
 #include "rdf/rdf_value.hpp"
 #include <triplebit.hpp>
 
@@ -37,7 +38,8 @@ public:
             if (peek() != '#') break;
             while (peek() != EOF && read() != '\n') {}
         }
-        const int lead = read();
+        int lead = read();
+        if (sparql_ && lead == '$') lead = '?';
         if (lead == EOF) return {};
         std::string token;
         append(token, lead);
@@ -69,7 +71,9 @@ public:
                     delimited(token, '>');
                 } else if (sparql_) {
                     const auto start = token.size();
-                    while (peek() != EOF && !space(peek()) && (!punctuation(peek()) || peek() == '-')) {
+                    while (peek() != EOF && !space(peek()) && peek() != '#') {
+                        if (name_piece(token)) continue;
+                        if (punctuation(peek()) && peek() != '-') break;
                         append(token, read());
                     }
                     if (start == token.size()) fail("expected datatype");
@@ -81,6 +85,7 @@ public:
             const bool number = sparql_ &&
                 (std::isdigit(static_cast<unsigned char>(lead)) || lead == '+' || lead == '-' || lead == '.');
             while (peek() != EOF && !space(peek()) && peek() != '#') {
+                if (sparql_ && !number && lead != '?' && name_piece(token)) continue;
                 if (number && peek() == '.') {
                     if (token.find('.') != std::string::npos || token.find_first_of("eE") != std::string::npos) break;
                     const auto next = peek(1);
@@ -121,6 +126,23 @@ private:
     void append(std::string& token, int ch) const {
         if (token.size() == max_token_) fail("disk write memory budget exceeded by input term");
         token += static_cast<char>(ch);
+    }
+
+    bool name_piece(std::string& token) {
+        if (peek() == '\\') {
+            append(token, read());
+            if (peek() == EOF) fail("incomplete prefixed name escape");
+            append(token, read());
+            return true;
+        }
+        if (peek() != '.') return false;
+        std::size_t n = 1;
+        while (peek(n) == '.') ++n;
+        const int next = peek(n);
+        if (next < 0 || !(next >= 128 || std::isalnum(static_cast<unsigned char>(next)) ||
+            next == '-' || next == '_' || next == ':' || next == '%' || next == '\\')) return false;
+        while (n--) append(token, read());
+        return true;
     }
 
     bool punctuation(int ch) const {
@@ -235,10 +257,7 @@ Query::Term term(Lexer& lexer, std::string token, bool allow_variable, bool allo
         lexer.fail("expected a term");
     }
     if (token.front() == '?') {
-        if (!allow_variable || token.size() == 1 ||
-            !std::all_of(token.begin() + 1, token.end(), [](unsigned char ch) {
-                return std::isalnum(ch) || ch == '_';
-            })) {
+        if (!allow_variable || !detail::valid_name(std::string_view(token).substr(1), detail::NameKind::Variable)) {
             lexer.fail("invalid variable " + token);
         }
         return {true, token.substr(1)};
@@ -472,6 +491,7 @@ public:
         while (!current_.empty()) {
             lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
             prologue();
+            pattern_labels_.clear();
             detail::UpdateOperation op;
             if (take("WITH")) {
                 op.read_graph = dataset_iri("WITH");
@@ -605,6 +625,8 @@ private:
                 iri.size() < 2 || iri.front() != '<' || iri.back() != '>') {
                 lexer_.fail("expected PREFIX name: <iri>");
             }
+            if (!detail::valid_name(std::string_view(name).substr(0, name.size() - 1), detail::NameKind::Prefix))
+                lexer_.fail("invalid prefix name");
             prefixes_.insert_or_assign(name.substr(0, name.size() - 1), iri.substr(1, iri.size() - 2));
         }
     }
@@ -800,7 +822,9 @@ private:
         const auto found = prefixes_.find(name.substr(0, separator));
         if (found == prefixes_.end()) lexer_.fail("undefined prefix in " + name);
         lexer_.charge_update(found->second.size(), 32);
-        return '<' + found->second + name.substr(separator + 1) + '>';
+        auto local = detail::local_name(std::string_view(name).substr(separator + 1));
+        if (!local) lexer_.fail("invalid local part in prefixed name");
+        return '<' + found->second + *local + '>';
     }
 
     Query::Term resolved(std::string token, bool literal, bool predicate = false) {
@@ -816,7 +840,7 @@ private:
             return result;
         }
         if (value.starts_with("_:")) {
-            if (blank_mode_ != BlankMode::Template || predicate || value.size() < 3) lexer_.fail("blank node not allowed here");
+            if (blank_mode_ != BlankMode::Template || predicate || !detail::valid_name(std::string_view(value).substr(2), detail::NameKind::Blank)) lexer_.fail("blank node not allowed here");
             // Reserve generated template labels while keeping explicit labels injective.
             if (value.starts_with("_:tbgen_")) value.insert(8, "user_");
             return result;
@@ -950,6 +974,16 @@ private:
     using Scope = std::unordered_set<std::string>;
 
     Query::Term pattern_node(Query::Group& group, Scope& scope, bool visible, std::size_t depth) {
+        if (blank_mode_ == BlankMode::Match && current_.starts_with("_:")) {
+            const auto label = pop();
+            if (!detail::valid_name(std::string_view(label).substr(2), detail::NameKind::Blank))
+                lexer_.fail("invalid blank node label");
+            auto [where, fresh] = pattern_labels_.try_emplace(label, active_bgp_, blank_serial_ + 1);
+            if (fresh) ++blank_serial_;
+            if (where->second.first != active_bgp_) lexer_.fail("blank node label reused in another basic graph pattern");
+            group.has_anonymous = true;
+            return {true, "@blank:" + std::to_string(where->second.second)};
+        }
         if (!take("[")) {
             auto term = resolved(pop(), true);
             if (term.variable) {
@@ -1034,7 +1068,10 @@ private:
             result->steps.push_back(std::move(step));
             return result;
         }
+        auto bgp = ++bgp_serial_;
         while (!take("}")) {
+            if (group_clause() && !is("FILTER")) bgp = ++bgp_serial_;
+            active_bgp_ = bgp;
             Query::Step step;
             if (take("FILTER")) {
                 const auto outer = std::exchange(filter_depth_, depth + 1);
@@ -1266,6 +1303,8 @@ private:
     enum class BlankMode { Match, Template, Forbid };
     BlankMode blank_mode_ = BlankMode::Match;
     std::size_t blank_serial_ = 0;
+    std::size_t bgp_serial_ = 0, active_bgp_ = 0;
+    std::unordered_map<std::string, std::pair<std::size_t, std::size_t>> pattern_labels_;
     bool default_update_graph_ = false;
     bool saw_graph_ = false;
     std::optional<std::size_t> filter_depth_;

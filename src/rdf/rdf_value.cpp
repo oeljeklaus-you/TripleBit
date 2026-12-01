@@ -266,25 +266,6 @@ void unicode(Text& out, unsigned codepoint) {
     }
 }
 
-bool next_scalar(std::string_view& input, unsigned& cp) {
-    if (input.empty()) return false;
-    const auto lead = static_cast<unsigned char>(input.front());
-    input.remove_prefix(1);
-    if (lead < 0x80) { cp = lead; return true; }
-    if (lead < 0xc2 || lead > 0xf4) return false;
-    const unsigned count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
-    if (input.size() < count) return false;
-    cp = lead & (0x3fU >> count);
-    for (unsigned i = 0; i < count; ++i) {
-        const auto byte = static_cast<unsigned char>(input[i]);
-        if ((byte & 0xc0) != 0x80) return false;
-        cp = (cp << 6) | (byte & 0x3f);
-    }
-    input.remove_prefix(count);
-    return (count != 2 || cp >= 0x800) && (count != 3 || cp >= 0x10000) &&
-           cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff);
-}
-
 template<class Table>
 auto range_at(const Table& table, unsigned cp) {
     return std::lower_bound(std::begin(table), std::end(table), cp,
@@ -333,6 +314,25 @@ int rank(RdfKind kind) {
 }
 
 }  // namespace
+
+bool next_scalar(std::string_view& input, unsigned& cp) {
+    if (input.empty()) return false;
+    const auto lead = static_cast<unsigned char>(input.front());
+    input.remove_prefix(1);
+    if (lead < 0x80) { cp = lead; return true; }
+    if (lead < 0xc2 || lead > 0xf4) return false;
+    const unsigned count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    if (input.size() < count) return false;
+    cp = lead & (0x3fU >> count);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto byte = static_cast<unsigned char>(input[i]);
+        if ((byte & 0xc0) != 0x80) return false;
+        cp = (cp << 6) | (byte & 0x3f);
+    }
+    input.remove_prefix(count);
+    return (count != 2 || cp >= 0x800) && (count != 3 || cp >= 0x10000) &&
+           cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff);
+}
 
 bool is_numeric(RdfKind kind) { return kind >= RdfKind::Integer && kind <= RdfKind::Double; }
 

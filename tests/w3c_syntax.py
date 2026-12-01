@@ -12,8 +12,6 @@ SUITES = {"syntax-query": 97, "syntax-update-1": 54, "syntax-update-2": 1}
 # Pinned entries where the current parser verdict differs from the manifest.
 # A change in either direction must update the conformance inventory.
 GAPS = {
-    "syn-pname-05.rq", "syn-pname-06.rq", "syn-pname-07.rq", "syn-pname-08.rq", "syn-pname-09.rq",
-    "syn-bad-pname-05.rq", "syn-bad-pname-06.rq", "syn-bad-pname-07.rq",
     "syn-pp-in-collection.rq",
     "syntax-update-01.ru", "syntax-update-02.ru", "syntax-update-03.ru", "syntax-update-04.ru",
     "syntax-update-37.ru", "syntax-update-38.ru", "syntax-update-39.ru", "syntax-update-40.ru",

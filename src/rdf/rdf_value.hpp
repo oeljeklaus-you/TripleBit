@@ -30,6 +30,7 @@ struct RdfValue {
 
 RdfValue rdf_value(std::string_view term);
 bool is_numeric(RdfKind kind);
+bool next_scalar(std::string_view& input, unsigned& cp);
 Value unicode_case(std::string_view input, bool upper, std::pmr::memory_resource* memory);
 Text unescape(std::string_view value, std::pmr::memory_resource* memory);
 Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory);
