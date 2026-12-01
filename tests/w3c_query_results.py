@@ -12,12 +12,21 @@ from tempfile import TemporaryDirectory
 
 from lubm import run
 from w3c_modifiers import expected_rows
-from w3c_graph_results import equivalent_graphs, graph_rows, quad, result_set
+from w3c_graph_results import equivalent_blank_bindings, equivalent_graphs, graph_rows, quad, result_set
 
 
 SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2,
-          "aggregates": 47, "bindings": 30, "construct": 7, "cast": 6, "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
+          "functions": 76, "aggregates": 47, "bindings": 30, "construct": 7, "cast": 6, "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
 ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq", "values-order-by.rq", "values-offset-limit.rq", "values-group-order-by.rq"}
+
+
+# IDs in the pinned functions manifest whose built-ins still need implementation.
+PENDING_FUNCTIONS = {
+    "md5-01", "md5-02", "sha1-01", "sha1-02", "sha256-01", "sha256-02", "sha384-01",
+    "sha384-02", "sha512-01", "sha512-02", "hours", "minutes", "seconds", "year", "month", "day",
+    "timezone", "tz", "bnode01", "bnode02", "now01", "rand01", "iri01", "iri02",
+    "replace01", "replace02", "replace03", "replace-case-insensitive", "uuid01", "uuid02", "struuid01",
+}
 
 
 def cases(directory):
@@ -27,7 +36,12 @@ def cases(directory):
     by_id = {blocks[i]: (blocks[i + 1], blocks[i + 2]) for i in range(0, len(blocks), 3)}
     if len(entries) != SUITES[directory.name] or set(entries) != by_id.keys():
         raise ValueError(f"unexpected manifest entries in {directory}")
+    if directory.name == "functions" and not {":" + entry for entry in PENDING_FUNCTIONS} <= set(entries):
+        raise ValueError("pending function entry is absent from pinned manifest")
     for entry in entries:
+        if directory.name == "functions" and entry[1:] in PENDING_FUNCTIONS:
+            print(f"{entry[1:]}: pending")
+            continue
         kind, block = by_id[entry]
         if kind == "NegativeSyntaxTest11":
             query = re.search(r"mf:action\s+<([^>]+)>", block)[1]
@@ -142,7 +156,7 @@ def main():
                     continue
                 rows = [() if not columns and line == "" else tuple(line.split("\t")) for line in rows]
                 reference = expected
-                if suite.name in {"cast", "aggregates"}:
+                if suite.name in {"cast", "aggregates", "functions"}:
                     def numeric_result(record):
                         return tuple(numeric_value(term) for term in record)
                     rows = [numeric_result(row) for row in rows]
@@ -151,6 +165,8 @@ def main():
                     # mf:LaxCardinality permits any multiplicity from one to the input count.
                     got, maximum = Counter(rows), Counter(expected)
                     matches = got.keys() == maximum.keys() and all(n <= maximum[row] for row, n in got.items())
+                elif any(isinstance(v, str) and v.startswith("_:") for row in reference for v in row):
+                    matches = equivalent_blank_bindings(rows, reference)
                 else:
                     matches = rows == reference if name in ORDERED else Counter(rows) == Counter(reference)
                 if not matches:

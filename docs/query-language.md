@@ -78,6 +78,11 @@ LIMIT 10
 - `IF(condition, yes, no)` evaluates only the selected branch.
   `COALESCE(...)` returns the first successful expression, including
   a bound boolean false or an empty string.
+- STRDT and STRLANG construct typed and language-tagged terms from strings.
+  SUBSTR counts Unicode code points from one. ENCODE_FOR_URI percent-encodes
+  UTF-8 bytes. ABS, CEIL, FLOOR and ROUND preserve the numeric type. Exact
+  decimal rounding handles ties toward positive infinity.
+
 - `CONCAT`, `STRLEN`, `CONTAINS`, `STRSTARTS`, `STRENDS`,
   `STRBEFORE`, `STRAFTER`, `LCASE` and `UCASE` accept string literals.
   Case conversion uses the Unicode 15.1 default mappings, including multi-code-point

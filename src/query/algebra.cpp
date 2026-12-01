@@ -101,6 +101,38 @@ Text string_result(std::string_view text, std::string_view language, Memory* mem
     return result;
 }
 
+bool language_tag(std::string_view tag) {
+    const auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    bool first = true, empty = true;
+    for (char c : tag) {
+        if (c == '-') {
+            if (empty) return false;
+            first = false;
+            empty = true;
+        } else {
+            if (!alpha(c) && (first || c < '0' || c > '9')) return false;
+            empty = false;
+        }
+    }
+    return !empty;
+}
+
+Value substring(const RdfValue& value, const RdfValue& start, const RdfValue* length, Memory* memory) {
+    if (!string_literal(value) || !is_numeric(start.kind) || (length && !is_numeric(length->kind))) return {};
+    const auto begin = std::floor(start.number + 0.5L);
+    const auto end = length ? begin + std::floor(length->number + 0.5L) : std::numeric_limits<long double>::infinity();
+    const auto text = unescape(value.lexical, memory);
+    std::string_view remaining = text;
+    Text result(memory);
+    for (std::size_t i = 1; !remaining.empty(); ++i) {
+        const auto previous = remaining;
+        unsigned cp;
+        if (!next_scalar(remaining, cp)) return {};
+        if (i >= begin && i < end) result += previous.substr(0, previous.size() - remaining.size());
+    }
+    return string_result(result, value.language, memory);
+}
+
 Value string_search(Op op, const RdfValue& left, const RdfValue& right, Memory* memory) {
     if (!string_literal(left) || !string_literal(right) ||
         (!right.language.empty() && !same_language(left.language, right.language))) return {};
@@ -208,6 +240,25 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::IsBlank: return boolean(rdf.kind == RdfKind::Blank, memory);
         case Op::IsLiteral: return boolean(rdf.kind >= RdfKind::String, memory);
         case Op::IsNumeric: return boolean(is_numeric(rdf.kind), memory);
+        case Op::Abs: return numeric_unary(rdf, rdf.lexical.starts_with('-'), memory);
+        case Op::Ceil: return numeric_round(rdf, Rounding::Ceil, memory);
+        case Op::Floor: return numeric_round(rdf, Rounding::Floor, memory);
+        case Op::Round: return numeric_round(rdf, Rounding::Nearest, memory);
+        case Op::EncodeForUri: {
+            if (!string_literal(rdf)) return {};
+            Text encoded(memory);
+            constexpr char digits[] = "0123456789ABCDEF";
+            for (unsigned char c : unescape(rdf.lexical, memory)) {
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '_' || c == '~' || c == '.') encoded += static_cast<char>(c);
+                else {
+                    encoded += '%';
+                    encoded += digits[c >> 4];
+                    encoded += digits[c & 15];
+                }
+            }
+            return literal(encoded, {}, memory);
+        }
         case Op::LCase:
         case Op::UCase: {
             if (!string_literal(rdf)) return {};
@@ -246,6 +297,28 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::Subtract: return numeric_binary(NumericOp::Subtract, rdf, rdf_value(*b), memory);
         case Op::Multiply: return numeric_binary(NumericOp::Multiply, rdf, rdf_value(*b), memory);
         case Op::Divide: return numeric_binary(NumericOp::Divide, rdf, rdf_value(*b), memory);
+        case Op::StrDt: {
+            if (rdf.kind != RdfKind::String || rdf_value(*b).kind != RdfKind::Iri) return {};
+            auto term = literal(unescape(rdf.lexical, memory), {}, memory);
+            if (*b != "<http://www.w3.org/2001/XMLSchema#string>") { term += "^^"; term += *b; }
+            return term;
+        }
+        case Op::StrLang: {
+            const auto lang = rdf_value(*b);
+            if (rdf.kind != RdfKind::String || lang.kind != RdfKind::String) return {};
+            auto tag = unescape(lang.lexical, memory);
+            if (!language_tag(tag)) return {};
+            std::transform(tag.begin(), tag.end(), tag.begin(), ascii_lower);
+            return string_result(unescape(rdf.lexical, memory), tag, memory);
+        }
+        case Op::Substr: {
+            const auto start = rdf_value(*b);
+            if (expr.args.size() == 2) return substring(rdf, start, nullptr, memory);
+            const auto third = expression(expr.args[2], row, memory, context);
+            if (!third) return {};
+            const auto length = rdf_value(*third);
+            return substring(rdf, start, &length, memory);
+        }
         case Op::StrStarts: case Op::StrEnds: case Op::Contains: case Op::StrBefore: case Op::StrAfter:
             return string_search(expr.op, rdf, rdf_value(*b), memory);
         default: break;

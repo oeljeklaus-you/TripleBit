@@ -40,6 +40,8 @@ Text add_decimals(std::string_view left, std::string_view right, std::pmr::memor
 Text divide_decimal(std::string_view value, std::uint64_t divisor, std::pmr::memory_resource* memory);
 enum class NumericOp { Add, Subtract, Multiply, Divide };
 Value numeric_binary(NumericOp op, const RdfValue& left, const RdfValue& right, std::pmr::memory_resource* memory);
+enum class Rounding { Ceil, Floor, Nearest };
+Value numeric_round(const RdfValue& value, Rounding mode, std::pmr::memory_resource* memory);
 Value numeric_unary(const RdfValue& value, bool negative, std::pmr::memory_resource* memory);
 bool same_term(std::string_view left, std::string_view right, std::pmr::memory_resource* memory);
 // A missing result means the existing lexical token is already canonical.

@@ -75,6 +75,21 @@ def equivalent_graphs(left, right):
     return extend(0, {}, set())
 
 
+def equivalent_blank_bindings(left, right):
+    # A row node per occurrence preserves duplicates. Row and value blanks use
+    # disjoint namespaces so only a consistent renaming can match both bags.
+    def as_graph(rows):
+        result = set()
+        for n, row in enumerate(rows):
+            subject = f"_:row{n}"
+            result.add((subject, "type", "binding"))
+            for i, value in enumerate(row):
+                obj = "_:value" + value[2:] if isinstance(value, str) and value.startswith("_:") else repr(value)
+                result.add((subject, str(i), obj))
+        return result
+    return equivalent_graphs(as_graph(left), as_graph(right))
+
+
 def result_set(graph, columns):
     ns = "http://www.w3.org/2001/sw/DataAccess/tests/result-set#"
     properties = defaultdict(list)

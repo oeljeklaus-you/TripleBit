@@ -1258,7 +1258,9 @@ private:
             {"ISLITERAL", Op::IsLiteral, 1}, {"ISNUMERIC", Op::IsNumeric, 1}, {"SAMETERM", Op::SameTerm, 2},
             {"LANG", Op::Lang, 1}, {"DATATYPE", Op::Datatype, 1}, {"STR", Op::Str, 1}, {"LANGMATCHES", Op::LangMatches, 2},
             {"IF", Op::If, 3}, {"COALESCE", Op::Coalesce, 0}, {"CONCAT", Op::Concat, 0},
-            {"LCASE", Op::LCase, 1}, {"UCASE", Op::UCase, 1},
+            {"STRDT", Op::StrDt, 2}, {"STRLANG", Op::StrLang, 2}, {"SUBSTR", Op::Substr, 0},
+            {"ENCODE_FOR_URI", Op::EncodeForUri, 1}, {"ABS", Op::Abs, 1}, {"CEIL", Op::Ceil, 1},
+            {"FLOOR", Op::Floor, 1}, {"ROUND", Op::Round, 1}, {"LCASE", Op::LCase, 1}, {"UCASE", Op::UCase, 1},
             {"STRLEN", Op::StrLen, 1}, {"STRSTARTS", Op::StrStarts, 2}, {"STRENDS", Op::StrEnds, 2},
             {"CONTAINS", Op::Contains, 2}, {"STRBEFORE", Op::StrBefore, 2}, {"STRAFTER", Op::StrAfter, 2}
         };
@@ -1271,6 +1273,8 @@ private:
                 expect(")");
             }
             if (arity && result.args.size() != arity) lexer_.fail(name + " requires " + std::to_string(arity) + " arguments");
+            if (op == Op::Substr && (result.args.size() < 2 || result.args.size() > 3))
+                lexer_.fail("SUBSTR requires two or three arguments");
             if (op == Op::Bound && (result.args.front().op != Op::Term || !result.args.front().term.variable)) {
                 lexer_.fail("BOUND requires a variable");
             }

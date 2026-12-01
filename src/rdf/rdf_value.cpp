@@ -612,6 +612,29 @@ Text add_decimals(std::string_view left, std::string_view right, std::pmr::memor
     return decimal_result(std::move(x), scale, a.negative);
 }
 
+Value numeric_round(const RdfValue& value, Rounding mode, std::pmr::memory_resource* memory) {
+    if (!is_numeric(value.kind)) return {};
+    if (value.kind == RdfKind::Integer || value.kind == RdfKind::Decimal) {
+        const auto d = decimal(value.lexical);
+        auto whole = decimal_spelling(value.lexical, true, memory);
+        if (!d.fraction.empty()) {
+            const bool away = mode == Rounding::Floor ? d.negative : mode == Rounding::Ceil ? !d.negative :
+                (d.negative ? d.fraction > "5" : d.fraction >= "5");
+            if (away) whole = add_decimals(whole, d.negative ? "-1" : "1", memory);
+        }
+        return exact_literal(std::move(whole), value.kind, memory);
+    }
+    auto n = value.number;
+    if (mode == Rounding::Ceil) n = std::ceil(n);
+    else if (mode == Rounding::Floor) n = std::floor(n);
+    else if (std::isfinite(n) && n != 0) {
+        const auto low = std::floor(n);
+        const auto rounded = n - low < 0.5L ? low : low + 1;
+        n = rounded == 0 ? std::copysign(0.0L, n) : rounded;
+    }
+    return format_number(n, value.kind, memory);
+}
+
 Value numeric_unary(const RdfValue& value, bool negative, std::pmr::memory_resource* memory) {
     if (!is_numeric(value.kind)) return {};
     if (value.kind >= RdfKind::Float) {

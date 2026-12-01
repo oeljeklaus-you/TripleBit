@@ -26,6 +26,8 @@ NS = {"r": "http://www.w3.org/2005/sparql-results#"}
 
 
 def result_term(kind, value, datatype, language):
+    if kind == "bnode":
+        return "_:" + value
     if kind == "uri":
         return f"<{value}>"
     if kind != "literal" and kind != "typed-literal":
