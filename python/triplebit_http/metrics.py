@@ -1,0 +1,59 @@
+"""Service counters for the single-request-at-a-time loopback endpoint."""
+import os
+import resource
+import sys
+import time
+
+
+class Metrics:
+    bounds = (0.001, 0.005, 0.025, 0.1, 0.5, 1, 5, 30)
+
+    def __init__(self):
+        self.started = time.monotonic()
+        self.requests = self.errors = self.spill = self.workspace_peak = 0
+        self.duration = 0.0
+        self.buckets = [0] * len(self.bounds)
+
+    def record(self, elapsed, status):
+        self.requests += 1
+        self.errors += status >= 400
+        self.duration += elapsed
+        for i, bound in enumerate(self.bounds):
+            self.buckets[i] += elapsed <= bound
+
+    def render(self, snapshot):
+        wal_bytes = wal_segments = 0
+        try:
+            with os.scandir(str(snapshot) + ".wal") as entries:
+                for entry in entries:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    try:
+                        wal_bytes += entry.stat(follow_symlinks=False).st_size
+                        wal_segments += entry.name.endswith(".txn")
+                    except FileNotFoundError:
+                        pass  # A concurrent checkpoint reclaimed this entry.
+        except FileNotFoundError:
+            pass
+        scale = 1 if sys.platform == "darwin" else 1024
+        metrics = [
+            ("requests_total", "counter", self.requests),
+            ("errors_total", "counter", self.errors),
+            ("uptime_seconds", "gauge", time.monotonic() - self.started),
+            ("process_peak_rss_bytes", "gauge", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale),
+            ("child_peak_rss_bytes", "gauge", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * scale),
+            ("query_workspace_peak_bytes", "gauge", self.workspace_peak),
+            ("query_spill_bytes_total", "counter", self.spill),
+            ("wal_bytes", "gauge", wal_bytes),
+            ("wal_segments", "gauge", wal_segments),
+        ]
+        lines = []
+        for name, kind, value in metrics:
+            lines.extend([f"# TYPE triplebit_{name} {kind}", f"triplebit_{name} {value}"])
+        prefix = "triplebit_request_duration_seconds"
+        lines.append(f"# TYPE {prefix} histogram")
+        for bound, count in zip(self.bounds, self.buckets):
+            lines.append(f'{prefix}_bucket{{le="{bound}"}} {count}')
+        lines.extend([f'{prefix}_bucket{{le="+Inf"}} {self.requests}', f"{prefix}_sum {self.duration}",
+                      f"{prefix}_count {self.requests}"])
+        return ("\n".join(lines) + "\n").encode("ascii")

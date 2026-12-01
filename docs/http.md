@@ -53,3 +53,24 @@ Service errors have a stable machine-readable `code` and displayable
 `message`. Examples include 400 `invalid_sparql`, 403 `read_only`, 409
 `conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
 may occur after an update commits; check its effect before retrying.
+
+## Service metrics
+
+Scrape `GET /v1/metrics` in Prometheus text format. Counters and latency
+buckets reset when the endpoint process restarts. Request and error counters
+cover SPARQL POSTs, including rejected requests; scrapes are excluded. Use
+`rate(triplebit_requests_total[5m])` for requests/second and
+`histogram_quantile(0.95, rate(triplebit_request_duration_seconds_bucket[5m]))`
+for end-to-end p95 in seconds.
+
+| Metric | Meaning |
+| --- | --- |
+| `triplebit_errors_total` | SPARQL requests returning HTTP 4xx or 5xx |
+| `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest completed engine child |
+| `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |
+| `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
+| `triplebit_wal_bytes`, `triplebit_wal_segments` | Physical WAL directory file bytes, and number of transaction segment files at scrape time |
+
+The service test sorts 20,000 results under a 1 MiB budget, checks positive
+spill and workspace measurements, induces a syntax error, then compares the
+physical WAL gauges before and after checkpoint.

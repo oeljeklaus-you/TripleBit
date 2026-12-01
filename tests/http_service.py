@@ -66,6 +66,34 @@ def exercise(binary, directory):
     return db
 
 
+def metrics_test(binary, directory):
+    from triplebit_http import Client
+    db = directory / "metrics.tb"
+    payload = "".join(f'<urn:{i}> <urn:p> "value-{20000-i:05}" .\n' for i in range(20000))
+    subprocess.run([binary, "build", "-", db], input=payload.encode(), check=True)
+    with serving(binary, db, True) as url:
+        client = Client(url)
+        rows = client.query("SELECT ?s ?v { ?s <urn:p> ?v } ORDER BY ?v").rows
+        assert len(rows) == 20000 and rows[0][0] == "<urn:19999>"
+        client.update("INSERT DATA { <urn:new> <urn:p> 1 }")
+        expect_error(lambda: client.query("SELECT {"), 400, "invalid_sparql")
+
+        def metrics():
+            with urlopen(url + "/v1/metrics") as result:
+                return {name: float(value) for line in result.read().decode().splitlines()
+                        if not line.startswith("#") for name, value in [line.split()]}
+
+        values = metrics()
+        assert values["triplebit_requests_total"] == values["triplebit_request_duration_seconds_count"] == 3
+        assert values["triplebit_errors_total"] == 1 and values["triplebit_request_duration_seconds_sum"] > 0
+        assert values["triplebit_query_spill_bytes_total"] > 0 and values["triplebit_query_workspace_peak_bytes"] > 0
+        assert values["triplebit_wal_bytes"] > 0 and values["triplebit_wal_segments"] == 1
+        assert values["triplebit_process_peak_rss_bytes"] > 0 and values["triplebit_child_peak_rss_bytes"] > 0
+        subprocess.run([binary, "checkpoint", db], check=True)
+        assert metrics()["triplebit_wal_segments"] == 0
+    print("Service latency, request/error, workspace/RSS, spill and WAL metrics passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -74,4 +102,5 @@ if __name__ == "__main__":
     sys.path.insert(0, str(args.python_root.resolve()))
     with tempfile.TemporaryDirectory() as temp:
         exercise(args.binary.resolve(), Path(temp))
+        metrics_test(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

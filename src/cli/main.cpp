@@ -575,6 +575,11 @@ int main(int argc, char** argv) {
                                               query.returns_graph() ? print_triple : print_row;
                             const auto profile = store.profile(query, emit, threads, stop);
                             if (ask) std::cout << "{\"head\":{},\"boolean\":" << (profile.output_rows ? "true" : "false") << "}\n";
+                            const auto& a = profile.algebra;
+                            const auto spill = a.sort_spill_bytes + a.group_spill_bytes + a.aggregate_distinct_spill_bytes +
+                                a.aggregate_replay_spill_bytes + a.construct_spill_bytes +
+                                a.describe_resource_sort.bytes + a.describe_graph_sort.bytes;
+                            std::cerr << "workspace=" << a.peak_workspace_bytes << " spill=" << spill << '\n';
                             std::cerr << "response_type=" << media << '\n';
                         } else if (command == "profile") {
                             const auto emit = query.returns_graph() ? print_triple : print_row;

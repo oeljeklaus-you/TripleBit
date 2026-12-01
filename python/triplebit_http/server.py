@@ -5,6 +5,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+
+from .metrics import Metrics
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -21,6 +24,7 @@ class Endpoint(HTTPServer):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
+        self.metrics = Metrics()
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
         self.memory_mib = memory_mib
@@ -69,6 +73,11 @@ class Endpoint(HTTPServer):
         media = re.search(r"^response_type=(\S+)$", log, re.MULTILINE)
         if not media:
             raise Problem(500, "engine_protocol", "incompatible TripleBit executable")
+        stats = re.search(r"^workspace=(\d+) spill=(\d+)$", log, re.MULTILINE)
+        if not stats:
+            raise Problem(500, "engine_protocol", "missing query metrics")
+        self.metrics.workspace_peak = max(self.metrics.workspace_peak, int(stats[1]))
+        self.metrics.spill += int(stats[2])
         return media.group(1)
 
 
@@ -97,7 +106,20 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != "http://" + host:
             raise Problem(403, "origin", "cross-origin requests are disabled")
 
+    def do_GET(self):
+        try:
+            self.check_origin()
+            if self.path != "/v1/metrics":
+                raise Problem(404, "not_found", "unknown endpoint")
+            body = self.server.metrics.render(self.server.snapshot)
+            self.reply(200, "text/plain; version=0.0.4", len(body))
+            self.wfile.write(body)
+        except Problem as err:
+            self.problem(err)
+
     def do_POST(self):
+        started = time.monotonic()
+        status = 500
         try:
             self.check_origin()
             if self.path != "/v1/sparql":
@@ -123,11 +145,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(400, "encoding", "expected UTF-8") from None
             with tempfile.TemporaryFile() as output:
                 media = self.server.execute(update, body, output)
-                self.reply(204 if update else 200, media, output.tell())
+                status = 204 if update else 200
+                self.reply(status, media, output.tell())
                 output.seek(0)
                 shutil.copyfileobj(output, self.wfile)
         except Problem as err:
+            status = err.status
             self.problem(err)
+        finally:
+            self.server.metrics.record(time.monotonic() - started, status)
 
 
 def main():
