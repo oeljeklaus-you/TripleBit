@@ -251,7 +251,7 @@ Reusing the label in a different basic graph pattern is a syntax error.
 
 In triple patterns, `[]` matches an anonymous term and `[ p o ; q v ]`
 requires the same term to satisfy both properties. Lists may be nested.
-Their implicit variables stay outside SELECT projections and aggregate
+An RDF collection `(a b)` expands to an rdf:first/rdf:rest list ending at\nrdf:nil. An empty collection `()` denotes rdf:nil.\nTheir implicit variables stay outside SELECT projections and aggregate
 bindings. In INSERT and CONSTRUCT templates each occurrence creates a fresh
 blank node per solution. DELETE templates and DELETE WHERE reject blank nodes.
 

@@ -1069,6 +1069,13 @@ void blank_property_lists() {
     require(triplebit::Store::sparql_update(path, insert).inserted == 4, "nested property list instantiation");
     require(triplebit::Store::open(path).ask(parse("ASK { <u> <p> ?a . ?a <q> ?b, ?c . ?b <r> <v> "
         "FILTER(?a != ?b && ?a != ?c && ?b != ?c) }")), "explicit and generated template labels cannot collide");
+    std::istringstream list_update("INSERT DATA { <doc> <list> (<a> [<q> <b>] (<c>)) ; <empty> () }");
+    require(triplebit::Store::sparql_update(path, list_update).inserted == 11, "RDF collections expand into linked cells");
+    const auto lists = triplebit::Store::open(path);
+    require(run(lists, parse("SELECT * { <doc> <list> (?a [<q> ?b] (?c)) ; <empty> () }")) ==
+            Rows{{"<a>", "<b>", "<c>"}}, "list matching projects only explicit variables");
+    std::istringstream forbidden("DELETE DATA { <doc> <list> (<a>) }");
+    require_error([&] { triplebit::Store::sparql_update(path, forbidden); }, "DELETE DATA excludes generated list blanks");
     std::istringstream bad("DELETE WHERE { <u> <p> [] }");
     require_error([&] { triplebit::Store::sparql_update(path, bad); }, "DELETE WHERE excludes blank syntax");
 }

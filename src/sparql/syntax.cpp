@@ -973,6 +973,15 @@ private:
 
     using Scope = std::unordered_set<std::string>;
 
+    Query::Term new_blank(Query::Group& group) {
+        if (blank_mode_ == BlankMode::Forbid) lexer_.fail("blank node not allowed in a DELETE template");
+        const auto id = std::to_string(++blank_serial_);
+        const bool match = blank_mode_ == BlankMode::Match;
+        Query::Term term{match, match ? "@blank:" + id : "_:tbgen_" + id};
+        group.has_anonymous |= match;
+        return term;
+    }
+
     Query::Term pattern_node(Query::Group& group, Scope& scope, bool visible, std::size_t depth) {
         if (blank_mode_ == BlankMode::Match && current_.starts_with("_:")) {
             const auto label = pop();
@@ -984,6 +993,26 @@ private:
             group.has_anonymous = true;
             return {true, "@blank:" + std::to_string(where->second.second)};
         }
+        if (depth >= 128) lexer_.fail("triple node nesting limit exceeded");
+        if (take("(")) {
+            const Query::Term nil{false, "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>"};
+            if (take(")")) return nil;
+            auto head = new_blank(group), cell = head;
+            for (;;) {
+                Query::Step first;
+                first.pattern = {cell, {false, "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>"},
+                                 pattern_node(group, scope, visible, depth + 1)};
+                group.steps.push_back(std::move(first));
+                const bool last = take(")");
+                auto next = last ? nil : new_blank(group);
+                Query::Step rest;
+                rest.pattern = {cell, {false, "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>"}, next};
+                group.steps.push_back(std::move(rest));
+                lexer_.charge_update(2 * sizeof(Query::Step), 4);
+                if (last) return head;
+                cell = std::move(next);
+            }
+        }
         if (!take("[")) {
             auto term = resolved(pop(), true);
             if (term.variable) {
@@ -992,12 +1021,7 @@ private:
             }
             return term;
         }
-        if (blank_mode_ == BlankMode::Forbid) lexer_.fail("blank node not allowed in a DELETE template");
-        if (depth >= 128) lexer_.fail("blank property list nesting limit exceeded");
-        const auto id = std::to_string(++blank_serial_);
-        const bool match = blank_mode_ == BlankMode::Match;
-        Query::Term term{match, match ? "@blank:" + id : "_:tbgen_" + id};
-        group.has_anonymous |= match;
+        auto term = new_blank(group);
         if (!take("]")) {
             property_list(group, term, scope, visible, depth + 1);
             expect("]");

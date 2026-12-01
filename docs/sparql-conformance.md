@@ -8,7 +8,7 @@ C++ engine test binary and reopen the published dataset before comparing it.
 
 | Workstream | Manifest or fixture | Coverage and remaining cases |
 | --- | --- | --- |
-| Parser manifests | `syntax-query`, `syntax-update-1`, `syntax-update-2` | 96/97 query and 45/55 update entries match the required accept/reject verdict. CI checks every entry. The remaining file names are listed in `tests/w3c_syntax.py`. |
+| Parser manifests | `syntax-query`, `syntax-update-1`, `syntax-update-2` | 97/97 query and 45/55 update entries match the required accept/reject verdict. CI checks every entry. The remaining file names are listed in `tests/w3c_syntax.py`. |
 | Query syntax | `syntax-query` | 12 positive and 5 negative cases cover BIND scope, EXISTS, NOT EXISTS, MINUS and VALUES row width. Both readers must agree on returned rows or the parser error. See `tests/rdf_semantics.py`. |
 | Solution modifiers | `bindings` | All six trailing-VALUES modifier fixtures, including grouped ordering with LCASE and a subquery with OFFSET/LIMIT, match the official SRX results in both readers. See `tests/w3c_modifiers.py`. |
 | Subqueries | `subquery` | All 16 manifest entries compare projected results or constructed graphs in both readers, including per-graph OFFSET/LIMIT and nested queries using blank node property lists. See `tests/w3c_subqueries.py`. |
