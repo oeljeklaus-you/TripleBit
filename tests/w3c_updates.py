@@ -25,6 +25,16 @@ def main():
     modes.add_argument("--converted", type=Path, help="preconverted N-Triples in matching suite directories")
     args = parser.parse_args()
     cases = json.loads(Path(__file__).with_name("w3c-updates.json").read_text())
+    # Eight NegativeSyntaxTest11 entries in delete-insert. The manifest assigns
+    # the same request to entries 05 and 06.
+    invalid = {"03": "03", "03b": "03b", "05": "05", "06": "05", "07": "07",
+               "07b": "07b", "08": "08", "09": "09"}
+    for entry, request in invalid.items():
+        path = args.suite / "delete-insert" / f"delete-insert-{request}.ru"
+        proc = subprocess.run([args.engine, "--w3c-syntax", path], capture_output=True, text=True)
+        if proc.returncode != 1 or not proc.stderr.startswith("line "):
+            raise AssertionError(f"{path}: expected a parser rejection, got {proc.returncode}: {proc.stderr}")
+        print(f"delete-insert#dawg-delete-insert-{entry}: rejected as required", flush=True)
     with TemporaryDirectory(prefix="triplebit-w3c-update-") as directory:
         for group, entries in cases.items():
             source = args.suite / group

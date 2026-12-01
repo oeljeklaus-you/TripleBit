@@ -205,5 +205,116 @@
       "before": {"default": "move-default.ttl", "g1": "move-01.ttl"},
       "after": {"default": "move-default.ttl", "g1": "move-01.ttl"}
     }
+  ],
+  "delete-insert": [
+    {
+      "id": "dawg-delete-insert-01", "request": "delete-insert-01.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-01.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-01b", "request": "delete-insert-01b.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-01b.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-01c", "request": "delete-insert-01c.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-01b.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-02", "request": "delete-insert-02.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-02.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-04", "request": "delete-insert-04.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-02.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-04b", "request": "delete-insert-04b.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-02.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-05b", "request": "delete-insert-05b.ru",
+      "before": {"default": "delete-insert-pre-01.ttl"},
+      "after": {"default": "delete-insert-post-05.ttl"}
+    },
+    {
+      "id": "dawg-delete-insert-06b", "request": "delete-insert-05b.ru",
+      "before": {"default": "delete-insert-pre-06.ttl"},
+      "after": {"default": "delete-insert-pre-06.ttl"}
+    },
+    {
+      "id": "delete-insert-halloween-problem", "request": "delete-insert-halloween-problem.ru",
+      "before": {"default": "delete-insert-halloween-problem-pre.ttl"},
+      "after": {"default": "delete-insert-halloween-problem-post.ttl"}
+    }
+  ],
+  "delete-data": [
+    {
+      "id": "dawg-delete-data-01", "request": "delete-data-01.ru",
+      "before": {"default": "delete-pre-01.ttl"},
+      "after": {"default": "delete-post-01s.ttl"}
+    },
+    {
+      "id": "dawg-delete-data-02", "request": "delete-data-02.ru",
+      "before": {"g1": "delete-pre-01.ttl"},
+      "after": {"g1": "delete-post-01s.ttl"}
+    },
+    {
+      "id": "dawg-delete-data-03", "request": "delete-data-03.ru",
+      "before": {"default": "delete-pre-01.ttl"},
+      "after": {"default": "delete-post-01f.ttl"}
+    },
+    {
+      "id": "dawg-delete-data-04", "request": "delete-data-04.ru",
+      "before": {"g1": "delete-pre-01.ttl"},
+      "after": {"g1": "delete-post-01f.ttl"}
+    },
+    {
+      "id": "dawg-delete-data-05", "request": "delete-data-05.ru",
+      "before": {"default": "delete-pre-01.ttl", "g2": "delete-pre-02.ttl", "g3": "delete-pre-03.ttl"},
+      "after": {"default": "delete-post-01s.ttl", "g2": "delete-post-02f.ttl", "g3": "delete-post-03f.ttl"}
+    },
+    {
+      "id": "dawg-delete-data-06", "request": "delete-data-06.ru",
+      "before": {"default": "delete-pre-01.ttl", "g2": "delete-pre-02.ttl", "g3": "delete-pre-03.ttl"},
+      "after": {"default": "delete-post-01f.ttl", "g2": "delete-post-02s.ttl", "g3": "delete-post-03f.ttl"}
+    }
+  ],
+  "delete-where": [
+    {
+      "id": "dawg-delete-where-01", "request": "delete-where-01.ru",
+      "before": {"default": "delete-pre-01.ttl"},
+      "after": {"default": "delete-post-01s.ttl"}
+    },
+    {
+      "id": "dawg-delete-where-02", "request": "delete-where-02.ru",
+      "before": {"g1": "delete-pre-01.ttl"},
+      "after": {"g1": "delete-post-01s.ttl"}
+    },
+    {
+      "id": "dawg-delete-where-03", "request": "delete-where-03.ru",
+      "before": {"default": "delete-pre-01.ttl"},
+      "after": {"default": "delete-post-01f.ttl"}
+    },
+    {
+      "id": "dawg-delete-where-04", "request": "delete-where-04.ru",
+      "before": {"g1": "delete-pre-01.ttl"},
+      "after": {"g1": "delete-post-01f.ttl"}
+    },
+    {
+      "id": "dawg-delete-where-05", "request": "delete-where-05.ru",
+      "before": {"default": "delete-pre-01.ttl", "g2": "delete-pre-02.ttl", "g3": "delete-pre-03.ttl"},
+      "after": {"default": "delete-post-01s.ttl", "g2": "delete-post-02f.ttl", "g3": "delete-post-03f.ttl"}
+    },
+    {
+      "id": "dawg-delete-where-06", "request": "delete-where-06.ru",
+      "before": {"default": "delete-pre-01.ttl", "g2": "delete-pre-02.ttl", "g3": "delete-pre-03.ttl"},
+      "after": {"default": "delete-post-01f.ttl", "g2": "delete-post-02s.ttl", "g3": "delete-post-03f.ttl"}
+    }
   ]
 }

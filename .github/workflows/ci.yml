@@ -26,6 +26,9 @@ jobs:
             sparql/sparql11/syntax-query
             sparql/sparql11/clear
             sparql/sparql11/basic-update
+            sparql/sparql11/delete-where
+            sparql/sparql11/delete-data
+            sparql/sparql11/delete-insert
             sparql/sparql11/move
             sparql/sparql11/copy
             sparql/sparql11/add

@@ -1,4 +1,5 @@
 #include <triplebit.hpp>
+#include "sparql/syntax.hpp"
 #include "storage/recovery_test.hpp"
 #include "storage/wal_dictionary.hpp"
 
@@ -3488,6 +3489,17 @@ void bounded_checkpoints() {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--w3c-syntax") {
+            const std::filesystem::path path(argv[2]);
+            std::ifstream request(path);
+            if (!request) throw std::runtime_error("cannot open syntax fixture");
+            if (path.extension() == ".ru") {
+                triplebit::detail::parse_updates(request, triplebit::detail::UpdateTargets::Dataset);
+            } else {
+                triplebit::parse_query(request);
+            }
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--w3c-update") {
             w3c_update(argc, argv);
             return 0;
