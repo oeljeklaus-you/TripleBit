@@ -3217,6 +3217,38 @@ void parallel_id_counts() {
 
 }
 
+void resident_reader_snapshot() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "resident.tb";
+    std::ostringstream before, after;
+    for (int i = 0; i < 128; ++i) {
+        before << "<s" << i << "> <version> <old> .\n";
+        after << "<s" << i << "> <version> <new> .\n";
+    }
+    build(before.str()).save(path);
+    triplebit::DiskReader reader(path, 1024 * 1024);
+    const auto current = reader.view();
+    const auto query = parse("SELECT ?v { ?s <version> ?v }");
+    std::size_t count = 0;
+    current.select(query, [&](const auto& row) {
+        require(row.at(0) == "<old>", "in-flight read stays on its captured generation");
+        if (++count == 1) {
+            std::istringstream removed(before.str()), added(after.str());
+            const auto committed = Store::update_snapshot(path, removed, added);
+            require(committed.deleted == 128 && committed.inserted == 128, "writer replaces a live read generation");
+            Store::checkpoint(path);
+            std::size_t fresh = 0;
+            reader.view().select(query, [&](const auto& new_row) {
+                require(new_row.at(0) == "<new>", "post-commit read sees the complete new generation");
+                ++fresh;
+            });
+            require(fresh == 128, "new reader sees all replacements");
+        }
+    });
+    require(count == 128, "all rows delivered across checkpoint and cache refresh");
+}
+
 void vector_retrieval() {
     using triplebit::Store;
     using triplebit::VectorIndex;
@@ -4104,6 +4136,7 @@ int main(int argc, char** argv) {
         parallel_scan();
         parallel_id_counts();
         vector_retrieval();
+        resident_reader_snapshot();
         text_retrieval();
         hybrid_retrieval();
         parallel_joins();

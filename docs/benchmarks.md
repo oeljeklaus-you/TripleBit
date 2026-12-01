@@ -389,3 +389,21 @@ increased from 620,357 to 700,104 rows/s (12.88 MiB for both). The bounded
 grouped query measured 424,468 and 432,761 rows/s respectively. Eager grouped throughput fell from 2,222,916 to 2,193,570 rows/s. W3C
 aggregate fixtures and regression tests include empty input, unbound lanes,
 mixed DISTINCT collectors, GROUP_CONCAT order and oversized terms.
+
+## HTTP readers during continuous commits
+
+Run `python3 tests/benchmark_http.py build/triplebit` after `make all`. The
+default fixture has 256 items and two version markers. Sixteen v1 SDK clients
+each run 40 SELECTs while a writer replaces both markers in one transaction
+and checks visibility over HTTP after every commit. Each SELECT must return
+all 256 distinct subjects with the same marker value on both sides. Eight
+HTTP workers handle the seventeen clients. Measurements include socket I/O
+and SDK result decoding. CI also runs a ten-round version and the engine
+test commits and checkpoints after the first emitted row of an active scan,
+refreshes its reader, then checks every remaining row of the original scan.
+
+On an Apple M2 (8 GB), macOS 26.3.1 arm64, Python 3.13.9, with the engine
+from `3c2257ed`, all 640 reads and 20 commits passed. The writer achieved
+20.78 commits/s including its visibility check. End-to-end read p95/p99 were
+47.395/52.346 ms; write p95/p99 were 29.603/38.263 ms. These numbers describe
+this fixture and include the wait for an available service worker.
