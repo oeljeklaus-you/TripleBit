@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <functional>
+#include <mutex>
 #include <numeric>
+#include <queue>
 #include <stdexcept>
 
 namespace triplebit {
@@ -82,6 +85,78 @@ struct VectorIndex::Impl {
     std::span<const float> row(std::size_t id) const {
         return std::span<const float>(matrix).subspan(id * width, width);
     }
+
+    struct Tree {
+        struct Node {
+            std::size_t first, end;
+            std::size_t left = 0, right = 0, axis = 0;
+            double split = 0;
+        };
+        static constexpr std::size_t leaf_size = 16;
+        std::vector<Node> nodes;
+        std::vector<std::size_t> ids;
+
+        explicit Tree(const Impl& data) : ids(data.resources.size()) {
+            std::iota(ids.begin(), ids.end(), std::size_t{0});
+            build(data, 0, ids.size());
+        }
+
+        std::size_t build(const Impl& data, std::size_t first, std::size_t end) {
+            const auto node = nodes.size();
+            nodes.push_back({first, end});
+            if (end - first <= leaf_size) return node;
+            std::size_t axis = 0;
+            double widest = -1;
+            for (std::size_t dim = 0; dim < data.width; ++dim) {
+                double lo = 1, hi = -1;
+                for (auto j = first; j < end; ++j) {
+                    const double x = data.coordinate(ids[j], dim);
+                    lo = std::min(lo, x);
+                    hi = std::max(hi, x);
+                }
+                if (hi - lo > widest) { widest = hi - lo; axis = dim; }
+            }
+            const auto mid = first + (end - first) / 2;
+            std::nth_element(ids.begin() + first, ids.begin() + mid, ids.begin() + end, [&](auto a, auto b) {
+                const double x = data.coordinate(a, axis), y = data.coordinate(b, axis);
+                return x != y ? x < y : data.resources[a] < data.resources[b];
+            });
+            const auto split = data.coordinate(ids[mid], axis);
+            const auto left = build(data, first, mid);
+            const auto right = build(data, mid, end);
+            nodes[node] = {first, end, left, right, axis, split};
+            return node;
+        }
+
+        template<class Visit>
+        void search(std::span<const float> query, double scale, std::size_t budget, Visit visit) const {
+            using Branch = std::pair<double, std::size_t>;
+            std::priority_queue<Branch, std::vector<Branch>, std::greater<Branch>> frontier;
+            frontier.emplace(0, 0);
+            while (budget && !frontier.empty()) {
+                const auto [lower, id] = frontier.top();
+                frontier.pop();
+                const auto& node = nodes[id];
+                if (node.left == 0) {
+                    for (auto i = node.first; i < node.end && budget; ++i, --budget) visit(ids[i]);
+                    continue;
+                }
+                const double delta = query[node.axis] * scale - node.split;
+                const bool left = delta < 0;
+                frontier.emplace(lower, left ? node.left : node.right);
+                frontier.emplace(std::max(lower, delta * delta), left ? node.right : node.left);
+            }
+        }
+    };
+
+    double coordinate(std::size_t id, std::size_t axis) const {
+        return matrix[id * width + axis] * inverse_norms[id];
+    }
+
+    mutable std::once_flag build_once;
+    mutable std::unique_ptr<Tree> tree;
+    VectorSearchResult rank(std::span<const float> query, std::size_t limit, std::optional<std::size_t> budget) const;
+
 };
 
 VectorIndex::VectorIndex(const Store& view, std::string_view predicate) {
@@ -117,34 +192,51 @@ std::size_t VectorIndex::size() const { return index_->resources.size(); }
 std::size_t VectorIndex::dimensions() const { return index_->width; }
 
 VectorSearchResult VectorIndex::nearest(std::span<const float> query, std::size_t limit) const {
+    return index_->rank(query, limit, {});
+}
+
+VectorSearchResult VectorIndex::nearest_approximate(std::span<const float> query, std::size_t limit,
+                                                    std::size_t candidates) const {
+    if (candidates < std::min(limit, size())) throw std::invalid_argument("candidate budget is smaller than requested hits");
+    return index_->rank(query, limit, candidates);
+}
+
+VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::size_t limit,
+                                          std::optional<std::size_t> budget) const {
     const auto scale = inverse_norm(query);
-    if (size() && query.size() != dimensions()) throw std::invalid_argument("query vector dimension differs from index");
+    if (!resources.empty() && query.size() != width) throw std::invalid_argument("query vector dimension differs from index");
     VectorSearchResult result;
-    if (!limit || !size()) return result;
+    if (!limit || resources.empty()) return result;
     struct Candidate { std::size_t id; double score; };
     std::vector<Candidate> heap;
-    heap.reserve(std::min(limit, size()));
+    heap.reserve(std::min(limit, resources.size()));
     const auto better = [&](const Candidate& a, const Candidate& b) {
         if (a.score != b.score) return a.score > b.score;
-        return index_->resources[a.id] < index_->resources[b.id];
+        return resources[a.id] < resources[b.id];
     };
-    for (std::size_t id = 0; id < size(); ++id) {
-        const auto row = index_->row(id);
+    const auto score = [&](std::size_t id) {
+        const auto vector = row(id);
         double dot = 0;
-        for (std::size_t j = 0; j < query.size(); ++j) dot += static_cast<double>(row[j]) * query[j];
-        const Candidate hit{id, std::clamp(dot * scale * index_->inverse_norms[id], -1.0, 1.0)};
+        for (std::size_t j = 0; j < query.size(); ++j) dot += static_cast<double>(vector[j]) * query[j];
+        const Candidate hit{id, std::clamp(dot * scale * inverse_norms[id], -1.0, 1.0)};
         ++result.examined;
         if (heap.size() == limit) {
-            if (!better(hit, heap.front())) continue;
+            if (!better(hit, heap.front())) return;
             std::pop_heap(heap.begin(), heap.end(), better);
             heap.pop_back();
         }
         heap.push_back(hit);
         std::push_heap(heap.begin(), heap.end(), better);
+    };
+    if (budget) {
+        std::call_once(build_once, [&] { tree = std::make_unique<Tree>(*this); });
+        tree->search(query, scale, *budget, score);
+    } else {
+        for (std::size_t id = 0; id < resources.size(); ++id) score(id);
     }
     std::sort(heap.begin(), heap.end(), better);
     result.hits.reserve(heap.size());
-    for (const auto& hit : heap) result.hits.push_back({index_->resources[hit.id], hit.score});
+    for (const auto& hit : heap) result.hits.push_back({resources[hit.id], hit.score});
     return result;
 }
 

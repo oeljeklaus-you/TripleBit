@@ -21,6 +21,7 @@ CLI = $(BUILD)/src/cli/main.o
 TESTS = $(BUILD)/tests/engine.o
 BENCH = $(BUILD)/tests/benchmark.o
 MATRIX = $(BUILD)/tests/parallel_matrix.o
+VECTORS = $(BUILD)/tests/benchmark_vectors.o
 
 .PHONY: all test clean
 all: $(BUILD)/triplebit
@@ -49,4 +50,7 @@ $(BUILD)/triplebit_bench: $(OBJECTS) $(BENCH)
 $(BUILD)/triplebit_parallel_bench: $(OBJECTS) $(MATRIX)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
--include $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(BENCH:.o=.d)
+$(BUILD)/triplebit_vector_bench: $(OBJECTS) $(VECTORS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+-include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(BENCH:.o=.d)

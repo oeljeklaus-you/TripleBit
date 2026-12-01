@@ -54,3 +54,6 @@ target_link_libraries(triplebit_bench PRIVATE triplebit_core)
 
 add_executable(triplebit_parallel_bench EXCLUDE_FROM_ALL tests/parallel_matrix.cpp)
 target_link_libraries(triplebit_parallel_bench PRIVATE triplebit_core)
+
+add_executable(triplebit_vector_bench EXCLUDE_FROM_ALL tests/benchmark_vectors.cpp)
+target_link_libraries(triplebit_vector_bench PRIVATE triplebit_core)

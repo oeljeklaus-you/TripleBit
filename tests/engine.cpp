@@ -3234,6 +3234,11 @@ void vector_retrieval() {
     require(first.examined == 4 && first.hits.size() == 2 && first.hits[0].resource == "<alpha>" &&
             first.hits[1].resource == "<beta>" && first.hits[0].score == 1 && original.dimensions() == 2,
             "exact cosine results break score ties by resource");
+    auto concurrent = std::async(std::launch::async, [&] { return original.nearest_approximate(query, 2, 4); });
+    const auto indexed = original.nearest_approximate(query, 2, 4);
+    require(indexed.hits[0].resource == first.hits[0].resource &&
+            concurrent.get().hits[1].resource == first.hits[1].resource, "concurrent first search shares one index");
+    require_error<std::invalid_argument>([&] { original.nearest_approximate(query, 3, 2); }, "candidate budget fits top k");
     require(original.nearest(query, 0).hits.empty(), "zero requested results are empty");
     for (const auto* text : {"[]", "[0,]", "[01,2]", "[+1]", "[1.]", "[NaN]", "[1e999]", "[1] x"})
         require_error<std::invalid_argument>([&] { triplebit::parse_vector(text); }, "invalid JSON vector rejected");
@@ -3249,6 +3254,8 @@ void vector_retrieval() {
     const auto check = [&](const Store& view) {
         const VectorIndex current(view, "<vector>");
         const auto hits = current.nearest(query, 10).hits;
+        const auto indexed = current.nearest_approximate(query, 1, current.size());
+        require(indexed.hits.front().resource == "<new>", "approximate index sees the reopened vector view");
         require(hits.size() == 4 && hits.front().resource == "<new>" && hits.back().score == -1,
                 "reopened vector view sees replacements and deletes");
     };

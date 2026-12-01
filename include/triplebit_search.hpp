@@ -26,6 +26,8 @@ public:
     std::size_t size() const;
     std::size_t dimensions() const;
     VectorSearchResult nearest(std::span<const float> query, std::size_t limit) const;
+    VectorSearchResult nearest_approximate(std::span<const float> query, std::size_t limit,
+                                           std::size_t candidates) const;
 
 private:
     struct Impl;

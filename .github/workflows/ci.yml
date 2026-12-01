@@ -22,6 +22,10 @@ jobs:
         run: |
           cmake --build build --target triplebit_parallel_bench
           python3 tests/benchmark_parallel.py build/triplebit build/triplebit_parallel_bench --rows 32768 --rounds 2
+      - name: Check vector recall against exact cosine search
+        run: |
+          cmake --build build --target triplebit_vector_bench
+          build/triplebit_vector_bench
       - name: Fetch pinned W3C SPARQL fixtures
         uses: actions/checkout@v4
         with:
