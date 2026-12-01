@@ -25,9 +25,13 @@ CASES = (
 NS = {"r": "http://www.w3.org/2005/sparql-results#"}
 
 
-def expected_rows(path):
+def expected_rows(path, actual_columns=None):
     root = ET.parse(path).getroot()
     columns = [v.attrib["name"] for v in root.findall("r:head/r:variable", NS)]
+    if actual_columns is not None:
+        if sorted(columns) != sorted(actual_columns):
+            raise AssertionError(f"{path}: projected {actual_columns}, expected {columns}")
+        columns = actual_columns
     rows = []
     for result in root.findall("r:results/r:result", NS):
         bindings = {}
@@ -35,8 +39,8 @@ def expected_rows(path):
             term, = binding
             if term.tag == "{%s}uri" % NS["r"]:
                 text = f"<{term.text}>"
-            elif term.tag == "{%s}literal" % NS["r"] and term.get("datatype") == "http://www.w3.org/2001/XMLSchema#integer":
-                text = f'\"{term.text}\"^^<{term.attrib["datatype"]}>'
+            elif term.tag == "{%s}literal" % NS["r"] and term.get("datatype"):
+                text = json.dumps(term.text or "", ensure_ascii=False) + "^^<" + term.attrib["datatype"] + ">"
             elif term.tag == "{%s}literal" % NS["r"] and not term.attrib:
                 text = json.dumps(term.text or "", ensure_ascii=False)
             else:

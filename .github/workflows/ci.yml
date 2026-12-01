@@ -37,6 +37,8 @@ jobs:
             sparql/sparql11/drop
             sparql/sparql11/bindings
             sparql/sparql11/subquery
+            sparql/sparql11/exists
+            sparql/sparql11/negation
           persist-credentials: false
       - run: python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
@@ -63,7 +65,9 @@ jobs:
           suite=build/w3c-rdf-tests/sparql/sparql11/bindings
           "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
           python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
-          python3 tests/w3c_subqueries.py build/triplebit "$suite/../subquery" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
+          for group in subquery exists negation; do
+            python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
+          done
 
   sanitizer:
     runs-on: ubuntu-latest

@@ -3545,6 +3545,12 @@ void bounded_checkpoints() {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--w3c-columns") {
+            std::ifstream input(argv[2]);
+            if (!input) throw std::runtime_error("cannot open query fixture");
+            for (const auto& column : triplebit::parse_query(input).projection) std::cout << column << '\n';
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--w3c-syntax") {
             const std::filesystem::path path(argv[2]);
             std::ifstream request(path);
