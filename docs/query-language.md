@@ -687,3 +687,17 @@ one. Choose `nquads` for statements with explicit graph names (empty graphs
 have no N-Quads statement), or `turtle` for the default graph alone. All
 three use full RDF term spellings and keep shared blank node identities
 across the managed graphs.
+
+### Import RDF documents
+
+Install the optional RDF parser with `python3 -m pip install './python[rdf]'`.
+Use `triplebit-rdf-import data trig example.trig --binary build/triplebit`.
+The format can also be `turtle` or `nquads`. A dash reads standard input;
+`--base <absolute-iri>` sets the base for relative references. File imports
+default to the file URI as their base.
+
+The importer parses one document in memory and submits it as one dataset
+transaction. It appends triples, preserves blank node identity throughout the
+document, and creates empty named TriG graphs. Parse failures leave existing
+data intact. Managed graph names must be IRIs. The native exporter has no
+Python dependency.

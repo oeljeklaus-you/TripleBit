@@ -17,9 +17,9 @@ TripleBit 是嵌入式 C++20 RDF 数据库。Apache Jena TDB2 用于对照 RDF�
 | S5 · 后续 | 支持 SHACL 的 minCount、maxCount、datatype、class，提供离线校验和事务提交校验。 | 同时测试合规图和违规图，核对 RDF 报告中的焦点节点和适用的结果路径，验证校验失败时整笔事务回滚，公布支持的子集。 |
 | S6 · 后续 | 最短路径、按谓词、方向和深度限制的邻域探索，以及轻量图工作台。 | 在等长路径、环和不连通图上核对路径长度与 RDF 证据。通过工作台运行 SPARQL、查看 EXPLAIN、点击展开节点并检查返回路径的原始语句。 |
 
-S1 实现与验收测试。已实现有界 HTTP 并发接入、服务内写入串行、过载计数及 SDK 回归测试。工作线程复用常驻引擎，发布新代次后刷新 v5 视图；回归覆盖外部提交、超时取消、工作进程替换及关闭。[16 读 1 写 HTTP 混合负载](benchmarks.md#http-readers-during-continuous-commits)已核对完整结果和提交后可见性。v1 客户端也可在查询槽位用尽时主动取消排队和执行中的读请求。CI 运行上述回归和混合负载。
+S1 已在 [ac3bb5dc](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46759873056) 通过验收。已实现有界 HTTP 并发接入、服务内写入串行、过载计数及 SDK 回归测试。工作线程复用常驻引擎，发布新代次后刷新 v5 视图；回归覆盖外部提交、超时取消、工作进程替换及关闭。[16 读 1 写 HTTP 混合负载](benchmarks.md#http-readers-during-continuous-commits)已核对完整结果和提交后可见性。v1 客户端也可在查询槽位用尽时主动取消排队和执行中的读请求。CI 运行上述回归和混合负载。
 
-S2 进行中。HTTP SELECT 已按 Accept 协商标准 JSON，覆盖未绑定、带类型、带语言标签和空白节点的绑定。RDF 格式、托管命名图 HTTP 接口与 RDF4J 往返验收待完成。
+S2 进行中。HTTP SELECT 已按 Accept 协商标准 JSON，覆盖未绑定、带类型、带语言标签和空白节点的绑定。托管数据集 CLI 已支持 Turtle、N-Quads、TriG 导入导出，往返测试核对术语词形、跨图共享空白节点和 TriG 空命名图。目录使用 IRI 图名。托管图 HTTP 与 RDF4J 往返验收待完成。
 
 v0.2、v0.3 分别在对应测试提交上发布验收汇总。根据实测容量和可用性需求再评估只读副本、按时间点恢复和分片。
 

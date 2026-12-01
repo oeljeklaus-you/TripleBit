@@ -18,6 +18,11 @@ jobs:
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
+      - name: Round-trip Turtle, N-Quads and TriG
+        run: |
+          python3 -m venv "$RUNNER_TEMP/triplebit-rdf"
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" -m pip install './python[rdf]'
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/rdf_formats.py build/triplebit
       - run: python3 tests/benchmark_http.py build/triplebit --rounds 10
       - run: python3 tests/optimizer.py build/triplebit
       - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2
