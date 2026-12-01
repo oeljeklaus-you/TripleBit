@@ -2416,21 +2416,42 @@ std::uint64_t DatasetStore::Transaction::apply(std::string_view graph, std::istr
     }
 }
 
+Store DatasetStore::Transaction::graph_view(const std::string& name) const {
+    const auto changed = state_->changes.find(name);
+    if (changed != state_->changes.end()) return Store(detail::Snapshot::query_copy(changed->second.graph));
+    return Store(std::make_shared<detail::Graph>(
+        detail::open_dataset_graph(state_->root, state_->head.graphs.at(name), detail::Snapshot::Access::Query)));
+}
+
 Dataset DatasetStore::Transaction::view() const {
     if (!state_) throw std::logic_error("dataset transaction is closed");
-    const auto open_graph = [&](const auto& name, const auto& entry) {
-        const auto changed = state_->changes.find(name);
-        if (changed == state_->changes.end()) {
-            return Store(std::make_shared<detail::Graph>(
-                detail::open_dataset_graph(state_->root, entry, detail::Snapshot::Access::Query)));
-        }
-        return Store(detail::Snapshot::query_copy(changed->second.graph));
-    };
-    Dataset result(open_graph("", state_->head.graphs.at("")));
+    Dataset result(graph_view(""));
     for (const auto& [name, entry] : state_->head.graphs) {
-        if (!name.empty()) result.add_graph(name, open_graph(name, entry));
+        if (!name.empty()) result.add_graph(name, graph_view(name));
     }
     return result;
+}
+
+Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request) {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    try {
+        auto operations = detail::parse_updates(request);
+        std::erase_if(operations, [&](const auto& operation) {
+            return operation.silent && !state_->head.graphs.contains(operation.target_graph);
+        });
+        for (const auto& operation : operations) {
+            if (!state_->head.graphs.contains(operation.target_graph))
+                throw std::invalid_argument("unknown dataset graph: " + operation.target_graph);
+            if (operation.where && operation.where->has_dataset_clause())
+                throw std::invalid_argument("USING in managed dataset updates is not supported");
+        }
+        return detail::apply_updates(operations, false,
+            [&](const std::string& graph, const Query& query, const auto& emit) { graph_view(graph).select(query, emit); },
+            [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); });
+    } catch (...) {
+        rollback();
+        throw;
+    }
 }
 
 Store::UpdateResult DatasetStore::Transaction::commit() {
@@ -2559,8 +2580,8 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
                 throw std::invalid_argument("update write graph does not match the transaction target");
             }
         }
-        const auto result = detail::apply_updates(*this, operations, disk,
-            [&](const Query& query, const auto& emit) {
+        const auto result = detail::apply_updates(operations, disk,
+            [&](const std::string&, const Query& query, const auto& emit) {
                 if (query.has_dataset_clause()) {
                     if (!sources) throw std::invalid_argument("USING requires registered source graphs");
                     sources->run(query, emit, nullptr, nullptr, {}, disk ? state_->graph.memory_budget_ : 0);
@@ -2574,7 +2595,8 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
                     emit(row);
                     return false;
                 }, {}, nullptr);
-            });
+            },
+            [&](const std::string&, std::istream& triples, Store::Edit edit) { return apply(triples, edit); });
         state_->graph.memory_budget_ += reserved;
         return result;
     } catch (...) {

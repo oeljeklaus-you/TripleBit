@@ -145,8 +145,10 @@ before retrying. Older catalog references stay valid because commits retain
 all base and delta files.
 
 `DatasetStore` currently supports creating a dataset at a new directory,
-opening an eager read view, and applying N-Triples edits to existing graphs
-in one transaction. The graph catalog is fixed at creation.
+opening an eager read view, and applying N-Triples edits and SPARQL Update
+requests to existing graphs in one transaction. The graph catalog is fixed at
+creation. Each operation sees earlier staged edits. The transaction publishes
+all affected graphs through one catalog replacement.
 
 Run `triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]` or call
 `DatasetStore::checkpoint(directory, graph_workspace)` to consolidate the

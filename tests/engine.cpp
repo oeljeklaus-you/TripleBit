@@ -30,11 +30,11 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-template<class Function>
+template <class Error = std::runtime_error, class Function>
 void require_error(Function action, const char* message) {
     try {
         action();
-    } catch (const std::runtime_error&) {
+    } catch (const Error&) {
         return;
     }
     throw std::runtime_error(message);
@@ -1608,6 +1608,62 @@ bool vacuum_busy(const std::filesystem::path& root) {
     return false;
 }
 
+void managed_dataset_sparql_updates() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset initial(build("<urn:s> <urn:p> <urn:old> ."));
+    initial.add_graph("<urn:g>", build("_:b <urn:label> \"one\" ."));
+    DatasetStore::create(root, initial);
+    const auto old_head = read(root / "HEAD");
+    const auto old = DatasetStore::open(root);
+    const std::string edits =
+        "PREFIX : <urn:> CLEAR SILENT GRAPH :absent; "
+        "INSERT DATA { GRAPH :g { :s :p :new } }; "
+        "WITH :g DELETE { ?s :p :new } INSERT { ?s :seen :new } WHERE { ?s :p :new }; "
+        "WITH :g DELETE { ?b :label ?v } INSERT { ?b :renamed ?v } WHERE { ?b :label ?v }; "
+        "DELETE WHERE { ?s :p ?o }; INSERT DATA { :s :ready :yes }";
+    const auto visible = parse("PREFIX : <urn:> ASK { :s :ready :yes . GRAPH :g { :s :seen :new . ?b :renamed \"one\" } }");
+    const auto publish = [&] {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream request(edits);
+        const auto changes = tx.apply_sparql(request);
+        require(changes.deleted == 3 && changes.inserted == 4 && tx.view().ask(visible),
+                "managed WHERE sees earlier operations and preserves local blank bindings");
+        const auto committed = tx.commit();
+        require(committed.deleted == 3 && committed.inserted == 4, "managed counters are published once");
+    };
+    for (const auto* bad : {"INSERT DATA { <x> <p> <o> }; DELETE WHERE { GRAPH <absent> { ?s ?p ?o } }",
+                            "INSERT DATA { <x> <p> <o> }; BAD"}) {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream prior("<urn:x> <urn:p> <urn:o> ."), request(bad);
+        tx.apply("", prior, Store::Edit::Insert);
+        require_error<std::exception>([&] { tx.apply_sparql(request); }, "invalid managed SPARQL request aborts");
+        require_error<std::logic_error>([&] { tx.commit(); }, "invalid managed request rolls back earlier N-Triples edits");
+        require(read(root / "HEAD") == old_head, "failed managed update preserves the commit head");
+    }
+    crash_at(RecoveryStage::DatasetBeforePublish, publish);
+    require(read(root / "HEAD") == old_head && !DatasetStore::open(root).ask(visible), "crash leaves prior dataset");
+    auto stale = DatasetStore::begin(root);
+    std::istringstream stale_edit("INSERT DATA { <x> <p> <o> }");
+    stale.apply_sparql(stale_edit);
+    crash_at(RecoveryStage::DatasetPublished, publish);
+    require_error([&] { stale.commit(); }, "stale managed SPARQL writer conflicts");
+    const auto current = DatasetStore::open(root);
+    require(current.ask(visible) && !old.ask(visible) &&
+            !current.ask(parse("ASK { ?s <urn:p> ?o }")) &&
+            !current.ask(parse("ASK { GRAPH <urn:g> { ?b <urn:label> ?v } }")),
+            "one dataset head publishes all graph changes while old readers stay isolated");
+    auto noop = DatasetStore::begin(root);
+    std::istringstream silent("CLEAR SILENT GRAPH <absent>");
+    const auto head = read(root / "HEAD");
+    noop.apply_sparql(silent);
+    require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
+}
+
 void managed_dataset_vacuum() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3051,6 +3107,7 @@ int main() {
         named_write_target();
         clear_named_graph();
         managed_dataset_transactions();
+        managed_dataset_sparql_updates();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();

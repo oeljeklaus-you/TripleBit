@@ -22,6 +22,7 @@ void usage(std::ostream& out) {
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|->\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -369,6 +370,13 @@ int main(int argc, char** argv) {
             });
         } else if (command == "checkpoint" && argc >= 3) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
+        } else if (command == "dataset-update" && argc == 4) {
+            with_input(argv[3], [&](std::istream& request) {
+                auto tx = triplebit::DatasetStore::begin(argv[2]);
+                tx.apply_sparql(request);
+                const auto result = tx.commit();
+                std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+            });
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto memory = query_options(argc, argv, 3, false).memory;
             const auto count = triplebit::DatasetStore::checkpoint(argv[2], memory);

@@ -363,12 +363,14 @@ public:
 
     // An empty graph name denotes the default graph. Named graphs must exist.
     std::uint64_t apply(std::string_view graph, std::istream& triples, Store::Edit edit);
+    Store::UpdateResult apply_sparql(std::istream& request);
     Dataset view() const;
     Store::UpdateResult commit();
     void rollback() noexcept;
 
 private:
     friend class DatasetStore;
+    Store graph_view(const std::string& name) const;
     struct State;
     explicit Transaction(std::unique_ptr<State> state);
     std::unique_ptr<State> state_;

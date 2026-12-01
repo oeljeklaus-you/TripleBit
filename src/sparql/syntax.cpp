@@ -425,7 +425,7 @@ public:
             auto match_graph = op.target_graph;
             const bool clear = take("CLEAR");
             if (clear || take("DROP")) {
-                take("SILENT");
+                op.silent = take("SILENT");
                 if (!take("DEFAULT")) {
                     if (!clear) lexer_.fail("DROP currently requires DEFAULT");
                     expect("GRAPH");

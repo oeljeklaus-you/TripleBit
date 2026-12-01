@@ -68,16 +68,16 @@ public:
 
     std::ostream& output() { return file_ ? file_output_ : memory_; }
 
-    std::uint64_t apply(Store::Transaction& transaction, Store::Edit edit) {
+    std::uint64_t apply(const detail::UpdateApply& write, const std::string& graph, Store::Edit edit) {
         if (file_) {
             if (file_->empty()) return 0;
             file_->rewind();
             std::istream triples(&*file_);
-            return transaction.apply(triples, edit);
+            return write(graph, triples, edit);
         }
         if (memory_.tellp() == 0) return 0;
         std::istringstream triples(std::move(memory_).str());
-        return transaction.apply(triples, edit);
+        return write(graph, triples, edit);
     }
 
 private:
@@ -121,8 +121,8 @@ std::string new_blank_scope() {
 
 }  // namespace
 
-Store::UpdateResult detail::apply_updates(Store::Transaction& transaction, const std::vector<UpdateOperation>& operations,
-                                         bool disk, const UpdateSelect& select) {
+Store::UpdateResult detail::apply_updates(const std::vector<UpdateOperation>& operations, bool disk,
+                                         const UpdateSelect& select, const UpdateApply& apply) {
     Store::UpdateResult result;
     std::optional<std::string> prefix;
     std::uint64_t sequence = 0;
@@ -145,10 +145,10 @@ Store::UpdateResult detail::apply_updates(Store::Transaction& transaction, const
             instantiate(operation.remove, columns, row, {}, removals.output(), foreign);
             instantiate(operation.insert, columns, row, scope, insertions.output(), foreign, imported_scope);
         };
-        if (operation.where) select(*operation.where, stage);
+        if (operation.where) select(operation.target_graph, *operation.where, stage);
         else stage({});
-        result.deleted += removals.apply(transaction, Store::Edit::Delete);
-        result.inserted += insertions.apply(transaction, Store::Edit::Insert);
+        result.deleted += removals.apply(apply, operation.target_graph, Store::Edit::Delete);
+        result.inserted += insertions.apply(apply, operation.target_graph, Store::Edit::Insert);
     }
     return result;
 }

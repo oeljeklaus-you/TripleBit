@@ -360,6 +360,14 @@ requires USING or USING NAMED to select its read dataset. The transaction
 commits through the WAL of its bound snapshot. For C++, use
 `Transaction::apply_sparql_to_graph(request, iri, sources)`.
 
+For a managed dataset, use `triplebit dataset-update <dataset-dir> <request.ru|->`
+or `DatasetStore::Transaction::apply_sparql(request)`. A request may update
+different existing graphs in successive operations. Each operation targets the
+default graph, a fixed GRAPH IRI, or a WITH graph. WHERE sees earlier edits to
+its target, including edits made by the N-Triples API. An error rolls back the
+whole transaction. CLEAR SILENT GRAPH skips missing graphs. Managed requests
+currently require a single target per operation and do not accept USING clauses.
+
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
 in explicit transaction scripts. The bounded path evaluates WHERE against
 the transaction's current view or explicit sources and stages its instantiated
