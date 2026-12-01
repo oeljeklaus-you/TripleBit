@@ -611,7 +611,7 @@ private:
         return patterns;
     }
 
-    void visit_update_template(const Query::Group& root, bool variables, std::string_view fallback,
+    void visit_update_template(const Query::Group& root, bool variables, bool variable_graphs, std::string_view fallback,
                                const auto& select_target, const auto& append) {
         if (!root.filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
         const auto visit = [&](const Query::Step& step) {
@@ -624,9 +624,10 @@ private:
                 visit(step);
                 continue;
             }
-            if (step.graph.variable) lexer_.fail("write GRAPH requires a fixed IRI");
+            if (step.graph.variable && !variable_graphs) lexer_.fail("write GRAPH requires a fixed IRI");
             if (!step.group->filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
-            select_target(step.graph.text);
+            if (step.graph.variable) select_target("?" + step.graph.text);
+            else select_target(step.graph.text);
             for (const auto& triple : step.group->steps) visit(triple);
         }
     }
@@ -641,7 +642,7 @@ private:
     void collect_update_template(detail::UpdateOperation& op, detail::UpdateTargets mode, bool variables,
                                  bool insert, const Query::Group& root) {
         detail::UpdateTemplate* selected = nullptr;
-        visit_update_template(root, variables, op.read_graph, [&](std::string_view graph) {
+        visit_update_template(root, variables, variables && mode == detail::UpdateTargets::Dataset, op.read_graph, [&](std::string_view graph) {
             auto found = op.writes.find(graph);
             if (found == op.writes.end()) {
                 if (!op.writes.empty() && mode == detail::UpdateTargets::SingleGraph)
@@ -661,6 +662,7 @@ private:
         // Managed snapshots currently have independent blank-node namespaces.
         std::unordered_map<std::string_view, std::string_view> blanks;
         for (const auto& [graph, block] : op.writes) {
+            if (graph.starts_with('?')) continue;  // A variable may alias another target.
             for (const auto& pattern : block.insert) {
                 for (const auto* term : {&pattern.subject, &pattern.object}) {
                     if (!term->text.starts_with("_:")) continue;

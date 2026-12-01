@@ -2485,7 +2485,8 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
             }
             if (op.silent && !state_->head.graphs.contains(op.writes.begin()->first)) continue;
             for (const auto& [graph, block] : op.writes) {
-                if (!state_->head.graphs.contains(graph)) throw std::invalid_argument("unknown dataset graph: " + graph);
+                if (!graph.starts_with('?') && !state_->head.graphs.contains(graph))
+                    throw std::invalid_argument("unknown dataset graph: " + graph);
             }
             execute(op);
         }

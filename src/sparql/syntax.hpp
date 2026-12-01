@@ -26,6 +26,7 @@ struct UpdateTemplate {
 };
 
 struct UpdateOperation {
+    // Keys are the default graph (""), an IRI in angle brackets, or "?variable".
     std::map<std::string, UpdateTemplate, std::less<>> writes;
     std::optional<Query> where;
     std::string read_graph;

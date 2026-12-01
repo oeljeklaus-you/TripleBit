@@ -377,7 +377,10 @@ because managed graphs store blank nodes in separate namespaces. DELETE and INSE
 The engine evaluates WHERE once, stages every target's changes, then applies
 all deletions followed by all insertions. GRAPH patterns in WHERE read the
 transaction's named graphs. DELETE WHERE can join the default graph and
-several fixed named graphs and delete only quads in matching solutions. USING and USING NAMED select existing
+several named graphs and delete only quads in matching solutions. Managed
+templates and DELETE WHERE accept GRAPH ?g. Each solution writes to its bound
+graph IRI; unbound and non-IRI graph terms contribute no quads. A variable
+and a fixed target resolving to the same graph share template blanks. USING and USING NAMED select existing
 source graphs from the current transaction view. A blank bound from the target
 addresses its existing node. Blank bindings imported from another graph get
 fresh target identities on insertion and cannot delete target-local nodes.

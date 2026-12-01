@@ -1763,6 +1763,42 @@ void managed_named_where() {
         "GRAPH <b> { <t> <gate> <w> . ?y <kept> <b> } }")), "reopened graph bindings and blank scopes survive updates");
 }
 
+void managed_variable_write_graphs() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset initial(build("<a> <target> <yes> . <b> <target> <yes> ."));
+    initial.add_graph("<a>", build("_:x <p> <a> ."));
+    initial.add_graph("<b>", build("_:x <p> <b> ."));
+    DatasetStore::create(path, initial);
+    auto tx = DatasetStore::begin(path);
+    std::istringstream update(
+        "DELETE { GRAPH ?g { ?s <p> ?g } } INSERT { GRAPH ?g { ?s <changed> ?g } } "
+        "WHERE { ?g <target> <yes> . GRAPH ?g { ?s <p> ?g } }; "
+        "INSERT { GRAPH ?g { _:n <one> ?v } GRAPH <a> { _:n <two> ?v } GRAPH ?missing { ?v <bad> <x> } } "
+        "WHERE { VALUES (?g ?v) { (<a> <v1>) (<a> <v2>) } }; "
+        "INSERT { GRAPH ?g { <ok> <p> ?v } } WHERE { VALUES (?g ?v) { (<b> <good>) (UNDEF <bad>) (\"bad\" <bad>) } }");
+    const auto result = tx.apply_sparql(update);
+    require(result.deleted == 2 && result.inserted == 7, "variable write targets route only bound graph IRIs");
+    tx.commit();
+    auto persisted = DatasetStore::open(path);
+    require(dataset_contents(persisted)[1].size() == 7 && persisted.ask(parse(
+        "ASK { GRAPH <a> { ?s <changed> <a> . ?n <one> <v1> . ?n <two> <v1> . ?m <one> <v2> . ?m <two> <v2> . "
+        "FILTER(!sameTerm(?n, ?m)) } GRAPH <b> { ?x <changed> <b> . <ok> <p> <good> } }")),
+        "variable and fixed aliases share template blanks in the same destination");
+    auto bad = DatasetStore::begin(path);
+    std::istringstream cross("CLEAR DEFAULT; INSERT { GRAPH ?g { _:n <p> <o> } GRAPH <a> { _:n <q> <o> } } "
+                             "WHERE { VALUES ?g { <a> <b> } }");
+    require_error<std::invalid_argument>([&] { bad.apply_sparql(cross); }, "one blank cannot span separate graph namespaces");
+    require(dataset_contents(DatasetStore::open(path)) == dataset_contents(persisted), "invalid binding rolls back prior edits");
+    auto erase = DatasetStore::begin(path);
+    std::istringstream short_form("DELETE WHERE { GRAPH ?g { ?s <changed> ?g } }");
+    erase.apply_sparql(short_form);
+    require(erase.commit().deleted == 2 && dataset_contents(DatasetStore::open(path))[1].size() == 5,
+            "DELETE WHERE routes local blank bindings back to their source graphs");
+}
+
 void managed_multi_target_templates() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3292,6 +3328,7 @@ int main(int argc, char** argv) {
         managed_update_sources();
         managed_multi_target_templates();
         managed_named_where();
+        managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();

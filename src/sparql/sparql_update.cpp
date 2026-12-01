@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <deque>
+#include <map>
 #include <limits>
 #include <memory>
 #include <random>
@@ -133,7 +133,8 @@ private:
 
 void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<std::string>& columns,
                  const Store::Row& row, std::string_view blank_scope, std::ostream& output,
-                 const UpdateBlankOrigins& origins, std::string_view imported_scope = {}) {
+                 const UpdateBlankOrigins& origins, std::string_view imported_scope = {},
+                 std::map<std::string_view, std::string_view>* blank_targets = nullptr, std::string_view graph = {}) {
     for (const auto& pattern : patterns) {
         const auto values = detail::instantiate_triple(pattern, columns, row);
         if (!values) continue;
@@ -145,6 +146,11 @@ void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<
             auto value = (*values)[i];
             if (i != 0) output << ' ';
             if (!terms[i]->variable && value.starts_with("_:")) {
+                if (blank_targets) {
+                    const auto [target, fresh] = blank_targets->try_emplace(value, graph);
+                    if (!fresh && target->second != graph)
+                        throw std::invalid_argument("blank label shared across target graphs");
+                }
                 output << "_:" << blank_scope << value.substr(2);
             } else if (value.starts_with("_:")) {
                 if (const auto label = origins.local_label(value)) output << "_:" << *label;
@@ -173,48 +179,76 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
                                          std::span<const std::string_view> active_named) {
     Store::UpdateResult result;
     struct Stage {
-        Stage(const std::string& name, const UpdateTemplate& tmpl, bool remove_disk, bool insert_disk,
-              UpdateBlankOrigins blank_origins, std::string imported_scope)
-            : graph(name), block(tmpl), removals(remove_disk), insertions(insert_disk),
-              origins(std::move(blank_origins)), imported(std::move(imported_scope)) {}
-        const std::string& graph;
-        const UpdateTemplate& block;
+        Stage(bool disk, const UpdateTemplate& block, UpdateBlankOrigins origins)
+            : removals(disk && !block.remove.empty()), insertions(disk && !block.insert.empty()),
+              origins(std::move(origins)) {}
         StagedTriples removals, insertions;
         UpdateBlankOrigins origins;
         std::string imported;
     };
+    struct Route {
+        const std::string& graph;
+        const UpdateTemplate& block;
+        Stage* fixed;
+        std::size_t column;
+    };
     for (const auto& op : operations) {
-        std::deque<Stage> stages;
-        bool blanks = false;
+        const std::vector<std::string> empty;
+        const auto& columns = op.where ? op.where->projection : empty;
+        std::map<std::string, Stage, std::less<>> stages;
+        const auto stage_for = [&](std::string_view graph, const UpdateTemplate& block) -> Stage& {
+            auto pos = stages.find(graph);
+            if (pos == stages.end())
+                pos = stages.try_emplace(std::string(graph), disk, block,
+                                         UpdateBlankOrigins(op, graph, targets, active_named)).first;
+            return pos->second;
+        };
+        bool blanks = false, dynamic = false;
+        std::vector<Route> routes;
+        routes.reserve(op.writes.size());
         for (const auto& [graph, block] : op.writes) {
-            UpdateBlankOrigins origins(op, graph, targets, active_named);
-            auto imported = origins.has_foreign_bindings() && !block.insert.empty() ? new_blank_scope() : std::string{};
-            stages.emplace_back(graph, block, disk && !block.remove.empty(), disk && !block.insert.empty(),
-                                std::move(origins), std::move(imported));
+            if (graph.starts_with('?')) {
+                const auto name = std::string_view(graph).substr(1);
+                const auto it = std::find(columns.begin(), columns.end(), name);
+                if (it == columns.end()) continue;  // Unbound graph variables produce no quads.
+                dynamic = true;
+                routes.push_back({graph, block, nullptr, static_cast<std::size_t>(it - columns.begin())});
+            } else {
+                routes.push_back({graph, block, &stage_for(graph, block), 0});
+            }
             blanks |= std::any_of(block.insert.begin(), block.insert.end(), [](const auto& pattern) {
                 return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
             });
         }
         const auto prefix = blanks ? new_blank_scope() : std::string{};
         std::uint64_t sequence = 0;
-        const std::vector<std::string> empty;
-        const auto& columns = op.where ? op.where->projection : empty;
         const auto stage_row = [&](const Store::Row& row) {
             std::string scope;
             if (blanks) {
                 if (sequence == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("blank node scope exhausted");
                 scope = prefix + std::to_string(++sequence) + '_';
             }
-            for (auto& stage : stages) {
-                instantiate(stage.block.remove, columns, row, {}, stage.removals.output(), stage.origins);
-                instantiate(stage.block.insert, columns, row, scope, stage.insertions.output(), stage.origins, stage.imported);
+            std::map<std::string_view, std::string_view> blank_targets;
+            for (const auto& route : routes) {
+                std::string_view graph = route.graph;
+                auto* stage = route.fixed;
+                if (!stage) {
+                    graph = row[route.column];
+                    if (rdf_value(graph).kind != RdfKind::Iri) continue;
+                    stage = &stage_for(graph, route.block);
+                }
+                if (stage->origins.has_foreign_bindings() && !route.block.insert.empty() && stage->imported.empty())
+                    stage->imported = new_blank_scope();
+                instantiate(route.block.remove, columns, row, {}, stage->removals.output(), stage->origins);
+                instantiate(route.block.insert, columns, row, scope, stage->insertions.output(), stage->origins,
+                            stage->imported, blanks && dynamic ? &blank_targets : nullptr, graph);
             }
         };
         if (op.where) select(op.read_graph, *op.where, stage_row);
         else stage_row({});
         // The solution set precedes every write, and all deletes precede inserts.
-        for (auto& stage : stages) result.deleted += stage.removals.apply(apply, stage.graph, Store::Edit::Delete);
-        for (auto& stage : stages) result.inserted += stage.insertions.apply(apply, stage.graph, Store::Edit::Insert);
+        for (auto& [graph, stage] : stages) result.deleted += stage.removals.apply(apply, graph, Store::Edit::Delete);
+        for (auto& [graph, stage] : stages) result.inserted += stage.insertions.apply(apply, graph, Store::Edit::Insert);
     }
     return result;
 }
