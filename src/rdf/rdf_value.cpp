@@ -497,6 +497,100 @@ Text format_number(long double value, RdfKind kind, std::pmr::memory_resource* m
     return literal(digits, type, memory);
 }
 
+namespace {
+
+Text decimal_spelling(std::string_view lexical, bool truncate, std::pmr::memory_resource* memory) {
+    const auto d = decimal(lexical);
+    Text text(memory);
+    if (d.negative && (!truncate || !d.whole.empty())) text += '-';
+    text += d.whole.empty() ? std::string_view{"0"} : d.whole;
+    if (!truncate && !d.fraction.empty()) {
+        text += '.';
+        text += d.fraction;
+    }
+    return text;
+}
+
+template<class Float>
+Text floating_spelling(Float number, bool for_string, std::pmr::memory_resource* memory) {
+    if (std::isnan(number)) return Text("NaN", memory);
+    if (std::isinf(number)) return Text(number < 0 ? "-INF" : "INF", memory);
+    if (number == 0) return Text(std::signbit(number) ? "-0" : "0", memory);
+    const auto magnitude = std::abs(number);
+    const bool scientific = for_string && (magnitude < static_cast<Float>(1e-6) || magnitude >= static_cast<Float>(1e6));
+    // Covers a double's entire fixed-point exponent range plus significant digits.
+    std::array<char, 768> digits;
+    const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), number,
+                                     scientific ? std::chars_format::scientific : std::chars_format::fixed);
+    if (result.ec != std::errc{}) throw std::length_error("floating-point spelling exceeds buffer");
+    const std::string_view lexical(digits.data(), result.ptr - digits.data());
+    if (!scientific) return Text(lexical, memory);
+    const auto marker = lexical.find('e');
+    Text out(lexical.substr(0, marker), memory);
+    if (out.find('.') == Text::npos) out += ".0";
+    out += 'E';
+    auto exponent = lexical.substr(marker + 1);
+    if (exponent.starts_with('-')) out += '-';
+    if (exponent.starts_with('-') || exponent.starts_with('+')) exponent.remove_prefix(1);
+    while (exponent.size() > 1 && exponent.starts_with('0')) exponent.remove_prefix(1);
+    out += exponent;
+    return out;
+}
+
+}  // namespace
+
+Value constructor_cast(std::string_view type, std::string_view term, std::pmr::memory_resource* memory) {
+    const bool numeric = type == "integer" || type == "decimal" || type == "float" || type == "double";
+    if (!numeric && type != "boolean" && type != "string" && type != "dateTime") return {};
+    auto value = rdf_value(term);
+    Text parsed(memory);
+    if (value.kind == RdfKind::String && type != "string") {
+        const auto decoded = unescape(value.lexical, memory);
+        const auto first = decoded.find_first_not_of(" \t\r\n");
+        if (first == Text::npos) return {};
+        const auto length = decoded.find_last_not_of(" \t\r\n") - first + 1;
+        parsed = literal(std::string_view(decoded).substr(first, length), type, memory);
+        value = rdf_value(parsed);
+    }
+    if (type == "dateTime")
+        return value.kind == RdfKind::DateTime ? Value{literal(value.lexical, type, memory)} : std::nullopt;
+    if (type == "string") {
+        switch (value.kind) {
+        case RdfKind::Iri:
+        case RdfKind::String:
+        case RdfKind::DateTime:
+            return literal(unescape(value.lexical, memory), {}, memory);
+        case RdfKind::Boolean: return literal(value.boolean ? "true" : "false", {}, memory);
+        case RdfKind::Decimal:
+        case RdfKind::Integer: return literal(decimal_spelling(value.lexical, false, memory), {}, memory);
+        case RdfKind::Float: return literal(floating_spelling(static_cast<float>(value.number), true, memory), {}, memory);
+        case RdfKind::Double: return literal(floating_spelling(static_cast<double>(value.number), true, memory), {}, memory);
+        default: return {};
+        }
+    }
+    if (!is_numeric(value.kind) && value.kind != RdfKind::Boolean) return {};
+    const auto number = value.kind == RdfKind::Boolean ? static_cast<long double>(value.boolean) : value.number;
+    if (type == "boolean") {
+        const bool exact = value.kind == RdfKind::Integer || value.kind == RdfKind::Decimal;
+        const auto truth = exact ? compare_decimal(value.lexical, "0") != 0 : number != 0 && !std::isnan(number);
+        return literal(truth ? "true" : "false", type, memory);
+    }
+    if (type == "float") return format_number(static_cast<float>(number), RdfKind::Float, memory);
+    if (type == "double") return format_number(static_cast<double>(number), RdfKind::Double, memory);
+    const bool truncate = type == "integer";
+    Text digits(memory);
+    if (value.kind == RdfKind::Integer || value.kind == RdfKind::Decimal) {
+        digits = decimal_spelling(value.lexical, truncate, memory);
+    } else {
+        if (!std::isfinite(number)) return {};
+        const auto finite = truncate ? std::trunc(number) : number;
+        digits = value.kind == RdfKind::Float ? floating_spelling(static_cast<float>(finite), false, memory)
+                                               : floating_spelling(static_cast<double>(finite), false, memory);
+        if (digits == "-0") digits = "0";
+    }
+    return exact_literal(std::move(digits), truncate ? RdfKind::Integer : RdfKind::Decimal, memory);
+}
+
 Text add_decimals(std::string_view left, std::string_view right, std::pmr::memory_resource* memory) {
     auto a = decimal(left), b = decimal(right);
     const auto scale = std::max(a.fraction.size(), b.fraction.size());

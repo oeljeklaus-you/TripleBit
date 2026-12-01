@@ -1016,6 +1016,15 @@ void numeric_expressions() {
             throw std::runtime_error("arithmetic result mismatch for " + std::string(text));
         }
     };
+    const std::string xsd = "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ";
+    check(xsd + "SELECT (xsd:integer(-123456789012345678901234567890.99) AS ?i) {}",
+          {{typed("-123456789012345678901234567890", "integer")}});
+    check(xsd + "SELECT (xsd:boolean(\"NaN\"^^xsd:double) AS ?b) (xsd:integer(\"INF\"^^xsd:float) AS ?i) {}",
+          {{typed("false", "boolean"), ""}});
+    check(xsd + "SELECT (xsd:string(1E6) AS ?s) (xsd:string(0.001200) AS ?d) {}",
+          {{"\"1.0E6\"", "\"0.0012\""}});
+    check(xsd + "SELECT (xsd:dateTime(\"2024-02-29T00:00:00Z\") AS ?t) (xsd:dateTime(\"bad\") AS ?bad) {}",
+          {{typed("2024-02-29T00:00:00Z", "dateTime"), ""}});
     check("SELECT ?n { BIND (1+2*3-4 AS ?n) }", {{typed("3", "integer")}});
     check("SELECT ?n { VALUES ?x { 3 } BIND (-?x*+(2+1) AS ?n) }", {{typed("-9", "integer")}});
     check("SELECT ?n { BIND (9007199254740993*11 AS ?n) }", {{typed("99079191802150923", "integer")}});

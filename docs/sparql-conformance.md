@@ -33,9 +33,14 @@ rejections. This includes all 19 DELETE cases (default, WITH and USING)
 and all 13 SILENT cases (including unavailable LOAD sources).
 
 For Query Language, the required manifests already run in full are syntax-query,
-subquery, exists, negation, bind, grouping, project-expression and property-path. The bindings manifest currently runs six solution
+subquery, exists, negation, bind, cast, grouping, project-expression and property-path. The bindings manifest currently runs six solution
 modifier cases. The remaining query manifests to evaluate in full are aggregates,
 bind, bindings, cast, construct, functions, grouping, project-expression and
 property-path. The separate specifications for results formats (csv-tsv-res,
 json-res), federation (syntax-fed, service), entailment, service-description,
 protocol and graph-store-protocol have no full-manifest verdict here.
+
+The six cast manifest queries compare all 31 input terms per query on both
+readers. Numeric bindings compare by datatype and value, including the four
+input floating-point spellings canonicalized by cast-decimal.srx. String
+results, unbound cells and the result multiset are compared directly.

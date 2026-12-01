@@ -34,6 +34,7 @@ bool next_scalar(std::string_view& input, unsigned& cp);
 Value unicode_case(std::string_view input, bool upper, std::pmr::memory_resource* memory);
 Text unescape(std::string_view value, std::pmr::memory_resource* memory);
 Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory);
+Value constructor_cast(std::string_view target, std::string_view term, std::pmr::memory_resource* memory);
 Text format_number(long double value, RdfKind kind, std::pmr::memory_resource* memory);
 Text add_decimals(std::string_view left, std::string_view right, std::pmr::memory_resource* memory);
 Text divide_decimal(std::string_view value, std::uint64_t divisor, std::pmr::memory_resource* memory);

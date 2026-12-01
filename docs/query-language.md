@@ -100,6 +100,11 @@ LIMIT 10
   variables outside the projection. Sorting precedes projection deduplication
   and LIMIT. Sort keys can use SELECT aliases and aggregate calls such as
   `ORDER BY DESC(SUM(?score))`. Ties can appear in any order.
+- XSD constructor IRIs accept one expression. The supported targets are
+  boolean, integer, decimal, float, double, string and dateTime. Numeric
+  casts to integer truncate toward zero. Invalid lexical forms produce an
+  expression error, so a projected failing cast leaves its variable unbound.
+
 - Aggregates use `(FUNCTION(expression) AS ?name)`. Supported functions
   are `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `SAMPLE` and
   `GROUP_CONCAT`. Aggregate DISTINCT and `COUNT(*)` are supported.

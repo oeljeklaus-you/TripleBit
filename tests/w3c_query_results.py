@@ -3,8 +3,10 @@
 
 import argparse
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 import re
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -13,7 +15,7 @@ from w3c_modifiers import expected_rows
 
 
 SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2,
-          "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
+          "cast": 6, "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
 ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq"}
 
 
@@ -37,6 +39,23 @@ def cases(directory):
         default = re.search(r"qt:data\s+<([^>]+)>", block)
         named = re.findall(r"qt:graphData\s+<([^>]+)>", block)
         yield query, result, default[1] if default else None, named
+
+
+def numeric_value(term):
+    # The upstream cast-decimal result also canonicalizes four input bindings.
+    # Keep datatype identity and compare numeric cells in that type’s value space.
+    match = re.fullmatch(r'"([^"]+)"\^\^<http://www.w3.org/2001/XMLSchema#(integer|decimal|float|double)>', term)
+    if not match:
+        return term
+    lexical, kind = match.groups()
+    if kind in {"integer", "decimal"}:
+        return kind, Decimal(lexical)
+    value = float(lexical)
+    if value != value:
+        return kind, "NaN"
+    if kind == "float":
+        value = struct.unpack("!f", struct.pack("!f", value))[0]
+    return kind, value
 
 
 def main():
@@ -99,12 +118,18 @@ def main():
                 rows = out.stdout.splitlines()
                 if not graph_result:
                     rows = [() if not columns and line == "" else tuple(line.split("\t")) for line in rows]
+                reference = expected
+                if suite.name == "cast":
+                    def cast_result(record):
+                        return tuple(numeric_value(term) for term in record)
+                    rows = [cast_result(row) for row in rows]
+                    reference = [cast_result(row) for row in expected]
                 if suite.name == "reduced":
                     # mf:LaxCardinality permits any multiplicity from one to the input count.
                     got, maximum = Counter(rows), Counter(expected)
                     matches = got.keys() == maximum.keys() and all(n <= maximum[row] for row, n in got.items())
                 else:
-                    matches = rows == expected if name in ORDERED else Counter(rows) == Counter(expected)
+                    matches = rows == reference if name in ORDERED else Counter(rows) == Counter(reference)
                 if not matches:
                     raise AssertionError(f"{name} {mode}: {rows}, expected {expected}")
             print(name + ": passed")
