@@ -349,25 +349,33 @@ private:
     std::uint64_t count_ = 0;
 };
 
-// Private scratch records only need to be readable by the active build.
-class BuildSpool {
+// Private scratch storage for bulk construction and staged WAL batches.
+class ScratchFile {
 public:
-    BuildSpool() : file_(std::tmpfile(), &std::fclose) {
-        if (!file_) io_error("create bulk build scratch file");
+    ScratchFile() : file_(std::tmpfile(), &std::fclose) {
+        if (!file_) io_error("create scratch file");
     }
 
-    void rewind() {
-        if (::fseeko(file_.get(), 0, SEEK_SET) != 0) io_error("rewind bulk build scratch file");
+    off_t position() const {
+        const auto result = ::ftello(file_.get());
+        if (result < 0) io_error("tell scratch file");
+        return result;
     }
+
+    void seek(off_t offset) {
+        if (::fseeko(file_.get(), offset, SEEK_SET) != 0) io_error("seek scratch file");
+    }
+
+    void rewind() { seek(0); }
 
     void write(const void* data, std::size_t size) {
-        if (std::fwrite(data, 1, size, file_.get()) != size) io_error("write bulk build scratch file");
+        if (std::fwrite(data, 1, size, file_.get()) != size) io_error("write scratch file");
     }
 
     void read(void* data, std::size_t size) {
         if (std::fread(data, 1, size, file_.get()) != size) {
-            if (std::ferror(file_.get())) io_error("read bulk build scratch file");
-            throw std::runtime_error("truncated bulk build scratch file");
+            if (std::ferror(file_.get())) io_error("read scratch file");
+            throw std::runtime_error("truncated scratch file");
         }
     }
 
@@ -426,6 +434,27 @@ Identity new_identity() {
 struct JournalBatch {
     Store::Edit edit;
     std::string triples;
+    std::shared_ptr<ScratchFile> spool{};
+    off_t offset = 0;
+    std::uint64_t length = 0;
+
+    void write_payload(Writer& out) const {
+        if (!spool) {
+            out.number(static_cast<std::uint64_t>(triples.size()));
+            out.bytes(triples.data(), triples.size());
+            return;
+        }
+        out.number(length);
+        spool->seek(offset);
+        std::array<char, 4096> buffer;
+        auto remaining = length;
+        while (remaining) {
+            const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
+            spool->read(buffer.data(), size);
+            out.bytes(buffer.data(), size);
+            remaining -= size;
+        }
+    }
 };
 
 struct Journal {
@@ -612,8 +641,7 @@ void publish_segment(const std::filesystem::path& path, std::string_view generat
     out.number(static_cast<std::uint64_t>(batches.size()));
     for (const auto& batch : batches) {
         out.number<std::uint8_t>(batch.edit == Store::Edit::Insert ? 1 : 2);
-        out.number(static_cast<std::uint64_t>(batch.triples.size()));
-        out.bytes(batch.triples.data(), batch.triples.size());
+        batch.write_payload(out);
     }
     out.finish();
     sync_and_close(file);
@@ -1003,7 +1031,7 @@ std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity id
     const auto parser_workspace = available / 4;
     const auto sort_workspace = available - parser_workspace;
     Budget memory(sort_workspace, nullptr);
-    BuildSpool dictionary, forward, reverse, counts;
+    ScratchFile dictionary, forward, reverse, counts;
     Id term_count = 0, predicate_count = 0;
     std::uint64_t triple_count = 0;
     // Sort term occurrences by RDF identity, then restore their input order
@@ -1109,7 +1137,7 @@ std::uint64_t Snapshot::write_bulk(std::istream& input, Writer& out, Identity id
         [](const SortRow& a, const SortRow& b) { return bulk_key(a) < bulk_key(b); }, {}, {}, {});
     std::vector<Pair> pairs;
     pairs.reserve(Graph::block_rows);
-    const auto write_lane = [&](BuildSpool& lane, Id predicate, std::uint64_t count, bool reversed) {
+    const auto write_lane = [&](ScratchFile& lane, Id predicate, std::uint64_t count, bool reversed) {
         Id endpoint = 0;
         std::uint64_t degree = 0;
         const auto post = [&] {
@@ -1658,7 +1686,8 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
         charge(bytes * 4);
     };
     Graph::Cursor cursor;
-    std::string payload;
+    auto spool = batches.empty() ? nullptr : batches.front().spool;
+    off_t start = 0;
     std::uint64_t changed = 0;
     parse_triples(input, [&](const LexicalTriple& lexical) {
         std::array<std::optional<std::string>, 3> canonical;
@@ -1682,12 +1711,16 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
         }
         if (present == inserted) return;
 
-        // Charge the staged payload and reserve its WAL replay workspace.
-        if (payload.empty()) charge(1024);
-        charge_text(5);  // Two spaces and the trailing " .\n".
+        if (!changed) {
+            charge(2 * sizeof(JournalBatch));
+            if (!spool) {
+                charge(8192);
+                spool = std::make_shared<ScratchFile>();
+            }
+            start = spool->position();
+        }
         for (std::size_t i = 0; i < triple.size(); ++i) {
             const auto& term = *terms[i];
-            charge_text(term.size());
             if (triple[i] == 0) {
                 // A repeated term in this triple may just have been allocated.
                 const auto pending = graph.ids_.find(term);
@@ -1698,14 +1731,17 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
                     triple[i] = add_disk_term(graph, term);
                 }
             }
-            if (i != 0) payload += ' ';
-            payload += term;
+            if (i != 0) spool->write(" ", 1);
+            spool->write(term.data(), term.size());
         }
-        payload += " .\n";
+        spool->write(" .\n", 3);
         apply_overlay(graph, triple, inserted, charge);
         ++changed;
     }, parser_workspace / 64);
-    if (changed != 0) batches.push_back({edit, std::move(payload)});
+    if (changed != 0) {
+        const auto bytes = static_cast<std::uint64_t>(spool->position() - start);
+        batches.push_back({edit, {}, std::move(spool), start, bytes});
+    }
     graph.memory_budget_ = minimum_disk_budget + remaining + parser_workspace;
     return changed;
 }
@@ -1738,11 +1774,12 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
     };
     // Include the temporary segment catalogue while replay is in progress.
     for (const auto& entry : journal.segments) charge(catalogue_bytes(entry.second));
-    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t bytes) {
-        const auto max_token = bytes <= remaining / 4 ? static_cast<std::size_t>(bytes) : remaining / 8;
-        const auto batch_workspace = max_token * 4;
-        charge(batch_workspace);
+    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t) {
         parse_triples(triples, [&](const LexicalTriple& lexical) {
+            // Each token was bounded before allocation. Keep its workspace
+            // reserved while inserting persistent dictionary and overlay records.
+            const auto lexical_workspace = 4 * (lexical[0].size() + lexical[1].size() + lexical[2].size());
+            charge(lexical_workspace);
             Triple triple{};
             for (std::size_t i = 0; i < triple.size(); ++i) {
                 const auto canonical = canonical_term(lexical[i]);
@@ -1759,8 +1796,8 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                 triple[i] = id;
             }
             apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
-        }, max_token);
-        remaining += batch_workspace;
+            remaining += lexical_workspace;
+        }, std::numeric_limits<std::size_t>::max(), [&] { return remaining / 4; });
     });
     graph.memory_budget_ = minimum_disk_budget + remaining;
     return graph;

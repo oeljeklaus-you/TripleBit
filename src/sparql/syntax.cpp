@@ -26,6 +26,11 @@ public:
                    std::size_t update_workspace = std::numeric_limits<std::size_t>::max())
         : input_(input), sparql_(sparql), max_token_(max_token), update_workspace_(update_workspace) {}
 
+    std::string next(std::size_t limit) {
+        max_token_ = limit;
+        return next();
+    }
+
     std::string next() {
         while (true) {
             while (space(peek())) read();
@@ -208,15 +213,23 @@ Query::Term term(Lexer& lexer, std::string token, bool allow_variable, bool allo
 }  // namespace
 
 void detail::parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
-                           std::size_t max_token) {
+                           std::size_t max_token, const std::function<std::size_t()>& triple_byte_limit) {
     Lexer lexer(input, false, max_token);
-    for (auto token = lexer.next(); !token.empty(); token = lexer.next()) {
-        const LexicalTriple triple{
-            term(lexer, std::move(token), false, false).text,
-            term(lexer, lexer.next(), false, false).text,
-            term(lexer, lexer.next(), false, true).text
+    for (;;) {
+        auto available = triple_byte_limit ? triple_byte_limit() : std::numeric_limits<std::size_t>::max();
+        const auto next = [&] {
+            auto token = lexer.next(std::min(max_token, available));
+            available -= token.size();
+            return token;
         };
-        if (lexer.next() != ".") lexer.fail("expected '.' after triple");
+        auto subject = next();
+        if (subject.empty()) return;
+        const LexicalTriple triple{
+            term(lexer, std::move(subject), false, false).text,
+            term(lexer, next(), false, false).text,
+            term(lexer, next(), false, true).text
+        };
+        if (next() != ".") lexer.fail("expected '.' after triple");
         emit(triple);
     }
 }

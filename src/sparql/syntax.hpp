@@ -15,7 +15,8 @@ using LexicalTriple = std::array<std::string, 3>;
 // Emits one complete lexical triple at a time. The callback consumes it
 // during the call and must copy any terms it needs to keep.
 void parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
-                   std::size_t max_token = std::numeric_limits<std::size_t>::max());
+                   std::size_t max_token = std::numeric_limits<std::size_t>::max(),
+                   const std::function<std::size_t()>& triple_byte_limit = {});
 
 struct UpdateOperation {
     std::vector<Query::Pattern> remove;
