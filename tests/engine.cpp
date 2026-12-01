@@ -1036,6 +1036,10 @@ void numeric_expressions() {
         for (const auto& row : rows)
             require(row[0] == row[1] && row[1] == row[2], "BIND and projection retain a solution's labeled blank");
     }
+    check("SELECT (REPLACE(\"é😀\"@fr, \".\", \"x\") AS ?s) (REGEX(\"AbC\", \"abc\", \"i\") AS ?b) {}",
+          {{"\"xx\"@fr", typed("true", "boolean")}});
+    check("SELECT (REPLACE(\"abc\", \"z\", \"$bad\") AS ?bad) (REPLACE(\"abc\", \"a*\", \"x\") AS ?empty) "
+          "(REGEX(\"abc\", \"[\") AS ?invalid) {}", {{"", "", ""}});
     check(xsd + "SELECT (DAY(?t) AS ?d) (HOURS(?t) AS ?h) (TIMEZONE(?t) AS ?tz) "
                 "{ VALUES ?t { \"2024-02-29T24:00:00+05:30\"^^xsd:dateTime } }",
           {{typed("1", "integer"), typed("0", "integer"), typed("PT5H30M", "dayTimeDuration")}});

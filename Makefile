@@ -6,8 +6,12 @@ LDLIBS += -pthread
 ifneq ($(shell uname -s),Darwin)
 LDLIBS += -lcrypto
 endif
+PCRE2_CFLAGS ?= $(shell pkg-config --cflags libpcre2-8 2>/dev/null)
+PCRE2_LIBS ?= $(shell pkg-config --libs libpcre2-8 2>/dev/null || echo -lpcre2-8)
+CPPFLAGS += $(PCRE2_CFLAGS)
+LDLIBS += $(PCRE2_LIBS)
 BUILD ?= build
-CORE = src/rdf/digest.cpp src/rdf/rdf_value.cpp \
+CORE = src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp \
        src/sparql/syntax.cpp src/sparql/sparql_update.cpp \
        src/query/algebra.cpp src/query/execution.cpp \
        src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp \

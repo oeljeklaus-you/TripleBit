@@ -4,6 +4,7 @@ project(TripleBit VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
 add_library(triplebit_core
+    src/rdf/regex.cpp
     src/rdf/digest.cpp
     src/rdf/rdf_value.cpp
     src/sparql/syntax.cpp
@@ -20,7 +21,10 @@ add_library(triplebit_core
     src/storage/dataset_backup.cpp
     src/storage/dataset_vacuum.cpp
 )
-target_link_libraries(triplebit_core PUBLIC Threads::Threads)
+find_path(PCRE2_INCLUDE_DIR pcre2.h REQUIRED)
+find_library(PCRE2_LIBRARY NAMES pcre2-8 REQUIRED)
+target_include_directories(triplebit_core PRIVATE "${PCRE2_INCLUDE_DIR}")
+target_link_libraries(triplebit_core PUBLIC Threads::Threads PRIVATE "${PCRE2_LIBRARY}")
 if(NOT APPLE)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     target_link_libraries(triplebit_core PRIVATE OpenSSL::Crypto)

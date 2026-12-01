@@ -78,6 +78,11 @@ LIMIT 10
 - `IF(condition, yes, no)` evaluates only the selected branch.
   `COALESCE(...)` returns the first successful expression, including
   a bound boolean false or an empty string.
+- REGEX and REPLACE match UTF-8 strings through PCRE2. They accept the
+  case-insensitive, multiline, dot-all and extended flags (i, m, s, x).
+  REPLACE expands numbered capture groups and retains the input language tag.
+  Invalid patterns, flags and replacement templates produce expression errors.
+
 - STRDT and STRLANG construct typed and language-tagged terms from strings.
   SUBSTR counts Unicode code points from one. ENCODE_FOR_URI percent-encodes
   UTF-8 bytes. ABS, CEIL, FLOOR and ROUND preserve the numeric type. Exact

@@ -20,12 +20,6 @@ SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2,
 ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq", "values-order-by.rq", "values-offset-limit.rq", "values-group-order-by.rq"}
 
 
-# IDs in the pinned functions manifest whose built-ins still need implementation.
-PENDING_FUNCTIONS = {
-    "replace01", "replace02", "replace03", "replace-case-insensitive", "uuid01", "struuid01",
-}
-
-
 def cases(directory):
     manifest = (directory / "manifest.ttl").read_text()
     entries = re.findall(r":[\w-]+", re.search(r"mf:entries\s*\((.*?)\)", manifest, re.S)[1])
@@ -33,12 +27,7 @@ def cases(directory):
     by_id = {blocks[i]: (blocks[i + 1], blocks[i + 2]) for i in range(0, len(blocks), 3)}
     if len(entries) != SUITES[directory.name] or set(entries) != by_id.keys():
         raise ValueError(f"unexpected manifest entries in {directory}")
-    if directory.name == "functions" and not {":" + entry for entry in PENDING_FUNCTIONS} <= set(entries):
-        raise ValueError("pending function entry is absent from pinned manifest")
     for entry in entries:
-        if directory.name == "functions" and entry[1:] in PENDING_FUNCTIONS:
-            print(f"{entry[1:]}: pending")
-            continue
         kind, block = by_id[entry]
         if kind == "NegativeSyntaxTest11":
             query = re.search(r"mf:action\s+<([^>]+)>", block)[1]

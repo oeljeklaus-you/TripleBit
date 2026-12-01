@@ -34,6 +34,8 @@ bool next_scalar(std::string_view& input, unsigned& cp);
 Value unicode_case(std::string_view input, bool upper, std::pmr::memory_resource* memory);
 Text unescape(std::string_view value, std::pmr::memory_resource* memory);
 Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory);
+Value regex_function(std::string_view subject, std::string_view pattern, std::string_view flags,
+                     std::optional<std::string_view> replacement, std::pmr::memory_resource* memory);
 Value date_part(std::string_view part, const RdfValue& value, std::pmr::memory_resource* memory);
 Value digest(std::string_view algorithm, std::string_view input, std::pmr::memory_resource* memory);
 Value constructor_cast(std::string_view target, std::string_view term, std::pmr::memory_resource* memory);

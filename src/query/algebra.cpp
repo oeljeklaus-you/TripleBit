@@ -337,6 +337,27 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::Subtract: return numeric_binary(NumericOp::Subtract, rdf, rdf_value(*b), memory);
         case Op::Multiply: return numeric_binary(NumericOp::Multiply, rdf, rdf_value(*b), memory);
         case Op::Divide: return numeric_binary(NumericOp::Divide, rdf, rdf_value(*b), memory);
+        case Op::Regex:
+        case Op::Replace: {
+            const auto pattern = rdf_value(*b);
+            if (!string_literal(rdf) || pattern.kind != RdfKind::String) return {};
+            const auto argument = [&](std::size_t i) -> Value {
+                const auto evaluated = expression(expr.args[i], row, memory, context);
+                if (!evaluated) return {};
+                const auto string = rdf_value(*evaluated);
+                return string.kind == RdfKind::String ? Value{unescape(string.lexical, memory)} : std::nullopt;
+            };
+            const bool replace = expr.op == Op::Replace;
+            const auto flag_index = replace ? 3U : 2U;
+            auto flags = expr.args.size() > flag_index ? argument(flag_index) : Value{Text(memory)};
+            if (!flags) return {};
+            auto replacement = replace ? argument(2) : Value{};
+            if (replace && !replacement) return {};
+            const auto result = regex_function(unescape(rdf.lexical, memory), unescape(pattern.lexical, memory),
+                                               *flags, replacement, memory);
+            if (!result || !replace) return result;
+            return string_result(*result, rdf.language, memory);
+        }
         case Op::StrDt: {
             if (rdf.kind != RdfKind::String || rdf_value(*b).kind != RdfKind::Iri) return {};
             auto term = literal(unescape(rdf.lexical, memory), {}, memory);

@@ -1258,6 +1258,7 @@ private:
             {"ISLITERAL", Op::IsLiteral, 1}, {"ISNUMERIC", Op::IsNumeric, 1}, {"SAMETERM", Op::SameTerm, 2},
             {"LANG", Op::Lang, 1}, {"DATATYPE", Op::Datatype, 1}, {"STR", Op::Str, 1}, {"LANGMATCHES", Op::LangMatches, 2},
             {"IF", Op::If, 3}, {"COALESCE", Op::Coalesce, 0}, {"CONCAT", Op::Concat, 0},
+            {"REGEX", Op::Regex, 0}, {"REPLACE", Op::Replace, 0},
             {"NOW", Op::Now, 0}, {"RAND", Op::Rand, 0}, {"BNODE", Op::BNode, 0},
             {"UUID", Op::Uuid, 0}, {"STRUUID", Op::StrUuid, 0},
             {"YEAR", Op::DatePart, 1}, {"MONTH", Op::DatePart, 1}, {"DAY", Op::DatePart, 1},
@@ -1284,8 +1285,10 @@ private:
             if ((op == Op::Now || op == Op::Rand || op == Op::Uuid || op == Op::StrUuid) && !result.args.empty())
                 lexer_.fail(name + " takes no arguments");
             if (op == Op::BNode && result.args.size() > 1) lexer_.fail("BNODE takes zero or one argument");
-            if (op == Op::Substr && (result.args.size() < 2 || result.args.size() > 3))
-                lexer_.fail("SUBSTR requires two or three arguments");
+            if ((op == Op::Substr || op == Op::Regex) && (result.args.size() < 2 || result.args.size() > 3))
+                lexer_.fail(name + " requires two or three arguments");
+            if (op == Op::Replace && (result.args.size() < 3 || result.args.size() > 4))
+                lexer_.fail("REPLACE requires three or four arguments");
             if (op == Op::Bound && (result.args.front().op != Op::Term || !result.args.front().term.variable)) {
                 lexer_.fail("BOUND requires a variable");
             }
