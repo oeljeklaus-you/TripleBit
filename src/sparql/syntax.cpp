@@ -499,7 +499,6 @@ public:
                 op.read_graph = dataset_iri("WITH");
                 if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
             }
-            const bool clear = take("CLEAR");
             if (targets == detail::UpdateTargets::Dataset && take("LOAD")) {
                 op.action = detail::UpdateOperation::Action::Load;
                 op.silent = take("SILENT");
@@ -515,7 +514,9 @@ public:
                 op.silent = take("SILENT");
                 expect("GRAPH");
                 op.writes.try_emplace(dataset_iri("CREATE GRAPH"));
-            } else if (clear || take("DROP")) {
+            } else if (is("CLEAR") || is("DROP")) {
+                const bool clear = take("CLEAR");
+                if (!clear) expect("DROP");
                 op.action = detail::UpdateOperation::Action::Clear;
                 op.silent = take("SILENT");
                 if (targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {

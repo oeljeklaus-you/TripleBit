@@ -1642,6 +1642,11 @@ void managed_dataset_load() {
     require(reopened.ask(parse("ASK { <seen> <p> <ok> . GRAPH <empty> {} GRAPH <doc> { "
         "?a <p> <o>; <q> <x>. ?b <p> <o>; <q> <x> FILTER(?a != ?b) } }")) &&
         !reopened.ask(parse("ASK { GRAPH <missing> {} }")), "LOAD creates empty graphs and fresh blanks per load");
+    for (const auto malformed : {"CLEAR CREATE GRAPH <g>", "CLEAR LOAD <doc>"}) {
+        auto invalid = DatasetStore::begin(root);
+        std::istringstream request(malformed);
+        require_error([&] { invalid.apply_sparql(request, resolver); }, "graph management verbs cannot be concatenated");
+    }
     auto bad = DatasetStore::begin(root);
     std::istringstream fail("CLEAR ALL; LOAD <missing> INTO GRAPH <ghost>");
     require_error([&] { bad.apply_sparql(fail, resolver); }, "failed LOAD aborts request");
