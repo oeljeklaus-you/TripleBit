@@ -270,11 +270,16 @@ struct Source {
     const Correlation* correlation = nullptr;
 };
 
+// SELECT subqueries use the same solution modifiers and allocator as the outer query.
+void algebra_rows(Source source, const Query& query, const RowConsumer& consume, QueryPlan* plan,
+                  QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
+                  std::size_t workspace, Budget* parent_memory);
+
 class Evaluator {
 public:
-    Evaluator(Memory* memory, std::stop_token stop, std::span<const NamedGraphView> named, QueryProfile* profile,
+    Evaluator(Budget* memory, std::size_t workspace, std::stop_token stop, std::span<const NamedGraphView> named, QueryProfile* profile,
               ProfileClock& clock)
-        : memory_(memory), stop_(stop), named_(named), profile_(profile), clock_(clock) {}
+        : memory_(memory), workspace_(workspace), stop_(stop), named_(named), profile_(profile), clock_(clock) {}
 
     void check() const {
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
@@ -748,6 +753,26 @@ private:
             if (profile_) ++profile_->algebra.minus_excluded;
             return false;
         }
+        if (step.kind == Query::Step::Kind::Subquery) {
+            bool done = false;
+            const auto& inner = *step.subquery;
+            // Evaluate the subquery independently, then join only its projected columns.
+            algebra_rows({source.graph, source.scope}, inner, [&](const Store::Row& projected) {
+                Binding joined(row, memory_);
+                for (std::size_t j = 0; j < projected.size(); ++j) {
+                    if (projected[j].empty()) continue;
+                    const auto& key = inner.projection[j];
+                    if (auto existing = bound(joined, key, source.correlation)) {
+                        if (*existing != projected[j]) return false;
+                    } else {
+                        joined.try_emplace(key, projected[j]);
+                    }
+                }
+                done = proceed(joined);
+                return done;
+            }, nullptr, nullptr, stop_, named_, workspace_, memory_);
+            return done;
+        }
         if (step.kind == Query::Step::Kind::Values) return values(*step.values, row, proceed, source.correlation);
         if (step.kind == Query::Step::Kind::Bind) {
             auto work = clock_.measure(Phase::Bind);
@@ -783,7 +808,8 @@ private:
         return proceed(row);
     }
 
-    Memory* memory_;
+    Budget* memory_;
+    std::size_t workspace_;
     std::stop_token stop_;
     std::span<const NamedGraphView> named_;
     QueryProfile* profile_;
@@ -953,6 +979,10 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         else if (step.kind == Query::Step::Kind::Graph) plan.operators.emplace_back("named-graph");
         else if (step.kind == Query::Step::Kind::Union) plan.operators.emplace_back("union");
         else if (step.kind == Query::Step::Kind::Minus) plan.operators.emplace_back("minus");
+        else if (step.kind == Query::Step::Kind::Subquery) {
+            plan.operators.emplace_back("subquery");
+            if (step.subquery->group) describe(*step.subquery->group, plan);
+        }
         else if (step.kind == Query::Step::Kind::Values) plan.operators.emplace_back("values");
         else if (step.kind == Query::Step::Kind::Bind) plan.operators.emplace_back("bind");
         else if (step.has_path()) plan.operators.emplace_back("property-path");
@@ -969,10 +999,17 @@ void describe(const Query::Group& group, QueryPlan& plan) {
     for (const auto& filter : group.filters) describe_filter(filter, plan);
 }
 
+constexpr std::size_t cursor_reserve = 16384;
+
 std::size_t scan_count(const Query::Group& group) {
     std::size_t result = group.steps.size();
     for (const auto& step : group.steps) {
         if (step.group) result += scan_count(*step.group);
+        if (step.subquery) {
+            const auto& inner = *step.subquery;
+            result += 1 + inner.projection.size() / (cursor_reserve / sizeof(std::string_view));
+            result += inner.group ? scan_count(*inner.group) : inner.patterns.size();
+        }
         std::size_t branch_peak = 0;
         for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, scan_count(*branch));
         result += branch_peak;
@@ -988,11 +1025,10 @@ std::size_t scan_count(const Query::Group& group) {
     return result + peak;
 }
 
-}  // namespace
-
-void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
-                     QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
-                     std::span<const NamedGraphView> named, std::size_t workspace) {
+void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
+                  QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
+                  std::size_t workspace, Budget* parent_memory) {
+    const auto& graph = source.graph;
     ProfileClock clock(profile);
     auto planning = clock.measure(Phase::Planning);
     Query::Group basic;
@@ -1055,17 +1091,17 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         profile->workers = 1;
     }
     // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
-    if (spillable) {
-        constexpr std::size_t per_step = 16384;
+    if (spillable && !parent_memory) {
         const auto count = (skip_solutions ? 0 : scan_count(root)) + (describe_query ? 1 : 0);
-        if (count >= limit / per_step) throw std::runtime_error("query algebra memory budget exceeded by cursors");
-        limit -= (count + 1) * per_step;
+        if (count >= limit / cursor_reserve) throw std::runtime_error("query algebra memory budget exceeded by cursors");
+        limit -= (count + 1) * cursor_reserve;
         if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();
         limit -= query.projection.size() * sizeof(std::string_view);
     }
     auto* stats = profile ? &profile->algebra : nullptr;
-    Budget memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
-    Evaluator evaluator(&memory, stop, named, profile, clock);
+    Budget local_memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
+    auto& memory = parent_memory ? *parent_memory : local_memory;
+    Evaluator evaluator(&memory, limit, stop, named, profile, clock);
     planning.finish();
     evaluator.check();
     if (query.limit == 0 && !describe_query) return;
@@ -1148,7 +1184,6 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
             }
         }
     };
-    const Source source{graph, named.empty() ? std::string_view{} : default_blank_scope};
     const auto expand_resource = [&](std::string_view resource) {
         if (stats) ++stats->describe_resources;
         const auto append = [&](const std::array<std::string_view, 3>& values) {
@@ -1209,7 +1244,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         } else {
             if (profile) ++profile->output_rows;
             auto writing = clock.measure(Phase::Output);
-            emit(projected);
+            if (emit(projected)) return true;
         }
         return ask || (remaining && --*remaining == 0);
     };
@@ -1552,6 +1587,16 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         sorter.finish(output_sorted);
     }
     finish_graph();
+}
+
+}  // namespace
+
+void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
+                     QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
+                     std::span<const NamedGraphView> named, std::size_t workspace) {
+    const Source source{graph, named.empty() ? std::string_view{} : default_blank_scope};
+    algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
+                 plan, profile, stop, named, workspace, nullptr);
 }
 
 }  // namespace triplebit::detail

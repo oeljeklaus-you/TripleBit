@@ -270,8 +270,14 @@ public:
         : lexer_(input, true, std::numeric_limits<std::size_t>::max(), update_workspace), current_(lexer_.next()) {}
 
     Query parse() {
-        Query query;
         prologue();
+        return query_body(0);
+    }
+
+    Query query_body(std::size_t depth) {
+        Query query;
+        const bool nested = depth != 0;
+        const auto at_end = [&] { return nested ? is("}") : current_.empty(); };
         bool construct_short = false;
         bool describe_all = false;
         std::unordered_set<std::string> projected;
@@ -309,21 +315,21 @@ public:
             }
             if (!all && query.projection.empty()) lexer_.fail("expected '*' or a projection");
         }
-        dataset_clauses(query, "FROM");
+        if (!nested) dataset_clauses(query, "FROM");
         const bool where = take("WHERE");
         if (construct_short && !where) lexer_.fail("expected WHERE after CONSTRUCT dataset");
         auto root = query.form != Query::Form::Describe || where || current_ == "{"
-            ? group(0) : std::make_shared<Query::Group>();
+            ? group(depth) : std::make_shared<Query::Group>();
         if (construct_short) query.construct_template = template_patterns(*root, true);
         if (take("GROUP")) {
             expect("BY");
-            do group_key(query); while (!current_.empty() && !is("HAVING") && !is("ORDER") &&
+            do group_key(query); while (!at_end() && !is("HAVING") && !is("ORDER") &&
                                         !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
         if (take("HAVING")) {
             do {
                 query.having.push_back(primary(0, &query));
-            } while (!current_.empty() && !is("ORDER") && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
+            } while (!at_end() && !is("ORDER") && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
         if (take("ORDER")) {
             expect("BY");
@@ -338,7 +344,7 @@ public:
                     key = expression(0, 0, &query);
                 }
                 query.order.push_back({std::move(key), descending});
-            } while (!current_.empty() && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
+            } while (!at_end() && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
         }
         bool has_offset = false;
         while (is("LIMIT") || is("OFFSET")) {
@@ -353,7 +359,7 @@ public:
             }
         }
         if (take("VALUES")) query.trailing_values = inline_data(true);
-        if (!current_.empty()) lexer_.fail("unexpected token " + current_);
+        if (!at_end()) lexer_.fail("unexpected token " + current_);
         const bool grouped = !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty();
         const auto group_variable = [&](std::string_view name) {
             return std::find(query.group_by.begin(), query.group_by.end(), name) != query.group_by.end() ||
@@ -403,7 +409,7 @@ public:
             std::all_of(root->steps.begin(), root->steps.end(), [](const auto& step) {
                 return step.kind == Query::Step::Kind::Triple && !step.has_path();
             });
-        if (simple) {
+        if (simple && !nested) {
             for (auto& step : root->steps) query.patterns.push_back(std::move(step.pattern));
         } else {
             query.group = std::move(root);
@@ -900,6 +906,24 @@ private:
             scope.insert(term.text);
             if (visible) note(term.text);
         };
+        if (is("SELECT")) {
+            auto outer_names = std::exchange(names_, {});
+            auto outer_seen = std::exchange(seen_, {});
+            const auto outer_filter = std::exchange(filter_depth_, std::nullopt);
+            Query::Step step;
+            step.kind = Query::Step::Kind::Subquery;
+            step.subquery = std::make_shared<Query>(query_body(depth + 1));
+            expect("}");
+            names_ = std::move(outer_names);
+            seen_ = std::move(outer_seen);
+            filter_depth_ = outer_filter;
+            for (const auto& column : step.subquery->projection) {
+                if (enclosing) enclosing->insert(column);
+                if (visible) note(column);
+            }
+            result->steps.push_back(std::move(step));
+            return result;
+        }
         while (!take("}")) {
             Query::Step step;
             if (take("FILTER")) {

@@ -240,6 +240,13 @@ SELECT ?person ?name WHERE {
 }
 ```
 
+A nested `{ SELECT … }` evaluates its graph pattern, grouping, projection,
+ordering and slice against the active graph. Only projected variables join the
+outer solutions. Duplicate rows and unbound columns retain their usual join
+semantics. A subquery inside `GRAPH ?g` takes its own slice for each graph.
+Dataset clauses belong to the outer query. Disk execution shares the enclosing
+workspace budget with its subqueries.
+
 `BIND` evaluates a supported expression for each current solution.
 Its target must be new within the preceding elements of the same group.
 On an expression error, the result row survives and the target remains

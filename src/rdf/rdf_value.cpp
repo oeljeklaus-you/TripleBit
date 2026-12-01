@@ -726,6 +726,7 @@ int order_terms(std::string_view left, std::string_view right, std::pmr::memory_
     const auto a = rdf_value(left), b = rdf_value(right);
     const auto ra = rank(a.kind), rb = rank(b.kind);
     if (ra != rb) return ra < rb ? -1 : 1;
+    if (a.kind == RdfKind::Iri && b.kind == RdfKind::Iri) return a.lexical.compare(b.lexical);
     // Compare numeric sort keys as one domain so cross-type comparisons
     // remain transitive, including NaN and adjacent large integers.
     if (is_numeric(a.kind) && is_numeric(b.kind)) {

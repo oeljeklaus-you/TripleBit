@@ -14,12 +14,12 @@ from lubm import run
 # Entries from sparql11/bindings/manifest.ttl, sharing data-modifiers.ttl.
 # Only the outer ORDER BY defines the order of the final result.
 CASES = (
-    ("values-order-by", True, None),
-    ("values-offset-limit", True, None),
-    ("values-distinct", False, None),
-    ("values-select-star", False, None),
-    ("values-group-order-by", True, None),
-    ("values-subquery-offset-limit", False, "expected an RDF term, got SELECT"),
+    ("values-order-by", True),
+    ("values-offset-limit", True),
+    ("values-distinct", False),
+    ("values-select-star", False),
+    ("values-group-order-by", True),
+    ("values-subquery-offset-limit", False),
 )
 NS = {"r": "http://www.w3.org/2005/sparql-results#"}
 
@@ -52,22 +52,18 @@ def main():
     with TemporaryDirectory(prefix="triplebit-w3c-") as temp:
         db = Path(temp) / "data.tb"
         run(opts.triplebit, "build", opts.data, db)
-        for name, ordered, gap in CASES:
+        for name, ordered in CASES:
             expected = expected_rows(opts.suite / f"{name}.srx")
             for mode in ((), ("--memory-mib", "1")):
                 proc = subprocess.run([opts.triplebit, "query", db, opts.suite / f"{name}.rq", *mode],
                                       capture_output=True, text=True)
                 if proc.returncode:
-                    if gap and proc.returncode == 1 and not proc.stdout and gap in proc.stderr:
-                        continue
                     raise AssertionError(f"{name} {mode}: {proc.stderr}")
                 actual = [tuple(line.split("\t")) for line in proc.stdout.splitlines()]
                 matches = actual == expected if ordered else Counter(actual) == Counter(expected)
                 if not matches:
                     raise AssertionError(f"{name} {mode}: got {actual}, expected {expected}")
-                if gap:
-                    raise AssertionError(f"{name} {mode} now passes. Update the recorded conformance gap.")
-            print(f"{name}: " + (f"pending ({gap})" if gap else "passed"))
+            print(f"{name}: passed")
 
 
 if __name__ == "__main__":

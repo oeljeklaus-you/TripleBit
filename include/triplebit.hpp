@@ -43,7 +43,7 @@ struct Query {
         std::shared_ptr<const Group> pattern{};
     };
     struct Step {
-        enum class Kind { Triple, Optional, Group, Graph, Union, Minus, Values, Bind };
+        enum class Kind { Triple, Optional, Group, Graph, Union, Minus, Values, Bind, Subquery };
         Kind kind = Kind::Triple;
         Pattern pattern;
         std::shared_ptr<const Group> group;
@@ -68,6 +68,7 @@ struct Query {
         std::shared_ptr<const InlineData> values;
         Expression assignment;
         std::string target;
+        std::shared_ptr<const Query> subquery;
         bool has_path() const { return path_expression || !path.empty(); }
     };
     struct Group {

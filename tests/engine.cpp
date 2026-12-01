@@ -1042,6 +1042,34 @@ void numeric_expressions() {
     require(Store::sparql_update(path, update).inserted == 2, "SPARQL Update WHERE supports arithmetic");
 }
 
+void select_subqueries() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "functions.tb";
+    const auto eager = build("<urn:a> <urn:name> \"Alice\"@en .\n<urn:b> <urn:name> \"Bob\" .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        if (run(eager, query) != expected || run(disk, query) != expected) {
+            throw std::runtime_error("expression function mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT * { VALUES ?hidden { <urn:outer> } { SELECT ?name { ?hidden <urn:name> ?name } } }",
+          {{"<urn:outer>", "\"Alice\"@en"}, {"<urn:outer>", "\"Bob\""}});
+    check("SELECT ?x { VALUES ?x { 1 2 } { SELECT ?x { VALUES ?x { 1 2 3 } } ORDER BY DESC(?x) LIMIT 1 } }", {});
+    check("SELECT ?x { { SELECT ?x { VALUES ?x { UNDEF UNDEF } } } VALUES ?x { <urn:a> } }",
+          {{"<urn:a>"}, {"<urn:a>"}});
+    check("SELECT * { { SELECT DISTINCT ?s { { SELECT ?s { ?s <urn:name> ?n } } } ORDER BY ?s LIMIT 1 } }",
+          {{"<urn:a>"}});
+    check("SELECT ?s { VALUES ?s { <urn:a> <urn:b> } FILTER EXISTS { SELECT ?s { ?s <urn:name> ?n } "
+          "ORDER BY ?s LIMIT 1 } }", {{"<urn:a>"}});
+    require_error([&] { parse("SELECT ?hidden { { SELECT ?s { ?s <urn:name> ?hidden } } }"); },
+                  "subquery locals are outside the outer projection");
+    require_error([&] { parse("SELECT * { { SELECT ?s FROM <urn:g> { ?s ?p ?o } } }"); },
+                  "subselect grammar excludes dataset clauses");
+}
+
 void conditional_and_string_functions() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3458,6 +3486,7 @@ int main(int argc, char** argv) {
         construct_queries();
         describe_queries();
         numeric_expressions();
+        select_subqueries();
         conditional_and_string_functions();
         paths_and_named_graphs();
         dataset_clauses();

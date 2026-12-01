@@ -66,6 +66,16 @@
       "id": "insert-using-01", "request": "insert-using-01.ru",
       "before": {"default": "insert-using-01-pre.ttl", "g1": "insert-using-01-g1-pre.ttl", "g2": "insert-using-01-g2-pre.ttl"},
       "after": {"default": "insert-using-01-post.ttl", "g1": "insert-using-01-g1-post.ttl", "g2": "insert-using-01-g2-post.ttl"}
+    },
+    {
+      "id": "insert-where-same-bnode", "request": "insert-where-same-bnode.ru",
+      "before": {"default": "insert-where-same-bnode-pre.ttl"},
+      "after": {"default": "insert-where-same-bnode-pre.ttl", "g3": "insert-where-same-bnode-g3-post.ttl"}
+    },
+    {
+      "id": "insert-where-same-bnode2", "request": "insert-where-same-bnode2.ru",
+      "before": {"default": "insert-where-same-bnode-pre.ttl"},
+      "after": {"default": "insert-where-same-bnode-pre.ttl", "g3": "insert-where-same-bnode-g3-post.ttl"}
     }
   ],
   "drop": [
