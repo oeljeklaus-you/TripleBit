@@ -1,4 +1,6 @@
-"""Service counters for the single-request-at-a-time loopback endpoint."""
+"""Service counters for the loopback endpoint."""
+from threading import Lock
+
 import os
 import resource
 import sys
@@ -9,17 +11,29 @@ class Metrics:
     bounds = (0.001, 0.005, 0.025, 0.1, 0.5, 1, 5, 30)
 
     def __init__(self):
+        self._lock = Lock()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
+        self.rejected_connections = 0
         self.duration = 0.0
         self.buckets = [0] * len(self.bounds)
 
     def record(self, elapsed, status):
-        self.requests += 1
-        self.errors += status >= 400
-        self.duration += elapsed
-        for i, bound in enumerate(self.bounds):
-            self.buckets[i] += elapsed <= bound
+        with self._lock:
+            self.requests += 1
+            self.errors += status >= 400
+            self.duration += elapsed
+            for i, bound in enumerate(self.bounds):
+                self.buckets[i] += elapsed <= bound
+
+    def reject_connection(self):
+        with self._lock:
+            self.rejected_connections += 1
+
+    def query_stats(self, workspace, spill):
+        with self._lock:
+            self.workspace_peak = max(self.workspace_peak, workspace)
+            self.spill += spill
 
     def render(self, snapshot):
         wal_bytes = wal_segments = 0
@@ -35,8 +49,13 @@ class Metrics:
                         pass  # A concurrent checkpoint reclaimed this entry.
         except FileNotFoundError:
             pass
+        with self._lock:
+            return self._format(wal_bytes, wal_segments)
+
+    def _format(self, wal_bytes, wal_segments):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
+            ("rejected_connections_total", "counter", self.rejected_connections),
             ("requests_total", "counter", self.requests),
             ("errors_total", "counter", self.errors),
             ("uptime_seconds", "gauge", time.monotonic() - self.started),

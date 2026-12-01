@@ -1,4 +1,6 @@
 """Optional loopback HTTP endpoint backed by the installed TripleBit CLI."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore, Lock
 import argparse
 import json
 import re
@@ -20,7 +22,10 @@ class Problem(Exception):
 
 
 class Endpoint(HTTPServer):
-    def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000):
+    request_queue_size = 64
+
+    def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
+                 workers=4, queue_size=16):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -29,7 +34,44 @@ class Endpoint(HTTPServer):
             raise ValueError("memory and time budgets must be positive")
         self.memory_mib = memory_mib
         self.timeout_ms = timeout_ms
+        if workers < 1 or queue_size < 0:
+            raise ValueError("workers must be positive and queue size nonnegative")
+        self._slots = BoundedSemaphore(workers + queue_size)
+        self._writers = Lock()
+        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-http")
         super().__init__(("127.0.0.1", port), Handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.metrics.reject_connection()
+            body = b'{"code":"busy","message":"service queue is full"}'
+            try:
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\n"
+                                b"Content-Type: application/json\r\nX-TripleBit-API-Version: 1\r\n"
+                                b"Retry-After: 1\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            self._pool.submit(self._handle_connection, request, client_address)
+        except RuntimeError:
+            self._slots.release()
+            raise
+
+    def _handle_connection(self, request, address):
+        try:
+            self.finish_request(request, address)
+        except Exception:
+            self.handle_error(request, address)
+        finally:
+            try:
+                self.shutdown_request(request)
+            finally:
+                self._slots.release()
+
+    def server_close(self):
+        super().server_close()
+        self._pool.shutdown(wait=True)
 
     def get_request(self):
         connection, address = super().get_request()
@@ -37,6 +79,12 @@ class Endpoint(HTTPServer):
         return connection, address
 
     def execute(self, update, body, output):
+        if update:
+            with self._writers:
+                return self._execute(update, body, output)
+        return self._execute(update, body, output)
+
+    def _execute(self, update, body, output):
         command = "sparql-update" if update else "protocol-query"
         argv = [self.binary, command, str(self.snapshot), "-", "--memory-mib", str(self.memory_mib)]
         if not update:
@@ -76,8 +124,7 @@ class Endpoint(HTTPServer):
         stats = re.search(r"^workspace=(\d+) spill=(\d+)$", log, re.MULTILINE)
         if not stats:
             raise Problem(500, "engine_protocol", "missing query metrics")
-        self.metrics.workspace_peak = max(self.metrics.workspace_peak, int(stats[1]))
-        self.metrics.spill += int(stats[2])
+        self.metrics.query_stats(int(stats[1]), int(stats[2]))
         return media.group(1)
 
 
@@ -164,8 +211,11 @@ def main():
     parser.add_argument("--allow-update", action="store_true")
     parser.add_argument("--memory-mib", type=int, default=64)
     parser.add_argument("--timeout-ms", type=int, default=30000)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--queue-size", type=int, default=16)
     args = parser.parse_args()
-    with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib, args.timeout_ms) as server:
+    with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
+                  args.timeout_ms, args.workers, args.queue_size) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

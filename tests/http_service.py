@@ -5,16 +5,17 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
+from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import json
 
 
 @contextmanager
-def serving(binary, database, updates):
+def serving(binary, database, updates, endpoint=None, **options):
     from triplebit_http.server import Endpoint
-    with Endpoint(binary, database, updates=updates, memory_mib=1) as service:
+    with (endpoint or Endpoint)(binary, database, updates=updates, memory_mib=1, **options) as service:
         thread = Thread(target=service.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
         try:
@@ -66,6 +67,44 @@ def exercise(binary, directory):
     return db
 
 
+def concurrent_clients(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    db = directory / "parallel.tb"
+    subprocess.run([binary, "build", "-", db], input=b"<a> <p> <b> .", check=True)
+    writer_entered, reader_entered, release = Event(), Event(), Event()
+
+    class HeldEndpoint(Endpoint):
+        def _execute(self, update, body, output):
+            if body.startswith(b"# held"):
+                (writer_entered if update else reader_entered).set()
+                assert release.wait(10), "request was never released"
+            return super()._execute(update, body, output)
+
+    with serving(binary, db, True, HeldEndpoint, workers=2, queue_size=0) as url:
+        client = Client(url)
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            writer = callers.submit(client.update, "# held\nINSERT DATA { <c> <p> <d> }")
+            reader = callers.submit(client.query, "# held\nASK { <a> <p> <b> }")
+            try:
+                assert writer_entered.wait(5) and reader_entered.wait(5), "HTTP requests did not overlap"
+                expect_error(lambda: client.query("ASK {}"), 503, "busy")
+            finally:
+                release.set()
+            writer.result(timeout=10)
+            assert reader.result(timeout=10)
+        assert client.query("ASK { <c> <p> <d> }")
+        with urlopen(url + "/v1/metrics") as response:
+            assert b"triplebit_rejected_connections_total 1\n" in response.read()
+
+    with serving(binary, db, True, workers=4, queue_size=16) as url:
+        client = Client(url)
+        with ThreadPoolExecutor(max_workers=8) as callers:
+            list(callers.map(lambda i: client.update(f"INSERT DATA {{ <writer{i}> <done> <yes> }}"), range(16)))
+        assert len(client.query("SELECT ?s { ?s <done> <yes> }").rows) == 16
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -103,4 +142,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         exercise(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
+        concurrent_clients(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")
