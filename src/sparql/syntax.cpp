@@ -408,9 +408,17 @@ public:
                 op.target_graph = dataset_iri("WITH");
                 if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
             }
-            if (take("CLEAR") || take("DROP")) {
+            std::optional<std::string> template_target;
+            auto match_graph = op.target_graph;
+            const bool clear = take("CLEAR");
+            if (clear || take("DROP")) {
                 take("SILENT");
-                if (!take("DEFAULT")) lexer_.fail("CLEAR and DROP currently require DEFAULT");
+                if (!take("DEFAULT")) {
+                    if (!clear) lexer_.fail("DROP currently requires DEFAULT");
+                    expect("GRAPH");
+                    op.target_graph = dataset_iri("CLEAR GRAPH");
+                    match_graph = op.target_graph;
+                }
                 Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
                 op.remove.push_back(all);
                 op.where.emplace();
@@ -419,25 +427,33 @@ public:
             } else if (take("INSERT")) {
                 const bool data = take("DATA");
                 if (data && !op.target_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
-                op.insert = parse_template(!data, true);
+                op.insert = parse_update_template(!data, true, op.target_graph, template_target);
                 if (!data) op.where = update_where();
             } else if (take("DELETE")) {
                 if (take("DATA")) {
                     if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
-                    op.remove = parse_template(false, false);
+                    op.remove = parse_update_template(false, false, op.target_graph, template_target);
                 } else if (take("WHERE")) {
                     if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
                     const auto root = group(0);
-                    op.remove = template_patterns(*root, true);
-                    op.where = select_all(std::move(root));
+                    op.remove = update_patterns(*root, true, {}, template_target);
+                    if (template_target) match_graph = *template_target;
+                    op.where.emplace();
+                    op.where->patterns = op.remove;
+                    op.where->projection = names_;
                 } else {
-                    op.remove = parse_template(true, false);
-                    if (take("INSERT")) op.insert = parse_template(true, true);
+                    op.remove = parse_update_template(true, false, op.target_graph, template_target);
+                    if (take("INSERT")) op.insert = parse_update_template(true, true, op.target_graph, template_target);
                     op.where = update_where();
                 }
             } else {
-                lexer_.fail("expected INSERT, DELETE, CLEAR DEFAULT or DROP DEFAULT");
+                lexer_.fail("expected INSERT, DELETE, CLEAR or DROP DEFAULT");
+            }
+            if (template_target) op.target_graph = std::move(*template_target);
+            if (op.where && !op.where->has_dataset_clause() && match_graph != op.target_graph &&
+                (op.where->group || !op.where->patterns.empty())) {
+                lexer_.fail("WHERE reads a different graph than the write target; specify USING");
             }
             result.push_back(std::move(op));
             if (current_.empty()) break;
@@ -549,25 +565,63 @@ private:
         return query;
     }
 
+    void validate_template_triple(const Query::Step& step, bool variables) {
+        if (step.kind != Query::Step::Kind::Triple || step.has_path()) {
+            lexer_.fail("templates require triples without GRAPH or property paths");
+        }
+        for (const auto* item : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
+            if (!variables && item->variable) lexer_.fail("DATA blocks require ground triple terms");
+        }
+        const auto valid = [](const Query::Term& term, bool blank, bool literal) {
+            return term.variable || term.text.starts_with('<') ||
+                   (blank && term.text.starts_with("_:")) || (literal && term.text.starts_with('"'));
+        };
+        if (!valid(step.pattern.subject, true, false) || !valid(step.pattern.predicate, false, false) ||
+            !valid(step.pattern.object, true, true)) lexer_.fail("invalid RDF term in triple template");
+    }
+
     std::vector<Query::Pattern> template_patterns(const Query::Group& root, bool variables) {
         if (!root.filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
         std::vector<Query::Pattern> patterns;
         for (const auto& step : root.steps) {
-            if (step.kind != Query::Step::Kind::Triple || step.has_path()) {
-                lexer_.fail("templates require triples without GRAPH or property paths");
-            }
-            for (const auto* item : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
-                if (!variables && item->variable) lexer_.fail("DATA blocks require ground triple terms");
-            }
-            const auto valid = [](const Query::Term& term, bool blank, bool literal) {
-                return term.variable || term.text.starts_with('<') ||
-                       (blank && term.text.starts_with("_:")) || (literal && term.text.starts_with('"'));
-            };
-            if (!valid(step.pattern.subject, true, false) || !valid(step.pattern.predicate, false, false) ||
-                !valid(step.pattern.object, true, true)) lexer_.fail("invalid RDF term in triple template");
+            validate_template_triple(step, variables);
             patterns.push_back(step.pattern);
         }
         return patterns;
+    }
+
+    std::vector<Query::Pattern> update_patterns(const Query::Group& root, bool variables,
+                                                std::string_view fallback, std::optional<std::string>& target) {
+        if (!root.filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
+        std::vector<Query::Pattern> patterns;
+        const auto select_target = [&](std::string_view graph) {
+            if (!target) target.emplace(graph);
+            else if (*target != graph) lexer_.fail("update templates must write to one graph");
+        };
+        const auto append = [&](const Query::Step& step) {
+            validate_template_triple(step, variables);
+            patterns.push_back(step.pattern);
+        };
+        for (const auto& step : root.steps) {
+            if (step.kind != Query::Step::Kind::Graph) {
+                select_target(fallback);
+                append(step);
+                continue;
+            }
+            if (step.graph.variable) lexer_.fail("write GRAPH requires a fixed IRI");
+            if (!step.group->filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
+            select_target(step.graph.text);
+            for (const auto& triple : step.group->steps) append(triple);
+        }
+        return patterns;
+    }
+
+    std::vector<Query::Pattern> parse_update_template(bool variables, bool blank, std::string_view fallback,
+                                                      std::optional<std::string>& target) {
+        allow_blank_ = blank;
+        auto root = group(0);
+        allow_blank_ = false;
+        return update_patterns(*root, variables, fallback, target);
     }
 
     std::vector<Query::Pattern> parse_template(bool variables, bool blank) {

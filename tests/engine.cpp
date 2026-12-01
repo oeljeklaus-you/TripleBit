@@ -1347,7 +1347,10 @@ void transactional_sparql() {
     std::istringstream clear("CLEAR DEFAULT");
     invalid.apply_sparql(clear);
     std::istringstream wrong_graph("CLEAR SILENT GRAPH <urn:unsupported>");
-    require_error([&] { invalid.apply_sparql(wrong_graph); }, "unsupported graph operation aborts the transaction");
+    bool wrong_target = false;
+    try { invalid.apply_sparql(wrong_graph); }
+    catch (const std::invalid_argument&) { wrong_target = true; }
+    require(wrong_target, "named CLEAR requires a writable graph binding");
     require(Store::open(path).size() == 1, "a failed request publishes no clears");
     try {
         invalid.commit();
@@ -1469,6 +1472,78 @@ void named_write_target() {
     try { implicit.apply_sparql(with); }
     catch (const std::invalid_argument&) { rejected = true; }
     require(rejected, "WITH requires an explicit graph binding");
+
+    for (const auto budget : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        auto explicit_tx = budget ? Store::begin_disk(target, budget) : Store::begin(target);
+        std::istringstream request(
+            "INSERT DATA { GRAPH <urn:target> { <urn:a> <urn:temp> <urn:b> } }; "
+            "DELETE DATA { GRAPH <urn:target> { <urn:a> <urn:temp> <urn:b> } }; "
+            "INSERT { GRAPH <urn:target> { <urn:a> <urn:temp> <urn:b> } } WHERE {}; "
+            "DELETE WHERE { GRAPH <urn:target> { ?s <urn:temp> ?o } }; "
+            "WITH <urn:source> INSERT { GRAPH <urn:target> { ?s <urn:override> ?o } } "
+            "USING <urn:source> WHERE { ?s <urn:external> ?o }");
+        const auto changed = explicit_tx.apply_sparql_to_graph(request, "<urn:target>", sources);
+        require(changed.deleted == 2 && changed.inserted >= 2 &&
+                !explicit_tx.view().ask(parse("ASK { ?s <urn:temp> ?o }")),
+                "fixed GRAPH DATA and DELETE WHERE reuse the target transaction");
+        explicit_tx.commit();
+        require(Store::open(target).ask(parse("ASK { <urn:a> <urn:override> <urn:c> }")),
+                "explicit GRAPH overrides WITH for writes while USING selects the read graph");
+    }
+    for (const auto* bad : {
+        "INSERT DATA { GRAPH <urn:target> { <urn:a> <urn:p> <urn:b> } <urn:a> <urn:p> <urn:c> }",
+        "INSERT { GRAPH ?g { ?s <urn:p> ?o } } WHERE {}",
+        "INSERT { GRAPH <urn:target> { ?s <urn:p> ?o } } WHERE { ?s <urn:q> ?o }"}) {
+        auto bad_tx = Store::begin(target);
+        std::istringstream request(bad);
+        require_error([&] { bad_tx.apply_sparql_to_graph(request, "<urn:target>", sources); },
+                      "multi-target, variable-target and unbound read-graph requests are rejected");
+    }
+}
+
+void clear_named_graph() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto target = temp.path / "target.tb";
+    const auto source = temp.path / "source.tb";
+    build("<urn:a> <urn:p> <urn:b> .").save(source);
+    Dataset sources(Store{});
+    sources.add_graph("<urn:source>", Store::open(source));
+
+    for (const auto budget : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        build("_:a <urn:p> <urn:b> .").save(target);
+        const auto base = read(target);
+        auto tx = budget ? Store::begin_disk(target, budget) : Store::begin(target);
+        std::istringstream request(
+            "PREFIX ex: <urn:> INSERT DATA { GRAPH ex:target { <urn:new> <urn:p> <urn:b> } }; "
+            "CLEAR GRAPH ex:target; CLEAR SILENT GRAPH ex:target; "
+            "INSERT DATA { GRAPH ex:target { <urn:kept> <urn:p> <urn:b> } }");
+        const auto changed = tx.apply_sparql_to_graph(request, "<urn:target>", sources);
+        require(changed.deleted == 2 && changed.inserted == 2 && Store::open(target).size() == 1 &&
+                tx.view().ask(parse("ASK { <urn:kept> <urn:p> <urn:b> }")),
+                "named CLEAR deletes staged and committed triples, including blank nodes");
+        tx.commit();
+        const auto saved = Store::open(target);
+        require(read(target) == base && saved.size() == 1 &&
+                saved.ask(parse("ASK { <urn:kept> <urn:p> <urn:b> }")) && Store::open(source).size() == 1,
+                "named CLEAR publishes only the target WAL");
+
+        for (const auto* invalid : {"CLEAR GRAPH <urn:source>", "CLEAR SILENT GRAPH <urn:source>",
+                                    "CLEAR GRAPH ?g", "CLEAR NAMED", "CLEAR ALL", "DROP GRAPH <urn:target>"}) {
+            auto failed = budget ? Store::begin_disk(target, budget) : Store::begin(target);
+            std::istringstream bad(std::string("CLEAR GRAPH <urn:target>; ") + invalid);
+            bool rejected = false;
+            try { failed.apply_sparql_to_graph(bad, "<urn:target>", sources); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            catch (const std::runtime_error&) { rejected = true; }
+            require(rejected, "unsupported graph clearing scope is rejected");
+            bool closed = false;
+            try { failed.commit(); }
+            catch (const std::logic_error&) { closed = true; }
+            require(closed && Store::open(target).size() == 1, "invalid named CLEAR aborts the transaction");
+        }
+    }
 }
 
 void bounded_sparql_updates() {
@@ -2398,6 +2473,7 @@ int main() {
         bounded_sparql_updates();
         update_datasets();
         named_write_target();
+        clear_named_graph();
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();

@@ -117,6 +117,47 @@ database identity and uses a durable commit head to record visibility.
 
 [Snapshot format and publication guarantees](snapshot-format.md)
 
+## Cross-graph transactions
+
+The planned transaction boundary is a managed dataset. A dataset directory
+owns its graph files and a single commit head. Each commit record identifies
+its parent generation and lists changed graph entries. An entry maps the
+default graph or a named graph IRI to an immutable base snapshot and a chain
+of committed delta segments. The head selects the complete logical catalog
+through the commit chain. Dataset-owned files are private to this API so
+standalone snapshot commands cannot publish changes behind the dataset head.
+
+1. Begin captures the current head. Match WHERE against that generation plus
+   the transaction's staged changes. Instantiate every template in one
+   operation against the same pre-operation view before applying its deletions
+   and insertions. Scope existing blank node identities to their graph or
+   dataset source so identical lexical labels from separate imports cannot collide.
+2. Hold a dataset writer lock and compare the captured head with the current
+   head. A mismatch aborts with a retryable conflict. For a matching head,
+   write immutable graph delta files and the commit record under unique names.
+   Sync the files and their containing directories before publishing the head.
+3. Replace the head with a same-directory atomic rename and sync the dataset
+   directory before reporting success. Readers capture a single head and use
+   that generation for every graph lookup. The head rename is the visibility
+   point for all edited graphs.
+
+Recovery follows the published head and validates every referenced file. A crash
+before publication leaves the old generation visible. A published head makes
+the complete commit visible. If syncing the replacement head fails, the commit
+outcome is indeterminate and must be resolved by reopening the dataset and
+checking the commit ID before retrying. Unreferenced files can be reclaimed
+under the dataset lock. For the first implementation, retain previously published
+generations so already opened readers can finish. Checkpointing will publish
+a new generation and later reclaim files once reader lifetimes can be tracked
+across processes.
+
+The first implementation should provide a managed-dataset create/open API,
+fixed IRI write targets, and process-crash tests before and after head
+publication. Check reader visibility during concurrent commits, conflict
+retries, missing committed files, and rollback of operations that touch both
+the default and named graphs. The existing single-snapshot v5 API remains
+usable for standalone graphs.
+
 ## Relationship to the paper
 
 | Paper section | TripleBit design and implementation choices |

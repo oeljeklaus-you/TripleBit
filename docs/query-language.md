@@ -343,11 +343,21 @@ External blank bindings allocate fresh nodes per update operation on
 insertion, and deletion templates containing them match no target triples.
 
 Use `--write-graph '<iri>'` on `sparql-update` or `transaction` to bind
-the database argument to one writable named graph. Every SPARQL operation
-in that mode must use the matching `WITH <iri>` before its DELETE or INSERT
-templates. Without USING, WHERE reads the staged target graph. With USING
-or USING NAMED, WHERE reads the specified dataset. The transaction commits
-through the WAL of its bound snapshot. For C++, use
+the database argument to one writable named graph. Use `WITH <iri>` for
+unqualified templates, or place triples in a fixed `GRAPH <iri> { ... }`
+block. Explicit GRAPH blocks override WITH for writes and also work with
+INSERT DATA, DELETE DATA and DELETE WHERE. All write targets must match
+the bound IRI, and variable write targets are outside this subset.
+`CLEAR [SILENT] GRAPH <iri>` removes all triples from the bound named
+snapshot while keeping it available for later operations. It sees earlier
+writes in the same transaction. A graph IRI that differs from the transaction
+binding is rejected even with `SILENT`. `CLEAR NAMED`, `CLEAR ALL` and
+`DROP GRAPH` require dataset-level graph management.
+
+Without USING, a matching WITH or a named DELETE WHERE reads the staged
+target graph. A nonempty WHERE that would read a different default graph
+requires USING or USING NAMED to select its read dataset. The transaction
+commits through the WAL of its bound snapshot. For C++, use
 `Transaction::apply_sparql_to_graph(request, iri, sources)`.
 
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
