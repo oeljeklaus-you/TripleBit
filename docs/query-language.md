@@ -13,6 +13,7 @@ supported SPARQL subset shown below. Embedded callers can include
 | `SELECT *` | Includes each variable once in order of first appearance across the triple patterns. |
 | `DISTINCT` | Deduplicates projected RDF bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
 | `ASK` | Prints `true` for the first complete match and `false` if none exists. |
+| `CONSTRUCT` | Builds a distinct RDF triple set from a template and writes it as N-Triples. |
 | `WHERE` | Optional with both query forms. Braces are required. Separate patterns with a dot. A final dot is optional. |
 | `PREFIX` | Basic prefixed names, including an empty prefix name. The declaration goes before the query form. Prefixes expand to lexical IRI tokens. |
 | `a` | In predicate position, expands to the standard RDF type IRI. |
@@ -230,6 +231,27 @@ Execution joins it after grouping and HAVING and before ordering,
 deduplication, and pagination. Duplicate and unbound cells have the same
 behavior as inline VALUES. Query blank node labels are outside this subset.
 
+## CONSTRUCT
+
+```sparql
+CONSTRUCT { ?person <urn:displayName> ?name }
+WHERE { ?person <urn:name> ?name }
+ORDER BY ?person
+LIMIT 10
+```
+
+The solution modifiers select the bindings to instantiate. If any term in
+a candidate triple is unbound or invalid in its RDF position, that triple
+is skipped. Labeled template blank nodes are fresh for each solution and
+shared across uses of the same label within that solution. The result is
+a graph, so its serialization order is unspecified. The short form
+`CONSTRUCT WHERE { … }` accepts a basic triple pattern. Templates use the
+same triple syntax as SPARQL Update templates, including labeled blank nodes.
+
+In disk mode the constructed triples are deduplicated with an external
+sort that can spill. `Store::construct` and `Dataset::construct` emit one
+subject, predicate and object row per distinct triple through a callback.
+
 ## SPARQL Update
 
 ```sh
@@ -321,7 +343,7 @@ triplebit explain graph.tb query.rq --threads 4
 triplebit profile graph.tb query.rq --threads 4
 ```
 
-Both commands accept SELECT or ASK and support `-` for standard input.
+Both commands accept SELECT, ASK or CONSTRUCT and support `-` for standard input.
 The optional worker limit follows the rules for ordinary queries. `explain`
 prints the selected strategy and initial pattern estimates to stdout without
 executing the query operators. Opening the snapshot still follows the usual
@@ -340,6 +362,7 @@ regular results to stdout, and prints the plan and counters to stderr.
 | `opens`, `actual_rows`, `chunks` | Per-phase cursor starts, candidate rows delivered to the consuming operator, and chunk visits. Repeated visits to a chunk are counted each time. |
 | `parallel_decoded_rows` | Rows decoded by workers. With early termination, workers can decode more rows than the caller consumes. Parallel chunks count all decoded chunks. |
 | `solutions`, `output_rows` | Complete bindings seen and rows emitted after projection deduplication. Both count up to early termination. ASK reports one on success and zero on failure. |
+| `construct_candidates`, `construct_peak_triples`, `construct_spill_runs`, `construct_spill_bytes`, `construct_merge_passes` | Valid template triples before deduplication and external sort statistics for CONSTRUCT. For CONSTRUCT, `output_rows` counts distinct triples. |
 | `bgp_subplans`, `bgp_rows` | Algebra subplan invocations for adjacent triple patterns and complete bindings they emit. |
 | `algebra_scan_*`, `algebra_disk_*` | Cursor opens, rows, chunk visits, disk reads and chunk reuse across triple scans, JOIN subplans and property-path traversal. |
 | `filter_evaluations`, `filter_passes`, `optional_matches`, `optional_fallbacks`, `path_rows` | FILTER expression evaluations and passes, compatible OPTIONAL right-hand rows, OPTIONAL fallback rows, and path bindings emitted to the next operator. |

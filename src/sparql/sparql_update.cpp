@@ -1,5 +1,5 @@
-#include "rdf/rdf_value.hpp"
 #include "syntax.hpp"
+#include "triple_template.hpp"
 
 #include <algorithm>
 #include <array>
@@ -89,33 +89,16 @@ private:
 void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<std::string>& columns,
                  const Store::Row& row, std::string_view blank_scope, std::ostream& output) {
     for (const auto& pattern : patterns) {
+        const auto values = detail::instantiate_triple(pattern, columns, row);
+        if (!values) continue;
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
-        std::array<std::string_view, 3> values{};
-        bool valid = true;
-        for (std::size_t i = 0; i < terms.size(); ++i) {
-            const auto& term = *terms[i];
-            if (term.variable) {
-                const auto at = std::find(columns.begin(), columns.end(), term.text);
-                if (at != columns.end()) values[i] = row[at - columns.begin()];
-            } else {
-                values[i] = term.text;
-            }
-            using detail::RdfKind;
-            const auto kind = detail::rdf_value(values[i]).kind;
-            if (kind == RdfKind::Invalid || (i == 0 && kind != RdfKind::Iri && kind != RdfKind::Blank) ||
-                (i == 1 && kind != RdfKind::Iri)) {
-                // Instantiating an unbound or invalid template triple skips it.
-                valid = false;
-                break;
-            }
-        }
-        if (!valid) continue;
-        for (std::size_t i = 0; i < values.size(); ++i) {
+        for (std::size_t i = 0; i < values->size(); ++i) {
+            auto value = (*values)[i];
             if (i != 0) output << ' ';
-            if (!terms[i]->variable && values[i].starts_with("_:")) {
-                output << "_:" << blank_scope << values[i].substr(2);
+            if (!terms[i]->variable && value.starts_with("_:")) {
+                output << "_:" << blank_scope << value.substr(2);
             } else {
-                output << values[i];
+                output << value;
             }
         }
         output << " .\n";

@@ -2,6 +2,7 @@
 #include "profile_clock.hpp"
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
+#include "sparql/triple_template.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -989,6 +990,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     }
     const bool spillable = limit != std::numeric_limits<std::size_t>::max();
     const bool ask = query.form == Query::Form::Ask;
+    const bool construct = query.form == Query::Form::Construct;
     const bool disk_distinct = spillable && query.distinct && !ask;
     const bool disk_aggregate_distinct = spillable &&
         std::any_of(query.aggregates.begin(), query.aggregates.end(), needs_distinct_keys);
@@ -1019,6 +1021,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         if (disk_distinct) plan->operators.emplace_back("external-distinct");
         if (!query.order.empty()) plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
         if (query.offset) plan->operators.emplace_back("offset");
+        if (construct) plan->operators.emplace_back(spillable ? "external-construct" : "construct");
         if (!profile) return;
         profile->actual_strategy = plan->strategy;
         profile->workers = 1;
@@ -1043,6 +1046,67 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     auto offset = query.offset;
     Store::Row projected(query.projection.size());
     std::pmr::set<Text> distinct(&memory);
+    Store::Row triple(construct ? 3 : 0);
+    std::pmr::set<Text> graph_seen(&memory);
+    std::optional<SortBuffer> graph_sort;
+    if (construct && spillable) {
+        const auto graph_stats = stats ? std::optional<SortCounters>{
+            {stats->construct_peak_triples, stats->construct_spill_runs, stats->construct_spill_bytes,
+             stats->construct_merge_passes}} : std::nullopt;
+        graph_sort.emplace(memory, limit / 2, true, std::nullopt,
+            [](const SortRow& a, const SortRow& b) { return a.data < b.data; },
+            [](const SortRow& a, const SortRow& b) { return a.data == b.data; }, graph_stats, stop);
+    }
+    const auto emit_triple = [&](std::string_view key) {
+        for (auto& term : triple) term = next_part(key);
+        if (profile) ++profile->output_rows;
+        auto writing = clock.measure(Phase::Output);
+        emit(triple);
+    };
+    std::uint64_t construction_solution = 0;
+    const auto construct_graph = [&] {
+        if (construction_solution == std::numeric_limits<std::uint64_t>::max()) {
+            throw std::length_error("CONSTRUCT blank node scope exhausted");
+        }
+        const auto ordinal = construction_solution++;
+        for (const auto& pattern : query.construct_template) {
+            evaluator.check();
+            const auto values = instantiate_triple(pattern, query.projection, projected);
+            if (!values) continue;
+            if (stats) ++stats->construct_candidates;
+            SortRow key{Text(&memory)};
+            const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                const auto value = (*values)[i];
+                if (!value.starts_with("_:")) {
+                    key_part(key.data, value);
+                    continue;
+                }
+                // Keep input blank nodes and per-solution template nodes in
+                // disjoint namespaces inside the constructed result graph.
+                Text label(terms[i]->variable ? "_:input_" : "_:template_", &memory);
+                if (!terms[i]->variable) {
+                    char digits[20];
+                    const auto end = std::to_chars(digits, digits + sizeof(digits), ordinal).ptr;
+                    label.append(digits, end);
+                    label += '_';
+                }
+                label += value.substr(2);
+                key_part(key.data, label);
+            }
+            auto dedup = clock.measure(Phase::Distinct);
+            if (graph_sort) graph_sort->add(key);
+            else if (const auto [entry, fresh] = graph_seen.insert(std::move(key.data)); fresh) emit_triple(*entry);
+        }
+    };
+    const auto finish_graph = [&] {
+        if (!graph_sort) return;
+        auto dedup = clock.measure(Phase::Distinct);
+        graph_sort->finish([&](const SortRow& row) {
+            emit_triple(row.data);
+            return false;
+        });
+    };
     const auto output = [&] {
         auto project = clock.measure(Phase::Project);
         evaluator.check();
@@ -1058,9 +1122,12 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
             if (profile) ++profile->offset_rows;
             return false;
         }
-        if (profile) ++profile->output_rows;
-        auto writing = clock.measure(Phase::Output);
-        emit(projected);
+        if (construct) construct_graph();
+        else {
+            if (profile) ++profile->output_rows;
+            auto writing = clock.measure(Phase::Output);
+            emit(projected);
+        }
         return ask || (remaining && --*remaining == 0);
     };
     const auto project = [&](const Binding& row) {
@@ -1106,6 +1173,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         evaluator.group(source, root, empty, [&](const Binding& row) {
             return passes_having(row) && prepare(row, project);
         });
+        finish_graph();
         return;
     }
 
@@ -1351,7 +1419,10 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
                 return false;
             });
             merging.finish();
-            if (stopped || (active && emit_group(*active))) return;
+            if (stopped || (active && emit_group(*active))) {
+                finish_graph();
+                return;
+            }
         } else {
             std::pmr::map<Text, AggregateGroup> groups(&memory);
             if (!explicit_group) groups.try_emplace(Text(&memory), &memory, query.aggregates);
@@ -1365,7 +1436,10 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
             if (stats) stats->aggregate_groups = groups.size();
             while (!groups.empty()) {
                 auto node = groups.extract(groups.begin());
-                if (emit_group(node.mapped())) return;
+                if (emit_group(node.mapped())) {
+                    finish_graph();
+                    return;
+                }
             }
         }
     } else {
@@ -1388,6 +1462,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         auto work = clock.measure(Phase::Sort);
         sorter.finish(output_sorted);
     }
+    finish_graph();
 }
 
 }  // namespace triplebit::detail

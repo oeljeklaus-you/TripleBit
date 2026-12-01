@@ -478,7 +478,8 @@ void execute_query(const Graph& storage, const Query& query,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}) {
     check_cancelled(cancellation);
-    if (query.group || !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
+    if (query.form == Query::Form::Construct || query.group || !query.order.empty() ||
+        !query.aggregates.empty() || !query.group_by.empty() ||
         !query.group_expressions.empty() ||
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
@@ -788,6 +789,15 @@ void Store::select(const Query& query, const std::function<void(const Row&)>& em
     select_parallel(query, emit, 1);
 }
 
+void Store::construct(const Query& query, const std::function<void(const Row&)>& emit,
+                      std::size_t workers, std::stop_token stop) const {
+    if (query.form != Query::Form::Construct) throw std::invalid_argument("expected a CONSTRUCT query");
+    check_workers(workers);
+    const auto graph = graph_;
+    detail::execute_algebra(*graph, query, emit, nullptr, nullptr, stop);
+    check_cancelled(stop);
+}
+
 void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
                             std::size_t workers, std::stop_token cancellation) const {
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
@@ -864,6 +874,14 @@ void Dataset::select(const Query& query, const std::function<void(const Store::R
     if (!query.group || named_.empty()) return default_.select_parallel(query, emit, workers, stop);
     check_workers(workers);
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+    run(query, emit, nullptr, nullptr, stop);
+}
+
+void Dataset::construct(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                        std::size_t workers, std::stop_token stop) const {
+    if (!query.group || named_.empty()) return default_.construct(query, emit, workers, stop);
+    check_workers(workers);
+    if (query.form != Query::Form::Construct) throw std::invalid_argument("expected a CONSTRUCT query");
     run(query, emit, nullptr, nullptr, stop);
 }
 

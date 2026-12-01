@@ -258,7 +258,14 @@ public:
     Query parse() {
         Query query;
         prefixes();
+        bool construct_short = false;
         if (take("ASK")) query.form = Query::Form::Ask;
+        else if (take("CONSTRUCT")) {
+            query.form = Query::Form::Construct;
+            construct_short = is("WHERE");
+            if (!construct_short) query.construct_template = parse_template(true, true);
+            reset_variables();
+        }
         else expect("SELECT");
         bool all = false;
         std::unordered_set<std::string> projected;
@@ -274,6 +281,7 @@ public:
         }
         take("WHERE");
         auto root = group(0);
+        if (construct_short) query.construct_template = template_patterns(*root, true);
         if (take("GROUP")) {
             expect("BY");
             do group_key(query); while (!current_.empty() && !is("HAVING") && !is("ORDER") &&
@@ -323,6 +331,13 @@ public:
             if (grouped) lexer_.fail("grouped SELECT requires explicit projections");
             query.projection = names_;
         }
+        if (query.form == Query::Form::Construct) {
+            for (const auto& pattern : query.construct_template) {
+                for (const auto* term : {&pattern.subject, &pattern.predicate, &pattern.object}) {
+                    if (term->variable && projected.insert(term->text).second) query.projection.push_back(term->text);
+                }
+            }
+        }
         std::unordered_set<std::string> aliases;
         for (const auto& item : query.select_expressions) {
             if (seen_.contains(item.alias)) lexer_.fail("SELECT alias is already in scope: ?" + item.alias);
@@ -340,11 +355,13 @@ public:
             }
             aliases.insert(item.alias);
         }
-        for (const auto& name : query.projection) {
-            const bool alias = aliases.contains(name);
-            if (!alias && !seen_.contains(name)) lexer_.fail("unbound projected variable ?" + name);
-            if (!alias && grouped && !group_variable(name)) {
-                lexer_.fail("projection must be grouped or aggregated: ?" + name);
+        if (query.form != Query::Form::Construct) {
+            for (const auto& name : query.projection) {
+                const bool alias = aliases.contains(name);
+                if (!alias && !seen_.contains(name)) lexer_.fail("unbound projected variable ?" + name);
+                if (!alias && grouped && !group_variable(name)) {
+                    lexer_.fail("projection must be grouped or aggregated: ?" + name);
+                }
             }
         }
         const bool simple = root->filters.empty() && query.order.empty() && !grouped &&
@@ -376,19 +393,19 @@ public:
                 op.where->projection = {"s", "p", "o"};
             } else if (take("INSERT")) {
                 const bool data = take("DATA");
-                op.insert = update_template(!data, true);
+                op.insert = parse_template(!data, true);
                 if (!data) op.where = update_where();
             } else if (take("DELETE")) {
                 if (take("DATA")) {
-                    op.remove = update_template(false, false);
+                    op.remove = parse_template(false, false);
                 } else if (take("WHERE")) {
                     reset_variables();
                     const auto root = group(0);
                     op.remove = template_patterns(*root, true);
                     op.where = select_all(std::move(root));
                 } else {
-                    op.remove = update_template(true, false);
-                    if (take("INSERT")) op.insert = update_template(true, true);
+                    op.remove = parse_template(true, false);
+                    if (take("INSERT")) op.insert = parse_template(true, true);
                     op.where = update_where();
                 }
             } else {
@@ -473,11 +490,11 @@ private:
     }
 
     std::vector<Query::Pattern> template_patterns(const Query::Group& root, bool variables) {
-        if (!root.filters.empty()) lexer_.fail("FILTER is only allowed in an update WHERE group");
+        if (!root.filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
         std::vector<Query::Pattern> patterns;
         for (const auto& step : root.steps) {
             if (step.kind != Query::Step::Kind::Triple || step.has_path()) {
-                lexer_.fail("update templates require triples in the default graph");
+                lexer_.fail("templates require triples without GRAPH or property paths");
             }
             for (const auto* item : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
                 if (!variables && item->variable) lexer_.fail("DATA blocks require ground triple terms");
@@ -487,13 +504,13 @@ private:
                        (blank && term.text.starts_with("_:")) || (literal && term.text.starts_with('"'));
             };
             if (!valid(step.pattern.subject, true, false) || !valid(step.pattern.predicate, false, false) ||
-                !valid(step.pattern.object, true, true)) lexer_.fail("invalid RDF term in update template");
+                !valid(step.pattern.object, true, true)) lexer_.fail("invalid RDF term in triple template");
             patterns.push_back(step.pattern);
         }
         return patterns;
     }
 
-    std::vector<Query::Pattern> update_template(bool variables, bool blank) {
+    std::vector<Query::Pattern> parse_template(bool variables, bool blank) {
         allow_blank_ = blank;
         auto root = group(0);
         allow_blank_ = false;

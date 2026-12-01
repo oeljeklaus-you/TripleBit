@@ -22,7 +22,7 @@ using Id = std::uint32_t;
 using Pair = std::pair<Id, Id>;
 
 struct Query {
-    enum class Form { Select, Ask };
+    enum class Form { Select, Ask, Construct };
     struct Term {
         bool variable = false;
         std::string text;
@@ -101,6 +101,7 @@ struct Query {
     std::vector<SelectExpression> select_expressions;
     struct GroupExpression { Expression expression; std::string alias; };
     std::vector<GroupExpression> group_expressions;
+    std::vector<Pattern> construct_template;
 };
 
 Query parse_query(std::istream& input);
@@ -180,6 +181,11 @@ struct QueryProfile {
         std::uint64_t having_rejections = 0;
         std::uint64_t distinct_input_rows = 0;  // Candidates entering disk-backed projection deduplication.
         std::uint64_t distinct_unique_rows = 0;  // Unique projections passed to the next stage.
+        std::uint64_t construct_candidates = 0;
+        std::size_t construct_peak_triples = 0;
+        std::uint64_t construct_spill_runs = 0;
+        std::uint64_t construct_spill_bytes = 0;
+        std::uint64_t construct_merge_passes = 0;
         std::uint64_t sort_input_rows = 0;
         std::size_t sort_peak_rows = 0;
         std::uint64_t sort_spill_runs = 0;
@@ -241,6 +247,9 @@ public:
     // only during the callback. Basic in-memory queries borrow graph terms.
     // An empty view represents an unbound variable.
     void select(const Query& query, const std::function<void(const Row&)>& emit) const;
+    // CONSTRUCT emits distinct triples as subject, predicate and object.
+    void construct(const Query& query, const std::function<void(const Row&)>& emit,
+                   std::size_t workers = 1, std::stop_token stop = {}) const;
     // Workers execute eligible scans and joins. The callback runs on the calling thread.
     static constexpr std::size_t max_query_workers = 64;
     void select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
@@ -248,7 +257,7 @@ public:
     bool ask(const Query& query) const;
     bool ask_parallel(const Query& query, std::size_t workers, std::stop_token cancellation = {}) const;
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
-    // SELECT emits result rows. ASK is true when output_rows is one.
+    // SELECT emits rows, CONSTRUCT emits triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
     std::uint64_t size() const;
@@ -264,6 +273,8 @@ private:
 class Dataset {
 public:
     explicit Dataset(Store default_graph) : default_(std::move(default_graph)) {}
+    void construct(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                   std::size_t workers = 1, std::stop_token stop = {}) const;
     void add_graph(std::string name, Store graph);
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;

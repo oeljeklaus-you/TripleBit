@@ -897,6 +897,57 @@ void exists_filters() {
             "bounded SPARQL Update supports correlated filters");
 }
 
+void construct_queries() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "construct.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .\n"
+                             "<urn:a> <urn:q> \"label\" .\n<urn:a> <urn:blank> _:template_0_x .");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 256 * 1024);
+    const auto result = [](const auto& source, const auto& query) {
+        Rows rows;
+        source.construct(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        std::sort(rows.begin(), rows.end());
+        return rows;
+    };
+    const auto check = [&](const char* text, const Rows& expected) {
+        const auto query = parse(text);
+        require(result(disk, query) == expected && result(eager, query) == expected, text);
+    };
+    check("CONSTRUCT WHERE { ?s <urn:p> ?o }",
+          {{"<urn:a>", "<urn:p>", "<urn:b>"}, {"<urn:b>", "<urn:p>", "<urn:c>"}});
+    check("CONSTRUCT { ?s <urn:copy> ?o . ?s <urn:copy> ?o . ?x <urn:p> ?o . ?label <urn:q> ?s . "
+          "?s ?label ?o } WHERE { ?s <urn:p> ?o OPTIONAL { ?s <urn:q> ?label } }",
+          {{"<urn:a>", "<urn:copy>", "<urn:b>"}, {"<urn:b>", "<urn:copy>", "<urn:c>"}});
+    check("CONSTRUCT { ?s <urn:copy> ?o . ?o <urn:back> ?s } WHERE { ?s <urn:p> ?o } ORDER BY ?s LIMIT 1 OFFSET 1",
+          {{"<urn:b>", "<urn:copy>", "<urn:c>"}, {"<urn:c>", "<urn:back>", "<urn:b>"}});
+    check("CONSTRUCT { ?o <urn:target> <urn:constant> } WHERE { <urn:a> <urn:p> ?o } GROUP BY ?o LIMIT 1",
+          {{"<urn:b>", "<urn:target>", "<urn:constant>"}});
+    check("CONSTRUCT { ?s <urn:p> <urn:constant> } WHERE { VALUES ?s { <urn:a> <urn:a> <urn:b> } } LIMIT 2",
+          {{"<urn:a>", "<urn:p>", "<urn:constant>"}});
+    check("CONSTRUCT { <urn:a> <urn:p> <urn:b> } WHERE { ?s <urn:missing> ?o }", {});
+    check("CONSTRUCT { <urn:a> <urn:p> <urn:b> } WHERE {} LIMIT 0", {});
+    check("CONSTRUCT { <urn:a> <urn:p> <urn:b> } WHERE {} VALUES ?v { 1 2 }",
+          {{"<urn:a>", "<urn:p>", "<urn:b>"}});
+    const auto blanks = parse("CONSTRUCT { _:x <urn:in> ?node ; <urn:owner> ?s } "
+                              "WHERE { VALUES ?s { <urn:a> <urn:a> } ?s <urn:blank> ?node }");
+    const auto rows = result(disk, blanks);
+    require(rows.size() == 4 && rows == result(eager, blanks) && rows[0][0] == rows[1][0] &&
+            rows[2][0] == rows[3][0] && rows[0][0] != rows[2][0] && rows[0][2] == rows[2][2] &&
+            rows[0][2] != rows[0][0] && rows[0][2] != rows[2][0],
+            "one template blank per solution and one stable, separate input blank");
+    Dataset dataset(disk);
+    dataset.add_graph("<urn:named>", build("<urn:z> <urn:p> <urn:tag> ."));
+    require(result(dataset, parse("CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <urn:named> { ?s ?p ?o } }")) ==
+            Rows{{"<urn:z>", "<urn:p>", "<urn:tag>"}}, "construct reads named graphs");
+    require_error([&] { parse("CONSTRUCT WHERE { ?s <urn:p> ?o FILTER(BOUND(?o)) }"); },
+                  "shorthand requires a basic triple pattern");
+    require_error([&] { parse("CONSTRUCT { ?s <urn:p>/<urn:q> ?o } WHERE {}"); },
+                  "templates reject property paths");
+}
+
 void numeric_expressions() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -1615,6 +1666,13 @@ void disk_queries() {
             "an indexed join reuses a chunk across repeated probes");
     require(disk.ask(parse("ASK { ?s <urn:p> <urn:hub> }")), "disk ASK stops on existence");
     const auto minimum_budget = Store::open_disk(path, 65536);
+    const auto construct = parse("CONSTRUCT { ?s <urn:copy> ?o . ?s <urn:copy> ?o } WHERE { ?s <urn:p> ?o }");
+    const auto constructed = minimum_budget.profile(construct, [](const auto&) {});
+    require(constructed.solutions == 9000 && constructed.output_rows == 9000 &&
+            constructed.algebra.construct_candidates == 18000 && constructed.algebra.construct_spill_runs > 2 &&
+            constructed.algebra.construct_peak_triples < 9000 &&
+            constructed.algebra.peak_workspace_bytes <= 32768 &&
+            constructed.plan.operators.back() == "external-construct", "constructed graph deduplication spills");
     const auto unique_subjects = parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }");
     Rows unique_rows;
     const auto unique_profile = minimum_budget.profile(unique_subjects, [&](const auto& row) {
@@ -2059,6 +2117,7 @@ int main() {
         minus_and_values();
         bind_and_membership();
         exists_filters();
+        construct_queries();
         numeric_expressions();
         conditional_and_string_functions();
         paths_and_named_graphs();

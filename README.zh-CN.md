@@ -51,7 +51,7 @@ build/triplebit info "$graph"
 
 | 功能 | 当前支持范围 |
 | --- | --- |
-| 查询与投影 | `SELECT`、`SELECT *`、`SELECT (表达式 AS ?变量)`、`DISTINCT`、`ASK`、`PREFIX`、三元组模式及星形、链式、环形 JOIN |
+| 查询与投影 | `SELECT`、`SELECT *`、`SELECT (表达式 AS ?变量)`、`DISTINCT`、`ASK`、`CONSTRUCT`、`PREFIX`、三元组模式及星形、链式、环形 JOIN |
 | 图模式与绑定 | `FILTER`（含 `EXISTS` 和 `NOT EXISTS`）、`OPTIONAL`、`UNION`、`MINUS`、`BIND`、组内和查询末尾的 `VALUES`，包括元组和 `UNDEF` |
 | 排序与分页 | 多列 `ORDER BY`、`ASC`、`DESC`、聚合排序键、`LIMIT`、`OFFSET` |
 | 分组与聚合 | `GROUP BY` 变量、表达式和别名，`HAVING`、`COUNT`、`SUM`、`AVG`、`MIN`、`MAX`、`SAMPLE`、`GROUP_CONCAT`、聚合内的 `DISTINCT` |
@@ -59,6 +59,8 @@ build/triplebit info "$graph"
 | 图与路径 | `GRAPH` 指定或枚举命名图，序列 `/`、分支 `\|`、逆向 `^`、括号分组、`*`、`+`、`?` 和带方向的否定属性集 |
 
 CLI 用制表符分隔 `SELECT` 结果列，输出无表头。未绑定列为空，绑定的空字符串显示为 `""`。排序和投影去重先于分页。没有 `ORDER BY` 时，输出顺序未定义。
+
+`CONSTRUCT { ?s <urn:copy> ?o } WHERE { ?s <urn:p> ?o }` 将查询结果映射成 RDF 图，CLI 以 N-Triples 输出。分页先选取匹配结果，再生成和去重三元组。模板中的标记空白节点对每个匹配结果单独分配。磁盘模式支持将去重缓冲区溢写到临时文件。
 
 `HAVING` 在聚合后筛选分组，条件里可直接写 `COUNT(*)` 等聚合表达式。此时 `SELECT` 里的聚合别名尚未绑定。查询末尾的 `VALUES` 在 `HAVING` 之后联接结果，然后再排序和分页。表中的重复行会影响最终结果的行数。
 
