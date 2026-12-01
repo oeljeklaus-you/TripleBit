@@ -18,6 +18,10 @@ jobs:
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/optimizer.py build/triplebit
       - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2
+      - name: Compare concurrent query workers and bounded readers
+        run: |
+          cmake --build build --target triplebit_parallel_bench
+          python3 tests/benchmark_parallel.py build/triplebit build/triplebit_parallel_bench --rows 32768 --rounds 2
       - name: Fetch pinned W3C SPARQL fixtures
         uses: actions/checkout@v4
         with:

@@ -98,7 +98,14 @@ void QueryWorkers::run(const std::function<void(std::size_t, std::stop_token)>& 
 
 void QueryWorkers::run_all(const std::function<void(std::size_t, std::stop_token)>& worker,
                            std::stop_token cancellation) {
-    run(worker, [this](std::stop_token) {
+    run([&](std::size_t id, std::stop_token stop) {
+        try {
+            worker(id, stop);
+        } catch (...) {
+            stop_.request_stop();
+            throw;
+        }
+    }, [this](std::stop_token) {
         for (auto& job : jobs_) job.get();
     }, cancellation);
 }

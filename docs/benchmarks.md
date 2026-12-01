@@ -345,3 +345,31 @@ semantics. The fixture checks the exact sum and the number of typed lanes.
 | Disk, global | 465,505 | 735,335 | 12.75 / 12.75 MiB |
 | Eager, grouped | 939,940 | 1,531,352 | 32.26 / 32.32 MiB |
 | Disk, grouped | 285,182 | 355,891 | 12.88 / 12.88 MiB |
+
+## Concurrent aggregate queries
+
+Build `triplebit_parallel_bench` and run
+`python3 tests/benchmark_parallel.py build/triplebit build/triplebit_parallel_bench`.
+The driver opens one immutable snapshot and starts one or four clients
+together. Each profiles five queries. A generator computes every expected
+group and count independently. The query selects equal subject/object IDs
+with sameTerm and groups by predicate. The uniform fixture distributes
+131,072 rows over 16 predicates. In the skewed fixture about 90% of rows
+share a predicate and most objects share an ID.
+
+A Linux run with nine available hardware threads produced these **queries
+per second** for eager readers. Each cell gives single-client / four-client
+aggregate throughput.
+
+| Input | 1 worker | 2 workers | 4 workers | 8 workers |
+| --- | ---: | ---: | ---: | ---: |
+| Uniform | 820 / 2,548 | 1,403 / 2,788 | 2,212 / 2,773 | 2,095 / 2,733 |
+| Skewed | 703 / 1,454 | 1,242 / 3,392 | 1,250 / 2,447 | 1,716 / 3,152 |
+
+The script prints actual admissions, p95 query latency, peak process RSS
+and peak tracked algebra workspace. With four clients requesting eight
+workers, queries received one to eight workers. Uniform p95 was 2.11 ms
+and skewed p95 was 1.48 ms. Four simultaneous 1 MiB bounded readers stayed
+at 179,638 tracked workspace bytes per query and 11.25 MiB process peak RSS.
+These bounded executions used external grouping. The engine tests exercise
+pool saturation, cancellation, worker exceptions and reservation reuse.

@@ -3,7 +3,11 @@
 #include "storage/recovery_test.hpp"
 #include "storage/wal_dictionary.hpp"
 
+#include "query/parallel/query_workers.hpp"
+
 #include <algorithm>
+#include <condition_variable>
+#include <latch>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -3133,6 +3137,54 @@ void parallel_id_counts() {
                     std::find(profile.plan.operators.begin(), profile.plan.operators.end(), "count-id-scan") !=
                     profile.plan.operators.end(), "eligible filters and predicate groups use the ID reduction");
     }
+
+    const auto query = parse("SELECT (COUNT(*) AS ?n) { ?x <p> ?x }");
+    const auto capacity = triplebit::detail::query_worker_limit();
+    if (capacity > 1) {
+        std::stop_source stop;
+        triplebit::detail::QueryWorkers occupied(capacity);
+        std::latch ready(occupied.size());
+        std::condition_variable_any wake;
+        std::mutex mutex;
+        const auto held = [&] {
+            occupied.run_all([&](std::size_t, std::stop_token token) {
+                ready.count_down();
+                std::unique_lock lock(mutex);
+                wake.wait(lock, token, [] { return false; });
+            }, stop.get_token());
+        };
+        auto running = std::async(std::launch::async, held);
+        ready.wait();
+        // Release the occupied workers even if the concurrent query throws.
+        try {
+            const auto busy = store.profile(query, [](const auto&) {}, 8);
+            require(busy.workers == 1 && busy.algebra.aggregate_input_rows == 8193,
+                    "a saturated pool still completes a shared-snapshot count locally");
+        } catch (...) {
+            stop.request_stop();
+            throw;
+        }
+        stop.request_stop();
+        running.get();
+    }
+    if (capacity > 1) {
+        triplebit::detail::QueryWorkers workers(2);
+        std::condition_variable_any wake;
+        std::mutex mutex;
+        require_error([&] {
+            workers.run_all([&](std::size_t id, std::stop_token token) {
+                if (id == 1) throw std::runtime_error("worker failed");
+                std::unique_lock lock(mutex);
+                wake.wait(lock, token, [] { return false; });
+            }, {});
+        }, "worker errors wake peers and reach the query caller");
+    }
+    std::stop_source cancelled;
+    require_error([&] {
+        store.profile(query, [&](const auto&) { cancelled.request_stop(); }, 8, cancelled.get_token());
+    }, "a cancelled aggregate does not report successful completion");
+    require(store.profile(query, [](const auto&) {}, 8).workers == std::min<std::size_t>(8, capacity),
+            "cancelled queries return their reservations to the shared pool");
 
 }
 
