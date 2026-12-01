@@ -2441,10 +2441,9 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
             detail::apply_updates(std::span(&op, 1), false,
                 [&](const std::string& graph, const Query& query, const auto& emit) {
                     if (!query.has_dataset_clause()) {
-                        const auto& source = op.read_graph ? *op.read_graph : graph;
-                        if (!state_->head.graphs.contains(source))
-                            throw std::invalid_argument("unknown dataset source graph: " + source);
-                        return graph_view(source).select(query, emit);
+                        if (!state_->head.graphs.contains(graph))
+                            throw std::invalid_argument("unknown dataset source graph: " + graph);
+                        return graph_view(graph).select(query, emit);
                     }
                     Dataset sources(Store{});
                     const auto include = [&](const std::string& name) {
@@ -2463,16 +2462,19 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;
             if (op.scope != Scope::Graph) {
+                const auto block = std::move(op.writes.begin()->second);
                 for (const auto& [name, entry] : state_->head.graphs) {
                     if (name.empty() && op.scope == Scope::Named) continue;
-                    op.target_graph = name;
+                    op.read_graph = name;
+                    op.writes.clear();
+                    op.writes.emplace(name, block);
                     execute(op);
                 }
                 continue;
             }
-            if (!state_->head.graphs.contains(op.target_graph)) {
-                if (op.silent) continue;
-                throw std::invalid_argument("unknown dataset graph: " + op.target_graph);
+            if (op.silent && !state_->head.graphs.contains(op.writes.begin()->first)) continue;
+            for (const auto& [graph, block] : op.writes) {
+                if (!state_->head.graphs.contains(graph)) throw std::invalid_argument("unknown dataset graph: " + graph);
             }
             execute(op);
         }
@@ -2605,7 +2607,7 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
         if (canonical) graph = *canonical;
         const auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, parser_workspace);
         for (const auto& operation : operations) {
-            if (operation.target_graph != graph) {
+            if (operation.writes.begin()->first != graph) {
                 throw std::invalid_argument("update write graph does not match the transaction target");
             }
         }

@@ -6,6 +6,7 @@
 #include <functional>
 #include <iosfwd>
 #include <limits>
+#include <map>
 #include <span>
 #include <string>
 
@@ -19,13 +20,15 @@ void parse_triples(std::istream& input, const std::function<void(const LexicalTr
                    std::size_t max_token = std::numeric_limits<std::size_t>::max(),
                    const std::function<std::size_t()>& triple_byte_limit = {});
 
-struct UpdateOperation {
+struct UpdateTemplate {
     std::vector<Query::Pattern> remove;
     std::vector<Query::Pattern> insert;
+};
+
+struct UpdateOperation {
+    std::map<std::string, UpdateTemplate, std::less<>> writes;
     std::optional<Query> where;
-    std::string target_graph;
-    // A WHERE reading a different default graph from its template target.
-    std::optional<std::string> read_graph;
+    std::string read_graph;
     enum class Scope { Graph, Named, All };
     Scope scope = Scope::Graph;
     bool silent = false;

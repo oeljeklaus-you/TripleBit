@@ -418,12 +418,9 @@ public:
             prologue();
             detail::UpdateOperation op;
             if (take("WITH")) {
-                op.target_graph = dataset_iri("WITH");
+                op.read_graph = dataset_iri("WITH");
                 if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
             }
-            std::optional<std::string> template_target;
-            auto match_graph = op.target_graph;
-            bool data = false;
             const bool clear = take("CLEAR");
             if (clear || take("DROP")) {
                 op.silent = take("SILENT");
@@ -433,52 +430,44 @@ public:
                 } else if (!take("DEFAULT")) {
                     if (!clear) lexer_.fail("DROP currently requires DEFAULT");
                     expect("GRAPH");
-                    op.target_graph = dataset_iri("CLEAR GRAPH");
-                    match_graph = op.target_graph;
+                    op.read_graph = dataset_iri("CLEAR GRAPH");
                 }
                 Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
-                op.remove.push_back(all);
+                op.writes[op.read_graph].remove.push_back(all);
                 op.where.emplace();
                 op.where->patterns.push_back(std::move(all));
                 op.where->projection = {"s", "p", "o"};
-            } else if (take("INSERT")) {
-                data = take("DATA");
-                if (data) {
-                    if (!op.target_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
-                    parse_data(true, targets, result);
-                } else {
-                    op.insert = parse_update_template(true, true, op.target_graph, template_target);
-                    op.where = update_where();
-                }
-            } else if (take("DELETE")) {
-                data = take("DATA");
-                if (data) {
-                    if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
-                    parse_data(false, targets, result);
-                } else if (take("WHERE")) {
-                    if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
+            } else if (is("INSERT") || is("DELETE")) {
+                const bool insert = take("INSERT");
+                if (!insert) expect("DELETE");
+                if (take("DATA")) {
+                    if (!op.read_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
+                    parse_update_template(op, targets, false, insert);
+                } else if (!insert && take("WHERE")) {
+                    if (!op.read_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
-                    const auto root = group(0);
-                    op.remove = update_patterns(*root, true, {}, template_target);
-                    if (template_target) match_graph = *template_target;
+                    parse_update_template(op, detail::UpdateTargets::SingleGraph, true, false);
                     op.where.emplace();
-                    op.where->patterns = op.remove;
+                    if (!op.writes.empty()) {
+                        const auto& [graph, block] = *op.writes.begin();
+                        op.read_graph = graph;
+                        op.where->patterns = block.remove;
+                    }
                     op.where->projection = names_;
                 } else {
-                    op.remove = parse_update_template(true, false, op.target_graph, template_target);
-                    if (take("INSERT")) op.insert = parse_update_template(true, true, op.target_graph, template_target);
+                    parse_update_template(op, targets, true, insert);
+                    if (!insert && take("INSERT")) parse_update_template(op, targets, true, true);
                     op.where = update_where();
                 }
             } else {
                 lexer_.fail("expected INSERT, DELETE, CLEAR or DROP DEFAULT");
             }
-            if (template_target) op.target_graph = std::move(*template_target);
-            if (op.where && !op.where->has_dataset_clause() && match_graph != op.target_graph) {
-                if (targets == detail::UpdateTargets::Dataset) op.read_graph = std::move(match_graph);
-                else if (op.where->group || !op.where->patterns.empty())
-                    lexer_.fail("WHERE reads a different graph than the write target; specify USING");
-            }
-            if (!data) result.push_back(std::move(op));
+            if (op.writes.empty()) op.writes.emplace(op.read_graph, detail::UpdateTemplate{});
+            if (targets == detail::UpdateTargets::SingleGraph && op.where && !op.where->has_dataset_clause() &&
+                op.writes.begin()->first != op.read_graph && (op.where->group || !op.where->patterns.empty()))
+                lexer_.fail("WHERE reads a different graph than the write target; specify USING");
+            check_template_blanks(op);
+            result.push_back(std::move(op));
             if (current_.empty()) break;
             expect(";");
         }
@@ -633,61 +622,40 @@ private:
         }
     }
 
-    std::vector<Query::Pattern> update_patterns(const Query::Group& root, bool variables,
-                                                std::string_view fallback, std::optional<std::string>& target) {
-        std::vector<Query::Pattern> patterns;
-        visit_update_template(root, variables, fallback, [&](std::string_view graph) {
-            if (!target) target.emplace(graph);
-            else if (*target != graph) lexer_.fail("update templates must write to one graph");
-        }, [&](const Query::Pattern& pattern) { patterns.push_back(pattern); });
-        return patterns;
-    }
-
-    void parse_data(bool insert, detail::UpdateTargets mode, std::vector<detail::UpdateOperation>& operations) {
+    void parse_update_template(detail::UpdateOperation& op, detail::UpdateTargets mode, bool variables, bool insert) {
         allow_blank_ = insert;
         const auto root = group(0);
         allow_blank_ = false;
-        const auto first = operations.size();
-        std::unordered_map<std::string_view, std::size_t> targets;
-        std::size_t selected = first;
-        visit_update_template(*root, false, {}, [&](std::string_view graph) {
-            const auto [position, added] = targets.try_emplace(graph, operations.size());
-            if (added) {
-                if (operations.size() != first) {
-                    if (mode == detail::UpdateTargets::SingleGraph) lexer_.fail("update templates must write to one graph");
-                    lexer_.charge_update(sizeof(detail::UpdateOperation) + graph.size(), 4);
-                }
-                operations.emplace_back().target_graph = graph;
+        detail::UpdateTemplate* selected = nullptr;
+        visit_update_template(*root, variables, op.read_graph, [&](std::string_view graph) {
+            auto found = op.writes.find(graph);
+            if (found == op.writes.end()) {
+                if (!op.writes.empty() && mode == detail::UpdateTargets::SingleGraph)
+                    lexer_.fail("update templates must write to one graph");
+                lexer_.charge_update(sizeof(detail::UpdateTemplate) + graph.size(), 2);
+                found = op.writes.try_emplace(std::string(graph)).first;
             }
-            selected = position->second;
+            selected = &found->second;
         }, [&](const Query::Pattern& pattern) {
-            auto& op = operations[selected];
-            (insert ? op.insert : op.remove).push_back(pattern);
+            (insert ? selected->insert : selected->remove).push_back(pattern);
         });
-        if (operations.size() == first) operations.emplace_back();  // Empty DATA block.
-        if (!insert || targets.size() < 2) return;
+    }
 
-        // Managed graphs have separate blank-node namespaces. A shared label
-        // across targets cannot be represented as one resource in this format.
-        std::unordered_map<std::string_view, std::size_t> blanks;
-        for (auto i = first; i < operations.size(); ++i) {
-            for (const auto& pattern : operations[i].insert) {
+    void check_template_blanks(const detail::UpdateOperation& op) {
+        if (op.writes.size() < 2) return;
+        // One label within an INSERT template denotes one blank per solution.
+        // Managed snapshots currently have independent blank-node namespaces.
+        std::unordered_map<std::string_view, std::string_view> blanks;
+        for (const auto& [graph, block] : op.writes) {
+            for (const auto& pattern : block.insert) {
                 for (const auto* term : {&pattern.subject, &pattern.object}) {
                     if (!term->text.starts_with("_:")) continue;
-                    const auto [position, added] = blanks.try_emplace(term->text, i);
+                    const auto [position, added] = blanks.try_emplace(term->text, graph);
                     if (added) lexer_.charge_update(sizeof(*position), 2);
-                    else if (position->second != i) lexer_.fail("DATA blank label shared across target graphs");
+                    else if (position->second != graph) lexer_.fail("blank label shared across target graphs");
                 }
             }
         }
-    }
-
-    std::vector<Query::Pattern> parse_update_template(bool variables, bool blank, std::string_view fallback,
-                                                      std::optional<std::string>& target) {
-        allow_blank_ = blank;
-        auto root = group(0);
-        allow_blank_ = false;
-        return update_patterns(*root, variables, fallback, target);
     }
 
     std::vector<Query::Pattern> parse_template(bool variables, bool blank) {

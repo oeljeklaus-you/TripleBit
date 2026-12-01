@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <random>
@@ -91,18 +92,18 @@ private:
 // views. Only bindings originating there address an existing local blank.
 class UpdateBlankOrigins {
 public:
-    UpdateBlankOrigins(const detail::UpdateOperation& op, detail::UpdateTargets targets)
-        : dataset_(op.read_graph.has_value() || (op.where && op.where->has_dataset_clause())) {
-        if (op.read_graph || !dataset_ || targets != detail::UpdateTargets::Dataset) return;
+    UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets)
+        : dataset_(op.where && (op.read_graph != graph || op.where->has_dataset_clause())) {
+        if (!dataset_ || !op.where->has_dataset_clause() || targets != detail::UpdateTargets::Dataset) return;
         const auto& query = *op.where;
         for (std::size_t i = 0; i < query.from_graphs.size(); ++i) {
-            if (query.from_graphs[i] != op.target_graph) continue;
+            if (query.from_graphs[i] != graph) continue;
             std::string prefix(query.from_named.empty() ? std::string_view{} : detail::default_blank_scope);
             if (query.from_graphs.size() > 1) prefix += detail::merged_blank_scope(i);
             local_.push_back(std::move(prefix));
         }
         for (std::size_t i = 0; i < query.from_named.size(); ++i) {
-            if (query.from_named[i] == op.target_graph) local_.push_back(detail::named_blank_scope(i));
+            if (query.from_named[i] == graph) local_.push_back(detail::named_blank_scope(i));
         }
     }
 
@@ -160,32 +161,49 @@ std::string new_blank_scope() {
 Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> operations, bool disk,
                                          const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets) {
     Store::UpdateResult result;
-    std::optional<std::string> prefix;
-    std::uint64_t sequence = 0;
-    for (const auto& operation : operations) {
-        StagedTriples removals(disk && !operation.remove.empty()), insertions(disk && !operation.insert.empty());
-        const bool blanks = std::any_of(operation.insert.begin(), operation.insert.end(), [](const auto& pattern) {
-            return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
-        });
-        if (blanks && !prefix) prefix = new_blank_scope();
-        const UpdateBlankOrigins origins(operation, targets);
-        const bool foreign = operation.read_graph || (operation.where && operation.where->has_dataset_clause());
-        const auto imported_scope = foreign && !operation.insert.empty() ? new_blank_scope() : std::string{};
+    struct Stage {
+        Stage(const std::string& name, const UpdateTemplate& tmpl, bool remove_disk, bool insert_disk,
+              UpdateBlankOrigins blank_origins, std::string imported_scope)
+            : graph(name), block(tmpl), removals(remove_disk), insertions(insert_disk),
+              origins(std::move(blank_origins)), imported(std::move(imported_scope)) {}
+        const std::string& graph;
+        const UpdateTemplate& block;
+        StagedTriples removals, insertions;
+        UpdateBlankOrigins origins;
+        std::string imported;
+    };
+    for (const auto& op : operations) {
+        std::deque<Stage> stages;
+        bool blanks = false;
+        for (const auto& [graph, block] : op.writes) {
+            const bool foreign = op.where && (op.read_graph != graph || op.where->has_dataset_clause());
+            stages.emplace_back(graph, block, disk && !block.remove.empty(), disk && !block.insert.empty(),
+                                UpdateBlankOrigins(op, graph, targets),
+                                foreign && !block.insert.empty() ? new_blank_scope() : std::string{});
+            blanks |= std::any_of(block.insert.begin(), block.insert.end(), [](const auto& pattern) {
+                return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
+            });
+        }
+        const auto prefix = blanks ? new_blank_scope() : std::string{};
+        std::uint64_t sequence = 0;
         const std::vector<std::string> empty;
-        const auto& columns = operation.where ? operation.where->projection : empty;
-        const auto stage = [&](const Store::Row& row) {
+        const auto& columns = op.where ? op.where->projection : empty;
+        const auto stage_row = [&](const Store::Row& row) {
             std::string scope;
             if (blanks) {
                 if (sequence == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("blank node scope exhausted");
-                scope = *prefix + std::to_string(++sequence) + '_';
+                scope = prefix + std::to_string(++sequence) + '_';
             }
-            instantiate(operation.remove, columns, row, {}, removals.output(), origins);
-            instantiate(operation.insert, columns, row, scope, insertions.output(), origins, imported_scope);
+            for (auto& stage : stages) {
+                instantiate(stage.block.remove, columns, row, {}, stage.removals.output(), stage.origins);
+                instantiate(stage.block.insert, columns, row, scope, stage.insertions.output(), stage.origins, stage.imported);
+            }
         };
-        if (operation.where) select(operation.target_graph, *operation.where, stage);
-        else stage({});
-        result.deleted += removals.apply(apply, operation.target_graph, Store::Edit::Delete);
-        result.inserted += insertions.apply(apply, operation.target_graph, Store::Edit::Insert);
+        if (op.where) select(op.read_graph, *op.where, stage_row);
+        else stage_row({});
+        // The solution set precedes every write, and all deletes precede inserts.
+        for (auto& stage : stages) result.deleted += stage.removals.apply(apply, stage.graph, Store::Edit::Delete);
+        for (auto& stage : stages) result.inserted += stage.insertions.apply(apply, stage.graph, Store::Edit::Insert);
     }
     return result;
 }

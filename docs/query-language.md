@@ -373,8 +373,9 @@ GRAPH skips missing graphs. Managed requests
 support multiple fixed targets within a single INSERT DATA or DELETE DATA
 block. Repeated GRAPH blocks for the same graph share blank labels inside an
 INSERT DATA operation. A label shared by different target graphs is rejected
-because managed graphs store blank nodes in separate namespaces. WHERE
-templates currently use a single target. USING and USING NAMED select existing
+because managed graphs store blank nodes in separate namespaces. DELETE and INSERT templates can name several fixed graphs in one operation.
+The engine evaluates WHERE once, stages every target's changes, then applies
+all deletions followed by all insertions. USING and USING NAMED select existing
 source graphs from the current transaction view. A blank bound from the target
 addresses its existing node. Blank bindings imported from another graph get
 fresh target identities on insertion and cannot delete target-local nodes.

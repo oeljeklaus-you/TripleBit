@@ -1736,6 +1736,44 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_multi_target_templates() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset initial(build("<s> <p> <x> . <t> <p> <y> ."));
+    initial.add_graph("<g>", build("<s> <p> <x> ."));
+    initial.add_graph("<h>", triplebit::Store{});
+    DatasetStore::create(path, initial);
+    const auto old = DatasetStore::open(path);
+    std::istringstream request(
+        "DELETE { ?s <p> ?v . GRAPH <g> { ?s <p> ?v } } "
+        "INSERT { ?s <done> ?v . GRAPH <h> { ?s <copy> ?v } "
+        "GRAPH <g> { ?s <p> ?v . _:b <owner> ?s } GRAPH <g> { _:b <value> ?v } } "
+        "WHERE { ?s <p> ?v }; "
+        "WITH <g> INSERT { GRAPH <h> { ?s <after> ?v } ?s <seen> ?v } WHERE { ?s <p> ?v }");
+    auto tx = DatasetStore::begin(path);
+    const auto counts = tx.apply_sparql(request);
+    require(counts.deleted == 3 && counts.inserted == 14, "one solution set drives every delete and insert target");
+    const auto pending = dataset_contents(tx.view());
+    require(pending[0].size() == 2 && pending[1].size() == 12, "read own staged multi-target results");
+    require(dataset_contents(old) == dataset_contents(DatasetStore::open(path)), "pending graph updates are private");
+    tx.commit();
+    const auto reopened = DatasetStore::open(path);
+    require(dataset_contents(reopened) == pending && reopened.ask(parse(
+        "ASK { <s> <done> <x> . <t> <done> <y> . GRAPH <g> { <s> <p> <x> . <t> <seen> <y> . "
+        "?b <owner> <s> . ?b <value> <x> . ?c <owner> <t> . ?c <value> <y> . FILTER(!sameTerm(?b, ?c)) } "
+        "GRAPH <h> { <s> <copy> <x> . <s> <after> <x> . <t> <copy> <y> . <t> <after> <y> } }")),
+        "reopen preserves each graph and creates a fresh template blank per solution");
+    const auto head = read(path / "HEAD");
+    auto invalid = DatasetStore::begin(path);
+    std::istringstream bad("CLEAR ALL; INSERT { GRAPH <g> { ?s <p> ?v } GRAPH <unknown> { ?s <p> ?v } } WHERE { ?s <p> ?v }");
+    require_error<std::invalid_argument>([&] { invalid.apply_sparql(bad); }, "unknown template target aborts the request");
+    require_error<std::logic_error>([&] { invalid.commit(); }, "multi-target failure closes transaction");
+    require(head == read(path / "HEAD") && dataset_contents(DatasetStore::open(path)) == pending,
+            "failed request cannot publish any prior operation");
+}
+
 void managed_update_sources() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3225,6 +3263,7 @@ int main(int argc, char** argv) {
         managed_dataset_transactions();
         managed_dataset_sparql_updates();
         managed_update_sources();
+        managed_multi_target_templates();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();
