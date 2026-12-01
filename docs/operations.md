@@ -1,0 +1,89 @@
+# Linux release operations
+
+The Linux x86-64 release ships a native CLI, a universal Python wheel, a
+source revision and build dependency versions in `manifest.json`. The native
+CLI links the distribution's C++ runtime, OpenSSL libcrypto and PCRE2-8.
+Use a runtime compatible with the Ubuntu 24.04 build or rebuild the same
+revision on the target Linux distribution. Source builds for macOS remain
+covered by CI. The wheel requires Python 3.10 or newer.
+
+## Install and start
+
+Download the archive, wheel and SHA256SUMS from the same GitHub release.
+From their directory run:
+
+```sh
+sha256sum -c SHA256SUMS
+mkdir triplebit-0.1.0
+tar xzf TripleBit-0.1.0-linux-x86_64.tar.gz -C triplebit-0.1.0
+cd triplebit-0.1.0
+python3 -m venv env
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.1.0-py3-none-any.whl
+mkdir -p data
+printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
+env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
+```
+
+Use the service account that owns the data directory. Keep the executable
+and wheel in the versioned deployment directory. Keep snapshots, their WAL
+directories and backups on a durable filesystem. A service manager can
+restart the foreground process with the same working directory and paths.
+The default endpoint is read-only. Enable writes explicitly with
+`--allow-update`. An authenticated application on the same host can call
+the loopback endpoint. Restrict local access to trusted processes.
+
+Use `curl -H 'Content-Type: application/sparql-query' --data-binary 'ASK { ?s ?p ?o }' http://127.0.0.1:7878/v1/sparql`
+for a read probe. Scrape `/v1/metrics` for request latency, volume, errors,
+memory, spill and WAL. Configure a scratch directory through `TMPDIR` and
+provision temporary disk capacity for large sorts and checkpoints.
+
+## Backup and restore
+
+```sh
+bin/triplebit backup data/graph.tb backup-001.tb
+bin/triplebit verify backup-001.tb
+bin/triplebit restore backup-001.tb data/restored.tb
+bin/triplebit verify data/restored.tb
+printf 'SELECT ?s ?p ?o { ?s ?p ?o } ORDER BY ?s ?p ?o' | bin/triplebit query data/restored.tb -
+```
+
+Use a fresh path for each backup and for the restore target. The backup
+captures a committed generation including visible WAL edits. A restored
+database can be verified and queried independently while the original
+database continues to change. Record application-level expected counts or
+result digests at the backup generation. For cutover, stop accepting writes,
+verify the intended recovery point, and start the service on the restored
+path. A checkpoint merges committed WAL into the base snapshot; monitor
+`triplebit_wal_segments` and free disk space when scheduling checkpoints.
+
+## Upgrade and roll back
+
+Quiesce writers, take a verified backup and retain the previous distribution.
+Use the new CLI to run `bin/triplebit pack data/graph.tb data/upgraded.tb`.
+Pack reads the committed source, including WAL, and writes a separate v5
+snapshot. Run `verify` and compare application queries against the original
+before pointing the new service at the upgraded path. To roll back before
+accepting new writes, restart the previous service on its original snapshot.
+After new writes, reconcile or replay them before switching the write target.
+See [snapshot compatibility](snapshot-format.md) and [SDK compatibility](http.md#protocol-v1).
+
+## Reproduce and validate
+
+Install a C++20 compiler, GNU Make, pkg-config, PCRE2 and OpenSSL development
+headers, Python, pip, setuptools and wheel. From a checkout run:
+
+```sh
+rev=$(git rev-parse HEAD)
+python3 tools/release.py --ref "$rev" --output /tmp/triplebit-dist-1
+python3 tools/release.py --ref "$rev" --output /tmp/triplebit-dist-2
+diff -r /tmp/triplebit-dist-1 /tmp/triplebit-dist-2
+python3 tests/release_operations.py /tmp/triplebit-dist-1 "$rev"
+```
+
+The release job builds the same Git revision twice in separate clean source
+and build directories on one toolchain, compares every output byte, and
+runs the installation, SDK and operations drill against the archive. The
+drill migrates a v3 database with pending WAL, captures a live backup, edits
+and checkpoints the source, then compares every restored triple. The release
+job publishes the validated archive, wheel and checksums after the build
+and sanitizer jobs pass.

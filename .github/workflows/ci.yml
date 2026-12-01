@@ -102,3 +102,64 @@ jobs:
           make test CXX=clang++
           CXXFLAGS="-std=c++20 -Wall -Wextra -Wpedantic -O1 -g
           -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+  release-artifacts:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up the wheel build tools
+        run: python -m pip install setuptools==75.8.0 wheel==0.45.1
+      - id: version
+        run: |
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          if git diff --quiet HEAD^ HEAD -- VERSION; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rebuild twice and compare release bytes
+        run: |
+          python tools/release.py --output dist/first
+          python tools/release.py --output dist/second
+          diff -r dist/first dist/second
+      - name: Verify deployment, migration, backup and restoration from the release
+        run: python tests/release_operations.py dist/first "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-linux-x86_64-${{ github.sha }}
+          path: dist/first/
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build, sanitizer, release-artifacts]
+    if: needs.release-artifacts.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: triplebit-linux-x86_64-${{ github.sha }}
+          path: dist
+      - name: Publish the verified version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.release-artifacts.outputs.version }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "TripleBit $RELEASE_VERSION" --notes "Linux CLI and Python SDK from commit $GITHUB_SHA. Verify with SHA256SUMS." \
+            *.tar.gz *.whl SHA256SUMS
