@@ -1,0 +1,201 @@
+#include "wal_changes.hpp"
+#include "scratch_index_file.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <stdexcept>
+
+namespace triplebit::detail {
+
+// Internal separators hold the first key of their right child; only leaves
+// carry user entries. Leaf links allow scans to advance without a stack.
+struct WalChanges::Tree {
+    struct Entry { Triple key; std::uint64_t value; };
+    struct Page {
+        std::uint64_t link = 0;  // leftmost child or the next leaf
+        std::uint32_t count = 0;
+        std::uint32_t leaf = 1;
+        std::array<Entry, 31> entries{};
+    };
+
+    ScratchIndexFile file;
+    std::uint64_t root = 1, pages = 0;
+    std::size_t count = 0;
+
+    Tree() { append(Page{}); }
+    Tree(const Tree& other) : root(other.root), pages(other.pages), count(other.count) {
+        file.copy_from(other.file, pages * sizeof(Page));
+    }
+
+    Page read(std::uint64_t id) const {
+        Page page;
+        file.read((id - 1) * sizeof(Page), &page, sizeof(page));
+        return page;
+    }
+    void write(std::uint64_t id, const Page& page) {
+        file.write((id - 1) * sizeof(Page), &page, sizeof(page));
+    }
+    std::uint64_t append(const Page& page) {
+        if (pages >= static_cast<std::uint64_t>(std::numeric_limits<off_t>::max()) / sizeof(Page))
+            throw std::length_error("WAL overlay scratch file too large");
+        write(++pages, page);
+        return pages;
+    }
+    static std::size_t lower(const Page& page, const Triple& key) {
+        return std::lower_bound(page.entries.begin(), page.entries.begin() + page.count, key,
+            [](const Entry& entry, const Triple& needle) { return entry.key < needle; }) - page.entries.begin();
+    }
+    static std::size_t branch(const Page& page, const Triple& key) {
+        const auto i = lower(page, key);
+        return i + (i < page.count && page.entries[i].key == key);
+    }
+    static std::uint64_t child(const Page& page, std::size_t i) {
+        return i == 0 ? page.link : page.entries[i - 1].value;
+    }
+    static void insert(Page& page, std::size_t i, const Entry& entry) {
+        std::move_backward(page.entries.begin() + i, page.entries.begin() + page.count,
+                           page.entries.begin() + page.count + 1);
+        page.entries[i] = entry;
+        ++page.count;
+    }
+    std::uint64_t leaf_for(const Triple& key, Page& page) const {
+        auto id = root;
+        for (;;) {
+            page = read(id);
+            if (page.leaf) return id;
+            id = child(page, branch(page, key));
+        }
+    }
+
+    // Split a full child before descending, so the parent always has room.
+    void split(Page& parent, std::size_t slot, std::uint64_t id, Page& left) {
+        const auto middle = left.count / 2;
+        const auto separator = left.entries[middle];
+        const auto first = middle + (left.leaf == 0);
+        Page right;
+        right.leaf = left.leaf;
+        right.link = left.leaf ? left.link : separator.value;
+        right.count = left.count - first;
+        std::copy_n(left.entries.begin() + first, right.count, right.entries.begin());
+        const auto right_id = append(right);
+        left.count = middle;
+        if (left.leaf) left.link = right_id;
+        write(id, left);
+        insert(parent, slot, {separator.key, right_id});
+    }
+
+    void set(const Triple& key, bool inserted) {
+        auto id = root;
+        auto page = read(id);
+        if (page.count == page.entries.size()) {
+            Page parent;
+            parent.leaf = 0;
+            parent.link = id;
+            split(parent, 0, id, page);
+            root = append(parent);
+            id = root;
+            page = parent;
+        }
+        while (!page.leaf) {
+            auto slot = branch(page, key);
+            auto next_id = child(page, slot);
+            auto next = read(next_id);
+            if (next.count == next.entries.size()) {
+                split(page, slot, next_id, next);
+                write(id, page);
+                if (key >= page.entries[slot].key) {
+                    next_id = page.entries[slot].value;
+                    next = read(next_id);
+                }
+            }
+            id = next_id;
+            page = next;
+        }
+        const auto i = lower(page, key);
+        if (i == page.count || page.entries[i].key != key) {
+            insert(page, i, {key, inserted});
+            ++count;
+        } else {
+            page.entries[i].value = inserted;
+        }
+        write(id, page);
+    }
+};
+
+std::size_t WalChanges::size() const { return tree_ ? tree_->count : small_.size(); }
+std::size_t WalChanges::insert_workspace() const { return size() < inline_limit ? 128 : 0; }
+
+std::optional<bool> WalChanges::find(const Triple& key) const {
+    if (!tree_) {
+        const auto it = small_.find(key);
+        if (it == small_.end()) return {};
+        return it->second;
+    }
+    Tree::Page page;
+    tree_->leaf_for(key, page);
+    const auto i = Tree::lower(page, key);
+    if (i == page.count || page.entries[i].key != key) return {};
+    return page.entries[i].value != 0;
+}
+
+void WalChanges::set(const Triple& key, bool inserted) {
+    if (!tree_ && (small_.size() < inline_limit || small_.contains(key))) {
+        small_.insert_or_assign(key, inserted);
+        return;
+    }
+    if (!tree_) {
+        auto spilled = std::make_shared<Tree>();
+        for (const auto& [triple, present] : small_) spilled->set(triple, present);
+        tree_ = std::move(spilled);
+        small_.clear();
+    } else if (tree_.use_count() > 1) {
+        tree_ = std::make_shared<Tree>(*tree_);
+    }
+    tree_->set(key, inserted);
+}
+
+WalChanges::Cursor WalChanges::lower_bound(const Triple& key) const {
+    Cursor result;
+    if (!tree_) {
+        result.small_ = true;
+        result.current_ = small_.lower_bound(key);
+        result.end_ = small_.end();
+    } else {
+        result.tree_ = tree_.get();
+        Tree::Page page;
+        result.leaf_ = tree_->leaf_for(key, page);
+        result.next_leaf_ = page.link;
+        result.slot_ = Tree::lower(page, key);
+        result.count_ = page.count;
+    }
+    return result;
+}
+
+bool WalChanges::Cursor::next(Triple& key, bool& inserted) {
+    if (small_) {
+        if (current_ == end_) return false;
+        key = current_->first;
+        inserted = current_->second;
+        ++current_;
+        return true;
+    }
+    if (!tree_) return false;
+    if (slot_ == count_) {
+        if (!next_leaf_) return false;
+        leaf_ = next_leaf_;
+        const auto page = tree_->read(leaf_);
+        next_leaf_ = page.link;
+        count_ = page.count;
+        slot_ = 0;
+    }
+    Tree::Entry entry;
+    const auto offset = (leaf_ - 1) * sizeof(Tree::Page) + offsetof(Tree::Page, entries) + slot_ * sizeof(entry);
+    tree_->file.read(offset, &entry, sizeof(entry));
+    ++slot_;
+    key = entry.key;
+    inserted = entry.value != 0;
+    return true;
+}
+
+}  // namespace triplebit::detail

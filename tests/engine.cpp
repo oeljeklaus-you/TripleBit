@@ -1943,8 +1943,12 @@ void bounded_sparql_updates() {
             "bounded SPARQL publishes an ordinary WAL readable by both modes");
 
     auto failed = Store::begin_disk(path, budget);
-    std::istringstream too_many_changes("INSERT DATA { <urn:abort> <urn:p> <urn:o> }; CLEAR DEFAULT");
-    require_error([&] { failed.apply_sparql(too_many_changes); }, "too many changes abort bounded SPARQL");
+    std::istringstream clear_all("INSERT DATA { <urn:abort> <urn:p> <urn:o> }; CLEAR DEFAULT");
+    const auto cleared = failed.apply_sparql(clear_all);
+    require(cleared.inserted == 1 && cleared.deleted == 15003 && failed.view().size() == 0,
+            "bounded CLEAR stages all deletions in a spilled overlay");
+    std::istringstream oversized("# " + std::string(budget, 'x') + "\nCLEAR DEFAULT");
+    require_error([&] { failed.apply_sparql(oversized); }, "oversized request aborts a transaction after spill");
     bool closed = false;
     try {
         failed.commit();
@@ -2664,8 +2668,10 @@ void bounded_writes() {
     for (int i = 0; i < 300; ++i) too_many << "<urn:overflow" << i << "> <urn:p> <urn:hub> .\n";
     std::istringstream overflow(too_many.str());
     std::istringstream first_delete("<urn:n0> <urn:p> <urn:hub> .");
-    require_error([&] { Store::update_snapshot(path, first_delete, overflow, budget); },
-                  "bounded update rejects an oversized delta");
+    auto large = Store::begin_disk(path, budget);
+    require(large.apply(first_delete, Store::Edit::Delete) == 1 && large.apply(overflow, Store::Edit::Insert) == 300,
+            "bounded transaction spills a large mixed delta");
+    large.rollback();
     auto malformed = Store::begin_disk(path, budget);
     std::istringstream malformed_input("<urn:valid> <urn:p> <urn:hub> .\n<urn:unfinished>");
     require_error([&] { malformed.apply(malformed_input, Store::Edit::Insert); },
@@ -2749,10 +2755,49 @@ void spilled_wal_term_index() {
     require(run(pinned, all) == run(build(prefix), all), "old view retains its dictionary through index growth");
     const auto replayed = Store::open_disk(path, budget);
     require(run(replayed, all) == expected, "replay resolves every short term within the same budget");
-    // The change arrays fit here, while another vector for 2400 lexical entries would not.
+    // Exercise the bounded checkpoint independently of the writer budget.
     Store::checkpoint(path, 208 * 1024);
     require(Store::verify(path) == 800 && run(Store::open_disk(path, budget), all) == expected,
             "checkpoint preserves dictionary order and every triple after index spill");
+}
+
+void spilled_triple_overlay() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "triple-overlay.tb";
+    constexpr std::size_t budget = 256 * 1024;
+    const auto line = [](int i) {
+        return "<s:" + std::to_string(i % 97) + "> <p:" + std::to_string(i % 7) + "> <o:" +
+               std::to_string(i) + "> .\n";
+    };
+    std::string base, inserts, deletes, restore, expected;
+    for (int j = 0; j < 4000; ++j) {
+        const int i = (997 * j) % 4000;
+        const auto triple = line(i);
+        if (i % 4 == 0) base += triple;
+        inserts += triple;
+        if (i % 5 == 0) deletes += triple;
+        if (i % 10 == 0) restore += triple;
+        if (i % 5 != 0 || i % 10 == 0) expected += triple;
+    }
+    const auto all = parse("SELECT ?s ?p ?o { ?s ?p ?o }");
+    build(base).save(path);
+    auto tx = Store::begin_disk(path, budget);
+    std::istringstream add(inserts), erase(deletes), again(restore);
+    require(tx.apply(add, Store::Edit::Insert) == 3000, "spill inserts across internal and leaf splits");
+    auto pinned = tx.view();
+    require(tx.apply(erase, Store::Edit::Delete) == 800 && tx.apply(again, Store::Edit::Insert) == 400,
+            "update spilled base and overlay keys across multiple batches");
+    const auto result = tx.commit();
+    require(result.inserted == 3400 && result.deleted == 800 && run(pinned, all) == run(build(inserts), all),
+            "pinned spilled overlay remains isolated through tag changes and commit");
+    const auto eager = build(expected);
+    const auto disk = Store::open_disk(path, budget);
+    for (const auto& query : {all, parse("SELECT ?o { <s:7> <p:6> ?o }"), parse("SELECT ?s { ?s <p:2> <o:2> }")})
+        require(run(disk, query) == run(eager, query), "indexed and full scans agree with the eager multiset");
+    Store::checkpoint(path, budget);
+    require(Store::verify(path) == eager.size() && run(Store::open_disk(path, budget), all) == run(eager, all),
+            "checkpoint merges spilled insertions and tombstones into both snapshot indexes");
 }
 
 void large_wal_batch() {
@@ -2998,6 +3043,7 @@ int main() {
         spilled_wal_terms();
         fork_spilled_wal_dictionary();
         spilled_wal_term_index();
+        spilled_triple_overlay();
         bounded_checkpoints();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

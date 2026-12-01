@@ -1,6 +1,7 @@
 #pragma once
 
 #include "wal_dictionary.hpp"
+#include "wal_changes.hpp"
 
 #include <triplebit.hpp>
 
@@ -11,7 +12,6 @@
 
 namespace triplebit::detail {
 
-using Triple = std::array<Id, 3>;
 struct Snapshot;
 
 class Graph {
@@ -125,9 +125,8 @@ private:
     bool canonical_terms_ = true;
     std::shared_ptr<const Disk> disk_;
     std::size_t memory_budget_ = 0;
-    using Changes = std::map<Triple, bool>;
     WalDictionary wal_terms_;
-    Changes disk_changes_;
+    WalChanges disk_changes_;
     std::uint64_t disk_insertions_ = 0;
 };
 
@@ -177,7 +176,7 @@ private:
     std::uint64_t disk_bucket_ = 0, disk_bucket_end_ = 0;
     std::uint64_t disk_post_ = 0, disk_post_end_ = 0;
     bool disk_posting_ = false, disk_incoming_ = false;
-    Changes::const_iterator overlay_, overlay_end_;
+    std::optional<WalChanges::Cursor> overlay_;
 };
 
 }  // namespace triplebit::detail

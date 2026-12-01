@@ -1259,7 +1259,10 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     Graph::Cursor cursor;
     std::vector<Change> changes;
     changes.reserve(graph.disk_changes_.size());
-    for (const auto& [triple, inserted] : graph.disk_changes_) {
+    auto pending = graph.disk_changes_.lower_bound({});
+    Triple triple{};
+    bool inserted;
+    while (pending.next(triple, inserted)) {
         cursor.reset(base, triple);
         Triple found{};
         if (cursor.next(found) != inserted) changes.push_back({triple, inserted ? 1 : -1});
@@ -1648,15 +1651,14 @@ Id Snapshot::add_disk_term(Graph& graph, const std::string& term) {
 }
 
 void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge) {
-    auto position = graph.disk_changes_.find(triple);
-    if (position == graph.disk_changes_.end()) {
-        charge(128);
-        graph.disk_changes_.emplace(triple, inserted);
+    const auto previous = graph.disk_changes_.find(triple);
+    if (previous) {
+        if (*previous == inserted) invalid("repeated effective WAL operation");
+        if (*previous) --graph.disk_insertions_;
     } else {
-        if (position->second == inserted) invalid("repeated effective WAL operation");
-        if (position->second) --graph.disk_insertions_;
-        position->second = inserted;
+        charge(graph.disk_changes_.insert_workspace());
     }
+    graph.disk_changes_.set(triple, inserted);
     if (inserted) {
         if (graph.triple_count_ == std::numeric_limits<std::uint64_t>::max()) invalid("WAL triple count overflow");
         ++graph.disk_insertions_;
@@ -1705,7 +1707,7 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
         bool present = false;
         if (std::find(triple.begin(), triple.end(), 0) == triple.end()) {
             const auto pending = graph.disk_changes_.find(triple);
-            if (pending != graph.disk_changes_.end()) present = pending->second;
+            if (pending) present = *pending;
             else {
                 cursor.reset(graph, triple);
                 Triple found{};

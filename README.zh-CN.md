@@ -107,7 +107,7 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 `profile` 按纳秒报告计划、扫描、JOIN、过滤、分组、聚合、排序和结果回调等阶段的耗时。嵌套算子的耗时只计入当前阶段。并行阶段按协调线程经过的时间统计，包含等待工作线程的时间。
 
-内存预算约束数据库工作区。进程峰值 RSS 还受到运行时、调用方保留的结果等因素影响。磁盘模式先按分组键排序，再逐组聚合。组内去重保留每个值的首次出现顺序，去重和恢复顺序都能溢写。WAL 覆盖层、归并所需的当前记录、`GROUP_CONCAT` 的结果字符串和属性路径的访问集合仍须放进预算。
+内存预算约束数据库工作区。进程峰值 RSS 还受到运行时、调用方保留的结果等因素影响。磁盘模式先按分组键排序，再逐组聚合。组内去重保留每个值的首次出现顺序，去重和恢复顺序都能溢写。WAL 段目录、归并所需的当前记录、`GROUP_CONCAT` 的结果字符串和属性路径的访问集合仍须放进预算。
 
 `query` 和 `profile` 支持 `--timeout-ms N`。数据库打开和查询解析完成后开始计时，到期时请求取消执行。超时命令返回非零退出码，流式 `SELECT` 可能已输出部分结果。
 
@@ -128,7 +128,7 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 内存事务脚本可以用 `SPARQL changes.ru` 加载更新请求。它与脚本中的其他修改共用一次提交，后续语句可读取这些修改。默认图始终存在，`CLEAR DEFAULT` 和 `DROP DEFAULT` 都会清空其中的三元组。
 
-`insert`、`delete`、`update`、`sparql-update`、`transaction` 和 `checkpoint` 在 v5 上支持 `--memory-mib`。限内存 SPARQL Update 可以单独执行，也可以作为显式事务中的 `SPARQL` 语句。模板结果先写入临时文件，再按先删后插的顺序应用。请求解析、待提交增量和已提交 WAL 覆盖层仍须放进预算。限内存检查点逐块构建替换快照，需要额外的临时磁盘空间。
+`insert`、`delete`、`update`、`sparql-update`、`transaction` 和 `checkpoint` 在 v5 上支持 `--memory-mib`。限内存 SPARQL Update 可以单独执行，也可以作为显式事务中的 `SPARQL` 语句。模板结果先写入临时文件，再按先删后插的顺序应用。待提交增量和回放的三元组增删记录均可溢写。请求解析、单条记录及 WAL 段目录仍须放进预算。限内存检查点逐块构建替换快照，需要额外的临时磁盘空间。
 
 `USING` 和 `USING NAMED` 可从 `--named-graph '<iri>' source.tb` 注册的快照中选择更新的读取来源。由 `WHERE` 匹配生成的写入提交到目标快照。导入的空白节点使用独立身份。
 

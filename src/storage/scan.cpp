@@ -63,8 +63,6 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     if (graph.disk_) {
         const auto& disk = *graph.disk_;
         const auto [s, p, o] = terms;
-        overlay_ = s == 0 ? graph.disk_changes_.begin() : graph.disk_changes_.lower_bound({s, 0, 0});
-        overlay_end_ = graph.disk_changes_.end();
         disk_bucket_end_ = disk.count(Disk::Buckets);
         if (p != 0) {
             disk_bucket_ = disk.lower(Disk::Buckets, 0, disk_bucket_end_, 0, p);
@@ -112,7 +110,7 @@ bool Graph::Cursor::next(Triple& triple) {
             const auto [key, value] = block.decode(offset);
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
-            if (disk && graph_->disk_changes_.contains(triple)) continue;
+            if (disk && graph_->disk_changes_.find(triple).has_value()) continue;
             if (stats_) ++stats_->rows;
             return true;
         }
@@ -236,13 +234,16 @@ bool Graph::Cursor::next_disk_bucket() {
 }
 
 bool Graph::Cursor::next_overlay(Triple& triple) {
-    while (overlay_ != overlay_end_) {
-        const auto& [candidate, inserted] = *overlay_;
-        if (filter[0] != 0 && candidate[0] != filter[0]) break;
-        ++overlay_;
-        if (!inserted || (filter[1] != 0 && candidate[1] != filter[1]) ||
-            (filter[2] != 0 && candidate[2] != filter[2])) continue;
-        triple = candidate;
+    const auto [s, p, o] = filter;
+    if (!overlay_) {
+        overlay_ = graph_->disk_changes_.lower_bound({s, s ? p : 0, s && p ? o : 0});
+    }
+    bool inserted;
+    while (overlay_->next(triple, inserted)) {
+        if (s && triple[0] != s) break;
+        if (s && p && triple[1] != p) break;
+        if (s && p && o && triple[2] != o) break;
+        if (!inserted || (p && triple[1] != p) || (o && triple[2] != o)) continue;
         if (stats_) ++stats_->rows;
         return true;
     }

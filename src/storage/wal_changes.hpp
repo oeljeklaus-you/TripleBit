@@ -1,0 +1,43 @@
+#pragma once
+
+#include <triplebit.hpp>
+
+#include <array>
+#include <map>
+#include <memory>
+#include <optional>
+
+namespace triplebit::detail {
+
+using Triple = std::array<Id, 3>;
+
+// The latest insert/delete tag per triple, ordered by subject, predicate, object.
+class WalChanges {
+    using Small = std::map<Triple, bool>;
+    struct Tree;
+public:
+    class Cursor {
+    public:
+        bool next(Triple& key, bool& inserted);
+    private:
+        friend class WalChanges;
+        Small::const_iterator current_, end_;
+        const Tree* tree_ = nullptr;
+        std::uint64_t leaf_ = 0, next_leaf_ = 0;
+        std::size_t slot_ = 0, count_ = 0;
+        bool small_ = false;
+    };
+
+    std::size_t size() const;
+    std::size_t insert_workspace() const;
+    std::optional<bool> find(const Triple& key) const;
+    void set(const Triple& key, bool inserted);
+    Cursor lower_bound(const Triple& key) const;
+
+private:
+    static constexpr std::size_t inline_limit = 64;
+    Small small_;
+    std::shared_ptr<Tree> tree_;
+};
+
+}  // namespace triplebit::detail

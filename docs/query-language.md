@@ -364,8 +364,8 @@ On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
 in explicit transaction scripts. The bounded path evaluates WHERE against
 the transaction's current view or explicit sources and stages its instantiated
 templates in temporary files before applying deletions and then insertions.
-The parsed request, existing WAL overlay and effective changes must fit in
-the budget. A parsing, execution or budget error aborts the entire
+The parsed request must fit in the budget. Large sets of staged or replayed
+changes use an ordered scratch index. A parsing, execution or budget error aborts the entire
 transaction. The C++ entry points are `Store::sparql_update(path, request,
 budget)` and `Store::begin_disk(path, budget)` with `apply_sparql(request)`.
 
@@ -501,8 +501,8 @@ Each active scan cursor can retain one compressed chunk for reuse. Profile
 the cursor's cached chunk. Metadata and dictionary reads are separate.
 
 Committed WAL changes are merged with the base by a memory-budgeted
-overlay. If the WAL exceeds the budget, increase the budget or run
-`triplebit checkpoint graph.tb`. Chunk counts describe access to base
+overlay. Larger overlays use a temporary B+ tree keyed by subject, predicate
+and object. The segment catalogue and individual parser records must fit. Chunk counts describe access to base
 snapshot chunks. The returned row counts include changes from the overlay.
 
 The per-query budget reserves workspace for the plan and cursors, and bounds
@@ -568,16 +568,14 @@ checks triple membership against the disk snapshot, committed WAL
 changes, and edits already staged by the current transaction. Each
 successful commit publishes a single WAL segment.
 
-The existing WAL overlay, the staged delta and the parser workspace
-must fit in the budget. If they exceed it, the writer aborts the
-entire transaction before publication. Checkpointing reduces the
-committed WAL overlay. Transaction views are independent snapshots
-owned by the caller. Bulk build and SPARQL Update still use the eager
-storage path.
+The writer can spill both term indexes and effective triple changes to
+temporary files. Parser workspace, the segment catalogue and batch descriptors
+still count against the budget. Errors abort the transaction before publication.
+Transaction views retain their original overlay when subsequent writes change it.
 
 Use `triplebit checkpoint graph.tb --memory-mib 8` or
 `Store::checkpoint(path, bytes)` to compact an indexed v5 snapshot
 without opening the full graph in memory. The budget must still hold
-the committed WAL overlay and merge workspace. The checkpoint also
+the arrays used to order effective changes for the snapshot indexes. The checkpoint also
 uses temporary disk space for the replacement snapshot and index
 records.
