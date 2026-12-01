@@ -363,8 +363,10 @@ commits through the WAL of its bound snapshot. For C++, use
 For a managed dataset, use `triplebit dataset-update <dataset-dir> <request.ru|->`
 or `DatasetStore::Transaction::apply_sparql(request)`. A request may update
 different existing graphs in successive operations. Each operation targets the
-default graph, a fixed GRAPH IRI, or a WITH graph. WHERE sees earlier edits to
-its target, including edits made by the N-Triples API. An error rolls back the
+default graph, a fixed GRAPH IRI, or a WITH graph. An unqualified WHERE reads
+the default graph, or the WITH graph when specified. An explicit template
+GRAPH can direct writes to a different existing graph. Each read sees earlier
+edits, including changes staged by the N-Triples API. An error rolls back the
 whole transaction. CLEAR NAMED clears all named graphs and CLEAR ALL clears
 the default and named graphs. Both preserve the graph names. CLEAR SILENT
 GRAPH skips missing graphs. Managed requests

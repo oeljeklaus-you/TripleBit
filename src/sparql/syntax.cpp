@@ -473,9 +473,10 @@ public:
                 lexer_.fail("expected INSERT, DELETE, CLEAR or DROP DEFAULT");
             }
             if (template_target) op.target_graph = std::move(*template_target);
-            if (op.where && !op.where->has_dataset_clause() && match_graph != op.target_graph &&
-                (op.where->group || !op.where->patterns.empty())) {
-                lexer_.fail("WHERE reads a different graph than the write target; specify USING");
+            if (op.where && !op.where->has_dataset_clause() && match_graph != op.target_graph) {
+                if (targets == detail::UpdateTargets::Dataset) op.read_graph = std::move(match_graph);
+                else if (op.where->group || !op.where->patterns.empty())
+                    lexer_.fail("WHERE reads a different graph than the write target; specify USING");
             }
             if (!data) result.push_back(std::move(op));
             if (current_.empty()) break;

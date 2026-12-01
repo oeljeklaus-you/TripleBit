@@ -2440,7 +2440,12 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         const auto execute = [&](const detail::UpdateOperation& op) {
             detail::apply_updates(std::span(&op, 1), false,
                 [&](const std::string& graph, const Query& query, const auto& emit) {
-                    if (!query.has_dataset_clause()) return graph_view(graph).select(query, emit);
+                    if (!query.has_dataset_clause()) {
+                        const auto& source = op.read_graph ? *op.read_graph : graph;
+                        if (!state_->head.graphs.contains(source))
+                            throw std::invalid_argument("unknown dataset source graph: " + source);
+                        return graph_view(source).select(query, emit);
+                    }
                     Dataset sources(Store{});
                     const auto include = [&](const std::string& name) {
                         if (sources.named_.contains(name)) return;

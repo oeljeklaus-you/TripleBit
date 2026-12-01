@@ -24,6 +24,8 @@ struct UpdateOperation {
     std::vector<Query::Pattern> insert;
     std::optional<Query> where;
     std::string target_graph;
+    // A WHERE reading a different default graph from its template target.
+    std::optional<std::string> read_graph;
     enum class Scope { Graph, Named, All };
     Scope scope = Scope::Graph;
     bool silent = false;

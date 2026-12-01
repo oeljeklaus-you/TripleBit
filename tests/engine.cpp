@@ -1777,6 +1777,19 @@ void managed_update_sources() {
             "local blank identity survives direct, merged and named views; imported blank stays distinct");
     require(!actual.ask(parse("PREFIX : <urn:> ASK { GRAPH :dest { ?b :value :old } }")),
             "a target-local blank binding can delete the original triple");
+    auto cross = DatasetStore::begin(path);
+    std::istringstream request(
+        "PREFIX : <urn:> INSERT { GRAPH :dest { ?s :snapshot ?o } } WHERE { ?s :tag ?o }; "
+        "WITH :src INSERT { GRAPH :dest { ?b :fromSource :yes } } WHERE { ?b :tag :foreign }; "
+        "WITH :src DELETE { GRAPH :dest { ?b :protected :yes } } WHERE { ?b :tag :foreign }; "
+        "WITH :dest INSERT { GRAPH :src { ?s :fromDest ?o } } WHERE { ?s :snapshot ?o }");
+    const auto cross_result = cross.apply_sparql(request);
+    require(cross_result.deleted == 0 && cross_result.inserted == 3, "separate WHERE and write graphs use staged reads");
+    cross.commit();
+    require(DatasetStore::open(path).ask(parse("PREFIX : <urn:> ASK { GRAPH :dest { :default :snapshot :original . "
+              "?b :fromSource :yes . ?c :protected :yes . FILTER(!sameTerm(?b, ?c)) } "
+              "GRAPH :src { :default :fromDest :original } }")),
+            "explicit template graph overrides WITH for writing while preserving the active WHERE graph");
     auto failed = DatasetStore::begin(path);
     std::istringstream missing("PREFIX : <urn:> CLEAR ALL; INSERT { ?s :p ?o } USING :missing WHERE { ?s :p ?o }");
     const auto before = read(path / "HEAD");

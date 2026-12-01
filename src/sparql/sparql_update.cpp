@@ -92,8 +92,8 @@ private:
 class UpdateBlankOrigins {
 public:
     UpdateBlankOrigins(const detail::UpdateOperation& op, detail::UpdateTargets targets)
-        : dataset_(op.where && op.where->has_dataset_clause()) {
-        if (!dataset_ || targets != detail::UpdateTargets::Dataset) return;
+        : dataset_(op.read_graph.has_value() || (op.where && op.where->has_dataset_clause())) {
+        if (op.read_graph || !dataset_ || targets != detail::UpdateTargets::Dataset) return;
         const auto& query = *op.where;
         for (std::size_t i = 0; i < query.from_graphs.size(); ++i) {
             if (query.from_graphs[i] != op.target_graph) continue;
@@ -169,7 +169,7 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
         });
         if (blanks && !prefix) prefix = new_blank_scope();
         const UpdateBlankOrigins origins(operation, targets);
-        const bool foreign = operation.where && operation.where->has_dataset_clause();
+        const bool foreign = operation.read_graph || (operation.where && operation.where->has_dataset_clause());
         const auto imported_scope = foreign && !operation.insert.empty() ? new_blank_scope() : std::string{};
         const std::vector<std::string> empty;
         const auto& columns = operation.where ? operation.where->projection : empty;
