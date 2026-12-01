@@ -1,4 +1,5 @@
 #include <triplebit.hpp>
+#include <triplebit_search.hpp>
 #include "sparql/syntax.hpp"
 #include "storage/recovery_test.hpp"
 #include "storage/wal_dictionary.hpp"
@@ -3216,6 +3217,52 @@ void parallel_id_counts() {
 
 }
 
+void vector_retrieval() {
+    using triplebit::Store;
+    using triplebit::VectorIndex;
+    const TempDirectory temp;
+    const auto path = temp.path / "vectors.tb";
+    const auto embedding = [](std::string_view name, std::string_view coordinates) {
+        return "<" + std::string(name) + "> <vector> \"" + std::string(coordinates) +
+               "\"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .\n";
+    };
+    build(embedding("alpha", "[1,0]") + embedding("beta", "[2,0]") +
+          embedding("north", "[0,1]") + embedding("west", "[-1,0]")).save(path);
+    const auto query = triplebit::parse_vector("[1.0e0, -0]");
+    const VectorIndex original(Store::open(path), "<vector>");
+    const auto first = original.nearest(query, 2);
+    require(first.examined == 4 && first.hits.size() == 2 && first.hits[0].resource == "<alpha>" &&
+            first.hits[1].resource == "<beta>" && first.hits[0].score == 1 && original.dimensions() == 2,
+            "exact cosine results break score ties by resource");
+    require(original.nearest(query, 0).hits.empty(), "zero requested results are empty");
+    for (const auto* text : {"[]", "[0,]", "[01,2]", "[+1]", "[1.]", "[NaN]", "[1e999]", "[1] x"})
+        require_error<std::invalid_argument>([&] { triplebit::parse_vector(text); }, "invalid JSON vector rejected");
+    require_error<std::invalid_argument>([&] { original.nearest(std::array{0.0F, 0.0F}, 2); }, "zero query vector rejected");
+    require_error<std::invalid_argument>([&] { original.nearest(std::array{1.0F}, 2); }, "wrong query width rejected");
+    require_error<std::invalid_argument>([&] { VectorIndex duplicate(build(embedding("a","[1]") + embedding("a","[2]")), "<vector>"); },
+                  "conflicting resource embeddings rejected");
+    require_error<std::invalid_argument>([&] { VectorIndex invalid(build(embedding("a","[1]") + embedding("b","[1,0]")), "<vector>"); },
+                  "mixed embedding dimensions rejected");
+    std::istringstream removed(embedding("alpha", "[1,0]") + embedding("beta", "[2,0]"));
+    std::istringstream added(embedding("beta", "[0,1]") + embedding("new", "[1,0]"));
+    Store::update_snapshot(path, removed, added);
+    const auto check = [&](const Store& view) {
+        const VectorIndex current(view, "<vector>");
+        const auto hits = current.nearest(query, 10).hits;
+        require(hits.size() == 4 && hits.front().resource == "<new>" && hits.back().score == -1,
+                "reopened vector view sees replacements and deletes");
+    };
+    check(Store::open_disk(path, 1024 * 1024));
+    Store::checkpoint(path);
+    check(Store::open(path));
+    const auto archive = temp.path / "vectors.bak";
+    const auto restored = temp.path / "restored.tb";
+    Store::backup(path, archive);
+    Store::restore(archive, restored);
+    check(Store::open(restored));
+    require(original.nearest(query, 1).hits.front().resource == "<alpha>", "captured vector index remains isolated");
+}
+
 void persisted_predicate_statistics() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3961,6 +4008,7 @@ int main(int argc, char** argv) {
         high_degree_star();
         parallel_scan();
         parallel_id_counts();
+        vector_retrieval();
         parallel_joins();
         differential();
         sparql_algebra();

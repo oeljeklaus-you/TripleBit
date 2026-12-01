@@ -1,4 +1,7 @@
 #include <triplebit.hpp>
+#include <triplebit_search.hpp>
+
+#include <iomanip>
 
 #include <charconv>
 #include <chrono>
@@ -28,6 +31,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit analyze <database.tb>\n"
+        << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
@@ -434,6 +438,17 @@ int main(int argc, char** argv) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
+        } else if (command == "vector-search" && (argc == 5 || argc == 7)) {
+            std::size_t limit = 10;
+            if (argc == 7) {
+                if (std::string_view(argv[5]) != "--limit") throw std::invalid_argument("expected --limit");
+                limit = number_option(argv[6], std::numeric_limits<std::size_t>::max(), "expected a positive limit");
+            }
+            const auto query = triplebit::parse_vector(argv[4]);
+            const triplebit::VectorIndex index(triplebit::Store::open(argv[2]), argv[3]);
+            const auto result = index.nearest(query, limit);
+            for (const auto& hit : result.hits)
+                std::cout << hit.resource << '\t' << std::setprecision(17) << hit.score << '\n';
         } else if (command == "analyze" && argc == 3) {
             const auto count = triplebit::Store::analyze(argv[2]);
             std::cout << "analyzed\t" << count << " predicates\n";

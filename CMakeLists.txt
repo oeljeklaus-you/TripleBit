@@ -4,6 +4,7 @@ project(TripleBit VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
 add_library(triplebit_core
+    src/retrieval/vector.cpp
     src/rdf/regex.cpp
     src/rdf/digest.cpp
     src/rdf/rdf_value.cpp
