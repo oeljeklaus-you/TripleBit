@@ -22,7 +22,7 @@ using Id = std::uint32_t;
 using Pair = std::pair<Id, Id>;
 
 struct Query {
-    enum class Form { Select, Ask, Construct };
+    enum class Form { Select, Ask, Construct, Describe };
     struct Term {
         bool variable = false;
         std::string text;
@@ -102,6 +102,9 @@ struct Query {
     struct GroupExpression { Expression expression; std::string alias; };
     std::vector<GroupExpression> group_expressions;
     std::vector<Pattern> construct_template;
+    std::vector<std::string> describe_iris;  // Explicit resources, independent of WHERE solutions.
+
+    bool returns_graph() const { return form == Form::Construct || form == Form::Describe; }
 };
 
 Query parse_query(std::istream& input);
@@ -149,6 +152,12 @@ struct QueryProfile {
         std::uint64_t group_rows = 0;
     };
     struct AlgebraProfile {
+        struct Spill {
+            std::size_t peak_rows = 0;
+            std::uint64_t runs = 0;
+            std::uint64_t bytes = 0;
+            std::uint64_t merge_passes = 0;
+        };
         Scan scans;  // Triple, BGP and property-path cursors.
         std::uint64_t filter_evaluations = 0;
         std::uint64_t filter_passes = 0;
@@ -186,6 +195,10 @@ struct QueryProfile {
         std::uint64_t construct_spill_runs = 0;
         std::uint64_t construct_spill_bytes = 0;
         std::uint64_t construct_merge_passes = 0;
+        std::uint64_t describe_resources = 0;
+        std::uint64_t describe_candidates = 0;
+        Spill describe_resource_sort;
+        Spill describe_graph_sort;
         std::uint64_t sort_input_rows = 0;
         std::size_t sort_peak_rows = 0;
         std::uint64_t sort_spill_runs = 0;
@@ -250,6 +263,8 @@ public:
     // CONSTRUCT emits distinct triples as subject, predicate and object.
     void construct(const Query& query, const std::function<void(const Row&)>& emit,
                    std::size_t workers = 1, std::stop_token stop = {}) const;
+    void describe(const Query& query, const std::function<void(const Row&)>& emit,
+                  std::size_t workers = 1, std::stop_token stop = {}) const;
     // Workers execute eligible scans and joins. The callback runs on the calling thread.
     static constexpr std::size_t max_query_workers = 64;
     void select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
@@ -257,7 +272,7 @@ public:
     bool ask(const Query& query) const;
     bool ask_parallel(const Query& query, std::size_t workers, std::stop_token cancellation = {}) const;
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
-    // SELECT emits rows, CONSTRUCT emits triples, and ASK reports truth via output_rows.
+    // SELECT emits rows, graph queries emit triples, and ASK reports truth via output_rows.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
                          std::size_t workers = 1, std::stop_token cancellation = {}) const;
     std::uint64_t size() const;
@@ -275,6 +290,8 @@ public:
     explicit Dataset(Store default_graph) : default_(std::move(default_graph)) {}
     void construct(const Query& query, const std::function<void(const Store::Row&)>& emit,
                    std::size_t workers = 1, std::stop_token stop = {}) const;
+    void describe(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                  std::size_t workers = 1, std::stop_token stop = {}) const;
     void add_graph(std::string name, Store graph);
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;

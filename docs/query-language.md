@@ -14,6 +14,7 @@ supported SPARQL subset shown below. Embedded callers can include
 | `DISTINCT` | Deduplicates projected RDF bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
 | `ASK` | Prints `true` for the first complete match and `false` if none exists. |
 | `CONSTRUCT` | Builds a distinct RDF triple set from a template and writes it as N-Triples. |
+| `DESCRIBE` | Writes direct outgoing triples for selected resources as N-Triples. |
 | `WHERE` | Optional with both query forms. Braces are required. Separate patterns with a dot. A final dot is optional. |
 | `PREFIX` | Basic prefixed names, including an empty prefix name. The declaration goes before the query form. Prefixes expand to lexical IRI tokens. |
 | `a` | In predicate position, expands to the standard RDF type IRI. |
@@ -252,6 +253,28 @@ In disk mode the constructed triples are deduplicated with an external
 sort that can spill. `Store::construct` and `Dataset::construct` emit one
 subject, predicate and object row per distinct triple through a callback.
 
+## DESCRIBE
+
+```sparql
+DESCRIBE <urn:alice> ?person
+WHERE { ?person <urn:team> <urn:engineering> }
+ORDER BY ?person
+LIMIT 10
+```
+
+Use IRIs, variables or `DESCRIBE *`. An explicit IRI is included
+independently of the solution sequence. Ordering and pagination apply
+to variable bindings. Unbound variables and literals do not select
+resources.
+
+TripleBit describes a resource with the triples whose subject is that
+resource. The result combines the default and configured named graphs,
+preserving the source graph scope of blank nodes. Traversal ends after
+those direct triples, including when an object is a blank node.
+Disk execution deduplicates resources before probing their outgoing
+indexes, then deduplicates the final triples. Both sorts can spill.
+Use `Store::describe` or `Dataset::describe` to receive triples in C++.
+
 ## SPARQL Update
 
 ```sh
@@ -343,7 +366,7 @@ triplebit explain graph.tb query.rq --threads 4
 triplebit profile graph.tb query.rq --threads 4
 ```
 
-Both commands accept SELECT, ASK or CONSTRUCT and support `-` for standard input.
+Both commands accept SELECT, ASK, CONSTRUCT or DESCRIBE and support `-` for standard input.
 The optional worker limit follows the rules for ordinary queries. `explain`
 prints the selected strategy and initial pattern estimates to stdout without
 executing the query operators. Opening the snapshot still follows the usual
@@ -363,6 +386,7 @@ regular results to stdout, and prints the plan and counters to stderr.
 | `parallel_decoded_rows` | Rows decoded by workers. With early termination, workers can decode more rows than the caller consumes. Parallel chunks count all decoded chunks. |
 | `solutions`, `output_rows` | Complete bindings seen and rows emitted after projection deduplication. Both count up to early termination. ASK reports one on success and zero on failure. |
 | `construct_candidates`, `construct_peak_triples`, `construct_spill_runs`, `construct_spill_bytes`, `construct_merge_passes` | Valid template triples before deduplication and external sort statistics for CONSTRUCT. For CONSTRUCT, `output_rows` counts distinct triples. |
+| `describe_resources`, `describe_candidates`, `describe_resource_*`, `describe_graph_*` | Unique resources probed, outgoing triples before deduplication, and sort statistics for resources and result triples. For DESCRIBE, `output_rows` counts distinct triples. |
 | `bgp_subplans`, `bgp_rows` | Algebra subplan invocations for adjacent triple patterns and complete bindings they emit. |
 | `algebra_scan_*`, `algebra_disk_*` | Cursor opens, rows, chunk visits, disk reads and chunk reuse across triple scans, JOIN subplans and property-path traversal. |
 | `filter_evaluations`, `filter_passes`, `optional_matches`, `optional_fallbacks`, `path_rows` | FILTER expression evaluations and passes, compatible OPTIONAL right-hand rows, OPTIONAL fallback rows, and path bindings emitted to the next operator. |

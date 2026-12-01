@@ -259,16 +259,32 @@ public:
         Query query;
         prefixes();
         bool construct_short = false;
+        bool describe_all = false;
+        std::unordered_set<std::string> projected;
         if (take("ASK")) query.form = Query::Form::Ask;
         else if (take("CONSTRUCT")) {
             query.form = Query::Form::Construct;
             construct_short = is("WHERE");
             if (!construct_short) query.construct_template = parse_template(true, true);
             reset_variables();
-        }
-        else expect("SELECT");
+        } else if (take("DESCRIBE")) {
+            query.form = Query::Form::Describe;
+            describe_all = take("*");
+            while (!describe_all && (current_.starts_with('?') || current_.starts_with('<') ||
+                                    current_.find(':') != std::string::npos)) {
+                auto target = resolved(pop(), false);
+                if (target.variable) {
+                    if (projected.insert(target.text).second) query.projection.push_back(std::move(target.text));
+                } else {
+                    if (!target.text.starts_with('<')) lexer_.fail("expected DESCRIBE IRI");
+                    query.describe_iris.push_back(std::move(target.text));
+                }
+            }
+            if (!describe_all && query.projection.empty() && query.describe_iris.empty()) {
+                lexer_.fail("expected DESCRIBE resource, variable or '*'");
+            }
+        } else expect("SELECT");
         bool all = false;
-        std::unordered_set<std::string> projected;
         if (query.form == Query::Form::Select) {
             query.distinct = take("DISTINCT");
             all = take("*");
@@ -279,8 +295,9 @@ public:
             }
             if (!all && query.projection.empty()) lexer_.fail("expected '*' or a projection");
         }
-        take("WHERE");
-        auto root = group(0);
+        const bool where = take("WHERE");
+        auto root = query.form != Query::Form::Describe || where || current_ == "{"
+            ? group(0) : std::make_shared<Query::Group>();
         if (construct_short) query.construct_template = template_patterns(*root, true);
         if (take("GROUP")) {
             expect("BY");
@@ -331,6 +348,7 @@ public:
             if (grouped) lexer_.fail("grouped SELECT requires explicit projections");
             query.projection = names_;
         }
+        if (describe_all) query.projection = names_;
         if (query.form == Query::Form::Construct) {
             for (const auto& pattern : query.construct_template) {
                 for (const auto* term : {&pattern.subject, &pattern.predicate, &pattern.object}) {
@@ -355,7 +373,7 @@ public:
             }
             aliases.insert(item.alias);
         }
-        if (query.form != Query::Form::Construct) {
+        if (!query.returns_graph()) {
             for (const auto& name : query.projection) {
                 const bool alias = aliases.contains(name);
                 if (!alias && !seen_.contains(name)) lexer_.fail("unbound projected variable ?" + name);

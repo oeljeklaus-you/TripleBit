@@ -948,6 +948,55 @@ void construct_queries() {
                   "templates reject property paths");
 }
 
+void describe_queries() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "describe.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .\n"
+                             "<urn:a> <urn:node> _:shared .\n_:shared <urn:tag> \"default\" .");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 256 * 1024);
+    const auto result = [](const auto& source, const auto& query) {
+        Rows rows;
+        source.describe(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        std::sort(rows.begin(), rows.end());
+        return rows;
+    };
+    const auto check = [&](const char* text, const Rows& expected) {
+        const auto query = parse(text);
+        require(result(disk, query) == expected && result(eager, query) == expected, text);
+    };
+    const Rows a{{"<urn:a>", "<urn:node>", "_:input_shared"}, {"<urn:a>", "<urn:p>", "<urn:b>"}};
+    check("PREFIX ex: <urn:> DESCRIBE ex:a ex:a <urn:absent>", a);
+    check("DESCRIBE <urn:a> ?s WHERE { ?s <urn:missing> ?o }", a);
+    check("DESCRIBE <urn:a> ?s WHERE { ?s <urn:p> ?o } LIMIT 0", a);
+    check("DESCRIBE ?s { ?s <urn:p> ?o } ORDER BY ?s OFFSET 1 LIMIT 1",
+          {{"<urn:b>", "<urn:p>", "<urn:c>"}});
+    check("DESCRIBE * WHERE { VALUES (?x ?y) { (<urn:b> \"literal\") (<urn:b> UNDEF) } }",
+          {{"<urn:b>", "<urn:p>", "<urn:c>"}});
+    check("DESCRIBE ?node WHERE { <urn:a> <urn:node> ?node }", {{"_:input_shared", "<urn:tag>", "\"default\""}});
+    check("DESCRIBE ?s WHERE { VALUES ?s { 123 UNDEF } }", {});
+    require_error([&] { parse("DESCRIBE \"not a resource\""); }, "DESCRIBE rejects literal targets");
+    const auto repeated = disk.profile(parse(
+        "DESCRIBE <urn:b> ?s WHERE { VALUES ?s { <urn:b> <urn:b> <urn:b> } }"), [](const auto&) {});
+    require(repeated.algebra.describe_resources == 1 && repeated.algebra.describe_candidates == 1 &&
+            repeated.output_rows == 1 && repeated.plan.operators.back() == "external-describe",
+            "profile shows one indexed expansion per distinct target");
+
+    Dataset dataset(disk);
+    dataset.add_graph("<urn:named>", build("<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:node> _:shared .\n"
+                                          "_:shared <urn:tag> \"named\" .\n<urn:only> <urn:p> <urn:b> ."));
+    const auto all = parse("DESCRIBE <urn:a> <urn:only>");
+    const Rows combined{{"<urn:a>", "<urn:node>", "_:input_g0_shared"},
+                        {"<urn:a>", "<urn:node>", "_:input_g1_shared"},
+                        {"<urn:a>", "<urn:p>", "<urn:b>"}, {"<urn:only>", "<urn:p>", "<urn:b>"}};
+    require(result(dataset, all) == combined && dataset.profile(all, [](const auto&) {}).output_rows == combined.size(),
+            "explicit DESCRIBE reads named snapshots and deduplicates shared triples");
+    require(result(dataset, parse("DESCRIBE ?node WHERE { GRAPH <urn:named> { <urn:a> <urn:node> ?node } }")) ==
+            Rows{{"_:input_g1_shared", "<urn:tag>", "\"named\""}}, "blank targets stay in their source graph");
+}
+
 void numeric_expressions() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -1673,6 +1722,11 @@ void disk_queries() {
             constructed.algebra.construct_peak_triples < 9000 &&
             constructed.algebra.peak_workspace_bytes <= 32768 &&
             constructed.plan.operators.back() == "external-construct", "constructed graph deduplication spills");
+    const auto described = minimum_budget.profile(
+        parse("DESCRIBE ?s WHERE { ?s <urn:p> <urn:hub> }"), [](const auto&) {});
+    require(described.algebra.describe_resources == 9000 && described.output_rows == 9002 &&
+            described.algebra.describe_resource_sort.runs > 2 && described.algebra.describe_graph_sort.runs > 2 &&
+            described.algebra.peak_workspace_bytes <= 16384, "DESCRIBE spills both resources and result triples");
     const auto unique_subjects = parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }");
     Rows unique_rows;
     const auto unique_profile = minimum_budget.profile(unique_subjects, [&](const auto& row) {
@@ -2118,6 +2172,7 @@ int main() {
         bind_and_membership();
         exists_filters();
         construct_queries();
+        describe_queries();
         numeric_expressions();
         conditional_and_string_functions();
         paths_and_named_graphs();

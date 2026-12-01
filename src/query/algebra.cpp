@@ -273,6 +273,22 @@ public:
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
     }
 
+    void outgoing(Source source, std::string_view resource, const auto& emit) {
+        auto scan = clock_.measure(Phase::Scan);
+        check();
+        const auto subject = id(source, resource);
+        if (subject == 0) return;
+        Graph::Cursor cursor;
+        cursor.reset(source.graph, {subject, 0, 0}, false, scan_stats());
+        Triple edge;
+        while (cursor.next(edge)) {
+            check();
+            const auto predicate = name(source, edge[1]);
+            const auto object = name(source, edge[2]);
+            emit({resource, predicate, object});
+        }
+    }
+
     bool group(Source source, const Query::Group& group, const Binding& row, const Emit& emit,
                bool apply_filters = true) {
         if (group.steps.size() > 256) {
@@ -991,6 +1007,9 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     const bool spillable = limit != std::numeric_limits<std::size_t>::max();
     const bool ask = query.form == Query::Form::Ask;
     const bool construct = query.form == Query::Form::Construct;
+    const bool describe_query = query.form == Query::Form::Describe;
+    const bool graph_result = query.returns_graph();
+    const bool skip_solutions = describe_query && (query.projection.empty() || query.limit == 0);
     const bool disk_distinct = spillable && query.distinct && !ask;
     const bool disk_aggregate_distinct = spillable &&
         std::any_of(query.aggregates.begin(), query.aggregates.end(), needs_distinct_keys);
@@ -1010,7 +1029,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = 1;
-        describe(root, *plan);
+        if (!skip_solutions) describe(root, *plan);
         if (!query.group_expressions.empty()) plan->operators.emplace_back("group-expression");
         if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
         if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");
@@ -1022,6 +1041,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         if (!query.order.empty()) plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
         if (query.offset) plan->operators.emplace_back("offset");
         if (construct) plan->operators.emplace_back(spillable ? "external-construct" : "construct");
+        if (describe_query) plan->operators.emplace_back(spillable ? "external-describe" : "describe");
         if (!profile) return;
         profile->actual_strategy = plan->strategy;
         profile->workers = 1;
@@ -1029,7 +1049,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
     if (spillable) {
         constexpr std::size_t per_step = 16384;
-        const auto count = scan_count(root);
+        const auto count = (skip_solutions ? 0 : scan_count(root)) + (describe_query ? 1 : 0);
         if (count >= limit / per_step) throw std::runtime_error("query algebra memory budget exceeded by cursors");
         limit -= (count + 1) * per_step;
         if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();
@@ -1040,28 +1060,72 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     Evaluator evaluator(&memory, stop, named, profile, clock);
     planning.finish();
     evaluator.check();
-    if (query.limit == 0) return;
+    if (query.limit == 0 && !describe_query) return;
 
     auto remaining = query.limit;
     auto offset = query.offset;
     Store::Row projected(query.projection.size());
     std::pmr::set<Text> distinct(&memory);
-    Store::Row triple(construct ? 3 : 0);
+    Store::Row triple(graph_result ? 3 : 0);
     std::pmr::set<Text> graph_seen(&memory);
     std::optional<SortBuffer> graph_sort;
-    if (construct && spillable) {
-        const auto graph_stats = stats ? std::optional<SortCounters>{
-            {stats->construct_peak_triples, stats->construct_spill_runs, stats->construct_spill_bytes,
-             stats->construct_merge_passes}} : std::nullopt;
+    std::optional<SortBuffer> resource_sort;
+    const RowCompare key_less = [](const SortRow& a, const SortRow& b) { return a.data < b.data; };
+    const RowCompare key_equal = [](const SortRow& a, const SortRow& b) { return a.data == b.data; };
+    const auto spill_stats = [](QueryProfile::AlgebraProfile::Spill& spill) {
+        return SortCounters{spill.peak_rows, spill.runs, spill.bytes, spill.merge_passes};
+    };
+    if (graph_result && spillable) {
+        std::optional<SortCounters> graph_stats;
+        if (stats) {
+            graph_stats.emplace(construct
+                ? SortCounters{stats->construct_peak_triples, stats->construct_spill_runs,
+                               stats->construct_spill_bytes, stats->construct_merge_passes}
+                : spill_stats(stats->describe_graph_sort));
+        }
         graph_sort.emplace(memory, limit / 2, true, std::nullopt,
-            [](const SortRow& a, const SortRow& b) { return a.data < b.data; },
-            [](const SortRow& a, const SortRow& b) { return a.data == b.data; }, graph_stats, stop);
+                           key_less, key_equal, graph_stats, stop);
+        if (describe_query) {
+            const auto resource_stats = stats ? std::optional{spill_stats(stats->describe_resource_sort)} : std::nullopt;
+            resource_sort.emplace(memory, limit / 2, true, std::nullopt,
+                                  key_less, key_equal, resource_stats, stop);
+        }
     }
     const auto emit_triple = [&](std::string_view key) {
         for (auto& term : triple) term = next_part(key);
         if (profile) ++profile->output_rows;
         auto writing = clock.measure(Phase::Output);
         emit(triple);
+    };
+    const auto append_graph = [&](const std::array<std::string_view, 3>& values,
+                                  const Query::Pattern* pattern, std::uint64_t ordinal) {
+        if (stats) {
+            if (construct) ++stats->construct_candidates;
+            else ++stats->describe_candidates;
+        }
+        SortRow key{Text(&memory)};
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            const auto value = values[i];
+            if (!value.starts_with("_:")) {
+                key_part(key.data, value);
+                continue;
+            }
+            // Preserve input blank-node identity without colliding with
+            // per-solution template nodes.
+            const bool fresh = pattern && !(i == 0 ? pattern->subject : pattern->object).variable;
+            Text label(fresh ? "_:template_" : "_:input_", &memory);
+            if (fresh) {
+                char digits[20];
+                const auto end = std::to_chars(digits, digits + sizeof(digits), ordinal).ptr;
+                label.append(digits, end);
+                label += '_';
+            }
+            label += value.substr(2);
+            key_part(key.data, label);
+        }
+        auto dedup = clock.measure(Phase::Distinct);
+        if (graph_sort) graph_sort->add(key);
+        else if (const auto [entry, fresh] = graph_seen.insert(std::move(key.data)); fresh) emit_triple(*entry);
     };
     std::uint64_t construction_solution = 0;
     const auto construct_graph = [&] {
@@ -1071,37 +1135,46 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         const auto ordinal = construction_solution++;
         for (const auto& pattern : query.construct_template) {
             evaluator.check();
-            const auto values = instantiate_triple(pattern, query.projection, projected);
-            if (!values) continue;
-            if (stats) ++stats->construct_candidates;
-            SortRow key{Text(&memory)};
-            const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
-            for (std::size_t i = 0; i < terms.size(); ++i) {
-                const auto value = (*values)[i];
-                if (!value.starts_with("_:")) {
-                    key_part(key.data, value);
-                    continue;
-                }
-                // Keep input blank nodes and per-solution template nodes in
-                // disjoint namespaces inside the constructed result graph.
-                Text label(terms[i]->variable ? "_:input_" : "_:template_", &memory);
-                if (!terms[i]->variable) {
-                    char digits[20];
-                    const auto end = std::to_chars(digits, digits + sizeof(digits), ordinal).ptr;
-                    label.append(digits, end);
-                    label += '_';
-                }
-                label += value.substr(2);
-                key_part(key.data, label);
+            if (const auto values = instantiate_triple(pattern, query.projection, projected)) {
+                append_graph(*values, &pattern, ordinal);
             }
-            auto dedup = clock.measure(Phase::Distinct);
-            if (graph_sort) graph_sort->add(key);
-            else if (const auto [entry, fresh] = graph_seen.insert(std::move(key.data)); fresh) emit_triple(*entry);
+        }
+    };
+    const Source source{graph, named.empty() ? "" : "g0_"};
+    const auto expand_resource = [&](std::string_view resource) {
+        if (stats) ++stats->describe_resources;
+        const auto append = [&](const std::array<std::string_view, 3>& values) {
+            append_graph(values, nullptr, 0);
+        };
+        evaluator.outgoing(source, resource, append);
+        for (std::size_t i = 0; i < named.size(); ++i) {
+            const auto scope = "g" + std::to_string(i + 1) + "_";
+            evaluator.outgoing({*named[i].graph, scope}, resource, append);
+        }
+    };
+    std::pmr::set<Text> resources(&memory);
+    const auto record_resource = [&](std::string_view value) {
+        evaluator.check();
+        const auto kind = rdf_value(value).kind;
+        if (kind != RdfKind::Iri && kind != RdfKind::Blank) return;
+        auto dedup = clock.measure(Phase::Distinct);
+        if (resource_sort) {
+            SortRow key{Text(value, &memory)};
+            resource_sort->add(key);
+        } else if (const auto [entry, fresh] = resources.emplace(value); fresh) {
+            dedup.finish();
+            expand_resource(*entry);
         }
     };
     const auto finish_graph = [&] {
         if (!graph_sort) return;
         auto dedup = clock.measure(Phase::Distinct);
+        if (resource_sort) {
+            resource_sort->finish([&](const SortRow& row) {
+                expand_resource(row.data);
+                return false;
+            });
+        }
         graph_sort->finish([&](const SortRow& row) {
             emit_triple(row.data);
             return false;
@@ -1123,7 +1196,9 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
             return false;
         }
         if (construct) construct_graph();
-        else {
+        else if (describe_query) {
+            for (const auto term : projected) record_resource(term);
+        } else {
             if (profile) ++profile->output_rows;
             auto writing = clock.measure(Phase::Output);
             emit(projected);
@@ -1167,8 +1242,14 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         return query.trailing_values ? evaluator.values(*query.trailing_values, row, extend) : extend(row);
     };
 
+    if (describe_query) {
+        for (const auto& iri : query.describe_iris) record_resource(iri);
+    }
+    if (skip_solutions) {
+        finish_graph();
+        return;
+    }
     Binding empty(&memory);
-    const Source source{graph, named.empty() ? "" : "g0_"};
     if (!grouped && (ask || (query.order.empty() && !disk_distinct))) {
         evaluator.group(source, root, empty, [&](const Binding& row) {
             return passes_having(row) && prepare(row, project);

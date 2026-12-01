@@ -126,6 +126,19 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
             << " sort_spill_runs=" << algebra.sort_spill_runs << " sort_spill_bytes=" << algebra.sort_spill_bytes
             << " sort_merge_passes=" << algebra.sort_merge_passes
             << " peak_workspace_bytes=" << algebra.peak_workspace_bytes << '\n';
+        if (query.form == triplebit::Query::Form::Describe) {
+            const auto print_spill = [&](std::string_view prefix, const auto& spill) {
+                out << ' ' << prefix << "_peak_rows=" << spill.peak_rows
+                    << ' ' << prefix << "_spill_runs=" << spill.runs
+                    << ' ' << prefix << "_spill_bytes=" << spill.bytes
+                    << ' ' << prefix << "_merge_passes=" << spill.merge_passes;
+            };
+            out << "describe_resources=" << algebra.describe_resources
+                << " describe_candidates=" << algebra.describe_candidates;
+            print_spill("describe_resource", algebra.describe_resource_sort);
+            print_spill("describe_graph", algebra.describe_graph_sort);
+            out << '\n';
+        }
     }
     for (std::size_t i = 0; i < profile.patterns.size(); ++i) {
         const auto& pattern = profile.patterns[i];
@@ -364,7 +377,7 @@ int main(int argc, char** argv) {
                 } else {
                     with_deadline(options.timeout, [&](std::stop_token stop) {
                         if (command == "profile") {
-                            const auto emit = query.form == triplebit::Query::Form::Construct ? print_triple : print_row;
+                            const auto emit = query.returns_graph() ? print_triple : print_row;
                             const auto profile = store.profile(query, emit, threads, stop);
                             if (query.form == triplebit::Query::Form::Ask) {
                                 std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
@@ -374,6 +387,8 @@ int main(int argc, char** argv) {
                             std::cout << (store.ask(query, threads, stop) ? "true" : "false") << '\n';
                         } else if (query.form == triplebit::Query::Form::Construct) {
                             store.construct(query, print_triple, threads, stop);
+                        } else if (query.form == triplebit::Query::Form::Describe) {
+                            store.describe(query, print_triple, threads, stop);
                         } else {
                             store.select(query, print_row, threads, stop);
                         }
