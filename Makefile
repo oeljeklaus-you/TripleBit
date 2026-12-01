@@ -8,7 +8,7 @@ CORE = src/rdf/rdf_value.cpp \
        src/sparql/syntax.cpp src/sparql/sparql_update.cpp \
        src/query/algebra.cpp src/query/execution.cpp \
        src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp \
-       src/storage/storage.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp
+       src/storage/storage.cpp src/storage/wal_dictionary.cpp src/storage/scan.cpp src/storage/snapshot.cpp src/storage/dataset_backup.cpp src/storage/dataset_vacuum.cpp
 OBJECTS = $(CORE:%.cpp=$(BUILD)/%.o)
 CLI = $(BUILD)/src/cli/main.o
 TESTS = $(BUILD)/tests/engine.o

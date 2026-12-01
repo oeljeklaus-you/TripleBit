@@ -181,9 +181,12 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit)
 Id Graph::lookup(std::string_view term) const {
     const auto normalized = canonical_terms_ ? canonical_term(term) : std::nullopt;
     if (normalized) term = *normalized;
+    if (disk_) {
+        if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
+        return disk_->lookup(term);
+    }
     const auto found = ids_.find(term);
-    if (found != ids_.end()) return found->second;
-    return disk_ ? disk_->lookup(term) : 0;
+    return found == ids_.end() ? 0 : found->second;
 }
 
 void Graph::normalize_terms() {
@@ -225,7 +228,7 @@ void Graph::normalize_terms() {
 void Graph::read_term(Id id, std::pmr::string& term) const {
     const auto base = disk_->count(Disk::Terms);
     if (id <= base) disk_->read_term(id, term);
-    else term = dictionary_.at(id - base);
+    else wal_terms_.read(static_cast<Id>(id - base), term);
 }
 
 Id Graph::intern(const std::string& term) {

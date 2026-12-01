@@ -2678,6 +2678,37 @@ void bounded_writes() {
             "failed writes publish neither partial edits nor tombstones");
 }
 
+void spilled_wal_terms() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "lexical.tb";
+    constexpr std::size_t budget = 512 * 1024;
+    const std::string prefix = "<urn:" + std::string(1100, 'x');
+    const auto line = [&](int i) { return "<urn:s> <urn:p> " + prefix + std::to_string(i) + "> .\n"; };
+    std::string tail;
+    for (int i = 520; i > 0; --i) tail += line(i);
+    require(520 * prefix.size() > budget, "new term spellings alone exceed the workspace");
+    const auto query = parse("SELECT ?o { <urn:s> <urn:p> ?o }");
+    const auto expected = run(build(line(0) + tail), query);
+    build("").save(path);
+    auto tx = Store::begin_disk(path, budget);
+    std::istringstream seed(line(0));
+    require(tx.apply(seed, Store::Edit::Insert) == 1, "seed spilled term dictionary");
+    auto pinned = tx.view();
+    std::istringstream remaining(tail + line(0));
+    require(tx.apply(remaining, Store::Edit::Insert) == 520, "reuse a spilled term on duplicate insertion");
+    require(tx.commit().inserted == 521, "commit oversized new term text");
+    require(run(pinned, query) == run(build(line(0)), query), "pinned dictionary survives later appends and commit");
+    {
+        const auto reopened = Store::open_disk(path, budget);
+        require(run(reopened, query) == expected, "resolve every spilled ID after replay");
+        Store::checkpoint(path, budget);
+        require(run(reopened, query) == expected, "replay dictionary survives checkpoint");
+    }
+    require(Store::verify(path) == 521 && run(Store::open_disk(path, budget), query) == expected,
+            "v5 checkpoint preserves lexical order and term IDs");
+}
+
 void large_wal_batch() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2918,6 +2949,7 @@ int main() {
         transactions_and_recovery();
         bounded_writes();
         large_wal_batch();
+        spilled_wal_terms();
         bounded_checkpoints();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

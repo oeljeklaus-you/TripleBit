@@ -1,5 +1,7 @@
 #pragma once
 
+#include "wal_dictionary.hpp"
+
 #include <triplebit.hpp>
 
 #include <array>
@@ -124,6 +126,7 @@ private:
     std::shared_ptr<const Disk> disk_;
     std::size_t memory_budget_ = 0;
     using Changes = std::map<Triple, bool>;
+    WalDictionary wal_terms_;
     Changes disk_changes_;
     std::uint64_t disk_insertions_ = 0;
 };

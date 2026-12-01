@@ -892,7 +892,7 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
         } else if (graph.disk_) {
             Graph materialized;
             std::pmr::string term;
-            const auto terms = graph.disk_->count(Graph::Disk::Terms) + graph.dictionary_.size() - 1;
+            const auto terms = graph.disk_->count(Graph::Disk::Terms) + graph.wal_terms_.size();
             for (std::uint64_t i = 1; i <= terms; ++i) {
                 graph.read_term(static_cast<Id>(i), term);
                 if (materialized.intern(std::string(term)) != i) invalid("duplicate disk term during save");
@@ -1227,7 +1227,8 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         if (count > remaining / bytes) throw std::runtime_error("disk checkpoint memory budget exceeded");
         remaining -= count * bytes;
     };
-    const auto new_terms = graph.dictionary_.size() - 1;
+    const auto new_terms = graph.wal_terms_.size();
+    if (new_terms) charge(1, graph.wal_terms_.longest() + 1);
     using LexicalEntry = std::pair<std::uint64_t, Id>;
     charge(graph.disk_changes_.size(), sizeof(Change) + sizeof(const Change*));
     charge(new_terms, sizeof(LexicalEntry));
@@ -1320,7 +1321,8 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     std::vector<LexicalEntry> lexical;
     lexical.reserve(new_terms);
     for (std::size_t i = 1; i <= new_terms; ++i) {
-        const auto& term = graph.dictionary_[i];
+        std::pmr::string term;
+        graph.wal_terms_.read(static_cast<Id>(i), term);
         out.varint(0);
         out.varint(term.size());
         Checksum checksum;
@@ -1333,7 +1335,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     }
     std::sort(lexical.begin(), lexical.end(), [&](const auto& a, const auto& b) {
         if (a.first != b.first) return a.first < b.first;
-        return graph.dictionary_[a.second - base_terms] < graph.dictionary_[b.second - base_terms];
+        return graph.wal_terms_.less(static_cast<Id>(a.second - base_terms), static_cast<Id>(b.second - base_terms));
     });
 
     std::vector<Pair> pairs;
@@ -1632,12 +1634,10 @@ Graph Snapshot::read(const std::filesystem::path& path, Access access) {
 }
 
 Id Snapshot::add_disk_term(Graph& graph, const std::string& term) {
-    const auto next = graph.disk_->count(Graph::Disk::Terms) + graph.dictionary_.size();
-    if (next > std::numeric_limits<Id>::max()) throw std::length_error("32-bit dictionary ID space exhausted");
-    const auto id = static_cast<Id>(next);
-    graph.ids_.emplace(term, id);
-    graph.dictionary_.push_back(term);
-    return id;
+    const auto base = graph.disk_->count(Graph::Disk::Terms);
+    if (base + graph.wal_terms_.size() >= std::numeric_limits<Id>::max())
+        throw std::length_error("32-bit dictionary ID space exhausted");
+    return static_cast<Id>(base + graph.wal_terms_.append(term));
 }
 
 void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge) {
@@ -1681,10 +1681,6 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
     const auto parser_workspace = remaining / 4;
     remaining -= parser_workspace;
     const auto charge = [&](std::size_t bytes) { charge_write(remaining, bytes); };
-    const auto charge_text = [&](std::size_t bytes) {
-        if (bytes > remaining / 4) write_budget();
-        charge(bytes * 4);
-    };
     Graph::Cursor cursor;
     auto spool = batches.empty() ? nullptr : batches.front().spool;
     off_t start = 0;
@@ -1723,11 +1719,10 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
             const auto& term = *terms[i];
             if (triple[i] == 0) {
                 // A repeated term in this triple may just have been allocated.
-                const auto pending = graph.ids_.find(term);
-                if (pending != graph.ids_.end()) triple[i] = pending->second;
+                const auto local = graph.wal_terms_.find(term);
+                if (local) triple[i] = static_cast<Id>(graph.disk_->count(Graph::Disk::Terms) + local);
                 else {
-                    charge(256);
-                    charge_text(term.size());
+                    charge(128);  // Offset, length and hash index; text is on disk.
                     triple[i] = add_disk_term(graph, term);
                 }
             }
@@ -1788,9 +1783,7 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                 auto id = graph.lookup(term);
                 if (id == 0) {
                     if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
-                    if (term.size() > remaining / 4) overlay_budget();
-                    charge(256);
-                    charge(term.size() * 4);
+                    charge(128);
                     id = add_disk_term(graph, term);
                 }
                 triple[i] = id;
