@@ -2004,7 +2004,18 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
     return apply_sparql(request, &sources);
 }
 
-Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, const Dataset* sources) {
+Store::UpdateResult Store::Transaction::apply_sparql_to_graph(std::istream& request, std::string_view graph,
+                                                            const Dataset& sources) {
+    if (graph.size() < 3 || !graph.starts_with('<') || !graph.ends_with('>') ||
+        graph.find_first_of(" <>\t\r\n", 1) != graph.size() - 1) {
+        rollback();
+        throw std::invalid_argument("expected a writable graph IRI in angle brackets");
+    }
+    return apply_sparql(request, &sources, graph);
+}
+
+Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, const Dataset* sources,
+                                                   std::string_view graph) {
     if (!state_) throw std::logic_error("transaction is closed");
     try {
         const bool disk = state_->graph.on_disk();
@@ -2020,7 +2031,15 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
             reserved = staging_workspace + parser_workspace;
             state_->graph.memory_budget_ -= reserved;
         }
-        const auto result = detail::apply_updates(*this, detail::parse_updates(request, parser_workspace), disk,
+        auto canonical = detail::canonical_term(graph);
+        if (canonical) graph = *canonical;
+        const auto operations = detail::parse_updates(request, parser_workspace);
+        for (const auto& operation : operations) {
+            if (operation.target_graph != graph) {
+                throw std::invalid_argument("update write graph does not match the transaction target");
+            }
+        }
+        const auto result = detail::apply_updates(*this, operations, disk,
             [&](const Query& query, const auto& emit) {
                 if (query.has_dataset_clause()) {
                     if (!sources) throw std::invalid_argument("USING requires registered source graphs");

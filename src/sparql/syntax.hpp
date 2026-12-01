@@ -21,6 +21,7 @@ struct UpdateOperation {
     std::vector<Query::Pattern> remove;
     std::vector<Query::Pattern> insert;
     std::optional<Query> where;
+    std::string target_graph;
 };
 
 std::vector<UpdateOperation> parse_updates(

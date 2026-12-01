@@ -29,6 +29,7 @@ void usage(std::ostream& out) {
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  Query, sparql-update and transaction accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
+        << "  sparql-update and transaction accept --write-graph '<iri>' for WITH updates.\n"
         << "  query and profile also accept --timeout-ms <N>.\n"
         << "  triplebit info <database.tb> [--memory-mib <N>]\n";
 }
@@ -194,6 +195,7 @@ struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0;
     std::chrono::milliseconds timeout{};
+    std::string_view write_graph;
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
@@ -207,6 +209,9 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             if (i + 2 == argc) throw std::invalid_argument("expected --named-graph '<iri>' <snapshot.tb>");
             options.named_graphs.emplace_back(argv[i + 1], argv[i + 2]);
             ++i;
+        } else if (allow_update_sources && option == "--write-graph" && options.write_graph.empty()) {
+            options.write_graph = argv[i + 1];
+            if (options.write_graph.empty()) throw std::invalid_argument("expected a writable graph IRI");
         } else if (option == "--memory-mib" && options.memory == 0) {
             constexpr std::size_t mib = 1024 * 1024;
             options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
@@ -274,6 +279,12 @@ triplebit::Dataset update_sources(const QueryOptions& options) {
     return sources;
 }
 
+void apply_sparql(triplebit::Store::Transaction& tx, std::istream& request,
+                   const triplebit::Dataset& sources, std::string_view write_graph) {
+    if (write_graph.empty()) tx.apply_sparql(request, sources);
+    else tx.apply_sparql_to_graph(request, write_graph, sources);
+}
+
 void transaction(const char* path, std::istream& script, const QueryOptions& options) {
     using triplebit::Store;
     const auto memory = options.memory;
@@ -306,7 +317,7 @@ void transaction(const char* path, std::istream& script, const QueryOptions& opt
         const auto file = text.substr(text.find_first_not_of(whitespace, separator));
         if (file == "-") throw std::invalid_argument("transaction statements require a triple file path");
         with_input(file, [&](std::istream& input) {
-            if (command == "SPARQL") active->apply_sparql(input, sources);
+            if (command == "SPARQL") apply_sparql(*active, input, sources, options.write_graph);
             else active->apply(input, command == "INSERT" ? Store::Edit::Insert : Store::Edit::Delete);
         });
     }
@@ -348,7 +359,7 @@ int main(int argc, char** argv) {
                 using triplebit::Store;
                 const auto sources = update_sources(options);
                 auto tx = options.memory ? Store::begin_disk(argv[2], options.memory) : Store::begin(argv[2]);
-                tx.apply_sparql(request, sources);
+                apply_sparql(tx, request, sources, options.write_graph);
                 const auto result = tx.commit();
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });

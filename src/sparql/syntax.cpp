@@ -404,6 +404,10 @@ public:
             lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
             prologue();
             detail::UpdateOperation op;
+            if (take("WITH")) {
+                op.target_graph = dataset_iri("WITH");
+                if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
+            }
             if (take("CLEAR") || take("DROP")) {
                 take("SILENT");
                 if (!take("DEFAULT")) lexer_.fail("CLEAR and DROP currently require DEFAULT");
@@ -414,12 +418,15 @@ public:
                 op.where->projection = {"s", "p", "o"};
             } else if (take("INSERT")) {
                 const bool data = take("DATA");
+                if (data && !op.target_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
                 op.insert = parse_template(!data, true);
                 if (!data) op.where = update_where();
             } else if (take("DELETE")) {
                 if (take("DATA")) {
+                    if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     op.remove = parse_template(false, false);
                 } else if (take("WHERE")) {
+                    if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
                     const auto root = group(0);
                     op.remove = template_patterns(*root, true);
@@ -509,16 +516,21 @@ private:
         return query;
     }
 
+    std::string dataset_iri(std::string_view keyword) {
+        auto graph = resolved(pop(), false);
+        if (graph.variable || !graph.text.starts_with('<') || !graph.text.ends_with('>')) {
+            lexer_.fail("expected graph IRI after " + std::string(keyword));
+        }
+        return std::move(graph.text);
+    }
+
     void dataset_clauses(Query& query, std::string_view keyword) {
         while (take(keyword)) {
             const bool named = take("NAMED");
-            auto graph = resolved(pop(), false);
-            if (graph.variable || !graph.text.starts_with('<') || !graph.text.ends_with('>')) {
-                lexer_.fail("expected graph IRI after " + std::string(keyword));
-            }
+            auto graph = dataset_iri(keyword);
             auto& sources = named ? query.from_named : query.from_graphs;
-            if (std::find(sources.begin(), sources.end(), graph.text) == sources.end()) {
-                sources.push_back(std::move(graph.text));
+            if (std::find(sources.begin(), sources.end(), graph) == sources.end()) {
+                sources.push_back(std::move(graph));
             }
         }
     }

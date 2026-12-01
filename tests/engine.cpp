@@ -1431,6 +1431,46 @@ void update_datasets() {
     }
 }
 
+void named_write_target() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto target = temp.path / "named.tb";
+    build("<urn:a> <urn:p> <urn:b> .").save(target);
+    Dataset sources(Store{});
+    sources.add_graph("<urn:source>", build("<urn:a> <urn:external> <urn:c> ."));
+    auto tx = Store::begin_disk(target, 1024 * 1024);
+    std::istringstream update(
+        "WITH <urn:target> DELETE { ?s <urn:p> ?o } INSERT { ?s <urn:q> ?o } WHERE { ?s <urn:p> ?o }; "
+        "WITH <urn:target> INSERT { ?s <urn:next> ?o } WHERE { ?s <urn:q> ?o }; "
+        "WITH <urn:target> INSERT { ?s <urn:copied> ?o } USING <urn:source> WHERE { ?s <urn:external> ?o }");
+    const auto result = tx.apply_sparql_to_graph(update, "<urn:target>", sources);
+    require(result.deleted == 1 && result.inserted == 3, "WITH writes to one target and USING overrides matching");
+    require(!Store::open(target).ask(parse("ASK { <urn:a> <urn:q> <urn:b> }")), "WITH remains staged until commit");
+    tx.commit();
+    const auto saved = Store::open(target);
+    require(saved.ask(parse("ASK { <urn:a> <urn:q> <urn:b> ; <urn:next> <urn:b> ; <urn:copied> <urn:c> }")) &&
+            !saved.ask(parse("ASK { <urn:a> <urn:p> <urn:b> }")), "WITH commits all target operations atomically");
+
+    for (const auto suffix : {
+        "WITH <urn:other> INSERT { <urn:x> <urn:p> <urn:o> } WHERE {}",
+        "INSERT DATA { <urn:x> <urn:p> <urn:o> }"}) {
+        auto failed = Store::begin(target);
+        std::istringstream bad(std::string("WITH <urn:target> INSERT { <urn:a> <urn:abort> <urn:b> } WHERE {}; ") + suffix);
+        bool rejected = false;
+        try { failed.apply_sparql_to_graph(bad, "<urn:target>", sources); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected && !Store::open(target).ask(parse("ASK { ?s <urn:abort> ?o }")),
+                "mixed named or default targets fail before publishing");
+    }
+    auto implicit = Store::begin(target);
+    std::istringstream with("WITH <urn:target> INSERT { <urn:a> <urn:abort> <urn:b> } WHERE {}");
+    bool rejected = false;
+    try { implicit.apply_sparql(with); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    require(rejected, "WITH requires an explicit graph binding");
+}
+
 void bounded_sparql_updates() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2357,6 +2397,7 @@ int main() {
         transactional_sparql();
         bounded_sparql_updates();
         update_datasets();
+        named_write_target();
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();

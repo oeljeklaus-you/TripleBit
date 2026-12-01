@@ -342,6 +342,14 @@ on `sparql-update` or `transaction`. The C++ transaction overload
 External blank bindings allocate fresh nodes per update operation on
 insertion, and deletion templates containing them match no target triples.
 
+Use `--write-graph '<iri>'` on `sparql-update` or `transaction` to bind
+the database argument to one writable named graph. Every SPARQL operation
+in that mode must use the matching `WITH <iri>` before its DELETE or INSERT
+templates. Without USING, WHERE reads the staged target graph. With USING
+or USING NAMED, WHERE reads the specified dataset. The transaction commits
+through the WAL of its bound snapshot. For C++, use
+`Transaction::apply_sparql_to_graph(request, iri, sources)`.
+
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
 in explicit transaction scripts. The bounded path evaluates WHERE against
 the transaction's current view or explicit sources and stages its instantiated

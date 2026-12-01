@@ -322,13 +322,15 @@ public:
     std::uint64_t apply(std::istream& triples, Edit edit);
     UpdateResult apply_sparql(std::istream& request);
     UpdateResult apply_sparql(std::istream& request, const Dataset& sources);
+    // Bind this transaction's snapshot to the single writable graph IRI.
+    UpdateResult apply_sparql_to_graph(std::istream& request, std::string_view graph, const Dataset& sources);
     Store view() const;
     UpdateResult commit();
     void rollback() noexcept;
 
 private:
     friend class Store;
-    UpdateResult apply_sparql(std::istream& request, const Dataset* sources);
+    UpdateResult apply_sparql(std::istream& request, const Dataset* sources, std::string_view graph = {});
     struct State;
     explicit Transaction(std::unique_ptr<State> state);
     std::unique_ptr<State> state_;

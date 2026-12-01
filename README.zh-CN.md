@@ -132,6 +132,8 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 `USING` 和 `USING NAMED` 可从 `--named-graph '<iri>' source.tb` 注册的快照中选择更新的读取来源。由 `WHERE` 匹配生成的写入提交到目标快照。导入的空白节点使用独立身份。
 
+`--write-graph '<iri>'` 将事务目标快照绑定为一个可写命名图。该模式下，每条 SPARQL 更新都须用匹配的 `WITH <iri>`。没有 `USING` 子句时，`WHERE` 能读取同一事务先前暂存的写入。
+
 可在快速开始使用的同一终端继续运行以下命令。
 
 ```sh
