@@ -8,7 +8,7 @@ import tempfile
 from threading import Event, Thread
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.error import HTTPError
 import json
 
@@ -217,6 +217,40 @@ def result_formats(binary, directory):
             raise AssertionError("unavailable graph result format accepted")
 
 
+def sparql_protocol_forms(binary, directory):
+    from triplebit_http import Client
+    db = directory / "protocol-form.tb"
+    subprocess.run([binary, "build", "-", db], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
+
+    def form(url, name, operation):
+        body = urlencode({name: operation, "infer": "false"}).encode()
+        request = Request(url + "/v1/sparql", data=body,
+                          headers={"Content-Type": "application/x-www-form-urlencoded",
+                                   "Accept": "application/sparql-results+json"})
+        return urlopen(request)
+
+    with serving(binary, db, True) as url:
+        target = url + "/v1/sparql?" + urlencode({"query": "SELECT ?s WHERE { ?s <urn:p> <urn:b> }",
+                                                   "infer": "false"})
+        with urlopen(Request(target, headers={"Accept": "application/sparql-results+json"})) as response:
+            assert json.load(response)["results"]["bindings"] == [{"s": {"type": "uri", "value": "urn:a"}}]
+        with form(url, "query", "SELECT ?s WHERE { ?s <urn:p> <urn:b> }") as response:
+            result = json.load(response)
+            assert result["results"]["bindings"] == [{"s": {"type": "uri", "value": "urn:a"}}]
+        with form(url, "update", "INSERT DATA { <urn:c> <urn:p> <urn:d> }") as response:
+            assert response.status == 204
+        assert Client(url).query("ASK { <urn:c> <urn:p> <urn:d> }")
+        body = urlencode({"query": "ASK {}", "update": "CLEAR ALL"}).encode()
+        try:
+            urlopen(Request(url + "/v1/sparql", data=body,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"}))
+        except HTTPError as error:
+            with error:
+                assert error.code == 400 and json.load(error)["code"] == "protocol_parameters"
+        else:
+            raise AssertionError("ambiguous SPARQL protocol form was accepted")
+
+
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table
     dataset = directory / "dataset"
@@ -360,6 +394,7 @@ if __name__ == "__main__":
         resident_engine(args.binary.resolve(), Path(temp))
         client_cancellation(args.binary.resolve(), Path(temp))
         result_formats(args.binary.resolve(), Path(temp))
+        sparql_protocol_forms(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

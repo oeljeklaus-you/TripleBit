@@ -50,6 +50,12 @@ except ServiceError as error:
 
 Send a UTF-8 direct POST to `/v1/sparql` with `Content-Length`.
 Use `application/sparql-query` or `application/sparql-update`.
+Standard GET requests with one `query` parameter and
+`application/x-www-form-urlencoded` POSTs with one `query` or `update`
+parameter are also accepted for SPARQL client interoperability.
+CI runs the unmodified RDF4J 5.3.2 `SPARQLRepository` client against this
+endpoint, including two named-graph writes, a cross-graph join and replacement
+of one graph while checking that the other remains intact.
 SELECT returns TSV with a variable header and an empty field for an unbound
 term. A SELECT request with `Accept: application/sparql-results+json`
 receives SPARQL Results JSON with URI, blank node and literal bindings.

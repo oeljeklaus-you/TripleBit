@@ -390,7 +390,56 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def sparql_execute(self, update, body):
+        with tempfile.TemporaryFile() as output:
+            media = self.server.execute(update, body, output, self.headers.get("X-TripleBit-Query-ID"))
+            status = 204 if update else 200
+            if media:
+                selected = preferred_type(",".join(self.headers.get_all("Accept") or []), media)
+                if selected is None:
+                    raise Problem(406, "not_acceptable", "no acceptable query result format")
+                if selected != media:
+                    output.seek(0)
+                    with tempfile.TemporaryFile() as encoded:
+                        try:
+                            encode_bindings(output, encoded, 16 * 1024 * 1024)
+                        except OverflowError:
+                            raise Problem(413, "result_too_large", "result exceeds 16 MiB") from None
+                        self.reply(status, selected, encoded.tell())
+                        encoded.seek(0)
+                        shutil.copyfileobj(encoded, self.wfile)
+                    return status
+            self.reply(status, media, output.tell())
+            output.seek(0)
+            shutil.copyfileobj(output, self.wfile)
+            return status
+
     def do_GET(self):
+        parsed = urlsplit(self.path)
+        if parsed.path == "/v1/sparql":
+            started, status, admitted = time.monotonic(), 500, False
+            try:
+                self.check_origin()
+                try:
+                    parameters = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
+                except ValueError:
+                    raise Problem(400, "protocol_parameters", "invalid query parameters") from None
+                queries = [value for name, value in parameters if name == "query"]
+                if len(queries) != 1 or not queries[0]:
+                    raise Problem(400, "protocol_parameters", "expected exactly one query parameter")
+                admitted = self.server.admission.acquire(blocking=False)
+                if not admitted:
+                    self.server.metrics.reject_connection()
+                    raise Problem(503, "busy", "service queue is full")
+                status = self.sparql_execute(False, queries[0].encode("utf-8"))
+            except Problem as error:
+                status = error.status
+                self.problem(error)
+            finally:
+                if admitted:
+                    self.server.admission.release()
+                self.server.metrics.record(time.monotonic() - started, status)
+            return
         try:
             self.check_origin()
             if urlsplit(self.path).path == "/v1/data":
@@ -431,9 +480,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/v1/sparql":
                 raise Problem(404, "not_found", "unknown endpoint")
             media = self.headers.get_content_type()
-            if media not in ("application/sparql-query", "application/sparql-update"):
+            form = media == "application/x-www-form-urlencoded"
+            if media not in ("application/sparql-query", "application/sparql-update") and not form:
                 raise Problem(415, "content_type", "expected a SPARQL query or update media type")
-            update = media == "application/sparql-update"
+            update = None if form else media == "application/sparql-update"
             if update and not self.server.updates:
                 raise Problem(403, "read_only", "updates are disabled")
             admitted = self.server.admission.acquire(blocking=False)
@@ -442,30 +492,22 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(503, "busy", "service queue is full")
             body = self.read_body()
             try:
-                body.decode("utf-8")
+                text = body.decode("utf-8")
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
-            with tempfile.TemporaryFile() as output:
-                media = self.server.execute(update, body, output, self.headers.get("X-TripleBit-Query-ID"))
-                status = 204 if update else 200
-                if media:
-                    selected = preferred_type(",".join(self.headers.get_all("Accept") or []), media)
-                    if selected is None:
-                        raise Problem(406, "not_acceptable", "no acceptable query result format")
-                    if selected != media:
-                        output.seek(0)
-                        with tempfile.TemporaryFile() as encoded:
-                            try:
-                                encode_bindings(output, encoded, 16 * 1024 * 1024)
-                            except OverflowError:
-                                raise Problem(413, "result_too_large", "result exceeds 16 MiB") from None
-                            self.reply(status, selected, encoded.tell())
-                            encoded.seek(0)
-                            shutil.copyfileobj(encoded, self.wfile)
-                        return
-                self.reply(status, media, output.tell())
-                output.seek(0)
-                shutil.copyfileobj(output, self.wfile)
+            if form:
+                try:
+                    parameters = parse_qsl(text, keep_blank_values=True, strict_parsing=True)
+                except ValueError:
+                    raise Problem(400, "protocol_parameters", "invalid form parameters") from None
+                operations = [(name, value) for name, value in parameters if name in ("query", "update")]
+                if len(operations) != 1 or not operations[0][1]:
+                    raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
+                update = operations[0][0] == "update"
+                if update and not self.server.updates:
+                    raise Problem(403, "read_only", "updates are disabled")
+                body = operations[0][1].encode("utf-8")
+            status = self.sparql_execute(update, body)
         except Problem as err:
             status = err.status
             self.problem(err)
