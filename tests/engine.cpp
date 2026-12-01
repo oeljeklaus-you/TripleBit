@@ -3055,6 +3055,36 @@ void column_scan_batches() {
     }
 }
 
+void numeric_aggregate_batches() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "numeric.tb";
+    build("<s> <p> <o> .").save(path);
+    const auto value = [](std::string_view lexical, std::string_view type) {
+        return "\"" + std::string(lexical) + "\"^^<http://www.w3.org/2001/XMLSchema#" + std::string(type) + ">";
+    };
+    std::string query = "SELECT ?g (SUM(?v) AS ?s) (AVG(?v) AS ?a) (COUNT(?v) AS ?n) { VALUES (?g ?v) { ";
+    for (int i = 0; i < 70; ++i) query += "(<x> 9223372036854775807) (<y> -9223372036854775808) ";
+    query += "(<x> 0.5) (<y> 1000000000000000000000) (<x> UNDEF) (<bad> 1) (<bad> \"invalid\") ";
+    const auto grouped = parse(query + "} } GROUP BY ?g");
+    for (const auto& store : {Store::open(path), Store::open_disk(path, 1024 * 1024)}) {
+        const auto rows = run(store, grouped);
+        require(rows.size() == 3 && rows[0] == Rows::value_type{"<bad>", "", "", value("2", "integer")} &&
+                rows[1][1] == value("645636042579834306490.5", "decimal") &&
+                rows[2][1] == value("354363957420165693440", "integer") &&
+                rows[1][3] == value("71", "integer") && rows[2][3] == value("71", "integer"),
+                "batched exact totals preserve overflowing subtotals, promotion, unbound and invalid values");
+        const auto p = store.profile(grouped, [](const auto&) {});
+        require(p.algebra.numeric_batches >= 3, "mixed numeric aggregates execute typed batches");
+        const auto q = parse("SELECT (SUM(?v) AS ?s) (AVG(?v) AS ?a) { VALUES ?v { 2 4 6 UNDEF } }");
+        require(run(store, q) == Rows{{value("12", "integer"), value("4.0", "decimal")}},
+                "typed integer average uses the bound-value count");
+        const auto floats = parse("SELECT (SUM(?v) AS ?s) { VALUES ?v { 3 2.5 1e0 4 5 } }");
+        require(run(store, floats) == Rows{{value("15.5", "double")}},
+                "floating-point promotion incorporates pending exact integer lanes in order");
+    }
+}
+
 void persisted_predicate_statistics() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3845,6 +3875,7 @@ int main(int argc, char** argv) {
         snapshot();
         persisted_predicate_statistics();
         column_scan_batches();
+        numeric_aggregate_batches();
         disk_queries();
         bounded_builds();
         disk_distinct_aggregates();

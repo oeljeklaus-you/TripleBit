@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -1104,6 +1105,29 @@ public:
 
     void add_count(std::uint64_t n) { count_ += n; }
 
+    bool failed() const { return failed_; }
+    bool exact_numeric() const { return promoted_ <= RdfKind::Decimal; }
+
+    void add_integers(const std::array<std::int64_t, 64>& column, std::uint64_t mask) {
+        if (!mask) return;
+        count_ += std::popcount(mask);
+        std::int64_t subtotal = 0;
+        const auto commit = [&] {
+            char buffer[32];
+            const auto last = std::to_chars(buffer, buffer + sizeof(buffer), subtotal).ptr;
+            exact_ = add_decimals(exact_, std::string_view(buffer, last - buffer), memory_);
+            subtotal = 0;
+        };
+        while (mask) {
+            const auto value = column[std::countr_zero(mask)];
+            if ((value > 0 && subtotal > std::numeric_limits<std::int64_t>::max() - value) ||
+                (value < 0 && subtotal < std::numeric_limits<std::int64_t>::min() - value)) commit();
+            subtotal += value;
+            mask &= mask - 1;
+        }
+        if (subtotal) commit();
+    }
+
     void add_value(std::string_view value) {
         if (failed_) return;
         ++count_;
@@ -1187,18 +1211,70 @@ struct AggregateGroup {
 
     Binding values;
     std::pmr::vector<Accumulator> accumulators;
-    std::uint64_t count_lanes = 0;
+    std::uint64_t batch_lanes = 0;
 };
 
 // Rows in a batch may belong to different hash groups. Disk grouping flushes
 // each finished key before releasing its accumulator.
-class CountBatch {
+class AggregateBatch {
+    using Kind = Query::Aggregate::Kind;
+    using Integers = std::array<std::int64_t, 64>;
 public:
-    CountBatch(const std::vector<Query::Aggregate>& specs, Memory* memory, QueryProfile::AlgebraProfile* stats)
-        : specs_(specs), memory_(memory), stats_(stats), valid_(specs.size(), 0, memory) {}
+    static bool eligible(const std::vector<Query::Aggregate>& specs, std::size_t workspace) {
+        if (specs.empty()) return false;
+        std::size_t numeric = 0;
+        for (const auto& spec : specs) {
+            if (spec.distinct) return false;
+            if (spec.kind == Kind::Count) continue;
+            if (spec.kind != Kind::Sum && spec.kind != Kind::Avg) return false;
+            ++numeric;
+        }
+        // Leave most of a bounded workspace to cursors, grouping and spill buffers.
+        return numeric <= workspace / 32 / sizeof(Integers);
+    }
+
+    AggregateBatch(const std::vector<Query::Aggregate>& specs, Memory* memory, QueryProfile::AlgebraProfile* stats)
+        : specs_(specs), memory_(memory), stats_(stats), valid_(specs.size(), 0, memory),
+          numeric_index_(memory), integers_(memory) {
+        const auto numeric = std::count_if(specs.begin(), specs.end(), [](const auto& s) { return s.kind != Kind::Count; });
+        if (numeric) {
+            integers_.resize(numeric);
+            std::size_t index = 0;
+            for (const auto& spec : specs)
+                numeric_index_.push_back(spec.kind == Kind::Count ? 0 : index++);
+        }
+    }
+
+    bool count_only() const { return integers_.empty(); }
 
     void add(AggregateGroup& group, const Binding& row) {
-        add_lane(group, [&](std::size_t col) { return present(col, row); });
+        add_lane(group, [&](std::size_t col) {
+            if (specs_[col].kind == Kind::Count) return present(col, row);
+            auto& accumulator = group.accumulators[col];
+            if (accumulator.failed()) return false;
+            const auto take = [&](std::string_view value) {
+                std::int64_t integer;
+                auto& column = integers_[numeric_index_[col]];
+                if (accumulator.exact_numeric() && machine_integer(value, integer)) {
+                    column[lanes_] = integer;
+                    return true;
+                }
+                // Apply earlier exact values before a decimal, float, large integer,
+                // or invalid RDF term changes this group's accumulator state.
+                const auto pending = valid_[col] & group.batch_lanes;
+                accumulator.add_integers(column, pending);
+                valid_[col] &= ~pending;
+                accumulator.add_value(value);
+                return false;
+            };
+            const auto& expr = specs_[col].expression;
+            if (expr.op == Op::Term) {
+                const auto value = resolve(expr.term, row);
+                return value && take(*value);
+            }
+            const auto value = expression(expr, row, memory_);
+            return value && take(*value);
+        });
     }
 
     void pack(const Binding& row, Text& record) const {
@@ -1223,17 +1299,34 @@ public:
         for (std::size_t i = 0; i < group_count_; ++i) {
             auto& group = *groups_[i];
             for (std::size_t col = 0; col < specs_.size(); ++col) {
-                const auto mask = specs_[col].star ? group.count_lanes : (valid_[col] & group.count_lanes);
-                group.accumulators[col].add_count(std::popcount(mask));
+                const auto mask = specs_[col].star ? group.batch_lanes : (valid_[col] & group.batch_lanes);
+                if (specs_[col].kind == Kind::Count) group.accumulators[col].add_count(std::popcount(mask));
+                else group.accumulators[col].add_integers(integers_[numeric_index_[col]], mask);
             }
-            group.count_lanes = 0;
+            group.batch_lanes = 0;
         }
-        if (stats_) ++stats_->count_batches;
+        if (stats_) {
+            if (count_only()) ++stats_->count_batches;
+            else ++stats_->numeric_batches;
+        }
         std::fill(valid_.begin(), valid_.end(), 0);
         group_count_ = lanes_ = 0;
     }
 
 private:
+    static bool machine_integer(std::string_view term, std::int64_t& result) {
+        constexpr std::string_view suffix = "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+        if (!term.starts_with('"') || !term.ends_with(suffix) || term.size() <= 1 + suffix.size()) return false;
+        auto lexical = term.substr(1, term.size() - 1 - suffix.size());
+        if (lexical.starts_with('+')) {
+            lexical.remove_prefix(1);
+            if (lexical.empty() || lexical.front() == '-') return false;
+        }
+        const auto end = lexical.data() + lexical.size();
+        const auto [last, error] = std::from_chars(lexical.data(), end, result);
+        return error == std::errc{} && last == end;
+    }
+
     bool present(std::size_t col, const Binding& row) const {
         const auto& expr = specs_[col].expression;
         return expr.op == Op::Term ? resolve(expr.term, row).has_value()
@@ -1243,8 +1336,8 @@ private:
     template<class Present>
     void add_lane(AggregateGroup& group, Present present) {
         const auto bit = std::uint64_t{1} << lanes_;
-        if (!group.count_lanes) groups_[group_count_++] = &group;
-        group.count_lanes |= bit;
+        if (!group.batch_lanes) groups_[group_count_++] = &group;
+        group.batch_lanes |= bit;
         for (std::size_t col = 0; col < specs_.size(); ++col) {
             if (!specs_[col].star && present(col)) valid_[col] |= bit;
         }
@@ -1255,6 +1348,8 @@ private:
     Memory* memory_;
     QueryProfile::AlgebraProfile* stats_;
     std::pmr::vector<std::uint64_t> valid_;
+    std::pmr::vector<std::size_t> numeric_index_;
+    std::pmr::vector<Integers> integers_;
     std::array<AggregateGroup*, 64> groups_;
     unsigned lanes_ = 0, group_count_ = 0;
 };
@@ -1715,14 +1810,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 if (const auto term = bound(row, name)) group.values.try_emplace(name, *term);
             });
         };
-        std::optional<CountBatch> counts;
-        if (!query.aggregates.empty() && std::all_of(query.aggregates.begin(), query.aggregates.end(),
-                [](const auto& spec) { return spec.kind == Query::Aggregate::Kind::Count && !spec.distinct; }))
-            counts.emplace(query.aggregates, &memory, stats);
+        std::optional<AggregateBatch> batch;
+        if (AggregateBatch::eligible(query.aggregates, limit)) batch.emplace(query.aggregates, &memory, stats);
+        const bool packed_counts = batch && batch->count_only();
         std::uint64_t aggregate_ordinal = 0;
         const auto accumulate = [&](AggregateGroup& group, const Binding& row) {
             auto work = clock.measure(Phase::Aggregate);
-            if (counts) return counts->add(group, row);
+            if (batch) return batch->add(group, row);
             auto* values = distinct_values ? &*distinct_values : nullptr;
             for (std::size_t i = 0; i < group.accumulators.size(); ++i) {
                 evaluator.check();
@@ -1788,10 +1882,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
-        if (!explicit_group && counts) {
+        if (!explicit_group && batch) {
             AggregateGroup group(&memory, query.aggregates);
             group_input([&](const Binding& row) { accumulate(group, row); return false; });
-            counts->flush();
+            batch->flush();
             if (stats) stats->aggregate_groups = 1;
             if (emit_group(group)) {
                 finish_graph();
@@ -1825,8 +1919,8 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 auto work = clock.measure(Phase::Group);
                 SortRow record{Text(&memory), sequence++};
                 key_part(record.data, make_key(row));
-                if (counts) {
-                    counts->pack(row, record.data);
+                if (packed_counts) {
+                    batch->pack(row, record.data);
                     input.add(record);
                     return false;
                 }
@@ -1849,13 +1943,13 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 const auto key = next_part(data);
                 const bool new_group = !active || active_key != key;
                 if (new_group) {
-                    if (counts) counts->flush();
+                    if (batch) batch->flush();
                     if (active && emit_group(*active)) return stopped = true;
                     active.emplace(&memory, query.aggregates);
                     active_key = key;
                     if (stats) ++stats->aggregate_groups;
                 }
-                if (counts) {
+                if (packed_counts) {
                     if (new_group) {
                         auto parts = key;
                         const auto restore = [&](std::string_view name) {
@@ -1866,7 +1960,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                         for (const auto& item : query.group_expressions) restore(item.alias);
                     }
                     auto work = clock.measure(Phase::Aggregate);
-                    counts->add_packed(*active, data);
+                    batch->add_packed(*active, data);
                     return false;
                 }
                 Binding row(&memory);
@@ -1878,7 +1972,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 accumulate(*active, row);
                 return false;
             });
-            if (counts) counts->flush();
+            if (batch) batch->flush();
             merging.finish();
             if (stopped || (active && emit_group(*active))) {
                 finish_graph();
@@ -1894,7 +1988,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 accumulate(group->second, row);
                 return false;
             });
-            if (counts) counts->flush();
+            if (batch) batch->flush();
             if (stats) stats->aggregate_groups = groups.size();
             while (!groups.empty()) {
                 auto node = groups.extract(groups.begin());

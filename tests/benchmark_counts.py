@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure global or grouped COUNT on the scalar baseline and the batch-enabled build."""
+"""Compare global or grouped aggregate kernels with their scalar baseline."""
 
 import argparse
 from pathlib import Path
@@ -17,27 +17,41 @@ def main():
     parser.add_argument("batched", type=Path)
     parser.add_argument("--rows", type=int, default=100000)
     parser.add_argument("--grouped", action="store_true", help="group input by its 128 object keys")
+    parser.add_argument("--numeric", action="store_true", help="measure integer SUM, AVG and COUNT")
     args = parser.parse_args()
     if args.rows < 1:
         parser.error("--rows must be positive")
     with TemporaryDirectory() as name:
         work = Path(name)
         nt, db, query, result = (work / n for n in ("counts.nt", "counts.tb", "counts.rq", "out"))
+        def number(n, kind="integer"):
+            return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#{kind}>'
+
+        def obj(i):
+            return number(i - 64) if args.numeric else f"<o{i}>"
+
         with nt.open("w") as f:
             for i in range(args.rows):
-                f.write(f"<s{i}> <p> <o{i % 128}> .\n")
+                f.write(f"<s{i}> <p> {obj(i % 128)} .\n")
         subprocess.run([args.scalar.resolve(), "build", nt, db], check=True, capture_output=True)
         counts = "(COUNT(*) AS ?n) (COUNT(?o) AS ?bound) (COUNT(?missing) AS ?unbound)"
-        def expected_counts(n):
-            return "\t".join(f'"{v}"^^<http://www.w3.org/2001/XMLSchema#integer>' for v in (n, n, 0))
+        if args.numeric:
+            counts = "(SUM(?o) AS ?sum) (AVG(2) AS ?avg) (COUNT(?o) AS ?n)"
+
+        def expected_counts(n, total):
+            if args.numeric:
+                return "\t".join((number(total), number("2.0", "decimal"), number(n)))
+            return "\t".join(number(v) for v in (n, n, 0))
+
+        sizes = [1 + (args.rows - i - 1) // 128 for i in range(min(128, args.rows))]
+        totals = [(i - 64) * n for i, n in enumerate(sizes)]
         if args.grouped:
             query.write_text(f"SELECT ?o {counts} {{ ?s <p> ?o }} GROUP BY ?o")
-            sizes = [1 + (args.rows - i - 1) // 128 for i in range(min(128, args.rows))]
-            expected = sorted(f"<o{i}>\t" + expected_counts(n) for i, n in enumerate(sizes))
+            expected = sorted(obj(i) + "\t" + expected_counts(n, totals[i]) for i, n in enumerate(sizes))
         else:
             query.write_text(f"SELECT {counts} {{ ?s <p> ?o }}")
             sizes = [args.rows]
-            expected = [expected_counts(args.rows)]
+            expected = [expected_counts(args.rows, sum(totals))]
         print("reader\tkernel\trows_per_s\tpeak_RSS_MiB\tbatches\tgroup_spill_bytes")
         for mode, flags in (("eager", []), ("disk", ["--memory-mib", "1"])):
             for kernel, cli in (("scalar", args.scalar), ("batched", args.batched)):
@@ -48,7 +62,8 @@ def main():
                         raise AssertionError((mode, kernel, result.read_text()))
                     profile = result.with_suffix(".stderr").read_text()
                     spill = int(re.search(r"\bgroup_spill_bytes=(\d+)", profile)[1])
-                    count = re.search(r"\bcount_batches=(\d+)", profile)
+                    label = "numeric_batches" if args.numeric else "count_batches"
+                    count = re.search(rf"\b{label}=(\d+)", profile)
                     batches = int(count[1]) if count else 0
                     target = sum((n + 63) // 64 for n in sizes) if mode == "disk" else (args.rows + 63) // 64
                     if batches != (target if kernel == "batched" else 0):

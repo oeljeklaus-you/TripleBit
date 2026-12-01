@@ -312,3 +312,23 @@ from the key. A repeat of the same fixture measured 35,569,376 spill bytes
 on the scalar baseline and 22,885,088 with packed records. Disk throughput
 was 412,963 and 494,461 rows/s respectively, with 13.00 MiB peak process RSS
 on both runs. The fixture also exercises the hash grouping path in memory.
+
+### Integer SUM and AVG batches
+
+Pass `--numeric` to `tests/benchmark_counts.py`, with a scalar binary from
+`ec64d53b`. The query sums 100,000 signed integer objects, averages a
+constant and counts bound objects. Add `--grouped` for 128 group keys.
+Each observation checks every projected value. The integer kernel folds a
+64-lane column into exact decimal subtotals, splitting a subtotal before a
+signed overflow. Decimal and floating promotion, large integers and type
+errors follow the aggregate's ordered evaluation rules.
+
+| Reader and grouping | Scalar rows/s | Batched rows/s | Scalar / batched peak RSS |
+| --- | ---: | ---: | ---: |
+| Eager, global | 1,568,764 | 3,373,037 | 32.26 / 32.42 MiB |
+| Disk, global | 532,336 | 761,291 | 13.00 / 13.00 MiB |
+| Eager, grouped | 1,382,066 | 1,780,535 | 32.27 / 32.41 MiB |
+| Disk, grouped | 336,390 | 329,508 | 13.00 / 13.00 MiB |
+
+These Linux measurements use five executions per reader and kernel. The
+bounded grouped plans both spilled 87,423,004 bytes in this fixture.
