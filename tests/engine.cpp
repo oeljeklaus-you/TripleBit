@@ -262,9 +262,20 @@ void high_degree_star() {
         data << "<a> <p> <n" << i << "> .\n";
         data << "<n" << i << "> <q> <a> .\n";
     }
+    data << "<b> <p> <z> . <z> <q> <b> . <a> <tag> <one> . <b> <tag> <two> .";
     const auto store = build(data.str());
     const auto query = parse("SELECT ?a { ?a <p> ?x . ?x <q> ?a }");
-    require(run(store, query).size() == 2200, "oversized star groups preserve shared non-hub bindings");
+    Rows expected(2200, {"<a>"});
+    expected.push_back({"<b>"});
+    require(run(store, query) == expected, "two oversized groups preserve secondary bindings and the next hub");
+    const auto profile = store.profile(query, [](const auto&) {});
+    require(profile.merge_streamed_groups == 1 && profile.merge_streamed_rows == 2200 &&
+            profile.merge_peak_buffer_rows <= 4096 && profile.patterns[0].probe.opens == 0,
+            "oversized input streams once while the shared secondary endpoint is probed");
+    const auto tagged = parse("SELECT ?t { ?h <p> ?x . ?x <q> ?h . ?h <tag> ?t }");
+    Rows tags(2200, {"<one>"});
+    tags.push_back({"<two>"});
+    require(run(store, tagged) == tags, "streaming one hub preserves multiplicity across a third pattern");
 }
 
 void parallel_scan() {

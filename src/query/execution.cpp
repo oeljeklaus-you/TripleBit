@@ -334,7 +334,8 @@ public:
     std::vector<Id> bindings;
 
     template<class Emit>
-    bool seed(std::size_t index, const Triple& triple, std::stop_token stop, Emit& emit) {
+    bool seed(std::size_t index, const Triple& triple, std::stop_token stop, Emit& emit,
+              const Groups* groups = nullptr) {
         auto& root = frames_.front();
         root.pattern = index;
         if (!bind(root, triple)) {
@@ -342,7 +343,7 @@ public:
             return false;
         }
         chosen_[index] = true;
-        const bool done = run(emit, nullptr, stop, 1);
+        const bool done = run(emit, groups, stop, 1);
         chosen_[index] = false;
         clear(root);
         return done;
@@ -874,20 +875,50 @@ void execute_query(const Graph& storage, const Query& query,
         }
         if (!converged) continue;
 
-        bool buffered = true;
-        for (std::size_t i = 0; i < scans.size() && buffered; ++i) {
+        std::optional<std::size_t> streamed;
+        bool peers_buffered = true;
+        std::size_t buffered_rows = 0;
+        for (std::size_t i = 0; i < scans.size(); ++i) {
             auto& group = groups[i];
             auto& scan = scans[i];
             group.clear();
             while (scan.key() == target && group.size() < per_input) {
+                check_cancelled(cancellation);
                 group.push_back(scan.triple);
                 scan.advance();
             }
-            buffered = scan.key() != target;
+            buffered_rows += group.size();
+            if (scan.key() == target) {
+                if (streamed) {
+                    peers_buffered = false;
+                    break;
+                }
+                streamed = i;
+            }
         }
+        if (profile) profile->merge_peak_buffer_rows = std::max(profile->merge_peak_buffer_rows, buffered_rows);
         join.bindings[*hub] = target;
-        if (join.run(output, buffered ? &groups : nullptr, cancellation) ||
-            target == std::numeric_limits<Id>::max()) return;
+        if (streamed) {
+            if (profile) ++profile->merge_streamed_groups;
+            const auto seed = [&](const Triple& triple) {
+                check_cancelled(cancellation);
+                if (profile) ++profile->merge_streamed_rows;
+                return join.seed(*streamed, triple, cancellation, output, peers_buffered ? &groups : nullptr);
+            };
+            // Replay the buffered prefix, then consume the rest directly from the
+            // ordered cursor. Complete peer groups can be reused for every seed.
+            for (const auto& triple : groups[*streamed]) {
+                if (seed(triple)) return;
+            }
+            auto& scan = scans[*streamed];
+            while (scan.key() == target) {
+                if (seed(scan.triple)) return;
+                scan.advance();
+            }
+        } else if (join.run(output, &groups, cancellation)) {
+            return;
+        }
+        if (target == std::numeric_limits<Id>::max()) return;
         ++target;
     }
 }

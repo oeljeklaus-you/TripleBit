@@ -87,7 +87,10 @@ def check_algorithm(cli, base):
                              capture_output=True, text=True, check=True)
         if f"actual_strategy={strategy} " not in run.stderr or Counter(run.stdout.splitlines()) != expected:
             raise AssertionError(run.stderr)
-    print(f"fanout star changed from merge to indexed probes, observed={n}")
+        if strategy == "merge-join":
+            if f"merge_streamed_rows={n} " not in run.stderr or "phase=probe" in run.stderr:
+                raise AssertionError("oversized hub should reuse its buffered peer: " + run.stderr)
+    print(f"fanout star changed from streaming merge to indexed probes, observed={n}")
 
 
 def check_filter(cli, base):
