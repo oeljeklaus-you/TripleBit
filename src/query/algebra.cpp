@@ -125,6 +125,7 @@ struct ExpressionContext {
 
 Value expression(const Query::Expression& expr, const Binding& row, Memory* memory,
                  const ExpressionContext& context = {}) {
+    if (expr.op == Op::Extension) return {};  // No implementation is registered for this IRI.
     if (expr.op == Op::Term) {
         const auto value = resolve(expr.term, row, context.correlation);
         return value ? Value{Text(*value, memory)} : std::nullopt;

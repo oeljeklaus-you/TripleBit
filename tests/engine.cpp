@@ -232,7 +232,7 @@ void semantics() {
             "ASK rejects a missing path between known terms");
     require(store.ask(parse("ASK { }")), "ASK on an empty pattern is true");
     require(!store.ask(parse("ASK { } LIMIT 0")), "ASK with LIMIT 0 is false");
-    require_error([] { parse("SELECT ?missing { ?s ?p ?o }"); }, "unbound projection rejected");
+    require(run(store, parse("SELECT DISTINCT ?missing { ?s ?p ?o }")) == Rows{{""}}, "unbound projection is empty");
     require_error([] { parse("SELECT * { ?s missing:p ?o }"); }, "undefined prefix rejected");
     require_error([] { build("<x> <p> \"unterminated"); }, "malformed RDF rejected");
 }
@@ -867,8 +867,7 @@ void exists_filters() {
           "FILTER EXISTS { ?s <urn:q> ?tag } } }", {{"<urn:a>"}});
     check("SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?x MINUS { ?s <urn:q> ?y } } }",
           {{"<urn:a>"}});
-    require_error([&] { parse("SELECT ?local { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }"); },
-                  "inner variables cannot be projected outside EXISTS");
+    check("SELECT ?local { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }", {{""}});
     const auto profile = disk.profile(parse(
         "SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }"), [](const auto&) {});
     require(profile.algebra.exists_checks == 2 && profile.algebra.exists_matches == 1 &&
@@ -1090,8 +1089,11 @@ void select_subqueries() {
           {{"<urn:a>"}});
     check("SELECT ?s { VALUES ?s { <urn:a> <urn:b> } FILTER EXISTS { SELECT ?s { ?s <urn:name> ?n } "
           "ORDER BY ?s LIMIT 1 } }", {{"<urn:a>"}});
-    require_error([&] { parse("SELECT ?hidden { { SELECT ?s { ?s <urn:name> ?hidden } } }"); },
-                  "subquery locals are outside the outer projection");
+    check("SELECT ?hidden { { SELECT ?s { ?s <urn:name> ?hidden } } }", {{""}, {""}});
+    check("SELECT ?s ?v (STR(?v) AS ?w) { ?s <urn:name> ?n } GROUP BY ?s ORDER BY ?s VALUES ?v { <urn:v> }",
+          {{"<urn:a>", "<urn:v>", "\"urn:v\""}, {"<urn:b>", "<urn:v>", "\"urn:v\""}});
+    check("PREFIX f: <urn:fn:> SELECT (COALESCE(f:missing(2), <urn:ok>) AS ?s) (<urn:missing>() AS ?t) {}",
+          {{"<urn:ok>", ""}});
     require_error([&] { parse("SELECT * { { SELECT ?s FROM <urn:g> { ?s ?p ?o } } }"); },
                   "subselect grammar excludes dataset clauses");
 }

@@ -407,6 +407,10 @@ public:
         if (!at_end()) lexer_.fail("unexpected token " + current_);
         const bool grouped = !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty();
         const auto group_variable = [&](std::string_view name) {
+            if (query.trailing_values) {
+                const auto& columns = query.trailing_values->columns;
+                if (std::find(columns.begin(), columns.end(), name) != columns.end()) return true;
+            }
             return std::find(query.group_by.begin(), query.group_by.end(), name) != query.group_by.end() ||
                    std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
                                [&](const auto& item) { return item.alias == name; });
@@ -443,13 +447,14 @@ public:
         if (!query.returns_graph()) {
             for (const auto& name : query.projection) {
                 const bool alias = aliases.contains(name);
-                if (!alias && !seen_.contains(name)) lexer_.fail("unbound projected variable ?" + name);
                 if (!alias && grouped && !group_variable(name)) {
                     lexer_.fail("projection must be grouped or aggregated: ?" + name);
                 }
             }
         }
-        const bool simple = root->filters.empty() && query.order.empty() && !grouped &&
+        const bool projected_in_scope = std::all_of(query.projection.begin(), query.projection.end(),
+                                                   [&](const auto& name) { return seen_.contains(name); });
+        const bool simple = projected_in_scope && root->filters.empty() && query.order.empty() && !grouped &&
             query.having.empty() && !query.trailing_values && query.select_expressions.empty() &&
             std::all_of(root->steps.begin(), root->steps.end(), [](const auto& step) {
                 return step.kind == Query::Step::Kind::Triple && !step.has_path();
@@ -1165,7 +1170,7 @@ private:
             return {op, {}, {expression(6, depth + 1, aggregate_query)}};
         }
         const auto name = pop();
-        if (current_ != "(" || name.starts_with('?') || name.starts_with('<')) {
+        if (current_ != "(" || name.starts_with('?')) {
             return {Op::Term, resolved(name, true), {}};
         }
         if (aggregate_query) {
@@ -1201,6 +1206,15 @@ private:
                 lexer_.fail("BOUND requires a variable");
             }
             return result;
+        }
+        if (name.starts_with('<') || name.find(':') != std::string::npos) {
+            Expression call{Op::Extension, resolved(name, false), {}};
+            expect("(");
+            if (!take(")")) {
+                do call.args.push_back(expression(0, depth + 1, aggregate_query)); while (take(","));
+                expect(")");
+            }
+            return call;
         }
         lexer_.fail("unsupported expression function " + name);
     }

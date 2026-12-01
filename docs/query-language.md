@@ -12,7 +12,7 @@ and normalizes the delimiters and escapes for RDF term lookup.
 
 | Feature | Accepted form and behavior |
 | --- | --- |
-| `SELECT` | `SELECT ?s ?o WHERE { ?s <urn:p> ?o }`. Columns follow the projection list. Each projected variable must occur in the pattern, and projection names must be unique. |
+| `SELECT` | `SELECT ?s ?o WHERE { ?s <urn:p> ?o }`. Columns follow the projection list. An absent variable yields an unbound result column. Projection names must be unique. |
 | `SELECT (expression AS ?variable)` | Projects an expression result under a fresh alias. Earlier aliases can be used by later expressions in the same SELECT list. An expression error leaves its result column unbound. |
 | `SELECT *` | Includes each variable once in order of first appearance across the triple patterns. |
 | `DISTINCT` | Deduplicates projected RDF bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
