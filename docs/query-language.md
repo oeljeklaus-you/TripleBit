@@ -395,6 +395,9 @@ Deleting from a missing graph has no effect. Each read sees earlier
 edits, including changes staged by the N-Triples API. An error rolls back the
 whole transaction. CREATE GRAPH registers an empty named graph even if a
 request writes zero triples. CREATE SILENT GRAPH skips an existing graph.
+A request containing only whitespace, comments or a PREFIX/BASE prologue
+does no work. A blank label can be repeated within one INSERT DATA block.
+Reusing it in a second INSERT DATA block of the same request is a syntax error.
 DROP GRAPH and DROP NAMED remove named graph entries, including empty graphs.
 DROP ALL also clears the permanent default graph. Recreating a dropped graph
 in the same transaction gives it a fresh identity. ADD merges into the

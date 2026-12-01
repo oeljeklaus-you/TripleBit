@@ -488,9 +488,11 @@ public:
 
     std::vector<detail::UpdateOperation> updates(detail::UpdateTargets targets) {
         std::vector<detail::UpdateOperation> result;
+        std::unordered_set<std::string> data_labels;
         while (!current_.empty()) {
             lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
             prologue();
+            if (current_.empty()) break;
             pattern_labels_.clear();
             detail::UpdateOperation op;
             if (take("WITH")) {
@@ -537,6 +539,20 @@ public:
                 if (take("DATA")) {
                     if (!op.read_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
                     parse_update_template(op, targets, false, insert);
+                    if (insert) {
+                        std::unordered_set<std::string> current_labels;
+                        for (const auto& [graph, block] : op.writes) {
+                            for (const auto& pattern : block.insert) {
+                                for (const auto* term : {&pattern.subject, &pattern.object}) {
+                                    if (!term->text.starts_with("_:")) continue;
+                                    if (data_labels.contains(term->text))
+                                        lexer_.fail("blank label reused across INSERT DATA operations");
+                                    current_labels.insert(term->text);
+                                }
+                            }
+                        }
+                        data_labels.merge(current_labels);
+                    }
                 } else if (!insert && take("WHERE")) {
                     if (!op.read_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
@@ -574,7 +590,6 @@ public:
             if (current_.empty()) break;
             expect(";");
         }
-        if (result.empty()) lexer_.fail("expected a SPARQL Update request");
         return result;
     }
 

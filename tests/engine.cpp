@@ -1736,6 +1736,15 @@ void managed_dataset_sparql_updates() {
     Dataset initial(build("<urn:s> <urn:p> <urn:old> ."));
     initial.add_graph("<urn:g>", build("_:b <urn:label> \"one\" ."));
     DatasetStore::create(root, initial);
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream noop("PREFIX unused: <urn:> # no operations\n");
+        require(tx.apply_sparql(noop).inserted == 0 && tx.commit().deleted == 0, "prologue-only request is a no-op");
+        auto bad = DatasetStore::begin(root);
+        std::istringstream duplicate("INSERT DATA { _:b <p> <one> }; INSERT DATA { _:b <p> <two> }");
+        require_error([&] { bad.apply_sparql(duplicate); }, "a blank label cannot be reused across INSERT DATA blocks");
+        require(!DatasetStore::open(root).ask(parse("ASK { ?node <p> <one> }")), "invalid second block publishes no data");
+    }
     const auto old_head = read(root / "HEAD");
     const auto old = DatasetStore::open(root);
     const std::string edits =
