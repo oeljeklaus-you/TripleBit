@@ -16,7 +16,7 @@ CASES = [
     (1, None, ("sq01.rdf",)), (2, None, ("sq01.rdf",)), (3, None, ("sq01.rdf",)),
     (4, "sq04.rdf", ("sq01.rdf",)), (5, None, ("sq05.rdf",)), (6, "sq05.rdf", ()),
     (7, None, ("sq05.rdf",)), (8, "sq08.rdf", ()), (9, "sq09.rdf", ()), (10, "sq10.rdf", ()),
-    (12, "sq12.ttl", ()), (14, "sq14.ttl", ()),
+    (11, "sq11.ttl", ()), (12, "sq12.ttl", ()), (13, "sq13.ttl", ()), (14, "sq14.ttl", ()),
     (15, None, ("sq15-g1.ttl", "sq15-g2.ttl")), (16, None, ("sq16-g1.ttl", "sq16-g2.ttl", "sq16-g3.ttl")),
 ]
 BASE = "https://w3c.github.io/rdf-tests/sparql/sparql11/subquery/"
@@ -69,7 +69,8 @@ def main():
                 rows = out.stdout.splitlines()
                 if number not in GRAPH_RESULTS:
                     rows = [tuple(line.split("\t")) for line in rows]
-                if Counter(rows) != Counter(expected):
+                matches = rows == expected if number in (11, 13) else Counter(rows) == Counter(expected)
+                if not matches:
                     raise AssertionError(f"{name} {mode}: {rows}, expected {expected}")
             print(name + ": passed")
 

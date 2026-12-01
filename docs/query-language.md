@@ -240,6 +240,12 @@ SELECT ?person ?name WHERE {
 }
 ```
 
+In triple patterns, `[]` matches an anonymous term and `[ p o ; q v ]`
+requires the same term to satisfy both properties. Lists may be nested.
+Their implicit variables stay outside SELECT projections and aggregate
+bindings. In INSERT and CONSTRUCT templates each occurrence creates a fresh
+blank node per solution. DELETE templates and DELETE WHERE reject blank nodes.
+
 A nested `{ SELECT … }` evaluates its graph pattern, grouping, projection,
 ordering and slice against the active graph. Only projected variables join the
 outer solutions. Duplicate rows and unbound columns retain their usual join

@@ -1042,6 +1042,31 @@ void numeric_expressions() {
     require(Store::sparql_update(path, update).inserted == 2, "SPARQL Update WHERE supports arithmetic");
 }
 
+void blank_property_lists() {
+    const TempDirectory temp;
+    const auto path = temp.path / "properties.tb";
+    auto store = build("<s> <p> <a> .\n<s> <p> <b> .\n<a> <q> <c> .\n<b> <q> <c> .\n<c> <r> <d> .");
+    store.save(path);
+    const auto disk = triplebit::Store::open_disk(path, 1024 * 1024);
+    const auto check = [&](const char* sparql, const Rows& rows) {
+        const auto query = parse(sparql);
+        require(run(store, query) == rows && run(disk, query) == rows, sparql);
+    };
+    check("SELECT * { <s> <p> [<q> [<r> ?o]] }", {{"<d>"}, {"<d>"}});
+    check("SELECT * { [ <q> ?o ; ] <q> ?o }", {{"<c>"}, {"<c>"}});
+    check("SELECT * { [ <q> <c> ] }", {{}, {}});
+    check("SELECT (COUNT(DISTINCT *) AS ?count) { <s> <p> [] }",
+          {{"\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    require_error([&] { parse("ASK { [] }"); }, "empty anonymous node alone is not a triples block");
+    require_error([&] { parse("ASK { <s> <p> [<q> <c> . }"); }, "unclosed property list fails");
+    std::istringstream insert("INSERT DATA { <u> <p> [ <q> _:tbgen_1 , [ <r> <v> ] ] }");
+    require(triplebit::Store::sparql_update(path, insert).inserted == 4, "nested property list instantiation");
+    require(triplebit::Store::open(path).ask(parse("ASK { <u> <p> ?a . ?a <q> ?b, ?c . ?b <r> <v> "
+        "FILTER(?a != ?b && ?a != ?c && ?b != ?c) }")), "explicit and generated template labels cannot collide");
+    std::istringstream bad("DELETE WHERE { <u> <p> [] }");
+    require_error([&] { triplebit::Store::sparql_update(path, bad); }, "DELETE WHERE excludes blank syntax");
+}
+
 void select_subqueries() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3486,6 +3511,7 @@ int main(int argc, char** argv) {
         construct_queries();
         describe_queries();
         numeric_expressions();
+        blank_property_lists();
         select_subqueries();
         conditional_and_string_functions();
         paths_and_named_graphs();

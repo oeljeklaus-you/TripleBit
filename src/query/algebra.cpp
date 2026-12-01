@@ -307,7 +307,13 @@ public:
             throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         }
         return walk(source, group, 0, row, [&](const Binding& matched) {
-            return (!apply_filters || passes(source, group, matched)) && emit(matched);
+            if (apply_filters && !passes(source, group, matched)) return false;
+            if (!group.has_anonymous) return emit(matched);
+            Binding visible(memory_);
+            for (const auto& [key, value] : matched) {
+                if (!key.starts_with("@blank:")) visible.try_emplace(key, value);
+            }
+            return emit(visible);
         });
     }
 

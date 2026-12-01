@@ -74,6 +74,7 @@ struct Query {
     struct Group {
         std::vector<Step> steps;
         std::vector<Expression> filters;
+        bool has_anonymous = false;
     };
     struct Order { Expression expression; bool descending = false; };
     struct Aggregate {

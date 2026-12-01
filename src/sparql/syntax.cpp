@@ -124,7 +124,7 @@ private:
 
     bool punctuation(int ch) const {
         return ch == '.' || ch == '{' || ch == '}' || ch == '*' ||
-               (sparql_ && (ch == '(' || ch == ')' || ch == ',' || ch == ';' ||
+               (sparql_ && (ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == ',' || ch == ';' ||
                             ch == '=' || ch == '!' || ch == '&' || ch == '|' || ch == '/' ||
                             ch == '^' || ch == '+' || ch == '-' || ch == '<' || ch == '>'));
     }
@@ -320,7 +320,15 @@ public:
         if (construct_short && !where) lexer_.fail("expected WHERE after CONSTRUCT dataset");
         auto root = query.form != Query::Form::Describe || where || current_ == "{"
             ? group(depth) : std::make_shared<Query::Group>();
-        if (construct_short) query.construct_template = template_patterns(*root, true);
+        if (construct_short) {
+            query.construct_template = template_patterns(*root, true);
+            for (auto& pattern : query.construct_template) {
+                for (auto* term : {&pattern.subject, &pattern.object}) {
+                    if (term->variable && term->text.starts_with("@blank:"))
+                        *term = {false, "_:tbgen_" + term->text.substr(7)};
+                }
+            }
+        }
         if (take("GROUP")) {
             expect("BY");
             do group_key(query); while (!at_end() && !is("HAVING") && !is("ORDER") &&
@@ -471,7 +479,9 @@ public:
                     if (!op.read_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
                     saw_graph_ = false;
+                    blank_mode_ = BlankMode::Forbid;
                     auto root = group(0);
+                    blank_mode_ = BlankMode::Match;
                     collect_update_template(op, targets, true, false, *root);
                     if (targets == detail::UpdateTargets::Dataset) {
                         op.reads_named = saw_graph_;
@@ -657,9 +667,9 @@ private:
     }
 
     void parse_update_template(detail::UpdateOperation& op, detail::UpdateTargets mode, bool variables, bool insert) {
-        allow_blank_ = insert;
+        blank_mode_ = insert ? BlankMode::Template : BlankMode::Forbid;
         const auto root = group(0);
-        allow_blank_ = false;
+        blank_mode_ = BlankMode::Match;
         collect_update_template(op, mode, variables, insert, *root);
     }
 
@@ -699,9 +709,9 @@ private:
     }
 
     std::vector<Query::Pattern> parse_template(bool variables, bool blank) {
-        allow_blank_ = blank;
+        blank_mode_ = blank ? BlankMode::Template : BlankMode::Forbid;
         auto root = group(0);
-        allow_blank_ = false;
+        blank_mode_ = BlankMode::Match;
         return template_patterns(*root, variables);
     }
 
@@ -764,7 +774,9 @@ private:
             return result;
         }
         if (value.starts_with("_:")) {
-            if (!allow_blank_ || predicate || value.size() < 3) lexer_.fail("blank node not allowed here");
+            if (blank_mode_ != BlankMode::Template || predicate || value.size() < 3) lexer_.fail("blank node not allowed here");
+            // Reserve generated template labels while keeping explicit labels injective.
+            if (value.starts_with("_:tbgen_")) value.insert(8, "user_");
             return result;
         }
         if (predicate && value == "a") {
@@ -895,6 +907,62 @@ private:
 
     using Scope = std::unordered_set<std::string>;
 
+    Query::Term pattern_node(Query::Group& group, Scope& scope, bool visible, std::size_t depth) {
+        if (!take("[")) {
+            auto term = resolved(pop(), true);
+            if (term.variable) {
+                scope.insert(term.text);
+                if (visible) note(term.text);
+            }
+            return term;
+        }
+        if (blank_mode_ == BlankMode::Forbid) lexer_.fail("blank node not allowed in a DELETE template");
+        if (depth >= 128) lexer_.fail("blank property list nesting limit exceeded");
+        const auto id = std::to_string(++blank_serial_);
+        const bool match = blank_mode_ == BlankMode::Match;
+        Query::Term term{match, match ? "@blank:" + id : "_:tbgen_" + id};
+        group.has_anonymous |= match;
+        if (!take("]")) {
+            property_list(group, term, scope, visible, depth + 1);
+            expect("]");
+        }
+        return term;
+    }
+
+    void property_list(Query::Group& group, const Query::Term& subject, Scope& scope, bool visible,
+                       std::size_t depth) {
+        for (;;) {
+            Query::Step step;
+            step.pattern.subject = subject;
+            if (current_.starts_with('?') && current_ != "?") {
+                step.pattern.predicate = resolved(pop(), false, true);
+                scope.insert(step.pattern.predicate.text);
+                if (visible) note(step.pattern.predicate.text);
+            } else {
+                const bool parenthesized = current_ == "(";
+                unsigned nodes = 0;
+                auto path = path_list(Path::Kind::Alternative, 0, nodes);
+                if (path.kind == Path::Kind::Predicate && !parenthesized) {
+                    step.pattern.predicate = {false, std::move(path.predicate)};
+                } else {
+                    step.path_expression = std::make_shared<Path>(std::move(path));
+                }
+            }
+            if (!step.has_path() && subject.text.starts_with('"')) lexer_.fail("literal triple subject");
+            do {
+                step.pattern.object = pattern_node(group, scope, visible, depth);
+                // Shorthand may copy the same long subject and predicate many times.
+                lexer_.charge_update(sizeof(Query::Step), 4);
+                lexer_.charge_update(step.pattern.subject.text.size(), 8);
+                lexer_.charge_update(step.pattern.predicate.text.size(), 8);
+                group.steps.push_back(step);
+            } while (take(","));
+            if (!take(";")) break;
+            while (take(";")) {}
+            if (current_ == "." || current_ == "}" || current_ == "]" || group_clause()) break;
+        }
+    }
+
     std::shared_ptr<Query::Group> group(std::size_t depth, bool visible = true, Scope* enclosing = nullptr) {
         if (depth >= 128) lexer_.fail("graph pattern nesting limit exceeded");
         lexer_.charge_update(sizeof(Query::Group) + sizeof(Query::Step), 4);
@@ -974,39 +1042,11 @@ private:
                 }
                 result->steps.push_back(std::move(step));
             } else {
-                const auto subject = resolved(pop(), true);
-                declare(subject);
-                for (;;) {
-                    step = Query::Step{};
-                    step.pattern.subject = subject;
-                    if (current_.starts_with('?') && current_ != "?") {
-                        step.pattern.predicate = resolved(pop(), false, true);
-                        declare(step.pattern.predicate);
-                    } else {
-                        const bool grouped = current_ == "(";
-                        unsigned nodes = 0;
-                        auto path = path_list(Path::Kind::Alternative, 0, nodes);
-                        if (path.kind == Path::Kind::Predicate && !grouped) {
-                            step.pattern.predicate = {false, std::move(path.predicate)};
-                        } else {
-                            step.path_expression = std::make_shared<Path>(std::move(path));
-                        }
-                    }
-                    if (!step.has_path() && subject.text.starts_with('"')) lexer_.fail("literal triple subject");
-                    do {
-                        step.pattern.object = resolved(pop(), true);
-                        declare(step.pattern.object);
-                        // Shorthand can duplicate a long subject or predicate
-                        // many times without repeating its spelling in the request.
-                        lexer_.charge_update(sizeof(Query::Step), 4);
-                        lexer_.charge_update(step.pattern.subject.text.size(), 8);
-                        lexer_.charge_update(step.pattern.predicate.text.size(), 8);
-                        result->steps.push_back(step);
-                    } while (take(","));
-                    if (!take(";")) break;
-                    while (take(";")) {}
-                    if (current_ == "." || current_ == "}" || group_clause()) break;
-                }
+                const auto before = result->steps.size();
+                auto subject = pattern_node(*result, scope, visible, depth);
+                // A nonempty property list is already a complete triples block.
+                if (before == result->steps.size() || (current_ != "." && current_ != "}" && !group_clause()))
+                    property_list(*result, subject, scope, visible, depth);
                 if (current_ != "." && current_ != "}" && !group_clause()) lexer_.fail("expected '.' or group clause");
             }
             take(".");
@@ -1172,7 +1212,9 @@ private:
         return alias;
     }
 
-    bool allow_blank_ = false;
+    enum class BlankMode { Match, Template, Forbid };
+    BlankMode blank_mode_ = BlankMode::Match;
+    std::size_t blank_serial_ = 0;
     bool default_update_graph_ = false;
     bool saw_graph_ = false;
     std::optional<std::size_t> filter_depth_;

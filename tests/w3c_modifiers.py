@@ -2,6 +2,7 @@
 """Compare query results with the pinned W3C solution modifier fixtures."""
 
 import argparse
+import json
 from collections import Counter
 from pathlib import Path
 import subprocess
@@ -36,6 +37,8 @@ def expected_rows(path):
                 text = f"<{term.text}>"
             elif term.tag == "{%s}literal" % NS["r"] and term.get("datatype") == "http://www.w3.org/2001/XMLSchema#integer":
                 text = f'\"{term.text}\"^^<{term.attrib["datatype"]}>'
+            elif term.tag == "{%s}literal" % NS["r"] and not term.attrib:
+                text = json.dumps(term.text or "", ensure_ascii=False)
             else:
                 raise ValueError(f"{path}: unexpected fixture term {term.tag} {term.attrib}")
             bindings[binding.attrib["name"]] = text
