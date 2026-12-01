@@ -92,9 +92,17 @@ private:
 // views. Only bindings originating there address an existing local blank.
 class UpdateBlankOrigins {
 public:
-    UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets)
-        : dataset_(op.where && (op.read_graph != graph || op.where->has_dataset_clause())) {
-        if (!dataset_ || !op.where->has_dataset_clause() || targets != detail::UpdateTargets::Dataset) return;
+    UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets,
+                      std::span<const std::string_view> active_named)
+        : dataset_(op.where && (op.read_graph != graph || op.where->has_dataset_clause() || !active_named.empty())) {
+        if (!dataset_ || targets != detail::UpdateTargets::Dataset) return;
+        if (!op.where->has_dataset_clause()) {
+            if (op.read_graph == graph) local_.emplace_back(detail::default_blank_scope);
+            for (std::size_t i = 0; i < active_named.size(); ++i) {
+                if (active_named[i] == graph) local_.push_back(detail::named_blank_scope(i));
+            }
+            return;
+        }
         const auto& query = *op.where;
         for (std::size_t i = 0; i < query.from_graphs.size(); ++i) {
             if (query.from_graphs[i] != graph) continue;
@@ -106,6 +114,8 @@ public:
             if (query.from_named[i] == graph) local_.push_back(detail::named_blank_scope(i));
         }
     }
+
+    bool has_foreign_bindings() const { return dataset_; }
 
     std::optional<std::string_view> local_label(std::string_view term) const {
         const auto label = term.substr(2);
@@ -159,7 +169,8 @@ std::string new_blank_scope() {
 }  // namespace
 
 Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> operations, bool disk,
-                                         const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets) {
+                                         const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets,
+                                         std::span<const std::string_view> active_named) {
     Store::UpdateResult result;
     struct Stage {
         Stage(const std::string& name, const UpdateTemplate& tmpl, bool remove_disk, bool insert_disk,
@@ -176,10 +187,10 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
         std::deque<Stage> stages;
         bool blanks = false;
         for (const auto& [graph, block] : op.writes) {
-            const bool foreign = op.where && (op.read_graph != graph || op.where->has_dataset_clause());
+            UpdateBlankOrigins origins(op, graph, targets, active_named);
+            auto imported = origins.has_foreign_bindings() && !block.insert.empty() ? new_blank_scope() : std::string{};
             stages.emplace_back(graph, block, disk && !block.remove.empty(), disk && !block.insert.empty(),
-                                UpdateBlankOrigins(op, graph, targets),
-                                foreign && !block.insert.empty() ? new_blank_scope() : std::string{});
+                                std::move(origins), std::move(imported));
             blanks |= std::any_of(block.insert.begin(), block.insert.end(), [](const auto& pattern) {
                 return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
             });

@@ -1736,6 +1736,33 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_named_where() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset d(build("<s> <enabled> <yes> . <t> <enabled> <yes> . _:b <default> <yes> ."));
+    d.add_graph("<a>", build("<s> <p> <v> . <t> <p> <w> . _:b <tag> <a> ."));
+    d.add_graph("<b>", build("<s> <q> <v> . _:b <tag> <b> ."));
+    DatasetStore::create(path, d);
+    auto tx = DatasetStore::begin(path);
+    std::istringstream request(
+        "DELETE WHERE { ?s <enabled> <yes> . GRAPH <a> { ?s <p> ?v } GRAPH <b> { ?s <q> ?v } }; "
+        "DELETE { ?d <default> <yes> . GRAPH <a> { ?x <tag> <a> } GRAPH <b> { ?y <tag> <b> } } "
+        "INSERT { ?d <kept> <d> . GRAPH <a> { ?x <kept> <a> } GRAPH <b> { ?y <kept> <b> } } "
+        "WHERE { ?d <default> <yes> . GRAPH <a> { ?x <tag> <a> } GRAPH <b> { ?y <tag> <b> } "
+        "FILTER(!sameTerm(?d, ?x) && !sameTerm(?x, ?y)) }; "
+        "WITH <a> INSERT { GRAPH <b> { ?s <gate> ?o } } WHERE { ?s <p> ?o FILTER NOT EXISTS { GRAPH <b> { ?s <q> ?o } } }");
+    const auto result = tx.apply_sparql(request);
+    require(result.deleted == 6 && result.inserted == 4, "joined graph patterns select the exact quads to delete");
+    tx.commit();
+    const auto graphs = DatasetStore::open(path);
+    const auto rows = dataset_contents(graphs);
+    require(rows[0].size() == 2 && rows[1].size() == 4 && graphs.ask(parse(
+        "ASK { <t> <enabled> <yes> . ?d <kept> <d> . GRAPH <a> { <t> <p> <w> . ?x <kept> <a> } "
+        "GRAPH <b> { <t> <gate> <w> . ?y <kept> <b> } }")), "reopened graph bindings and blank scopes survive updates");
+}
+
 void managed_multi_target_templates() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3264,6 +3291,7 @@ int main(int argc, char** argv) {
         managed_dataset_sparql_updates();
         managed_update_sources();
         managed_multi_target_templates();
+        managed_named_where();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();

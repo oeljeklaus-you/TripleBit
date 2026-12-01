@@ -2438,12 +2438,23 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
         const auto before = state_->result;
         const auto execute = [&](const detail::UpdateOperation& op) {
+            std::vector<std::string_view> named;
+            if (op.reads_named) {
+                for (const auto& [name, entry] : state_->head.graphs)
+                    if (!name.empty()) named.emplace_back(name);
+            }
             detail::apply_updates(std::span(&op, 1), false,
                 [&](const std::string& graph, const Query& query, const auto& emit) {
                     if (!query.has_dataset_clause()) {
                         if (!state_->head.graphs.contains(graph))
                             throw std::invalid_argument("unknown dataset source graph: " + graph);
-                        return graph_view(graph).select(query, emit);
+                        if (named.empty()) return graph_view(graph).select(query, emit);
+                        Dataset sources(graph_view(graph));
+                        for (const auto name : named) {
+                            const std::string iri(name);
+                            sources.add_graph(iri, graph_view(iri));
+                        }
+                        return sources.select(query, emit);
                     }
                     Dataset sources(Store{});
                     const auto include = [&](const std::string& name) {
@@ -2457,7 +2468,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                     sources.select(query, emit);
                 },
                 [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); },
-                detail::UpdateTargets::Dataset);
+                detail::UpdateTargets::Dataset, named);
         };
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;

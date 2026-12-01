@@ -446,18 +446,25 @@ public:
                 } else if (!insert && take("WHERE")) {
                     if (!op.read_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
-                    parse_update_template(op, detail::UpdateTargets::SingleGraph, true, false);
-                    op.where.emplace();
-                    if (!op.writes.empty()) {
-                        const auto& [graph, block] = *op.writes.begin();
-                        op.read_graph = graph;
-                        op.where->patterns = block.remove;
+                    saw_graph_ = false;
+                    auto root = group(0);
+                    collect_update_template(op, targets, true, false, *root);
+                    if (targets == detail::UpdateTargets::Dataset) {
+                        op.reads_named = saw_graph_;
+                        op.where = select_all(std::move(root));
+                    } else {
+                        op.where.emplace();
+                        if (!op.writes.empty()) {
+                            const auto& [graph, block] = *op.writes.begin();
+                            op.read_graph = graph;
+                            op.where->patterns = block.remove;
+                        }
+                        op.where->projection = names_;
                     }
-                    op.where->projection = names_;
                 } else {
                     parse_update_template(op, targets, true, insert);
                     if (!insert && take("INSERT")) parse_update_template(op, targets, true, true);
-                    op.where = update_where();
+                    op.where = update_where(targets, op.reads_named);
                 }
             } else {
                 lexer_.fail("expected INSERT, DELETE, CLEAR or DROP DEFAULT");
@@ -563,13 +570,15 @@ private:
         }
     }
 
-    Query update_where() {
+    Query update_where(detail::UpdateTargets targets, bool& reads_named) {
         Query dataset;
         dataset_clauses(dataset, "USING");
         expect("WHERE");
         reset_variables();
-        default_update_graph_ = !dataset.has_dataset_clause();
+        saw_graph_ = false;
+        default_update_graph_ = targets == detail::UpdateTargets::SingleGraph && !dataset.has_dataset_clause();
         auto root = group(0);
+        reads_named = saw_graph_ && !dataset.has_dataset_clause();
         default_update_graph_ = false;
         auto query = select_all(std::move(root));
         query.from_graphs = std::move(dataset.from_graphs);
@@ -626,8 +635,13 @@ private:
         allow_blank_ = insert;
         const auto root = group(0);
         allow_blank_ = false;
+        collect_update_template(op, mode, variables, insert, *root);
+    }
+
+    void collect_update_template(detail::UpdateOperation& op, detail::UpdateTargets mode, bool variables,
+                                 bool insert, const Query::Group& root) {
         detail::UpdateTemplate* selected = nullptr;
-        visit_update_template(*root, variables, op.read_graph, [&](std::string_view graph) {
+        visit_update_template(root, variables, op.read_graph, [&](std::string_view graph) {
             auto found = op.writes.find(graph);
             if (found == op.writes.end()) {
                 if (!op.writes.empty() && mode == detail::UpdateTargets::SingleGraph)
@@ -896,6 +910,7 @@ private:
                 if (visible) note(step.target);
                 result->steps.push_back(std::move(step));
             } else if (take("GRAPH")) {
+                saw_graph_ = true;
                 if (default_update_graph_) lexer_.fail("update WHERE supports only the default graph");
                 step.kind = Query::Step::Kind::Graph;
                 step.graph = resolved(pop(), false);
@@ -1114,6 +1129,7 @@ private:
 
     bool allow_blank_ = false;
     bool default_update_graph_ = false;
+    bool saw_graph_ = false;
     std::optional<std::size_t> filter_depth_;
     Lexer lexer_;
     std::string current_;
