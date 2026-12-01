@@ -9,13 +9,6 @@ import subprocess
 
 SUITES = {"syntax-query": 97, "syntax-update-1": 54, "syntax-update-2": 1}
 
-# Pinned entries where the current parser verdict differs from the manifest.
-# A change in either direction must update the conformance inventory.
-GAPS = {
-    "syntax-update-53.ru",
-}
-
-
 def entries(manifest):
     # Each entry in these pinned manifests has a single file action and type.
     parts = re.split(r"(?m)^\s*:[\w-]+\s+(?=(?:a|rdf:type|mf:name)\s)", manifest.read_text())
@@ -32,7 +25,6 @@ def main():
     parser.add_argument("engine", type=Path)
     parser.add_argument("suite", type=Path)
     args = parser.parse_args()
-    pending = set()
     for group, expected_count in SUITES.items():
         directory = args.suite / group
         cases = list(entries(directory / "manifest.ttl"))
@@ -45,15 +37,10 @@ def main():
             if result.returncode and (result.returncode != 1 or not result.stderr.startswith("line ")):
                 raise AssertionError(f"{filename}: {result.returncode}: {result.stderr}")
             conforms = (result.returncode == 0) == positive
-            if conforms == (filename in GAPS):
+            if not conforms:
                 raise AssertionError(f"{filename}: unexpected parser verdict {result.returncode}: {result.stderr}")
-            if conforms:
-                passes += 1
-            else:
-                pending.add(filename)
+            passes += 1
         print(f"{group}: {passes}/{len(cases)} match the upstream parser verdicts")
-    if pending != GAPS:
-        raise AssertionError(f"unexercised conformance gaps: {GAPS - pending}")
 
 
 if __name__ == "__main__":

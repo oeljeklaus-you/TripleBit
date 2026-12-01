@@ -729,7 +729,7 @@ private:
                 if (wanted && named.name != *wanted) continue;
                 Binding seed(memory_);
                 // GRAPH evaluates its group in isolation, then binds the graph name.
-                const auto scope = named_blank_scope(j);
+                const auto scope = named.graph->has_dataset_blanks() ? std::string{} : named_blank_scope(j);
                 if (group({*named.graph, scope, source.correlation}, *step.group, seed, [&](const Binding& right) {
                     auto match = clock_.measure(Phase::Graph);
                     Binding joined(row, memory_);
@@ -1198,7 +1198,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         };
         evaluator.outgoing(source, resource, append);
         for (std::size_t i = 0; i < named.size(); ++i) {
-            const auto scope = named_blank_scope(i);
+            const auto scope = named[i].graph->has_dataset_blanks() ? std::string{} : named_blank_scope(i);
             evaluator.outgoing({*named[i].graph, scope}, resource, append);
         }
     };
@@ -1601,7 +1601,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
                      std::span<const NamedGraphView> named, std::size_t workspace) {
-    const Source source{graph, named.empty() ? std::string_view{} : default_blank_scope};
+    const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
                  plan, profile, stop, named, workspace, nullptr);
 }

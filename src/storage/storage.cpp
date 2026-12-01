@@ -156,9 +156,12 @@ Graph Graph::build(std::istream& triples) {
     return graph;
 }
 
-Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit) {
+Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode) {
     TripleGroups groups;
-    const auto resolve = [&](const std::string& text) {
+    const auto resolve = [&](const std::string& input) {
+        std::string encoded;
+        if (encode && input.starts_with("_:")) encoded = encode(std::string_view(input).substr(2));
+        const auto& text = encoded.empty() ? input : encoded;
         if (edit == Store::Edit::Delete) return lookup(text);
         if (canonical_terms_) {
             if (const auto normalized = canonical_term(text)) return intern(*normalized);
@@ -187,6 +190,21 @@ Id Graph::lookup(std::string_view term) const {
     }
     const auto found = ids_.find(term);
     return found == ids_.end() ? 0 : found->second;
+}
+
+void Graph::translate_blanks(const BlankEncoder& encode) {
+    // Remove old keys before installing new ones: an input label can itself look
+    // like the encoded spelling of another label. Triple IDs do not change.
+    std::vector<Id> changed;
+    for (std::size_t i = 1; i < dictionary_.size(); ++i) {
+        if (!dictionary_[i].starts_with("_:")) continue;
+        ids_.erase(dictionary_[i]);
+        dictionary_[i] = encode(std::string_view(dictionary_[i]).substr(2));
+        changed.push_back(static_cast<Id>(i));
+    }
+    for (const Id id : changed) {
+        if (!ids_.emplace(dictionary_[id], id).second) throw std::runtime_error("duplicate dataset blank identity");
+    }
 }
 
 void Graph::normalize_terms() {
@@ -298,8 +316,8 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
-std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal) {
-    const auto groups = read_triples(triples, edit);
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal, const BlankEncoder& encode) {
+    const auto groups = read_triples(triples, edit, encode);
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
         const auto current = buckets_.find(predicate);

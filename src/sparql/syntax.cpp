@@ -597,7 +597,6 @@ public:
             if (targets == detail::UpdateTargets::SingleGraph && op.where && !op.where->has_dataset_clause() &&
                 op.writes.begin()->first != op.read_graph && (op.where->group || !op.where->patterns.empty()))
                 lexer_.fail("WHERE reads a different graph than the write target; specify USING");
-            check_template_blanks(op);
             result.push_back(std::move(op));
             if (current_.empty()) break;
             expect(";");
@@ -779,24 +778,6 @@ private:
         }, [&](const Query::Pattern& pattern) {
             (insert ? selected->insert : selected->remove).push_back(pattern);
         });
-    }
-
-    void check_template_blanks(const detail::UpdateOperation& op) {
-        if (op.writes.size() < 2) return;
-        // One label within an INSERT template denotes one blank per solution.
-        // Managed snapshots currently have independent blank-node namespaces.
-        std::unordered_map<std::string_view, std::string_view> blanks;
-        for (const auto& [graph, block] : op.writes) {
-            if (graph.starts_with('?')) continue;  // A variable may alias another target.
-            for (const auto& pattern : block.insert) {
-                for (const auto* term : {&pattern.subject, &pattern.object}) {
-                    if (!term->text.starts_with("_:")) continue;
-                    const auto [position, added] = blanks.try_emplace(term->text, graph);
-                    if (added) lexer_.charge_update(sizeof(*position), 2);
-                    else if (position->second != graph) lexer_.fail("blank label shared across target graphs");
-                }
-            }
-        }
     }
 
     std::vector<Query::Pattern> parse_template(bool variables, bool blank) {

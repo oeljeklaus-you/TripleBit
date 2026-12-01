@@ -409,25 +409,22 @@ DROP ALL also clears the permanent default graph. Recreating a dropped graph
 in the same transaction gives it a fresh identity. ADD merges into the
 destination, COPY replaces it, and MOVE replaces it and removes the source
 (named) or clears it (default). They create missing destinations and see earlier
-staged edits. Graph-local blank bindings imported into a different graph
-receive fresh labels for each transfer.
+staged edits. Transfers preserve blank-node identity across graphs and repeated ADDs.
 CLEAR NAMED clears all named graphs and CLEAR ALL clears
 the default and named graphs. Both preserve the graph names. CLEAR SILENT
 GRAPH skips missing graphs. Managed requests
 support multiple fixed targets within a single INSERT DATA or DELETE DATA
-block. Repeated GRAPH blocks for the same graph share blank labels inside an
-INSERT DATA operation. A label shared by different target graphs is rejected
-because managed graphs store blank nodes in separate namespaces. DELETE and INSERT templates can name several fixed graphs in one operation.
+block. All target graphs in one INSERT DATA operation share its template blank labels. DELETE and INSERT templates can name several fixed graphs in one operation.
 The engine evaluates WHERE once, stages every target's changes, then applies
 all deletions followed by all insertions. GRAPH patterns in WHERE read the
 transaction's named graphs. DELETE WHERE can join the default graph and
 several named graphs and delete only quads in matching solutions. Managed
 templates and DELETE WHERE accept GRAPH ?g. Each solution writes to its bound
-graph IRI; unbound and non-IRI graph terms contribute no quads. A variable
-and a fixed target resolving to the same graph share template blanks. USING and USING NAMED select existing
-source graphs from the current transaction view. A blank bound from the target
-addresses its existing node. Blank bindings imported from another graph get
-fresh target identities on insertion and cannot delete target-local nodes.
+graph IRI; unbound and non-IRI graph terms contribute no quads. A solution can insert the same template blank into multiple graphs. USING and
+USING NAMED select source graphs from the current transaction view. A blank
+bound by WHERE retains its dataset identity in both DELETE and INSERT. The
+N-Triples transaction API continues to interpret input labels locally to
+the specified graph.
 
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
 in explicit transaction scripts. The bounded path evaluates WHERE against

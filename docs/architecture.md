@@ -125,7 +125,7 @@ base and an ordered list of immutable WAL segments. The component files
 belong to the dataset API. Standalone commands should use independent
 snapshot files.
 
-1. Begin takes a shared lock on the v2 dataset’s permanent `READERS` file, then reads one catalog. Edits lazily open the selected graph and record
+1. Begin takes a shared lock on a vacuum-enabled dataset’s permanent `READERS` file, then reads one catalog. Edits lazily open the selected graph and record
    effective changes in a private workspace. A transaction view combines these
    staged graphs with the unchanged graphs from its captured catalog.
 2. Commit takes the dataset directory lock and compares the captured commit ID
@@ -177,16 +177,24 @@ Vacuum verifies all live bases, indexes and WAL chains, one graph at a time
 in memory. It syncs the current catalog directory, removes unreferenced
 regular files bearing a resident graph's ID and a recognized component or
 temporary filename, and syncs the directory again. A successful call returns
-the number of component files removed. On v2, CREATE records new graph IDs
+the number of component files removed. On vacuum-enabled datasets, CREATE records new graph IDs
 and DROP records retired IDs in a checksummed GRAPH-OWNERS file bound to the permanent default graph
 before publishing the new catalog or graph bases. This lets vacuum reclaim retired and unpublished graphs
 after an interruption. Vacuum removes this metadata after syncing component
 cleanup. Rerun vacuum after an interruption.
 
-New and restored datasets use a v2 catalog (`TBDSET02`). Existing v1 catalogs
-remain readable and writable. To enable vacuum on a v1 dataset, run
-`dataset-backup`, then `dataset-restore` to a new directory. Older readers
-cannot open a v2 catalog. The portable backup and v5 graph formats are unchanged.
+New and restored datasets use a v3 catalog (TBDSET03). Each graph has a
+stable namespace for local blank labels and an optional storage prefix for
+blanks shared with other graphs. The first cross-graph insertion chooses a
+prefix absent from the graph dictionary. Future local labels with that prefix
+are escaped. Checkpoint, backup and restore retain both namespaces. The
+portable archive (TBDBAK02) includes them alongside each graph identity.
+
+Readers accept v1 and v2 catalogs and TBDBAK01 archives. Publishing a new
+catalog upgrades its format, deriving existing local namespaces from the graph
+identities. An upgraded v1 dataset retains its original vacuum restrictions.
+Backup and restore to a new directory enables vacuum. Earlier implementations
+cannot read these new catalogs or archives. Graph snapshots still use v5.
 
 ## Relationship to the paper
 

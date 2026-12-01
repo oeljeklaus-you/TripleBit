@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dataset_blanks.hpp"
 #include "wal_dictionary.hpp"
 #include "wal_changes.hpp"
 
@@ -22,6 +23,7 @@ public:
     static Graph build(std::istream& triples);
     std::uint64_t size() const { return triple_count_; }
     Id lookup(std::string_view term) const;
+    bool has_dataset_blanks() const { return visible_blanks_.has_value(); }
     std::string_view term(Id id) const { return dictionary_[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
@@ -34,6 +36,10 @@ private:
     friend struct Snapshot;
     friend class triplebit::Store::Transaction;
     struct Disk;
+
+    using BlankEncoder = std::function<std::string(std::string_view)>;
+    std::optional<DatasetBlanks> visible_blanks_;
+    void translate_blanks(const BlankEncoder& encode);
 
     static constexpr std::size_t block_rows = 1024;
     struct Block {
@@ -101,8 +107,9 @@ private:
 
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
-    TripleGroups read_triples(std::istream& triples, Store::Edit edit);
-    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr);
+    TripleGroups read_triples(std::istream& triples, Store::Edit edit, const BlankEncoder& encode = {});
+    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr,
+                                const BlankEncoder& encode = {});
     void rebuild_postings();
     void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);

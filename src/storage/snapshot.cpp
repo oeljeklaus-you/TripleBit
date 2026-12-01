@@ -758,9 +758,34 @@ void append_journal(const Journal& journal, const std::vector<JournalBatch>& bat
 struct Snapshot {
     enum class Access { Query, Edit };
 
-    static std::shared_ptr<const Graph> query_copy(const Graph& source) {
+    static std::shared_ptr<Graph> query_copy(const Graph& source) {
         auto graph = std::make_shared<Graph>(source);
         if (!graph->on_disk()) graph->rebuild_postings();
+        return graph;
+    }
+
+    static void expose_dataset_blanks(Graph& graph, const DatasetBlanks& blanks) {
+        graph.translate_blanks([&](auto label) { return blanks.visible(label); });
+        graph.visible_blanks_ = blanks;
+    }
+
+    static std::string unused_blank_escape(const Graph& graph) {
+        // New blanks introduced later through the N-Triples API escape this prefix.
+        for (;;) {
+            const auto id = new_identity();
+            const auto marker = "tb" + std::to_string(id.high) + "-" + std::to_string(id.low) + "_";
+            const auto prefix = "_:" + marker;
+            if (std::none_of(graph.dictionary_.begin(), graph.dictionary_.end(),
+                             [&](const auto& term) { return term.starts_with(prefix); })) return marker;
+        }
+    }
+
+    static std::optional<Graph> dataset_physical_copy(const Graph& source, DatasetBlanks& blanks) {
+        if (!source.visible_blanks_) return {};
+        auto graph = source;
+        blanks = *source.visible_blanks_;
+        graph.translate_blanks([&](auto label) { return blanks.storage(label); });
+        graph.visible_blanks_.reset();
         return graph;
     }
 
@@ -771,7 +796,11 @@ struct Snapshot {
     static void verify_index(const std::filesystem::path& path, const Graph& graph);
     static void verify_base_checksum(const Graph& graph);
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
-                               std::vector<JournalBatch>& batches);
+                               std::vector<JournalBatch>& batches) {
+        return apply_encoded(graph, input, edit, batches, {});
+    }
+    static std::uint64_t apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
+                                       std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode);
     static std::uint64_t apply_disk(Graph& graph, std::istream& input, Store::Edit edit,
                                     std::vector<JournalBatch>& batches);
     static Id add_disk_term(Graph& graph, const std::string& term);
@@ -920,11 +949,11 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     verify_postings(Disk::Incoming, graph.incoming_);
 }
 
-std::uint64_t Snapshot::apply(Graph& graph, std::istream& input, Store::Edit edit,
-                              std::vector<JournalBatch>& batches) {
+std::uint64_t Snapshot::apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
+                              std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode) {
     std::ostringstream triples;
     triples.exceptions(std::ios::badbit | std::ios::failbit);
-    const auto count = graph.apply_changes(input, edit, &triples);
+    const auto count = graph.apply_changes(input, edit, &triples, encode);
     if (count != 0) batches.push_back({edit, std::move(triples).str()});
     return count;
 }
@@ -2092,8 +2121,10 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
 namespace {
 
 constexpr std::string_view legacy_dataset_magic = "TBDSET01";
-constexpr std::string_view dataset_magic = "TBDSET02";
-constexpr std::string_view dataset_backup_magic = "TBDBAK01";
+constexpr std::string_view dataset_v2_magic = "TBDSET02";
+constexpr std::string_view dataset_magic = "TBDSET03";
+constexpr std::string_view legacy_backup_magic = "TBDBAK01";
+constexpr std::string_view dataset_backup_magic = "TBDBAK02";
 
 std::string graph_name(std::string_view name) {
     if (name.empty()) return {};
@@ -2105,15 +2136,16 @@ std::string graph_name(std::string_view name) {
     return std::string(name);
 }
 
+std::string graph_id(const Identity& identity) {
+    return std::to_string(identity.high) + "-" + std::to_string(identity.low);
+}
+
 struct DatasetGraph {
     std::string base;
     Identity identity;
     std::vector<std::string> segments;
+    DatasetBlanks blanks{"d" + graph_id(identity) + "_", {}};
 };
-
-std::string graph_id(const Identity& identity) {
-    return std::to_string(identity.high) + "-" + std::to_string(identity.low);
-}
 
 struct DatasetHead {
     std::string id;
@@ -2201,8 +2233,13 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     auto file = stream(fd, "rb");
     Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
     const auto format = input.text(magic.size());
-    if (format != magic && !(magic == dataset_magic && format == legacy_dataset_magic)) invalid("invalid dataset head");
-    DatasetHead head{input.text(input.varint()), {}, format == dataset_magic};
+    const bool current = format == magic;
+    const bool v2 = magic == dataset_magic && format == dataset_v2_magic;
+    const bool v1 = magic == dataset_magic ? format == legacy_dataset_magic : format == legacy_backup_magic;
+    if (!current && !v2 && !v1) invalid("invalid dataset head");
+    const unsigned vacuumable = current ? input.number<std::uint8_t>() : static_cast<unsigned>(v2);
+    if (vacuumable > 1) invalid("invalid dataset head flags");
+    DatasetHead head{input.text(input.varint()), {}, vacuumable != 0};
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
         const auto size = input.varint();
@@ -2211,6 +2248,21 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
         DatasetGraph graph{checked_filename(input, "graph-", ".tb"),
                            {input.number<std::uint64_t>(), input.number<std::uint64_t>(),
                             input.number<std::uint64_t>()}, {}};
+        if (current) {
+            graph.blanks.origin = input.text(input.varint());
+            if (const auto size = input.varint()) graph.blanks.escape = input.text(size);
+            const auto valid = [](const std::string& scope, std::string_view prefix) {
+                if (!scope.starts_with(prefix) || !scope.ends_with('_')) return false;
+                auto body = std::string_view(scope).substr(prefix.size());
+                body.remove_suffix(1);
+                const auto dash = body.find('-');
+                return dash != body.npos && dash && dash + 1 < body.size() &&
+                    body.substr(0, dash).find_first_not_of("0123456789") == body.npos &&
+                    body.substr(dash + 1).find_first_not_of("0123456789") == body.npos;
+            };
+            if (!valid(graph.blanks.origin, "d") || (!graph.blanks.escape.empty() && !valid(graph.blanks.escape, "tb")))
+                invalid("invalid dataset blank namespace");
+        }
         const auto segments = input.varint();
         for (std::uint64_t j = 0; j < segments; ++j) {
             graph.segments.push_back(checked_filename(input, "delta-", ".txn"));
@@ -2239,8 +2291,8 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(value.size());
         out.bytes(value.data(), value.size());
     };
-    if (magic == dataset_magic && !head.vacuumable) magic = legacy_dataset_magic;
     out.bytes(magic.data(), magic.size());
+    out.number(static_cast<std::uint8_t>(head.vacuumable));
     text(head.id);
     out.varint(head.graphs.size());
     for (const auto& [name, graph] : head.graphs) {
@@ -2249,6 +2301,8 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.number(graph.identity.high);
         out.number(graph.identity.low);
         out.number(graph.identity.version);
+        text(graph.blanks.origin);
+        text(graph.blanks.escape);
         out.varint(graph.segments.size());
         for (const auto& segment : graph.segments) text(segment);
     }
@@ -2321,7 +2375,7 @@ void write_dataset_copy(const std::filesystem::path& source, const std::filesyst
         if (!restore) identity.version |= backup_flag;
         const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
         Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
-        output.graphs.emplace(name, DatasetGraph{filename, identity, {}});
+        output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
     }
     if (restore) publish_dataset_head(staging / "HEAD", output, dir.get(), true);
     else publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
@@ -2364,8 +2418,10 @@ void DatasetStore::create(const std::filesystem::path& directory, const Dataset&
     const auto add = [&](const std::string& name, const Store& store) {
         const auto identity = detail::new_identity();
         const auto filename = "graph-" + head.component_stem(identity, head.graphs.size()) + ".tb";
-        detail::Snapshot::publish(*store.graph_, root / filename, lock.parent_fd(), identity, true);
-        head.graphs.emplace(name, detail::DatasetGraph{filename, identity, {}});
+        detail::DatasetGraph entry{filename, identity, {}};
+        auto physical = detail::Snapshot::dataset_physical_copy(*store.graph_, entry.blanks);
+        detail::Snapshot::publish(physical ? *physical : *store.graph_, root / filename, lock.parent_fd(), identity, true);
+        head.graphs.emplace(name, std::move(entry));
     };
     add({}, initial.default_);
     for (const auto& [name, store] : initial.named_) add(name, store);
@@ -2382,7 +2438,7 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
     const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
     const auto head = detail::read_pinned_dataset(root, readers);
     if (!head.vacuumable) {
-        throw std::runtime_error("vacuum requires a v2 dataset; use dataset-backup and dataset-restore to migrate");
+        throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
     }
     std::set<std::string> live, graph_ids;
     for (const auto& [name, entry] : head.graphs) {
@@ -2460,6 +2516,11 @@ DatasetStore::Transaction& DatasetStore::Transaction::operator=(Transaction&&) n
 DatasetStore::Transaction::~Transaction() = default;
 
 std::uint64_t DatasetStore::Transaction::apply(std::string_view graph, std::istream& triples, Store::Edit edit) {
+    return apply_triples(graph, triples, edit, false);
+}
+
+std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, std::istream& triples,
+                                                       Store::Edit edit, bool dataset_terms) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         const auto name = detail::graph_name(graph);
@@ -2471,7 +2532,14 @@ std::uint64_t DatasetStore::Transaction::apply(std::string_view graph, std::istr
             position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}}).first;
         }
         auto& change = position->second;
-        const auto count = detail::Snapshot::apply(change.graph, triples, edit, change.batches);
+        auto& blanks = entry->second.blanks;
+        const auto encode = [&](std::string_view label) {
+            if (!dataset_terms) return blanks.local_storage(label);
+            if (!label.starts_with(blanks.origin) && blanks.escape.empty())
+                blanks.escape = detail::Snapshot::unused_blank_escape(change.graph);
+            return blanks.storage(label);
+        };
+        const auto count = detail::Snapshot::apply_encoded(change.graph, triples, edit, change.batches, encode);
         auto& total = edit == Store::Edit::Insert ? state_->result.inserted : state_->result.deleted;
         if (count > std::numeric_limits<std::uint64_t>::max() - total) {
             throw std::length_error("dataset transaction change count overflow");
@@ -2486,9 +2554,11 @@ std::uint64_t DatasetStore::Transaction::apply(std::string_view graph, std::istr
 
 Store DatasetStore::Transaction::graph_view(const std::string& name) const {
     const auto changed = state_->changes.find(name);
-    if (changed != state_->changes.end()) return Store(detail::Snapshot::query_copy(changed->second.graph));
-    return Store(std::make_shared<detail::Graph>(
-        detail::open_dataset_graph(state_->root, state_->head.graphs.at(name), detail::Snapshot::Access::Query)));
+    const auto& entry = state_->head.graphs.at(name);
+    auto graph = changed != state_->changes.end() ? detail::Snapshot::query_copy(changed->second.graph) :
+        std::make_shared<detail::Graph>(detail::open_dataset_graph(state_->root, entry, detail::Snapshot::Access::Query));
+    detail::Snapshot::expose_dataset_blanks(*graph, entry.blanks);
+    return Store(std::move(graph));
 }
 
 Dataset DatasetStore::Transaction::view() const {
@@ -2545,9 +2615,9 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                         if (edit == Store::Edit::Delete) return 0;
                         state_->create_graph(graph);
                     }
-                    return apply(graph, triples, edit);
+                    return apply_triples(graph, triples, edit, true);
                 },
-                detail::UpdateTargets::Dataset, named);
+                detail::UpdateTargets::Dataset);
         };
         const auto drop_graph = [&](const std::string& name, bool silent) {
             const auto position = state_->head.graphs.find(name);

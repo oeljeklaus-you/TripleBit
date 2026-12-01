@@ -375,6 +375,7 @@ public:
 
 private:
     friend class DatasetStore;
+    std::uint64_t apply_triples(std::string_view graph, std::istream& triples, Store::Edit edit, bool dataset_terms);
     Store graph_view(const std::string& name) const;
     struct State;
     explicit Transaction(std::unique_ptr<State> state);

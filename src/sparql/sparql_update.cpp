@@ -88,53 +88,41 @@ private:
     std::ostringstream memory_;
 };
 
-// A USING query can return the write graph through its default and named
-// views. Only bindings originating there address an existing local blank.
+// Managed query views already expose dataset-wide identities. An RDF merge
+// standardizes its inputs apart; map those bindings back to their source nodes
+// when instantiating update quads. A loaded document has a fresh scope per LOAD.
 class UpdateBlankOrigins {
 public:
-    UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets,
-                      std::span<const std::string_view> active_named)
-        : dataset_(op.where && (op.action == detail::UpdateOperation::Action::Load || op.read_graph != graph || op.where->has_dataset_clause() || !active_named.empty())) {
-        if (!dataset_ || targets != detail::UpdateTargets::Dataset || op.action == detail::UpdateOperation::Action::Load) return;
-        if (!op.where->has_dataset_clause()) {
-            if (op.read_graph == graph) local_.emplace_back(detail::default_blank_scope);
-            for (std::size_t i = 0; i < active_named.size(); ++i) {
-                if (active_named[i] == graph) local_.push_back(detail::named_blank_scope(i));
-            }
-            return;
-        }
-        const auto& query = *op.where;
-        for (std::size_t i = 0; i < query.from_graphs.size(); ++i) {
-            if (query.from_graphs[i] != graph) continue;
-            std::string prefix(query.from_named.empty() ? std::string_view{} : detail::default_blank_scope);
-            if (query.from_graphs.size() > 1) prefix += detail::merged_blank_scope(i);
-            local_.push_back(std::move(prefix));
-        }
-        for (std::size_t i = 0; i < query.from_named.size(); ++i) {
-            if (query.from_named[i] == graph) local_.push_back(detail::named_blank_scope(i));
+    UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets)
+        : foreign_(op.action == detail::UpdateOperation::Action::Load ||
+                   (targets != detail::UpdateTargets::Dataset && op.where &&
+                    (op.read_graph != graph || op.where->has_dataset_clause()))) {
+        if (targets == detail::UpdateTargets::Dataset && op.where && op.where->from_graphs.size() > 1) {
+            const std::string outer(op.where->from_named.empty() ? std::string_view{} : detail::default_blank_scope);
+            for (std::size_t i = 0; i < op.where->from_graphs.size(); ++i)
+                merged_.push_back(outer + detail::merged_blank_scope(i));
         }
     }
 
-    bool has_foreign_bindings() const { return dataset_; }
+    bool has_foreign_bindings() const { return foreign_; }
 
     std::optional<std::string_view> local_label(std::string_view term) const {
+        if (foreign_) return std::nullopt;
         const auto label = term.substr(2);
-        if (!dataset_) return label;
-        for (const auto& prefix : local_) {
+        for (const auto& prefix : merged_) {
             if (label.starts_with(prefix)) return label.substr(prefix.size());
         }
-        return std::nullopt;
+        return label;
     }
 
 private:
-    bool dataset_;
-    std::vector<std::string> local_;
+    bool foreign_;
+    std::vector<std::string> merged_;
 };
 
 void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<std::string>& columns,
                  const Store::Row& row, std::string_view blank_scope, std::ostream& output,
-                 const UpdateBlankOrigins& origins, std::string_view imported_scope = {},
-                 std::map<std::string_view, std::string_view>* blank_targets = nullptr, std::string_view graph = {}) {
+                 const UpdateBlankOrigins& origins, std::string_view imported_scope = {}) {
     for (const auto& pattern : patterns) {
         const auto values = detail::instantiate_triple(pattern, columns, row);
         if (!values) continue;
@@ -146,11 +134,6 @@ void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<
             auto value = (*values)[i];
             if (i != 0) output << ' ';
             if (!terms[i]->variable && value.starts_with("_:")) {
-                if (blank_targets) {
-                    const auto [target, fresh] = blank_targets->try_emplace(value, graph);
-                    if (!fresh && target->second != graph)
-                        throw std::invalid_argument("blank label shared across target graphs");
-                }
                 output << "_:" << blank_scope << value.substr(2);
             } else if (value.starts_with("_:")) {
                 if (const auto label = origins.local_label(value)) output << "_:" << *label;
@@ -175,8 +158,7 @@ std::string new_blank_scope() {
 }  // namespace
 
 Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> operations, bool disk,
-                                         const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets,
-                                         std::span<const std::string_view> active_named) {
+                                         const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets) {
     Store::UpdateResult result;
     struct Stage {
         Stage(bool disk, const UpdateTemplate& block, UpdateBlankOrigins origins)
@@ -200,10 +182,10 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
             auto pos = stages.find(graph);
             if (pos == stages.end())
                 pos = stages.try_emplace(std::string(graph), disk, block,
-                                         UpdateBlankOrigins(op, graph, targets, active_named)).first;
+                                         UpdateBlankOrigins(op, graph, targets)).first;
             return pos->second;
         };
-        bool blanks = false, dynamic = false;
+        bool blanks = false;
         std::vector<Route> routes;
         routes.reserve(op.writes.size());
         for (const auto& [graph, block] : op.writes) {
@@ -211,7 +193,6 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
                 const auto name = std::string_view(graph).substr(1);
                 const auto it = std::find(columns.begin(), columns.end(), name);
                 if (it == columns.end()) continue;  // Unbound graph variables produce no quads.
-                dynamic = true;
                 routes.push_back({graph, block, nullptr, static_cast<std::size_t>(it - columns.begin())});
             } else {
                 routes.push_back({graph, block, &stage_for(graph, block), 0});
@@ -228,7 +209,6 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
                 if (sequence == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("blank node scope exhausted");
                 scope = prefix + std::to_string(++sequence) + '_';
             }
-            std::map<std::string_view, std::string_view> blank_targets;
             for (const auto& route : routes) {
                 std::string_view graph = route.graph;
                 auto* stage = route.fixed;
@@ -241,7 +221,7 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
                     stage->imported = new_blank_scope();
                 instantiate(route.block.remove, columns, row, {}, stage->removals.output(), stage->origins);
                 instantiate(route.block.insert, columns, row, scope, stage->insertions.output(), stage->origins,
-                            stage->imported, blanks && dynamic ? &blank_targets : nullptr, graph);
+                            stage->imported);
             }
         };
         if (op.where) select(op.read_graph, *op.where, stage_row);

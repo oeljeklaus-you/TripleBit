@@ -1832,7 +1832,7 @@ void managed_dataset_sparql_updates() {
             "multi-target DATA preserves graph membership and local blank identity across GRAPH blocks");
     const auto captured = read(root / "HEAD");
     for (const auto* request : {"INSERT DATA { <s> <p> <o> . GRAPH <absent> { <s> <p> <o> } }; CLEAR GRAPH <missing>",
-                                "INSERT DATA { _:b <p> <o> . GRAPH <urn:g> { _:b <q> <v> } }"}) {
+                                "INSERT DATA { _:b <p> <o> . GRAPH <urn:g> { _:b <q> <v> } }; CLEAR GRAPH <missing>"}) {
         auto invalid = DatasetStore::begin(root);
         std::istringstream input(request);
         require_error<std::exception>([&] { invalid.apply_sparql(input); }, "unrepresentable DATA request fails");
@@ -1883,6 +1883,72 @@ void managed_graph_transfers() {
     std::istringstream bad("CLEAR ALL; MOVE GRAPH <missing> TO <dst>");
     require_error<std::invalid_argument>([&] { failed.apply_sparql(bad); }, "failed transfer aborts earlier operations");
     require(dataset_contents(DatasetStore::open(root)) == contents, "failed transfer retains committed graph membership");
+}
+
+void managed_shared_blanks() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "db";
+    Dataset initial(build("_:x <original> <default> ."));
+    initial.add_graph("<a>", build("_:x <original> <a> ."));
+    initial.add_graph("<b>", build("_:x <original> <b> ."));
+    DatasetStore::create(root, initial);
+    const auto update = [&](std::string request) {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream input(std::move(request));
+        tx.apply_sparql(input);
+        return tx.commit();
+    };
+    const auto connected = parse("ASK { ?d <original> <default> . GRAPH <a> { ?a <original> <a> } "
+                                 "GRAPH <b> { ?a <original> <a> . ?b <original> <b> } "
+                                 "FILTER(!sameTerm(?d, ?a) && !sameTerm(?a, ?b) && !sameTerm(?b, ?d)) }");
+    auto pinned = DatasetStore::begin(root);
+    require(update("ADD <a> TO <b>").inserted == 1 && update("ADD <a> TO <b>").inserted == 0,
+            "repeated ADD across separate commits is idempotent for blank subjects");
+    require(!pinned.view().ask(connected) && DatasetStore::open(root).ask(connected),
+            "cross-graph blank joins respect graph membership at the pinned generation");
+    pinned.rollback();
+    require(DatasetStore::checkpoint(root) == 1, "checkpoint imported blank subject");
+    DatasetStore::vacuum(root);
+    std::string physical;
+    for (const auto& file : std::filesystem::directory_iterator(root)) {
+        if (file.path().extension() != ".tb") continue;
+        const auto store = Store::open(file.path());
+        if (store.ask(parse("ASK { ?s <original> <b> }"))) {
+            const auto rows = run(store, parse("SELECT ?s { ?s <original> <a> }"));
+            require(rows.size() == 1, "destination snapshot contains the imported subject");
+            physical = rows[0][0];
+        }
+    }
+    require(physical.starts_with("_:"), "imported subject is stored as a blank node");
+    auto raw = DatasetStore::begin(root);
+    std::istringstream collision(physical + " <original> <a> .");
+    require(raw.apply("<b>", collision, Store::Edit::Insert) == 1 && raw.commit().inserted == 1,
+            "a local raw label can spell the storage encoding of a different node");
+    const auto captured = dataset_contents(DatasetStore::open(root));
+    const auto archive = temp.path / "archive", restored = temp.path / "restored", copy = temp.path / "copy";
+    DatasetStore::backup(root, archive);
+    DatasetStore::restore(archive, restored);
+    DatasetStore::create(copy, DatasetStore::open(root));
+    for (const auto& path : {restored, copy}) {
+        require(dataset_contents(DatasetStore::open(path)) == captured && DatasetStore::open(path).ask(connected),
+                "backup and managed dataset copies preserve cross-graph blank identities");
+    }
+    require(update("DELETE { GRAPH <b> { ?s <original> <a> } } WHERE { GRAPH <a> { ?s <original> <a> } }").deleted == 1,
+            "a blank bound by a different graph can delete exactly its own target triple");
+    require(!DatasetStore::open(root).ask(connected), "the similarly spelled local node does not satisfy the join");
+    auto local = DatasetStore::begin(root);
+    std::istringstream remove_collision(physical + " <original> <a> .");
+    require(local.apply("<b>", remove_collision, Store::Edit::Delete) == 1 && local.commit().deleted == 1,
+            "raw deletion resolves the escaped local label after reopening");
+    update("ADD <a> TO <b>; DROP GRAPH <a>; CREATE GRAPH <a>");
+    auto recreated = DatasetStore::begin(root);
+    std::istringstream native("_:x <original> <a> .");
+    recreated.apply("<a>", native, Store::Edit::Insert);
+    recreated.commit();
+    require(!DatasetStore::open(root).ask(connected), "a recreated graph has a fresh namespace for raw labels");
 }
 
 void managed_implicit_graphs() {
@@ -2049,11 +2115,14 @@ void managed_variable_write_graphs() {
         "ASK { GRAPH <a> { ?s <changed> <a> . ?n <one> <v1> . ?n <two> <v1> . ?m <one> <v2> . ?m <two> <v2> . "
         "FILTER(!sameTerm(?n, ?m)) } GRAPH <b> { ?x <changed> <b> . <ok> <p> <good> } }")),
         "variable and fixed aliases share template blanks in the same destination");
-    auto bad = DatasetStore::begin(path);
+    auto staged = DatasetStore::begin(path);
     std::istringstream cross("CLEAR DEFAULT; INSERT { GRAPH ?g { _:n <p> <o> } GRAPH <a> { _:n <q> <o> } } "
                              "WHERE { VALUES ?g { <a> <b> } }");
-    require_error<std::invalid_argument>([&] { bad.apply_sparql(cross); }, "one blank cannot span separate graph namespaces");
-    require(dataset_contents(DatasetStore::open(path)) == dataset_contents(persisted), "invalid binding rolls back prior edits");
+    staged.apply_sparql(cross);
+    require(staged.view().ask(parse("ASK { GRAPH <a> { ?b <q> <o> } GRAPH <b> { ?b <p> <o> } }")),
+            "one template blank is shared across variable and fixed graph writes in the same solution");
+    staged.rollback();
+    require(dataset_contents(DatasetStore::open(path)) == dataset_contents(persisted), "rollback retains the previous graph identities");
     auto erase = DatasetStore::begin(path);
     std::istringstream short_form("DELETE WHERE { GRAPH ?g { ?s <changed> ?g } }");
     erase.apply_sparql(short_form);
@@ -3614,6 +3683,7 @@ int main(int argc, char** argv) {
         managed_drop_graph();
         managed_implicit_graphs();
         managed_graph_transfers();
+        managed_shared_blanks();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
