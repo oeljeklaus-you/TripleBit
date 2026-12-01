@@ -429,14 +429,16 @@ public:
                 op.writes.try_emplace(dataset_iri("CREATE GRAPH"));
             } else if (clear || take("DROP")) {
                 op.silent = take("SILENT");
-                if (clear && targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {
+                if (targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {
                     op.scope = is("NAMED") ? detail::UpdateOperation::Scope::Named : detail::UpdateOperation::Scope::All;
                     pop();
                 } else if (!take("DEFAULT")) {
-                    if (!clear) lexer_.fail("DROP currently requires DEFAULT");
+                    if (!clear && targets == detail::UpdateTargets::SingleGraph) lexer_.fail("DROP currently requires DEFAULT");
                     expect("GRAPH");
-                    op.read_graph = dataset_iri("CLEAR GRAPH");
+                    op.read_graph = dataset_iri(clear ? "CLEAR GRAPH" : "DROP GRAPH");
                 }
+                if (!clear && (op.scope != detail::UpdateOperation::Scope::Graph || !op.read_graph.empty()))
+                    op.action = detail::UpdateOperation::Action::Drop;
                 Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
                 op.writes[op.read_graph].remove.push_back(all);
                 op.where.emplace();

@@ -177,8 +177,8 @@ in memory. It syncs the current catalog directory, removes unreferenced
 regular files bearing a resident graph's ID and a recognized component or
 temporary filename, and syncs the directory again. A successful call returns
 the number of component files removed. On v2, CREATE records new graph IDs
-in a checksummed GRAPH-OWNERS file bound to the permanent default graph
-before publishing their bases. This lets vacuum reclaim unpublished graphs
+and DROP records retired IDs in a checksummed GRAPH-OWNERS file bound to the permanent default graph
+before publishing the new catalog or graph bases. This lets vacuum reclaim retired and unpublished graphs
 after an interruption. Vacuum removes this metadata after syncing component
 cleanup. Rerun vacuum after an interruption.
 

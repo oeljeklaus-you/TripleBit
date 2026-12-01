@@ -1736,6 +1736,44 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_drop_graph() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "ds";
+    Dataset initial(build("<s> <p> <default> ."));
+    initial.add_graph("<a>", build("<s> <p> <old> ."));
+    initial.add_graph("<empty>", triplebit::Store{});
+    DatasetStore::create(root, initial);
+    const auto before = dataset_contents(DatasetStore::open(root));
+    auto pinned = DatasetStore::begin(root);
+    const auto replace = [&] {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream changes("DROP NAMED; CREATE GRAPH <a>; INSERT DATA { GRAPH <a> { <s> <p> <new> } }; DROP SILENT GRAPH <missing>");
+        const auto count = tx.apply_sparql(changes);
+        require(count.deleted == 1 && count.inserted == 1, "DROP counts removed data and recreates an independent graph");
+        tx.commit();
+    };
+    crash_at(RecoveryStage::DatasetBeforePublish, replace);
+    require(dataset_contents(DatasetStore::open(root)) == before, "prepublication DROP cannot hide either graph");
+    crash_at(RecoveryStage::DatasetPublished, replace);
+    const auto now = dataset_contents(DatasetStore::open(root));
+    require(now[0] == before[0] && now[2] == Rows{{"<a>"}} && now[1] == Rows{{"<a>", "<s>", "<p>", "<new>"}},
+            "DROP and recreation publish a single catalog");
+    require(vacuum_busy(root) && dataset_contents(pinned.view()) == before, "pinned reader retains retired bases");
+    pinned.rollback();
+    require(DatasetStore::vacuum(root) >= 3 && DatasetStore::vacuum(root) == 0, "drop vacuum reclaims old and aborted graph bases");
+    const auto archive = temp.path / "archive", restored = temp.path / "restored";
+    DatasetStore::backup(root, archive);
+    DatasetStore::restore(archive, restored);
+    require(dataset_contents(DatasetStore::open(restored)) == now, "backup captures graph removals and replacement identities");
+    auto unknown = DatasetStore::begin(root);
+    std::istringstream bad("DROP ALL; DROP GRAPH <missing>");
+    require_error<std::invalid_argument>([&] { unknown.apply_sparql(bad); }, "unknown unsilenced DROP aborts");
+    require(dataset_contents(DatasetStore::open(root)) == now, "failed DROP rolls back removed graph membership");
+}
+
 void managed_create_graph() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3382,6 +3420,7 @@ int main(int argc, char** argv) {
         managed_multi_target_templates();
         managed_named_where();
         managed_create_graph();
+        managed_drop_graph();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();

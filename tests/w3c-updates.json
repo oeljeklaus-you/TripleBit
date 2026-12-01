@@ -57,5 +57,27 @@
       "before": {"default": "insert-using-01-pre.ttl", "g1": "insert-using-01-g1-pre.ttl", "g2": "insert-using-01-g2-pre.ttl"},
       "after": {"default": "insert-using-01-post.ttl", "g1": "insert-using-01-g1-post.ttl", "g2": "insert-using-01-g2-post.ttl"}
     }
+  ],
+  "drop": [
+    {
+      "id": "dawg-drop-default-01", "request": "drop-default-01.ru",
+      "before": {"default": "drop-default.ttl", "g1": "drop-g1.ttl", "g2": "drop-g2.ttl"},
+      "after": {"g1": "drop-g1.ttl", "g2": "drop-g2.ttl"}
+    },
+    {
+      "id": "dawg-drop-graph-01", "request": "drop-graph-01.ru",
+      "before": {"default": "drop-default.ttl", "g1": "drop-g1.ttl", "g2": "drop-g2.ttl"},
+      "after": {"default": "drop-default.ttl", "g2": "drop-g2.ttl"}
+    },
+    {
+      "id": "dawg-drop-named-01", "request": "drop-named-01.ru",
+      "before": {"default": "drop-default.ttl", "g1": "drop-g1.ttl", "g2": "drop-g2.ttl"},
+      "after": {"default": "drop-default.ttl"}
+    },
+    {
+      "id": "dawg-drop-all-01", "request": "drop-all-01.ru",
+      "before": {"default": "drop-default.ttl", "g1": "drop-g1.ttl", "g2": "drop-g2.ttl"},
+      "after": {}
+    }
   ]
 }

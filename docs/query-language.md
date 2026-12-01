@@ -369,6 +369,9 @@ GRAPH can direct writes to a different existing graph. Each read sees earlier
 edits, including changes staged by the N-Triples API. An error rolls back the
 whole transaction. CREATE GRAPH registers an empty named graph even if a
 request writes zero triples. CREATE SILENT GRAPH skips an existing graph.
+DROP GRAPH and DROP NAMED remove named graph entries, including empty graphs.
+DROP ALL also clears the permanent default graph. Recreating a dropped graph
+in the same transaction gives it a fresh identity.
 CLEAR NAMED clears all named graphs and CLEAR ALL clears
 the default and named graphs. Both preserve the graph names. CLEAR SILENT
 GRAPH skips missing graphs. Managed requests

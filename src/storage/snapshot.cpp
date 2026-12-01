@@ -2342,6 +2342,7 @@ struct DatasetStore::Transaction::State {
     detail::DatasetHead head;
     std::map<std::string, GraphChange> changes;
     Store::UpdateResult result;
+    detail::GraphOwners retired;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -2450,7 +2451,7 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
     detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(head), {}, {}}));
+        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}}));
 }
 
 DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -2545,6 +2546,31 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 else if (!op.silent) throw std::invalid_argument("dataset graph already exists: " + name);
                 continue;
             }
+            if (op.action == detail::UpdateOperation::Action::Drop) {
+                const auto remove = [&](const std::string& name) {
+                    const auto position = state_->head.graphs.find(name);
+                    if (position == state_->head.graphs.end()) {
+                        if (op.silent) return;
+                        throw std::invalid_argument("unknown dataset graph: " + name);
+                    }
+                    const auto count = graph_view(name).size();
+                    if (count > std::numeric_limits<std::uint64_t>::max() - state_->result.deleted)
+                        throw std::length_error("dataset transaction change count overflow");
+                    state_->result.deleted += count;
+                    const auto& entry = position->second;
+                    if (!entry.base.empty()) state_->retired.emplace(entry.identity.high, entry.identity.low);
+                    state_->changes.erase(name);
+                    state_->head.graphs.erase(position);
+                };
+                if (op.scope == Scope::Graph) {
+                    remove(op.read_graph);
+                } else {
+                    if (op.scope == Scope::All) execute(op);  // Clear the permanent default graph.
+                    for (auto it = state_->head.graphs.upper_bound(""); it != state_->head.graphs.end(); )
+                        remove((it++)->first);
+                }
+                continue;
+            }
             if (op.scope != Scope::Graph) {
                 const auto block = std::move(op.writes.begin()->second);
                 for (const auto& [name, entry] : state_->head.graphs) {
@@ -2573,7 +2599,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
 Store::UpdateResult DatasetStore::Transaction::commit() {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     const auto state = std::move(state_);
-    detail::GraphOwners owners;
+    auto owners = std::move(state->retired);
     for (const auto& [name, entry] : state->head.graphs)
         if (entry.base.empty()) owners.emplace(entry.identity.high, entry.identity.low);
     if (state->result.deleted == 0 && state->result.inserted == 0 && owners.empty()) return state->result;

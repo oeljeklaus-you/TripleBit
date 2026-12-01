@@ -26,6 +26,7 @@ jobs:
             sparql/sparql11/syntax-query
             sparql/sparql11/clear
             sparql/sparql11/basic-update
+            sparql/sparql11/drop
             sparql/sparql11/bindings
           persist-credentials: false
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
