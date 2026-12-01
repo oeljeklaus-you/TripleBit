@@ -1501,6 +1501,182 @@ void named_write_target() {
     }
 }
 
+void managed_dataset_transactions() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset initial(build("<urn:old> <urn:p> <urn:o> ."));
+    initial.add_graph("<urn:a>", build("<urn:old> <urn:p> <urn:o> ."));
+    initial.add_graph("<urn:b>", Store{});
+    DatasetStore::create(root, initial);
+    require_error([&] { DatasetStore::create(root, initial); }, "create cannot replace an existing dataset");
+    const auto old = parse("ASK { <urn:old> <urn:p> <urn:o> . GRAPH <urn:a> { <urn:old> <urn:p> <urn:o> } }");
+    const auto multi = parse("ASK { <urn:new> <urn:p> <urn:o> . "
+                             "GRAPH <urn:a> { <urn:new> <urn:p> <urn:o> } "
+                             "GRAPH <urn:b> { <urn:new> <urn:p> <urn:o> } }");
+    const auto original_head = read(root / "HEAD");
+    const auto edit = [](auto& tx) {
+        std::istringstream deletion("<urn:old> <urn:p> <urn:o> .");
+        tx.apply("<urn:a>", deletion, Store::Edit::Delete);
+        for (const auto* name : {"", "<urn:a>", "<urn:b>"}) {
+            std::istringstream insertion("<urn:new> <urn:p> <urn:o> .");
+            tx.apply(name, insertion, Store::Edit::Insert);
+        }
+    };
+    auto stale = DatasetStore::begin(root);
+    const auto pinned = DatasetStore::open(root);
+    auto rolled_back = DatasetStore::begin(root);
+    edit(rolled_back);
+    require(rolled_back.view().ask(multi) && pinned.ask(old) && !DatasetStore::open(root).ask(multi),
+            "dataset transaction has a private read-your-writes view");
+    rolled_back.rollback();
+    require(read(root / "HEAD") == original_head, "dataset rollback leaves the head unchanged");
+
+    auto invalid = DatasetStore::begin(root);
+    edit(invalid);
+    std::istringstream bad("<urn:s> <urn:p> .");
+    require_error([&] { invalid.apply("<urn:b>", bad, Store::Edit::Insert); },
+                  "a malformed edit aborts the entire dataset transaction");
+    bool closed = false;
+    try { invalid.commit(); }
+    catch (const std::logic_error&) { closed = true; }
+    require(closed && read(root / "HEAD") == original_head, "invalid edits leave all graphs unchanged");
+
+    const auto publish = [&] {
+        auto tx = DatasetStore::begin(root);
+        edit(tx);
+        tx.commit();
+    };
+    crash_at(RecoveryStage::DatasetBeforePublish, publish);
+    require(read(root / "HEAD") == original_head && DatasetStore::open(root).ask(old) &&
+            !DatasetStore::open(root).ask(multi), "crash before head publication hides all staged deltas");
+    crash_at(RecoveryStage::DatasetPublished, publish);
+    const auto committed = DatasetStore::open(root);
+    require(committed.ask(multi) && !committed.ask(old) && pinned.ask(old) && stale.view().ask(old),
+            "crash after head publication recovers every graph and preserves old views");
+    auto head = read(root / "HEAD");
+    edit(stale);
+    require_error([&] { stale.commit(); }, "stale dataset transaction conflicts");
+    require(read(root / "HEAD") == head, "stale writer cannot publish deltas");
+
+    auto no_change = DatasetStore::begin(root);
+    std::istringstream duplicate("<urn:new> <urn:p> <urn:o> .");
+    require(no_change.apply("<urn:b>", duplicate, Store::Edit::Insert) == 0 &&
+            no_change.commit().inserted == 0 && read(root / "HEAD") == head,
+            "no-op dataset commit leaves the head unchanged");
+
+    std::map<std::filesystem::path, std::string> bases;
+    for (const auto& file : std::filesystem::directory_iterator(root)) {
+        if (file.path().extension() == ".tb") bases.emplace(file.path(), read(file.path()));
+    }
+    auto next = DatasetStore::begin(root);
+    std::istringstream later("<urn:later> <urn:p> <urn:o> .");
+    require(next.apply("<urn:b>", later, Store::Edit::Insert) == 1 && next.commit().inserted == 1,
+            "successive commits extend the graph delta chain");
+    require(DatasetStore::open(root).ask(multi) &&
+            DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:b> { <urn:later> <urn:p> <urn:o> } }")),
+            "recovery replays successive deltas in order");
+    require(bases.size() == 3, "dataset creates one base file per graph");
+    for (const auto& [base, bytes] : bases) {
+        require(read(base) == bytes, "dataset commits keep the immutable base bytes");
+    }
+    head = read(root / "HEAD");
+    bool removed = false;
+    for (const auto& file : std::filesystem::directory_iterator(root)) {
+        if (file.path().extension() == ".txn" && head.find(file.path().filename().string()) != std::string::npos) {
+            removed = std::filesystem::remove(file.path());
+            break;
+        }
+    }
+    require(removed, "test removes a referenced dataset delta");
+    require_error([&] { DatasetStore::open(root); }, "missing committed dataset delta is rejected");
+    write(root / "HEAD", head.substr(0, head.size() - 1));
+    require_error([&] { DatasetStore::open(root); }, "truncated dataset head is rejected");
+}
+
+void managed_dataset_checkpoint() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    for (const std::size_t budget : {0, 1024 * 1024}) {
+        const TempDirectory temp;
+        const auto root = temp.path / "dataset";
+        Dataset initial(build("<urn:a> <urn:p> <urn:old> ."));
+        initial.add_graph("<urn:changed>", Store{});
+        initial.add_graph("<urn:kept>", build("<urn:a> <urn:p> <urn:original> ."));
+        DatasetStore::create(root, initial);
+        auto original = DatasetStore::begin(root);
+        const auto all = parse("ASK { <urn:a> <urn:p> <urn:new> . "
+                               "GRAPH <urn:changed> { <urn:a> <urn:p> <urn:new> } "
+                               "GRAPH <urn:kept> { <urn:a> <urn:p> <urn:original> } }");
+        const auto old = parse("ASK { <urn:a> <urn:p> <urn:old> }");
+        auto edit = DatasetStore::begin(root);
+        std::istringstream deletion("<urn:a> <urn:p> <urn:old> .");
+        edit.apply("", deletion, Store::Edit::Delete);
+        for (const auto* name : {"", "<urn:changed>"}) {
+            std::istringstream input("<urn:a> <urn:p> <urn:new> .");
+            edit.apply(name, input, Store::Edit::Insert);
+        }
+        edit.commit();
+        const auto before = read(root / "HEAD");
+        auto stale = DatasetStore::begin(root);
+        std::filesystem::path second_delta;
+        std::vector<std::string> bases;
+        for (const auto& file : std::filesystem::directory_iterator(root)) {
+            const auto name = file.path().filename().string();
+            if (name.ends_with("-1.txn")) second_delta = file.path();
+            if (name.ends_with(".tb")) bases.push_back(name);
+        }
+        require(!second_delta.empty() && bases.size() == 3, "fixture has two changed graphs and one unchanged graph");
+        const auto file_count = [&] {
+            return std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{});
+        };
+        const auto count = file_count();
+        const auto saved = read(second_delta);
+        auto damaged = saved;
+        damaged.back() ^= 1;
+        write(second_delta, damaged);
+        require_error([&] { DatasetStore::checkpoint(root, budget); }, "damaged second graph aborts checkpoint");
+        require(read(root / "HEAD") == before && file_count() == count,
+                "failed checkpoint discards already prepared replacements");
+        write(second_delta, saved);
+        require_error([&] { DatasetStore::checkpoint(root, 65536); }, "dataset checkpoint enforces graph budget");
+        require(read(root / "HEAD") == before, "budget failure keeps original catalog");
+        const auto compact = [&] { DatasetStore::checkpoint(root, budget); };
+        crash_at(RecoveryStage::DatasetBeforePublish, compact);
+        require(read(root / "HEAD") == before && DatasetStore::open(root).ask(all),
+                "checkpoint crash before publication leaves original graph delta chains readable");
+        crash_at(RecoveryStage::DatasetPublished, compact);
+        const auto after = read(root / "HEAD");
+        const auto recovered = DatasetStore::open(root);
+        require(after != before && after.find(".txn") == std::string::npos &&
+                std::count_if(bases.begin(), bases.end(), [&](const auto& name) {
+                    return after.find(name) != std::string::npos;
+                }) == 1 && recovered.ask(all) && !recovered.ask(old),
+                "checkpoint publishes both compacted graphs and reuses untouched base");
+        require(original.view().ask(old) && !original.view().ask(all) && stale.view().ask(all),
+                "lazy transactions retain their pre-checkpoint catalog");
+        const auto post_count = file_count();
+        require(DatasetStore::checkpoint(root, budget) == 0 && read(root / "HEAD") == after &&
+                file_count() == post_count, "repeating a completed checkpoint is a no-op");
+
+        std::istringstream lost("<urn:later> <urn:p> <urn:new> .");
+        stale.apply("", lost, Store::Edit::Insert);
+        require_error([&] { stale.commit(); }, "checkpoint invalidates writers based on the old head");
+        auto next = DatasetStore::begin(root);
+        std::istringstream addition("<urn:later> <urn:p> <urn:new> .");
+        next.apply("", addition, Store::Edit::Insert);
+        next.commit();
+        require(DatasetStore::checkpoint(root, budget) == 1 &&
+                DatasetStore::open(root).ask(parse("ASK { <urn:later> <urn:p> <urn:new> }")),
+                "fresh writer and checkpoint continue from the compacted base");
+    }
+}
+
 void clear_named_graph() {
     using triplebit::Dataset;
     using triplebit::Store;
@@ -2518,6 +2694,8 @@ int main() {
         update_datasets();
         named_write_target();
         clear_named_graph();
+        managed_dataset_transactions();
+        managed_dataset_checkpoint();
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();

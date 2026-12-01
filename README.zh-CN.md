@@ -140,6 +140,10 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 同时发布。`DatasetStore::open` 返回一个一致的查询视图。
 数据集事务目前提供 C++ API，使用内存工作区。
 
+`build/triplebit dataset-checkpoint <数据集目录> --memory-mib 8` 逐图合并已提交的增量，
+最后一次性更新 HEAD，并报告合并了几个图。内存预算按图计算，图目录另占内存。
+旧事务仍可能读取先前的文件，检查点会保留这些文件。
+
 可在快速开始使用的同一终端继续运行以下命令。
 
 ```sh

@@ -7,6 +7,8 @@ enum class RecoveryStage {
     WalHeadSynced,
     SnapshotBeforeReplace,
     CheckpointPublished,
+    DatasetBeforePublish,
+    DatasetPublished,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

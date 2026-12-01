@@ -283,6 +283,7 @@ public:
 
 private:
     friend class Dataset;
+    friend class DatasetStore;
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 
     std::shared_ptr<const detail::Graph> graph_;
@@ -306,6 +307,7 @@ public:
 
 private:
     friend class Store::Transaction;
+    friend class DatasetStore;
     bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
              QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0) const;
@@ -331,6 +333,37 @@ public:
 private:
     friend class Store;
     UpdateResult apply_sparql(std::istream& request, const Dataset* sources, std::string_view graph = {});
+    struct State;
+    explicit Transaction(std::unique_ptr<State> state);
+    std::unique_ptr<State> state_;
+};
+
+// Managed datasets publish changes to all graphs through one durable head.
+class DatasetStore {
+public:
+    class Transaction;
+    static void create(const std::filesystem::path& directory, const Dataset& initial);
+    static Dataset open(const std::filesystem::path& directory);
+    // Compact changed graphs and publish one catalog. Returns the number compacted.
+    // graph_workspace limits each graph's working memory. The catalog is held separately.
+    static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
+    static Transaction begin(const std::filesystem::path& directory);
+};
+
+class DatasetStore::Transaction {
+public:
+    Transaction(Transaction&&) noexcept;
+    Transaction& operator=(Transaction&&) noexcept;
+    ~Transaction();
+
+    // An empty graph name denotes the default graph. Named graphs must exist.
+    std::uint64_t apply(std::string_view graph, std::istream& triples, Store::Edit edit);
+    Dataset view() const;
+    Store::UpdateResult commit();
+    void rollback() noexcept;
+
+private:
+    friend class DatasetStore;
     struct State;
     explicit Transaction(std::unique_ptr<State> state);
     std::unique_ptr<State> state_;

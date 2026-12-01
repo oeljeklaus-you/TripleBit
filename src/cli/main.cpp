@@ -22,6 +22,7 @@ void usage(std::ostream& out) {
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
@@ -365,6 +366,10 @@ int main(int argc, char** argv) {
             });
         } else if (command == "checkpoint" && argc >= 3) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
+        } else if (command == "dataset-checkpoint" && argc >= 3) {
+            const auto memory = query_options(argc, argv, 3, false).memory;
+            const auto count = triplebit::DatasetStore::checkpoint(argv[2], memory);
+            std::cout << "checkpointed\t" << count << " graphs\n";
         } else if (command == "verify" && argc == 3) {
             const auto count = triplebit::Store::verify(argv[2]);
             std::cout << "verified\t" << count << " triples\n";

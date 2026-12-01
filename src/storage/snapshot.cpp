@@ -472,15 +472,17 @@ void charge_write(std::size_t& remaining, std::size_t bytes) {
     remaining -= bytes;
 }
 
+std::string identity_generation(const Identity& id) {
+    return "v5-" + std::to_string(id.high) + "-" + std::to_string(id.low) + "-" + std::to_string(id.version);
+}
+
 Journal journal_for(const std::filesystem::path& path,
                     std::size_t catalogue_budget = std::numeric_limits<std::size_t>::max()) {
     Journal journal;
     journal.directory = path.string() + ".wal";
     journal.identity = snapshot_identity(path);
     if (journal.identity) {
-        const auto id = *journal.identity;
-        journal.generation = "v5-" + std::to_string(id.high) + "-" + std::to_string(id.low) + "-" +
-                             std::to_string(id.version);
+        journal.generation = identity_generation(*journal.identity);
     } else journal.generation = snapshot_generation(path);
     struct stat info {};
     if (::lstat(journal.directory.c_str(), &info) != 0) {
@@ -570,6 +572,28 @@ void sync_and_close(File& file) {
     if (std::fclose(file.release()) != 0) io_error("close database file");
 }
 
+void publish_segment(const std::filesystem::path& path, std::string_view generation,
+                     std::uint64_t sequence, const std::vector<JournalBatch>& batches, bool create_only = false) {
+    TemporaryPath temporary(parent_of(path));
+    Descriptor fd(temporary.create(), "create WAL transaction");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(wal_magic.data(), wal_magic.size());
+    out.number(static_cast<std::uint64_t>(generation.size()));
+    out.bytes(generation.data(), generation.size());
+    out.number(sequence);
+    out.number(static_cast<std::uint64_t>(batches.size()));
+    for (const auto& batch : batches) {
+        out.number<std::uint8_t>(batch.edit == Store::Edit::Insert ? 1 : 2);
+        out.number(static_cast<std::uint64_t>(batch.triples.size()));
+        out.bytes(batch.triples.data(), batch.triples.size());
+    }
+    out.finish();
+    sync_and_close(file);
+    if (create_only) temporary.publish_new(path);
+    else temporary.replace(path);
+}
+
 void append_journal(const Journal& journal, const std::vector<JournalBatch>& batches, int parent_fd) {
     if (batches.empty()) return;
     if (journal.identity && journal.identity->backup()) throw std::runtime_error("restore the backup before writing");
@@ -581,23 +605,8 @@ void append_journal(const Journal& journal, const std::vector<JournalBatch>& bat
     const auto previous = journal.segments.empty() ? 0 : journal.segments.rbegin()->first;
     if (previous == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("WAL sequence exhausted");
     const auto sequence = previous + 1;
-    TemporaryPath temporary(journal.directory);
-    Descriptor fd(temporary.create(), "create WAL transaction");
-    auto file = stream(fd, "wb");
-    Writer out(file.get());
-    out.bytes(wal_magic.data(), wal_magic.size());
-    out.number(static_cast<std::uint64_t>(journal.generation.size()));
-    out.bytes(journal.generation.data(), journal.generation.size());
-    out.number(sequence);
-    out.number(static_cast<std::uint64_t>(batches.size()));
-    for (const auto& batch : batches) {
-        out.number<std::uint8_t>(batch.edit == Store::Edit::Insert ? 1 : 2);
-        out.number(static_cast<std::uint64_t>(batch.triples.size()));
-        out.bytes(batch.triples.data(), batch.triples.size());
-    }
-    out.finish();
-    sync_and_close(file);
-    temporary.replace(journal.directory / (journal.generation + "." + std::to_string(sequence) + ".txn"));
+    publish_segment(journal.directory / (journal.generation + "." + std::to_string(sequence) + ".txn"),
+                    journal.generation, sequence, batches);
     if (::fsync(directory.get()) != 0) io_error("sync published WAL transaction");
     if (journal.identity) {
         observe_recovery_stage(RecoveryStage::WalSegmentSynced);
@@ -623,6 +632,12 @@ void append_journal(const Journal& journal, const std::vector<JournalBatch>& bat
 
 struct Snapshot {
     enum class Access { Query, Edit };
+
+    static std::shared_ptr<const Graph> query_copy(const Graph& source) {
+        auto graph = std::make_shared<Graph>(source);
+        if (!graph->on_disk()) graph->rebuild_postings();
+        return graph;
+    }
 
     static Graph read(const std::filesystem::path& path, Access access);
     static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
@@ -1937,9 +1952,292 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
     if (offset != block.bytes.size() || previous.first != max) invalid("invalid disk chunk boundaries");
 }
 
+namespace {
+
+constexpr std::string_view dataset_magic = "TBDSET01";
+
+std::string graph_name(std::string_view name) {
+    if (name.empty()) return {};
+    if (name.size() < 3 || !name.starts_with('<') || !name.ends_with('>') ||
+        name.find_first_of(" <>\t\r\n", 1) != name.size() - 1) {
+        throw std::invalid_argument("expected a named graph IRI in angle brackets");
+    }
+    if (auto canonical = canonical_term(name)) return std::move(*canonical);
+    return std::string(name);
+}
+
+struct DatasetGraph {
+    std::string base;
+    Identity identity;
+    std::vector<std::string> segments;
+};
+
+struct DatasetHead {
+    std::string id;
+    std::map<std::string, DatasetGraph> graphs;
+};
+
+std::string dataset_id() {
+    const auto identity = new_identity();
+    return std::to_string(identity.high) + "-" + std::to_string(identity.low);
+}
+
+std::string checked_filename(Reader& input, std::string_view prefix, std::string_view suffix) {
+    auto name = input.text(input.varint());
+    if (!name.starts_with(prefix) || !name.ends_with(suffix) ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-.") != std::string::npos) {
+        invalid("invalid dataset filename");
+    }
+    return name;
+}
+
+DatasetHead read_dataset_head(const std::filesystem::path& path) {
+    Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK), "open dataset head");
+    struct stat info {};
+    if (::fstat(fd.get(), &info) != 0) io_error("stat dataset head");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular dataset head");
+    auto file = stream(fd, "rb");
+    Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
+    if (input.text(dataset_magic.size()) != dataset_magic) invalid("invalid dataset head");
+    DatasetHead head{input.text(input.varint()), {}};
+    const auto graphs = input.varint();
+    for (std::uint64_t i = 0; i < graphs; ++i) {
+        const auto size = input.varint();
+        auto name = size == 0 ? std::string{} : input.text(size);
+        if (graph_name(name) != name) invalid("noncanonical dataset graph name");
+        DatasetGraph graph{checked_filename(input, "graph-", ".tb"),
+                           {input.number<std::uint64_t>(), input.number<std::uint64_t>(),
+                            input.number<std::uint64_t>()}, {}};
+        const auto segments = input.varint();
+        for (std::uint64_t j = 0; j < segments; ++j) {
+            graph.segments.push_back(checked_filename(input, "delta-", ".txn"));
+        }
+        if (!head.graphs.emplace(std::move(name), std::move(graph)).second) invalid("duplicate dataset graph");
+    }
+    if (!head.graphs.contains("")) invalid("missing default graph in dataset head");
+    input.finish(false);
+    return head;
+}
+
+void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& head, int directory,
+                          bool create_only = false) {
+    TemporaryPath temporary(parent_of(path));
+    Descriptor fd(temporary.create(), "create dataset head");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    const auto text = [&](std::string_view value) {
+        out.varint(value.size());
+        out.bytes(value.data(), value.size());
+    };
+    out.bytes(dataset_magic.data(), dataset_magic.size());
+    text(head.id);
+    out.varint(head.graphs.size());
+    for (const auto& [name, graph] : head.graphs) {
+        text(name);
+        text(graph.base);
+        out.number(graph.identity.high);
+        out.number(graph.identity.low);
+        out.number(graph.identity.version);
+        out.varint(graph.segments.size());
+        for (const auto& segment : graph.segments) text(segment);
+    }
+    out.finish();
+    sync_and_close(file);
+    observe_recovery_stage(RecoveryStage::DatasetBeforePublish);
+    if (create_only) temporary.publish_new(path);
+    else temporary.replace(path);
+    if (::fsync(directory) != 0) io_error("sync published dataset head");
+    observe_recovery_stage(RecoveryStage::DatasetPublished);
+}
+
+std::filesystem::path dataset_base(const std::filesystem::path& root, const DatasetGraph& entry) {
+    const auto base = root / entry.base;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(base)) ||
+        snapshot_identity(base) != entry.identity) invalid("missing or replaced dataset graph snapshot");
+    return base;
+}
+
+Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
+                         std::size_t graph_workspace = 0) {
+    const auto base = dataset_base(root, entry);
+    const auto& id = entry.identity;
+    Journal journal{root, identity_generation(id), id, {}};
+    auto remaining = graph_workspace ? graph_workspace - minimum_disk_budget : std::numeric_limits<std::size_t>::max();
+    for (std::size_t i = 0; i < entry.segments.size(); ++i) {
+        auto path = root / entry.segments[i];
+        const auto bytes = catalogue_bytes(path);
+        if (bytes > remaining) overlay_budget();
+        remaining -= bytes;
+        journal.segments.emplace(i + 1, std::move(path));
+    }
+    if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal);
+    return Snapshot::recover(base, journal, access);
+}
+
+}  // namespace
+
 }  // namespace triplebit::detail
 
 namespace triplebit {
+
+struct DatasetStore::Transaction::State {
+    struct GraphChange {
+        detail::Graph graph;
+        std::vector<detail::JournalBatch> batches;
+    };
+
+    std::filesystem::path root;
+    detail::DatasetHead head;
+    std::map<std::string, GraphChange> changes;
+    Store::UpdateResult result;
+};
+
+void DatasetStore::create(const std::filesystem::path& directory, const Dataset& initial) {
+    auto root = std::filesystem::absolute(directory);
+    if (root.filename().empty() && root.has_relative_path()) root = root.parent_path();
+    const detail::Descriptor parent(::open(detail::parent_of(root).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
+                                    "open dataset parent");
+    if (::mkdir(root.c_str(), 0700) != 0) detail::io_error("create dataset directory");
+    if (::fsync(parent.get()) != 0) detail::io_error("sync dataset parent");
+    const auto path = root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    detail::DatasetHead head{detail::dataset_id(), {}};
+    const auto add = [&](const std::string& name, const Store& store) {
+        const auto filename = "graph-" + head.id + "-" + std::to_string(head.graphs.size()) + ".tb";
+        const auto identity = detail::new_identity();
+        detail::Snapshot::publish(*store.graph_, root / filename, lock.parent_fd(), identity, true);
+        head.graphs.emplace(name, detail::DatasetGraph{filename, identity, {}});
+    };
+    add({}, initial.default_);
+    for (const auto& [name, store] : initial.named_) add(name, store);
+    detail::publish_dataset_head(path, head, lock.parent_fd(), true);
+}
+
+Dataset DatasetStore::open(const std::filesystem::path& directory) {
+    return begin(directory).view();
+}
+
+std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget) {
+        throw std::invalid_argument("dataset checkpoint graph workspace must be at least 65536 bytes");
+    }
+    const auto root = std::filesystem::canonical(directory);
+    const auto path = root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    auto head = detail::read_dataset_head(path);
+    const auto changed = std::count_if(head.graphs.begin(), head.graphs.end(),
+        [](const auto& item) { return !item.second.segments.empty(); });
+    if (changed == 0) return 0;
+
+    head.id = detail::dataset_id();
+    std::vector<std::filesystem::path> staged;
+    staged.reserve(changed);
+    try {
+        for (auto& [name, entry] : head.graphs) {
+            if (entry.segments.empty()) {
+                detail::dataset_base(root, entry);
+                continue;
+            }
+            auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace);
+            if (entry.identity.backup() || entry.identity.version == detail::backup_flag - 1) {
+                throw std::runtime_error("invalid dataset snapshot generation for checkpoint");
+            }
+            ++entry.identity.version;
+            entry.base = "graph-" + head.id + "-" + std::to_string(staged.size()) + ".tb";
+            auto destination = root / entry.base;
+            detail::Snapshot::publish(graph, destination, lock.parent_fd(), entry.identity, true, graph_workspace != 0);
+            staged.push_back(std::move(destination));
+            entry.segments.clear();
+        }
+    } catch (...) {
+        // HEAD still refers to the previous generation throughout preparation.
+        for (const auto& file : staged) ::unlink(file.c_str());
+        throw;
+    }
+    // After a rename, a directory sync error leaves the outcome uncertain.
+    // Every replacement must remain available from here onwards.
+    detail::publish_dataset_head(path, head, lock.parent_fd());
+    return staged.size();
+}
+
+DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    auto head = detail::read_dataset_head(root / "HEAD");
+    return Transaction(std::make_unique<Transaction::State>(Transaction::State{root, std::move(head), {}, {}}));
+}
+
+DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
+DatasetStore::Transaction::Transaction(Transaction&&) noexcept = default;
+DatasetStore::Transaction& DatasetStore::Transaction::operator=(Transaction&&) noexcept = default;
+DatasetStore::Transaction::~Transaction() = default;
+
+std::uint64_t DatasetStore::Transaction::apply(std::string_view graph, std::istream& triples, Store::Edit edit) {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    try {
+        const auto name = detail::graph_name(graph);
+        const auto entry = state_->head.graphs.find(name);
+        if (entry == state_->head.graphs.end()) throw std::invalid_argument("unknown dataset graph: " + name);
+        auto position = state_->changes.find(name);
+        if (position == state_->changes.end()) {
+            auto base = detail::open_dataset_graph(state_->root, entry->second, detail::Snapshot::Access::Edit);
+            position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}}).first;
+        }
+        auto& change = position->second;
+        const auto count = detail::Snapshot::apply(change.graph, triples, edit, change.batches);
+        auto& total = edit == Store::Edit::Insert ? state_->result.inserted : state_->result.deleted;
+        if (count > std::numeric_limits<std::uint64_t>::max() - total) {
+            throw std::length_error("dataset transaction change count overflow");
+        }
+        total += count;
+        return count;
+    } catch (...) {
+        rollback();
+        throw;
+    }
+}
+
+Dataset DatasetStore::Transaction::view() const {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    const auto open_graph = [&](const auto& name, const auto& entry) {
+        const auto changed = state_->changes.find(name);
+        if (changed == state_->changes.end()) {
+            return Store(std::make_shared<detail::Graph>(
+                detail::open_dataset_graph(state_->root, entry, detail::Snapshot::Access::Query)));
+        }
+        return Store(detail::Snapshot::query_copy(changed->second.graph));
+    };
+    Dataset result(open_graph("", state_->head.graphs.at("")));
+    for (const auto& [name, entry] : state_->head.graphs) {
+        if (!name.empty()) result.add_graph(name, open_graph(name, entry));
+    }
+    return result;
+}
+
+Store::UpdateResult DatasetStore::Transaction::commit() {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    const auto state = std::move(state_);
+    if (state->result.deleted == 0 && state->result.inserted == 0) return state->result;
+    const auto path = state->root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    if (detail::read_dataset_head(path).id != state->head.id) {
+        throw std::runtime_error("dataset transaction conflict: head changed after begin");
+    }
+    state->head.id = detail::dataset_id();
+    std::size_t ordinal = 0;
+    for (const auto& [name, change] : state->changes) {
+        if (change.batches.empty()) continue;
+        auto& graph = state->head.graphs.at(name);
+        auto filename = "delta-" + state->head.id + "-" + std::to_string(ordinal++) + ".txn";
+        detail::publish_segment(state->root / filename, detail::identity_generation(graph.identity),
+                                graph.segments.size() + 1, change.batches, true);
+        graph.segments.push_back(std::move(filename));
+    }
+    if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync dataset delta files");
+    detail::publish_dataset_head(path, state->head, lock.parent_fd());
+    return state->result;
+}
+
+void DatasetStore::Transaction::rollback() noexcept { state_.reset(); }
 
 struct Store::Transaction::State {
     std::filesystem::path target;
@@ -2067,9 +2365,7 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
 
 Store Store::Transaction::view() const {
     if (!state_) throw std::logic_error("transaction is closed");
-    auto graph = std::make_shared<detail::Graph>(state_->graph);
-    if (!graph->on_disk()) graph->rebuild_postings();
-    return Store(std::move(graph));
+    return Store(detail::Snapshot::query_copy(state_->graph));
 }
 
 Store::UpdateResult Store::Transaction::commit() {

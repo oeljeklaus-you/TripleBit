@@ -119,44 +119,50 @@ database identity and uses a durable commit head to record visibility.
 
 ## Cross-graph transactions
 
-The planned transaction boundary is a managed dataset. A dataset directory
-owns its graph files and a single commit head. Each commit record identifies
-its parent generation and lists changed graph entries. An entry maps the
-default graph or a named graph IRI to an immutable base snapshot and a chain
-of committed delta segments. The head selects the complete logical catalog
-through the commit chain. Dataset-owned files are private to this API so
-standalone snapshot commands cannot publish changes behind the dataset head.
+A managed dataset owns its graph files and one checksummed `HEAD` catalog.
+The catalog has a unique commit ID and maps each graph to an immutable v5
+base and an ordered list of immutable WAL segments. The component files
+belong to the dataset API. Standalone commands should use independent
+snapshot files.
 
-1. Begin captures the current head. Match WHERE against that generation plus
-   the transaction's staged changes. Instantiate every template in one
-   operation against the same pre-operation view before applying its deletions
-   and insertions. Scope existing blank node identities to their graph or
-   dataset source so identical lexical labels from separate imports cannot collide.
-2. Hold a dataset writer lock and compare the captured head with the current
-   head. A mismatch aborts with a retryable conflict. For a matching head,
-   write immutable graph delta files and the commit record under unique names.
-   Sync the files and their containing directories before publishing the head.
-3. Replace the head with a same-directory atomic rename and sync the dataset
-   directory before reporting success. Readers capture a single head and use
-   that generation for every graph lookup. The head rename is the visibility
-   point for all edited graphs.
+1. Begin reads one catalog. Edits lazily open the selected graph and record
+   effective changes in a private workspace. A transaction view combines these
+   staged graphs with the unchanged graphs from its captured catalog.
+2. Commit takes the dataset directory lock and compares the captured commit ID
+   with the current ID. A mismatch aborts with a retryable conflict. A writer
+   with a matching ID writes and syncs one WAL segment per changed graph,
+   then syncs the dataset directory.
+3. Commit writes and syncs a temporary catalog and atomically replaces
+   `HEAD`. This rename makes the entire change visible. Commit syncs the
+   directory again before returning success.
 
-Recovery follows the published head and validates every referenced file. A crash
-before publication leaves the old generation visible. A published head makes
-the complete commit visible. If syncing the replacement head fails, the commit
-outcome is indeterminate and must be resolved by reopening the dataset and
-checking the commit ID before retrying. Unreferenced files can be reclaimed
-under the dataset lock. For the first implementation, retain previously published
-generations so already opened readers can finish. Checkpointing will publish
-a new generation and later reclaim files once reader lifetimes can be tracked
-across processes.
+Recovery follows only the published catalog. It validates base identities,
+WAL sequence numbers and checksums. A crash before publication leaves the old
+state visible and may leave unreferenced files. A crash after the final sync
+leaves all graphs committed. A sync error after the rename gives an
+indeterminate result. Reopen the dataset to establish its visible state
+before retrying. Older catalog references stay valid because commits retain
+all base and delta files.
 
-The first implementation should provide a managed-dataset create/open API,
-fixed IRI write targets, and process-crash tests before and after head
-publication. Check reader visibility during concurrent commits, conflict
-retries, missing committed files, and rollback of operations that touch both
-the default and named graphs. The existing single-snapshot v5 API remains
-usable for standalone graphs.
+`DatasetStore` currently supports creating a dataset at a new directory,
+opening an eager read view, and applying N-Triples edits to existing graphs
+in one transaction. The graph catalog is fixed at creation.
+
+Run `triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]` or call
+`DatasetStore::checkpoint(directory, graph_workspace)` to consolidate the
+WAL chains. The checkpoint holds the dataset writer lock while it prepares
+one new base for each graph with committed deltas. It retains the snapshot
+identity, advances its generation, and publishes all replacements with one
+catalog rename. A repeated checkpoint with no deltas returns zero and
+preserves the catalog. Writers that began before a catalog replacement
+must retry if they have edits to commit.
+
+The optional budget applies to one graph at a time. The catalog is resident
+in addition to this budget. A budget or replay failure during preparation
+leaves the prior catalog readable. Old bases and segments stay on disk for
+transactions that captured an earlier catalog and may open its files lazily.
+SPARQL Update routing, bounded-memory updates and reclamation of obsolete
+files remain follow-up work.
 
 ## Relationship to the paper
 
