@@ -16,7 +16,15 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
-      - run: python3 tests/rdf_semantics.py build/triplebit
+      - name: Fetch pinned W3C SPARQL syntax fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: w3c/rdf-tests
+          ref: c68f23406f98e880073304552177a43836735e63
+          path: build/w3c-rdf-tests
+          sparse-checkout: sparql/sparql11/syntax-query
+          persist-credentials: false
+      - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
       - name: Verify bounded disk queries above the memory budget
         if: runner.os == 'Linux'
         run: python3 tests/benchmark_disk.py build/triplebit
