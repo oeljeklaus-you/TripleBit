@@ -30,16 +30,18 @@ struct Query {
     struct Pattern {
         Term subject, predicate, object;
     };
+    struct Group;
     struct Expression {
         enum class Op { Term, Not, And, Or, Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
                         Bound, IsIri, IsBlank, IsLiteral, IsNumeric, SameTerm, Lang, Datatype, Str, LangMatches,
                         In, NotIn, Add, Subtract, Multiply, Divide, Positive, Negative,
-                        If, Coalesce, Concat, StrLen, StrStarts, StrEnds, Contains, StrBefore, StrAfter };
+                        If, Coalesce, Concat, StrLen, StrStarts, StrEnds, Contains, StrBefore, StrAfter,
+                        Exists, NotExists };
         Op op = Op::Term;
         Term term;
         std::vector<Expression> args;
+        std::shared_ptr<const Group> pattern{};
     };
-    struct Group;
     struct Step {
         enum class Kind { Triple, Optional, Group, Graph, Union, Minus, Values, Bind };
         Kind kind = Kind::Triple;
@@ -149,6 +151,8 @@ struct QueryProfile {
         Scan scans;  // Triple, BGP and property-path cursors.
         std::uint64_t filter_evaluations = 0;
         std::uint64_t filter_passes = 0;
+        std::uint64_t exists_checks = 0;
+        std::uint64_t exists_matches = 0;  // Pattern matches before negating NOT EXISTS.
         std::uint64_t optional_matches = 0;  // Compatible right-hand rows passing OPTIONAL filters.
         std::uint64_t optional_fallbacks = 0;
         std::uint64_t path_rows = 0;

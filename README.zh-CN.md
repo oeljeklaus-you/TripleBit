@@ -52,7 +52,7 @@ build/triplebit info "$graph"
 | 功能 | 当前支持范围 |
 | --- | --- |
 | 查询与投影 | `SELECT`、`SELECT *`、`SELECT (表达式 AS ?变量)`、`DISTINCT`、`ASK`、`PREFIX`、三元组模式及星形、链式、环形 JOIN |
-| 图模式与绑定 | `FILTER`、`OPTIONAL`、`UNION`、`MINUS`、`BIND`、组内和查询末尾的 `VALUES`，包括元组和 `UNDEF` |
+| 图模式与绑定 | `FILTER`（含 `EXISTS` 和 `NOT EXISTS`）、`OPTIONAL`、`UNION`、`MINUS`、`BIND`、组内和查询末尾的 `VALUES`，包括元组和 `UNDEF` |
 | 排序与分页 | 多列 `ORDER BY`、`ASC`、`DESC`、聚合排序键、`LIMIT`、`OFFSET` |
 | 分组与聚合 | `GROUP BY` 变量、表达式和别名，`HAVING`、`COUNT`、`SUM`、`AVG`、`MIN`、`MAX`、`SAMPLE`、`GROUP_CONCAT`、聚合内的 `DISTINCT` |
 | 类型、比较与算术 | RDF 词项匹配、`sameTerm`、数值比较、`IN` / `NOT IN`，以及加、减、乘、除和一元正负号 |
@@ -63,6 +63,8 @@ CLI 用制表符分隔 `SELECT` 结果列，输出无表头。未绑定列为空
 `HAVING` 在聚合后筛选分组，条件里可直接写 `COUNT(*)` 等聚合表达式。此时 `SELECT` 里的聚合别名尚未绑定。查询末尾的 `VALUES` 在 `HAVING` 之后联接结果，然后再排序和分页。表中的重复行会影响最终结果的行数。
 
 `BIND (STR(?value) AS ?text)` 可把表达式的结果绑定给新变量。表达式出错时保留当前行，目标变量在该位置保持未绑定。`IN` 和 `NOT IN` 按 RDF 值比较，例如整数 `2` 可以匹配小数 `2.0`。
+
+`FILTER EXISTS { ?s <urn:tag> ?tag }` 使用外层解中的 `?s` 在当前图中检查匹配，找到第一条就停止。只在内层使用的 `?tag` 不会出现在外层结果中。`NOT EXISTS` 保留内层无匹配的外层行。
 
 算术可用于 `BIND`、`FILTER`、聚合参数、`HAVING` 和排序键。整数和十进制小数的加、减、乘按精确数字运算。整数除法返回十进制小数，非终止结果保留小数点后的前导零及之后最多 64 位，剩余位截断。
 

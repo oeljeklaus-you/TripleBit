@@ -840,6 +840,63 @@ void bind_and_membership() {
             Store::open(path).ask(parse("ASK { <urn:a> <urn:text> \"urn:v\" }")), "updates can use BIND and IN");
 }
 
+void exists_filters() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "exists.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .\n"
+                             "<urn:a> <urn:q> <urn:x> .\n<urn:a> <urn:q> <urn:y> .\n"
+                             "<urn:z> <urn:r> <urn:b> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 256 * 1024);
+    const auto check = [&](const char* text, const Rows& expected) {
+        const auto query = parse(text);
+        require(run(eager, query) == expected && run(disk, query) == expected, text);
+    };
+    check("SELECT * { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }", {{"<urn:a>", "<urn:b>"}});
+    check("SELECT ?s { FILTER NOT EXISTS { ?s <urn:q> ?local } ?s <urn:p> ?o }", {{"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o FILTER NOT EXISTS { ?other <urn:q> ?local } }", {});
+    check("SELECT ?s { ?s <urn:p> ?o FILTER(EXISTS { ?s <urn:p>/<urn:p> ?end } && NOT EXISTS {}) }", {});
+    check("SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:p>/<urn:p> ?end } }", {{"<urn:a>"}});
+    check("SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { "
+          "{ ?x <urn:r> ?y FILTER(?y = ?o) } UNION { ?x <urn:missing> ?y } "
+          "FILTER EXISTS { ?s <urn:q> ?tag } } }", {{"<urn:a>"}});
+    check("SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?x MINUS { ?s <urn:q> ?y } } }",
+          {{"<urn:a>"}});
+    require_error([&] { parse("SELECT ?local { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }"); },
+                  "inner variables cannot be projected outside EXISTS");
+    const auto profile = disk.profile(parse(
+        "SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?local } }"), [](const auto&) {});
+    require(profile.algebra.exists_checks == 2 && profile.algebra.exists_matches == 1 &&
+            profile.algebra.scans.rows == 3 &&
+            std::find(profile.plan.operators.begin(), profile.plan.operators.end(), "exists") != profile.plan.operators.end(),
+            "profile reports EXISTS and stops scanning at the first inner match");
+    const auto short_circuit = eager.profile(parse(
+        "SELECT ?s { ?s <urn:p> ?o FILTER(true || EXISTS { ?s <urn:q> ?local }) }"), [](const auto&) {});
+    require(short_circuit.algebra.exists_checks == 0 && short_circuit.output_rows == 2,
+            "boolean short-circuit skips the inner pattern");
+
+    const auto named = build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .\n<urn:b> <urn:q> <urn:tag> .");
+    Dataset dataset(disk);
+    dataset.add_graph("<urn:g>", named);
+    for (const auto text : {
+            "SELECT ?s { GRAPH <urn:g> { ?s <urn:p> ?o FILTER EXISTS { ?s <urn:q> ?tag } } }",
+            "SELECT ?s { ?s <urn:p> ?o FILTER EXISTS { GRAPH ?g { ?s <urn:q> ?tag } } }"}) {
+        Rows rows;
+        dataset.select(parse(text), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        require(rows == Rows{{"<urn:b>"}}, "EXISTS uses the active graph and can select a named graph");
+    }
+    std::istringstream forbidden("INSERT { ?s <urn:selected> ?o } WHERE { ?s <urn:p> ?o "
+                                 "FILTER EXISTS { GRAPH <urn:g> { ?s <urn:q> ?tag } } }");
+    require_error([&] { Store::sparql_update(path, forbidden); }, "update GRAPH restriction applies inside EXISTS");
+    std::istringstream update("INSERT { ?s <urn:selected> ?o } WHERE { ?s <urn:p> ?o "
+                              "FILTER NOT EXISTS { ?s <urn:q> ?tag } }");
+    require(Store::sparql_update(path, update, 1024 * 1024).inserted == 1 &&
+            Store::open_disk(path, 1024 * 1024).ask(parse("ASK { <urn:b> <urn:selected> <urn:c> }")),
+            "bounded SPARQL Update supports correlated filters");
+}
+
 void numeric_expressions() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2001,6 +2058,7 @@ int main() {
         union_and_offset();
         minus_and_values();
         bind_and_membership();
+        exists_filters();
         numeric_expressions();
         conditional_and_string_functions();
         paths_and_named_graphs();

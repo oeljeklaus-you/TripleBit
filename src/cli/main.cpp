@@ -97,6 +97,7 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
             << " algebra_scan_chunks=" << algebra.scans.chunks << " algebra_disk_reads=" << algebra.scans.disk_reads
             << " algebra_disk_hits=" << algebra.scans.disk_hits << '\n'
             << "filter_evaluations=" << algebra.filter_evaluations << " filter_passes=" << algebra.filter_passes
+            << " exists_checks=" << algebra.exists_checks << " exists_matches=" << algebra.exists_matches
             << " optional_matches=" << algebra.optional_matches << " optional_fallbacks=" << algebra.optional_fallbacks
             << " path_rows=" << algebra.path_rows << " union_branches=" << algebra.union_branches
             << " union_rows=" << algebra.union_rows << " minus_excluded=" << algebra.minus_excluded

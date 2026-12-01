@@ -48,14 +48,25 @@ std::size_t path_cursors(const Path& path) {
     return live;
 }
 
-std::optional<std::string_view> bound(const Binding& row, std::string_view variable) {
+struct Correlation {
+    const Binding& row;
+    const Correlation* parent;
+};
+
+std::optional<std::string_view> bound(const Binding& row, std::string_view variable,
+                                      const Correlation* correlation = nullptr) {
     const auto it = row.find(variable);
-    if (it == row.end()) return std::nullopt;
-    return it->second;
+    if (it != row.end()) return it->second;
+    for (auto parent = correlation; parent; parent = parent->parent) {
+        const auto match = parent->row.find(variable);
+        if (match != parent->row.end()) return match->second;
+    }
+    return std::nullopt;
 }
 
-std::optional<std::string_view> resolve(const Query::Term& term, const Binding& row) {
-    return term.variable ? bound(row, term.text) : std::optional<std::string_view>{term.text};
+std::optional<std::string_view> resolve(const Query::Term& term, const Binding& row,
+                                        const Correlation* correlation = nullptr) {
+    return term.variable ? bound(row, term.text, correlation) : std::optional<std::string_view>{term.text};
 }
 
 Value boolean(std::optional<bool> value, Memory* memory) {
@@ -105,17 +116,28 @@ Value string_search(Op op, const RdfValue& left, const RdfValue& right, Memory* 
                          left.language, memory);
 }
 
-Value expression(const Query::Expression& expr, const Binding& row, Memory* memory) {
+struct ExpressionContext {
+    const Correlation* correlation = nullptr;
+    std::function<bool(const Query::Group&, const Binding&)> exists;
+};
+
+Value expression(const Query::Expression& expr, const Binding& row, Memory* memory,
+                 const ExpressionContext& context = {}) {
     if (expr.op == Op::Term) {
-        const auto value = resolve(expr.term, row);
+        const auto value = resolve(expr.term, row, context.correlation);
         return value ? Value{Text(*value, memory)} : std::nullopt;
+    }
+    if (expr.op == Op::Exists || expr.op == Op::NotExists) {
+        if (!expr.pattern || !context.exists) throw std::invalid_argument("EXISTS requires a FILTER graph pattern");
+        const bool matched = context.exists(*expr.pattern, row);
+        return boolean(matched == (expr.op == Op::Exists), memory);
     }
     if ((expr.op == Op::In || expr.op == Op::NotIn) && expr.args.size() == 1) {
         return boolean(expr.op == Op::NotIn, memory);
     }
     if (expr.op == Op::Coalesce) {
         for (const auto& argument : expr.args) {
-            if (auto value = expression(argument, row, memory)) return value;
+            if (auto value = expression(argument, row, memory, context)) return value;
         }
         return {};
     }
@@ -123,7 +145,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         Text combined(memory), language(memory);
         bool first = true;
         for (const auto& argument : expr.args) {
-            const auto value = expression(argument, row, memory);
+            const auto value = expression(argument, row, memory, context);
             if (!value) return {};
             const auto rdf = rdf_value(*value);
             if (!string_literal(rdf)) return {};
@@ -134,11 +156,11 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         }
         return string_result(combined, language, memory);
     }
-    const auto a = expression(expr.args.at(0), row, memory);
+    const auto a = expression(expr.args.at(0), row, memory, context);
     const auto effective = [](const Value& value) { return value ? ebv(*value) : std::nullopt; };
     if (expr.op == Op::If) {
         const auto condition = effective(a);
-        return condition ? expression(expr.args.at(*condition ? 1 : 2), row, memory) : std::nullopt;
+        return condition ? expression(expr.args.at(*condition ? 1 : 2), row, memory, context) : std::nullopt;
     }
     if (expr.op == Op::Bound) return boolean(a.has_value(), memory);
     if (expr.op == Op::Not) {
@@ -149,7 +171,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         const auto left = effective(a);
         const bool disjunction = expr.op == Op::Or;
         if (left == disjunction) return boolean(disjunction, memory);
-        const auto right = effective(expression(expr.args.at(1), row, memory));
+        const auto right = effective(expression(expr.args.at(1), row, memory, context));
         if (right == disjunction) return boolean(disjunction, memory);
         return left && right ? boolean(!disjunction, memory) : std::nullopt;
     }
@@ -157,7 +179,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
     if (expr.op == Op::In || expr.op == Op::NotIn) {
         bool failed = false;
         for (std::size_t i = 1; i < expr.args.size(); ++i) {
-            const auto candidate = expression(expr.args[i], row, memory);
+            const auto candidate = expression(expr.args[i], row, memory, context);
             const auto equal = candidate ? compare_values(*a, *candidate, true, memory) : std::nullopt;
             if (equal == 0) return boolean(expr.op == Op::In, memory);
             if (!equal) failed = true;
@@ -199,7 +221,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         }
         default: break;
     }
-    const auto b = expression(expr.args.at(1), row, memory);
+    const auto b = expression(expr.args.at(1), row, memory, context);
     if (!b) return {};
     switch (expr.op) {
         case Op::Add: return numeric_binary(NumericOp::Add, rdf, rdf_value(*b), memory);
@@ -237,6 +259,7 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
 struct Source {
     const Graph& graph;
     std::string_view scope;
+    const Correlation* correlation = nullptr;
 };
 
 class Evaluator {
@@ -255,17 +278,28 @@ public:
             throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         }
         return walk(source, group, 0, row, [&](const Binding& matched) {
-            return (!apply_filters || passes(group, matched)) && emit(matched);
+            return (!apply_filters || passes(source, group, matched)) && emit(matched);
         });
     }
 
 private:
-    bool passes(const Query::Group& group, const Binding& row) {
-        if (group.filters.empty()) return true;
+    bool passes(Source source, const Query::Group& pattern, const Binding& row) {
+        if (pattern.filters.empty()) return true;
         auto work = clock_.measure(Phase::Filter);
-        return std::all_of(group.filters.begin(), group.filters.end(), [&](const auto& filter) {
+        const ExpressionContext context{source.correlation, [&](const Query::Group& inner, const Binding& outer) {
+            // Keep substituted bindings outside the inner solution's domain.
+            // MINUS and joins inside the pattern see only their own bindings.
+            const Correlation correlation{outer, source.correlation};
+            Binding seed(memory_);
+            if (profile_) ++profile_->algebra.exists_checks;
+            const bool matched = group({source.graph, source.scope, &correlation}, inner, seed,
+                                       [](const Binding&) { return true; });
+            if (profile_) profile_->algebra.exists_matches += matched;
+            return matched;
+        }};
+        return std::all_of(pattern.filters.begin(), pattern.filters.end(), [&](const auto& filter) {
             check();
-            const auto value = expression(filter, row, memory_);
+            const auto value = expression(filter, row, memory_, context);
             const bool pass = value && ebv(*value).value_or(false);
             if (profile_) {
                 ++profile_->algebra.filter_evaluations;
@@ -275,8 +309,11 @@ private:
         });
     }
 
-    bool bind(Binding& row, const Query::Term& term, std::string_view value) {
+    bool bind(Source source, Binding& row, const Query::Term& term, std::string_view value) {
         if (!term.variable) return term.text == value;
+        if (source.correlation) {
+            if (const auto existing = bound(row, term.text, source.correlation)) return *existing == value;
+        }
         const auto [it, added] = row.try_emplace(term.text, value);
         return added || it->second == value;
     }
@@ -305,7 +342,7 @@ private:
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
         Triple values{};
         for (std::size_t i = 0; i < terms.size(); ++i) {
-            if (const auto term = resolve(*terms[i], row)) {
+            if (const auto term = resolve(*terms[i], row, source.correlation)) {
                 values[i] = id(source, *term);
                 if (values[i] == 0) return false;
             }
@@ -318,7 +355,7 @@ private:
             Binding next(row, memory_);
             bool compatible = true;
             for (std::size_t i = 0; i < terms.size(); ++i) {
-                if (values[i] == 0 && !bind(next, *terms[i], name(source, triple[i]))) {
+                if (values[i] == 0 && !bind(source, next, *terms[i], name(source, triple[i]))) {
                     compatible = false;
                     break;
                 }
@@ -336,7 +373,7 @@ private:
             const std::array terms{&step.pattern.subject, &step.pattern.predicate, &step.pattern.object};
             JoinPattern pattern{};
             for (std::size_t i = 0; i < terms.size(); ++i) {
-                if (const auto term = resolve(*terms[i], row)) {
+                if (const auto term = resolve(*terms[i], row, source.correlation)) {
                     const auto value = id(source, *term);
                     if (!value) return false;
                     pattern[i].constant = value;
@@ -371,7 +408,7 @@ private:
             const std::array output{&pattern.subject, &pattern.predicate, &pattern.object};
             for (std::size_t i = 0; i < input.size(); ++i) {
                 if (!input[i]->variable) continue;
-                if (auto value = bound(row, input[i]->text)) {
+                if (auto value = bound(row, input[i]->text, source.correlation)) {
                     if (value->starts_with("_:") && !source.scope.empty()) {
                         value->remove_prefix(2);
                         if (!value->starts_with(source.scope)) return false;
@@ -495,8 +532,8 @@ private:
     }
 
     bool path(Source source, const Query::Step& step, const Binding& row, const Emit& emit) {
-        const auto subject = resolve(step.pattern.subject, row);
-        const auto object = resolve(step.pattern.object, row);
+        const auto subject = resolve(step.pattern.subject, row, source.correlation);
+        const auto object = resolve(step.pattern.object, row, source.correlation);
         const bool backwards = !subject && object.has_value();
         const auto from = backwards ? object : subject;
         const auto to = backwards ? subject : object;
@@ -524,9 +561,9 @@ private:
             return follow(source, expr, ids, backwards, start, [&](Id target) {
                 if (to && target != end) return false;
                 Binding next(row, memory_);
-                if (!bind(next, first, start_name)) return false;
-                const bool compatible = target == start ? bind(next, last, start_name) :
-                                                           bind(next, last, name(source, target));
+                if (!bind(source, next, first, start_name)) return false;
+                const bool compatible = target == start ? bind(source, next, last, start_name) :
+                                                           bind(source, next, last, name(source, target));
                 if (!compatible) return false;
                 if (profile_) ++profile_->algebra.path_rows;
                 return emit(next);
@@ -590,7 +627,8 @@ private:
     }
 
 public:
-    bool values(const Query::Step::InlineData& table, const Binding& row, const Emit& emit) {
+    bool values(const Query::Step::InlineData& table, const Binding& row, const Emit& emit,
+                const Correlation* correlation = nullptr) {
         auto work = clock_.measure(Phase::Values);
         for (const auto& record : table.rows) {
             check();
@@ -600,6 +638,13 @@ public:
             for (std::size_t i = 0; i < record.size(); ++i) {
                 if (!record[i]) continue;
                 const std::string_view value = *record[i];
+                if (correlation) {
+                    if (const auto existing = bound(next, table.columns[i], correlation)) {
+                        if (*existing == value) continue;
+                        matches = false;
+                        break;
+                    }
+                }
                 const auto [entry, added] = next.try_emplace(table.columns[i], value);
                 if (!added && entry->second != value) {
                     matches = false;
@@ -642,17 +687,17 @@ private:
         }
         if (step.kind == Query::Step::Kind::Graph) {
             auto work = clock_.measure(Phase::Graph);
-            const auto wanted = resolve(step.graph, row);
+            const auto wanted = resolve(step.graph, row, source.correlation);
             for (std::size_t j = 0; j < named_.size(); ++j) {
                 const auto& named = named_[j];
                 if (wanted && named.name != *wanted) continue;
                 Binding seed(memory_);
                 // GRAPH evaluates its group in isolation, then binds the graph name.
                 const auto scope = "g" + std::to_string(j + 1) + "_";
-                if (group({*named.graph, scope}, *step.group, seed, [&](const Binding& right) {
+                if (group({*named.graph, scope, source.correlation}, *step.group, seed, [&](const Binding& right) {
                     auto match = clock_.measure(Phase::Graph);
                     Binding joined(row, memory_);
-                    return compatible(right, joined) && bind(joined, step.graph, named.name) && proceed(joined);
+                    return compatible(right, joined) && bind(source, joined, step.graph, named.name) && proceed(joined);
                 })) return true;
             }
             return false;
@@ -679,16 +724,18 @@ private:
             if (profile_) ++profile_->algebra.minus_excluded;
             return false;
         }
-        if (step.kind == Query::Step::Kind::Values) return values(*step.values, row, proceed);
+        if (step.kind == Query::Step::Kind::Values) return values(*step.values, row, proceed, source.correlation);
         if (step.kind == Query::Step::Kind::Bind) {
             auto work = clock_.measure(Phase::Bind);
-            auto value = expression(step.assignment, row, memory_);
+            auto value = expression(step.assignment, row, memory_, {source.correlation, {}});
             if (!value) {
                 if (profile_) ++profile_->algebra.bind_errors;
                 return proceed(row);
             }
             Binding next(row, memory_);
-            next.try_emplace(step.target, std::move(*value));
+            if (!source.correlation || !bound(row, step.target, source.correlation)) {
+                next.try_emplace(step.target, std::move(*value));
+            }
             if (profile_) ++profile_->algebra.bind_rows;
             return proceed(next);
         }
@@ -702,7 +749,7 @@ private:
         if (group(source, *step.group, seed, [&](const Binding& right) {
             auto match = clock_.measure(phase);
             Binding joined(row, memory_);
-            if (!compatible(right, joined) || (optional && !passes(*step.group, joined))) return false;
+            if (!compatible(right, joined) || (optional && !passes(source, *step.group, joined))) return false;
             matched = true;
             if (optional && profile_) ++profile_->algebra.optional_matches;
             return proceed(joined);
@@ -865,6 +912,16 @@ struct AggregateGroup {
     std::pmr::vector<Accumulator> accumulators;
 };
 
+void describe(const Query::Group& group, QueryPlan& plan);
+
+void describe_filter(const Query::Expression& filter, QueryPlan& plan) {
+    if (filter.pattern) {
+        plan.operators.emplace_back(filter.op == Op::NotExists ? "not-exists" : "exists");
+        describe(*filter.pattern, plan);
+    }
+    for (const auto& child : filter.args) describe_filter(child, plan);
+}
+
 void describe(const Query::Group& group, QueryPlan& plan) {
     for (std::size_t i = 0; i < group.steps.size(); ++i) {
         const auto& step = group.steps[i];
@@ -885,6 +942,26 @@ void describe(const Query::Group& group, QueryPlan& plan) {
         for (const auto& branch : step.branches) describe(*branch, plan);
     }
     if (!group.filters.empty()) plan.operators.emplace_back("filter");
+    for (const auto& filter : group.filters) describe_filter(filter, plan);
+}
+
+std::size_t scan_count(const Query::Group& group) {
+    std::size_t result = group.steps.size();
+    for (const auto& step : group.steps) {
+        if (step.group) result += scan_count(*step.group);
+        std::size_t branch_peak = 0;
+        for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, scan_count(*branch));
+        result += branch_peak;
+        result += step.path_expression ? path_cursors(*step.path_expression) : step.path.size();
+    }
+    const auto filter_peak = [&](auto&& self, const Query::Expression& filter) -> std::size_t {
+        std::size_t peak = filter.pattern ? scan_count(*filter.pattern) : 0;
+        for (const auto& child : filter.args) peak = std::max(peak, self(self, child));
+        return peak;
+    };
+    std::size_t peak = 0;
+    for (const auto& filter : group.filters) peak = std::max(peak, filter_peak(filter_peak, filter));
+    return result + peak;
 }
 
 }  // namespace
@@ -948,19 +1025,8 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     }
     // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
     if (spillable) {
-        const auto scan_count = [&](auto&& self, const Query::Group& group) -> std::size_t {
-            std::size_t result = group.steps.size();
-            for (const auto& step : group.steps) {
-                if (step.group) result += self(self, *step.group);
-                std::size_t branch_peak = 0;
-                for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, self(self, *branch));
-                result += branch_peak;
-                result += step.path_expression ? path_cursors(*step.path_expression) : step.path.size();
-            }
-            return result;
-        };
         constexpr std::size_t per_step = 16384;
-        const auto count = scan_count(scan_count, root);
+        const auto count = scan_count(root);
         if (count >= limit / per_step) throw std::runtime_error("query algebra memory budget exceeded by cursors");
         limit -= (count + 1) * per_step;
         if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();

@@ -57,6 +57,10 @@ def main():
               Counter({("<urn:b>",): 1}))
         query("left-join", 'SELECT ?s ?o { ?s ex:p ?m OPTIONAL { ?m ex:p ?o } }',
               Counter({("<urn:a>", "<urn:c>"): 1, ("<urn:b>", ""): 1}))
+        query("correlated-exists", 'SELECT ?s { ?s ex:p ?o FILTER EXISTS { ?o ex:label ?label } }',
+              Counter({("<urn:a>",): 1}))
+        query("correlated-not-exists", 'SELECT ?s { ?s ex:p ?o FILTER NOT EXISTS { ?o ex:label ?label } }',
+              Counter({("<urn:b>",): 1}))
         request = work / "request.ru"
         request.write_text(PREFIX + UPDATE, encoding="utf-8")
         run(cli, "sparql-update", db, request)

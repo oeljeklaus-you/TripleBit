@@ -466,16 +466,9 @@ private:
     Query update_where() {
         expect("WHERE");
         reset_variables();
+        default_update_graph_ = true;
         auto root = group(0);
-        const auto has_graph = [&](auto&& self, const Query::Group& group) -> bool {
-            return std::any_of(group.steps.begin(), group.steps.end(), [&](const auto& step) {
-                return step.kind == Query::Step::Kind::Graph || (step.group && self(self, *step.group)) ||
-                    std::any_of(step.branches.begin(), step.branches.end(), [&](const auto& branch) {
-                        return self(self, *branch);
-                    });
-            });
-        };
-        if (has_graph(has_graph, *root)) lexer_.fail("update WHERE supports only the default graph");
+        default_update_graph_ = false;
         return select_all(std::move(root));
     }
 
@@ -700,7 +693,9 @@ private:
         while (!take("}")) {
             Query::Step step;
             if (take("FILTER")) {
+                const auto outer = std::exchange(filter_depth_, depth + 1);
                 result->filters.push_back(expression());
+                filter_depth_ = outer;
             } else if (take("OPTIONAL")) {
                 step.kind = Query::Step::Kind::Optional;
                 step.group = group(depth + 1, visible, &scope);
@@ -725,6 +720,7 @@ private:
                 if (visible) note(step.target);
                 result->steps.push_back(std::move(step));
             } else if (take("GRAPH")) {
+                if (default_update_graph_) lexer_.fail("update WHERE supports only the default graph");
                 step.kind = Query::Step::Kind::Graph;
                 step.graph = resolved(pop(), false);
                 if (!step.graph.variable && !step.graph.text.starts_with('<')) lexer_.fail("expected graph IRI");
@@ -837,6 +833,15 @@ private:
     }
 
     Expression primary(unsigned depth, Query* aggregate_query) {
+        if (is("EXISTS") || is("NOT")) {
+            if (!filter_depth_) lexer_.fail("EXISTS is currently supported in FILTER");
+            const auto op = take("NOT") ? Op::NotExists : Op::Exists;
+            expect("EXISTS");
+            const auto graph_depth = std::exchange(filter_depth_, std::nullopt);
+            auto pattern = group(*graph_depth, false);
+            filter_depth_ = graph_depth;
+            return {op, {}, {}, std::move(pattern)};
+        }
         if (take("(")) {
             auto inner = expression(0, depth + 1, aggregate_query);
             expect(")");
@@ -932,6 +937,8 @@ private:
     }
 
     bool allow_blank_ = false;
+    bool default_update_graph_ = false;
+    std::optional<std::size_t> filter_depth_;
     Lexer lexer_;
     std::string current_;
     std::unordered_map<std::string, std::string> prefixes_;

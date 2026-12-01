@@ -53,6 +53,11 @@ LIMIT 10
   `BOUND`, `isIRI`, `isBlank`, `isLiteral`, `isNumeric`, `sameTerm`,
   `LANG`, `LANGMATCHES`, `DATATYPE` and `STR`. Evaluation errors discard
   the solution unless a boolean short circuit produces a result.
+- `FILTER EXISTS { … }` and `FILTER NOT EXISTS { … }` test the inner
+  graph pattern using the current bindings and active graph. They stop at
+  the first match and introduce no variables into the outer result.
+  Both forms may be combined with other boolean terms in `FILTER` and are
+  supported in default-graph SPARQL Update WHERE clauses.
 - `IN` and `NOT IN` use the same RDF value comparison as `=`.
   A match takes precedence over any error in another list entry.
   If no entry matches and a comparison fails, the expression is an error.
@@ -338,6 +343,7 @@ regular results to stdout, and prints the plan and counters to stderr.
 | `bgp_subplans`, `bgp_rows` | Algebra subplan invocations for adjacent triple patterns and complete bindings they emit. |
 | `algebra_scan_*`, `algebra_disk_*` | Cursor opens, rows, chunk visits, disk reads and chunk reuse across triple scans, JOIN subplans and property-path traversal. |
 | `filter_evaluations`, `filter_passes`, `optional_matches`, `optional_fallbacks`, `path_rows` | FILTER expression evaluations and passes, compatible OPTIONAL right-hand rows, OPTIONAL fallback rows, and path bindings emitted to the next operator. |
+| `exists_checks`, `exists_matches` | Correlated existence checks actually evaluated and checks whose inner pattern found a match, before negating NOT EXISTS. |
 | `union_branches`, `union_rows` | UNION branch invocations and branch rows that join successfully with the enclosing bindings. |
 | `minus_excluded`, `values_rows` | Left-side rows discarded by MINUS and compatible rows produced by inline or trailing VALUES. |
 | `bind_rows`, `bind_errors` | BIND assignments and expression errors that leave the target unbound. |
