@@ -2749,7 +2749,8 @@ void spilled_wal_term_index() {
     require(run(pinned, all) == run(build(prefix), all), "old view retains its dictionary through index growth");
     const auto replayed = Store::open_disk(path, budget);
     require(run(replayed, all) == expected, "replay resolves every short term within the same budget");
-    Store::checkpoint(path, budget);
+    // The change arrays fit here, while another vector for 2400 lexical entries would not.
+    Store::checkpoint(path, 208 * 1024);
     require(Store::verify(path) == 800 && run(Store::open_disk(path, budget), all) == expected,
             "checkpoint preserves dictionary order and every triple after index spill");
 }

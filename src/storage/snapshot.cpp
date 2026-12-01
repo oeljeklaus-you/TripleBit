@@ -1229,9 +1229,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     const auto new_terms = graph.wal_terms_.size();
     if (new_terms) charge(1, graph.wal_terms_.longest() + 1);
-    using LexicalEntry = std::pair<std::uint64_t, Id>;
     charge(graph.disk_changes_.size(), sizeof(Change) + sizeof(const Change*));
-    charge(new_terms, sizeof(LexicalEntry));
 
     // Validate the old sequential payload before using its dictionary and indexes.
     verify_base_checksum(graph);
@@ -1318,8 +1316,6 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         }
         terms.append(record);  // v5 header size and base dictionary offsets have not changed.
     }
-    std::vector<LexicalEntry> lexical;
-    lexical.reserve(new_terms);
     for (std::size_t i = 1; i <= new_terms; ++i) {
         std::pmr::string term;
         graph.wal_terms_.read(static_cast<Id>(i), term);
@@ -1329,14 +1325,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         checksum.update(term.data(), term.size());
         terms.append({0, 0, out.position(), term.size(), checksum.value()});
         out.bytes(term.data(), term.size());
-        const auto [position, present] = disk.lexical_position(term);
-        if (present != 0) invalid("duplicate checkpoint term");
-        lexical.emplace_back(position, static_cast<Id>(base_terms + i));
     }
-    std::sort(lexical.begin(), lexical.end(), [&](const auto& a, const auto& b) {
-        if (a.first != b.first) return a.first < b.first;
-        return graph.wal_terms_.less(static_cast<Id>(a.second - base_terms), static_cast<Id>(b.second - base_terms));
-    });
 
     std::vector<Pair> pairs;
     pairs.reserve(Graph::block_rows);
@@ -1426,17 +1415,35 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     table(Disk::Terms, [&] { terms.append_to(out); return terms.size(); });
     table(Disk::Lexical, [&] {
-        auto fresh = lexical.begin();
-        for (std::uint64_t i = 0; i <= base_terms; ++i) {
-            for (; fresh != lexical.end() && fresh->first == i; ++fresh) {
-                const std::uint64_t id = fresh->second;
+        Budget memory(remaining, nullptr);
+        SortBuffer lexical(memory, remaining, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
+            return graph.wal_terms_.less(static_cast<Id>(a.ordinal), static_cast<Id>(b.ordinal));
+        }, {}, {}, {});
+        for (std::uint64_t i = 1; i <= new_terms; ++i) {
+            // A run stores only the local ID, even if a spelling is larger than the sort workspace.
+            SortRow row{Text(&memory), i};
+            lexical.add(row);
+        }
+        std::uint64_t next_base = 0;
+        const auto copy_base = [&](std::uint64_t end) {
+            if (end < next_base || end > base_terms) invalid("invalid checkpoint lexical merge order");
+            while (next_base < end) {
+                const auto id = disk.record(Disk::Lexical, next_base++)[0];
+                if (id == 0 || id > base_terms) invalid("checkpoint lexical index ID");
                 out.record(&id, 1);
             }
-            if (i == base_terms) break;
-            const auto id = disk.record(Disk::Lexical, i)[0];
-            if (id == 0 || id > base_terms) invalid("checkpoint lexical index ID");
+        };
+        lexical.finish([&](const SortRow& row) {
+            std::pmr::string term;
+            graph.wal_terms_.read(static_cast<Id>(row.ordinal), term);
+            const auto [position, present] = disk.lexical_position(term);
+            if (present != 0) invalid("duplicate checkpoint term");
+            copy_base(position);
+            const std::uint64_t id = base_terms + row.ordinal;
             out.record(&id, 1);
-        }
+            return false;
+        });
+        copy_base(base_terms);
         return term_count;
     });
     table(Disk::Buckets, [&] { buckets.append_to(out); return buckets.size(); });
