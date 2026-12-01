@@ -3093,6 +3093,34 @@ void numeric_aggregate_batches() {
     }
 }
 
+void parallel_id_counts() {
+    const TempDirectory temp;
+    const auto path = temp.path / "count-pool.tb";
+    std::ostringstream nt;
+    for (unsigned i = 0; i < 32768; ++i) {
+        const auto s = "<s" + std::to_string(i) + ">";
+        nt << s << " <p> " << (i % 4 ? "<other>" : s) << " .\n";
+    }
+    nt << "<p> <p> <p> .";
+    const auto store = build(nt.str());
+    store.save(path);
+    const auto bounded = triplebit::Store::open_disk(path, 1024 * 1024);
+    for (const auto& text : {"SELECT (COUNT(*) AS ?n) (COUNT(?x) AS ?b) (COUNT(?absent) AS ?u) { ?x <p> ?x }",
+                             "SELECT (COUNT(*) AS ?n) { ?x ?x ?x } HAVING (COUNT(*) > 0)",
+                             "SELECT (COUNT(?p) AS ?n) { ?s ?p ?p }",
+                             "SELECT (COUNT(*) AS ?n) { ?p ?p ?o } OFFSET 1"}) {
+        const auto q = parse(text);
+        const auto expected = run(bounded, q);
+        for (const unsigned workers : {1, 2, 4, 8}) {
+            Rows actual;
+            const auto profile = store.profile(q, [&](const auto& row) { actual.emplace_back(row.begin(), row.end()); }, workers);
+            require(actual == expected && profile.algebra.scans.rows == 32769 && profile.algebra.count_batches == 513 &&
+                    profile.workers == std::min(workers, std::max(1U, std::thread::hardware_concurrency())),
+                    "ID counts match bounded cursor results for repeated variables and empty windows");
+        }
+    }
+}
+
 void persisted_predicate_statistics() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3837,6 +3865,7 @@ int main(int argc, char** argv) {
         predicate_matrix();
         high_degree_star();
         parallel_scan();
+        parallel_id_counts();
         parallel_joins();
         differential();
         sparql_algebra();

@@ -22,6 +22,72 @@ std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t work
     return std::max(std::size_t{1}, std::min(worker_limit, batch_count(graph.scan_chunk_count(predicate))));
 }
 
+std::optional<CountScan> plan_count_scan(const Graph& graph, const Query::Group& root,
+                                         const Query& query, std::size_t workers) {
+    if (graph.on_disk() || query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty() ||
+        root.steps.size() != 1 || !root.filters.empty()) return {};
+    const auto& step = root.steps.front();
+    const auto& [s, p, o] = step.pattern;
+    if (step.kind != Query::Step::Kind::Triple || step.has_path() || !s.variable || !o.variable) return {};
+    CountScan plan;
+    if (!p.variable) {
+        plan.predicate = graph.lookup(p.text);
+        if (!plan.predicate) return {};
+    }
+    constexpr std::size_t descriptor_budget = 2 * 1024 * 1024;
+    if (graph.estimate(0, plan.predicate, 0) < 8192 ||
+        graph.scan_chunk_count(plan.predicate) > descriptor_budget / sizeof(Graph::ScanChunk)) return {};
+    plan.equal = {p.variable && s.text == p.text, s.text == o.text, p.variable && p.text == o.text};
+    for (const auto& spec : query.aggregates) {
+        if (spec.kind != Query::Aggregate::Kind::Count || spec.distinct ||
+            (!spec.star && spec.expression.op != Query::Expression::Op::Term)) return {};
+        const auto& term = spec.expression.term;
+        plan.bound.push_back(spec.star || !term.variable || term.text == s.text || term.text == o.text ||
+                             (p.variable && term.text == p.text));
+    }
+    plan.workers = scan_worker_count(graph, plan.predicate, std::min(workers, query_worker_limit()));
+    return plan;
+}
+
+std::uint64_t run_count_scan(const Graph& graph, const CountScan& plan, QueryProfile* profile,
+                             std::stop_token cancellation) {
+    const auto chunks = graph.scan_chunks(plan.predicate);
+    QueryWorkers reservation(plan.workers);
+    const auto workers = std::max(std::size_t{1}, reservation.size());
+    struct Partial {
+        std::uint64_t matched = 0, batches = 0;
+        QueryProfile::Scan scan;
+    };
+    std::vector<Partial> results(workers);
+    const auto worker = [&](std::size_t id, std::stop_token stop) {
+        Partial local;
+        for (auto i = id; i < chunks.size(); i += workers) {
+            if (stop.stop_requested()) return;
+            local.matched += chunks[i].count_matches(plan.equal, local.scan, local.batches);
+        }
+        results[id] = local;
+    };
+    if (workers == 1) worker(0, cancellation);
+    else reservation.run_all(worker, cancellation);
+    if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
+    std::uint64_t matched = 0;
+    if (profile) {
+        profile->workers = workers;
+        ++profile->algebra.scans.opens;
+    }
+    for (const auto& local : results) {
+        matched += local.matched;
+        if (profile) {
+            auto& counters = profile->algebra;
+            counters.count_batches += local.batches;
+            counters.scans.rows += local.scan.rows;
+            counters.scans.chunks += local.scan.chunks;
+            counters.scans.decoded_bytes += local.scan.decoded_bytes;
+        }
+    }
+    return matched;
+}
+
 void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,
                    const std::function<bool(const Triple&)>& consume,
                    QueryProfile::PatternProfile* stats, std::stop_token cancellation) {

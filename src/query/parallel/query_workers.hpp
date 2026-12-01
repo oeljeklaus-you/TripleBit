@@ -20,6 +20,7 @@ public:
     QueryWorkers& operator=(const QueryWorkers&) = delete;
 
     std::size_t size() const { return count_; }
+    void run_all(const std::function<void(std::size_t, std::stop_token)>& worker, std::stop_token cancellation);
     void run(const std::function<void(std::size_t, std::stop_token)>& worker,
              const std::function<void(std::stop_token)>& caller, std::stop_token cancellation);
 

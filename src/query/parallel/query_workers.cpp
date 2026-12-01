@@ -96,9 +96,16 @@ void QueryWorkers::run(const std::function<void(std::size_t, std::stop_token)>& 
     stop_and_join();
 }
 
+void QueryWorkers::run_all(const std::function<void(std::size_t, std::stop_token)>& worker,
+                           std::stop_token cancellation) {
+    run(worker, [this](std::stop_token) {
+        for (auto& job : jobs_) job.get();
+    }, cancellation);
+}
+
 void QueryWorkers::stop_and_join() {
     stop_.request_stop();
-    for (auto& job : jobs_) job.wait();
+    for (auto& job : jobs_) if (job.valid()) job.wait();
     jobs_.clear();
 }
 

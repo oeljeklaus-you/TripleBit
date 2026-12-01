@@ -1,6 +1,7 @@
 #include "algebra.hpp"
 #include "blank_scope.hpp"
 #include "profile_clock.hpp"
+#include "parallel/parallel_scan.hpp"
 #include "query_functions.hpp"
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
@@ -463,7 +464,7 @@ std::optional<FilterProbe> filter_probe(const Graph& graph, const Query::Group& 
 // SELECT subqueries use the same solution modifiers and allocator as the outer query.
 void algebra_rows(Source source, const Query& query, const RowConsumer& consume, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
-                  std::size_t workspace, Budget* parent_memory);
+                  std::size_t workspace, Budget* parent_memory, std::size_t workers = 1);
 
 class Evaluator {
 public:
@@ -1490,7 +1491,7 @@ std::size_t scan_count(const Query::Group& group) {
 
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
-                  std::size_t workspace, Budget* parent_memory) {
+                  std::size_t workspace, Budget* parent_memory, std::size_t workers) {
     const auto& graph = source.graph;
     ProfileClock clock(profile);
     auto planning = clock.measure(Phase::Planning);
@@ -1533,9 +1534,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             }
         }
     }
+    const auto count_scan = spillable || source.correlation ? std::nullopt : plan_count_scan(graph, root, query, workers);
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
-        plan->workers = 1;
+        plan->workers = count_scan ? count_scan->workers : 1;
+        if (count_scan) plan->operators.emplace_back("count-id-scan");
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))
                 plan->operators.emplace_back("filter-index-probe ?" + std::string(probe->variable));
@@ -1953,7 +1956,22 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
-        if (!explicit_group && batch) {
+        if (count_scan) {
+            auto work = clock.measure(Phase::Aggregate);
+            AggregateGroup group(&memory, query.aggregates);
+            const auto rows = run_count_scan(graph, *count_scan, profile, stop);
+            for (std::size_t i = 0; i < count_scan->bound.size(); ++i)
+                if (count_scan->bound[i]) group.accumulators[i].add_count(rows);
+            if (stats) {
+                stats->aggregate_input_rows = rows;
+                stats->aggregate_groups = 1;
+            }
+            work.finish();
+            if (emit_group(group)) {
+                finish_graph();
+                return;
+            }
+        } else if (!explicit_group && batch) {
             AggregateGroup group(&memory, query.aggregates);
             group_input([&](const Binding& row) { accumulate(group, row); return false; });
             batch->flush();
@@ -2096,11 +2114,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
-                     std::span<const NamedGraphView> named, std::size_t workspace) {
+                     std::span<const NamedGraphView> named, std::size_t workspace, std::size_t workers) {
     QueryFunctions functions(graph, named);
     const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
-                 plan, profile, stop, named, workspace, nullptr);
+                 plan, profile, stop, named, workspace, nullptr, workers);
 }
 
 }  // namespace triplebit::detail

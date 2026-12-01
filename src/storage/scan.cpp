@@ -1,6 +1,7 @@
 #include "disk.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <stdexcept>
 
@@ -48,6 +49,28 @@ std::size_t Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
         rows.push_back({subject, predicate_, object});
     }
     return offset;
+}
+
+std::uint64_t Graph::ScanChunk::count_matches(Equalities equal, QueryProfile::Scan& scan,
+                                              std::uint64_t& batches) const {
+    std::size_t offset = 0;
+    std::uint64_t count = 0;
+    for (std::size_t first = 0; first < block_->size; first += 64) {
+        const auto lanes = std::min(std::size_t{64}, block_->size - first);
+        std::uint64_t selected = 0;
+        for (std::size_t lane = 0; lane < lanes; ++lane) {
+            const auto [s, o] = block_->decode(offset);
+            const bool match = (!equal.subject_object || s == o) &&
+                (!equal.subject_predicate || s == predicate_) && (!equal.predicate_object || o == predicate_);
+            selected |= std::uint64_t{match} << lane;
+        }
+        count += std::popcount(selected);
+        ++batches;
+    }
+    ++scan.chunks;
+    scan.rows += block_->size;
+    scan.decoded_bytes += offset;
+    return count;
 }
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,

@@ -570,7 +570,7 @@ void execute_query(const Graph& storage, const Query& query,
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
         if (algorithm) throw std::invalid_argument("join profiling requires a basic graph pattern");
-        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile, cancellation);
+        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile, cancellation, {}, 0, workers);
         return;
     }
     ProfileClock clock(profile);
