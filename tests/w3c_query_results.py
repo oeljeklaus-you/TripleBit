@@ -12,7 +12,7 @@ from lubm import run
 from w3c_modifiers import expected_rows
 
 
-SUITES = {"subquery": 16, "exists": 6, "negation": 12}
+SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2}
 ORDERED = {"sq11.rq", "sq13.rq"}
 
 
@@ -38,7 +38,8 @@ def main():
     modes.add_argument("--converted", type=Path, help="N-Triples converted with the manifest document IRIs as base")
     opts = parser.parse_args()
     suite = opts.suite.resolve()
-    base = f"https://w3c.github.io/rdf-tests/sparql/sparql11/{suite.name}/"
+    version = "sparql10" if suite.name == "reduced" else "sparql11"
+    base = f"https://w3c.github.io/rdf-tests/sparql/{version}/{suite.name}/"
     with TemporaryDirectory(prefix="triplebit-w3c-query-") as temp:
         work = Path(temp)
         empty = work / "empty.nt"
@@ -81,7 +82,12 @@ def main():
                 rows = out.stdout.splitlines()
                 if not graph_result:
                     rows = [tuple(line.split("\t")) for line in rows]
-                matches = rows == expected if name in ORDERED else Counter(rows) == Counter(expected)
+                if suite.name == "reduced":
+                    # mf:LaxCardinality permits any multiplicity from one to the input count.
+                    got, maximum = Counter(rows), Counter(expected)
+                    matches = got.keys() == maximum.keys() and all(n <= maximum[row] for row, n in got.items())
+                else:
+                    matches = rows == expected if name in ORDERED else Counter(rows) == Counter(expected)
                 if not matches:
                     raise AssertionError(f"{name} {mode}: {rows}, expected {expected}")
             print(name + ": passed")

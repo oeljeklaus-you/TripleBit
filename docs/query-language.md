@@ -15,6 +15,7 @@ and normalizes the delimiters and escapes for RDF term lookup.
 | `SELECT` | `SELECT ?s ?o WHERE { ?s <urn:p> ?o }`. Columns follow the projection list. An absent variable yields an unbound result column. Projection names must be unique. |
 | `SELECT (expression AS ?variable)` | Projects an expression result under a fresh alias. Earlier aliases can be used by later expressions in the same SELECT list. An expression error leaves its result column unbound. |
 | `SELECT *` | Includes each variable once in order of first appearance across the triple patterns. |
+| `REDUCED` | Uses the same projected-row deduplication as DISTINCT. ORDER BY, OFFSET and LIMIT retain their usual result semantics. |
 | `DISTINCT` | Deduplicates projected RDF bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
 | `ASK` | Prints `true` for the first complete match and `false` if none exists. |
 | `CONSTRUCT` | Builds a distinct RDF triple set from a template and writes it as N-Triples. |

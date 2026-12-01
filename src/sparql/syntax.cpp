@@ -362,7 +362,8 @@ public:
         } else expect("SELECT");
         bool all = false;
         if (query.form == Query::Form::Select) {
-            query.distinct = take("DISTINCT");
+            // Full projected-row deduplication is permitted for SELECT REDUCED.
+            query.distinct = take("DISTINCT") || take("REDUCED");
             all = take("*");
             while (!all && (current_.starts_with('?') || current_ == "(")) {
                 auto name = current_ == "(" ? select_expression(query) : variable();

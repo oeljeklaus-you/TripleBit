@@ -10,6 +10,7 @@ C++ engine test binary and reopen the published dataset before comparing it.
 | --- | --- | --- |
 | Parser manifests | `syntax-query`, `syntax-update-1`, `syntax-update-2` | 97/97 query and 54/55 update entries match the required accept/reject verdict. CI checks every entry. The remaining file names are listed in `tests/w3c_syntax.py`. |
 | Query syntax | `syntax-query` | 12 positive and 5 negative cases cover BIND scope, EXISTS, NOT EXISTS, MINUS and VALUES row width. Both readers must agree on returned rows or the parser error. See `tests/rdf_semantics.py`. |
+| Duplicate reduction | SPARQL 1.0 `reduced` | Both entries exercise REDUCED with lax cardinality. The comparator maps plain and xsd:string literals to their RDF 1.1 term identity. TripleBit fully deduplicates projected rows before slicing. |
 | Solution modifiers | `bindings` | All six trailing-VALUES modifier fixtures, including grouped ordering with LCASE and a subquery with OFFSET/LIMIT, match the official SRX results in both readers. See `tests/w3c_modifiers.py`. |
 | Subqueries | `subquery` | All 16 manifest entries compare projected results or constructed graphs in both readers, including per-graph OFFSET/LIMIT and nested queries using blank node property lists. See `tests/w3c_subqueries.py`. |
 | Existence and negation | `exists`, `negation` | All 6 EXISTS and 12 negation entries compare bindings by variable name and preserve row multiplicity. Both readers run each query with the manifest's active dataset and query base IRI. See `tests/w3c_query_results.py`. |

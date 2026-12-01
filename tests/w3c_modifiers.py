@@ -39,10 +39,14 @@ def expected_rows(path, actual_columns=None):
             term, = binding
             if term.tag == "{%s}uri" % NS["r"]:
                 text = f"<{term.text}>"
-            elif term.tag == "{%s}literal" % NS["r"] and term.get("datatype"):
-                text = json.dumps(term.text or "", ensure_ascii=False) + "^^<" + term.attrib["datatype"] + ">"
-            elif term.tag == "{%s}literal" % NS["r"] and not term.attrib:
+            elif term.tag == "{%s}literal" % NS["r"]:
                 text = json.dumps(term.text or "", ensure_ascii=False)
+                datatype = term.get("datatype")
+                language = term.get("{http://www.w3.org/XML/1998/namespace}lang")
+                if language:
+                    text += "@" + language.lower()
+                elif datatype and datatype != "http://www.w3.org/2001/XMLSchema#string":
+                    text += "^^<" + datatype + ">"
             else:
                 raise ValueError(f"{path}: unexpected fixture term {term.tag} {term.attrib}")
             bindings[binding.attrib["name"]] = text

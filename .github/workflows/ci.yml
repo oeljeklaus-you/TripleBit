@@ -36,6 +36,7 @@ jobs:
             sparql/sparql11/add
             sparql/sparql11/drop
             sparql/sparql11/bindings
+            sparql/sparql10/reduced
             sparql/sparql11/subquery
             sparql/sparql11/exists
             sparql/sparql11/negation
@@ -65,6 +66,7 @@ jobs:
           suite=build/w3c-rdf-tests/sparql/sparql11/bindings
           "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
           python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
+          python3 tests/w3c_query_results.py build/triplebit "$suite/../../sparql10/reduced" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           for group in subquery exists negation; do
             python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           done

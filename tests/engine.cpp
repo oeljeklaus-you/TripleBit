@@ -1093,6 +1093,7 @@ void select_subqueries() {
             throw std::runtime_error("expression function mismatch for " + std::string(text));
         }
     };
+    check("SELECT REDUCED ?s { VALUES ?s { <b> <a> <a> <c> <c> } } ORDER BY ?s OFFSET 1 LIMIT 1", {{"<b>"}});
     check("SELECT * { VALUES ?hidden { <urn:outer> } { SELECT ?name { ?hidden <urn:name> ?name } } }",
           {{"<urn:outer>", "\"Alice\"@en"}, {"<urn:outer>", "\"Bob\""}});
     check("SELECT ?x { VALUES ?x { 1 2 } { SELECT ?x { VALUES ?x { 1 2 3 } } ORDER BY DESC(?x) LIMIT 1 } }", {});
