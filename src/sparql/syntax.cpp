@@ -439,11 +439,21 @@ public:
                 }
                 if (!clear && (op.scope != detail::UpdateOperation::Scope::Graph || !op.read_graph.empty()))
                     op.action = detail::UpdateOperation::Action::Drop;
-                Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
-                op.writes[op.read_graph].remove.push_back(all);
-                op.where.emplace();
-                op.where->patterns.push_back(std::move(all));
-                op.where->projection = {"s", "p", "o"};
+                op.match_all(op.read_graph, Store::Edit::Delete);
+            } else if (targets == detail::UpdateTargets::Dataset && (is("ADD") || is("COPY") || is("MOVE"))) {
+                using Action = detail::UpdateOperation::Action;
+                if (take("ADD")) op.action = Action::Add;
+                else if (take("COPY")) op.action = Action::Copy;
+                else { expect("MOVE"); op.action = Action::Move; }
+                op.silent = take("SILENT");
+                const auto operand = [&]() -> std::string {
+                    if (take("DEFAULT")) return {};
+                    take("GRAPH");
+                    return dataset_iri("graph transfer");
+                };
+                op.read_graph = operand();
+                expect("TO");
+                op.match_all(operand(), Store::Edit::Insert);
             } else if (is("INSERT") || is("DELETE")) {
                 const bool insert = take("INSERT");
                 if (!insert) expect("DELETE");

@@ -371,7 +371,11 @@ whole transaction. CREATE GRAPH registers an empty named graph even if a
 request writes zero triples. CREATE SILENT GRAPH skips an existing graph.
 DROP GRAPH and DROP NAMED remove named graph entries, including empty graphs.
 DROP ALL also clears the permanent default graph. Recreating a dropped graph
-in the same transaction gives it a fresh identity.
+in the same transaction gives it a fresh identity. ADD merges into the
+destination, COPY replaces it, and MOVE replaces it and removes the source
+(named) or clears it (default). They create missing destinations and see earlier
+staged edits. Graph-local blank bindings imported into a different graph
+receive fresh labels for each transfer.
 CLEAR NAMED clears all named graphs and CLEAR ALL clears
 the default and named graphs. Both preserve the graph names. CLEAR SILENT
 GRAPH skips missing graphs. Managed requests

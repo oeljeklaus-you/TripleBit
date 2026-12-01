@@ -79,5 +79,111 @@
       "before": {"default": "drop-default.ttl", "g1": "drop-g1.ttl", "g2": "drop-g2.ttl"},
       "after": {}
     }
+  ],
+  "add": [
+    {
+      "id": "add01", "request": "add-01.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-post.ttl"}
+    },
+    {
+      "id": "add02", "request": "add-01.ru",
+      "before": {"default": "add-default.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-default.ttl"}
+    },
+    {
+      "id": "add03", "request": "add-03.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl", "g2": "add-02-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-pre.ttl", "g2": "add-02-post.ttl"}
+    },
+    {
+      "id": "add04", "request": "add-03.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-pre.ttl", "g2": "add-01-pre.ttl"}
+    },
+    {
+      "id": "add05", "request": "add-05.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl", "g3": "add-03-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-pre.ttl", "g3": "add-03-post.ttl"}
+    },
+    {
+      "id": "add06", "request": "add-06.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"}
+    },
+    {
+      "id": "add07", "request": "add-07.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"},
+      "after": {"default": "add-01-post.ttl", "g1": "add-01-pre.ttl"}
+    },
+    {
+      "id": "add08", "request": "add-08.ru",
+      "before": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"},
+      "after": {"default": "add-default.ttl", "g1": "add-01-pre.ttl"}
+    }
+  ],
+  "copy": [
+    {
+      "id": "copy01", "request": "copy-01.ru",
+      "before": {"default": "copy-default.ttl", "g1": "copy-01.ttl"},
+      "after": {"default": "copy-default.ttl", "g1": "copy-default.ttl"}
+    },
+    {
+      "id": "copy02", "request": "copy-01.ru",
+      "before": {"default": "copy-default.ttl"},
+      "after": {"default": "copy-default.ttl", "g1": "copy-default.ttl"}
+    },
+    {
+      "id": "copy03", "request": "copy-03.ru",
+      "before": {"default": "copy-default.ttl", "g1": "copy-01.ttl", "g2": "copy-02.ttl"},
+      "after": {"default": "copy-default.ttl", "g1": "copy-01.ttl", "g2": "copy-01.ttl"}
+    },
+    {
+      "id": "copy04", "request": "copy-03.ru",
+      "before": {"default": "copy-default.ttl", "g1": "copy-01.ttl"},
+      "after": {"default": "copy-default.ttl", "g1": "copy-01.ttl", "g2": "copy-01.ttl"}
+    },
+    {
+      "id": "copy06", "request": "copy-06.ru",
+      "before": {"default": "copy-default.ttl", "g1": "copy-01.ttl"},
+      "after": {"default": "copy-01.ttl", "g1": "copy-01.ttl"}
+    },
+    {
+      "id": "copy07", "request": "copy-07.ru",
+      "before": {"default": "copy-default.ttl", "g1": "copy-01.ttl"},
+      "after": {"default": "copy-default.ttl", "g1": "copy-01.ttl"}
+    }
+  ],
+  "move": [
+    {
+      "id": "move01", "request": "move-01.ru",
+      "before": {"default": "move-default.ttl", "g1": "move-01.ttl"},
+      "after": {"g1": "move-default.ttl"}
+    },
+    {
+      "id": "move02", "request": "move-01.ru",
+      "before": {"default": "move-default.ttl"},
+      "after": {"g1": "move-default.ttl"}
+    },
+    {
+      "id": "move03", "request": "move-03.ru",
+      "before": {"default": "move-default.ttl", "g1": "move-01.ttl", "g2": "move-02.ttl"},
+      "after": {"default": "move-default.ttl", "g2": "move-01.ttl"}
+    },
+    {
+      "id": "move04", "request": "move-03.ru",
+      "before": {"default": "move-default.ttl", "g1": "move-01.ttl"},
+      "after": {"default": "move-default.ttl", "g2": "move-01.ttl"}
+    },
+    {
+      "id": "move06", "request": "move-06.ru",
+      "before": {"default": "move-default.ttl", "g1": "move-01.ttl"},
+      "after": {"default": "move-01.ttl"}
+    },
+    {
+      "id": "move07", "request": "move-07.ru",
+      "before": {"default": "move-default.ttl", "g1": "move-01.ttl"},
+      "after": {"default": "move-default.ttl", "g1": "move-01.ttl"}
+    }
   ]
 }

@@ -32,10 +32,19 @@ struct UpdateOperation {
     std::string read_graph;
     enum class Scope { Graph, Named, All };
     Scope scope = Scope::Graph;
-    enum class Action { Modify, Create, Drop };
+    enum class Action { Modify, Create, Drop, Add, Copy, Move };
     Action action = Action::Modify;
     bool silent = false;
     bool reads_named = false;
+
+    void match_all(const std::string& destination, Store::Edit edit) {
+        Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
+        auto& block = writes[destination];
+        (edit == Store::Edit::Insert ? block.insert : block.remove).push_back(all);
+        where.emplace();
+        where->patterns.push_back(std::move(all));
+        where->projection = {"s", "p", "o"};
+    }
 };
 
 enum class UpdateTargets { SingleGraph, Dataset };

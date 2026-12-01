@@ -1736,6 +1736,33 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_graph_transfers() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset d(build("<s> <p> <d> ."));
+    d.add_graph("<src>", build("_:same <p> <s> . _:same <edge> _:same ."));
+    d.add_graph("<dst>", build("_:same <p> <old> ."));
+    DatasetStore::create(root, d);
+    auto tx = DatasetStore::begin(root);
+    std::istringstream edits("ADD SILENT GRAPH <missing> TO GRAPH <never>; ADD GRAPH <src> TO GRAPH <dst>; "
+                             "COPY <dst> TO GRAPH <fresh>; MOVE <fresh> TO DEFAULT; MOVE DEFAULT TO DEFAULT");
+    tx.apply_sparql(edits);
+    tx.commit();
+    const auto actual = DatasetStore::open(root);
+    const auto contents = dataset_contents(actual);
+    require(contents[0].size() == 3 && contents[1].size() == 5 && contents[2] == Rows{{"<dst>"}, {"<src>"}},
+            "MOVE transfers the graph and removes its named slot; SILENT does not create a destination");
+    require(actual.ask(parse("ASK { ?x <p> <s> . ?x <edge> ?x . ?y <p> <old> . FILTER(!sameTerm(?x, ?y)) "
+                             "GRAPH <dst> { ?a <p> <s> . ?a <edge> ?a . ?b <p> <old> . FILTER(!sameTerm(?a, ?b)) } }")),
+            "graph transfers keep blank-node structure without aliasing preexisting destination labels");
+    auto failed = DatasetStore::begin(root);
+    std::istringstream bad("CLEAR ALL; MOVE GRAPH <missing> TO <dst>");
+    require_error<std::invalid_argument>([&] { failed.apply_sparql(bad); }, "failed transfer aborts earlier operations");
+    require(dataset_contents(DatasetStore::open(root)) == contents, "failed transfer retains committed graph membership");
+}
+
 void managed_drop_graph() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3421,6 +3448,7 @@ int main(int argc, char** argv) {
         managed_named_where();
         managed_create_graph();
         managed_drop_graph();
+        managed_graph_transfers();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();

@@ -2538,6 +2538,27 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); },
                 detail::UpdateTargets::Dataset, named);
         };
+        const auto drop_graph = [&](const std::string& name, bool silent) {
+            const auto position = state_->head.graphs.find(name);
+            if (position == state_->head.graphs.end()) {
+                if (silent) return;
+                throw std::invalid_argument("unknown dataset graph: " + name);
+            }
+            const auto count = graph_view(name).size();
+            if (count > std::numeric_limits<std::uint64_t>::max() - state_->result.deleted)
+                throw std::length_error("dataset transaction change count overflow");
+            state_->result.deleted += count;
+            const auto& entry = position->second;
+            if (!entry.base.empty()) state_->retired.emplace(entry.identity.high, entry.identity.low);
+            state_->changes.erase(name);
+            state_->head.graphs.erase(position);
+        };
+        const auto clear_graph = [&](const std::string& name) {
+            detail::UpdateOperation clear;
+            clear.read_graph = name;
+            clear.match_all(name, Store::Edit::Delete);
+            execute(clear);
+        };
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;
             if (op.action == detail::UpdateOperation::Action::Create) {
@@ -2547,27 +2568,29 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 continue;
             }
             if (op.action == detail::UpdateOperation::Action::Drop) {
-                const auto remove = [&](const std::string& name) {
-                    const auto position = state_->head.graphs.find(name);
-                    if (position == state_->head.graphs.end()) {
-                        if (op.silent) return;
-                        throw std::invalid_argument("unknown dataset graph: " + name);
-                    }
-                    const auto count = graph_view(name).size();
-                    if (count > std::numeric_limits<std::uint64_t>::max() - state_->result.deleted)
-                        throw std::length_error("dataset transaction change count overflow");
-                    state_->result.deleted += count;
-                    const auto& entry = position->second;
-                    if (!entry.base.empty()) state_->retired.emplace(entry.identity.high, entry.identity.low);
-                    state_->changes.erase(name);
-                    state_->head.graphs.erase(position);
-                };
                 if (op.scope == Scope::Graph) {
-                    remove(op.read_graph);
+                    drop_graph(op.read_graph, op.silent);
                 } else {
                     if (op.scope == Scope::All) execute(op);  // Clear the permanent default graph.
                     for (auto it = state_->head.graphs.upper_bound(""); it != state_->head.graphs.end(); )
-                        remove((it++)->first);
+                        drop_graph((it++)->first, op.silent);
+                }
+                continue;
+            }
+            using Action = detail::UpdateOperation::Action;
+            if (op.action == Action::Add || op.action == Action::Copy || op.action == Action::Move) {
+                const auto& destination = op.writes.begin()->first;
+                if (op.read_graph == destination) continue;
+                if (!state_->head.graphs.contains(op.read_graph)) {
+                    if (op.silent) continue;
+                    throw std::invalid_argument("unknown dataset source graph: " + op.read_graph);
+                }
+                if (!state_->head.graphs.contains(destination)) state_->create_graph(destination);
+                else if (op.action != Action::Add) clear_graph(destination);
+                execute(op);
+                if (op.action == Action::Move) {
+                    if (op.read_graph.empty()) clear_graph("");
+                    else drop_graph(op.read_graph, false);
                 }
                 continue;
             }

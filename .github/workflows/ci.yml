@@ -26,6 +26,9 @@ jobs:
             sparql/sparql11/syntax-query
             sparql/sparql11/clear
             sparql/sparql11/basic-update
+            sparql/sparql11/move
+            sparql/sparql11/copy
+            sparql/sparql11/add
             sparql/sparql11/drop
             sparql/sparql11/bindings
           persist-credentials: false
