@@ -171,6 +171,7 @@ struct QueryProfile {
             std::uint64_t merge_passes = 0;
         };
         Scan scans;  // Triple, BGP and property-path cursors.
+        std::uint64_t filter_index_bindings = 0;
         std::uint64_t filter_evaluations = 0;
         std::uint64_t filter_passes = 0;
         std::uint64_t exists_checks = 0;

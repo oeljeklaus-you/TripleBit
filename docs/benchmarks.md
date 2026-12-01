@@ -208,3 +208,11 @@ probes use the actual bound terms. Two-pattern estimates describe the chosen
 subjoin before projection or cycle closure. Plans with constants, repeated
 endpoints, or more than 32 patterns keep their existing value-specific
 planning path.
+
+An analyzed graph can push a sameTerm variable-to-constant filter into the
+opening mandatory triple patterns. The planner compares an indexed probe plus
+its estimated matches with scanning the predicate and testing each row. The
+profile reports filter_index_bindings and filter_evaluations. The selective
+fixture evaluates the filter twice, down from 152 times. A hot value keeps
+the scan. OPTIONAL-only variables, UNION alternatives and correlated bindings
+retain their original filter scope.

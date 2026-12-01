@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <set>
@@ -271,6 +272,48 @@ struct Source {
     const Correlation* correlation = nullptr;
 };
 
+struct FilterProbe {
+    std::string_view variable;
+    Id value;
+    long double savings;
+};
+
+// Only a mandatory triple can guarantee that the variable belongs to every
+// solution. Prebinding an OPTIONAL-only variable would create new solutions.
+std::optional<FilterProbe> filter_probe(const Graph& graph, const Query::Group& group) {
+    if (!graph.has_statistics() || group.filters.empty()) return {};
+    std::optional<FilterProbe> best;
+    for (const auto& filter : group.filters) {
+        if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
+            filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) continue;
+        const auto& a = filter.args[0].term;
+        const auto& b = filter.args[1].term;
+        if (a.variable == b.variable) continue;
+        const auto& variable = a.variable ? a.text : b.text;
+        const auto& constant = a.variable ? b.text : a.text;
+        if (constant.starts_with("_:")) continue;
+        const auto value = graph.lookup(constant);
+        if (!value) continue;
+        for (const auto& step : group.steps) {
+            if (step.kind != Query::Step::Kind::Triple || step.has_path()) break;
+            const auto& p = step.pattern;
+            if (p.predicate.variable || !p.subject.variable || !p.object.variable || p.subject.text == p.object.text) continue;
+            const bool subject = p.subject.text == variable;
+            if (!subject && p.object.text != variable) continue;
+            const auto pred = graph.lookup(p.predicate.text);
+            const auto* stats = graph.statistics(pred);
+            if (!stats) continue;
+            const auto& end = subject ? stats->subjects : stats->objects;
+            const auto matches = value == end.mode ? end.peak : graph.estimate(subject ? value : 0, pred, subject ? 0 : value);
+            const auto cost = matches + 1.0L + std::log2(1.0L + end.distinct);
+            const auto savings = stats->rows - cost;
+            if (savings > 0 && (!best || savings > best->savings))
+                best = FilterProbe{variable, value, savings};
+        }
+    }
+    return best;
+}
+
 // SELECT subqueries use the same solution modifiers and allocator as the outer query.
 void algebra_rows(Source source, const Query& query, const RowConsumer& consume, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
@@ -307,7 +350,7 @@ public:
         if (group.steps.size() > 256) {
             throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         }
-        return walk(source, group, 0, row, [&](const Binding& matched) {
+        const auto finish = [&](const Binding& matched) {
             if (apply_filters && !passes(source, group, matched)) return false;
             if (!group.has_anonymous) return emit(matched);
             Binding visible(memory_);
@@ -315,7 +358,17 @@ public:
                 if (!key.starts_with("@blank:")) visible.try_emplace(key, value);
             }
             return emit(visible);
-        });
+        };
+        if (apply_filters && !source.correlation) {
+            const auto probe = filter_probe(source.graph, group);
+            if (probe && !bound(row, probe->variable)) {
+                Binding seed(row, memory_);
+                seed.try_emplace(probe->variable, name(source, probe->value));
+                if (profile_) ++profile_->algebra.filter_index_bindings;
+                return walk(source, group, 0, seed, finish);
+            }
+        }
+        return walk(source, group, 0, row, finish);
     }
 
 private:
@@ -1080,7 +1133,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = 1;
-        if (!skip_solutions) describe(root, *plan);
+        if (!skip_solutions) {
+            if (const auto probe = filter_probe(source.graph, root))
+                plan->operators.emplace_back("filter-index-probe ?" + std::string(probe->variable));
+            describe(root, *plan);
+        }
         if (!query.group_expressions.empty()) plan->operators.emplace_back("group-expression");
         if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
         if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");

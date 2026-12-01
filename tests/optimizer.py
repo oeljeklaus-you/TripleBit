@@ -90,6 +90,41 @@ def check_algorithm(cli, base):
     print(f"fanout star changed from merge to indexed probes, observed={n}")
 
 
+def check_filter(cli, base):
+    path = base / "filter.tb"
+    n = 150
+    edges = "".join(f"<hub> <p> <o{i}> . <s{i}> <q> <o{i}> .\n" for i in range(n))
+    edges += '<rare> <p> <o0> . <rare> <p> "word"@en .\n'
+    subprocess.run([cli, "build", "-", path], input=edges, text=True, check=True, capture_output=True)
+    cases = [
+        ("selective", "SELECT ?s ?o { ?s <p> ?o FILTER(sameTerm(<rare>, ?s)) }",
+         ["<rare>\t<o0>", '<rare>\t"word"@en'], 1),
+        ("object", 'SELECT ?s { ?s <p> ?o FILTER(sameTerm(?o, "word"@EN)) }', ["<rare>"], 1),
+        ("join", "SELECT ?v { ?s <p> ?v . ?q <q> ?v FILTER(sameTerm(?s,<rare>)) }", ["<o0>"], 1),
+        ("hot", "SELECT ?s { ?s <p> ?o FILTER(sameTerm(?s,<hub>)) }", ["<hub>"] * n, 0),
+        ("unbound", "SELECT ?s { VALUES ?s { <absent> } OPTIONAL { ?s <q> ?x } FILTER(sameTerm(?x,<o0>)) }", [], 0),
+        ("optional", "SELECT ?s { VALUES ?s { <rare> <absent> } OPTIONAL { ?s <p> ?x FILTER(sameTerm(?s,<rare>)) } }",
+         ["<rare>", "<rare>", "<absent>"], 0),
+        ("union", "SELECT ?s { { ?s <p> <o0> } UNION { VALUES ?x { <t> } } FILTER(sameTerm(?s,<rare>)) }",
+         ["<rare>"], 0),
+    ]
+    for analyzed in (False, True):
+        if analyzed:
+            subprocess.run([cli, "analyze", path], check=True, capture_output=True)
+        for name, query, expected, probes in cases:
+            for flags in ([], ["--memory-mib", "1"]):
+                run = subprocess.run([cli, "profile", path, "-", *flags], input=query,
+                                     capture_output=True, text=True, check=True)
+                count = int(re.search(r"filter_index_bindings=(\d+)", run.stderr)[1])
+                if Counter(run.stdout.splitlines()) != Counter(expected) or count != (probes if analyzed else 0):
+                    raise AssertionError((name, analyzed, flags, count, run.stderr, run.stdout))
+                if name == "selective":
+                    evaluated = int(re.search(r"filter_evaluations=(\d+)", run.stderr)[1])
+                    if evaluated != (2 if analyzed else n + 2):
+                        raise AssertionError((name, evaluated))
+    print("filter placement: 7 cases in both readers, selective filter evaluations 152 -> 2")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -98,6 +133,7 @@ def main():
         for skew in (False, True):
             check(args.cli, Path(work), skew)
         check_algorithm(args.cli, Path(work))
+        check_filter(args.cli, Path(work))
 
 
 if __name__ == "__main__":
