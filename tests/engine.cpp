@@ -3040,6 +3040,14 @@ void column_scan_batches() {
         require(run(reader, grouped_query) == grouped_expected && profile.algebra.count_batches >= 4 &&
                 profile.algebra.aggregate_groups == 3, "group masks separate interleaved and unbound keys");
     }
+    std::string wide = "SELECT ?alias ";
+    for (unsigned i = 0; i < 11; ++i) {
+        wide += std::string("(COUNT(") + (i % 2 ? "?absent" : "?x") + ") AS ?n" + std::to_string(i) + ") ";
+    }
+    const auto wide_query = parse(wide + "{ VALUES ?x { 1 1 UNDEF } } GROUP BY (STR(?x) AS ?alias) (BOUND(?x))");
+    const auto wide_eager = run(Store::open(path), wide_query);
+    require(wide_eager.size() == 2 && wide_eager == run(Store::open_disk(path, 1024 * 1024), wide_query),
+            "packed grouped counts cross a byte boundary and restore expression keys");
     for (unsigned version = 0; version < 2; ++version) {
         check(Store::open(path));
         check(Store::open_disk(path, 1024 * 1024));

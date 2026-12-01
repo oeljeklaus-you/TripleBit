@@ -1198,17 +1198,24 @@ public:
         : specs_(specs), memory_(memory), stats_(stats), valid_(specs.size(), 0, memory) {}
 
     void add(AggregateGroup& group, const Binding& row) {
-        const auto bit = std::uint64_t{1} << lanes_;
-        if (!group.count_lanes) groups_[group_count_++] = &group;
-        group.count_lanes |= bit;
-        for (std::size_t col = 0; col < specs_.size(); ++col) {
-            if (specs_[col].star) continue;
-            const auto& expr = specs_[col].expression;
-            const bool present = expr.op == Op::Term ? resolve(expr.term, row).has_value()
-                                                     : expression(expr, row, memory_).has_value();
-            if (present) valid_[col] |= bit;
+        add_lane(group, [&](std::size_t col) { return present(col, row); });
+    }
+
+    void pack(const Binding& row, Text& record) const {
+        for (std::size_t first = 0; first < specs_.size(); first += 8) {
+            unsigned byte = 0;
+            for (std::size_t col = first; col < std::min(first + 8, specs_.size()); ++col) {
+                if (!specs_[col].star && present(col, row)) byte |= 1U << (col - first);
+            }
+            record.push_back(static_cast<char>(byte));
         }
-        if (++lanes_ == 64) flush();
+    }
+
+    void add_packed(AggregateGroup& group, std::string_view record) {
+        if (record.size() != (specs_.size() + 7) / 8) throw std::runtime_error("invalid grouped count record");
+        add_lane(group, [&](std::size_t col) {
+            return static_cast<unsigned char>(record[col / 8]) & (1U << (col % 8));
+        });
     }
 
     void flush() {
@@ -1227,6 +1234,23 @@ public:
     }
 
 private:
+    bool present(std::size_t col, const Binding& row) const {
+        const auto& expr = specs_[col].expression;
+        return expr.op == Op::Term ? resolve(expr.term, row).has_value()
+                                   : expression(expr, row, memory_).has_value();
+    }
+
+    template<class Present>
+    void add_lane(AggregateGroup& group, Present present) {
+        const auto bit = std::uint64_t{1} << lanes_;
+        if (!group.count_lanes) groups_[group_count_++] = &group;
+        group.count_lanes |= bit;
+        for (std::size_t col = 0; col < specs_.size(); ++col) {
+            if (!specs_[col].star && present(col)) valid_[col] |= bit;
+        }
+        if (++lanes_ == 64) flush();
+    }
+
     const std::vector<Query::Aggregate>& specs_;
     Memory* memory_;
     QueryProfile::AlgebraProfile* stats_;
@@ -1801,6 +1825,11 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 auto work = clock.measure(Phase::Group);
                 SortRow record{Text(&memory), sequence++};
                 key_part(record.data, make_key(row));
+                if (counts) {
+                    counts->pack(row, record.data);
+                    input.add(record);
+                    return false;
+                }
                 for (const auto& [variable, term] : row) {
                     if (!all_columns && !columns.contains(variable)) continue;
                     key_part(record.data, variable);
@@ -1825,6 +1854,20 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                     active.emplace(&memory, query.aggregates);
                     active_key = key;
                     if (stats) ++stats->aggregate_groups;
+                }
+                if (counts) {
+                    if (new_group) {
+                        auto parts = key;
+                        const auto restore = [&](std::string_view name) {
+                            const auto value = next_part(parts);
+                            if (!name.empty() && !value.empty()) active->values.try_emplace(name, value);
+                        };
+                        for (const auto& name : query.group_by) restore(name);
+                        for (const auto& item : query.group_expressions) restore(item.alias);
+                    }
+                    auto work = clock.measure(Phase::Aggregate);
+                    counts->add_packed(*active, data);
+                    return false;
                 }
                 Binding row(&memory);
                 while (!data.empty()) {

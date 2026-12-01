@@ -305,3 +305,10 @@ On Linux x86-64, the eager reader processed 2.81 million rows/s with either
 kernel. The bounded reader processed 417,000 rows/s with scalar counts and
 373,000 with batched counts on this run. Peak RSS was 32.25/32.32 MiB
 (eager scalar/batch) and 12.75 MiB for both bounded runs.
+
+For bounded grouped COUNT, sort records now carry the group key and one
+validity bit per count. The merge restores the projected grouping variables
+from the key. A repeat of the same fixture measured 35,569,376 spill bytes
+on the scalar baseline and 22,885,088 with packed records. Disk throughput
+was 412,963 and 494,461 rows/s respectively, with 13.00 MiB peak process RSS
+on both runs. The fixture also exercises the hash grouping path in memory.

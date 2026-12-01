@@ -38,7 +38,7 @@ def main():
             query.write_text(f"SELECT {counts} {{ ?s <p> ?o }}")
             sizes = [args.rows]
             expected = [expected_counts(args.rows)]
-        print("reader\tkernel\trows_per_s\tpeak_RSS_MiB\tbatches")
+        print("reader\tkernel\trows_per_s\tpeak_RSS_MiB\tbatches\tgroup_spill_bytes")
         for mode, flags in (("eager", []), ("disk", ["--memory-mib", "1"])):
             for kernel, cli in (("scalar", args.scalar), ("batched", args.batched)):
                 times, memory = [], []
@@ -47,6 +47,7 @@ def main():
                     if sorted(result.read_text().splitlines()) != expected or not ns:
                         raise AssertionError((mode, kernel, result.read_text()))
                     profile = result.with_suffix(".stderr").read_text()
+                    spill = int(re.search(r"\bgroup_spill_bytes=(\d+)", profile)[1])
                     count = re.search(r"\bcount_batches=(\d+)", profile)
                     batches = int(count[1]) if count else 0
                     target = sum((n + 63) // 64 for n in sizes) if mode == "disk" else (args.rows + 63) // 64
@@ -54,7 +55,7 @@ def main():
                         raise AssertionError(profile)
                     times.append(ns)
                     memory.append(rss)
-                print(f"{mode}\t{kernel}\t{args.rows * 1e9 / median(times):.0f}\t{max(memory):.2f}\t{batches}", flush=True)
+                print(f"{mode}\t{kernel}\t{args.rows * 1e9 / median(times):.0f}\t{max(memory):.2f}\t{batches}\t{spill}", flush=True)
 
 
 if __name__ == "__main__":
