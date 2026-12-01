@@ -42,17 +42,67 @@ def measure(command, output):
     return elapsed, rss, reads, hits
 
 
+def benchmark_wal(cli, work):
+    rows = 3000
+    source, changes, query = (work / name for name in ("wal-base.nt", "wal-delta.nt", "wal.rq"))
+    obj = "<urn:" + "x" * 512 + ">"
+    subjects = [f"<urn:n{i}>" for i in range(rows)]
+    for path, predicate in ((source, "<urn:p>"), (changes, "<urn:q>")):
+        path.write_text("".join(f"{subject} {predicate} {obj} .\n" for subject in subjects))
+    query.write_text(f"SELECT ?s {{ ?s <urn:q> {obj} }}")
+    print(f"WAL input={changes.stat().st_size} bytes, workspace=1 MiB, effective inserts={rows}")
+    print("operation\tcache\tseconds\tpeak_RSS_MiB")
+    modes = ["warm"]
+    if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED"):
+        modes.insert(0, "eviction-advised")
+    for mode in modes:
+        db = work / f"wal-{mode}.tb"
+        wal = Path(str(db) + ".wal")
+        output = work / "wal-result"
+        subprocess.run([cli, "build", source, db], check=True)
+        before = digest(db)
+        for stage, command in (
+            ("commit", ["insert", db, changes]),
+            ("reopen", ["query", db, query]),
+            ("checkpoint", ["checkpoint", db]),
+        ):
+            inputs = [db, changes] if stage == "commit" else [db, *wal.iterdir()]
+            for path in inputs:
+                if mode == "eviction-advised":
+                    with path.open("rb") as file:
+                        os.fsync(file.fileno())
+                    drop_file_cache(path)
+                else:
+                    digest(path)  # Bring the same files into the page cache.
+            elapsed, rss, _, _ = measure([cli, *map(str, command), "--memory-mib", "1"], output)
+            print(f"{stage}\t{mode}\t{elapsed:.3f}\t{rss:.2f}", flush=True)
+            if stage == "commit":
+                segments = list(wal.glob("*.txn"))
+                if len(segments) != 1 or segments[0].stat().st_size <= 2**20 or digest(db) != before:
+                    raise AssertionError("expected one WAL segment above budget and an unchanged base")
+            if stage == "reopen" and sorted(output.read_text().splitlines()) != sorted(subjects):
+                raise AssertionError("bounded replay returned different subjects or multiplicities")
+        result = subprocess.check_output([cli, "query", db, query], text=True)
+        verified = subprocess.check_output([cli, "verify", db], text=True)
+        if sorted(result.splitlines()) != sorted(subjects) or verified.strip() != f"verified\t{2 * rows} triples":
+            raise AssertionError("checkpointed snapshot differs from the committed graph")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("triplebit", type=Path)
     parser.add_argument("--rows", type=int, default=240_000)
     parser.add_argument("--memory-mib", type=int, default=8)
+    parser.add_argument("--wal-only", action="store_true", help="run only the oversized WAL benchmark")
     args = parser.parse_args()
     if args.rows < 2 or args.memory_mib < 1:
         parser.error("--rows must be at least 2 and --memory-mib must be positive")
     cli = str(args.triplebit.resolve())
     with TemporaryDirectory(prefix="triplebit-disk-bench-") as directory:
         work = Path(directory)
+        benchmark_wal(cli, work)
+        if args.wal_only:
+            return
         source, snapshot = work / "graph.nt", work / "graph.tb"
         with source.open("w") as file:
             for i in range(args.rows):

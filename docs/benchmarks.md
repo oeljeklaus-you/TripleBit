@@ -155,3 +155,22 @@ budget. These were warm-cache measurements.
 | Point lookup | 305 ms | 4 ms | 129.27 MiB | 1.39 MiB | 1 |
 | Two-hop lookup | 344 ms | 7 ms | 130.98 MiB | 1.41 MiB | 2 |
 | Full scan | 518 ms | 1,035 ms | 131.97 MiB | 1.41 MiB | 235 |
+
+### WAL batches larger than the write budget
+
+The disk benchmark also commits 3,000 effective insertions that reuse terms
+from a 3,000-triple base, reopens the result in a fresh process and checkpoints
+it. The 1,621,890-byte N-Triples payload exceeds the 1 MiB workspace. The test
+checks the WAL segment size, the unchanged base after commit, the recovered
+subjects with multiplicities and the verified snapshot after checkpoint. This
+fixture exercises large serialized batches with a relatively small overlay.
+
+Run this case alone with `python3 tests/benchmark_disk.py build/triplebit --wal-only`.
+Linux runs it with eviction advice and with warmed files. On macOS arm64 one
+warm run measured the following end-to-end times and process peaks.
+
+| Operation | Seconds | Peak RSS (MiB) |
+| --- | ---: | ---: |
+| Commit | 0.246 | 1.95 |
+| Reopen and query | 0.226 | 2.11 |
+| Checkpoint | 0.235 | 2.17 |
