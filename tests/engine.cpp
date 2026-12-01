@@ -2978,6 +2978,43 @@ void transactions_and_recovery() {
             Store::open_disk(path, 1024 * 1024).size() == 3, "new WAL generation continues after recovery");
 }
 
+void column_scan_batches() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "columns.tb";
+    std::ostringstream data;
+    std::set<Triple> triples;
+    for (unsigned i = 0; i < 137; ++i) {
+        const auto subject = "<n" + std::to_string(i) + ">";
+        const auto object = i % 3 == 0 ? subject : "<m" + std::to_string(i) + ">";
+        triples.insert({subject, "<p>", object});
+        data << subject << " <p> " << object << " .\n";
+    }
+    build(data.str()).save(path);
+    std::istringstream insertion("<p> <p> <p> .");
+    Store::edit_snapshot(path, insertion, Store::Edit::Insert);
+    triples.insert({"<p>", "<p>", "<p>"});
+    const auto check = [&](const Store& store) {
+        const auto diagonal = parse("SELECT ?s { ?s <p> ?s }");
+        const auto counters = store.profile(diagonal, [](const auto&) {});
+        require(counters.column_batches == 3 && counters.column_input_rows == 138 &&
+                counters.column_selected_rows == 47 && counters.output_rows == 47,
+                "column equality mask handles full and partial batches");
+        for (const auto* text : {"SELECT ?s { ?s <p> ?s }", "SELECT ?v { ?v ?v ?v }",
+                                 "SELECT ?o ?s { ?s <p> ?o }", "SELECT ?p ?v { ?v ?p ?v }"}) {
+            const auto query = parse(text);
+            require(run(store, query) == reference(triples, query), "column projection matches reference rows");
+        }
+        const auto window = store.profile(parse("SELECT ?s { ?s <p> ?o } LIMIT 3 OFFSET 2"), [](const auto&) {});
+        require(window.column_input_rows == 5 && window.output_rows == 3, "small windows bound batch read-ahead");
+    };
+    for (unsigned version = 0; version < 2; ++version) {
+        check(Store::open(path));
+        check(Store::open_disk(path, 1024 * 1024));
+        if (version == 0) Store::checkpoint(path);
+    }
+}
+
 void persisted_predicate_statistics() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -3767,6 +3804,7 @@ int main(int argc, char** argv) {
         canonical_identity_and_backup();
         snapshot();
         persisted_predicate_statistics();
+        column_scan_batches();
         disk_queries();
         bounded_builds();
         disk_distinct_aggregates();

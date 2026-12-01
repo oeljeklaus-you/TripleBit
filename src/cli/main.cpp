@@ -108,6 +108,10 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
             out << "timing_phase=" << phases[i] << " elapsed_ns=" << elapsed << '\n';
         }
     }
+    if (profile.column_batches) {
+        out << "column_batches=" << profile.column_batches << " column_input_rows=" << profile.column_input_rows
+            << " column_selected_rows=" << profile.column_selected_rows << '\n';
+    }
     if (profile.actual_strategy == triplebit::QueryPlan::Strategy::ParallelJoin) {
         out << "join_active_workers=" << profile.join_active_workers << " join_batches=" << profile.join_batches
             << " join_seed_rows=" << profile.join_seed_rows << " join_produced_rows="

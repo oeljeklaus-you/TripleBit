@@ -1,5 +1,6 @@
 #include "disk.hpp"
 
+#include <algorithm>
 #include <iterator>
 #include <stdexcept>
 
@@ -139,6 +140,18 @@ bool Graph::Cursor::next(Triple& triple) {
         }
         if (!next_bucket()) return disk && next_overlay(triple);
     }
+}
+
+bool Graph::Cursor::next_batch(Batch& batch, std::size_t limit) {
+    batch.size = 0;
+    Triple triple;
+    limit = std::min(limit, Batch::capacity);
+    while (batch.size < limit && next(triple)) {
+        for (std::size_t col = 0; col < triple.size(); ++col) batch.columns[col][batch.size] = triple[col];
+        ++batch.size;
+    }
+    batch.selected = batch.size == Batch::capacity ? ~std::uint64_t{0} : (std::uint64_t{1} << batch.size) - 1;
+    return batch.size != 0;
 }
 
 QueryPlan::PatternPlan Graph::Cursor::describe() && {

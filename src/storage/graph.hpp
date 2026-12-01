@@ -170,6 +170,18 @@ public:
     // preference applies when neither endpoint is bound.
     void reset(const Graph& graph, Triple terms, bool prefer_object = false,
                QueryProfile::Scan* stats = nullptr);
+    struct Batch {
+        static constexpr std::size_t capacity = 64;
+        std::array<std::array<Id, capacity>, 3> columns;
+        std::uint64_t selected = 0;
+        std::size_t size = 0;
+
+        void equal_columns(std::size_t a, std::size_t b) {
+            for (std::size_t row = 0; row < size; ++row)
+                if (columns[a][row] != columns[b][row]) selected &= ~(std::uint64_t{1} << row);
+        }
+    };
+    bool next_batch(Batch& batch, std::size_t limit);
     bool next(Triple& triple);
     QueryPlan::PatternPlan describe() &&;
 

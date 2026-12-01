@@ -226,6 +226,9 @@ struct QueryProfile {
     std::uint64_t solutions = 0;  // Complete bindings seen before projection deduplication.
     std::uint64_t output_rows = 0;  // ASK counts one row on true, zero on false.
     std::uint64_t offset_rows = 0;  // Rows skipped after projection deduplication.
+    std::uint64_t column_batches = 0;
+    std::uint64_t column_input_rows = 0;
+    std::uint64_t column_selected_rows = 0;
     std::uint64_t join_batches = 0;
     std::uint64_t join_seed_rows = 0;
     std::uint64_t join_produced_rows = 0;

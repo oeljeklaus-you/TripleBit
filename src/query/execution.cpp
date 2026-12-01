@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -669,6 +670,7 @@ void execute_query(const Graph& storage, const Query& query,
                 rounded >= maximum ? maximum : static_cast<std::uint64_t>(rounded)};
         }
         plan->workers = selected_workers;
+        if (strategy == Strategy::SerialScan) plan->operators.emplace_back("column-scan");
         plan->patterns.reserve(patterns.size());
         for (const auto& pattern : patterns) {
             const auto missing = std::any_of(pattern.begin(), pattern.end(), [](const Operand& operand) {
@@ -743,6 +745,52 @@ void execute_query(const Graph& storage, const Query& query,
     if (patterns.empty()) {
         output_ids({});
         return;
+    }
+    if (runtime_strategy == Strategy::SerialScan) {
+        const auto& pattern = patterns.front();
+        std::array<unsigned, 3> slot_column{};
+        std::array<std::pair<unsigned, unsigned>, 2> equalities{};
+        std::size_t filters = 0;
+        for (unsigned col = 0; col < pattern.size(); ++col) {
+            if (!pattern[col].variable) continue;
+            slot_column[pattern[col].slot] = col;
+            for (unsigned other = 0; other < col; ++other) {
+                if (pattern[other].variable && pattern[other].slot == pattern[col].slot) {
+                    equalities[filters++] = {other, col};
+                    break;
+                }
+            }
+        }
+        Graph::Cursor cursor;
+        cursor.reset(storage, constants(pattern), false, profile ? &profile->patterns.front().probe : nullptr);
+        Graph::Cursor::Batch batch;
+        std::vector<Id> ids(projection.size());
+        for (;;) {
+            check_cancelled(cancellation);
+            auto cap = batch.capacity;
+            if (existence_only) cap = 1;
+            else if (remaining && *remaining < cap && offset < cap)
+                cap = std::min<std::uint64_t>(cap, *remaining + offset);
+            {
+                auto scan = clock.measure(Phase::Scan);
+                if (!cursor.next_batch(batch, cap)) return;
+            }
+            if (filters) {
+                auto work = clock.measure(Phase::Filter);
+                for (std::size_t i = 0; i < filters; ++i)
+                    batch.equal_columns(equalities[i].first, equalities[i].second);
+            }
+            if (profile) {
+                ++profile->column_batches;
+                profile->column_input_rows += batch.size;
+                profile->column_selected_rows += std::popcount(batch.selected);
+            }
+            for (auto mask = batch.selected; mask; mask &= mask - 1) {
+                const auto row = std::countr_zero(mask);
+                for (std::size_t i = 0; i < projection.size(); ++i) ids[i] = batch.columns[slot_column[projection[i]]][row];
+                if (output_ids(ids)) return;
+            }
+        }
     }
     if (runtime_strategy == Strategy::ParallelJoin) {
         auto work = clock.measure(Phase::Join);
