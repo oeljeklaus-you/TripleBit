@@ -23,6 +23,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
+        << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit verify <database.tb>\n"
@@ -372,6 +373,9 @@ int main(int argc, char** argv) {
             const auto memory = query_options(argc, argv, 3, false).memory;
             const auto count = triplebit::DatasetStore::checkpoint(argv[2], memory);
             std::cout << "checkpointed\t" << count << " graphs\n";
+        } else if (command == "dataset-vacuum" && argc == 3) {
+            const auto count = triplebit::DatasetStore::vacuum(argv[2]);
+            std::cout << "removed\t" << count << " files\n";
         } else if (command == "dataset-backup" && argc == 4) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
         } else if (command == "dataset-restore" && argc == 4) {

@@ -1,5 +1,6 @@
 #include "disk.hpp"
 #include "dataset_backup.hpp"
+#include "dataset_vacuum.hpp"
 #include "common/external_sort.hpp"
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
@@ -121,8 +122,9 @@ File stream(Descriptor& fd, const char* mode) {
 
 class TemporaryPath {
 public:
-    explicit TemporaryPath(const std::filesystem::path& directory)
-        : path_((directory / ".triplebit-XXXXXX").string()) {}
+    explicit TemporaryPath(const std::filesystem::path& directory, std::string_view generation = {})
+        : path_((directory / (generation.empty() ? ".triplebit-XXXXXX" :
+                              ".triplebit-" + std::string(generation) + "-XXXXXX")).string()) {}
 
     ~TemporaryPath() {
         if (active_) ::unlink(path_.c_str());
@@ -575,7 +577,7 @@ void sync_and_close(File& file) {
 
 void publish_segment(const std::filesystem::path& path, std::string_view generation,
                      std::uint64_t sequence, const std::vector<JournalBatch>& batches, bool create_only = false) {
-    TemporaryPath temporary(parent_of(path));
+    TemporaryPath temporary(parent_of(path), create_only ? generation : std::string_view{});
     Descriptor fd(temporary.create(), "create WAL transaction");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -826,7 +828,7 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
 
 void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                        Identity identity, bool create_only, bool bounded_checkpoint) {
-    TemporaryPath temporary(parent_of(path));
+    TemporaryPath temporary(parent_of(path), create_only ? identity_generation(identity) : std::string{});
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
     {
@@ -1955,7 +1957,8 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
 
 namespace {
 
-constexpr std::string_view dataset_magic = "TBDSET01";
+constexpr std::string_view legacy_dataset_magic = "TBDSET01";
+constexpr std::string_view dataset_magic = "TBDSET02";
 constexpr std::string_view dataset_backup_magic = "TBDBAK01";
 
 std::string graph_name(std::string_view name) {
@@ -1974,9 +1977,19 @@ struct DatasetGraph {
     std::vector<std::string> segments;
 };
 
+std::string graph_id(const Identity& identity) {
+    return std::to_string(identity.high) + "-" + std::to_string(identity.low);
+}
+
 struct DatasetHead {
     std::string id;
     std::map<std::string, DatasetGraph> graphs;
+    bool vacuumable = true;
+
+    std::string component_stem(const Identity& graph, std::size_t ordinal) const {
+        const auto commit = id + "-" + std::to_string(ordinal);
+        return vacuumable ? graph_id(graph) + "-" + commit : commit;
+    }
 };
 
 std::string dataset_id() {
@@ -2000,8 +2013,9 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular dataset head");
     auto file = stream(fd, "rb");
     Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
-    if (input.text(magic.size()) != magic) invalid("invalid dataset head");
-    DatasetHead head{input.text(input.varint()), {}};
+    const auto format = input.text(magic.size());
+    if (format != magic && !(magic == dataset_magic && format == legacy_dataset_magic)) invalid("invalid dataset head");
+    DatasetHead head{input.text(input.varint()), {}, format == dataset_magic};
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
         const auto size = input.varint();
@@ -2021,9 +2035,16 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     return head;
 }
 
+DatasetHead read_pinned_dataset(const std::filesystem::path& directory, const DatasetReaderLock& lock) {
+    auto head = read_dataset_head(directory / "HEAD");
+    if (head.vacuumable && !lock.present()) invalid("missing dataset reader lock");
+    return head;
+}
+
 void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& head, int directory,
                           bool create_only = false, std::string_view magic = dataset_magic) {
-    TemporaryPath temporary(parent_of(path));
+    TemporaryPath temporary(parent_of(path), head.vacuumable ? identity_generation(head.graphs.at("").identity)
+                                                            : std::string{});
     Descriptor fd(temporary.create(), "create dataset head");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -2031,6 +2052,7 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(value.size());
         out.bytes(value.data(), value.size());
     };
+    if (magic == dataset_magic && !head.vacuumable) magic = legacy_dataset_magic;
     out.bytes(magic.data(), magic.size());
     text(head.id);
     out.varint(head.graphs.size());
@@ -2081,28 +2103,36 @@ Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& 
     return Snapshot::recover(base, journal, access);
 }
 
+Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry) {
+    const auto base = dataset_base(root, entry);
+    auto graph = Snapshot::read(base, Snapshot::Access::Query);
+    Snapshot::verify_index(base, graph);
+    if (!entry.segments.empty()) {
+        graph = Snapshot::replay(std::move(graph), dataset_journal(root, entry, 0), Snapshot::Access::Edit);
+    }
+    return graph;
+}
+
 }  // namespace
 
 void write_dataset_copy(const std::filesystem::path& source, const std::filesystem::path& staging,
                         DatasetCopy operation) {
     const bool restore = operation == DatasetCopy::Restore;
+    std::optional<DatasetReaderLock> reader;
+    if (!restore) reader.emplace(source);
     const auto input = restore ? read_dataset_head(source / "BACKUP", dataset_backup_magic)
-                               : read_dataset_head(source / "HEAD");
+                               : read_pinned_dataset(source, *reader);
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
-    DatasetHead output{dataset_id(), {}};
+    DatasetHead output{dataset_id(), {}, restore};
+    if (restore) DatasetReaderLock::create(staging);
     for (const auto& [name, entry] : input.graphs) {
         if (entry.identity.backup() != restore || (restore && !entry.segments.empty())) {
             invalid("unexpected graph type or WAL in dataset copy");
         }
-        const auto base = dataset_base(source, entry);
-        auto graph = Snapshot::read(base, Snapshot::Access::Query);
-        Snapshot::verify_index(base, graph);
-        if (!entry.segments.empty()) {
-            graph = Snapshot::replay(std::move(graph), dataset_journal(source, entry, 0), Snapshot::Access::Edit);
-        }
+        auto graph = verified_dataset_graph(source, entry);
         auto identity = new_identity();
         if (!restore) identity.version |= backup_flag;
-        const auto filename = "graph-" + output.id + "-" + std::to_string(output.graphs.size()) + ".tb";
+        const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
         Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}});
     }
@@ -2121,6 +2151,7 @@ struct DatasetStore::Transaction::State {
     };
 
     std::filesystem::path root;
+    detail::DatasetReaderLock reader;
     detail::DatasetHead head;
     std::map<std::string, GraphChange> changes;
     Store::UpdateResult result;
@@ -2135,10 +2166,11 @@ void DatasetStore::create(const std::filesystem::path& directory, const Dataset&
     if (::fsync(parent.get()) != 0) detail::io_error("sync dataset parent");
     const auto path = root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
+    detail::DatasetReaderLock::create(root);
     detail::DatasetHead head{detail::dataset_id(), {}};
     const auto add = [&](const std::string& name, const Store& store) {
-        const auto filename = "graph-" + head.id + "-" + std::to_string(head.graphs.size()) + ".tb";
         const auto identity = detail::new_identity();
+        const auto filename = "graph-" + head.component_stem(identity, head.graphs.size()) + ".tb";
         detail::Snapshot::publish(*store.graph_, root / filename, lock.parent_fd(), identity, true);
         head.graphs.emplace(name, detail::DatasetGraph{filename, identity, {}});
     };
@@ -2149,6 +2181,24 @@ void DatasetStore::create(const std::filesystem::path& directory, const Dataset&
 
 Dataset DatasetStore::open(const std::filesystem::path& directory) {
     return begin(directory).view();
+}
+
+std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::SnapshotWriterLock writer(root / "HEAD");
+    const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
+    const auto head = detail::read_pinned_dataset(root, readers);
+    if (!head.vacuumable) {
+        throw std::runtime_error("vacuum requires a v2 dataset; use dataset-backup and dataset-restore to migrate");
+    }
+    std::set<std::string> live, graph_ids;
+    for (const auto& [name, entry] : head.graphs) {
+        detail::verified_dataset_graph(root, entry);
+        graph_ids.insert(detail::graph_id(entry.identity));
+        live.insert(entry.base);
+        live.insert(entry.segments.begin(), entry.segments.end());
+    }
+    return detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live);
 }
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace) {
@@ -2177,7 +2227,7 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
                 throw std::runtime_error("invalid dataset snapshot generation for checkpoint");
             }
             ++entry.identity.version;
-            entry.base = "graph-" + head.id + "-" + std::to_string(staged.size()) + ".tb";
+            entry.base = "graph-" + head.component_stem(entry.identity, staged.size()) + ".tb";
             auto destination = root / entry.base;
             detail::Snapshot::publish(graph, destination, lock.parent_fd(), entry.identity, true, graph_workspace != 0);
             staged.push_back(std::move(destination));
@@ -2196,8 +2246,10 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
 
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
-    auto head = detail::read_dataset_head(root / "HEAD");
-    return Transaction(std::make_unique<Transaction::State>(Transaction::State{root, std::move(head), {}, {}}));
+    detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    return Transaction(std::make_unique<Transaction::State>(
+        Transaction::State{root, std::move(reader), std::move(head), {}, {}}));
 }
 
 DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -2261,7 +2313,7 @@ Store::UpdateResult DatasetStore::Transaction::commit() {
     for (const auto& [name, change] : state->changes) {
         if (change.batches.empty()) continue;
         auto& graph = state->head.graphs.at(name);
-        auto filename = "delta-" + state->head.id + "-" + std::to_string(ordinal++) + ".txn";
+        auto filename = "delta-" + state->head.component_stem(graph.identity, ordinal++) + ".txn";
         detail::publish_segment(state->root / filename, detail::identity_generation(graph.identity),
                                 graph.segments.size() + 1, change.batches, true);
         graph.segments.push_back(std::move(filename));

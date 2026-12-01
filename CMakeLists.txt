@@ -15,6 +15,7 @@ add_library(triplebit_core
     src/storage/scan.cpp
     src/storage/snapshot.cpp
     src/storage/dataset_backup.cpp
+    src/storage/dataset_vacuum.cpp
 )
 target_link_libraries(triplebit_core PUBLIC Threads::Threads)
 target_compile_features(triplebit_core PUBLIC cxx_std_20)

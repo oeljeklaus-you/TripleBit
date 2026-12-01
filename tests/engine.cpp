@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -1597,6 +1598,103 @@ void managed_dataset_transactions() {
     require_error([&] { DatasetStore::open(root); }, "truncated dataset head is rejected");
 }
 
+bool vacuum_busy(const std::filesystem::path& root) {
+    try {
+        triplebit::DatasetStore::vacuum(root);
+    } catch (const std::system_error& error) {
+        return error.code() == std::error_code(EWOULDBLOCK, std::generic_category());
+    }
+    return false;
+}
+
+void managed_dataset_vacuum() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "live";
+    Dataset initial(build("<urn:s> <urn:p> <urn:old> ."));
+    initial.add_graph("<urn:named>", Store{});
+    DatasetStore::create(root, initial);
+    require(DatasetStore::vacuum(root) == 0, "fresh dataset has no garbage");
+    const auto insert = [&](const char* object) {
+        auto tx = DatasetStore::begin(root);
+        for (const auto* graph : {"", "<urn:named>"}) {
+            std::istringstream data(std::string("<urn:s> <urn:p> ") + object + " .");
+            tx.apply(graph, data, Store::Edit::Insert);
+        }
+        tx.commit();
+    };
+    auto pinned = DatasetStore::begin(root);
+    const auto eager = DatasetStore::open(root);
+    const auto both = parse("ASK { <urn:s> <urn:p> <urn:new> . GRAPH <urn:named> { <urn:s> <urn:p> <urn:new> } }");
+    insert("<urn:new>");
+    crash_at(RecoveryStage::SnapshotBeforeReplace, [&] { DatasetStore::checkpoint(root); });
+    require(DatasetStore::checkpoint(root) == 2, "checkpoint both graphs");
+    require(vacuum_busy(root) && !pinned.view().ask(both), "lazy transaction pins its original files");
+    pinned.rollback();
+    crash_at(RecoveryStage::DatasetBeforePublish, [&] { insert("<urn:aborted>"); });
+    insert("<urn:committed>");
+    const auto head = read(root / "HEAD");
+    std::filesystem::path base, segment;
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (head.find(entry.path().filename().string()) == head.npos) continue;
+        if (entry.path().extension() == ".tb") base = entry.path();
+        if (entry.path().extension() == ".txn") segment = entry.path();
+    }
+    require(!base.empty() && !segment.empty(), "vacuum fixture has live bases and deltas");
+    auto stem = base.stem().string();
+    stem.erase(stem.find('-', stem.find('-', 6) + 1));
+    std::filesystem::create_symlink(base.filename(), root / (stem + "-1-1-1.tb"));
+    const std::vector<std::string> private_files = {
+        "graph-0-0-1-2-3.tb", stem + "-01-1-0.tb", ".triplebit-ABC123", "user-notes"
+    };
+    for (const auto& file : private_files) write(root / file, "preserve");
+    const auto count = [&] {
+        return std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{});
+    };
+    const auto before = count();
+    for (const auto& path : {base, segment}) {
+        const auto bytes = read(path);
+        auto corrupt = bytes;
+        corrupt.at(corrupt.size() - (path == base ? 9 : 1)) ^= 1;
+        write(path, corrupt);
+        require_error([&] { DatasetStore::vacuum(root); }, "vacuum rejects damaged snapshot index or WAL");
+        require(before == count(), "verification failure preserves all obsolete files");
+        write(path, bytes);
+    }
+    const auto pid = ::fork();
+    require(pid >= 0, "fork vacuum reader");
+    if (pid == 0) {
+        try {
+            const auto tx = DatasetStore::begin(root);
+            ::raise(SIGSTOP);
+        } catch (...) { ::_exit(1); }
+        ::_exit(0);
+    }
+    int status = 0;
+    require(::waitpid(pid, &status, WUNTRACED) == pid && WIFSTOPPED(status), "child acquired dataset reader lock");
+    const bool busy = vacuum_busy(root);
+    ::kill(pid, SIGKILL);
+    require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && busy, "active reader blocks cross-process vacuum");
+    crash_at(RecoveryStage::DatasetVacuumUnlinked, [&] { DatasetStore::vacuum(root); });
+    require(count() == before - 1 && DatasetStore::open(root).ask(both), "interrupted vacuum preserves committed data");
+    // Two old bases, two checkpointed deltas, two unpublished deltas and two temporary files.
+    require(DatasetStore::vacuum(root) == 7 && count() == before - 8 && DatasetStore::vacuum(root) == 0,
+            "vacuum reclaims only obsolete files and is safe to retry after a crash");
+    const auto current = DatasetStore::open(root);
+    require(read(root / "HEAD") == head && !eager.ask(both) && current.ask(both) &&
+            current.ask(parse("ASK { GRAPH <urn:named> { <urn:s> <urn:p> <urn:committed> } }")) &&
+            !current.ask(parse("ASK { <urn:s> <urn:p> <urn:aborted> }")), "vacuum preserves eager and current views");
+    for (const auto& file : private_files) require(read(root / file) == "preserve", "unowned file preserved");
+    require(std::filesystem::is_symlink(root / (stem + "-1-1-1.tb")), "matching symlink preserved");
+    insert("<urn:after>");
+    std::filesystem::remove(root / "READERS");
+    require_error([&] { DatasetStore::open(root); }, "missing v2 reader lock rejects new transactions");
+    require_error([&] { DatasetStore::vacuum(root); }, "missing v2 reader lock prevents deletion");
+}
+
 void managed_dataset_backup_restore() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -1625,7 +1723,11 @@ void managed_dataset_backup_restore() {
     tx.commit();
     crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] { DatasetStore::backup(source, archive); });
     require(!std::filesystem::exists(archive), "crash before backup publication leaves destination free");
-    const std::function<void()> advance = [&] { change("<urn:later>"); };
+    const std::function<void()> advance = [&] {
+        change("<urn:later>");
+        DatasetStore::checkpoint(source);
+        require(vacuum_busy(source), "backup pins the captured catalog across concurrent checkpoints");
+    };
     static const std::function<void()>* commit_change;
     commit_change = &advance;
     triplebit::detail::recovery_test_hook = [](RecoveryStage stage) {
@@ -2782,6 +2884,7 @@ int main() {
         clear_named_graph();
         managed_dataset_transactions();
         managed_dataset_checkpoint();
+        managed_dataset_vacuum();
         managed_dataset_backup_restore();
         snapshot_versions();
         canonical_identity_and_backup();

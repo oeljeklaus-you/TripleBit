@@ -11,6 +11,7 @@ enum class RecoveryStage {
     DatasetPublished,
     DatasetCopyBeforePublish,
     DatasetCopyPublished,
+    DatasetVacuumUnlinked,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

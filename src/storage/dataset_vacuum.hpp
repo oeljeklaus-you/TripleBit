@@ -1,0 +1,29 @@
+#pragma once
+
+#include <filesystem>
+#include <set>
+#include <string>
+#include <string_view>
+
+namespace triplebit::detail {
+
+// Missing READERS is supported for legacy catalogs, whose files cannot be vacuumed.
+class DatasetReaderLock {
+public:
+    enum class Mode { Reader, Vacuum };
+    explicit DatasetReaderLock(const std::filesystem::path& directory, Mode mode = Mode::Reader);
+    DatasetReaderLock(DatasetReaderLock&& other) noexcept;
+    ~DatasetReaderLock();
+    bool present() const { return fd_ >= 0; }
+
+    static void create(const std::filesystem::path& directory);
+
+private:
+    int fd_ = -1;
+};
+
+// Requires both the dataset writer lock and exclusive reader lock.
+std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int directory_fd,
+                                  const std::set<std::string>& graph_ids, const std::set<std::string>& live);
+
+}  // namespace triplebit::detail

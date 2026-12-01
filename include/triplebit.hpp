@@ -344,6 +344,8 @@ public:
     class Transaction;
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
+    // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
+    static std::size_t vacuum(const std::filesystem::path& directory);
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     static void restore(const std::filesystem::path& backup, const std::filesystem::path& destination);

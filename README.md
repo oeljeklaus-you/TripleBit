@@ -79,6 +79,10 @@ An edit commits only its changes to the write-ahead log (WAL). Use
 `build/triplebit checkpoint graph.tb` to fold committed changes into the
 base snapshot. Use `backup`, `verify` and `restore` to move verified
 committed state between databases. [Backup and recovery](docs/snapshot-format.md#backup-restore-and-verification)
+For a managed dataset, run `dataset-checkpoint <dataset-dir>` to compact
+changes across graphs and `dataset-vacuum <dataset-dir>` to reclaim obsolete
+files once active transactions and backups finish. [Managed datasets](docs/architecture.md#cross-graph-transactions)
+
 Queries without ORDER BY have unspecified output order.
 
 ## SPARQL operators and updates

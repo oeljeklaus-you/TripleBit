@@ -125,7 +125,7 @@ base and an ordered list of immutable WAL segments. The component files
 belong to the dataset API. Standalone commands should use independent
 snapshot files.
 
-1. Begin reads one catalog. Edits lazily open the selected graph and record
+1. Begin takes a shared lock on the v2 dataset’s permanent `READERS` file, then reads one catalog. Edits lazily open the selected graph and record
    effective changes in a private workspace. A transaction view combines these
    staged graphs with the unchanged graphs from its captured catalog.
 2. Commit takes the dataset directory lock and compares the captured commit ID
@@ -161,8 +161,24 @@ The optional budget applies to one graph at a time. The catalog is resident
 in addition to this budget. A budget or replay failure during preparation
 leaves the prior catalog readable. Old bases and segments stay on disk for
 transactions that captured an earlier catalog and may open its files lazily.
-SPARQL Update routing, bounded-memory updates and reclamation of obsolete
-files remain follow-up work.
+
+Run `triplebit dataset-vacuum <dataset-dir>` or call `DatasetStore::vacuum`
+to reclaim disk space after checkpoints or interrupted writes. Vacuum takes
+the writer lock, then tries to lock `READERS` exclusively. If a transaction
+or backup holds a shared lock, vacuum reports `EWOULDBLOCK`. New readers
+can resume when vacuum releases its lock. An eager view returned by
+`DatasetStore::open` owns its data and can keep serving queries during vacuum.
+
+Vacuum verifies all live bases, indexes and WAL chains, one graph at a time
+in memory. It syncs the current catalog directory, removes unreferenced
+regular files bearing a resident graph's ID and a recognized component or
+temporary filename, and syncs the directory again. A successful call returns
+the number of files removed. After an interruption, rerun the command.
+
+New and restored datasets use a v2 catalog (`TBDSET02`). Existing v1 catalogs
+remain readable and writable. To enable vacuum on a v1 dataset, run
+`dataset-backup`, then `dataset-restore` to a new directory. Older readers
+cannot open a v2 catalog. The portable backup and v5 graph formats are unchanged.
 
 ## Relationship to the paper
 
