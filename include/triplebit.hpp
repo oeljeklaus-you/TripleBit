@@ -344,6 +344,9 @@ public:
     class Transaction;
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
+    // Both operations publish to a new directory and verify graphs one at a time.
+    static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
+    static void restore(const std::filesystem::path& backup, const std::filesystem::path& destination);
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

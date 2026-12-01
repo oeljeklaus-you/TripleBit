@@ -144,6 +144,15 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 最后一次性更新 HEAD，并报告合并了几个图。内存预算按图计算，图目录另占内存。
 旧事务仍可能读取先前的文件，检查点会保留这些文件。
 
+以下命令将同一次提交中的默认图和所有命名图备份到新目录，再恢复到独立的新数据集。
+
+```sh
+build/triplebit dataset-backup dataset backup-dir
+build/triplebit dataset-restore backup-dir restored-dataset
+```
+
+两个命令逐图在内存中校验数据及索引，再一次性发布目标目录。复制备份时需要复制整个目录。
+
 可在快速开始使用的同一终端继续运行以下命令。
 
 ```sh

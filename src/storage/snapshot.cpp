@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "dataset_backup.hpp"
 #include "common/external_sort.hpp"
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
@@ -1955,6 +1956,7 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
 namespace {
 
 constexpr std::string_view dataset_magic = "TBDSET01";
+constexpr std::string_view dataset_backup_magic = "TBDBAK01";
 
 std::string graph_name(std::string_view name) {
     if (name.empty()) return {};
@@ -1991,14 +1993,14 @@ std::string checked_filename(Reader& input, std::string_view prefix, std::string
     return name;
 }
 
-DatasetHead read_dataset_head(const std::filesystem::path& path) {
+DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_view magic = dataset_magic) {
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK), "open dataset head");
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat dataset head");
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular dataset head");
     auto file = stream(fd, "rb");
     Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
-    if (input.text(dataset_magic.size()) != dataset_magic) invalid("invalid dataset head");
+    if (input.text(magic.size()) != magic) invalid("invalid dataset head");
     DatasetHead head{input.text(input.varint()), {}};
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
@@ -2020,7 +2022,7 @@ DatasetHead read_dataset_head(const std::filesystem::path& path) {
 }
 
 void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& head, int directory,
-                          bool create_only = false) {
+                          bool create_only = false, std::string_view magic = dataset_magic) {
     TemporaryPath temporary(parent_of(path));
     Descriptor fd(temporary.create(), "create dataset head");
     auto file = stream(fd, "wb");
@@ -2029,7 +2031,7 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(value.size());
         out.bytes(value.data(), value.size());
     };
-    out.bytes(dataset_magic.data(), dataset_magic.size());
+    out.bytes(magic.data(), magic.size());
     text(head.id);
     out.varint(head.graphs.size());
     for (const auto& [name, graph] : head.graphs) {
@@ -2057,9 +2059,7 @@ std::filesystem::path dataset_base(const std::filesystem::path& root, const Data
     return base;
 }
 
-Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
-                         std::size_t graph_workspace = 0) {
-    const auto base = dataset_base(root, entry);
+Journal dataset_journal(const std::filesystem::path& root, const DatasetGraph& entry, std::size_t graph_workspace) {
     const auto& id = entry.identity;
     Journal journal{root, identity_generation(id), id, {}};
     auto remaining = graph_workspace ? graph_workspace - minimum_disk_budget : std::numeric_limits<std::size_t>::max();
@@ -2070,11 +2070,45 @@ Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& 
         remaining -= bytes;
         journal.segments.emplace(i + 1, std::move(path));
     }
+    return journal;
+}
+
+Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
+                         std::size_t graph_workspace = 0) {
+    const auto base = dataset_base(root, entry);
+    const auto journal = dataset_journal(root, entry, graph_workspace);
     if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal);
     return Snapshot::recover(base, journal, access);
 }
 
 }  // namespace
+
+void write_dataset_copy(const std::filesystem::path& source, const std::filesystem::path& staging,
+                        DatasetCopy operation) {
+    const bool restore = operation == DatasetCopy::Restore;
+    const auto input = restore ? read_dataset_head(source / "BACKUP", dataset_backup_magic)
+                               : read_dataset_head(source / "HEAD");
+    const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
+    DatasetHead output{dataset_id(), {}};
+    for (const auto& [name, entry] : input.graphs) {
+        if (entry.identity.backup() != restore || (restore && !entry.segments.empty())) {
+            invalid("unexpected graph type or WAL in dataset copy");
+        }
+        const auto base = dataset_base(source, entry);
+        auto graph = Snapshot::read(base, Snapshot::Access::Query);
+        Snapshot::verify_index(base, graph);
+        if (!entry.segments.empty()) {
+            graph = Snapshot::replay(std::move(graph), dataset_journal(source, entry, 0), Snapshot::Access::Edit);
+        }
+        auto identity = new_identity();
+        if (!restore) identity.version |= backup_flag;
+        const auto filename = "graph-" + output.id + "-" + std::to_string(output.graphs.size()) + ".tb";
+        Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
+        output.graphs.emplace(name, DatasetGraph{filename, identity, {}});
+    }
+    if (restore) publish_dataset_head(staging / "HEAD", output, dir.get(), true);
+    else publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
+}
 
 }  // namespace triplebit::detail
 

@@ -1597,6 +1597,92 @@ void managed_dataset_transactions() {
     require_error([&] { DatasetStore::open(root); }, "truncated dataset head is rejected");
 }
 
+void managed_dataset_backup_restore() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto source = temp.path / "source";
+    const auto archive = temp.path / "backup";
+    const auto restored = temp.path / "restored";
+    Dataset initial(build("<urn:s> <urn:p> <urn:old> ."));
+    initial.add_graph("<urn:empty>", Store{});
+    initial.add_graph("<urn:named>", build("_:a <urn:label> \"name\"@en ."));
+    DatasetStore::create(source, initial);
+    const auto change = [&](const char* object) {
+        auto tx = DatasetStore::begin(source);
+        for (const auto* name : {"", "<urn:named>"}) {
+            std::istringstream input(std::string("<urn:s> <urn:p> ") + object + " .");
+            tx.apply(name, input, Store::Edit::Insert);
+        }
+        tx.commit();
+    };
+    change("<urn:committed>");
+    auto tx = DatasetStore::begin(source);
+    std::istringstream removed("<urn:s> <urn:p> <urn:old> .");
+    tx.apply("", removed, Store::Edit::Delete);
+    tx.commit();
+    crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] { DatasetStore::backup(source, archive); });
+    require(!std::filesystem::exists(archive), "crash before backup publication leaves destination free");
+    const std::function<void()> advance = [&] { change("<urn:later>"); };
+    static const std::function<void()>* commit_change;
+    commit_change = &advance;
+    triplebit::detail::recovery_test_hook = [](RecoveryStage stage) {
+        if (stage != RecoveryStage::SnapshotBeforeReplace) return;
+        triplebit::detail::recovery_test_hook = nullptr;
+        (*commit_change)();
+    };
+    DatasetStore::backup(source, archive);
+    commit_change = nullptr;
+    require(std::filesystem::is_regular_file(archive / "BACKUP") &&
+            std::distance(std::filesystem::directory_iterator(archive), std::filesystem::directory_iterator{}) == 4,
+            "backup contains its own catalog and one snapshot per graph");
+    require_error([&] { DatasetStore::backup(source, archive); }, "existing backup is protected");
+    require_error([&] { DatasetStore::restore(source, restored); }, "restore rejects live datasets");
+    require_error([&] { DatasetStore::open(archive); }, "backup has no live catalog");
+    const auto moved = temp.path / "moved";
+    std::filesystem::rename(archive, moved);
+    std::filesystem::remove_all(source);
+    const auto catalog = read(moved / "BACKUP");
+    auto broken = catalog;
+    broken.back() ^= 1;
+    write(moved / "BACKUP", broken);
+    require_error([&] { DatasetStore::restore(moved, restored); }, "archive catalog checksum is checked");
+    write(moved / "BACKUP", catalog);
+    std::filesystem::path last;
+    for (const auto& file : std::filesystem::directory_iterator(moved)) {
+        if (file.path().filename().string().ends_with("-2.tb")) last = file.path();
+    }
+    require(!last.empty(), "backup contains the final graph");
+    const auto bytes = read(last);
+    broken = bytes;
+    broken.at(bytes.size() - 9) ^= 1;
+    write(last, broken);
+    require_error([&] { DatasetStore::restore(moved, restored); }, "damaged graph index aborts restore");
+    require(!std::filesystem::exists(restored), "partial restore stays private");
+    std::filesystem::remove(last);
+    require_error([&] { DatasetStore::restore(moved, restored); }, "missing graph aborts restore");
+    write(last, bytes);
+    crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] { DatasetStore::restore(moved, restored); });
+    require(!std::filesystem::exists(restored), "interrupted restore can retry");
+    crash_at(RecoveryStage::DatasetCopyPublished, [&] { DatasetStore::restore(moved, restored); });
+    const auto view = DatasetStore::open(restored);
+    require(view.ask(parse("ASK { <urn:s> <urn:p> <urn:committed> . GRAPH <urn:named> { "
+                           "<urn:s> <urn:p> <urn:committed> . ?b <urn:label> \"name\"@en } }")) &&
+            !view.ask(parse("ASK { <urn:s> <urn:p> <urn:old> }")) &&
+            !view.ask(parse("ASK { <urn:s> <urn:p> <urn:later> }")) &&
+            !view.ask(parse("ASK { GRAPH <urn:named> { <urn:s> <urn:p> <urn:later> } }")),
+            "restore preserves graph membership, RDF terms and the captured generation");
+    require_error([&] { DatasetStore::restore(moved, restored); }, "restore cannot replace the live dataset");
+    auto next = DatasetStore::begin(restored);
+    std::istringstream addition("<urn:s> <urn:p> <urn:o> .");
+    next.apply("<urn:empty>", addition, Store::Edit::Insert);
+    require(next.commit().inserted == 1 && DatasetStore::checkpoint(restored) == 1 &&
+            read(moved / "BACKUP") == catalog && read(last) == bytes,
+            "restored empty graph is writable independently of the archive");
+}
+
 void managed_dataset_checkpoint() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -2696,6 +2782,7 @@ int main() {
         clear_named_graph();
         managed_dataset_transactions();
         managed_dataset_checkpoint();
+        managed_dataset_backup_restore();
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();

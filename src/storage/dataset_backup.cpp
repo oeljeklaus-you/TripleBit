@@ -1,0 +1,68 @@
+#include <triplebit.hpp>
+#include "dataset_backup.hpp"
+#include "recovery_test.hpp"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <fcntl.h>
+#include <system_error>
+#include <unistd.h>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
+
+namespace triplebit {
+namespace {
+
+namespace fs = std::filesystem;
+
+void publish_directory(const fs::path& staging, const fs::path& target) {
+#ifdef __APPLE__
+    const auto result = ::renamex_np(staging.c_str(), target.c_str(), RENAME_EXCL);
+#else
+    const auto result = ::syscall(SYS_renameat2, AT_FDCWD, staging.c_str(), AT_FDCWD,
+                                  target.c_str(), RENAME_NOREPLACE);
+#endif
+    if (result != 0) throw std::system_error(errno, std::generic_category(), "publish new dataset directory");
+}
+
+void copy_dataset(const fs::path& source, const fs::path& destination, detail::DatasetCopy operation) {
+    const auto input = fs::canonical(source);
+    auto target = fs::absolute(destination);
+    if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
+    if (fs::exists(fs::symlink_status(target))) throw std::runtime_error("dataset destination already exists");
+    const auto parent = fs::canonical(target.parent_path());
+    target = parent / target.filename();
+    auto staging = (parent / ".triplebit-copy-XXXXXX").string();
+    if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
+    try {
+        detail::write_dataset_copy(input, staging, operation);
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
+        publish_directory(staging, target);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(staging, ignored);
+        throw;
+    }
+
+    const int fd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) throw std::system_error(errno, std::generic_category(), "open dataset destination parent");
+    const int error = ::fsync(fd) != 0 ? errno : 0;
+    ::close(fd);
+    if (error) throw std::system_error(error, std::generic_category(), "sync published dataset destination");
+    detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyPublished);
+}
+
+}  // namespace
+
+void DatasetStore::backup(const std::filesystem::path& directory, const std::filesystem::path& destination) {
+    copy_dataset(directory, destination, detail::DatasetCopy::Backup);
+}
+
+void DatasetStore::restore(const std::filesystem::path& backup, const std::filesystem::path& destination) {
+    copy_dataset(backup, destination, detail::DatasetCopy::Restore);
+}
+
+}  // namespace triplebit
