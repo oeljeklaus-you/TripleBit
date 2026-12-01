@@ -427,7 +427,10 @@ public:
             const bool clear = take("CLEAR");
             if (clear || take("DROP")) {
                 op.silent = take("SILENT");
-                if (!take("DEFAULT")) {
+                if (clear && targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {
+                    op.scope = is("NAMED") ? detail::UpdateOperation::Scope::Named : detail::UpdateOperation::Scope::All;
+                    pop();
+                } else if (!take("DEFAULT")) {
                     if (!clear) lexer_.fail("DROP currently requires DEFAULT");
                     expect("GRAPH");
                     op.target_graph = dataset_iri("CLEAR GRAPH");

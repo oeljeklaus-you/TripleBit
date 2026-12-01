@@ -365,7 +365,9 @@ or `DatasetStore::Transaction::apply_sparql(request)`. A request may update
 different existing graphs in successive operations. Each operation targets the
 default graph, a fixed GRAPH IRI, or a WITH graph. WHERE sees earlier edits to
 its target, including edits made by the N-Triples API. An error rolls back the
-whole transaction. CLEAR SILENT GRAPH skips missing graphs. Managed requests
+whole transaction. CLEAR NAMED clears all named graphs and CLEAR ALL clears
+the default and named graphs. Both preserve the graph names. CLEAR SILENT
+GRAPH skips missing graphs. Managed requests
 support multiple fixed targets within a single INSERT DATA or DELETE DATA
 block. Repeated GRAPH blocks for the same graph share blank labels inside an
 INSERT DATA operation. A label shared by different target graphs is rejected

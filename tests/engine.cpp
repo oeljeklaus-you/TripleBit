@@ -1503,6 +1503,53 @@ void named_write_target() {
     }
 }
 
+std::array<Rows, 3> dataset_contents(const triplebit::Dataset& dataset) {
+    std::array<Rows, 3> result;
+    const std::array queries{
+        "SELECT ?s ?p ?o { ?s ?p ?o }",
+        "SELECT ?g ?s ?p ?o { GRAPH ?g { ?s ?p ?o } }",
+        "SELECT ?g { GRAPH ?g {} }"
+    };
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        auto& rows = result[i];
+        dataset.select(parse(queries[i]), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        std::sort(rows.begin(), rows.end());
+    }
+    return result;
+}
+
+void w3c_clear(const std::filesystem::path& suite, const std::filesystem::path& triples) {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const auto dataset = [&](const char* base, const char* g1, const char* g2) {
+        Dataset d(build(read(triples / base)));
+        d.add_graph("<http://example.org/g1>", build(read(triples / g1)));
+        d.add_graph("<http://example.org/g2>", build(read(triples / g2)));
+        return d;
+    };
+    // mf:result file assignments in W3C sparql11/clear/manifest.ttl.
+    struct Case { const char* request; const char* base; const char* g1; const char* g2; };
+    constexpr const char* base = "clear-default.nt", *g1 = "clear-g1.nt", *g2 = "clear-g2.nt", *empty = "empty.nt";
+    const Case cases[] = {
+        {"clear-default-01.ru", empty, g1, g2},
+        {"clear-graph-01.ru", base, empty, g2},
+        {"clear-named-01.ru", base, empty, empty},
+        {"clear-all-01.ru", empty, empty, empty}
+    };
+    for (const auto& test : cases) {
+        const TempDirectory temp;
+        const auto path = temp.path / "dataset";
+        DatasetStore::create(path, dataset(base, g1, g2));
+        auto tx = DatasetStore::begin(path);
+        std::istringstream request(read(suite / test.request));
+        tx.apply_sparql(request);
+        tx.commit();
+        if (dataset_contents(DatasetStore::open(path)) != dataset_contents(dataset(test.base, test.g1, test.g2)))
+            throw std::runtime_error(std::string(test.request) + ": reopened dataset differs from W3C result");
+        std::cout << test.request << ": passed\n";
+    }
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -1679,6 +1726,18 @@ void managed_dataset_sparql_updates() {
         require_error<std::logic_error>([&] { invalid.commit(); }, "failed multi-target DATA transaction is closed");
         require(read(root / "HEAD") == captured, "failed multi-target DATA leaves all graphs untouched");
     }
+    auto clear = DatasetStore::begin(root);
+    std::istringstream clear_request(
+        "PREFIX : <urn:> CLEAR SILENT NAMED; INSERT DATA { GRAPH :g { :s :p :temp } }; "
+        "CLEAR ALL; INSERT DATA { GRAPH :g { :s :p :final } }");
+    const auto previous = dataset_contents(DatasetStore::open(root));
+    const auto cleared = clear.apply_sparql(clear_request);
+    require(cleared.deleted == previous[0].size() + previous[1].size() + 1 && cleared.inserted == 2,
+            "aggregate CLEAR includes edits earlier in the same request");
+    clear.commit();
+    const auto emptied = dataset_contents(DatasetStore::open(root));
+    require(emptied[0].empty() && emptied[1] == Rows{{"<urn:g>", "<urn:s>", "<urn:p>", "<urn:final>"}} &&
+            emptied[2] == previous[2], "CLEAR keeps named graphs writable and preserves their names");
     auto noop = DatasetStore::begin(root);
     std::istringstream silent("CLEAR SILENT GRAPH <absent>");
     const auto head = read(root / "HEAD");
@@ -1800,21 +1859,7 @@ void managed_dataset_backup_restore() {
     std::istringstream removed("<urn:s> <urn:p> <urn:old> .");
     tx.apply("", removed, Store::Edit::Delete);
     tx.commit();
-    const auto capture = [](const Dataset& dataset) {
-        std::array<Rows, 3> result;
-        const std::array queries{
-            "SELECT ?s ?p ?o { ?s ?p ?o }",
-            "SELECT ?g ?s ?p ?o { GRAPH ?g { ?s ?p ?o } }",
-            "SELECT ?g { GRAPH ?g {} }"
-        };
-        for (std::size_t i = 0; i < queries.size(); ++i) {
-            auto& rows = result[i];
-            dataset.select(parse(queries[i]), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
-            std::sort(rows.begin(), rows.end());
-        }
-        return result;
-    };
-    const auto committed = capture(DatasetStore::open(source));
+    const auto committed = dataset_contents(DatasetStore::open(source));
     require(committed[0].size() == 1 && committed[1].size() == 2 &&
             committed[2] == Rows{{"<urn:empty>"}, {"<urn:named>"}},
             "capture default triples, named quads and the empty named graph");
@@ -1867,7 +1912,7 @@ void managed_dataset_backup_restore() {
     require(!std::filesystem::exists(restored), "interrupted restore can retry");
     crash_at(RecoveryStage::DatasetCopyPublished, [&] { DatasetStore::restore(moved, restored); });
     const auto view = DatasetStore::open(restored);
-    require(capture(view) == committed,
+    require(dataset_contents(view) == committed,
             "restore reproduces every triple, graph name and blank-node binding in the captured generation");
     require(view.ask(parse("ASK { <urn:s> <urn:p> <urn:committed> . GRAPH <urn:named> { "
                            "<urn:s> <urn:p> <urn:committed> . ?b <urn:label> \"name\"@en } }")) &&
@@ -3097,8 +3142,13 @@ void bounded_checkpoints() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "--w3c-clear") {
+            w3c_clear(argv[2], argv[3]);
+            return 0;
+        }
+        if (argc != 1) throw std::invalid_argument("expected --w3c-clear <suite> <ntriples-dir>");
         semantics();
         diagnostics();
         predicate_matrix();

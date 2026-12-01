@@ -16,13 +16,15 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
-      - name: Fetch pinned W3C SPARQL syntax fixtures
+      - name: Fetch pinned W3C SPARQL fixtures
         uses: actions/checkout@v4
         with:
           repository: w3c/rdf-tests
           ref: c68f23406f98e880073304552177a43836735e63
           path: build/w3c-rdf-tests
-          sparse-checkout: sparql/sparql11/syntax-query
+          sparse-checkout: |
+            sparql/sparql11/syntax-query
+            sparql/sparql11/clear
           persist-credentials: false
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
       - name: Verify bounded disk queries above the memory budget
@@ -44,6 +46,12 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          suite=build/w3c-rdf-tests/sparql/sparql11/clear
+          mkdir -p "$RUNNER_TEMP/w3c-clear"
+          for name in clear-default clear-g1 clear-g2 empty; do
+            "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/$name.ttl" > "$RUNNER_TEMP/w3c-clear/$name.nt"
+          done
+          build/triplebit_tests --w3c-clear "$suite" "$RUNNER_TEMP/w3c-clear"
 
   sanitizer:
     runs-on: ubuntu-latest

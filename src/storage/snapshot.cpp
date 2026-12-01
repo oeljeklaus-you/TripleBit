@@ -2436,18 +2436,31 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
-        std::erase_if(operations, [&](const auto& operation) {
-            return operation.silent && !state_->head.graphs.contains(operation.target_graph);
-        });
-        for (const auto& operation : operations) {
-            if (!state_->head.graphs.contains(operation.target_graph))
-                throw std::invalid_argument("unknown dataset graph: " + operation.target_graph);
-            if (operation.where && operation.where->has_dataset_clause())
+        const auto before = state_->result;
+        const auto execute = [&](const detail::UpdateOperation& op) {
+            detail::apply_updates(std::span(&op, 1), false,
+                [&](const std::string& graph, const Query& query, const auto& emit) { graph_view(graph).select(query, emit); },
+                [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); });
+        };
+        for (auto& op : operations) {
+            using Scope = detail::UpdateOperation::Scope;
+            if (op.scope != Scope::Graph) {
+                for (const auto& [name, entry] : state_->head.graphs) {
+                    if (name.empty() && op.scope == Scope::Named) continue;
+                    op.target_graph = name;
+                    execute(op);
+                }
+                continue;
+            }
+            if (!state_->head.graphs.contains(op.target_graph)) {
+                if (op.silent) continue;
+                throw std::invalid_argument("unknown dataset graph: " + op.target_graph);
+            }
+            if (op.where && op.where->has_dataset_clause())
                 throw std::invalid_argument("USING in managed dataset updates is not supported");
+            execute(op);
         }
-        return detail::apply_updates(operations, false,
-            [&](const std::string& graph, const Query& query, const auto& emit) { graph_view(graph).select(query, emit); },
-            [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); });
+        return {state_->result.deleted - before.deleted, state_->result.inserted - before.inserted};
     } catch (...) {
         rollback();
         throw;

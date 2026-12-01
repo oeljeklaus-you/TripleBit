@@ -121,7 +121,7 @@ std::string new_blank_scope() {
 
 }  // namespace
 
-Store::UpdateResult detail::apply_updates(const std::vector<UpdateOperation>& operations, bool disk,
+Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> operations, bool disk,
                                          const UpdateSelect& select, const UpdateApply& apply) {
     Store::UpdateResult result;
     std::optional<std::string> prefix;

@@ -6,6 +6,7 @@
 #include <functional>
 #include <iosfwd>
 #include <limits>
+#include <span>
 #include <string>
 
 namespace triplebit::detail {
@@ -23,6 +24,8 @@ struct UpdateOperation {
     std::vector<Query::Pattern> insert;
     std::optional<Query> where;
     std::string target_graph;
+    enum class Scope { Graph, Named, All };
+    Scope scope = Scope::Graph;
     bool silent = false;
 };
 
@@ -32,7 +35,7 @@ std::vector<UpdateOperation> parse_updates(std::istream& input, UpdateTargets ta
 
 using UpdateSelect = std::function<void(const std::string&, const Query&, const std::function<void(const Store::Row&)>&)>;
 using UpdateApply = std::function<std::uint64_t(const std::string&, std::istream&, Store::Edit)>;
-Store::UpdateResult apply_updates(const std::vector<UpdateOperation>& operations, bool disk,
+Store::UpdateResult apply_updates(std::span<const UpdateOperation> operations, bool disk,
                                   const UpdateSelect& select, const UpdateApply& apply);
 
 }  // namespace triplebit::detail
