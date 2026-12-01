@@ -3270,6 +3270,49 @@ void vector_retrieval() {
     require(original.nearest(query, 1).hits.front().resource == "<alpha>", "captured vector index remains isolated");
 }
 
+void hybrid_retrieval() {
+    const auto view = build(R"(<a> <label> "bus"@en .
+<a> <title> "bus"@en .
+<b> <label> "bus"@en .
+<c> <label> "rail"@en .
+<a> <vec> "[-1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+<b> <vec> "[1,1]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+<c> <vec> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+<b> <next> <hop> .
+<hop> <next> <end> .
+<end> <next> <b> .
+)");
+    const triplebit::HybridIndex index(view, "<vec>");
+    triplebit::HybridOptions opts;
+    opts.candidates = opts.limit = 2;
+    opts.depth = opts.edges = 8;
+    opts.expand_predicate = "<next>";
+    const std::array vector{1.0F, 0.0F};
+    const auto hits = index.search("bus", vector, opts);
+    require(hits.size() == 2 && hits[0].resource == "<b>" && hits[1].resource == "<a>" &&
+            hits[0].text_rank == 2 && hits[0].vector_rank == 2 && hits[0].text->predicate == "<label>" &&
+            hits[0].embedding->object.starts_with("\"[1,1]\"") && hits[0].graph.size() == 3,
+            "unique-resource fusion returns both provenance statements and terminates cycles");
+    const auto& edge = hits[0].graph.back();
+    require(edge.depth == 3 && edge.subject == "<end>" && edge.predicate == "<next>" && edge.object == "<b>",
+            "expanded evidence preserves RDF terms and hop count");
+    opts.edges = 1;
+    opts.vector_budget = 3;
+    auto filter = parse("SELECT ?label ?resource { ?resource <label> ?label . FILTER(?resource = <b>) }");
+    opts.filter = &filter;
+    const auto filtered = index.search("bus", vector, opts);
+    require(filtered.size() == 1 && filtered[0].graph.size() == 1, "SPARQL intersection and expansion edge cap");
+    opts.edges = 10;
+    opts.depth = 1;
+    require(index.search("bus", {}, opts).at(0).graph.size() == 1, "depth caps lexical-only search");
+    opts.depth = 0;
+    const auto dense = index.search("", vector, opts);
+    require(dense.size() == 1 && dense[0].graph.empty() && !dense[0].text && dense[0].cosine > 0,
+            "vector-only search and zero-depth expansion");
+    filter = parse("ASK { ?s ?p ?o }");
+    require_error<std::invalid_argument>([&] { index.search("bus", vector, opts); }, "invalid filter shape rejected");
+}
+
 void text_retrieval() {
     using triplebit::Store;
     using triplebit::TextIndex;
@@ -4062,6 +4105,7 @@ int main(int argc, char** argv) {
         parallel_id_counts();
         vector_retrieval();
         text_retrieval();
+        hybrid_retrieval();
         parallel_joins();
         differential();
         sparql_algebra();

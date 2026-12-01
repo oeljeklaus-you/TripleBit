@@ -45,15 +45,52 @@ struct TextSearchResult {
 };
 
 class TextIndex {
+    TextSearchResult rank(std::string_view query, std::size_t limit, std::string_view language, bool unique) const;
 public:
     explicit TextIndex(const Store& view, std::string_view predicate = {});
     std::size_t size() const;
     TextSearchResult search(std::string_view query, std::size_t limit,
                             std::string_view language = {}) const;
+    // Return the highest-scoring statement per distinct resource.
+    TextSearchResult search_resources(std::string_view query, std::size_t limit,
+                                      std::string_view language = {}) const;
 
 private:
     struct Impl;
     std::shared_ptr<const Impl> index_;
+};
+
+struct GraphEvidence {
+    std::string subject, predicate, object;
+    std::size_t depth;
+};
+
+struct HybridOptions {
+    std::size_t limit = 10, candidates = 32, vector_budget = 0;
+    std::size_t depth = 1, edges = 16;
+    std::string language, expand_predicate;
+    const Query* filter = nullptr;
+};
+
+struct HybridHit {
+    std::string resource;
+    double score = 0, cosine = 0;
+    std::size_t text_rank = 0, vector_rank = 0;
+    std::optional<TextHit> text;
+    std::optional<GraphEvidence> embedding;
+    std::vector<GraphEvidence> graph;
+};
+
+class HybridIndex {
+public:
+    HybridIndex(const Store& view, std::string embedding_predicate, std::string_view text_predicate = {});
+    std::vector<HybridHit> search(std::string_view text, std::span<const float> vector,
+                                  const HybridOptions& options = {}) const;
+private:
+    Store view_;
+    std::string embedding_;
+    VectorIndex vectors_;
+    TextIndex text_;
 };
 
 }  // namespace triplebit

@@ -113,6 +113,14 @@ TextIndex::TextIndex(const Store& view, std::string_view predicate) {
 std::size_t TextIndex::size() const { return index_->docs.size(); }
 
 TextSearchResult TextIndex::search(std::string_view query, std::size_t limit, std::string_view language) const {
+    return rank(query, limit, language, false);
+}
+
+TextSearchResult TextIndex::search_resources(std::string_view query, std::size_t limit, std::string_view language) const {
+    return rank(query, limit, language, true);
+}
+
+TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std::string_view language, bool unique) const {
     TextSearchResult result;
     if (!limit || !size()) return result;
     std::vector<std::string> words;
@@ -134,14 +142,24 @@ TextSearchResult TextIndex::search(std::string_view query, std::size_t limit, st
             scores[posting.id] += idf * posting.frequency * (k1 + 1) / (posting.frequency + normalizer);
         }
     }
-    result.matched = scores.size();
-    std::vector<std::pair<std::size_t, double>> ranking(scores.begin(), scores.end());
     const auto better = [&](const auto& a, const auto& b) {
         if (a.second != b.second) return a.second > b.second;
         const auto& x = index_->docs[a.first];
         const auto& y = index_->docs[b.first];
         return std::tie(x.resource, x.predicate, x.literal) < std::tie(y.resource, y.predicate, y.literal);
     };
+    using Entry = std::pair<std::size_t, double>;
+    std::vector<Entry> ranking;
+    if (unique) {
+        std::unordered_map<std::string_view, Entry> best;
+        for (const auto& entry : scores) {
+            auto [it, inserted] = best.emplace(index_->docs[entry.first].resource, entry);
+            if (!inserted && better(entry, it->second)) it->second = entry;
+        }
+        ranking.reserve(best.size());
+        for (const auto& item : best) ranking.push_back(item.second);
+    } else ranking.assign(scores.begin(), scores.end());
+    result.matched = ranking.size();
     const auto n = std::min(limit, ranking.size());
     std::partial_sort(ranking.begin(), ranking.begin() + n, ranking.end(), better);
     for (std::size_t i = 0; i < n; ++i) {

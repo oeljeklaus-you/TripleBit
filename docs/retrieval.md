@@ -73,3 +73,34 @@ The `triplebit_retrieval_bench` target runs eight fixed relevance judgments
 in English, French, Chinese and Japanese over 1,008 statements, including
 1,000 distractors. This Linux run measured nDCG@5 of 1.0, a 3.64 ms index
 build and 45.59 µs warm query p95 across 160 requests.
+
+## Hybrid search and graph evidence
+
+```sh
+triplebit hybrid-search graph.tb '<urn:embedding>' '[1,0]' 'train station' \
+  --text-predicate '<urn:label>' --filter eligible.rq --expand '<urn:source>' \
+  --candidates 32 --limit 5 --depth 2 --edges 8
+```
+
+`eligible.rq` can contain `SELECT ?resource { ?resource <urn:public> true }`.
+`HybridIndex` searches one captured default graph. It takes the best matching
+statement for each lexical resource and the top cosine results, up to the
+candidate window in each channel. Each channel contributes 1/(60+rank).
+SPARQL restricts this union to the projected resources. A restrictive filter
+can return fewer than the requested limit. Ties use RDF resource spelling.
+Set a vector visit budget for approximate search, use `-` in place of a query
+vector for lexical-only retrieval, or an empty search string for vector-only.
+
+Each CLI hit lists the resource and fused score. Its text and vector records
+include channel rank, score, source predicate and original RDF object.
+Edge records carry the seed resource, hop count and full source triple.
+Breadth-first expansion follows outgoing edges of the chosen predicate (all
+predicates by default); each subject is visited once per seed. Both bounds
+apply per seed. A zero depth or edge limit suppresses expansion.
+
+The retrieval benchmark includes four labeled multilingual cases where the
+best lexical and vector candidates disagree, and 1,000 distractors. It checks
+source statements, the SPARQL intersection and two-hop provenance on every
+run. This Linux run measured nDCG@2 of 1.0, an 8.77 ms index build and
+16.96 µs end-to-end warm p95 over 160 requests. These are synthetic ranking
+fixtures with one judged relevant resource per topic.

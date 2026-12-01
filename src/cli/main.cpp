@@ -31,6 +31,9 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit analyze <database.tb>\n"
+        << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
+        << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
+        << "    [--expand <iri>] [--depth N] [--edges N]\n"
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit verify <database.tb>\n"
@@ -439,6 +442,45 @@ int main(int argc, char** argv) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
+        } else if (command == "hybrid-search" && argc >= 6) {
+            triplebit::HybridOptions opts;
+            std::optional<triplebit::Query> filter;
+            std::string text_predicate;
+            std::map<std::string_view, std::string_view> args;
+            for (int i = 6; i < argc; i += 2) {
+                if (i + 1 == argc || !args.emplace(argv[i], argv[i+1]).second)
+                    throw std::invalid_argument("missing or duplicate hybrid-search option");
+            }
+            for (const auto& [key, value] : args) {
+                if (key == "--text-predicate") text_predicate = value;
+                else if (key == "--lang") opts.language = value;
+                else if (key == "--expand") opts.expand_predicate = value;
+                else if (key == "--filter") {
+                    with_input(value, [&](std::istream& input) { filter = triplebit::parse_query(input); });
+                    opts.filter = &*filter;
+                } else {
+                    const auto n = value == "0" ? 0 : number_option(value, std::numeric_limits<std::size_t>::max(),
+                                                                      "expected nonnegative size");
+                    if (key == "--limit") opts.limit = n;
+                    else if (key == "--candidates") opts.candidates = n;
+                    else if (key == "--vector-budget") opts.vector_budget = n;
+                    else if (key == "--depth") opts.depth = n;
+                    else if (key == "--edges") opts.edges = n;
+                    else throw std::invalid_argument("unknown hybrid-search option");
+                }
+            }
+            const auto vector = std::string_view(argv[4]) == "-" ? std::vector<float>{} : triplebit::parse_vector(argv[4]);
+            const triplebit::HybridIndex index(triplebit::Store::open(argv[2]), argv[3], text_predicate);
+            for (const auto& hit : index.search(argv[5], vector, opts)) {
+                std::cout << "hit\t" << hit.resource << '\t' << std::setprecision(17) << hit.score << '\n';
+                if (hit.text) std::cout << "text\t" << hit.resource << '\t' << hit.text_rank << '\t' << hit.text->score
+                    << '\t' << hit.text->predicate << '\t' << hit.text->literal << '\n';
+                if (hit.embedding) std::cout << "vector\t" << hit.resource << '\t' << hit.vector_rank << '\t'
+                    << hit.cosine << '\t' << hit.embedding->predicate << '\t' << hit.embedding->object << '\n';
+                for (const auto& edge : hit.graph)
+                    std::cout << "edge\t" << hit.resource << '\t' << edge.depth << '\t' << edge.subject
+                              << '\t' << edge.predicate << '\t' << edge.object << '\n';
+            }
         } else if (command == "text-search" && argc >= 4) {
             std::optional<std::size_t> limit;
             std::optional<std::string_view> language, predicate;
