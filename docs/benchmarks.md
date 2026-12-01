@@ -293,3 +293,15 @@ The Linux x86-64 run consumed 1,563 batches. Global non-DISTINCT COUNT
 reduces one validity mask per expression. Unbound terms and expression
 errors clear the corresponding lanes. The engine regression crosses two full
 batches and a partial one with unbound, numeric, zero and string inputs.
+
+### Grouped COUNT batches
+
+Use `tests/benchmark_counts.py` with `--grouped` and a scalar binary built
+from `e4c87bdf`. The 100,000 rows interleave 128 group keys. Each run checks
+all three counts per key, including a missing binding. Eager execution
+intersects expression validity and group membership masks. The bounded
+reader sorts groups externally and flushes the last partial batch per key.
+On Linux x86-64, the eager reader processed 2.81 million rows/s with either
+kernel. The bounded reader processed 417,000 rows/s with scalar counts and
+373,000 with batched counts on this run. Peak RSS was 32.25/32.32 MiB
+(eager scalar/batch) and 12.75 MiB for both bounded runs.

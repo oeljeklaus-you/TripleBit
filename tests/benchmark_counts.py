@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure global COUNT on the scalar baseline and the batch-enabled build."""
+"""Measure global or grouped COUNT on the scalar baseline and the batch-enabled build."""
 
 import argparse
 from pathlib import Path
@@ -16,6 +16,7 @@ def main():
     parser.add_argument("scalar", type=Path)
     parser.add_argument("batched", type=Path)
     parser.add_argument("--rows", type=int, default=100000)
+    parser.add_argument("--grouped", action="store_true", help="group input by its 128 object keys")
     args = parser.parse_args()
     if args.rows < 1:
         parser.error("--rows must be positive")
@@ -26,20 +27,30 @@ def main():
             for i in range(args.rows):
                 f.write(f"<s{i}> <p> <o{i % 128}> .\n")
         subprocess.run([args.scalar.resolve(), "build", nt, db], check=True, capture_output=True)
-        query.write_text("SELECT (COUNT(*) AS ?n) (COUNT(?o) AS ?bound) (COUNT(?missing) AS ?unbound) { ?s <p> ?o }")
-        expected = "\t".join(f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>' for n in (args.rows, args.rows, 0))
+        counts = "(COUNT(*) AS ?n) (COUNT(?o) AS ?bound) (COUNT(?missing) AS ?unbound)"
+        def expected_counts(n):
+            return "\t".join(f'"{v}"^^<http://www.w3.org/2001/XMLSchema#integer>' for v in (n, n, 0))
+        if args.grouped:
+            query.write_text(f"SELECT ?o {counts} {{ ?s <p> ?o }} GROUP BY ?o")
+            sizes = [1 + (args.rows - i - 1) // 128 for i in range(min(128, args.rows))]
+            expected = sorted(f"<o{i}>\t" + expected_counts(n) for i, n in enumerate(sizes))
+        else:
+            query.write_text(f"SELECT {counts} {{ ?s <p> ?o }}")
+            sizes = [args.rows]
+            expected = [expected_counts(args.rows)]
         print("reader\tkernel\trows_per_s\tpeak_RSS_MiB\tbatches")
         for mode, flags in (("eager", []), ("disk", ["--memory-mib", "1"])):
             for kernel, cli in (("scalar", args.scalar), ("batched", args.batched)):
                 times, memory = [], []
                 for _ in range(5):
                     _, rss, _, _, _, ns = measure([str(cli.resolve()), "profile", str(db), str(query), *flags], result)
-                    if result.read_text().strip() != expected or not ns:
+                    if sorted(result.read_text().splitlines()) != expected or not ns:
                         raise AssertionError((mode, kernel, result.read_text()))
                     profile = result.with_suffix(".stderr").read_text()
                     count = re.search(r"\bcount_batches=(\d+)", profile)
                     batches = int(count[1]) if count else 0
-                    if batches != ((args.rows + 63) // 64 if kernel == "batched" else 0):
+                    target = sum((n + 63) // 64 for n in sizes) if mode == "disk" else (args.rows + 63) // 64
+                    if batches != (target if kernel == "batched" else 0):
                         raise AssertionError(profile)
                     times.append(ns)
                     memory.append(rss)

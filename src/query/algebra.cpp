@@ -1187,6 +1187,52 @@ struct AggregateGroup {
 
     Binding values;
     std::pmr::vector<Accumulator> accumulators;
+    std::uint64_t count_lanes = 0;
+};
+
+// Rows in a batch may belong to different hash groups. Disk grouping flushes
+// each finished key before releasing its accumulator.
+class CountBatch {
+public:
+    CountBatch(const std::vector<Query::Aggregate>& specs, Memory* memory, QueryProfile::AlgebraProfile* stats)
+        : specs_(specs), memory_(memory), stats_(stats), valid_(specs.size(), 0, memory) {}
+
+    void add(AggregateGroup& group, const Binding& row) {
+        const auto bit = std::uint64_t{1} << lanes_;
+        if (!group.count_lanes) groups_[group_count_++] = &group;
+        group.count_lanes |= bit;
+        for (std::size_t col = 0; col < specs_.size(); ++col) {
+            if (specs_[col].star) continue;
+            const auto& expr = specs_[col].expression;
+            const bool present = expr.op == Op::Term ? resolve(expr.term, row).has_value()
+                                                     : expression(expr, row, memory_).has_value();
+            if (present) valid_[col] |= bit;
+        }
+        if (++lanes_ == 64) flush();
+    }
+
+    void flush() {
+        if (!lanes_) return;
+        for (std::size_t i = 0; i < group_count_; ++i) {
+            auto& group = *groups_[i];
+            for (std::size_t col = 0; col < specs_.size(); ++col) {
+                const auto mask = specs_[col].star ? group.count_lanes : (valid_[col] & group.count_lanes);
+                group.accumulators[col].add_count(std::popcount(mask));
+            }
+            group.count_lanes = 0;
+        }
+        if (stats_) ++stats_->count_batches;
+        std::fill(valid_.begin(), valid_.end(), 0);
+        group_count_ = lanes_ = 0;
+    }
+
+private:
+    const std::vector<Query::Aggregate>& specs_;
+    Memory* memory_;
+    QueryProfile::AlgebraProfile* stats_;
+    std::pmr::vector<std::uint64_t> valid_;
+    std::array<AggregateGroup*, 64> groups_;
+    unsigned lanes_ = 0, group_count_ = 0;
 };
 
 void describe(const Query::Group& group, QueryPlan& plan);
@@ -1645,9 +1691,14 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 if (const auto term = bound(row, name)) group.values.try_emplace(name, *term);
             });
         };
+        std::optional<CountBatch> counts;
+        if (!query.aggregates.empty() && std::all_of(query.aggregates.begin(), query.aggregates.end(),
+                [](const auto& spec) { return spec.kind == Query::Aggregate::Kind::Count && !spec.distinct; }))
+            counts.emplace(query.aggregates, &memory, stats);
         std::uint64_t aggregate_ordinal = 0;
         const auto accumulate = [&](AggregateGroup& group, const Binding& row) {
             auto work = clock.measure(Phase::Aggregate);
+            if (counts) return counts->add(group, row);
             auto* values = distinct_values ? &*distinct_values : nullptr;
             for (std::size_t i = 0; i < group.accumulators.size(); ++i) {
                 evaluator.check();
@@ -1713,35 +1764,10 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
-        const bool batch_counts = !explicit_group && std::all_of(query.aggregates.begin(), query.aggregates.end(),
-            [](const auto& spec) { return spec.kind == Query::Aggregate::Kind::Count && !spec.distinct; });
-        if (batch_counts) {
+        if (!explicit_group && counts) {
             AggregateGroup group(&memory, query.aggregates);
-            std::pmr::vector<std::uint64_t> valid(query.aggregates.size(), 0, &memory);
-            unsigned lanes = 0;
-            const auto flush = [&] {
-                if (!lanes) return;
-                for (std::size_t col = 0; col < valid.size(); ++col) {
-                    group.accumulators[col].add_count(query.aggregates[col].star ? lanes : std::popcount(valid[col]));
-                    valid[col] = 0;
-                }
-                if (stats) ++stats->count_batches;
-                lanes = 0;
-            };
-            group_input([&](const Binding& row) {
-                auto work = clock.measure(Phase::Aggregate);
-                for (std::size_t col = 0; col < valid.size(); ++col) {
-                    const auto& spec = query.aggregates[col];
-                    if (spec.star) continue;
-                    const auto& expr = spec.expression;
-                    const bool present = expr.op == Op::Term ? resolve(expr.term, row).has_value()
-                                                              : expression(expr, row, &memory).has_value();
-                    if (present) valid[col] |= std::uint64_t{1} << lanes;
-                }
-                if (++lanes == 64) flush();
-                return false;
-            });
-            flush();
+            group_input([&](const Binding& row) { accumulate(group, row); return false; });
+            counts->flush();
             if (stats) stats->aggregate_groups = 1;
             if (emit_group(group)) {
                 finish_graph();
@@ -1794,6 +1820,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 const auto key = next_part(data);
                 const bool new_group = !active || active_key != key;
                 if (new_group) {
+                    if (counts) counts->flush();
                     if (active && emit_group(*active)) return stopped = true;
                     active.emplace(&memory, query.aggregates);
                     active_key = key;
@@ -1808,6 +1835,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 accumulate(*active, row);
                 return false;
             });
+            if (counts) counts->flush();
             merging.finish();
             if (stopped || (active && emit_group(*active))) {
                 finish_graph();
@@ -1823,6 +1851,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 accumulate(group->second, row);
                 return false;
             });
+            if (counts) counts->flush();
             if (stats) stats->aggregate_groups = groups.size();
             while (!groups.empty()) {
                 auto node = groups.extract(groups.begin());

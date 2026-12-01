@@ -3028,6 +3028,18 @@ void column_scan_batches() {
         require(run(reader, counts) == Rows{{integer(132), integer(99), integer(33)}} &&
                 profile.algebra.count_batches == 3, "batched counts preserve unbound and error lanes");
     }
+    std::string grouped_text = "SELECT ?g (COUNT(*) AS ?n) (COUNT(?x) AS ?b) (COUNT(1/?x) AS ?v) { VALUES (?g ?x) { ";
+    for (unsigned i = 0; i < 70; ++i) grouped_text += "(<a> 2) (<b> 0) (UNDEF UNDEF) ";
+    const auto grouped_query = parse(grouped_text + "} } GROUP BY ?g");
+    const std::string seventy = "\"70\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const std::string zero = "\"0\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const Rows grouped_expected{{"", seventy, zero, zero}, {"<a>", seventy, seventy, seventy},
+                                {"<b>", seventy, seventy, zero}};
+    for (const auto& reader : {Store::open(path), Store::open_disk(path, 1024 * 1024)}) {
+        const auto profile = reader.profile(grouped_query, [](const auto&) {});
+        require(run(reader, grouped_query) == grouped_expected && profile.algebra.count_batches >= 4 &&
+                profile.algebra.aggregate_groups == 3, "group masks separate interleaved and unbound keys");
+    }
     for (unsigned version = 0; version < 2; ++version) {
         check(Store::open(path));
         check(Store::open_disk(path, 1024 * 1024));
