@@ -15,7 +15,7 @@ supported SPARQL subset shown below. Embedded callers can include
 | `WHERE` | Optional with both query forms. Braces are required. Separate patterns with a dot. A final dot is optional. |
 | `PREFIX` | Basic prefixed names, including an empty prefix name. The declaration goes before the query form. Prefixes expand to lexical IRI tokens. |
 | `a` | In predicate position, expands to the standard RDF type IRI. |
-| `LIMIT` | An unsigned integer after the closing brace. `LIMIT 0` returns no rows for SELECT and `false` for ASK. Result order is unspecified, including under LIMIT. |
+| `LIMIT` | An unsigned integer after the group or its solution modifiers. `LIMIT 0` returns no rows for SELECT and `false` for ASK. Without ORDER BY, the selected rows may depend on execution order. |
 
 A triple pattern accepts variables in any of its three positions. The same
 variable must bind to the same lexical term at every occurrence. A missing
@@ -33,11 +33,85 @@ SELECT DISTINCT ?person WHERE {
 LIMIT 10
 ```
 
-The supported subset covers fixed-length traversal written as explicit
-triple patterns. `FILTER`, `OPTIONAL`, `UNION`, `ORDER BY`,
-`OFFSET`, aggregation, property paths, named graphs and SPARQL Update
-syntax are currently outside this subset. Query blank node labels are
-rejected. Use the CLI's `insert`, `delete` and `update` commands for writes.
+## Filters, optional patterns and aggregation
+
+```sparql
+PREFIX ex: <urn:>
+SELECT ?team (COUNT(?nickname) AS ?named) WHERE {
+  ?person ex:team ?team .
+  OPTIONAL { ?person ex:nickname ?nickname . }
+  FILTER (?team != ex:archived)
+}
+GROUP BY ?team
+ORDER BY DESC(?named) ?team
+LIMIT 10
+```
+
+- `FILTER` supports term comparisons, `!`, `&&`, `||`, and
+  `BOUND`, `isIRI`, `isBlank`, `isLiteral`, `isNumeric`, `sameTerm`,
+  `LANG`, `LANGMATCHES`, `DATATYPE` and `STR`. Evaluation errors discard
+  the solution unless a boolean short circuit produces a result.
+- `OPTIONAL` preserves unmatched left-side bindings. An unbound TSV
+  column is empty, and a bound empty string is printed as `""`.
+- `ORDER BY` accepts multiple keys, `ASC` and `DESC`. It can sort by
+  variables outside the projection. Sorting precedes projection deduplication
+  and LIMIT. Ties can appear in any order.
+- Aggregates use `(FUNCTION(expression) AS ?name)`. Supported functions
+  are `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `SAMPLE` and
+  `GROUP_CONCAT`. Aggregate DISTINCT, `COUNT(*)`, and `GROUP BY`
+  variables are supported. Grouped queries use explicit projections.
+- Value comparisons cover integers and their bounded XSD subtypes, decimals,
+  float, double, boolean, strings and supported calendar literals. Integers
+  and decimals compare and sum using their digits. Decimal AVG generates
+  up to 64 fractional digits beyond the input scale. Supported date and
+  date-time literals use four-digit years. Zoned comparisons normalize
+  offsets, and mixed zoned/unzoned comparisons produce a type error.
+  Typed lexicals remain intact in the stored graph. Basic matching still
+  uses lexical identity, and `sameTerm` checks RDF term identity in filters.
+
+These queries use the serial algebra executor and appear as `algebra` in
+EXPLAIN and PROFILE. On disk stores, sort, grouping and path traversal
+allocate from the query budget and report an error when it is exhausted.
+Algebra rows borrow their string views during each callback.
+
+## Named graphs and property paths
+
+A dataset supplies the default graph as the database argument and maps
+named graphs to separate snapshots. Use C++ `Dataset::add_graph` or repeat
+`--named-graph '<iri>' path.tb` on the CLI.
+
+```sh
+triplebit query default.tb query.rq --named-graph '<urn:people>' people.tb
+```
+
+`GRAPH <urn:people> { ... }` selects a named graph and
+`GRAPH ?g { ... }` enumerates named graphs. Blank nodes are scoped to
+their source graph. Patterns outside GRAPH evaluate against the default
+graph. A dataset opens each snapshot independently.
+
+Paths accept sequence `/`, inverse `^`, and single-edge repetition
+`*`, `+`, or `?`. A repeated path reports each reachable endpoint
+once per start, even in a cycle. Fixed sequences preserve multiplicity
+through different intermediate nodes. Examples are `?x ex:p/ex:q ?y`,
+`?x ^ex:p ?y` and `?x ex:p+ ?y`.
+
+Query blank node labels, UNION, HAVING, OFFSET, and parenthesized or
+alternative paths are outside this subset.
+
+## SPARQL Update
+
+```sh
+triplebit sparql-update graph.tb request.ru
+```
+
+Supported write forms are `INSERT DATA`, `DELETE DATA`,
+`DELETE WHERE`, and `DELETE { ... } INSERT { ... } WHERE { ... }`
+with either template permitted on its own. A semicolon-separated request
+runs in order and commits atomically through the WAL. Later operations
+can see earlier operations in the same request. DATA blocks require ground
+triples. INSERT allocates fresh blank nodes for template labels.
+The request operates on the default graph of the selected snapshot.
+Use a named graph's snapshot path to update that graph separately.
 
 ## Triple input
 

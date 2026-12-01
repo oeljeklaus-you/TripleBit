@@ -4,6 +4,9 @@
 
 ### Database behavior
 
+- Added FILTER, OPTIONAL, ORDER BY, GROUP BY and typed aggregates.
+  Added named snapshot queries, property paths and transactional SPARQL Update.
+
 - Added incremental WAL commits, explicit transactions with rollback, and
   crash recovery. Added checkpoints and a bounded WAL overlay for disk reads.
 

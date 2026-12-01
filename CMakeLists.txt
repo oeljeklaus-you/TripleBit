@@ -3,7 +3,7 @@ project(TripleBit VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
-add_library(triplebit_core syntax.cpp storage.cpp scan.cpp parallel_scan.cpp query_workers.cpp execution.cpp snapshot.cpp)
+add_library(triplebit_core syntax.cpp storage.cpp scan.cpp parallel_scan.cpp query_workers.cpp execution.cpp algebra.cpp rdf_value.cpp sparql_update.cpp snapshot.cpp)
 target_link_libraries(triplebit_core PUBLIC Threads::Threads)
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
 target_include_directories(triplebit_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

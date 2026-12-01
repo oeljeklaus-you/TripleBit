@@ -2,7 +2,7 @@
 
 TripleBit is an embedded C++20 RDF database based on the
 Triple Matrix design in the TripleBit paper. It loads a graph from a triple
-stream, stores it in a durable snapshot, runs SPARQL basic graph patterns
+stream, stores it in a durable snapshot, runs indexed SPARQL queries
 and supports batched insertions, deletions and atomic updates. Queries default
 to one thread. Eligible scans can decode chunks in parallel.
 
@@ -72,9 +72,13 @@ The writer produces v4 snapshots and the eager reader accepts v1–v4.
 An edit commits only its changes to the write-ahead log (WAL). Use
 `build/triplebit checkpoint graph.tb` to fold committed changes into the
 base snapshot. [Transactions and recovery](docs/snapshot-format.md#publication-and-recovery)
-The query subset covers basic graph patterns,
-`SELECT`, `DISTINCT`, `ASK`, `LIMIT` and prefixes. Query output order
-is unspecified.
+Queries without ORDER BY have unspecified output order.
+
+## SPARQL operators and updates
+
+TripleBit supports FILTER, OPTIONAL, ORDER BY, grouping and aggregates,
+typed value comparisons, named snapshots, property paths and transactional
+SPARQL Update. [Supported SPARQL syntax](docs/query-language.md)
 
 ## Documentation
 

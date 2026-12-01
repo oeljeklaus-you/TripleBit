@@ -1,0 +1,474 @@
+#include "rdf_value.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
+
+namespace triplebit::detail {
+namespace {
+
+constexpr std::string_view lang_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
+
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+bool case_equal(std::string_view left, std::string_view right) {
+    const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; };
+    return left.size() == right.size() &&
+           std::equal(left.begin(), left.end(), right.begin(), [&](char a, char b) { return fold(a) == fold(b); });
+}
+
+struct Decimal {
+    std::string_view whole, fraction;
+    bool negative;
+};
+
+Decimal decimal(std::string_view text) {
+    bool negative = text.starts_with('-');
+    if (negative || text.starts_with('+')) text.remove_prefix(1);
+    const auto dot = text.find('.');
+    auto whole = text.substr(0, dot);
+    auto fraction = dot == std::string_view::npos ? std::string_view{} : text.substr(dot + 1);
+    while (whole.starts_with('0')) whole.remove_prefix(1);
+    while (fraction.ends_with('0')) fraction.remove_suffix(1);
+    return {whole, fraction, negative && (!whole.empty() || !fraction.empty())};
+}
+
+int compare_decimal(std::string_view left, std::string_view right) {
+    const auto a = decimal(left);
+    const auto b = decimal(right);
+    if (a.negative != b.negative) return a.negative ? -1 : 1;
+    int order = a.whole.size() < b.whole.size() ? -1 : a.whole.size() > b.whole.size() ? 1 : 0;
+    if (!order) order = a.whole.compare(b.whole);
+    if (!order) order = a.fraction.compare(b.fraction); // Trailing zeros have been removed.
+    return a.negative ? -order : order;
+}
+
+Text decimal_digits(Decimal d, std::size_t scale, std::pmr::memory_resource* memory) {
+    Text digits(d.whole, memory);
+    digits += d.fraction;
+    digits.append(scale - d.fraction.size(), '0');
+    const auto first = digits.find_first_not_of('0');
+    if (first == Text::npos) return Text("0", memory);
+    digits.erase(0, first);
+    return digits;
+}
+
+bool numeric_lexical(std::string_view text, RdfKind kind) {
+    if (text.starts_with('+') || text.starts_with('-')) text.remove_prefix(1);
+    std::size_t i = 0;
+    const auto digits = [&] {
+        const auto start = i;
+        while (i < text.size() && digit(text[i])) ++i;
+        return i != start;
+    };
+    const bool whole = digits();
+    bool fraction = false;
+    if (kind != RdfKind::Integer && i < text.size() && text[i] == '.') {
+        ++i;
+        fraction = digits();
+    }
+    if (!whole && !fraction) return false;
+    if (kind >= RdfKind::Float && i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-')) ++i;
+        if (!digits()) return false;
+    }
+    return i == text.size();
+}
+
+bool integer_range(std::string_view type, std::string_view value) {
+    struct Range { std::string_view name, min, max; };
+    constexpr Range ranges[] {
+        {"integer", "", ""}, {"nonPositiveInteger", "", "0"}, {"negativeInteger", "", "-1"},
+        {"nonNegativeInteger", "0", ""}, {"positiveInteger", "1", ""},
+        {"byte", "-128", "127"}, {"short", "-32768", "32767"},
+        {"int", "-2147483648", "2147483647"}, {"long", "-9223372036854775808", "9223372036854775807"},
+        {"unsignedByte", "0", "255"}, {"unsignedShort", "0", "65535"},
+        {"unsignedInt", "0", "4294967295"}, {"unsignedLong", "0", "18446744073709551615"}
+    };
+    for (const auto& r : ranges) {
+        if (r.name == type) return (r.min.empty() || compare_decimal(value, r.min) >= 0) &&
+                                  (r.max.empty() || compare_decimal(value, r.max) <= 0);
+    }
+    return false;
+}
+
+bool calendar(RdfValue& value) {
+    auto text = value.lexical;
+    const auto fixed = [&](std::size_t width) -> std::optional<unsigned> {
+        if (text.size() < width || !std::all_of(text.begin(), text.begin() + width, digit)) return std::nullopt;
+        unsigned number = 0;
+        std::from_chars(text.data(), text.data() + width, number);
+        text.remove_prefix(width);
+        return number;
+    };
+    const auto punctuation = [&](char c) {
+        if (!text.starts_with(c)) return false;
+        text.remove_prefix(1);
+        return true;
+    };
+    const auto year = fixed(4);
+    if (!year || *year == 0 || !punctuation('-')) return false;
+    const auto month = fixed(2);
+    if (!month || !punctuation('-')) return false;
+    const auto day = fixed(2);
+    if (!day) return false;
+    using namespace std::chrono;
+    const year_month_day date{std::chrono::year(static_cast<int>(*year)),
+                              std::chrono::month(*month), std::chrono::day(*day)};
+    if (!date.ok()) return false;
+    auto seconds = duration_cast<std::chrono::seconds>(sys_days(date).time_since_epoch()).count();
+    if (value.kind == RdfKind::DateTime) {
+        if (!punctuation('T')) return false;
+        const auto hours = fixed(2);
+        if (!hours || *hours > 24 || !punctuation(':')) return false;
+        const auto minutes = fixed(2);
+        if (!minutes || *minutes > 59 || !punctuation(':')) return false;
+        const auto second = fixed(2);
+        if (!second || *second > 59) return false;
+        if (punctuation('.')) {
+            const auto end = std::find_if_not(text.begin(), text.end(), digit);
+            if (end == text.begin()) return false;
+            value.time_fraction = text.substr(0, end - text.begin());
+            text.remove_prefix(value.time_fraction.size());
+            while (value.time_fraction.ends_with('0')) value.time_fraction.remove_suffix(1);
+        }
+        if (*hours == 24 && (*minutes != 0 || *second != 0 || !value.time_fraction.empty())) return false;
+        seconds += *hours * 3600 + *minutes * 60 + *second;
+    }
+    if (punctuation('Z')) value.zoned = true;
+    else if (text.starts_with('+') || text.starts_with('-')) {
+        const bool negative = text.front() == '-';
+        text.remove_prefix(1);
+        const auto hours = fixed(2);
+        if (!hours || *hours > 14 || !punctuation(':')) return false;
+        const auto minutes = fixed(2);
+        if (!minutes || *minutes > 59 || (*hours == 14 && *minutes != 0)) return false;
+        const auto offset = static_cast<int>(*hours * 3600 + *minutes * 60);
+        seconds += negative ? offset : -offset;
+        value.zoned = true;
+    }
+    value.number = seconds;
+    return text.empty();
+}
+
+void unicode(Text& out, unsigned codepoint) {
+    if (codepoint < 0x80) out.push_back(static_cast<char>(codepoint));
+    else if (codepoint < 0x800) {
+        out.push_back(static_cast<char>(0xc0 | (codepoint >> 6)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    } else if (codepoint < 0x10000) {
+        out.push_back(static_cast<char>(0xe0 | (codepoint >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    } else {
+        out.push_back(static_cast<char>(0xf0 | (codepoint >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3f)));
+    }
+}
+
+int rank(RdfKind kind) {
+    if (kind == RdfKind::Invalid) return 0;
+    if (kind == RdfKind::Blank) return 1;
+    if (kind == RdfKind::Iri) return 2;
+    if (is_numeric(kind)) return 3;
+    if (kind == RdfKind::Boolean) return 4;
+    if (kind == RdfKind::String) return 5;
+    return 6;
+}
+
+}  // namespace
+
+bool is_numeric(RdfKind kind) { return kind >= RdfKind::Integer && kind <= RdfKind::Double; }
+
+RdfValue rdf_value(std::string_view term) {
+    if (term.starts_with('<') && term.ends_with('>')) return {RdfKind::Iri, term.substr(1, term.size() - 2)};
+    if (term.starts_with("_:")) return {RdfKind::Blank, term.substr(2)};
+    if (!term.starts_with('"')) return {};
+    std::size_t end = 1;
+    while (end < term.size() && term[end] != '"') end += term[end] == '\\' ? 2 : 1;
+    if (end >= term.size()) return {};
+    const auto lexical = term.substr(1, end - 1);
+    const auto suffix = term.substr(end + 1);
+    if (suffix.empty()) return {RdfKind::String, lexical};
+    if (suffix.starts_with('@')) return {RdfKind::Language, lexical, lang_type, suffix.substr(1)};
+    if (!suffix.starts_with("^^<") || !suffix.ends_with('>')) return {};
+    const auto datatype = suffix.substr(3, suffix.size() - 4);
+    if (!datatype.starts_with(xsd)) return {RdfKind::Other, lexical, datatype};
+    const auto type = datatype.substr(xsd.size());
+    if (type == "string") return {RdfKind::String, lexical, datatype};
+    if (type == "boolean") {
+        if (lexical == "true" || lexical == "1") return {RdfKind::Boolean, lexical, datatype, {}, 0, true};
+        if (lexical == "false" || lexical == "0") return {RdfKind::Boolean, lexical, datatype};
+        return {RdfKind::Other, lexical, datatype};
+    }
+    if (type == "date" || type == "dateTime" || type == "dateTimeStamp") {
+        RdfValue value{type == "date" ? RdfKind::Date : RdfKind::DateTime, lexical, datatype};
+        if (calendar(value) && (type != "dateTimeStamp" || value.zoned)) return value;
+        return {RdfKind::Other, lexical, datatype};
+    }
+    RdfKind kind = RdfKind::Integer;
+    if (type == "decimal") kind = RdfKind::Decimal;
+    else if (type == "float") kind = RdfKind::Float;
+    else if (type == "double") kind = RdfKind::Double;
+    else if (!numeric_lexical(lexical, kind) || !integer_range(type, lexical)) {
+        return {RdfKind::Other, lexical, datatype};
+    }
+    if (kind >= RdfKind::Float) {
+        if (lexical == "INF") return {kind, lexical, datatype, {}, std::numeric_limits<long double>::infinity()};
+        if (lexical == "-INF") return {kind, lexical, datatype, {}, -std::numeric_limits<long double>::infinity()};
+        if (lexical == "NaN") return {kind, lexical, datatype, {}, std::numeric_limits<long double>::quiet_NaN()};
+    }
+    if (!numeric_lexical(lexical, kind)) return {RdfKind::Other, lexical, datatype};
+    // Parse in the C locale independent of the embedding application's locale.
+    // Integer and decimal comparisons also retain the exact lexical digits.
+    const auto d = decimal(lexical);
+    long double number = 0;
+    if (kind >= RdfKind::Float) {
+        auto digits = lexical;
+        if (digits.starts_with('+')) digits.remove_prefix(1);
+        double floating = 0;
+        const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), floating);
+        if (result.ec != std::errc{} || result.ptr != digits.data() + digits.size()) {
+            return {RdfKind::Other, lexical, datatype};
+        }
+        number = kind == RdfKind::Float ? static_cast<float>(floating) : floating;
+    } else {
+        for (char c : d.whole) number = number * 10 + c - '0';
+        long double scale = 0.1L;
+        for (char c : d.fraction) { number += (c - '0') * scale; scale /= 10; }
+        if (d.negative) number = -number;
+    }
+    return {kind, lexical, datatype, {}, number};
+}
+
+Text unescape(std::string_view value, std::pmr::memory_resource* memory) {
+    Text result(memory);
+    if (value.find('\\') == std::string_view::npos) return Text(value, memory);
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        char c = value[i];
+        if (c != '\\' || i + 1 == value.size()) { result += c; continue; }
+        c = value[++i];
+        switch (c) {
+            case 't': result += '\t'; break;
+            case 'n': result += '\n'; break;
+            case 'r': result += '\r'; break;
+            case 'b': result += '\b'; break;
+            case 'f': result += '\f'; break;
+            case 'u':
+            case 'U': {
+                const std::size_t length = c == 'u' ? 4 : 8;
+                unsigned codepoint = 0;
+                const auto hex = value.substr(i + 1, length);
+                const auto parsed = std::from_chars(hex.data(), hex.data() + hex.size(), codepoint, 16);
+                if (hex.size() == length && parsed.ec == std::errc{} && parsed.ptr == hex.data() + hex.size() &&
+                    codepoint <= 0x10ffff && !(codepoint >= 0xd800 && codepoint <= 0xdfff)) {
+                    unicode(result, codepoint);
+                    i += length;
+                } else {
+                    result += '\\';
+                    result += c;
+                }
+                break;
+            }
+            default: result += c;
+        }
+    }
+    return result;
+}
+
+Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory) {
+    Text result(1, '"', memory);
+    for (const auto c : value) {
+        switch (c) {
+            case '\\': result += "\\\\"; break;
+            case '"': result += "\\\""; break;
+            case '\n': result += "\\n"; break;
+            case '\r': result += "\\r"; break;
+            case '\t': result += "\\t"; break;
+            case '\b': result += "\\b"; break;
+            case '\f': result += "\\f"; break;
+            default: result += c;
+        }
+    }
+    result += '"';
+    if (!type.empty()) { result += "^^<"; result += xsd; result += type; result += '>'; }
+    return result;
+}
+
+Text format_number(long double value, RdfKind kind, std::pmr::memory_resource* memory) {
+    const auto type = kind == RdfKind::Integer ? "integer" : kind == RdfKind::Decimal ? "decimal" :
+                      kind == RdfKind::Float ? "float" : "double";
+    if (std::isnan(value)) return literal("NaN", type, memory);
+    if (std::isinf(value)) return literal(value < 0 ? "-INF" : "INF", type, memory);
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    if (kind <= RdfKind::Decimal) {
+        stream << std::fixed << std::setprecision(kind == RdfKind::Integer ? 0 : 15);
+    } else {
+        stream << std::setprecision(std::numeric_limits<double>::max_digits10);
+    }
+    stream << value;
+    auto digits = stream.str();
+    if (kind == RdfKind::Decimal) {
+        while (digits.ends_with('0') && !digits.ends_with(".0")) digits.pop_back();
+    }
+    return literal(digits, type, memory);
+}
+
+Text add_decimals(std::string_view left, std::string_view right, std::pmr::memory_resource* memory) {
+    auto a = decimal(left), b = decimal(right);
+    const auto scale = std::max(a.fraction.size(), b.fraction.size());
+    auto x = decimal_digits(a, scale, memory), y = decimal_digits(b, scale, memory);
+    if (x.size() < y.size() || (x.size() == y.size() && x < y)) {
+        std::swap(x, y);
+        std::swap(a, b);
+    }
+    const bool add = a.negative == b.negative;
+    int carry = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        auto& digit = x[x.size() - 1 - i];
+        const int other = i < y.size() ? y[y.size() - 1 - i] - '0' : 0;
+        int value = digit - '0' + (add ? other : -other) + carry;
+        carry = value < 0 ? -1 : value >= 10 ? 1 : 0;
+        digit = static_cast<char>('0' + value - 10 * carry);
+    }
+    if (carry > 0) x.insert(0, 1, '1');
+    const auto nonzero = x.find_first_not_of('0');
+    if (nonzero == Text::npos) return Text("0", memory);
+    if (nonzero != 0) x.erase(0, nonzero);
+    if (scale != 0) {
+        if (x.size() <= scale) x.insert(0, scale + 1 - x.size(), '0');
+        x.insert(x.size() - scale, 1, '.');
+        while (x.ends_with('0')) x.pop_back();
+        if (x.ends_with('.')) x.pop_back();
+    }
+    if (a.negative) x.insert(0, 1, '-');
+    return x;
+}
+
+Text divide_decimal(std::string_view lexical, std::uint64_t divisor, std::pmr::memory_resource* memory) {
+    const auto value = decimal(lexical);
+    Text quotient(memory);
+    std::uint64_t remainder = 0;
+    const auto next_digit = [&](unsigned digit) {
+        if (divisor <= std::numeric_limits<std::uint64_t>::max() / 10) {
+            const auto current = remainder * 10 + digit;
+            remainder = current % divisor;
+            return static_cast<char>('0' + current / divisor);
+        }
+        // Add the remainder modulo divisor to avoid an overflowing product.
+        const auto previous = remainder;
+        remainder = digit;
+        unsigned quotient_digit = 0;
+        for (int i = 0; i < 10; ++i) {
+            if (remainder >= divisor - previous) {
+                remainder -= divisor - previous;
+                ++quotient_digit;
+            } else {
+                remainder += previous;
+            }
+        }
+        return static_cast<char>('0' + quotient_digit);
+    };
+    for (const auto c : value.whole) {
+        const auto digit = next_digit(c - '0');
+        if (!quotient.empty() || digit != '0') quotient += digit;
+    }
+    if (quotient.empty()) quotient += '0';
+    quotient += '.';
+    for (const auto c : value.fraction) quotient += next_digit(c - '0');
+    for (int i = 0; remainder != 0 && i < 64; ++i) quotient += next_digit(0);
+    if (quotient.ends_with('.')) quotient += '0';
+    while (quotient.ends_with('0') && !quotient.ends_with(".0")) quotient.pop_back();
+    if (value.negative) quotient.insert(0, 1, '-');
+    return quotient;
+}
+
+bool same_term(std::string_view left, std::string_view right, std::pmr::memory_resource* memory) {
+    if (left == right) return true;
+    const auto a = rdf_value(left), b = rdf_value(right);
+    if (a.kind == RdfKind::String && b.kind == RdfKind::String) return unescape(a.lexical, memory) == unescape(b.lexical, memory);
+    return a.kind == b.kind && a.datatype == b.datatype && case_equal(a.language, b.language) &&
+           a.kind != RdfKind::Invalid && unescape(a.lexical, memory) == unescape(b.lexical, memory);
+}
+
+std::optional<bool> ebv(std::string_view term) {
+    const auto value = rdf_value(term);
+    if (value.kind == RdfKind::String) return !value.lexical.empty();
+    if (value.kind == RdfKind::Boolean) return value.boolean;
+    if (is_numeric(value.kind)) {
+        if (value.kind <= RdfKind::Decimal) return compare_decimal(value.lexical, "0") != 0;
+        return value.number != 0 && !std::isnan(value.number);
+    }
+    return std::nullopt;
+}
+
+std::optional<int> compare_values(std::string_view left, std::string_view right, bool equality,
+                                  std::pmr::memory_resource* memory) {
+    const auto a = rdf_value(left), b = rdf_value(right);
+    if (is_numeric(a.kind) && is_numeric(b.kind)) {
+        const auto promoted = std::max(a.kind, b.kind);
+        if (promoted <= RdfKind::Decimal) return compare_decimal(a.lexical, b.lexical);
+        const auto av = promoted == RdfKind::Float ? static_cast<float>(a.number) : static_cast<double>(a.number);
+        const auto bv = promoted == RdfKind::Float ? static_cast<float>(b.number) : static_cast<double>(b.number);
+        if (std::isnan(av) || std::isnan(bv)) return 2; // Unordered for all relational comparisons.
+        return av < bv ? -1 : av > bv ? 1 : 0;
+    }
+    if (a.kind == RdfKind::String && b.kind == RdfKind::String) {
+        const auto order = unescape(a.lexical, memory).compare(unescape(b.lexical, memory));
+        return order < 0 ? -1 : order > 0 ? 1 : 0;
+    }
+    if (a.kind == RdfKind::Boolean && b.kind == RdfKind::Boolean) return int(a.boolean) - int(b.boolean);
+    if (a.kind == b.kind && (a.kind == RdfKind::Date || a.kind == RdfKind::DateTime)) {
+        if (a.zoned != b.zoned) return std::nullopt;
+        if (a.number < b.number) return -1;
+        if (a.number > b.number) return 1;
+        const int order = a.time_fraction.compare(b.time_fraction);
+        return order < 0 ? -1 : order > 0 ? 1 : 0;
+    }
+    if (!equality) return std::nullopt;
+    if (same_term(left, right, memory)) return 0;
+    if (a.kind == RdfKind::Other || b.kind == RdfKind::Other ||
+        (is_numeric(a.kind) && b.kind == RdfKind::String) ||
+        (is_numeric(b.kind) && a.kind == RdfKind::String) ||
+        (a.kind == RdfKind::Boolean && b.kind == RdfKind::String) ||
+        (b.kind == RdfKind::Boolean && a.kind == RdfKind::String)) return std::nullopt;
+    return 1;
+}
+
+int order_terms(std::string_view left, std::string_view right, std::pmr::memory_resource* memory) {
+    const auto a = rdf_value(left), b = rdf_value(right);
+    const auto ra = rank(a.kind), rb = rank(b.kind);
+    if (ra != rb) return ra < rb ? -1 : 1;
+    // Compare numeric sort keys as one domain so cross-type comparisons
+    // remain transitive, including NaN and adjacent large integers.
+    if (is_numeric(a.kind) && is_numeric(b.kind)) {
+        const bool an = std::isnan(a.number), bn = std::isnan(b.number);
+        if (an || bn) return an == bn ? 0 : an ? -1 : 1;
+        if (a.number < b.number) return -1;
+        if (a.number > b.number) return 1;
+        const bool ae = a.kind <= RdfKind::Decimal, be = b.kind <= RdfKind::Decimal;
+        if (ae && be) return compare_decimal(a.lexical, b.lexical);
+        return int(be) - int(ae);
+    }
+    if (a.kind == RdfKind::String) return unescape(a.lexical, memory).compare(unescape(b.lexical, memory));
+    if (a.kind == RdfKind::Boolean) return int(a.boolean) - int(b.boolean);
+    if (a.kind == b.kind && (a.kind == RdfKind::Date || a.kind == RdfKind::DateTime)) {
+        if (a.zoned != b.zoned) return int(a.zoned) - int(b.zoned);
+        return compare_values(left, right, false, memory).value_or(0);
+    }
+    if (a.kind != b.kind) return a.kind < b.kind ? -1 : 1;
+    return left.compare(right);
+}
+
+}  // namespace triplebit::detail

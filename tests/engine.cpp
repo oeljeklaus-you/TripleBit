@@ -390,6 +390,135 @@ std::string hex_bytes(std::string_view hex) {
     return bytes;
 }
 
+void sparql_algebra() {
+    constexpr auto prefixes = "PREFIX ex: <urn:> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ";
+    const auto query = [&](std::string_view text) { return parse(std::string(prefixes) + std::string(text)); };
+    const auto store = build(
+        "<urn:a> <urn:score> \"10\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        "<urn:b> <urn:score> \"2\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n"
+        "<urn:c> <urn:score> \"03\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        "<urn:a> <urn:label> \"Hello\"@EN-gb .\n"
+        "<urn:b> <urn:label> \"Bonjour\"@fr .\n"
+        "<urn:a> <urn:group> <urn:g1> .\n"
+        "<urn:b> <urn:group> <urn:g1> .\n"
+        "<urn:c> <urn:group> <urn:g2> .\n"
+        "<urn:a> <urn:time> \"2026-11-30T23:30:00-02:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+        "<urn:a> <urn:amount> \"0.1\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n"
+        "<urn:b> <urn:amount> \"0.2\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n"
+        "<urn:a> <urn:big> \"9007199254740993\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        "<urn:b> <urn:big> \"9007199254740992\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n");
+    const auto ordered = [&](const triplebit::Store& source, std::string_view text) {
+        Rows rows;
+        source.select(query(text), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        return rows;
+    };
+    const auto optional =
+        "SELECT ?s ?l WHERE { FILTER(?n >= +.5) ?s ex:score ?n "
+        "OPTIONAL { ?s ex:label ?l FILTER(langMatches(lang(?l), \"en\")) } } ORDER BY ?n";
+    require(ordered(store, optional) == Rows{{"<urn:b>", ""}, {"<urn:c>", ""}, {"<urn:a>", "\"Hello\"@EN-gb"}},
+            "OPTIONAL preserves unbound rows and sorts a hidden numeric key");
+    require(ordered(store,
+        "SELECT ?s { ?s ex:score ?n OPTIONAL { ?s ex:label ?l } FILTER(!BOUND(?l) || ?n < 3) } "
+        "ORDER BY DESC(?n) LIMIT 1") == Rows{{"<urn:c>"}}, "filter errors and ORDER precede LIMIT");
+    require(store.ask(query("ASK { ex:c ex:score ?x FILTER(?x = 3 && !sameTerm(?x, 3)) }")),
+            "numeric value equality differs from term identity");
+    require(store.ask(query("ASK { ex:a ex:time ?t FILTER(?t = \"2026-12-01T01:30:00Z\"^^xsd:dateTime) }")),
+            "datetime comparison normalizes timezone");
+    require(store.ask(query("ASK { ex:a ex:label ?l FILTER(lang(?l) = \"EN-gb\" && STR(?l) = \"Hello\") }")),
+            "language and string functions");
+    require(store.ask(query("ASK { FILTER(true || ?missing = 1) }")), "true OR error");
+    require(!store.ask(query("ASK { FILTER(false || ?missing = 1) }")), "false OR error is filtered");
+    require(ordered(store, "SELECT ?s { ?s ex:big ?n } ORDER BY ?n") == Rows{{"<urn:b>"}, {"<urn:a>"}},
+            "integer ordering preserves digits beyond double precision");
+    const auto integer = [](std::string_view digits) {
+        return "\"" + std::string(digits) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    };
+    require(ordered(store,
+        "SELECT ?g (COUNT(*) AS ?n) (COUNT(?label) AS ?l) { "
+        "?s ex:group ?g ; ex:score ?v OPTIONAL { ?s ex:label ?label } } GROUP BY ?g ORDER BY DESC(?n)") ==
+        Rows{{"<urn:g1>", integer("2"), integer("2")}, {"<urn:g2>", integer("1"), integer("0")}},
+        "grouping counts solutions and bound values separately");
+    require(ordered(store, "SELECT (SUM(?x) AS ?s) { ?u ex:amount ?x }") ==
+        Rows{{"\"0.3\"^^<http://www.w3.org/2001/XMLSchema#decimal>"}}, "decimal sum is exact");
+    require(ordered(store, "SELECT (SUM(?x) AS ?s) { ?u ex:big ?x }") ==
+        Rows{{integer("18014398509481985")}}, "large integer sum is exact");
+    require(ordered(store, "SELECT (COUNT(*) AS ?n) { ?s ex:missing ?x }") ==
+        Rows{{integer("0")}}, "empty implicit group returns count zero");
+    require(ordered(store, "SELECT (COUNT(DISTINCT ?g) AS ?n) { ?s ex:group ?g }") ==
+        Rows{{integer("2")}}, "aggregate DISTINCT");
+    require(ordered(store,
+        "SELECT (AVG(?n) AS ?avg) (MIN(?n) AS ?min) (MAX(?n) AS ?max) "
+        "{ ?s ex:score ?n FILTER(isNumeric(?n) && datatype(?n) = xsd:integer) }") ==
+        Rows{{"\"6.5\"^^<http://www.w3.org/2001/XMLSchema#decimal>", integer("03"), integer("10")}},
+        "numeric aggregate projection");
+    require_error([&] { query("SELECT ?s (COUNT(*) AS ?n) { ?s ex:score ?v }"); },
+                  "ungrouped projection is rejected");
+    require_error([&] { query("SELECT ?s { ?s ex:score ?v } ORDER BY ?v OFFSET 1"); },
+                  "unsupported solution modifier is rejected");
+    const TempDirectory temp;
+    const auto path = temp.path / "algebra.tb";
+    store.save(path);
+    const auto disk = triplebit::Store::open_disk(path, 1024 * 1024);
+    require(ordered(disk, optional) == ordered(store, optional), "disk algebra matches eager algebra");
+    const auto profile = disk.profile(query(optional), [](const auto&) {}, 8);
+    require(profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra && profile.output_rows == 3 &&
+            profile.workers == 1 && !profile.plan.operators.empty(), "algebra diagnostics are populated");
+}
+
+void paths_and_named_graphs() {
+    const auto store = build(
+        "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
+        "<urn:b> <urn:p> <urn:d> .\n<urn:c> <urn:p> <urn:d> .\n"
+        "<urn:d> <urn:p> <urn:a> .\n");
+    require(run(store, parse("SELECT ?x { <urn:a> <urn:p>/<urn:p> ?x }")) ==
+        Rows{{"<urn:d>"}, {"<urn:d>"}}, "fixed-length path preserves intermediate multiplicity");
+    require(run(store, parse("PREFIX ex: <urn:> SELECT ?x { ex:a ex:p+ ?x }")) ==
+        Rows{{"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}, {"<urn:d>"}}, "cyclic path emits endpoints once");
+    require(run(store, parse("PREFIX ex: <urn:> SELECT ?x { ex:a ex:p? ?x }")) ==
+        Rows{{"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}}, "zero-or-one QName path");
+    require(run(store, parse("SELECT ?x { <urn:d> ^<urn:p> ?x }")) ==
+        Rows{{"<urn:b>"}, {"<urn:c>"}}, "inverse path");
+    require(store.ask(parse("ASK { <urn:absent> <urn:p>* <urn:absent> }")), "zero-length bound path");
+    triplebit::Dataset dataset(store);
+    dataset.add_graph("<urn:g1>", build("<urn:a> <urn:p> _:x .\n<urn:b> <urn:p> <urn:d> .\n"));
+    dataset.add_graph("<urn:g2>", build("<urn:a> <urn:p> _:x .\n<urn:c> <urn:p> <urn:d> .\n"));
+    require(dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:b> <urn:p> <urn:d> } }")), "named graph constant");
+    require(!dataset.ask(parse("ASK { GRAPH <urn:g2> { <urn:b> <urn:p> <urn:d> } }")), "graphs remain isolated");
+    require(!dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:a> <urn:p> ?x } "
+                               "GRAPH <urn:g2> { <urn:a> <urn:p> ?x } }")), "blank nodes have graph-local scope");
+    Rows rows;
+    dataset.select(parse("SELECT ?g { GRAPH ?g { ?s <urn:p> <urn:d> } } ORDER BY ?g"),
+                   [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    require(rows == Rows{{"<urn:g1>"}, {"<urn:g2>"}}, "GRAPH variable enumerates named graphs");
+}
+
+void sparql_updates() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "updates.tb";
+    build("<urn:a> <urn:p> <urn:b> .").save(path);
+    const auto base = read(path);
+    std::istringstream request(
+        "PREFIX ex: <urn:> INSERT DATA { ex:b ex:p ex:c } ; "
+        "DELETE { ?x ex:p ?y } INSERT { ?x ex:q ?y } WHERE { ?x ex:p ?y FILTER(?x = ex:a) } ; "
+        "DELETE WHERE { ex:b ex:p ?y }");
+    const auto result = Store::sparql_update(path, request);
+    require(result.inserted == 2 && result.deleted == 2 && base == read(path),
+            "SPARQL request publishes one incremental transaction");
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    require(disk.size() == 1 && disk.ask(parse("ASK { <urn:a> <urn:q> <urn:b> }")),
+            "updates are visible through disk WAL overlay");
+    std::istringstream invalid("INSERT DATA { <urn:c> <urn:p> <urn:d> }; INSERT DATA { ?x <urn:p> <urn:z> }");
+    require_error([&] { Store::sparql_update(path, invalid); }, "invalid multi-operation update is atomic");
+    require(Store::open(path).size() == 1, "invalid request publishes no changes");
+    for (int i = 0; i < 2; ++i) {
+        std::istringstream blank("INSERT DATA { _:x <urn:p> <urn:y> ; <urn:q> <urn:z> }");
+        require(Store::sparql_update(path, blank).inserted == 2, "INSERT DATA allocates fresh blank nodes");
+    }
+    require(run(Store::open(path), parse("SELECT ?x { ?x <urn:p> <urn:y> ; <urn:q> <urn:z> }")).size() == 2,
+            "blank labels are shared inside an operation and fresh across requests");
+}
+
 void snapshot_versions() {
     TempDirectory temp;
     const auto path = temp.path / "graph.tb";
@@ -698,6 +827,13 @@ void disk_queries() {
         disk.select(parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }"), [](const auto&) {});
     }, "oversized DISTINCT is rejected under the configured budget");
     require(disk.ask(parse("ASK { ?s <urn:p> <urn:hub> }")), "disk ASK stops on existence");
+    const auto minimum_budget = Store::open_disk(path, 65536);
+    require(run(minimum_budget, parse("SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?o }")) ==
+            Rows{{"\"9000\"^^<http://www.w3.org/2001/XMLSchema#integer>"}},
+            "disk COUNT streams under the minimum memory budget");
+    require_error([&] {
+        minimum_budget.select(parse("SELECT ?s { ?s <urn:p> ?o } ORDER BY ?s"), [](const auto&) {});
+    }, "disk sorting reports budget exhaustion");
     disk.save(copy);
     require(read(path) == read(copy), "a disk store can copy its pinned snapshot");
 
@@ -732,6 +868,9 @@ int main() {
         parallel_scan();
         parallel_joins();
         differential();
+        sparql_algebra();
+        paths_and_named_graphs();
+        sparql_updates();
         snapshot_versions();
         snapshot();
         disk_queries();

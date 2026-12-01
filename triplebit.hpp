@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <istream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -22,23 +23,59 @@ using Pair = std::pair<Id, Id>;
 struct Query {
     enum class Form { Select, Ask };
     struct Term {
-        bool variable;
+        bool variable = false;
         std::string text;
     };
     struct Pattern {
         Term subject, predicate, object;
+    };
+    struct Expression {
+        enum class Op { Term, Not, And, Or, Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
+                        Bound, IsIri, IsBlank, IsLiteral, IsNumeric, SameTerm, Lang, Datatype, Str, LangMatches };
+        Op op = Op::Term;
+        Term term;
+        std::vector<Expression> args;
+    };
+    struct Group;
+    struct Step {
+        enum class Kind { Triple, Optional, Group, Graph };
+        Kind kind = Kind::Triple;
+        Pattern pattern;
+        std::shared_ptr<const Group> group;
+        Term graph;
+        struct PathEdge { std::string predicate; bool inverse = false; };
+        std::vector<PathEdge> path;
+        char path_repeat = 0;
+    };
+    struct Group {
+        std::vector<Step> steps;
+        std::vector<Expression> filters;
+    };
+    struct Order { Expression expression; bool descending = false; };
+    struct Aggregate {
+        enum class Kind { Count, Sum, Avg, Min, Max, Sample, GroupConcat };
+        Kind kind;
+        bool distinct = false;
+        bool star = false;
+        Expression expression;
+        std::string alias;
+        std::string separator = " ";
     };
     std::vector<Pattern> patterns;
     std::vector<std::string> projection;
     bool distinct = false;
     std::optional<std::uint64_t> limit;
     Form form = Form::Select;
+    std::shared_ptr<const Group> group;
+    std::vector<Order> order;
+    std::vector<Aggregate> aggregates;
+    std::vector<std::string> group_by;
 };
 
 Query parse_query(std::istream& input);
 
 struct QueryPlan {
-    enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin, ParallelJoin };
+    enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin, ParallelJoin, Algebra };
     struct PatternPlan {
         std::uint64_t estimated_rows = 0;
         std::uint64_t so_chunks = 0;
@@ -48,6 +85,7 @@ struct QueryPlan {
     std::size_t workers = 0;  // Serial execution counts as one.
     std::optional<std::size_t> first_pattern;  // Zero-based input index for an indexed scan/join.
     std::vector<PatternPlan> patterns;
+    std::vector<std::string> operators;
 };
 
 struct QueryProfile {
@@ -102,9 +140,11 @@ public:
     };
     static UpdateResult update_snapshot(const std::filesystem::path& path,
                                         std::istream& deletions, std::istream& insertions);
+    static UpdateResult sparql_update(const std::filesystem::path& path, std::istream& request);
 
-    // The row container is reused. With open_disk, views are valid during the callback.
-    // Other stores borrow views from the queried graph.
+    // The row container is reused. Algebra and disk results borrow views
+    // only during the callback. Basic in-memory queries borrow graph terms.
+    // An empty view represents an unbound variable.
     void select(const Query& query, const std::function<void(const Row&)>& emit) const;
     // Workers execute eligible scans and joins. The callback runs on the calling thread.
     static constexpr std::size_t max_query_workers = 64;
@@ -119,9 +159,29 @@ public:
     std::uint64_t size() const;
 
 private:
+    friend class Dataset;
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 
     std::shared_ptr<const detail::Graph> graph_;
+};
+
+// A query dataset uses one default snapshot and zero or more named snapshots.
+class Dataset {
+public:
+    explicit Dataset(Store default_graph) : default_(std::move(default_graph)) {}
+    void add_graph(std::string name, Store graph);
+    void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                std::size_t workers = 1, std::stop_token stop = {}) const;
+    bool ask(const Query& query, std::size_t workers = 1, std::stop_token stop = {}) const;
+    QueryPlan explain(const Query& query, std::size_t workers = 1) const;
+    QueryProfile profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                         std::size_t workers = 1, std::stop_token stop = {}) const;
+
+private:
+    void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
+             QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const;
+    Store default_;
+    std::map<std::string, Store> named_;
 };
 
 class Store::Transaction {

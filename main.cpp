@@ -15,11 +15,13 @@ void usage(std::ostream& out) {
         << "  triplebit insert <database.tb> <triples.nt|->\n"
         << "  triplebit delete <database.tb> <triples.nt|->\n"
         << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|->\n"
+        << "  triplebit sparql-update <database.tb> <request.ru|->\n"
         << "  triplebit transaction <database.tb> <script|->\n"
         << "  triplebit checkpoint <database.tb>\n"
         << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
+        << "  Query commands also accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
         << "  triplebit info <database.tb> [--memory-mib <N>]\n";
 }
 
@@ -34,6 +36,7 @@ std::string_view strategy_name(triplebit::QueryPlan::Strategy strategy) {
         case Strategy::SemiJoin: return "indexed-join-with-reduction";
         case Strategy::MergeJoin: return "merge-join";
         case Strategy::ParallelJoin: return "parallel-join";
+        case Strategy::Algebra: return "algebra";
     }
     throw std::logic_error("unknown query strategy");
 }
@@ -42,6 +45,7 @@ void print_plan(std::ostream& out, const triplebit::Query& query, const triplebi
     out << "strategy=" << strategy_name(plan.strategy) << " planned_workers=" << plan.workers;
     if (plan.first_pattern) out << " initial_pattern=" << *plan.first_pattern + 1;
     out << '\n';
+    for (const auto& operation : plan.operators) out << "operator=" << operation << '\n';
     for (std::size_t i = 0; i < plan.patterns.size(); ++i) {
         const auto& pattern = query.patterns[i];
         const auto& scan = plan.patterns[i];
@@ -109,6 +113,7 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0;
+    std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
 QueryOptions query_options(int argc, char** argv, int first, bool allow_threads) {
@@ -117,7 +122,11 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads)
     for (int i = first; i < argc; i += 2) {
         if (i + 1 == argc) throw std::invalid_argument("missing query option value");
         const std::string_view option = argv[i];
-        if (option == "--memory-mib" && options.memory == 0) {
+        if (allow_threads && option == "--named-graph") {
+            if (i + 2 == argc) throw std::invalid_argument("expected --named-graph '<iri>' <snapshot.tb>");
+            options.named_graphs.emplace_back(argv[i + 1], argv[i + 2]);
+            ++i;
+        } else if (option == "--memory-mib" && options.memory == 0) {
             constexpr std::size_t mib = 1024 * 1024;
             options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
                                                   "expected a positive --memory-mib value");
@@ -132,7 +141,7 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads)
     return options;
 }
 
-triplebit::Store open_for_query(const char* path, QueryOptions options) {
+triplebit::Store open_for_query(const char* path, const QueryOptions& options) {
     return options.memory == 0 ? triplebit::Store::open(path) :
                                  triplebit::Store::open_disk(path, options.memory);
 }
@@ -211,6 +220,11 @@ int main(int argc, char** argv) {
             triplebit::Store::open(argv[2]).save(argv[3]);
         } else if (command == "transaction" && argc == 4) {
             with_input(argv[3], [&](std::istream& script) { transaction(argv[2], script); });
+        } else if (command == "sparql-update" && argc == 4) {
+            with_input(argv[3], [&](std::istream& request) {
+                const auto result = triplebit::Store::sparql_update(argv[2], request);
+                std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+            });
         } else if (command == "checkpoint" && argc == 3) {
             triplebit::Store::checkpoint(argv[2]);
         } else if ((command == "insert" || command == "delete") && argc == 4) {
@@ -233,7 +247,10 @@ int main(int argc, char** argv) {
                    argc >= 4) {
             const auto options = query_options(argc, argv, 4, true);
             const auto threads = options.threads;
-            const auto store = open_for_query(argv[2], options);
+            triplebit::Dataset store(open_for_query(argv[2], options));
+            for (const auto& [name, path] : options.named_graphs) {
+                store.add_graph(name, open_for_query(path.c_str(), options));
+            }
             with_input(argv[3], [&](std::istream& input) {
                 const auto query = triplebit::parse_query(input);
                 if (command == "explain") {
@@ -245,9 +262,9 @@ int main(int argc, char** argv) {
                     }
                     print_profile(std::cerr, query, profile);
                 } else if (query.form == triplebit::Query::Form::Ask) {
-                    std::cout << (store.ask_parallel(query, threads) ? "true" : "false") << '\n';
+                    std::cout << (store.ask(query, threads) ? "true" : "false") << '\n';
                 } else {
-                    store.select_parallel(query, print_row, threads);
+                    store.select(query, print_row, threads);
                 }
             });
         } else if (command == "info" && argc >= 3) {

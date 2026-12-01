@@ -1,4 +1,4 @@
-#include "graph.hpp"
+#include "algebra.hpp"
 #include "parallel_scan.hpp"
 
 #include <algorithm>
@@ -476,6 +476,10 @@ void execute_query(const Graph& storage, const Query& query,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}) {
     check_cancelled(cancellation);
+    if (query.group || !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty()) {
+        detail::execute_algebra(storage, query, emit, plan, profile, cancellation);
+        return;
+    }
     QueryMemory memory(query_memory(storage, query));
     std::vector<Pattern> patterns;
     patterns.reserve(query.patterns.size());
@@ -773,6 +777,64 @@ QueryProfile Store::profile(const Query& query, const std::function<void(const R
     }
     check_cancelled(cancellation);
     return result;
+}
+
+void Dataset::add_graph(std::string name, Store graph) {
+    if (name.size() < 3 || !name.starts_with('<') || !name.ends_with('>') ||
+        name.find_first_of(" <>\t\r\n", 1) != name.size() - 1) {
+        throw std::invalid_argument("expected a named graph IRI in angle brackets");
+    }
+    if (!named_.try_emplace(std::move(name), std::move(graph)).second) {
+        throw std::invalid_argument("duplicate named graph IRI");
+    }
+}
+
+void Dataset::run(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                  QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const {
+    const auto graph = default_.graph_;
+    std::vector<std::shared_ptr<const detail::Graph>> pinned;
+    std::vector<detail::NamedGraphView> named;
+    for (const auto& [name, store] : named_) {
+        pinned.push_back(store.graph_);
+        named.push_back({name, pinned.back().get()});
+    }
+    detail::execute_algebra(*graph, query, emit, plan, profile, stop, named);
+    check_cancelled(stop);
+}
+
+void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                     std::size_t workers, std::stop_token stop) const {
+    if (!query.group || named_.empty()) return default_.select_parallel(query, emit, workers, stop);
+    check_workers(workers);
+    if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
+    run(query, emit, nullptr, nullptr, stop);
+}
+
+bool Dataset::ask(const Query& query, std::size_t workers, std::stop_token stop) const {
+    if (!query.group || named_.empty()) return default_.ask_parallel(query, workers, stop);
+    check_workers(workers);
+    if (query.form != Query::Form::Ask) throw std::invalid_argument("expected an ASK query");
+    bool matched = false;
+    run(query, [&](const auto&) { matched = true; }, nullptr, nullptr, stop);
+    return matched;
+}
+
+QueryPlan Dataset::explain(const Query& query, std::size_t workers) const {
+    if (!query.group || named_.empty()) return default_.explain(query, workers);
+    check_workers(workers);
+    QueryPlan plan;
+    run(query, {}, &plan, nullptr, {});
+    return plan;
+}
+
+QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                              std::size_t workers, std::stop_token stop) const {
+    if (!query.group || named_.empty()) return default_.profile(query, emit, workers, stop);
+    check_workers(workers);
+    QueryProfile profile;
+    if (query.form == Query::Form::Ask) run(query, [](const auto&) {}, &profile.plan, &profile, stop);
+    else run(query, emit, &profile.plan, &profile, stop);
+    return profile;
 }
 
 }  // namespace triplebit

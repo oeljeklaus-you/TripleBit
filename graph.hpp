@@ -19,7 +19,7 @@ public:
 
     static Graph build(std::istream& triples);
     std::uint64_t size() const { return triple_count_; }
-    Id lookup(const std::string& term) const;
+    Id lookup(std::string_view term) const;
     std::string_view term(Id id) const { return dictionary_[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
@@ -111,7 +111,11 @@ private:
     const Posting* posting(const Postings& postings, Id key) const;
 
     std::vector<std::string> dictionary_{""};  // ID 0 represents an unbound term.
-    std::unordered_map<std::string, Id> ids_;
+    struct TermHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view term) const { return std::hash<std::string_view>{}(term); }
+    };
+    std::unordered_map<std::string, Id, TermHash, std::equal_to<>> ids_;
     Buckets buckets_;
     Postings outgoing_, incoming_;
     std::uint64_t triple_count_ = 0;

@@ -173,7 +173,7 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit)
     return groups;
 }
 
-Id Graph::lookup(const std::string& term) const {
+Id Graph::lookup(std::string_view term) const {
     const auto found = ids_.find(term);
     if (found != ids_.end()) return found->second;
     return disk_ ? disk_->lookup(term) : 0;
