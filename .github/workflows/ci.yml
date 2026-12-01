@@ -16,6 +16,7 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
+      - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/optimizer.py build/triplebit
       - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2
       - name: Compare concurrent query workers and bounded readers

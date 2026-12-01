@@ -542,7 +542,7 @@ int main(int argc, char** argv) {
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             });
-        } else if ((command == "query" || command == "explain" || command == "profile") &&
+        } else if ((command == "query" || command == "explain" || command == "profile" || command == "protocol-query") &&
                    argc >= 4) {
             const auto options = query_options(argc, argv, 4, true);
             if (command == "explain" && options.timeout.count() != 0) {
@@ -562,7 +562,21 @@ int main(int argc, char** argv) {
                     print_plan(std::cout, query, store.explain(query, threads));
                 } else {
                     with_deadline(options.timeout, [&](std::stop_token stop) {
-                        if (command == "profile") {
+                        if (command == "protocol-query") {
+                            const bool ask = query.form == triplebit::Query::Form::Ask;
+                            const char* media = ask ? "application/sparql-results+json" :
+                                                query.returns_graph() ? "application/n-triples" : "text/tab-separated-values";
+                            if (query.form == triplebit::Query::Form::Select) {
+                                for (std::size_t i = 0; i < query.projection.size(); ++i)
+                                    std::cout << (i ? "\t?" : "?") << query.projection[i];
+                                std::cout << '\n';
+                            }
+                            const auto emit = ask ? +[](const triplebit::Store::Row&) {} :
+                                              query.returns_graph() ? print_triple : print_row;
+                            const auto profile = store.profile(query, emit, threads, stop);
+                            if (ask) std::cout << "{\"head\":{},\"boolean\":" << (profile.output_rows ? "true" : "false") << "}\n";
+                            std::cerr << "response_type=" << media << '\n';
+                        } else if (command == "profile") {
                             const auto emit = query.returns_graph() ? print_triple : print_row;
                             const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
                                                               : store.profile(query, emit, threads, stop);

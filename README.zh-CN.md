@@ -6,6 +6,8 @@ TripleBit 是一个基于 TripleBit 论文中 Triple Matrix 设计的嵌入式 C
 
 ![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
 
+[HTTP 服务与 Python SDK](docs/http.md) · [向量、全文与混合检索](docs/retrieval.md)
+
 ## 构建与快速开始
 
 支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。Linux 上的 SPARQL 摘要函数使用 OpenSSL 的 libcrypto 头文件和库，macOS 使用 SDK 自带的 CommonCrypto。两个平台都需要 PCRE2 的 8 位开发库以支持 Unicode 正则表达式。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)

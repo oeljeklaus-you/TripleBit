@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "triplebit-http"
+version = "0.1.0"
+description = "TripleBit v1 HTTP client and optional loopback SPARQL service"
+requires-python = ">=3.10"
+
+[project.scripts]
+triplebit-serve = "triplebit_http.server:main"
+
+[tool.setuptools]
+packages = ["triplebit_http"]
