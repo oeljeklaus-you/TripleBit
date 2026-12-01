@@ -48,8 +48,9 @@ public:
             append(token, read());
         } else if (lead == '<' && (!sparql_ || iri_ahead())) {
             delimited(token, '>');
-        } else if (lead == '"') {
-            delimited(token, '"');
+        } else if (lead == '"' || (sparql_ && lead == '\'')) {
+            if (sparql_) quoted_string(token, lead);
+            else delimited(token, '"');
             if (peek() == '@') {
                 append(token, read());
                 const auto start = token.size();
@@ -160,6 +161,42 @@ private:
         if (!pending_.empty()) pending_.pop_front();
         if (ch == '\n') ++line_;
         return ch;
+    }
+
+    void quoted_string(std::string& token, int quote) {
+        const bool long_form = peek() == quote && peek(1) == quote;
+        if (long_form) { read(); read(); }
+        token.front() = '"';  // Normalize the delimiter for RDF dictionary lookup.
+        for (;;) {
+            const int ch = read();
+            if (ch == EOF || (!long_form && (ch == '\n' || ch == '\r'))) fail("unterminated string");
+            if (ch == quote && (!long_form || (peek() == quote && peek(1) == quote))) {
+                if (long_form) { read(); read(); }
+                append(token, '"');
+                return;
+            }
+            if (ch == '\\') {
+                const int escaped = read();
+                if (escaped == '\'') { append(token, '\''); continue; }
+                if (escaped == EOF || std::string_view("tbnrf\"\\uU").find(escaped) == std::string_view::npos)
+                    fail("invalid string escape");
+                append(token, '\\');
+                append(token, escaped);
+                if (escaped == 'u' || escaped == 'U') {
+                    unsigned cp = 0;
+                    for (int i = 0; i < (escaped == 'u' ? 4 : 8); ++i) {
+                        const int hex = read();
+                        if (hex == EOF || !std::isxdigit(static_cast<unsigned char>(hex))) fail("invalid Unicode escape");
+                        cp = cp * 16 + (hex <= '9' ? hex - '0' : (hex | 32) - 'a' + 10);
+                        append(token, hex);
+                    }
+                    if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) fail("invalid Unicode scalar");
+                }
+            } else if (ch == '\n' || ch == '\r' || ch == '\t' || ch == '"') {
+                append(token, '\\');
+                append(token, ch == '\n' ? 'n' : ch == '\r' ? 'r' : ch == '\t' ? 't' : '"');
+            } else append(token, ch);
+        }
     }
 
     void delimited(std::string& token, int end) {

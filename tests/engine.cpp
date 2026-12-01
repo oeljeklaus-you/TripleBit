@@ -1109,6 +1109,11 @@ void conditional_and_string_functions() {
             throw std::runtime_error("expression function mismatch for " + std::string(text));
         }
     };
+    check(R"rq(SELECT ('a"b\'c'@en AS ?x) ('''A
+"B"''' AS ?y) ("""'q'""a""" AS ?z) {})rq",
+          {{"\"a\\\"b'c\"@en", "\"A\\n\\\"B\\\"\"", "\"'q'\\\"\\\"a\""}});
+    require_error([&] { parse(R"(ASK { FILTER('bad\q' = '') })"); }, "unknown SPARQL string escape");
+    require_error([&] { parse(R"(ASK { FILTER('\uD800' = '') })"); }, "surrogates are not Unicode scalars");
     check("SELECT (IF(true, \"yes\", 1/0) AS ?a) (IF(false, ?missing, \"no\") AS ?b) "
           "(IF(<urn:iri>, \"yes\", \"no\") AS ?c) {}", {{"\"yes\"", "\"no\"", ""}});
     check("SELECT (COALESCE(?missing, 1/0, \"fallback\", ?also_missing) AS ?a) "

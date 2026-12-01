@@ -4,6 +4,10 @@ TripleBit queries one RDF graph stored in a snapshot. The CLI accepts the
 supported SPARQL subset shown below. Embedded callers can include
 `triplebit.hpp` and use `triplebit::parse_query(std::istream&)`.
 
+SPARQL accepts single-quoted and double-quoted strings, including their
+triple-quoted multiline forms. The lexer preserves language tags and datatypes
+and normalizes the delimiters and escapes for RDF term lookup.
+
 ## Query forms
 
 | Feature | Accepted form and behavior |

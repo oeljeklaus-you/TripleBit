@@ -24,6 +24,8 @@ jobs:
           path: build/w3c-rdf-tests
           sparse-checkout: |
             sparql/sparql11/syntax-query
+            sparql/sparql11/syntax-update-1
+            sparql/sparql11/syntax-update-2
             sparql/sparql11/clear
             sparql/sparql11/basic-update
             sparql/sparql11/delete-where
@@ -36,6 +38,7 @@ jobs:
             sparql/sparql11/bindings
             sparql/sparql11/subquery
           persist-credentials: false
+      - run: python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
       - name: Verify bounded disk queries above the memory budget
         if: runner.os == 'Linux'
