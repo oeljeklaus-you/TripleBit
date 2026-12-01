@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def exercise(binary, onejar):
+def exercise(binary, classpath_file):
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         dataset = directory / "dataset"
@@ -23,10 +23,13 @@ def exercise(binary, onejar):
             endpoint = server.stdout.readline().strip()
             if not endpoint:
                 raise RuntimeError("HTTP service did not publish an endpoint: " + server.stderr.read())
+            classpath = Path(classpath_file).read_text().strip()
+            if not classpath:
+                raise RuntimeError("RDF4J classpath is empty")
             source = ROOT / "tests" / "TripleBitRdf4j.java"
-            subprocess.run(["javac", "-cp", onejar, "-d", classes, source], check=True)
+            subprocess.run(["javac", "-cp", classpath, "-d", classes, source], check=True)
             separator = ";" if os.name == "nt" else ":"
-            subprocess.run(["java", "-cp", str(onejar) + separator + str(classes),
+            subprocess.run(["java", "-cp", classpath + separator + str(classes),
                             "TripleBitRdf4j", endpoint + "/v1/sparql"], check=True)
         finally:
             server.terminate()

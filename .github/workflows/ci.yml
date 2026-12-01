@@ -85,10 +85,8 @@ jobs:
       - name: Verify the unmodified RDF4J Java client
         if: runner.os == 'Linux'
         run: |
-          archive=eclipse-rdf4j-5.3.2-onejar.jar
-          curl -fsSL --retry 3 "https://download.eclipse.org/rdf4j/$archive" -o "$RUNNER_TEMP/$archive"
-          test "$(wc -c < "$RUNNER_TEMP/$archive")" -eq 5866890
-          PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$RUNNER_TEMP/$archive"
+          mvn -q -f tests/rdf4j-pom.xml dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/rdf4j.classpath"
+          PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$RUNNER_TEMP/rdf4j.classpath"
       - name: Compare LUBM and RDF semantics with Jena TDB2
         if: runner.os == 'Linux'
         run: |
