@@ -11,7 +11,7 @@ PCRE2_LIBS ?= $(shell pkg-config --libs libpcre2-8 2>/dev/null || echo -lpcre2-8
 CPPFLAGS += $(PCRE2_CFLAGS)
 LDLIBS += $(PCRE2_LIBS)
 BUILD ?= build
-CORE = src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp \
+CORE = src/retrieval/text.cpp src/retrieval/vector.cpp src/rdf/regex.cpp src/rdf/digest.cpp src/rdf/rdf_value.cpp \
        src/sparql/syntax.cpp src/sparql/sparql_update.cpp \
        src/query/algebra.cpp src/query/execution.cpp \
        src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp \
@@ -54,3 +54,8 @@ $(BUILD)/triplebit_vector_bench: $(OBJECTS) $(VECTORS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 -include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(BENCH:.o=.d)
+
+$(BUILD)/triplebit_retrieval_bench: $(OBJECTS) $(BUILD)/tests/benchmark_retrieval.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+-include $(BUILD)/tests/benchmark_retrieval.d

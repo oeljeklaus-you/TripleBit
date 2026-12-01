@@ -31,6 +31,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit analyze <database.tb>\n"
+        << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
@@ -438,6 +439,23 @@ int main(int argc, char** argv) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
+        } else if (command == "text-search" && argc >= 4) {
+            std::optional<std::size_t> limit;
+            std::optional<std::string_view> language, predicate;
+            for (int i = 4; i < argc; i += 2) {
+                if (i + 1 == argc) throw std::invalid_argument("missing text-search option value");
+                const std::string_view option = argv[i];
+                if (option == "--limit" && !limit)
+                    limit = number_option(argv[i + 1], std::numeric_limits<std::size_t>::max(), "expected a positive limit");
+                else if (option == "--lang" && !language) language = argv[i + 1];
+                else if (option == "--predicate" && !predicate) predicate = argv[i + 1];
+                else throw std::invalid_argument("unknown or duplicate text-search option");
+            }
+            const triplebit::TextIndex index(triplebit::Store::open(argv[2]), predicate.value_or(""));
+            const auto result = index.search(argv[3], limit.value_or(10), language.value_or(""));
+            for (const auto& hit : result.hits)
+                std::cout << hit.resource << '\t' << std::setprecision(17) << hit.score
+                          << '\t' << hit.predicate << '\t' << hit.literal << '\n';
         } else if (command == "vector-search" && argc >= 5) {
             std::optional<std::size_t> limit, candidates;
             for (int i = 5; i < argc; i += 2) {

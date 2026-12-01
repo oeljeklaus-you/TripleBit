@@ -34,4 +34,26 @@ private:
     std::shared_ptr<const Impl> index_;
 };
 
+struct TextHit {
+    std::string resource, predicate, literal;
+    double score;
+};
+
+struct TextSearchResult {
+    std::vector<TextHit> hits;
+    std::size_t matched = 0;
+};
+
+class TextIndex {
+public:
+    explicit TextIndex(const Store& view, std::string_view predicate = {});
+    std::size_t size() const;
+    TextSearchResult search(std::string_view query, std::size_t limit,
+                            std::string_view language = {}) const;
+
+private:
+    struct Impl;
+    std::shared_ptr<const Impl> index_;
+};
+
 }  // namespace triplebit

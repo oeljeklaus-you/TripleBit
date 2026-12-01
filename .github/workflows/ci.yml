@@ -26,6 +26,8 @@ jobs:
         run: |
           cmake --build build --target triplebit_vector_bench
           build/triplebit_vector_bench
+          cmake --build build --target triplebit_retrieval_bench
+          build/triplebit_retrieval_bench
       - name: Fetch pinned W3C SPARQL fixtures
         uses: actions/checkout@v4
         with:

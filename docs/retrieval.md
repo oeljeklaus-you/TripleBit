@@ -49,3 +49,27 @@ exact top ten returned. This Linux run measured an 8.00 ms matrix build,
 | 256 | 89.44% | 8.88 µs |
 | 1,024 | 95.94% | 27.04 µs |
 | 4,096 | 100% | 129.30 µs |
+
+## Full-text search
+
+`TextIndex` indexes literal-valued statements in a captured default graph.
+Each hit retains the subject, predicate and original RDF literal. Choose one
+predicate when constructing the index, or omit it to index all string and
+language-tagged literals. Language ranges match tags case-insensitively by
+subtag prefix. A wildcard selects all tagged statements.
+
+```sh
+triplebit text-search graph.tb '北京地铁' --predicate '<urn:label>' --lang zh --limit 5
+```
+
+The tokenizer lowercases Unicode text, indexes runs of letters, marks and
+numbers, and emits both single characters and adjacent pairs for Han and kana.
+BM25 ranks statements containing any query token, using k1=1.2 and b=0.75.
+Equal scores use RDF term spellings for stable ordering. Captured indexes
+stay isolated as later commits are applied. Rebuild on a new Store view
+to see those changes.
+
+The `triplebit_retrieval_bench` target runs eight fixed relevance judgments
+in English, French, Chinese and Japanese over 1,008 statements, including
+1,000 distractors. This Linux run measured nDCG@5 of 1.0, a 3.64 ms index
+build and 45.59 µs warm query p95 across 160 requests.

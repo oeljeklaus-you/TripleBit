@@ -3270,6 +3270,51 @@ void vector_retrieval() {
     require(original.nearest(query, 1).hits.front().resource == "<alpha>", "captured vector index remains isolated");
 }
 
+void text_retrieval() {
+    using triplebit::Store;
+    using triplebit::TextIndex;
+    const TempDirectory temp;
+    const auto path = temp.path / "text.tb";
+    build(R"(<a> <label> "Café search"@fr .
+<b> <label> "search"@en-US .
+<c> <label> "search" .
+<d> <label> "北京大学"@zh .
+<e> <label> "大阪大学"@ja .
+<f> <alt> "search" .
+<g> <label> <search> .
+<h> <label> "5"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<i> <label> "hello\nworld" .
+)").save(path);
+    const TextIndex captured(Store::open(path));
+    const auto mixed = captured.search("search", 3);
+    require(captured.size() == 7 && mixed.matched == 4 && mixed.hits.size() == 3 &&
+            mixed.hits[0].resource == "<b>" && mixed.hits[1].resource == "<c>", "BM25 ties and result limits");
+    const auto us = captured.search("SEARCH", 9, "EN");
+    require(us.matched == 1 && us.hits[0].literal.starts_with("\"search\"@") &&
+            us.hits[0].predicate == "<label>", "language-prefix matching and source statement");
+    require(captured.search("search", 9, "*").matched == 2 && captured.search("CAFÉ", 2).hits.at(0).resource == "<a>",
+            "Unicode case and tagged-only search");
+    require(captured.search("北京", 1).hits.at(0).resource == "<d>" &&
+            captured.search("大阪", 1).hits.at(0).resource == "<e>", "ideographic unigrams and bigrams");
+    require(captured.search("world", 9).matched == 1 && captured.search("!?", 9).matched == 0 &&
+            captured.search("search", 0).hits.empty(), "escapes, punctuation, zero result limit");
+    require(TextIndex(Store::open(path), "<alt>").search("search", 4).hits.at(0).resource == "<f>", "predicate scope");
+    std::istringstream del("<b> <label> \"search\"@en-US .\n");
+    std::istringstream add("<z> <label> \"search engine\"@en .\n");
+    Store::update_snapshot(path, del, add);
+    const auto check = [&](const Store& view) {
+        const auto hits = TextIndex(view).search("search", 9, "en").hits;
+        require(hits.size() == 1 && hits[0].resource == "<z>", "text index tracks visible edits");
+    };
+    check(Store::open_disk(path, 1024 * 1024));
+    Store::checkpoint(path);
+    check(Store::open(path));
+    Store::backup(path, temp.path / "archive");
+    Store::restore(temp.path / "archive", temp.path / "copy");
+    check(Store::open(temp.path / "copy"));
+    require(captured.search("search", 9, "en").hits.at(0).resource == "<b>", "old text index retains its generation");
+}
+
 void persisted_predicate_statistics() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -4016,6 +4061,7 @@ int main(int argc, char** argv) {
         parallel_scan();
         parallel_id_counts();
         vector_retrieval();
+        text_retrieval();
         parallel_joins();
         differential();
         sparql_algebra();
