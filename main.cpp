@@ -15,6 +15,8 @@ void usage(std::ostream& out) {
         << "  triplebit insert <database.tb> <triples.nt|->\n"
         << "  triplebit delete <database.tb> <triples.nt|->\n"
         << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|->\n"
+        << "  triplebit transaction <database.tb> <script|->\n"
+        << "  triplebit checkpoint <database.tb>\n"
         << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
@@ -139,6 +141,49 @@ void with_input(std::string_view path, Action action) {
     action(file);
 }
 
+void transaction(const char* path, std::istream& script) {
+    using triplebit::Store;
+    std::optional<Store::Transaction> active;
+    std::optional<bool> commit;
+    std::string line;
+    while (std::getline(script, line)) {
+        std::string_view text(line);
+        constexpr std::string_view whitespace = " \t\r";
+        const auto first = text.find_first_not_of(whitespace);
+        if (first == std::string_view::npos || text[first] == '#') continue;
+        text = text.substr(first, text.find_last_not_of(whitespace) - first + 1);
+        if (commit) throw std::invalid_argument("unexpected statement after COMMIT or ROLLBACK");
+        if (!active) {
+            if (text != "BEGIN") throw std::invalid_argument("transaction script must start with BEGIN");
+            active.emplace(Store::begin(path));
+            continue;
+        }
+        if (text == "COMMIT" || text == "ROLLBACK") {
+            commit = text == "COMMIT";
+            continue;
+        }
+        const auto separator = text.find_first_of(whitespace);
+        const auto command = text.substr(0, separator);
+        if (separator == std::string_view::npos || (command != "INSERT" && command != "DELETE")) {
+            throw std::invalid_argument("expected INSERT <file>, DELETE <file>, COMMIT or ROLLBACK");
+        }
+        const auto file = text.substr(text.find_first_not_of(whitespace, separator));
+        if (file == "-") throw std::invalid_argument("transaction statements require a triple file path");
+        with_input(file, [&](std::istream& triples) {
+            active->apply(triples, command == "INSERT" ? Store::Edit::Insert : Store::Edit::Delete);
+        });
+    }
+    if (!script.eof() || script.bad()) throw std::runtime_error("read transaction script failed");
+    if (!commit) throw std::invalid_argument("transaction script must end with COMMIT or ROLLBACK");
+    if (*commit) {
+        const auto result = active->commit();
+        std::cerr << "committed: deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+    } else {
+        active->rollback();
+        std::cerr << "rolled back\n";
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -157,6 +202,10 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument("pack requires a separate output snapshot");
             }
             triplebit::Store::open(argv[2]).save(argv[3]);
+        } else if (command == "transaction" && argc == 4) {
+            with_input(argv[3], [&](std::istream& script) { transaction(argv[2], script); });
+        } else if (command == "checkpoint" && argc == 3) {
+            triplebit::Store::checkpoint(argv[2]);
         } else if ((command == "insert" || command == "delete") && argc == 4) {
             const auto edit = command == "insert" ? triplebit::Store::Edit::Insert : triplebit::Store::Edit::Delete;
             with_input(argv[3], [&](std::istream& input) {

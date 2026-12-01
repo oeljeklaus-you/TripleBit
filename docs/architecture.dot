@@ -10,7 +10,7 @@ digraph TripleBit {
 
     api [label="CLI / C++ Store API", fillcolor="#143B58", color="#143B58", fontcolor="#FFFFFF"]
 
-    writer [label="Build and batch edits\nParse RDF, sort and deduplicate",
+    writer [label="Build and transactions\nParse RDF, stage triple changes",
             fillcolor="#E5F5F1", color="#69A999"]
     executor [label="SPARQL executor\nEstimate patterns and join bindings",
               fillcolor="#E9F0FF", color="#7F9DD1"]
@@ -18,16 +18,19 @@ digraph TripleBit {
             fillcolor="#E5F5F1", color="#69A999"]
     cursor [label="Indexed cursor and parallel scan\nSelect predicate buckets and decode matches",
             fillcolor="#E9F0FF", color="#7F9DD1"]
-    snapshot [label="Snapshot I/O\nValidate on open, publish atomically",
+    snapshot [label="Snapshot and recovery\nOpen base, replay WAL, checkpoint",
               fillcolor="#FFF3DF", color="#BE9658"]
     indexes [label="Auxiliary indexes\nID–Chunk, ID–Predicate and SP / OP",
              fillcolor="#E9F0FF", color="#7F9DD1"]
     file [label="Snapshot file (.tb)", shape=cylinder, style=filled,
           fillcolor="#FFF3DF", color="#BE9658"]
+    wal [label="Transaction log (.tb.wal/)\nCommitted changes", shape=cylinder, style=filled,
+         fillcolor="#FFF3DF", color="#BE9658"]
 
     { rank=same; writer; executor }
     { rank=same; matrix; cursor }
     { rank=same; snapshot; indexes }
+    { rank=same; file; wal }
 
     api -> writer [label="RDF input"]
     api -> executor [label="SELECT / ASK"]
@@ -37,4 +40,5 @@ digraph TripleBit {
     cursor -> indexes [label="locate candidates"]
     matrix -> snapshot [label="save / open", dir=both]
     snapshot -> file [dir=both]
+    snapshot -> wal [label="commit / replay", dir=both]
 }

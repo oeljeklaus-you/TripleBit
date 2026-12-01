@@ -63,6 +63,8 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     if (graph.disk_) {
         const auto& disk = *graph.disk_;
         const auto [s, p, o] = terms;
+        overlay_ = s == 0 ? graph.disk_changes_.begin() : graph.disk_changes_.lower_bound({s, 0, 0});
+        overlay_end_ = graph.disk_changes_.end();
         disk_bucket_end_ = disk.count(Disk::Buckets);
         if (p != 0) {
             disk_bucket_ = disk.lower(Disk::Buckets, 0, disk_bucket_end_, 0, p);
@@ -109,8 +111,9 @@ bool Graph::Cursor::next(Triple& triple) {
             const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
             const auto [key, value] = block.decode(offset);
             ++row;
-            if (stats_) ++stats_->rows;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
+            if (disk && graph_->disk_changes_.contains(triple)) continue;
+            if (stats_) ++stats_->rows;
             return true;
         }
         if (block_index < block_end) {
@@ -136,7 +139,7 @@ bool Graph::Cursor::next(Triple& triple) {
             }
             continue;
         }
-        if (!next_bucket()) return false;
+        if (!next_bucket()) return disk && next_overlay(triple);
     }
 }
 
@@ -210,7 +213,7 @@ bool Graph::Cursor::next_disk_bucket() {
             selected = disk.record(Disk::Buckets, disk_bucket_++);
         }
         if (selected[0] == 0 || selected[0] > disk.count(Disk::Terms) || selected[1] == 0 ||
-            selected[1] > graph_->size()) throw std::runtime_error("invalid disk predicate bucket");
+            selected[1] > disk.triples) throw std::runtime_error("invalid disk predicate bucket");
         predicate = static_cast<Id>(selected[0]);
         const auto sd = s == 0 ? 0 : disk.degree(false, s, predicate);
         const auto od = o == 0 ? 0 : disk.degree(true, o, predicate);
@@ -230,6 +233,20 @@ bool Graph::Cursor::next_disk_bucket() {
     block_end = key_filter == 0 ? last :
         disk.lower(Disk::Chunks, block_index, last, 0, std::uint64_t{key_filter} + 1);
     return true;
+}
+
+bool Graph::Cursor::next_overlay(Triple& triple) {
+    while (overlay_ != overlay_end_) {
+        const auto& [candidate, inserted] = *overlay_;
+        if (filter[0] != 0 && candidate[0] != filter[0]) break;
+        ++overlay_;
+        if (!inserted || (filter[1] != 0 && candidate[1] != filter[1]) ||
+            (filter[2] != 0 && candidate[2] != filter[2])) continue;
+        triple = candidate;
+        if (stats_) ++stats_->rows;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace triplebit::detail

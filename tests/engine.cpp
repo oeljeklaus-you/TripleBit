@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -12,6 +13,7 @@
 #include <sstream>
 #include <thread>
 #include <stdexcept>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -359,9 +361,11 @@ void snapshot_versions() {
             read(path) == legacy_v3, "no-op edit preserves the legacy snapshot");
     std::istringstream addition("<urn:d> <urn:p> <urn:b> .");
     require(triplebit::Store::edit_snapshot(path, addition, triplebit::Store::Edit::Insert) == 1 &&
-            read(path).starts_with("TRIPLEBIT\x04"), "effective edit writes the indexed snapshot");
+            read(path) == legacy_v3, "effective edit preserves the base snapshot");
     require(run(triplebit::Store::open(path), incoming) ==
-            Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "rewritten snapshot preserves existing triples");
+            Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "WAL replays on a legacy snapshot");
+    triplebit::Store::checkpoint(path);
+    require(read(path).starts_with("TRIPLEBIT\x04"), "checkpoint upgrades legacy formats");
 
     // Valid CRC and ordering, but OS encodes a different subject for the second edge.
     write(path, hex_bytes(
@@ -435,6 +439,7 @@ void edits() {
     std::istringstream add_new(new_edge + link + new_edge);
     const auto changes = Store::update_snapshot(path, remove_old, add_new);
     require(changes.deleted == 1 && changes.inserted == 2, "atomic update counts distinct changes");
+    require(read(path) == before, "atomic update leaves the complete snapshot untouched");
     const auto updated = Store::open(path);
     require(updated.size() == 2, "update persists correct triple count");
     require(updated.ask(parse("ASK { " + alice + " ?p ?x . ?x <worksAt> \"Lab\"@en }")),
@@ -447,6 +452,94 @@ void edits() {
     require(Store::edit_snapshot(path, remove_all, Store::Edit::Delete) == 2,
             "delete final predicate buckets");
     require(Store::open(path).size() == 0, "empty updated snapshot reopens");
+}
+
+void transactions_and_recovery() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "graph.tb";
+    const auto wal = temp.path / "graph.tb.wal";
+    const auto copy = temp.path / "copy.tb";
+    build("<urn:a> <urn:p> <urn:b> .").save(path);
+    const auto before = read(path);
+    const auto pinned = Store::open(path);
+    const auto pinned_disk = Store::open_disk(path, 1024 * 1024);
+    const auto old_edge = parse("ASK { <urn:a> <urn:p> <urn:b> }");
+    const auto new_edge = parse("ASK { <urn:b> <urn:q> <urn:c> }");
+
+    auto transaction = Store::begin(path);
+    auto conflicting = Store::begin(path);
+    std::istringstream deletion("<urn:a> <urn:p> <urn:b> .");
+    std::istringstream addition("<urn:b> <urn:q> <urn:c> .");
+    transaction.apply(deletion, Store::Edit::Delete);
+    transaction.apply(addition, Store::Edit::Insert);
+    require(!transaction.view().ask(old_edge) && transaction.view().ask(new_edge), "transaction reads its own writes");
+    require(Store::open(path).ask(old_edge) && !std::filesystem::exists(wal), "uncommitted transaction stays private");
+    const auto result = transaction.commit();
+    require(result.inserted == 1 && result.deleted == 1 && read(path) == before, "commit writes only a WAL segment");
+    std::istringstream conflict("<urn:c> <urn:q> <urn:a> .");
+    conflicting.apply(conflict, Store::Edit::Insert);
+    require_error([&] { conflicting.commit(); }, "stale writer cannot commit over a newer transaction");
+    const auto visible = Store::open_disk(path, 1024 * 1024);
+    require(visible.size() == 1 && !visible.ask(old_edge) && visible.ask(new_edge),
+            "bounded disk reader sees insertions and tombstones");
+    const auto eager = Store::open(path);
+    for (const auto text : {"SELECT * { ?s ?p ?o }", "SELECT * { <urn:b> ?p ?o }",
+                            "SELECT * { ?s ?p <urn:c> }", "SELECT * { ?s <urn:q> ?o }"}) {
+        const auto query = parse(text);
+        require(run(visible, query) == run(eager, query), "disk WAL overlay matches eager recovery");
+    }
+    require_error([&] { Store::open_disk(path, 65536); }, "WAL overlay respects the memory budget");
+    visible.save(copy);
+    require(Store::open_disk(copy, 65536).ask(new_edge), "saved disk view includes the WAL overlay");
+    require(pinned.ask(old_edge) && pinned_disk.ask(old_edge), "existing readers keep their versions");
+
+    auto rollback = Store::begin(path);
+    std::istringstream temporary("<urn:x> <urn:q> <urn:y> .");
+    rollback.apply(temporary, Store::Edit::Insert);
+    rollback.rollback();
+    require(Store::open(path).size() == 1, "rollback does not publish its writes");
+
+    // Kill a worker at either side of publication, then reopen in the parent.
+    for (const bool commit : {false, true}) {
+        const auto pid = ::fork();
+        if (pid < 0) throw std::runtime_error("fork failed");
+        if (pid == 0) {
+            try {
+                auto child = Store::begin(path);
+                std::istringstream input("<urn:c> <urn:r> <urn:d> .");
+                child.apply(input, Store::Edit::Insert);
+                if (commit) child.commit();
+                else write(wal / ".triplebit-crash", "incomplete unpublished transaction");
+                ::kill(::getpid(), SIGKILL);
+            } catch (...) {
+                ::_exit(2);
+            }
+            ::_exit(3);
+        }
+        int status = 0;
+        require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL,
+                "worker reached the crash point");
+        require(Store::open(path).size() == (commit ? 2U : 1U), "reader recovers only published transactions");
+    }
+
+    std::vector<std::pair<std::filesystem::path, std::string>> committed;
+    for (const auto& entry : std::filesystem::directory_iterator(wal)) {
+        if (entry.path().extension() == ".txn") committed.emplace_back(entry.path(), read(entry.path()));
+    }
+    require(committed.size() == 2, "one segment per committed transaction");
+    auto corrupted = committed.front().second;
+    corrupted.back() ^= 1;
+    write(committed.front().first, corrupted);
+    require_error([&] { Store::open(path); }, "corrupt published transaction fails recovery");
+    write(committed.front().first, committed.front().second);
+    Store::checkpoint(path);
+    require(read(path) != before && Store::open_disk(path, 65536).size() == 2, "checkpoint materializes the WAL");
+    for (const auto& [segment, bytes] : committed) write(segment, bytes);
+    require(Store::open(path).size() == 2, "stale WAL is ignored after a crash before checkpoint cleanup");
+    std::istringstream after_checkpoint("<urn:d> <urn:r> <urn:e> .");
+    require(Store::edit_snapshot(path, after_checkpoint, Store::Edit::Insert) == 1 &&
+            Store::open_disk(path, 1024 * 1024).size() == 3, "new WAL generation continues after recovery");
 }
 
 void snapshot() {
@@ -578,6 +671,7 @@ int main() {
         disk_queries();
         fitted_chunks();
         edits();
+        transactions_and_recovery();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

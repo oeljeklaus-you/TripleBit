@@ -4,6 +4,9 @@
 
 ### Database behavior
 
+- Added incremental WAL commits, explicit transactions with rollback, and
+  crash recovery. Added checkpoints and a bounded WAL overlay for disk reads.
+
 - Added v4 indexed snapshots and a bounded disk query mode for SELECT, ASK,
   EXPLAIN and PROFILE. Added `pack` to upgrade older snapshots.
 

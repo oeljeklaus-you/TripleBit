@@ -127,9 +127,35 @@ Each active scan cursor can retain one compressed chunk for reuse. Profile
 `disk_reads` counts chunk payload fetches and `disk_hits` counts reuse of
 the cursor's cached chunk. Metadata and dictionary reads are separate.
 
+Committed WAL changes are merged with the base by a memory-budgeted
+overlay. If the WAL exceeds the budget, increase the budget or run
+`triplebit checkpoint graph.tb`. Chunk counts describe access to base
+snapshot chunks. The returned row counts include changes from the overlay.
+
 The per-query budget reserves workspace for the plan and cursors, and bounds
 projection buffers and DISTINCT state. A query that exceeds it fails with a
 budget error. A streaming query may already have emitted rows when that
 happens. The query AST supplied by the caller, output retained by callbacks,
 and the operating system file cache are outside this budget. Disk result
 views remain valid during the callback. Copy rows that need to outlive it.
+
+## Explicit transactions
+
+```text
+BEGIN
+DELETE old.nt
+INSERT new.nt
+COMMIT
+```
+
+Run the script with `triplebit transaction graph.tb changes.txn`.
+Paths are relative to the working directory. Use `ROLLBACK` to discard
+the transaction. Each script contains one transaction, and the whole script
+must be valid before publication.
+
+In C++, call `Store::begin(path)`, then `apply(stream, edit)` for each
+batch. `view()` creates a read-only Store that includes the pending changes.
+`commit()` publishes them, and `rollback()` or destroying the transaction
+discards uncommitted work. If another writer commits first, retry the
+operation from a fresh transaction. The existing `insert`, `delete` and
+`update` commands each run in one implicit transaction.

@@ -30,6 +30,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend class triplebit::Store::Transaction;
     struct Disk;
 
     static constexpr std::size_t block_rows = 1024;
@@ -99,7 +100,8 @@ private:
     Id intern(const std::string& term);
     using TripleGroups = std::map<Id, std::vector<Pair>>;
     TripleGroups read_triples(std::istream& triples, Store::Edit edit);
-    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit);
+    std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr);
+    void rebuild_postings();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
     void register_bucket(Id predicate, Bucket bucket);
@@ -115,6 +117,9 @@ private:
     std::uint64_t triple_count_ = 0;
     std::shared_ptr<const Disk> disk_;
     std::size_t memory_budget_ = 0;
+    using Changes = std::map<Triple, bool>;
+    Changes disk_changes_;
+    std::uint64_t disk_insertions_ = 0;
 };
 
 class Graph::ScanChunk {
@@ -142,6 +147,7 @@ private:
     void range(const Block& block);
     bool next_bucket();
     bool next_disk_bucket();
+    bool next_overlay(Triple& triple);
 
     const Graph* graph_ = nullptr;
     QueryProfile::Scan* stats_ = nullptr;
@@ -162,6 +168,7 @@ private:
     std::uint64_t disk_bucket_ = 0, disk_bucket_end_ = 0;
     std::uint64_t disk_post_ = 0, disk_post_end_ = 0;
     bool disk_posting_ = false, disk_incoming_ = false;
+    Changes::const_iterator overlay_, overlay_end_;
 };
 
 }  // namespace triplebit::detail

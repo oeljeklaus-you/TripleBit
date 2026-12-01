@@ -76,6 +76,7 @@ struct QueryProfile {
 // Immutable after construction. The ordinary read API runs on the calling thread.
 class Store {
 public:
+    class Transaction;
     using Row = std::vector<std::string_view>;
 
     Store();
@@ -83,6 +84,8 @@ public:
     static Store build(std::istream& triples);
     static Store open(const std::filesystem::path& path);
     static Store open_disk(const std::filesystem::path& path, std::size_t memory_budget);
+    static Transaction begin(const std::filesystem::path& path);
+    static void checkpoint(const std::filesystem::path& path);
     void save(const std::filesystem::path& path) const;
     enum class Edit { Insert, Delete };
     static std::uint64_t edit_snapshot(const std::filesystem::path& path,
@@ -112,6 +115,24 @@ private:
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 
     std::shared_ptr<const detail::Graph> graph_;
+};
+
+class Store::Transaction {
+public:
+    Transaction(Transaction&&) noexcept;
+    Transaction& operator=(Transaction&&) noexcept;
+    ~Transaction();
+
+    std::uint64_t apply(std::istream& triples, Edit edit);
+    Store view() const;
+    UpdateResult commit();
+    void rollback() noexcept;
+
+private:
+    friend class Store;
+    struct State;
+    explicit Transaction(std::unique_ptr<State> state);
+    std::unique_ptr<State> state_;
 };
 
 }  // namespace triplebit

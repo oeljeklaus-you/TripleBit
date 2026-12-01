@@ -69,23 +69,42 @@ reader pins the inode across atomic replacement.
 | v4 | Same as v3 plus an indexed dictionary | SO and OS | Supports eager and bounded disk reads |
 
 The eager reader also accepts the original seven-byte signature `TRIPBIT`
-on v1–v3 snapshots. New builds, saves and effective edits publish v4.
-Opening a snapshot and applying a batch that changes no triples both
-preserve its bytes. Use `triplebit pack old.tb new.tb` to upgrade a file
-for bounded disk queries.
+on v1–v3 snapshots. Builds, saves and checkpoints write v4. An edit can
+log changes over an older base format. Use `triplebit pack old.tb new.tb`
+to export the committed graph as a standalone v4 file.
 
 ## Publication and recovery
 
-Publishing writes a private temporary file in the destination directory,
-flushes the stream, syncs the file, closes it, atomically renames it over the
-destination, then syncs the directory. Readers opening concurrently with a
-successful rename see a complete old or new file. A previously opened Store
-retains its in-memory graph. Cooperating writers use an advisory lock on the
-directory. An edit holds the lock from opening the current version through
-publication of the replacement.
+Each effective commit publishes one immutable segment under
+`graph.tb.wal/`. It writes the segment to a private temporary file, syncs
+it, atomically renames it to its sequence name and syncs the WAL directory
+before returning success. The base snapshot is untouched. Recovery replays
+published segments in increasing sequence order. It ignores unpublished
+temporary files and rejects corrupted segments or sequence gaps.
 
-Input errors and I/O errors before rename leave the destination unchanged.
-A directory sync error occurs after publication and is reported even when the
-destination already names the replacement. If that happens, reopen the
-destination to establish its visible state before retrying. The format
-detects corrupt input on open, with no automatic repair of damaged snapshots.
+The segment format is eight ASCII bytes `TBWAL001`, a little-endian
+`u64` sequence and a `u64` batch count. Each batch contains a `u8`
+operation (1 for insert, 2 for delete), a `u64` byte length and the
+effective lexical triples in N-Triples form. A little-endian `u32`
+CRC-32 covers the segment up to the checksum. Each base generation starts
+at sequence 1. The segment name identifies the base by filesystem device,
+inode, byte size and nanosecond modification timestamp.
+
+Readers take a shared directory lock while capturing their snapshot plus
+committed segments. Existing readers retain that view. Writers and
+checkpoints take an exclusive lock. An explicit write transaction checks
+that its base generation and last committed sequence still match at
+commit. A conflict aborts the transaction.
+
+`checkpoint` writes and syncs the recovered graph as a new v4 snapshot,
+renames it over the base and syncs the parent directory. It then removes
+the checkpointed segments. If the process stops before replacement,
+recovery finds the previous base and its WAL. If it stops after replacement
+and before cleanup, the new base generation ignores the old segments.
+A directory sync error after a rename leaves the outcome uncertain.
+Reopen the database to establish what is visible before retrying.
+
+Use `pack` for a portable copy, or take the database offline and
+checkpoint before copying the base. The live base and its WAL must remain
+together. This format assumes a local filesystem with advisory locks,
+atomic rename and file and directory sync.

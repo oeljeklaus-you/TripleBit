@@ -1,13 +1,16 @@
 #include "disk.hpp"
+#include "syntax.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <fcntl.h>
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <type_traits>
@@ -24,6 +27,7 @@ constexpr std::uint8_t last_legacy_version = 3;
 constexpr std::uint8_t first_triplebit_version = 3;
 constexpr std::uint8_t snapshot_version = 4;
 constexpr std::string_view disk_footer = "TBDISK04";
+constexpr std::size_t minimum_disk_budget = 65536;
 constexpr auto crc_table = [] {
     std::array<std::uint32_t, 256> result{};
     for (std::uint32_t i = 0; i < result.size(); ++i) {
@@ -80,11 +84,11 @@ std::filesystem::path parent_of(const std::filesystem::path& path) {
 
 class SnapshotWriterLock {
 public:
-    explicit SnapshotWriterLock(const std::filesystem::path& path)
+    explicit SnapshotWriterLock(const std::filesystem::path& path, int mode = LOCK_EX)
         : directory_(::open(parent_of(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                      "open snapshot directory") {
         // Lock the directory inode, which remains stable across snapshot renames.
-        while (::flock(directory_.get(), LOCK_EX) != 0) {
+        while (::flock(directory_.get(), mode) != 0) {
             if (errno != EINTR) io_error("lock snapshot directory");
         }
     }
@@ -254,28 +258,184 @@ private:
     Checksum checksum_;
 };
 
+constexpr std::string_view wal_magic = "TBWAL001";
+
+struct JournalBatch {
+    Store::Edit edit;
+    std::string triples;
+};
+
+struct Journal {
+    std::filesystem::path directory;
+    std::string generation;
+    std::map<std::uint64_t, std::filesystem::path> segments;
+};
+
+std::string snapshot_generation(const std::filesystem::path& path) {
+    struct stat info {};
+    if (::stat(path.c_str(), &info) != 0) io_error("stat transaction snapshot");
+    if (!S_ISREG(info.st_mode)) throw std::runtime_error("transaction snapshots must be regular files");
+#ifdef __APPLE__
+    const auto modified = info.st_mtimespec;
+#else
+    const auto modified = info.st_mtim;
+#endif
+    return std::to_string(info.st_dev) + "-" + std::to_string(info.st_ino) + "-" +
+        std::to_string(info.st_size) + "-" + std::to_string(modified.tv_sec) + "-" +
+        std::to_string(modified.tv_nsec);
+}
+
+[[noreturn]] void overlay_budget() {
+    throw std::runtime_error("committed WAL exceeds disk query budget; increase the budget or checkpoint");
+}
+
+Journal journal_for(const std::filesystem::path& path,
+                    std::size_t catalogue_budget = std::numeric_limits<std::size_t>::max()) {
+    Journal journal{path.string() + ".wal", snapshot_generation(path), {}};
+    struct stat info {};
+    if (::lstat(journal.directory.c_str(), &info) != 0) {
+        if (errno == ENOENT) return journal;
+        io_error("stat transaction journal");
+    }
+    if (!S_ISDIR(info.st_mode)) throw std::runtime_error("transaction journal must be a directory");
+    const auto prefix = journal.generation + ".";
+    for (const auto& entry : std::filesystem::directory_iterator(journal.directory)) {
+        const auto name = entry.path().filename().string();
+        if (!name.starts_with(prefix) || !name.ends_with(".txn")) continue;
+        const std::string_view index(name.data() + prefix.size(), name.size() - prefix.size() - 4);
+        std::uint64_t sequence = 0;
+        const auto parsed = std::from_chars(index.data(), index.data() + index.size(), sequence);
+        const auto bytes = 256 + entry.path().native().size() * 2;
+        if (bytes > catalogue_budget) overlay_budget();
+        catalogue_budget -= bytes;
+        if (parsed.ec != std::errc{} || parsed.ptr != index.data() + index.size() || sequence == 0 ||
+            !journal.segments.emplace(sequence, entry.path()).second) invalid("invalid WAL sequence");
+    }
+    std::uint64_t previous = 0;
+    for (const auto& entry : journal.segments) {
+        if (entry.first != ++previous) invalid("missing WAL transaction");
+    }
+    return journal;
+}
+
+void remove_segments(const Journal& journal) {
+    if (journal.segments.empty()) return;
+    Descriptor dir(::open(journal.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW),
+                   "open transaction journal");
+    for (const auto& entry : journal.segments) {
+        if (::unlink(entry.second.c_str()) != 0) io_error("remove checkpointed WAL transaction");
+    }
+    if (::fsync(dir.get()) != 0) io_error("sync checkpointed WAL directory");
+}
+
+void sync_and_close(File& file) {
+    if (std::fflush(file.get()) != 0) io_error("flush database file");
+    if (::fsync(::fileno(file.get())) != 0) io_error("sync database file");
+    if (std::fclose(file.release()) != 0) io_error("close database file");
+}
+
+void append_journal(const Journal& journal, const std::vector<JournalBatch>& batches, int parent_fd) {
+    if (batches.empty()) return;
+    if (::mkdir(journal.directory.c_str(), 0700) != 0 && errno != EEXIST) io_error("create transaction journal");
+    Descriptor directory(::open(journal.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW),
+                         "open transaction journal");
+    // Persist the directory entry even when a previous interrupted commit created it.
+    if (::fsync(parent_fd) != 0) io_error("sync transaction journal parent");
+    const auto previous = journal.segments.empty() ? 0 : journal.segments.rbegin()->first;
+    if (previous == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("WAL sequence exhausted");
+    const auto sequence = previous + 1;
+    TemporaryPath temporary(journal.directory);
+    Descriptor fd(temporary.create(), "create WAL transaction");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(wal_magic.data(), wal_magic.size());
+    out.number(sequence);
+    out.number(static_cast<std::uint64_t>(batches.size()));
+    for (const auto& batch : batches) {
+        out.number<std::uint8_t>(batch.edit == Store::Edit::Insert ? 1 : 2);
+        out.number(static_cast<std::uint64_t>(batch.triples.size()));
+        out.bytes(batch.triples.data(), batch.triples.size());
+    }
+    out.finish();
+    sync_and_close(file);
+    temporary.replace(journal.directory / (journal.generation + "." + std::to_string(sequence) + ".txn"));
+    if (::fsync(directory.get()) != 0) io_error("sync published WAL transaction");
+}
+
 }  // namespace
 
 struct Snapshot {
     enum class Access { Query, Edit };
 
     static Graph read(const std::filesystem::path& path, Access access);
-    static Graph open_disk(const std::filesystem::path& path, std::size_t budget);
+    static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
+    static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
+                               std::vector<JournalBatch>& batches);
+    static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd);
     static void write_graph(const Graph& graph, Writer& out);
     static Store::UpdateResult edit(const std::filesystem::path& path,
                                     std::istream* deletions, std::istream* insertions);
 };
 
+template<class Limit, class Apply>
+void replay_journal(const Journal& journal, Limit payload_limit, Apply apply) {
+    for (const auto& [sequence, segment] : journal.segments) {
+        Descriptor fd(::open(segment.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                      "open WAL transaction");
+        struct stat info {};
+        if (::fstat(fd.get(), &info) != 0) io_error("stat WAL transaction");
+        if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular WAL transaction");
+        auto file = stream(fd, "rb");
+        Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
+        std::array<char, wal_magic.size()> header{};
+        input.bytes(header.data(), header.size());
+        if (std::string_view(header.data(), header.size()) != wal_magic ||
+            input.number<std::uint64_t>() != sequence) invalid("invalid WAL header");
+        const auto batches = input.number<std::uint64_t>();
+        if (batches == 0 || batches > static_cast<std::uint64_t>(info.st_size) / 10) invalid("invalid WAL batch count");
+        for (std::uint64_t i = 0; i < batches; ++i) {
+            const auto tag = input.number<std::uint8_t>();
+            if (tag != 1 && tag != 2) invalid("unknown WAL operation");
+            const auto size = input.number<std::uint64_t>();
+            payload_limit(size);
+            std::istringstream triples(input.text(size));
+            apply(triples, tag == 1 ? Store::Edit::Insert : Store::Edit::Delete);
+        }
+        input.finish(false);
+    }
+}
+
+Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journal, Access access) {
+    if (journal.segments.empty()) return read(path, access);
+    auto graph = read(path, Access::Edit);
+    replay_journal(journal, [](std::uint64_t) {}, [&](std::istream& triples, Store::Edit edit) {
+        graph.apply_changes(triples, edit);
+    });
+    if (access == Access::Query) graph.rebuild_postings();
+    return graph;
+}
+
+std::uint64_t Snapshot::apply(Graph& graph, std::istream& input, Store::Edit edit,
+                              std::vector<JournalBatch>& batches) {
+    std::ostringstream triples;
+    triples.exceptions(std::ios::badbit | std::ios::failbit);
+    const auto count = graph.apply_changes(input, edit, &triples);
+    if (count != 0) batches.push_back({edit, std::move(triples).str()});
+    return count;
+}
+
 Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
                                    std::istream* deletions, std::istream* insertions) {
     const auto target = std::filesystem::canonical(path);
     const SnapshotWriterLock lock(target);
-    auto graph = read(target, Access::Edit);
+    const auto journal = journal_for(target);
+    auto graph = recover(target, journal, Access::Edit);
+    std::vector<JournalBatch> batches;
     Store::UpdateResult result;
-    if (deletions != nullptr) result.deleted = graph.apply_changes(*deletions, Store::Edit::Delete);
-    if (insertions != nullptr) result.inserted = graph.apply_changes(*insertions, Store::Edit::Insert);
-    if (result.deleted != 0 || result.inserted != 0) publish(graph, target, lock.parent_fd());
+    if (deletions != nullptr) result.deleted = apply(graph, *deletions, Store::Edit::Delete, batches);
+    if (insertions != nullptr) result.inserted = apply(graph, *insertions, Store::Edit::Insert, batches);
+    append_journal(journal, batches, lock.parent_fd());
     return result;
 }
 
@@ -283,14 +443,32 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
     TemporaryPath temporary(parent_of(path));
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
-    if (graph.disk_) graph.disk_->copy_to(file.get());
+    if (graph.disk_ && graph.disk_changes_.empty()) graph.disk_->copy_to(file.get());
     else {
         Writer out(file.get());
-        write_graph(graph, out);
+        if (graph.disk_) {
+            Graph materialized;
+            std::pmr::string term;
+            const auto terms = graph.disk_->count(Graph::Disk::Terms) + graph.dictionary_.size() - 1;
+            for (std::uint64_t i = 1; i <= terms; ++i) {
+                graph.read_term(static_cast<Id>(i), term);
+                if (materialized.intern(std::string(term)) != i) invalid("duplicate disk term during save");
+            }
+            Graph::TripleGroups groups;
+            Graph::Cursor cursor;
+            cursor.reset(graph, {});
+            Triple triple;
+            while (cursor.next(triple)) groups[triple[1]].emplace_back(triple[0], triple[2]);
+            for (auto& [predicate, pairs] : groups) {
+                std::sort(pairs.begin(), pairs.end());
+                materialized.add_bucket(predicate, std::move(pairs), {}, false);
+            }
+            write_graph(materialized, out);
+        } else {
+            write_graph(graph, out);
+        }
     }
-    if (std::fflush(file.get()) != 0) io_error("flush snapshot");
-    if (::fsync(::fileno(file.get())) != 0) io_error("sync snapshot");
-    if (std::fclose(file.release()) != 0) io_error("close snapshot");
+    sync_and_close(file);
     temporary.replace(path);
     if (::fsync(parent_fd) != 0) io_error("sync snapshot directory after rename");
 }
@@ -538,8 +716,7 @@ Graph Snapshot::read(const std::filesystem::path& path, Access access) {
     return graph;
 }
 
-Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget) {
-    if (budget < 65536) throw std::invalid_argument("disk query budget must be at least 65536 bytes");
+Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal) {
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot");
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat snapshot");
@@ -550,6 +727,57 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget)
     graph.triple_count_ = disk->triples;
     graph.disk_ = std::move(disk);
     graph.memory_budget_ = budget;
+    auto remaining = budget - minimum_disk_budget;
+    const auto charge = [&](std::size_t bytes) {
+        if (bytes > remaining) overlay_budget();
+        remaining -= bytes;
+    };
+    // Include the temporary segment catalogue while replay is in progress.
+    for (const auto& entry : journal.segments) charge(256 + entry.second.native().size() * 2);
+    const auto base_terms = graph.disk_->count(Graph::Disk::Terms);
+    std::size_t batch_workspace = 0;
+    replay_journal(journal, [&](std::uint64_t bytes) {
+        if (bytes > remaining / 4) overlay_budget();
+        batch_workspace = static_cast<std::size_t>(bytes) * 4;
+        charge(batch_workspace);
+    }, [&](std::istream& triples, Store::Edit edit) {
+        parse_triples(triples, [&](const LexicalTriple& lexical) {
+            Triple triple{};
+            for (std::size_t i = 0; i < triple.size(); ++i) {
+                auto id = graph.lookup(lexical[i]);
+                if (id == 0) {
+                    if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
+                    if (lexical[i].size() > remaining / 4 ||
+                        base_terms + graph.dictionary_.size() > std::numeric_limits<Id>::max()) overlay_budget();
+                    charge(256 + lexical[i].size() * 4);
+                    id = static_cast<Id>(base_terms + graph.dictionary_.size());
+                    graph.ids_.emplace(lexical[i], id);
+                    graph.dictionary_.push_back(lexical[i]);
+                }
+                triple[i] = id;
+            }
+            const bool inserted = edit == Store::Edit::Insert;
+            auto position = graph.disk_changes_.find(triple);
+            if (position == graph.disk_changes_.end()) {
+                charge(128);
+                graph.disk_changes_.emplace(triple, inserted);
+            } else {
+                if (position->second == inserted) invalid("repeated effective WAL operation");
+                if (position->second) --graph.disk_insertions_;
+                position->second = inserted;
+            }
+            if (inserted) {
+                if (graph.triple_count_ == std::numeric_limits<std::uint64_t>::max()) invalid("WAL triple count overflow");
+                ++graph.disk_insertions_;
+                ++graph.triple_count_;
+            } else {
+                if (graph.triple_count_ == 0) invalid("WAL triple count underflow");
+                --graph.triple_count_;
+            }
+        });
+        remaining += batch_workspace;
+    });
+    graph.memory_budget_ = minimum_disk_budget + remaining;
     return graph;
 }
 
@@ -773,18 +1001,104 @@ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) c
 
 namespace triplebit {
 
+struct Store::Transaction::State {
+    std::filesystem::path target;
+    std::string generation;
+    std::size_t sequence;
+    detail::Graph graph;
+    std::vector<detail::JournalBatch> batches;
+    UpdateResult result;
+};
+
+Store::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
+Store::Transaction::Transaction(Transaction&&) noexcept = default;
+Store::Transaction& Store::Transaction::operator=(Transaction&&) noexcept = default;
+Store::Transaction::~Transaction() = default;
+
+Store::Transaction Store::begin(const std::filesystem::path& path) {
+    const auto target = std::filesystem::canonical(path);
+    const detail::SnapshotWriterLock lock(target, LOCK_SH);
+    const auto journal = detail::journal_for(target);
+    auto graph = detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit);
+    return Transaction(std::make_unique<Transaction::State>(Transaction::State{
+        target, journal.generation, journal.segments.size(), std::move(graph), {}, {}}));
+}
+
+std::uint64_t Store::Transaction::apply(std::istream& triples, Edit edit) {
+    if (!state_) throw std::logic_error("transaction is closed");
+    try {
+        const auto count = detail::Snapshot::apply(state_->graph, triples, edit, state_->batches);
+        auto& total = edit == Edit::Insert ? state_->result.inserted : state_->result.deleted;
+        if (count > std::numeric_limits<std::uint64_t>::max() - total) {
+            throw std::length_error("transaction change count overflow");
+        }
+        total += count;
+        return count;
+    } catch (...) {
+        rollback();
+        throw;
+    }
+}
+
+Store Store::Transaction::view() const {
+    if (!state_) throw std::logic_error("transaction is closed");
+    auto graph = std::make_shared<detail::Graph>(state_->graph);
+    graph->rebuild_postings();
+    return Store(std::move(graph));
+}
+
+Store::UpdateResult Store::Transaction::commit() {
+    if (!state_) throw std::logic_error("transaction is closed");
+    const auto state = std::move(state_);
+    if (state->batches.empty()) return state->result;
+    const detail::SnapshotWriterLock lock(state->target);
+    const auto journal = detail::journal_for(state->target);
+    if (journal.generation != state->generation || journal.segments.size() != state->sequence) {
+        throw std::runtime_error("transaction conflict: database changed after begin");
+    }
+    detail::append_journal(journal, state->batches, lock.parent_fd());
+    return state->result;
+}
+
+void Store::Transaction::rollback() noexcept { state_.reset(); }
+
 Store Store::open(const std::filesystem::path& path) {
     using detail::Snapshot;
-    return Store(std::make_shared<detail::Graph>(Snapshot::read(path, Snapshot::Access::Query)));
+    const auto target = std::filesystem::canonical(path);
+    const detail::SnapshotWriterLock lock(target, LOCK_SH);
+    return Store(std::make_shared<detail::Graph>(
+        Snapshot::recover(target, detail::journal_for(target), Snapshot::Access::Query)));
 }
 
 Store Store::open_disk(const std::filesystem::path& path, std::size_t memory_budget) {
-    return Store(std::make_shared<detail::Graph>(detail::Snapshot::open_disk(path, memory_budget)));
+    const auto target = std::filesystem::canonical(path);
+    const detail::SnapshotWriterLock lock(target, LOCK_SH);
+    if (memory_budget < detail::minimum_disk_budget) {
+        throw std::invalid_argument("disk query budget must be at least 65536 bytes");
+    }
+    const auto journal = detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
+    return Store(std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, memory_budget, journal)));
+}
+
+void Store::checkpoint(const std::filesystem::path& path) {
+    const auto target = std::filesystem::canonical(path);
+    const detail::SnapshotWriterLock lock(target);
+    const auto journal = detail::journal_for(target);
+    if (journal.segments.empty()) return;
+    auto graph = detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit);
+    detail::Snapshot::publish(graph, target, lock.parent_fd());
+    detail::remove_segments(journal);
 }
 
 void Store::save(const std::filesystem::path& path) const {
-    const detail::SnapshotWriterLock lock(path);
-    detail::Snapshot::publish(*graph_, path, lock.parent_fd());
+    const auto target = std::filesystem::weakly_canonical(detail::parent_of(path)) / path.filename();
+    const detail::SnapshotWriterLock lock(target);
+    std::optional<detail::Journal> journal;
+    if (std::filesystem::is_regular_file(std::filesystem::symlink_status(target))) {
+        journal = detail::journal_for(target);
+    }
+    detail::Snapshot::publish(*graph_, target, lock.parent_fd());
+    if (journal) detail::remove_segments(*journal);
 }
 
 std::uint64_t Store::edit_snapshot(const std::filesystem::path& path, std::istream& triples, Edit edit) {

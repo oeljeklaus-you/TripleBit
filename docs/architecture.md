@@ -92,31 +92,24 @@ calling thread.
 
 ```mermaid
 sequenceDiagram
-    participant W as Batch writer
-    participant S as Snapshot I/O
-    participant D as Snapshot file
-    participant R as Existing reader
-    W->>S: Submit removals and additions
-    S->>S: Lock directory
-    S->>D: Load current snapshot
-    S->>S: Apply batch to private graph
-    alt Effective batch succeeds
-        S->>D: Sync and atomically rename replacement
-    else Invalid input or no changes
-        S->>S: Discard private graph
-    end
-    S->>S: Release directory lock
-    R->>R: Continue querying original in-memory graph
+    participant W as Writer
+    participant L as Transaction WAL
+    participant B as Base snapshot
+    participant R as New reader
+    W->>L: Sync and publish effective changes
+    R->>B: Open base generation
+    R->>L: Capture committed segments
+    Note over R: Read a stable committed view
+    W->>B: Checkpoint replays WAL and replaces base
+    W->>L: Remove checkpointed segments
 ```
 
-An edit locks the snapshot's directory, then validates and loads the current
-snapshot into a private graph. This path can skip query-only predicate
-postings. The editor merges sorted additions or removals into affected SO
-buckets and encodes their OS counterparts. The replacement snapshot includes
-all buckets. `update` applies removals first and additions second under one
-lock. Invalid input or a failed write before rename discards the replacement.
-An existing `Store` continues reading its original graph. A subsequent
-`open` sees the published snapshot and rebuilds the query indexes.
+A writer applies batches to a private graph and encodes only effective
+triple additions and removals in the WAL. Explicit transactions can
+query that private graph before commit. A subsequent open replays the
+committed segments or overlays them on the disk cursor. Existing readers
+keep their original view. Checkpointing materializes committed changes
+into a replacement v4 snapshot.
 
 [Snapshot format and publication guarantees](snapshot-format.md)
 

@@ -174,13 +174,15 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit)
 }
 
 Id Graph::lookup(const std::string& term) const {
-    if (disk_) return disk_->lookup(term);
     const auto found = ids_.find(term);
-    return found == ids_.end() ? 0 : found->second;
+    if (found != ids_.end()) return found->second;
+    return disk_ ? disk_->lookup(term) : 0;
 }
 
 void Graph::read_term(Id id, std::pmr::string& term) const {
-    disk_->read_term(id, term);
+    const auto base = disk_->count(Disk::Terms);
+    if (id <= base) disk_->read_term(id, term);
+    else term = dictionary_.at(id - base);
 }
 
 Id Graph::intern(const std::string& term) {
@@ -250,7 +252,7 @@ Graph::Bucket Graph::make_bucket(std::vector<Pair>& pairs, Direction primary) {
     return {std::move(primary), encode(pairs, true), pairs.size()};
 }
 
-std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit) {
+std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal) {
     const auto groups = read_triples(triples, edit);
     std::uint64_t changed = 0;
     for (const auto& [predicate, changes] : groups) {
@@ -280,6 +282,14 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit) {
             changed += existing.size() - merged.size();
         }
         if (merged.size() == existing.size()) continue;
+        if (journal) {
+            for (const auto& [subject, object] : changes) {
+                const bool present = std::binary_search(existing.begin(), existing.end(), Pair{subject, object});
+                if (present == (edit == Store::Edit::Delete)) {
+                    *journal << term(subject) << ' ' << term(predicate) << ' ' << term(object) << " .\n";
+                }
+            }
+        }
         if (merged.empty()) buckets_.erase(current);
         else buckets_.insert_or_assign(predicate, make_bucket(merged, {}));
     }
@@ -294,6 +304,30 @@ std::uint64_t Graph::apply_changes(std::istream& triples, Store::Edit edit) {
     }
 
     return changed;
+}
+
+void Graph::rebuild_postings() {
+    outgoing_.clear();
+    incoming_.clear();
+    for (const auto& [predicate, bucket] : buckets_) {
+        const auto build = [&](const Direction& direction, Postings& postings) {
+            Id previous = 0;
+            for (const auto& block : direction.blocks) {
+                std::size_t offset = 0;
+                for (std::size_t row = 0; row < block.size; ++row) {
+                    const auto id = block.decode(offset).first;
+                    auto& posting = postings[id];
+                    if (id != previous) posting.entries.emplace_back(predicate, 0);
+                    ++posting.total;
+                    ++posting.entries.back().second;
+                    previous = id;
+                }
+            }
+        };
+        build(bucket.so, outgoing_);
+        build(bucket.os, incoming_);
+    }
+    seal_indexes();
 }
 
 void Graph::register_bucket(Id predicate, Bucket bucket) {
@@ -423,21 +457,21 @@ void Graph::seal_indexes() {
 
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
     if (disk_) {
-        auto count = predicate != 0 ? disk_->bucket(predicate)[1] : triple_count_;
-        if (count == 0) return 0;
+        auto count = predicate != 0 ? disk_->bucket(predicate)[1] : disk_->triples;
         if (subject != 0 && predicate != 0) count = std::min(count, disk_->degree(false, subject, predicate));
         if (object != 0 && predicate != 0) count = std::min(count, disk_->degree(true, object, predicate));
         if (predicate == 0 && subject != 0) {
             const auto [first, last] = disk_->postings(false, subject);
-            if (first == last) return 0;
+            if (first == last) count = 0;
             if (last - first == 1) count = std::min(count, disk_->record(Disk::Outgoing, first)[2]);
         }
         if (predicate == 0 && object != 0) {
             const auto [first, last] = disk_->postings(true, object);
-            if (first == last) return 0;
+            if (first == last) count = 0;
             if (last - first == 1) count = std::min(count, disk_->record(Disk::Incoming, first)[2]);
         }
-        return count;
+        if (count >= triple_count_ || disk_insertions_ >= triple_count_ - count) return triple_count_;
+        return count + disk_insertions_;
     }
     auto count = triple_count_;
     if (predicate != 0) {

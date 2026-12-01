@@ -69,7 +69,9 @@ build/triplebit pack old-graph.tb graph.tb
 ```
 
 The writer produces v4 snapshots and the eager reader accepts v1–v4.
-Bulk builds and edits use RAM and publish a complete replacement snapshot.
+An edit commits only its changes to the write-ahead log (WAL). Use
+`build/triplebit checkpoint graph.tb` to fold committed changes into the
+base snapshot. [Transactions and recovery](docs/snapshot-format.md#publication-and-recovery)
 The query subset covers basic graph patterns,
 `SELECT`, `DISTINCT`, `ASK`, `LIMIT` and prefixes. Query output order
 is unspecified.
