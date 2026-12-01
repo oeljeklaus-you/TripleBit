@@ -60,6 +60,11 @@ void print_plan(std::ostream& out, const triplebit::Query& query, const triplebi
     out << "strategy=" << strategy_name(plan.strategy) << " planned_workers=" << plan.workers;
     if (plan.first_pattern) out << " initial_pattern=" << *plan.first_pattern + 1;
     out << '\n';
+    if (plan.estimated_join) {
+        const auto& pair = *plan.estimated_join;
+        out << "join_patterns=" << pair.first + 1 << ',' << pair.second + 1
+            << " estimated_join_rows=" << pair.rows << '\n';
+    }
     if (query.has_dataset_clause()) {
         if (query.from_graphs.empty()) out << "dataset_default=empty\n";
         for (const auto& graph : query.from_graphs) out << "dataset_default=" << graph << '\n';

@@ -39,6 +39,8 @@ public:
         std::uint64_t rows;
         EndpointStats subjects, objects;
     };
+    bool has_statistics() const { return !statistics_.empty(); }
+    bool has_exact_degrees() const { return !disk_ || disk_changes_.size() == 0; }
     const PredicateStats* statistics(Id predicate) const;
     std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;

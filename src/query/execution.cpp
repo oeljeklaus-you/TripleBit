@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <iterator>
@@ -36,6 +37,81 @@ Triple constants(const Pattern& pattern) {
 
 std::uint64_t estimate(const Graph& storage, Triple values) {
     return storage.estimate(values[0], values[1], values[2]);
+}
+
+constexpr std::size_t merge_buffer_rows = 4096;
+
+struct CostedPair {
+    std::size_t first, second, slot;
+    long double rows, cost;
+    bool prefer_index;
+};
+
+// Remove the two most frequent keys before interpolating the remaining join.
+// Exact opposite-side degrees are available in memory and on checkpointed disk
+// graphs. WAL-backed disk estimates use the analyzed residual mean instead.
+long double joined_rows(const Graph& graph, const Graph::PredicateStats& left, bool left_object,
+                        const Graph::PredicateStats& right, bool right_object) {
+    const auto& a = left_object ? left.objects : left.subjects;
+    const auto& b = right_object ? right.objects : right.subjects;
+    const auto opposite = [&](Id key, const Graph::PredicateStats& stats, bool object) -> long double {
+        if (graph.has_exact_degrees())
+            return graph.estimate(object ? 0 : key, stats.predicate, object ? key : 0);
+        const auto& end = object ? stats.objects : stats.subjects;
+        return end.distinct > 1 ? static_cast<long double>(stats.rows - end.peak) / (end.distinct - 1) : 0;
+    };
+    long double rows = 0, l = left.rows - a.peak, r = right.rows - b.peak;
+    auto nl = a.distinct - 1, nr = b.distinct - 1;
+    if (a.mode == b.mode) {
+        rows = static_cast<long double>(a.peak) * b.peak;
+    } else {
+        const auto at_b = std::min(l, opposite(b.mode, left, left_object));
+        const auto at_a = std::min(r, opposite(a.mode, right, right_object));
+        rows = at_a * a.peak + at_b * b.peak;
+        l -= at_b;
+        r -= at_a;
+        nl -= at_b > 0;
+        nr -= at_a > 0;
+    }
+    if (nl && nr) rows += l * r / std::max(nl, nr);
+    return rows;
+}
+
+std::optional<CostedPair> costed_pair(const Graph& graph, const std::vector<Pattern>& patterns) {
+    // Bound planning work for long machine-generated BGPs. Constants retain
+    // their existing value-specific posting estimates.
+    if (!graph.has_statistics() || patterns.size() < 2 || patterns.size() > 32) return {};
+    for (const auto& p : patterns) {
+        if (p[1].variable || !p[0].variable || !p[2].variable || p[0].slot == p[2].slot ||
+            !graph.statistics(p[1].constant)) return {};
+    }
+    std::optional<CostedPair> best;
+    for (std::size_t i = 0; i < patterns.size(); ++i) {
+        for (std::size_t j = i + 1; j < patterns.size(); ++j) {
+            const auto& a = patterns[i];
+            const auto& b = patterns[j];
+            const auto common = [&](std::size_t end) { return a[end].slot == b[0].slot || a[end].slot == b[2].slot; };
+            if (common(0) == common(2)) continue;  // Need exactly one equijoin key.
+            const bool ao = common(2);
+            const auto slot = a[ao ? 2 : 0].slot;
+            const bool bo = b[2].slot == slot;
+            const auto& left = *graph.statistics(a[1].constant);
+            const auto& right = *graph.statistics(b[1].constant);
+            const auto rows = joined_rows(graph, left, ao, right, bo);
+            const auto& le = ao ? left.objects : left.subjects;
+            const auto& re = bo ? right.objects : right.subjects;
+            const bool reverse = right.rows < left.rows;
+            const long double seed = std::min(left.rows, right.rows);
+            const auto target_keys = reverse ? le.distinct : re.distinct;
+            const auto probes = seed * (1 + std::log2(1.0L + target_keys));
+            const auto merge = static_cast<long double>(left.rows) + right.rows;
+            const bool oversized = std::max(le.peak, re.peak) > merge_buffer_rows / patterns.size();
+            const auto cost = seed + rows;
+            if (!best || cost < best->cost)
+                best = CostedPair{reverse ? j : i, reverse ? i : j, slot, rows, cost, oversized || probes < merge};
+        }
+    }
+    return best;
 }
 
 struct Candidate {
@@ -272,9 +348,10 @@ public:
     }
 
     template<class Emit>
-    bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0) {
+    bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
+             std::optional<std::size_t> first_pattern = {}) {
         if (stop.stop_requested()) return true;
-        if (!start(frames_[first], groups)) return false;
+        if (!start(frames_[first], groups, first_pattern)) return false;
         auto depth = first;
         while (!stop.stop_requested()) {
             auto& frame = frames_[depth];
@@ -306,8 +383,8 @@ private:
         std::size_t introduced_count = 0;
     };
 
-    bool start(Frame& frame, const Groups* groups) {
-        const auto [index, values] = choose_pattern(storage_, patterns_, chosen_, bindings, groups);
+    bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
+        const auto [index, values] = first ? Candidate{*first, constants(patterns_[*first])} : choose_pattern(storage_, patterns_, chosen_, bindings, groups);
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
@@ -523,6 +600,7 @@ void execute_query(const Graph& storage, const Query& query,
     const bool existence_only = query.form == Query::Form::Ask;
     const bool skipped = missing_constant || query.limit == 0;
     const auto window = detail::row_window(query);
+    const auto pair = skipped ? std::nullopt : costed_pair(storage, patterns);
     const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
@@ -547,12 +625,16 @@ void execute_query(const Graph& storage, const Query& query,
             largest = std::max(largest, count);
         }
         if (smallest == 0) selected_workers = 0;
-        else strategy = largest / smallest >= 16 ? Strategy::IndexedJoin : Strategy::MergeJoin;
+        else {
+            const bool indexed = pair && patterns.size() == 2 ? pair->prefer_index : largest / smallest >= 16;
+            strategy = indexed ? Strategy::IndexedJoin : Strategy::MergeJoin;
+        }
     } else if (!skipped) {
         strategy = storage.on_disk() ? Strategy::IndexedJoin : Strategy::SemiJoin;
     }
 
     const auto seed = [&] {
+        if (pair) return Candidate{pair->first, constants(patterns[pair->first])};
         if (strategy == Strategy::Empty || strategy == Strategy::Identity ||
             (!plan && (storage.on_disk() || workers < 2 || patterns.size() < 2))) {
             return Candidate{patterns.size()};
@@ -580,6 +662,12 @@ void execute_query(const Graph& storage, const Query& query,
     };
     if (plan) {
         plan->strategy = strategy;
+        if (pair) {
+            constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
+            const auto rounded = std::round(pair->rows);
+            plan->estimated_join = QueryPlan::JoinEstimate{pair->first, pair->second,
+                rounded >= maximum ? maximum : static_cast<std::uint64_t>(rounded)};
+        }
         plan->workers = selected_workers;
         plan->patterns.reserve(patterns.size());
         for (const auto& pattern : patterns) {
@@ -701,7 +789,7 @@ void execute_query(const Graph& storage, const Query& query,
             if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
         auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
-        join.run(output, nullptr, cancellation);
+        join.run(output, nullptr, cancellation, 0, pair ? std::optional{pair->first} : std::nullopt);
         return;
     }
 
@@ -717,8 +805,7 @@ void execute_query(const Graph& storage, const Query& query,
 
     // Merge on hub ID. Preserve matching groups for the final join, with a
     // per-input cap so a high-degree hub cannot force materialization.
-    constexpr std::size_t row_budget = 4096;
-    const auto per_input = row_budget / scans.size();
+    const auto per_input = merge_buffer_rows / scans.size();
     Groups groups(scans.size());
     for (auto& scan : scans) scan.advance();
     Id target = 1;
@@ -770,7 +857,8 @@ bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPatter
     const Domains domains;
     JoinState join(graph, patterns, slots, domains, nullptr, probe);
     auto emit = [&] { return consume(join.bindings); };
-    const bool done = join.run(emit, nullptr, stop);
+    const auto pair = costed_pair(graph, patterns);
+    const bool done = join.run(emit, nullptr, stop, 0, pair ? std::optional{pair->first} : std::nullopt);
     check_cancelled(stop);
     return done;
 }

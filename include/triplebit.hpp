@@ -126,6 +126,11 @@ struct QueryPlan {
     Strategy strategy = Strategy::Empty;
     std::size_t workers = 0;  // Serial execution counts as one.
     std::optional<std::size_t> first_pattern;  // Zero-based input index for an indexed scan/join.
+    struct JoinEstimate {
+        std::size_t first, second;  // Input indices of the estimated two-pattern subjoin.
+        std::uint64_t rows;
+    };
+    std::optional<JoinEstimate> estimated_join;
     std::vector<PatternPlan> patterns;
     std::vector<std::string> operators;
 };

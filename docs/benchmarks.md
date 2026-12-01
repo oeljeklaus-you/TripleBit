@@ -187,3 +187,24 @@ Eviction advice is applied before each measured operation on the indicated run.
 | Commit | 0.807 | 17.05 | 0.801 | 22.95 |
 | Reopen and query | 0.734 | 17.05 | 0.679 | 22.95 |
 | Checkpoint | 2.127 | 22.93 | 2.056 | 24.20 |
+
+## Join estimates on analyzed snapshots
+
+Run `python3 tests/optimizer.py build/triplebit` to build uniform and skewed fixtures and compare star, chain and
+cycle result bags with an independent nested-loop evaluator. The test profiles
+both readers before and after ANALYZE. For each analyzed plan it evaluates
+the selected pair separately and compares its observed cardinality with the
+estimate. The skewed star produces 623 rows, the chain 646, and the cycle 47.
+A separate 2,100-row hub exceeds the merge group buffer and exercises the
+switch from merge to indexed probes. These fixtures check plan decisions and
+answers without depending on wall-clock thresholds.
+
+For an unrestricted fixed-predicate pair with a single shared endpoint, the
+planner separates the most frequent keys and estimates the remaining join
+from row and distinct-key counts. It selects a starting pair by scan and
+intermediate cardinality, then charges index probes by target distinct keys
+and compares them with merge input size and buffering limits. Subsequent
+probes use the actual bound terms. Two-pattern estimates describe the chosen
+subjoin before projection or cycle closure. Plans with constants, repeated
+endpoints, or more than 32 patterns keep their existing value-specific
+planning path.
