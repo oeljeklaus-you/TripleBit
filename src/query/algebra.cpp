@@ -644,11 +644,32 @@ private:
         };
         compile(compile, expr);
 
+        const auto substituted = [&](const Query::Term& term) {
+            return source.correlation && bound(source.correlation->row, term.text, source.correlation->parent);
+        };
+        const bool variable_domain = from && first.variable && last.variable && !substituted(first) && !substituted(last);
+        std::optional<bool> start_in_graph;
         const auto visit = [&](Id start) {
             if (to && end == 0 && (start != 0 || !from || *from != *to)) return false;
             const auto start_name = start != 0 ? name(source, start) : Text(*from, memory_);
             return follow(source, expr, ids, backwards, start, [&](Id target) {
                 if (to && target != end) return false;
+                // A zero-length match between two variables ranges over graph
+                // nodes. A tentative VALUES binding alone cannot introduce one.
+                if (variable_domain && target == start) {
+                    if (!start) return false;
+                    if (!start_in_graph) {
+                        Graph::Cursor cursor;
+                        Triple triple;
+                        cursor.reset(source.graph, {start, 0, 0}, false, scan_stats());
+                        start_in_graph = cursor.next(triple);
+                        if (!*start_in_graph) {
+                            cursor.reset(source.graph, {0, 0, start}, false, scan_stats());
+                            start_in_graph = cursor.next(triple);
+                        }
+                    }
+                    if (!*start_in_graph) return false;
+                }
                 Binding next(row, memory_);
                 if (!bind(source, next, first, start_name)) return false;
                 const bool compatible = target == start ? bind(source, next, last, start_name) :

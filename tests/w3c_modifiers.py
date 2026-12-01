@@ -27,6 +27,11 @@ NS = {"r": "http://www.w3.org/2005/sparql-results#"}
 
 def expected_rows(path, actual_columns=None):
     root = ET.parse(path).getroot()
+    boolean = root.find("r:boolean", NS)
+    if boolean is not None:
+        if boolean.text not in {"true", "false"}:
+            raise ValueError(f"{path}: invalid boolean result {boolean.text}")
+        return [(boolean.text,)]
     columns = [v.attrib["name"] for v in root.findall("r:head/r:variable", NS)]
     if actual_columns is not None:
         if sorted(columns) != sorted(actual_columns):

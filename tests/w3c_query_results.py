@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare query results with the pinned subquery, EXISTS and negation manifests."""
+"""Compare query bindings, result graphs and syntax verdicts with selected pinned W3C manifests."""
 
 import argparse
 from collections import Counter
@@ -12,16 +12,26 @@ from lubm import run
 from w3c_modifiers import expected_rows
 
 
-SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2}
-ORDERED = {"sq11.rq", "sq13.rq"}
+SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2,
+          "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
+ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq"}
 
 
 def cases(directory):
     manifest = (directory / "manifest.ttl").read_text()
-    blocks = re.split(r"(?m)^[ \t]*:[\w-]+\s+(?:a|rdf:type)\s+mf:QueryEvaluationTest", manifest)[1:]
-    if len(blocks) != SUITES[directory.name]:
+    entries = re.findall(r":[\w-]+", re.search(r"mf:entries\s*\((.*?)\)", manifest, re.S)[1])
+    blocks = re.split(r"(?m)^[ \t]*(:[\w-]+)\s+(?:a|rdf:type)\s+mf:(\w+)\s*;", manifest)[1:]
+    by_id = {blocks[i]: (blocks[i + 1], blocks[i + 2]) for i in range(0, len(blocks), 3)}
+    if len(entries) != SUITES[directory.name] or set(entries) != by_id.keys():
         raise ValueError(f"unexpected manifest entries in {directory}")
-    for block in blocks:
+    for entry in entries:
+        kind, block = by_id[entry]
+        if kind == "NegativeSyntaxTest11":
+            query = re.search(r"mf:action\s+<([^>]+)>", block)[1]
+            yield query, None, None, []
+            continue
+        if kind != "QueryEvaluationTest":
+            raise ValueError(f"unsupported fixture type {kind}")
         query = re.search(r"qt:query\s+<([^>]+)>", block)[1]
         result = re.search(r"mf:result\s+<([^>]+)>", block)[1]
         default = re.search(r"qt:data\s+<([^>]+)>", block)
@@ -64,6 +74,13 @@ def main():
             return db
 
         for name, result, default, named in cases(suite):
+            if result is None:
+                proc = subprocess.run([opts.cli.with_name("triplebit_tests"), "--w3c-syntax", suite / name],
+                                      capture_output=True, text=True)
+                if proc.returncode != 1 or not proc.stderr.startswith("line "):
+                    raise AssertionError(f"{name}: expected a parser rejection, got {proc.returncode}: {proc.stderr}")
+                print(name + ": rejected as required")
+                continue
             graph_args = []
             for document in named:
                 graph_args.extend(("--named-graph", "<" + base + document + ">", snapshot(document)))
@@ -81,7 +98,7 @@ def main():
                 out = run(opts.cli, "query", snapshot(default), query, *graph_args, *mode)
                 rows = out.stdout.splitlines()
                 if not graph_result:
-                    rows = [tuple(line.split("\t")) for line in rows]
+                    rows = [() if not columns and line == "" else tuple(line.split("\t")) for line in rows]
                 if suite.name == "reduced":
                     # mf:LaxCardinality permits any multiplicity from one to the input count.
                     got, maximum = Counter(rows), Counter(expected)

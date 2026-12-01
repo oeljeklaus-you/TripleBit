@@ -18,6 +18,12 @@ C++ engine test binary and reopen the published dataset before comparing it.
 | Update templates | `basic-update`, `delete-insert` | All 13 upstream basic-update entries compare the whole resulting dataset, including implicit graph creation, WITH, USING and nested aggregation after blank-node insertions. The runner reads request paths, default data and named graph mappings directly from the pinned manifests. Engine regressions also exercise multi-target DATA, multi-target DELETE/INSERT templates reading the default or WITH graph, USING, staged reads and rollback. Multi-graph DELETE WHERE is covered by joined default and named graph regressions. Variable write targets cover fixed/variable aliases, unbound and non-IRI values, per-solution template blanks and DELETE WHERE. Cross-graph joins and repeated inserts preserve a shared blank node. All 17 delete-insert manifest entries are checked (9 reopened dataset comparisons and 8 parser rejections). Both delete-data and delete-where compare all six reopened datasets with the upstream results. |
 | Graph management | `drop`, `copy`, `move`, `add` | CLEAR preserves graph membership. CREATE and CREATE SILENT have catalog, crash and vacuum regressions. All four W3C DROP cases compare the complete reopened dataset. Regressions also cover crash boundaries, drop/recreate isolation, vacuum and portable backups. All 20 W3C ADD, COPY and MOVE entries compare reopened graphs and graph names. Regression tests cover repeated transfers, cross-graph deletion and preservation of shared blanks through checkpoint and restore. |
 
+All ten bind and seven project-expression entries compare their bindings in
+both readers. Grouping covers four result sets and two negative syntax cases.
+The 33 property-path entries cover inverse and negated paths, nested closures,
+VALUES and zero-length paths. When both endpoints are variables, a tentative
+binding must occur as a subject or object to yield a zero-length match.
+
 ## SPARQL 1.1 manifest inventory
 
 The upstream manifest-all.ttl lists 13 required Update manifests. The two
@@ -27,7 +33,7 @@ rejections. This includes all 19 DELETE cases (default, WITH and USING)
 and all 13 SILENT cases (including unavailable LOAD sources).
 
 For Query Language, the required manifests already run in full are syntax-query,
-subquery, exists and negation. The bindings manifest currently runs six solution
+subquery, exists, negation, bind, grouping, project-expression and property-path. The bindings manifest currently runs six solution
 modifier cases. The remaining query manifests to evaluate in full are aggregates,
 bind, bindings, cast, construct, functions, grouping, project-expression and
 property-path. The separate specifications for results formats (csv-tsv-res,

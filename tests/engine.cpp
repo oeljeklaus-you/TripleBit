@@ -1304,6 +1304,8 @@ void paths_and_named_graphs() {
         Rows{{"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}}, "zero-or-one QName path");
     require(run(store, parse("SELECT ?x { <urn:d> ^<urn:p> ?x }")) ==
         Rows{{"<urn:b>"}, {"<urn:c>"}}, "inverse path");
+    require(!store.ask(parse("ASK { VALUES ?v { <urn:p> } ?v <urn:p>? ?v }")),
+            "a predicate-only IRI is outside the variable zero-length path domain");
     require(store.ask(parse("ASK { <urn:absent> <urn:p>* <urn:absent> }")), "zero-length bound path");
     triplebit::Dataset dataset(store);
     dataset.add_graph("<urn:g1>", build("<urn:a> <urn:p> _:x .\n<urn:b> <urn:p> <urn:d> .\n"));
