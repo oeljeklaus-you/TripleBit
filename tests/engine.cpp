@@ -1722,6 +1722,24 @@ void managed_dataset_backup_restore() {
     std::istringstream removed("<urn:s> <urn:p> <urn:old> .");
     tx.apply("", removed, Store::Edit::Delete);
     tx.commit();
+    const auto capture = [](const Dataset& dataset) {
+        std::array<Rows, 3> result;
+        const std::array queries{
+            "SELECT ?s ?p ?o { ?s ?p ?o }",
+            "SELECT ?g ?s ?p ?o { GRAPH ?g { ?s ?p ?o } }",
+            "SELECT ?g { GRAPH ?g {} }"
+        };
+        for (std::size_t i = 0; i < queries.size(); ++i) {
+            auto& rows = result[i];
+            dataset.select(parse(queries[i]), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+            std::sort(rows.begin(), rows.end());
+        }
+        return result;
+    };
+    const auto committed = capture(DatasetStore::open(source));
+    require(committed[0].size() == 1 && committed[1].size() == 2 &&
+            committed[2] == Rows{{"<urn:empty>"}, {"<urn:named>"}},
+            "capture default triples, named quads and the empty named graph");
     crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] { DatasetStore::backup(source, archive); });
     require(!std::filesystem::exists(archive), "crash before backup publication leaves destination free");
     const std::function<void()> advance = [&] {
@@ -1771,6 +1789,8 @@ void managed_dataset_backup_restore() {
     require(!std::filesystem::exists(restored), "interrupted restore can retry");
     crash_at(RecoveryStage::DatasetCopyPublished, [&] { DatasetStore::restore(moved, restored); });
     const auto view = DatasetStore::open(restored);
+    require(capture(view) == committed,
+            "restore reproduces every triple, graph name and blank-node binding in the captured generation");
     require(view.ask(parse("ASK { <urn:s> <urn:p> <urn:committed> . GRAPH <urn:named> { "
                            "<urn:s> <urn:p> <urn:committed> . ?b <urn:label> \"name\"@en } }")) &&
             !view.ask(parse("ASK { <urn:s> <urn:p> <urn:old> }")) &&
