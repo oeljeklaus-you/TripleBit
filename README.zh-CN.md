@@ -134,6 +134,12 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 `--write-graph '<iri>'` 将事务目标快照绑定为一个可写命名图。该模式支持 `WITH <iri>` 和固定 IRI 的 `GRAPH <iri> { ... }` 写入块。所有写入目标必须与绑定图名一致。带匹配 `WITH` 的 `WHERE` 或命名图 `DELETE WHERE` 能读取同一事务先前暂存的写入。`CLEAR [SILENT] GRAPH <iri>` 可清空绑定图中的三元组，包括同一事务先前插入的数据。
 
+嵌入式 C++ 可通过 `DatasetStore::create` 创建包含默认图和命名图的数据集，
+并用 `DatasetStore::begin` 在同一事务内对多个图执行 N-Triples 增删。
+以空字符串表示默认图。事务提交只写入有效增量，各图通过同一个 `HEAD`
+同时发布。`DatasetStore::open` 返回一个一致的查询视图。
+数据集事务目前提供 C++ API，使用内存工作区。
+
 可在快速开始使用的同一终端继续运行以下命令。
 
 ```sh
@@ -176,14 +182,16 @@ LUBM 用例验证基础图模式和结果的重复次数，可选用 Apache Jena
 
 | 优先级 | 后续方向 |
 | --- | --- |
-| P0 | 扩大 SPARQL 一致性测试覆盖，继续验证 WAL 发布和检查点边界的崩溃恢复 |
-| P1 | 更大事务的磁盘暂存、类型化批执行、算子耗时诊断和数据集更新语义 |
-| P2 | 可选 SPARQL HTTP 端点、客户端集成和运维指标 |
-| P3 | 按单机容量和可用性目标评估复制与分片 |
+| P0 | 存储、事务、崩溃恢复与查询正确性 |
+| P1 | SPARQL 1.1 与查询优化器 |
+| P2 | 列式执行、压缩与 JOIN 算法优化 |
+| P3 | 向量化执行、并行执行与资源调度 |
+| P4 | 向量索引、全文检索与 GraphRAG |
+| P5 | SDK、生态、可观测性与运维 |
 
 目前公开入口是 CLI 和 C++ 嵌入式接口。SPARQL 的语法、算子和类型支持范围见查询使用手册。
 
-[基准（英文）](docs/benchmarks.md) · [路线图（英文）](docs/roadmap.md) · [贡献指南（英文）](CONTRIBUTING.md) · [变更日志（英文）](CHANGELOG.md)
+[基准（英文）](docs/benchmarks.md) · [路线图](docs/roadmap.zh-CN.md) · [Roadmap](docs/roadmap.md) · [贡献指南（英文）](CONTRIBUTING.md) · [变更日志（英文）](CHANGELOG.md)
 
 ## 参考论文
 

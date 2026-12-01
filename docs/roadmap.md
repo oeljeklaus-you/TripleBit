@@ -1,5 +1,7 @@
 # Roadmap
 
+[简体中文](roadmap.zh-CN.md)
+
 TripleBit is an embedded C++20 RDF store. Apache Jena TDB2 is the closest
 comparison for RDF storage, SPARQL and transaction behavior. MonetDB is a
 column-oriented SQL analytics reference for single-node execution and query
@@ -10,16 +12,36 @@ graph execution. Their data models and query languages differ.
 - [MonetDB execution thread configuration](https://www.monetdb.org/documentation-Aug2024/admin-guide/manpages/monetdb/) and [transaction management](https://www.monetdb.org/documentation-Dec2025/user-guide/sql-manual/transactions/)
 - [Neo4j runtime concepts](https://neo4j.com/docs/cypher-manual/25/planning-and-tuning/runtimes/concepts/)
 
-| Priority | Area | Current gap | Acceptance criterion |
+## Priorities
+
+| Priority | Work | Goal |
+| --- | --- | --- |
+| P0 | Storage, transactions, recovery and query correctness | Reliable database |
+| P1 | SPARQL 1.1 and query optimization | Complete RDF engine |
+| P2 | Columnar processing, compression and JOIN algorithms | Measurable performance advantage |
+| P3 | Vectorized execution and parallelism | Higher analytical throughput |
+| P4 | Vector indexing, full-text search and GraphRAG | Retrieval infrastructure for AI applications |
+| P5 | SDKs, ecosystem, observability and operations | Usable product |
+
+## Implementation and acceptance
+
+| Priority | Workstream | Current baseline | Next acceptance criteria |
 | --- | --- | --- | --- |
-| P0 | RDF correctness and query diagnostics | Canonical RDF term identity is shared across import, query and updates. `explain` and `profile` expose row estimates, actual row and chunk counts, and worker selection. The LUBM fixture checks explicit answers, with a Jena TDB2 comparison configured in Linux CI. | Run the selected RDF identity and LUBM differential cases in CI. Expand coverage with the SPARQL test manifests. |
-| P0 | Backup and recovery | V5 supports persistent IDs, a durable WAL head and verified backup/restore. Engine tests stop real writer processes at both sides of WAL head publication and snapshot replacement, and reject missing committed segments. | Keep publication and missing-segment regressions in CI. |
-| P1 | Query executor | Eager and disk algebra reuse the basic JOIN engine for adjacent triples. PROFILE reports row counts, workspace usage and exclusive wall-clock time by execution phase, including parallel scan and JOIN coordination. | Move advanced operators to typed batches. |
-| P1 | Single-node storage and memory | Disk queries support top-K, external sorting, external projection DISTINCT, spillable GROUP BY and spillable aggregate DISTINCT keys within a group. Bounded bulk builds construct both v5 index orders from streamed N-Triples. Bounded writes probe v5 indexes, and bounded checkpoints merge WAL into a new v5 snapshot. | Add disk-backed deltas for larger transactions. Record peak RSS and cold-cache measurements with the [disk benchmark](benchmarks.md#bounded-disk-queries). |
-| P1 | Transactions and recovery | WAL commits and checkpoints support explicit transactions, reader isolation, and recovery of published changes. Bounded writers share the WAL format and conflict detection, and support SPARQL Update with disk-backed template staging. Checkpoint retries verify the published base and reclaim retired WAL from the same database. | Spill effective transaction deltas and their replay state for larger transactions. |
-| P1 | Parallel operators and resource control | A shared worker pool runs eligible scans and indexed joins. JOIN uses bounded batches. The CLI can request query cancellation after a timeout. | Verify result equivalence and measure latency, throughput and peak memory for 1, 2, 4 and 8 workers under uniform and skewed workloads. |
-| P1 | SPARQL and RDF semantics | The engine supports SELECT, ASK, CONSTRUCT and outgoing-triple DESCRIBE, FILTER with correlated EXISTS and NOT EXISTS, OPTIONAL, UNION, MINUS, BIND, VALUES, expressions, grouping and HAVING, compound property paths, RDF merge of registered FROM sources with FROM NAMED selection, and default-graph SPARQL Update with USING and USING NAMED sources. Named writes support single-target WITH, fixed GRAPH templates and CLEAR GRAPH. Query and update prologues resolve relative IRIs using BASE. | Implement the [dataset commit head](architecture.md#cross-graph-transactions) for atomic updates across graph snapshots and expand SPARQL conformance coverage for graph patterns and solution modifiers. |
-| P2 | Deployment and operations | The public interface is embedded C++ and the CLI. | Provide an optional SPARQL HTTP endpoint, client integration, operation metrics, backup and restore documentation, and versioned release artifacts. |
-| P3 | Multi-node operation | The engine targets one machine. | Evaluate replication or partitioning against specific single-node capacity and availability limits. |
+| P0 | Storage and memory | V5 indexes support bounded bulk build and checkpoint. Disk queries can spill sorting, projection DISTINCT, GROUP BY and aggregate DISTINCT keys. | Spill effective write deltas and replay state. Verify successful commits, reopening and checkpoints for transactions whose deltas exceed the memory budget. Track peak RSS and cold-cache behavior with the [disk benchmark](benchmarks.md#bounded-disk-queries). |
+| P0 | Transactions, recovery and backup | Standalone snapshots provide WAL commits, conflict detection, reader isolation and verified backup/restore. The C++ managed-dataset API atomically publishes N-Triples edits across existing graphs. | Implement managed-dataset checkpoint, backup and restore, and safe reclamation of unreferenced files. In CI, kill writers around publication, reject missing committed files, and compare the restored graphs to the committed generation. |
+| P0 | Query correctness | Import, query and update share RDF term identity. RDF semantics fixtures and LUBM results are checked, with a Jena TDB2 comparison configured in Linux CI. | Keep semantic and differential checks in CI. Compare result multiplicity, unbound values and errors between eager and bounded execution. Include SPARQL conformance fixtures for supported syntax. |
+| P1 | SPARQL 1.1 | SELECT, ASK, CONSTRUCT, outgoing-triple DESCRIBE, advanced graph patterns, grouping, property paths, dataset clauses and a subset of Update are implemented. | Route SPARQL Update through the [dataset commit head](architecture.md#cross-graph-transactions). Track remaining gaps by conformance test manifest, including multi-target templates, graph management and solution modifiers. Check Update results against the resulting dataset as well as the request status. |
+| P1 | Query optimizer | Basic patterns use cardinality estimates, adaptive indexed joins and eligible semi-join filtering. EXPLAIN and PROFILE expose estimates, observed rows and execution phases. | Add persisted selectivity and skew statistics and compare estimated against observed cardinalities. Cost join order, algorithm and filter placement using those statistics. Use star, chain and cycle workloads to verify plan choices and result equivalence. |
+| P2 | Columnar processing and compression | Predicate buckets, dual SO/OS orders, delta encoding and prefix-compressed dictionaries provide the storage baseline. | Pass compact term-ID columns and selection masks between scan, filter and projection. Measure bytes per triple, decoded bytes, cold/warm scan throughput and point lookup latency. Keep v5 compatibility or provide a verified upgrade path for format changes. |
+| P2 | JOIN algorithms | Indexed probes and eligible ordered merges already run in the basic engine. | Improve intermediate-result handling on skewed, high-fan-out and cyclic patterns. Benchmark indexed, merge and candidate alternatives against fixed workloads and equivalent result multisets. Record intermediates, spill volume, peak memory and latency. |
+| P3 | Vectorized execution | Advanced algebra still has row-oriented paths. | Move expressions, grouping and aggregation to typed batches with preserved unbound and error semantics. Measure batch throughput and memory against scalar execution before enabling SIMD kernels. |
+| P3 | Parallel execution and resource control | A shared worker pool runs eligible scans and indexed joins. JOIN uses bounded batches and the CLI can cancel timed-out queries. | Extend parallel execution to eligible operators. Compare 1, 2, 4 and 8 workers on uniform and skewed inputs. Verify multiset equivalence, cancellation, memory limits and performance under concurrent queries. |
+| P4 | Vector indexing and full-text search | Planned retrieval indexes for RDF resources and literals. | Add nearest-neighbor retrieval with an exact baseline and an evaluated approximate index, plus tokenized full-text search over RDF literals. Test recall, relevance, latency, language handling and visibility after updates, deletes and recovery. |
+| P4 | Hybrid retrieval and GraphRAG | SPARQL and property paths provide graph expansion over RDF relationships. | Combine text and vector candidates with SPARQL filtering and bounded graph expansion. Return ranked evidence with RDF resource identifiers and provenance. Evaluate retrieval quality and end-to-end latency on repeatable fixtures. |
+| P5 | SDKs and ecosystem | The public interfaces are the embedded C++ API and CLI. | Deliver an optional SPARQL HTTP endpoint and a versioned SDK with end-to-end examples for query, update and error handling. Publish reproducible release artifacts and define compatibility across client and server versions. |
+| P5 | Observability and operations | Per-query plans and profiles are available, with standalone verify, backup and restore commands. | Expose service-level latency, throughput, errors, memory, spill and WAL metrics. Document deployment, backup, restoration and upgrades. Validate operational procedures against release artifacts. |
+
+Replication and partitioning remain a separate evaluation. Revisit them when
+measured single-node capacity or availability requirements establish a need.
 
 [Current architecture](architecture.md) · [Query language](query-language.md) · [Snapshot compatibility](snapshot-format.md)
