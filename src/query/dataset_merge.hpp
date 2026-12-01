@@ -1,5 +1,6 @@
 #pragma once
 
+#include "blank_scope.hpp"
 #include "common/external_sort.hpp"
 #include "storage/graph.hpp"
 
@@ -34,9 +35,8 @@ private:
                         term = term_;
                     } else term = graph.term(id);
                     if (term.starts_with("_:")) {
-                        line_ += "_:merge";
-                        line_ += std::to_string(source_);
-                        line_ += '_';
+                        line_ += "_:";
+                        line_ += merged_blank_scope(source_);
                         term.remove_prefix(2);
                     }
                     line_ += term;

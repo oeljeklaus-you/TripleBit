@@ -1,4 +1,5 @@
 #include "algebra.hpp"
+#include "blank_scope.hpp"
 #include "profile_clock.hpp"
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
@@ -710,7 +711,7 @@ private:
                 if (wanted && named.name != *wanted) continue;
                 Binding seed(memory_);
                 // GRAPH evaluates its group in isolation, then binds the graph name.
-                const auto scope = "g" + std::to_string(j + 1) + "_";
+                const auto scope = named_blank_scope(j);
                 if (group({*named.graph, scope, source.correlation}, *step.group, seed, [&](const Binding& right) {
                     auto match = clock_.measure(Phase::Graph);
                     Binding joined(row, memory_);
@@ -1141,7 +1142,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
             }
         }
     };
-    const Source source{graph, named.empty() ? "" : "g0_"};
+    const Source source{graph, named.empty() ? std::string_view{} : default_blank_scope};
     const auto expand_resource = [&](std::string_view resource) {
         if (stats) ++stats->describe_resources;
         const auto append = [&](const std::array<std::string_view, 3>& values) {
@@ -1149,7 +1150,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
         };
         evaluator.outgoing(source, resource, append);
         for (std::size_t i = 0; i < named.size(); ++i) {
-            const auto scope = "g" + std::to_string(i + 1) + "_";
+            const auto scope = named_blank_scope(i);
             evaluator.outgoing({*named[i].graph, scope}, resource, append);
         }
     };

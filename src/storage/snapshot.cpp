@@ -2439,8 +2439,21 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         const auto before = state_->result;
         const auto execute = [&](const detail::UpdateOperation& op) {
             detail::apply_updates(std::span(&op, 1), false,
-                [&](const std::string& graph, const Query& query, const auto& emit) { graph_view(graph).select(query, emit); },
-                [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); });
+                [&](const std::string& graph, const Query& query, const auto& emit) {
+                    if (!query.has_dataset_clause()) return graph_view(graph).select(query, emit);
+                    Dataset sources(Store{});
+                    const auto include = [&](const std::string& name) {
+                        if (sources.named_.contains(name)) return;
+                        if (!state_->head.graphs.contains(name))
+                            throw std::invalid_argument("unknown dataset source graph: " + name);
+                        sources.add_graph(name, graph_view(name));
+                    };
+                    for (const auto& name : query.from_graphs) include(name);
+                    for (const auto& name : query.from_named) include(name);
+                    sources.select(query, emit);
+                },
+                [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); },
+                detail::UpdateTargets::Dataset);
         };
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;
@@ -2456,8 +2469,6 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 if (op.silent) continue;
                 throw std::invalid_argument("unknown dataset graph: " + op.target_graph);
             }
-            if (op.where && op.where->has_dataset_clause())
-                throw std::invalid_argument("USING in managed dataset updates is not supported");
             execute(op);
         }
         return {state_->result.deleted - before.deleted, state_->result.inserted - before.inserted};
@@ -2609,7 +2620,8 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
                     return false;
                 }, {}, nullptr);
             },
-            [&](const std::string&, std::istream& triples, Store::Edit edit) { return apply(triples, edit); });
+            [&](const std::string&, std::istream& triples, Store::Edit edit) { return apply(triples, edit); },
+            detail::UpdateTargets::SingleGraph);
         state_->graph.memory_budget_ += reserved;
         return result;
     } catch (...) {

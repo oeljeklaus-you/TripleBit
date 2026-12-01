@@ -1745,6 +1745,46 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_update_sources() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset d(build("<urn:default> <urn:tag> <urn:original> ."));
+    d.add_graph("<urn:dest>", build("_:g1_local <urn:tag> <urn:local> . _:g1_local <urn:value> <urn:old> . "
+                                    "_:g1_local <urn:protected> <urn:yes> ."));
+    d.add_graph("<urn:src>", build("_:g1_local <urn:tag> <urn:foreign> ."));
+    DatasetStore::create(path, d);
+    auto tx = DatasetStore::begin(path);
+    std::istringstream update(
+        "PREFIX : <urn:> INSERT DATA { GRAPH :src { :s :added :inRequest } }; "
+        "WITH :dest DELETE { ?b :protected :yes } USING NAMED :src WHERE { GRAPH :src { ?b :tag :foreign } }; "
+        "WITH :dest DELETE { ?b :value :old } INSERT { ?b :merged :yes } "
+        "USING :src USING :dest USING NAMED :src WHERE { ?b :tag :local }; "
+        "WITH :dest INSERT { ?b :named :yes } USING :src USING NAMED :src USING NAMED :dest "
+        "WHERE { GRAPH :dest { ?b :merged :yes } }; "
+        "WITH :dest INSERT { ?b :direct :yes } USING :dest WHERE { ?b :named :yes }; "
+        "WITH :dest INSERT { ?b :copy :foreign . ?b :also :foreign } USING NAMED :src "
+        "WHERE { GRAPH :src { ?b :tag :foreign } }; "
+        "INSERT { ?s :seen ?o } USING :src WHERE { ?s :added ?o }");
+    const auto result = tx.apply_sparql(update);
+    require(result.deleted == 1 && result.inserted == 7, "managed USING reads staged default and named sources");
+    tx.commit();
+    const auto actual = DatasetStore::open(path);
+    require(actual.ask(parse("PREFIX : <urn:> ASK { :s :seen :inRequest . GRAPH :dest { "
+                             "?b :tag :local . ?b :protected :yes . ?b :merged :yes . ?b :named :yes . ?b :direct :yes . "
+                             "?c :copy :foreign . ?c :also :foreign . FILTER(!sameTerm(?b, ?c)) } }")),
+            "local blank identity survives direct, merged and named views; imported blank stays distinct");
+    require(!actual.ask(parse("PREFIX : <urn:> ASK { GRAPH :dest { ?b :value :old } }")),
+            "a target-local blank binding can delete the original triple");
+    auto failed = DatasetStore::begin(path);
+    std::istringstream missing("PREFIX : <urn:> CLEAR ALL; INSERT { ?s :p ?o } USING :missing WHERE { ?s :p ?o }");
+    const auto before = read(path / "HEAD");
+    require_error<std::invalid_argument>([&] { failed.apply_sparql(missing); }, "unknown USING source aborts the request");
+    require_error<std::logic_error>([&] { failed.commit(); }, "failed USING closes the transaction");
+    require(read(path / "HEAD") == before, "missing source rolls back earlier graph clears");
+}
+
 void managed_dataset_vacuum() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3180,6 +3220,7 @@ int main(int argc, char** argv) {
         clear_named_graph();
         managed_dataset_transactions();
         managed_dataset_sparql_updates();
+        managed_update_sources();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();

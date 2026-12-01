@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "query/blank_scope.hpp"
 #include "triple_template.hpp"
 
 #include <algorithm>
@@ -86,22 +87,57 @@ private:
     std::ostringstream memory_;
 };
 
+// A USING query can return the write graph through its default and named
+// views. Only bindings originating there address an existing local blank.
+class UpdateBlankOrigins {
+public:
+    UpdateBlankOrigins(const detail::UpdateOperation& op, detail::UpdateTargets targets)
+        : dataset_(op.where && op.where->has_dataset_clause()) {
+        if (!dataset_ || targets != detail::UpdateTargets::Dataset) return;
+        const auto& query = *op.where;
+        for (std::size_t i = 0; i < query.from_graphs.size(); ++i) {
+            if (query.from_graphs[i] != op.target_graph) continue;
+            std::string prefix(query.from_named.empty() ? std::string_view{} : detail::default_blank_scope);
+            if (query.from_graphs.size() > 1) prefix += detail::merged_blank_scope(i);
+            local_.push_back(std::move(prefix));
+        }
+        for (std::size_t i = 0; i < query.from_named.size(); ++i) {
+            if (query.from_named[i] == op.target_graph) local_.push_back(detail::named_blank_scope(i));
+        }
+    }
+
+    std::optional<std::string_view> local_label(std::string_view term) const {
+        const auto label = term.substr(2);
+        if (!dataset_) return label;
+        for (const auto& prefix : local_) {
+            if (label.starts_with(prefix)) return label.substr(prefix.size());
+        }
+        return std::nullopt;
+    }
+
+private:
+    bool dataset_;
+    std::vector<std::string> local_;
+};
+
 void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<std::string>& columns,
                  const Store::Row& row, std::string_view blank_scope, std::ostream& output,
-                 bool foreign, std::string_view imported_scope = {}) {
+                 const UpdateBlankOrigins& origins, std::string_view imported_scope = {}) {
     for (const auto& pattern : patterns) {
         const auto values = detail::instantiate_triple(pattern, columns, row);
         if (!values) continue;
-        if (foreign && imported_scope.empty() && std::any_of(values->begin(), values->end(),
-                [](std::string_view value) { return value.starts_with("_:"); })) continue;
+        if (imported_scope.empty() && std::any_of(values->begin(), values->end(), [&](std::string_view value) {
+                return value.starts_with("_:") && !origins.local_label(value);
+            })) continue;
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
         for (std::size_t i = 0; i < values->size(); ++i) {
             auto value = (*values)[i];
             if (i != 0) output << ' ';
             if (!terms[i]->variable && value.starts_with("_:")) {
                 output << "_:" << blank_scope << value.substr(2);
-            } else if (foreign && value.starts_with("_:")) {
-                output << "_:" << imported_scope << value.substr(2);
+            } else if (value.starts_with("_:")) {
+                if (const auto label = origins.local_label(value)) output << "_:" << *label;
+                else output << "_:" << imported_scope << value.substr(2);
             } else {
                 output << value;
             }
@@ -122,7 +158,7 @@ std::string new_blank_scope() {
 }  // namespace
 
 Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> operations, bool disk,
-                                         const UpdateSelect& select, const UpdateApply& apply) {
+                                         const UpdateSelect& select, const UpdateApply& apply, UpdateTargets targets) {
     Store::UpdateResult result;
     std::optional<std::string> prefix;
     std::uint64_t sequence = 0;
@@ -132,6 +168,7 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
             return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
         });
         if (blanks && !prefix) prefix = new_blank_scope();
+        const UpdateBlankOrigins origins(operation, targets);
         const bool foreign = operation.where && operation.where->has_dataset_clause();
         const auto imported_scope = foreign && !operation.insert.empty() ? new_blank_scope() : std::string{};
         const std::vector<std::string> empty;
@@ -142,8 +179,8 @@ Store::UpdateResult detail::apply_updates(std::span<const UpdateOperation> opera
                 if (sequence == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("blank node scope exhausted");
                 scope = *prefix + std::to_string(++sequence) + '_';
             }
-            instantiate(operation.remove, columns, row, {}, removals.output(), foreign);
-            instantiate(operation.insert, columns, row, scope, insertions.output(), foreign, imported_scope);
+            instantiate(operation.remove, columns, row, {}, removals.output(), origins);
+            instantiate(operation.insert, columns, row, scope, insertions.output(), origins, imported_scope);
         };
         if (operation.where) select(operation.target_graph, *operation.where, stage);
         else stage({});
