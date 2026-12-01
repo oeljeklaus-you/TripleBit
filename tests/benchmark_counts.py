@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Measure global COUNT on the scalar baseline and the batch-enabled build."""
+
+import argparse
+from pathlib import Path
+import re
+from statistics import median
+import subprocess
+from tempfile import TemporaryDirectory
+
+from benchmark_disk import measure
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scalar", type=Path)
+    parser.add_argument("batched", type=Path)
+    parser.add_argument("--rows", type=int, default=100000)
+    args = parser.parse_args()
+    if args.rows < 1:
+        parser.error("--rows must be positive")
+    with TemporaryDirectory() as name:
+        work = Path(name)
+        nt, db, query, result = (work / n for n in ("counts.nt", "counts.tb", "counts.rq", "out"))
+        with nt.open("w") as f:
+            for i in range(args.rows):
+                f.write(f"<s{i}> <p> <o{i % 128}> .\n")
+        subprocess.run([args.scalar.resolve(), "build", nt, db], check=True, capture_output=True)
+        query.write_text("SELECT (COUNT(*) AS ?n) (COUNT(?o) AS ?bound) (COUNT(?missing) AS ?unbound) { ?s <p> ?o }")
+        expected = "\t".join(f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>' for n in (args.rows, args.rows, 0))
+        print("reader\tkernel\trows_per_s\tpeak_RSS_MiB\tbatches")
+        for mode, flags in (("eager", []), ("disk", ["--memory-mib", "1"])):
+            for kernel, cli in (("scalar", args.scalar), ("batched", args.batched)):
+                times, memory = [], []
+                for _ in range(5):
+                    _, rss, _, _, _, ns = measure([str(cli.resolve()), "profile", str(db), str(query), *flags], result)
+                    if result.read_text().strip() != expected or not ns:
+                        raise AssertionError((mode, kernel, result.read_text()))
+                    profile = result.with_suffix(".stderr").read_text()
+                    count = re.search(r"\bcount_batches=(\d+)", profile)
+                    batches = int(count[1]) if count else 0
+                    if batches != ((args.rows + 63) // 64 if kernel == "batched" else 0):
+                        raise AssertionError(profile)
+                    times.append(ns)
+                    memory.append(rss)
+                print(f"{mode}\t{kernel}\t{args.rows * 1e9 / median(times):.0f}\t{max(memory):.2f}\t{batches}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

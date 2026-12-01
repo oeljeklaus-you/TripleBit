@@ -8,6 +8,7 @@
 #include "sparql/iri_reference.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -1101,6 +1102,8 @@ public:
         add_value(value ? std::string_view(*value) : std::string_view{});
     }
 
+    void add_count(std::uint64_t n) { count_ += n; }
+
     void add_value(std::string_view value) {
         if (failed_) return;
         ++count_;
@@ -1710,7 +1713,41 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
-        if (spillable && explicit_group) {
+        const bool batch_counts = !explicit_group && std::all_of(query.aggregates.begin(), query.aggregates.end(),
+            [](const auto& spec) { return spec.kind == Query::Aggregate::Kind::Count && !spec.distinct; });
+        if (batch_counts) {
+            AggregateGroup group(&memory, query.aggregates);
+            std::pmr::vector<std::uint64_t> valid(query.aggregates.size(), 0, &memory);
+            unsigned lanes = 0;
+            const auto flush = [&] {
+                if (!lanes) return;
+                for (std::size_t col = 0; col < valid.size(); ++col) {
+                    group.accumulators[col].add_count(query.aggregates[col].star ? lanes : std::popcount(valid[col]));
+                    valid[col] = 0;
+                }
+                if (stats) ++stats->count_batches;
+                lanes = 0;
+            };
+            group_input([&](const Binding& row) {
+                auto work = clock.measure(Phase::Aggregate);
+                for (std::size_t col = 0; col < valid.size(); ++col) {
+                    const auto& spec = query.aggregates[col];
+                    if (spec.star) continue;
+                    const auto& expr = spec.expression;
+                    const bool present = expr.op == Op::Term ? resolve(expr.term, row).has_value()
+                                                              : expression(expr, row, &memory).has_value();
+                    if (present) valid[col] |= std::uint64_t{1} << lanes;
+                }
+                if (++lanes == 64) flush();
+                return false;
+            });
+            flush();
+            if (stats) stats->aggregate_groups = 1;
+            if (emit_group(group)) {
+                finish_graph();
+                return;
+            }
+        } else if (spillable && explicit_group) {
             const auto group_stats = stats ? std::optional<SortCounters>{
                 {stats->group_peak_rows, stats->group_spill_runs, stats->group_spill_bytes,
                  stats->group_merge_passes}} : std::nullopt;

@@ -137,6 +137,7 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
             << " values_rows=" << algebra.values_rows << " bind_rows=" << algebra.bind_rows
             << " bind_errors=" << algebra.bind_errors << '\n'
             << "aggregate_input_rows=" << algebra.aggregate_input_rows << " aggregate_groups=" << algebra.aggregate_groups
+            << " count_batches=" << algebra.count_batches
             << " group_peak_rows=" << algebra.group_peak_rows << " group_spill_runs=" << algebra.group_spill_runs
             << " group_spill_bytes=" << algebra.group_spill_bytes << " group_merge_passes=" << algebra.group_merge_passes
             << " aggregate_distinct_peak_rows=" << algebra.aggregate_distinct_peak_rows

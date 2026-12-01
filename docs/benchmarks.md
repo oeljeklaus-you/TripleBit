@@ -275,3 +275,21 @@ In the high-fan-out star, indexed and candidate execution each pass one
 partial binding across legs and merge passes 2,200. In the two-edge cycle all
 three pass 2,200. The tests cover secondary-key equality and the next hub
 after an oversized group.
+
+## Global COUNT batches
+
+Use `python3 tests/benchmark_counts.py /path/to/scalar/triplebit build/triplebit`
+with the scalar reader at commit `ce637b49`. Both binaries read the same
+100,000-triple snapshot. Five executions per reader count input rows, bound
+objects and an unbound variable in the same query. The script checks all
+three answers and reports the median throughput and largest process RSS.
+
+| Reader | Scalar rows/s | Batched rows/s | Scalar peak RSS | Batched peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Eager | 3,125,220 | 3,960,621 | 32.25 MiB | 32.33 MiB |
+| Disk, 1 MiB query workspace | 780,512 | 864,654 | 12.62 MiB | 12.62 MiB |
+
+The Linux x86-64 run consumed 1,563 batches. Global non-DISTINCT COUNT
+reduces one validity mask per expression. Unbound terms and expression
+errors clear the corresponding lanes. The engine regression crosses two full
+batches and a partial one with unbound, numeric, zero and string inputs.

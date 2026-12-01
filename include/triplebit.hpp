@@ -189,6 +189,7 @@ struct QueryProfile {
         std::uint64_t bind_rows = 0;
         std::uint64_t bind_errors = 0;
         std::uint64_t aggregate_input_rows = 0;
+        std::uint64_t count_batches = 0;
         std::size_t aggregate_groups = 0;
         std::size_t group_peak_rows = 0;
         std::uint64_t group_spill_runs = 0;

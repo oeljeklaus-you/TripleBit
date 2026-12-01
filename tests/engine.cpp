@@ -3019,6 +3019,15 @@ void column_scan_batches() {
         const auto window = store.profile(parse("SELECT ?s { ?s <p> ?o } LIMIT 3 OFFSET 2"), [](const auto&) {});
         require(window.column_input_rows == 5 && window.output_rows == 3, "small windows bound batch read-ahead");
     };
+    std::string values = "SELECT (COUNT(*) AS ?all) (COUNT(?x) AS ?bound) (COUNT(1 / ?x) AS ?valid) { VALUES ?x { ";
+    for (int i = 0; i < 33; ++i) values += "UNDEF 0 2 \"bad\" ";
+    const auto counts = parse(values + "} }");
+    for (const auto& reader : {Store::open(path), Store::open_disk(path, 1024 * 1024)}) {
+        const auto profile = reader.profile(counts, [](const auto&) {});
+        const auto integer = [](unsigned n) { return "\"" + std::to_string(n) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>"; };
+        require(run(reader, counts) == Rows{{integer(132), integer(99), integer(33)}} &&
+                profile.algebra.count_batches == 3, "batched counts preserve unbound and error lanes");
+    }
     for (unsigned version = 0; version < 2; ++version) {
         check(Store::open(path));
         check(Store::open_disk(path, 1024 * 1024));
