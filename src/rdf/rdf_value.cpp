@@ -1,4 +1,5 @@
 #include "rdf_value.hpp"
+#include "unicode_case_data.hpp"
 
 #include <algorithm>
 #include <array>
@@ -265,6 +266,62 @@ void unicode(Text& out, unsigned codepoint) {
     }
 }
 
+bool next_scalar(std::string_view& input, unsigned& cp) {
+    if (input.empty()) return false;
+    const auto lead = static_cast<unsigned char>(input.front());
+    input.remove_prefix(1);
+    if (lead < 0x80) { cp = lead; return true; }
+    if (lead < 0xc2 || lead > 0xf4) return false;
+    const unsigned count = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    if (input.size() < count) return false;
+    cp = lead & (0x3fU >> count);
+    for (unsigned i = 0; i < count; ++i) {
+        const auto byte = static_cast<unsigned char>(input[i]);
+        if ((byte & 0xc0) != 0x80) return false;
+        cp = (cp << 6) | (byte & 0x3f);
+    }
+    input.remove_prefix(count);
+    return (count != 2 || cp >= 0x800) && (count != 3 || cp >= 0x10000) &&
+           cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff);
+}
+
+template<class Table>
+auto range_at(const Table& table, unsigned cp) {
+    return std::lower_bound(std::begin(table), std::end(table), cp,
+                            [](const auto& range, unsigned c) { return range.last < c; });
+}
+
+template<std::size_t N>
+bool has_property(const case_data::Range (&table)[N], unsigned cp) {
+    const auto found = range_at(table, cp);
+    return found != std::end(table) && found->first <= cp;
+}
+
+bool followed_by_cased(std::string_view rest) {
+    unsigned cp;
+    while (next_scalar(rest, cp)) {
+        if (!has_property(case_data::case_ignorable, cp)) return has_property(case_data::cased, cp);
+    }
+    return false;
+}
+
+template<std::size_t N, std::size_t M>
+void append_case(Text& output, unsigned cp, const case_data::Mapping (&simple)[N],
+                 const case_data::Expansion (&full)[M]) {
+    const auto range = range_at(simple, cp);
+    if (range != std::end(simple) && cp >= range->first && (cp - range->first) % range->stride == 0) {
+        unicode(output, static_cast<unsigned>(static_cast<int>(cp) + range->delta));
+        return;
+    }
+    const auto expansion = std::lower_bound(std::begin(full), std::end(full), cp,
+                                            [](const auto& entry, unsigned c) { return entry.source < c; });
+    if (expansion != std::end(full) && expansion->source == cp) {
+        for (unsigned part : expansion->target) if (part) unicode(output, part);
+    } else {
+        unicode(output, cp);
+    }
+}
+
 int rank(RdfKind kind) {
     if (kind == RdfKind::Invalid) return 0;
     if (kind == RdfKind::Blank) return 1;
@@ -338,6 +395,24 @@ RdfValue rdf_value(std::string_view term) {
         if (d.negative) number = -number;
     }
     return {kind, lexical, datatype, {}, number};
+}
+
+Value unicode_case(std::string_view input, bool upper, std::pmr::memory_resource* memory) {
+    Text output(memory);
+    bool previous_cased = false;
+    while (!input.empty()) {
+        unsigned cp;
+        if (!next_scalar(input, cp)) return {};
+        if (upper) {
+            append_case(output, cp, case_data::upper, case_data::upper_full);
+        } else {
+            // The final-sigma condition uses the original characters on both sides.
+            if (cp == 0x03a3 && previous_cased && !followed_by_cased(input)) unicode(output, 0x03c2);
+            else append_case(output, cp, case_data::lower, case_data::lower_full);
+            if (!has_property(case_data::case_ignorable, cp)) previous_cased = has_property(case_data::cased, cp);
+        }
+    }
+    return output;
 }
 
 Text unescape(std::string_view value, std::pmr::memory_resource* memory) {

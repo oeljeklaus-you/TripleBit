@@ -198,6 +198,12 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::IsBlank: return boolean(rdf.kind == RdfKind::Blank, memory);
         case Op::IsLiteral: return boolean(rdf.kind >= RdfKind::String, memory);
         case Op::IsNumeric: return boolean(is_numeric(rdf.kind), memory);
+        case Op::LCase:
+        case Op::UCase: {
+            if (!string_literal(rdf)) return {};
+            const auto mapped = unicode_case(unescape(rdf.lexical, memory), expr.op == Op::UCase, memory);
+            return mapped ? Value(string_result(*mapped, rdf.language, memory)) : std::nullopt;
+        }
         case Op::StrLen: {
             if (!string_literal(rdf)) return {};
             const auto text = unescape(rdf.lexical, memory);

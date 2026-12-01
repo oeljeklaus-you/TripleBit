@@ -74,7 +74,9 @@ LIMIT 10
   `COALESCE(...)` returns the first successful expression, including
   a bound boolean false or an empty string.
 - `CONCAT`, `STRLEN`, `CONTAINS`, `STRSTARTS`, `STRENDS`,
-  `STRBEFORE` and `STRAFTER` accept string literals. `STRLEN`
+  `STRBEFORE`, `STRAFTER`, `LCASE` and `UCASE` accept string literals.
+  Case conversion uses the Unicode 15.1 default mappings, including multi-code-point
+  results and contextual Greek sigma. Language-tagged inputs retain their tag. `STRLEN`
   counts Unicode code points in UTF-8 strings. The two-argument search
   functions reject incompatible language tags. A successful
   `STRBEFORE` or `STRAFTER` preserves the first argument's tag.

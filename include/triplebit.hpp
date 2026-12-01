@@ -36,7 +36,7 @@ struct Query {
                         Bound, IsIri, IsBlank, IsLiteral, IsNumeric, SameTerm, Lang, Datatype, Str, LangMatches,
                         In, NotIn, Add, Subtract, Multiply, Divide, Positive, Negative,
                         If, Coalesce, Concat, StrLen, StrStarts, StrEnds, Contains, StrBefore, StrAfter,
-                        Exists, NotExists };
+                        Exists, NotExists, LCase, UCase };
         Op op = Op::Term;
         Term term;
         std::vector<Expression> args;

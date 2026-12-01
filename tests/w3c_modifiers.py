@@ -18,7 +18,7 @@ CASES = (
     ("values-offset-limit", True, None),
     ("values-distinct", False, None),
     ("values-select-star", False, None),
-    ("values-group-order-by", True, "unsupported expression function LCASE"),
+    ("values-group-order-by", True, None),
     ("values-subquery-offset-limit", False, "expected an RDF term, got SELECT"),
 )
 NS = {"r": "http://www.w3.org/2005/sparql-results#"}

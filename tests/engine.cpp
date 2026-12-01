@@ -1064,6 +1064,12 @@ void conditional_and_string_functions() {
     check("SELECT (CONCAT(\"a\"@EN, \"b\"@en) AS ?a) (CONCAT(\"a\"@en, \"b\") AS ?b) "
           "(CONCAT(\"a\"@en, \"b\"@fr, \"c\"@en) AS ?c) (CONCAT(1, \"b\") AS ?d) {}",
           {{"\"ab\"@en", "\"ab\"", "\"abc\"", ""}});
+    check(R"(SELECT (UCASE("Straße ﬃ 𐐨"@de) AS ?a) (LCASE("\u0130 𐐀"@tr) AS ?b) {})",
+          {{"\"STRASSE FFI 𐐀\"@de", "\"i̇ 𐐨\"@tr"}});
+    check(R"(SELECT (LCASE("ΟΣ ΟΣΑ Σ ΌΣ́ ΟΣ́Α ΣΣ") AS ?a) {})",
+          {{"\"ος οσα σ ός́ οσ́α σς\""}});
+    check(R"(SELECT (LCASE(<urn:a>) AS ?a) (UCASE(?missing) AS ?b) (LCASE(123) AS ?c) {})",
+          {{"", "", ""}});
     check("SELECT (STRLEN(\"\\u4E2D\\U0001F600e\\u0301\"@zh) AS ?length) {}",
           {{"\"4\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
     check("SELECT (STRBEFORE(\"abc\"@en, \"b\") AS ?a) (STRAFTER(\"abc\"@EN, \"b\"@en) AS ?b) "
