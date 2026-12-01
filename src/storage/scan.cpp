@@ -41,12 +41,13 @@ std::vector<Graph::ScanChunk> Graph::scan_chunks(Id predicate) const {
     return chunks;
 }
 
-void Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
+std::size_t Graph::ScanChunk::append_to(std::vector<Triple>& rows) const {
     std::size_t offset = 0;
     for (std::size_t i = 0; i < block_->size; ++i) {
         const auto [subject, object] = block_->decode(offset);
         rows.push_back({subject, predicate_, object});
     }
+    return offset;
 }
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
@@ -108,7 +109,9 @@ bool Graph::Cursor::next(Triple& triple) {
     for (;;) {
         if (row < end) {
             const auto& block = disk ? disk_block_ : direction->blocks[block_index - 1];
+            const auto start = offset;
             const auto [key, value] = block.decode(offset);
+            if (stats_) stats_->decoded_bytes += offset - start;
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
             if (disk && graph_->disk_changes_.find(triple).has_value()) continue;
@@ -131,10 +134,12 @@ bool Graph::Cursor::next(Triple& triple) {
             if (stats_) ++stats_->chunks;
             range(block);
             if (row < end) {
-                offset = block.restarts[row / Block::restart_interval];
+                const auto start = block.restarts[row / Block::restart_interval];
+                offset = start;
                 for (std::size_t i = 0; i < row % Block::restart_interval; ++i) {
                     block.decode(offset);
                 }
+                if (stats_) stats_->decoded_bytes += offset - start;
             }
             continue;
         }
@@ -168,14 +173,14 @@ void Graph::Cursor::range(const Block& block) {
     end = block.size;
     if (key_filter == 0) return;
     if (block.min_key < key_filter) {
-        row = partition_point(row, end, [&](auto i) { return block.at(i).first < key_filter; });
+        row = partition_point(row, end, [&](auto i) { return block.at(i, stats_).first < key_filter; });
     }
     if (block.max_key > key_filter) {
-        end = partition_point(row, end, [&](auto i) { return block.at(i).first <= key_filter; });
+        end = partition_point(row, end, [&](auto i) { return block.at(i, stats_).first <= key_filter; });
     }
     if (value_filter == 0) return;
-    row = partition_point(row, end, [&](auto i) { return block.at(i).second < value_filter; });
-    end = partition_point(row, end, [&](auto i) { return block.at(i).second <= value_filter; });
+    row = partition_point(row, end, [&](auto i) { return block.at(i, stats_).second < value_filter; });
+    end = partition_point(row, end, [&](auto i) { return block.at(i, stats_).second <= value_filter; });
 }
 
 bool Graph::Cursor::next_bucket() {

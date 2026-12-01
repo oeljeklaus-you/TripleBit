@@ -36,6 +36,7 @@ void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,
         std::vector<Triple> rows;
         std::exception_ptr error;
         std::uint64_t decoded_rows = 0;
+        std::uint64_t decoded_bytes = 0;
         std::uint64_t decoded_chunks = 0;
     };
     const auto worker_count = workers.size();
@@ -51,7 +52,10 @@ void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,
             try {
                 const auto first = batch * chunks_per_batch;
                 const auto last = first + std::min(chunks_per_batch, chunks.size() - first);
-                for (auto i = first; i < last; ++i) chunks[i].append_to(mailbox.rows);
+                for (auto i = first; i < last; ++i) {
+                    const auto bytes = chunks[i].append_to(mailbox.rows);
+                    if (stats) mailbox.decoded_bytes += bytes;
+                }
                 if (stats) {
                     mailbox.decoded_rows += mailbox.rows.size();
                     mailbox.decoded_chunks += last - first;
@@ -91,6 +95,7 @@ void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,
     if (stats) {
         for (const auto& mailbox : mailboxes) {
             stats->parallel.chunks += mailbox.decoded_chunks;
+            stats->parallel.decoded_bytes += mailbox.decoded_bytes;
             stats->parallel_decoded_rows += mailbox.decoded_rows;
         }
     }

@@ -55,10 +55,13 @@ Pair Graph::Block::decode(std::size_t& offset) const {
     return {static_cast<Id>(key), static_cast<Id>(value)};
 }
 
-Pair Graph::Block::at(std::size_t row) const {
-    std::size_t offset = restarts[row / restart_interval];
+Pair Graph::Block::at(std::size_t row, QueryProfile::Scan* stats) const {
+    const auto start = restarts[row / restart_interval];
+    std::size_t offset = start;
     for (std::size_t i = 0; i < row % restart_interval; ++i) decode(offset);
-    return decode(offset);
+    const auto pair = decode(offset);
+    if (stats) stats->decoded_bytes += offset - start;
+    return pair;
 }
 
 double Graph::ChunkIndex::Segment::predict(double key) const {

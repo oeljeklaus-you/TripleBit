@@ -548,6 +548,7 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
             probe.opens += extra.opens;
             probe.rows += extra.rows;
             probe.chunks += extra.chunks;
+            probe.decoded_bytes += extra.decoded_bytes;
         }
     }
 }
@@ -923,6 +924,7 @@ void detail::execute_basic(const Graph& graph, const Query& query, const RowCons
             scans->chunks += phase->chunks;
             scans->disk_reads += phase->disk_reads;
             scans->disk_hits += phase->disk_hits;
+            scans->decoded_bytes += phase->decoded_bytes;
         }
     }
 }

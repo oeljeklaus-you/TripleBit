@@ -156,6 +156,32 @@ budget. These were warm-cache measurements.
 | Two-hop lookup | 344 ms | 7 ms | 130.98 MiB | 1.41 MiB | 2 |
 | Full scan | 518 ms | 1,035 ms | 131.97 MiB | 1.41 MiB | 235 |
 
+### Column scans and compression
+
+The same benchmark profiles serial single-pattern scans in batches of up to
+64 term IDs per column. A bit mask carries repeated-variable equality results
+into projection. Small LIMIT windows cap read-ahead. The engine tests compare
+result bags across batch boundaries on eager and disk readers, with a live WAL
+and after checkpoint.
+
+A Linux x86-64 run on the 240,000-edge chain used a 29.41 MiB v5 snapshot,
+or 128.51 bytes per triple including the dictionary, both orders and indexes.
+Both readers decoded 943,492 compressed pair bytes on the full scan, 122 on
+the point lookup and 253 on the two-hop lookup. The counter includes range
+searches and restart walks in query cursors. Dictionary access, snapshot
+loading and verification, and WAL text are outside this counter.
+
+| Reader | Cache condition | Scan rows/s | Point query | Full scan peak RSS |
+| --- | --- | ---: | ---: | ---: |
+| Eager | Eviction advised | 6,388,026 | 0.067 ms | 137.68 MiB |
+| Eager | Warm | 6,767,174 | 0.052 ms | 137.61 MiB |
+| Disk, 8 MiB workspace | Eviction advised | 1,223,208 | 0.172 ms | 25.61 MiB |
+| Disk, 8 MiB workspace | Warm | 1,048,224 | 0.122 ms | 25.61 MiB |
+
+Query timing includes projection and delivery to the CLI output stream. The
+separate process timer also includes opening the snapshot. Each table entry
+is one observation. The harness checks the output digest for each workload.
+
 ### WAL batches larger than the write budget
 
 The disk benchmark also commits 3,000 effective insertions that reuse terms

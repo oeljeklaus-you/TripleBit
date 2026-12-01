@@ -39,7 +39,9 @@ def measure(command, output):
     rss = usage.ru_maxrss / (2**20 if platform.system() == "Darwin" else 1024)
     reads = sum(map(int, re.findall(r"disk_reads=(\d+)", diagnostics)))
     hits = sum(map(int, re.findall(r"disk_hits=(\d+)", diagnostics)))
-    return elapsed, rss, reads, hits
+    decoded = sum(map(int, re.findall(r"\bdecoded_bytes=(\d+)", diagnostics)))
+    query_ns = re.search(r"^query_elapsed_ns=(\d+)$", diagnostics, re.MULTILINE)
+    return elapsed, rss, reads, hits, decoded, int(query_ns[1]) if query_ns else 0
 
 
 def benchmark_wal(cli, work, many_terms=False):
@@ -88,7 +90,7 @@ def benchmark_wal(cli, work, many_terms=False):
                     drop_file_cache(path)
                 else:
                     digest(path)  # Bring the same files into the page cache.
-            elapsed, rss, _, _ = measure([cli, *map(str, command), "--memory-mib", "1"], output)
+            elapsed, rss, *_ = measure([cli, *map(str, command), "--memory-mib", "1"], output)
             print(f"{stage}\t{mode}\t{elapsed:.3f}\t{rss:.2f}", flush=True)
             if stage == "commit":
                 segments = list(wal.glob("*.txn"))
@@ -127,15 +129,16 @@ def main():
         budget = args.memory_mib * 1024 * 1024
         if size <= budget:
             raise RuntimeError("snapshot does not exceed the configured budget")
-        print(f"snapshot={size / 2**20:.2f} MiB budget={args.memory_mib} MiB rows={args.rows}")
+        print(f"snapshot={size / 2**20:.2f} MiB budget={args.memory_mib} MiB rows={args.rows} bytes_per_triple={size / args.rows:.2f}")
+        point = min(17, args.rows - 2)
         samples = {
             "open": None,
-            "point": "SELECT ?o { <http://example.org/node/17> <urn:edge> ?o }",
-            "two-hop": "SELECT ?o { <http://example.org/node/17> <urn:edge> ?x . ?x <urn:edge> ?o }",
+            "point": f"SELECT ?o {{ <http://example.org/node/{point}> <urn:edge> ?o }}",
+            "two-hop": f"SELECT ?o {{ <http://example.org/node/{point}> <urn:edge> ?x . ?x <urn:edge> ?o }}",
             "scan": "SELECT ?s { ?s <urn:edge> ?o }",
         }
         cold = hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED")
-        print("operation\treader\tcache\tseconds\tpeak_RSS_MiB\tchunk_reads\tchunk_hits")
+        print("operation\treader\tcache\tseconds\tpeak_RSS_MiB\tchunk_reads\tchunk_hits\tdecoded_bytes\tquery_ms\tscan_rows_per_s")
         for name, sparql in samples.items():
             if sparql is None:
                 command = [cli, "info", str(snapshot)]
@@ -149,12 +152,16 @@ def main():
                 for cache in (("eviction-advised", "warm") if cold else ("warm",)):
                     if cache == "eviction-advised":
                         drop_file_cache(snapshot)
-                    elapsed, rss, reads, hits = measure(command + options, output)
+                    elapsed, rss, reads, hits, decoded, query_ns = measure(command + options, output)
                     if mode == "eager":
                         expected = digest(output)
                     elif digest(output) != expected:
                         raise AssertionError(f"{name}: disk output differs from eager output")
-                    print(f"{name}\t{mode}\t{cache}\t{elapsed:.3f}\t{rss:.2f}\t{reads}\t{hits}", flush=True)
+                    if sparql and (not decoded or not query_ns):
+                        raise AssertionError(f"{name}: missing compressed-scan profile")
+                    rate = f"{args.rows * 1e9 / query_ns:.0f}" if name == "scan" else "-"
+                    print(f"{name}\t{mode}\t{cache}\t{elapsed:.3f}\t{rss:.2f}\t{reads}\t{hits}"
+                          f"\t{decoded}\t{query_ns / 1e6:.3f}\t{rate}", flush=True)
 
 
 if __name__ == "__main__":

@@ -154,6 +154,7 @@ struct QueryProfile {
         std::uint64_t chunks = 0;
         std::uint64_t disk_reads = 0;
         std::uint64_t disk_hits = 0;
+        std::uint64_t decoded_bytes = 0;
     };
     struct PatternProfile {
         Scan reduction;

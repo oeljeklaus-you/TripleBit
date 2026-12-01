@@ -66,7 +66,7 @@ private:
         std::vector<std::uint16_t> restarts;
 
         Pair decode(std::size_t& offset) const;
-        Pair at(std::size_t row) const;
+        Pair at(std::size_t row, QueryProfile::Scan* stats = nullptr) const;
     };
     struct ChunkIndex {
         struct Segment {
@@ -154,7 +154,7 @@ private:
 
 class Graph::ScanChunk {
 public:
-    void append_to(std::vector<Triple>& rows) const;
+    std::size_t append_to(std::vector<Triple>& rows) const;
 
 private:
     friend class Graph;
