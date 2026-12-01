@@ -25,7 +25,31 @@ CASES = (
 NS = {"r": "http://www.w3.org/2005/sparql-results#"}
 
 
+def result_term(kind, value, datatype, language):
+    if kind == "uri":
+        return f"<{value}>"
+    if kind != "literal" and kind != "typed-literal":
+        raise ValueError(f"unexpected fixture term {kind}")
+    text = json.dumps(value, ensure_ascii=False)
+    if language:
+        text += "@" + language.lower()
+    elif datatype and datatype != "http://www.w3.org/2001/XMLSchema#string":
+        text += "^^<" + datatype + ">"
+    return text
+
+
 def expected_rows(path, actual_columns=None):
+    if path.suffix == ".srj":
+        result = json.loads(path.read_text())
+        columns = result["head"]["vars"]
+        if actual_columns is not None and sorted(columns) != sorted(actual_columns):
+            raise AssertionError(f"{path}: projected {actual_columns}, expected {columns}")
+        rows = []
+        for record in result["results"]["bindings"]:
+            bindings = {k: result_term(v["type"], v["value"], v.get("datatype"), v.get("xml:lang"))
+                        for k, v in record.items()}
+            rows.append(tuple(bindings.get(col, "") for col in (columns if actual_columns is None else actual_columns)))
+        return rows
     root = ET.parse(path).getroot()
     boolean = root.find("r:boolean", NS)
     if boolean is not None:
@@ -42,18 +66,8 @@ def expected_rows(path, actual_columns=None):
         bindings = {}
         for binding in result.findall("r:binding", NS):
             term, = binding
-            if term.tag == "{%s}uri" % NS["r"]:
-                text = f"<{term.text}>"
-            elif term.tag == "{%s}literal" % NS["r"]:
-                text = json.dumps(term.text or "", ensure_ascii=False)
-                datatype = term.get("datatype")
-                language = term.get("{http://www.w3.org/XML/1998/namespace}lang")
-                if language:
-                    text += "@" + language.lower()
-                elif datatype and datatype != "http://www.w3.org/2001/XMLSchema#string":
-                    text += "^^<" + datatype + ">"
-            else:
-                raise ValueError(f"{path}: unexpected fixture term {term.tag} {term.attrib}")
+            text = result_term(term.tag.removeprefix("{%s}" % NS["r"]), term.text or "", term.get("datatype"),
+                               term.get("{http://www.w3.org/XML/1998/namespace}lang"))
             bindings[binding.attrib["name"]] = text
         rows.append(tuple(bindings.get(col, "") for col in columns))
     return rows

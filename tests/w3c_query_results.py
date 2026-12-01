@@ -12,11 +12,12 @@ from tempfile import TemporaryDirectory
 
 from lubm import run
 from w3c_modifiers import expected_rows
+from w3c_graph_results import equivalent_graphs, graph_rows, quad, result_set
 
 
 SUITES = {"subquery": 16, "exists": 6, "negation": 12, "reduced": 2,
-          "cast": 6, "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
-ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq"}
+          "aggregates": 47, "bindings": 30, "construct": 7, "cast": 6, "bind": 10, "project-expression": 7, "grouping": 6, "property-path": 33}
+ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq", "values-order-by.rq", "values-offset-limit.rq", "values-group-order-by.rq"}
 
 
 def cases(directory):
@@ -77,20 +78,42 @@ def main():
         def triples(name):
             if name is None:
                 return empty
-            converted = (opts.converted or work) / Path(name).with_suffix(".nt")
+            quads = name.endswith(".trig")
+            converted = (opts.converted or work) / Path(name).with_suffix(".nq" if quads else ".nt")
             if opts.riot and not converted.exists():
-                syntax = "rdfxml" if name.endswith(".rdf") else "turtle"
+                syntax = "trig" if quads else "rdfxml" if name.endswith(".rdf") else "turtle"
                 with (opts.suite / name).open("rb") as src, converted.open("wb") as out:
                     subprocess.run([opts.riot, "--base=" + base + name, "--syntax=" + syntax,
-                                    "--output=nt", "-"], stdin=src, stdout=out, check=True)
+                                    "--output=nq" if quads else "--output=nt", "-"], stdin=src, stdout=out, check=True)
             return converted
 
-        def snapshot(name):
-            nt = triples(name)
-            db = work / (nt.stem + ".tb")
+        def snapshot(nt):
+            db = work / (nt.name + ".tb")
             if not db.exists():
                 run(opts.cli, "build", nt, db)
             return db
+
+        def dataset(default, named):
+            graphs = {"<" + base + doc + ">": triples(doc) for doc in named}
+            nt = triples(default)
+            if nt.suffix == ".nq":
+                # Split converted N-Quads while preserving literals containing spaces.
+                parts = {}
+                for line in nt.read_text().splitlines():
+                    s, p, o, graph = quad(line)
+                    parts.setdefault(graph or "", []).append(f"{s} {p} {o} .")
+                nt = empty
+                for i, (name, lines) in enumerate(parts.items()):
+                    path = work / f"{default}.{i}.nt"
+                    path.write_text("\n".join(lines) + "\n")
+                    if name:
+                        graphs[name] = path
+                    else:
+                        nt = path
+            flags = []
+            for name, path in graphs.items():
+                flags.extend(("--named-graph", name, snapshot(path)))
+            return snapshot(nt), flags
 
         for name, result, default, named in cases(suite):
             if result is None:
@@ -100,30 +123,30 @@ def main():
                     raise AssertionError(f"{name}: expected a parser rejection, got {proc.returncode}: {proc.stderr}")
                 print(name + ": rejected as required")
                 continue
-            graph_args = []
-            for document in named:
-                graph_args.extend(("--named-graph", "<" + base + document + ">", snapshot(document)))
-            graph_result = result.endswith(".ttl")
-            # Relative terms in a manifest query resolve against its document IRI.
+            active, graph_args = dataset(default, named)
             query = work / name
             query.write_text(f"BASE <{base}{name}>\n" + (suite / name).read_text())
-            if graph_result:
-                # The two CONSTRUCT reference graphs contain no blank nodes.
-                expected = triples(result).read_text().splitlines()
-            else:
+            graph_result = result.endswith(".ttl")
+            result_graph = graph_rows(triples(result).read_text().splitlines()) if graph_result else None
+            if graph_result and result in {"graph.ttl", "graph-no-var.ttl", "agg-empty-group-count-graph.ttl"}:
+                graph_result = False
+            if not graph_result:
                 columns = run(opts.cli.with_name("triplebit_tests"), "--w3c-columns", query).stdout.splitlines()
-                expected = expected_rows(suite / result, columns)
+                expected = result_set(result_graph, columns) if result_graph is not None else expected_rows(suite / result, columns)
             for mode in ((), ("--memory-mib", "1")):
-                out = run(opts.cli, "query", snapshot(default), query, *graph_args, *mode)
+                out = run(opts.cli, "query", active, query, *graph_args, *mode)
                 rows = out.stdout.splitlines()
-                if not graph_result:
-                    rows = [() if not columns and line == "" else tuple(line.split("\t")) for line in rows]
+                if graph_result:
+                    if not equivalent_graphs(graph_rows(rows), result_graph):
+                        raise AssertionError(f"{name} {mode}: result graphs differ")
+                    continue
+                rows = [() if not columns and line == "" else tuple(line.split("\t")) for line in rows]
                 reference = expected
-                if suite.name == "cast":
-                    def cast_result(record):
+                if suite.name in {"cast", "aggregates"}:
+                    def numeric_result(record):
                         return tuple(numeric_value(term) for term in record)
-                    rows = [cast_result(row) for row in rows]
-                    reference = [cast_result(row) for row in expected]
+                    rows = [numeric_result(row) for row in rows]
+                    reference = [numeric_result(row) for row in expected]
                 if suite.name == "reduced":
                     # mf:LaxCardinality permits any multiplicity from one to the input count.
                     got, maximum = Counter(rows), Counter(expected)

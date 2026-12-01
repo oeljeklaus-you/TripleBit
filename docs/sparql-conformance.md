@@ -44,3 +44,9 @@ The six cast manifest queries compare all 31 input terms per query on both
 readers. Numeric bindings compare by datatype and value, including the four
 input floating-point spellings canonicalized by cast-decimal.srx. String
 results, unbound cells and the result multiset are compared directly.
+
+The complete bindings (30), aggregates (47) and construct (7) manifests run
+on both readers for evaluations and once for negative syntax. The comparator
+reads XML, JSON and RDF result sets, builds separate named graphs from TriG,
+and compares CONSTRUCT graphs up to a bijection of blank nodes. Computed
+numeric bindings retain datatype identity and compare by XSD value.

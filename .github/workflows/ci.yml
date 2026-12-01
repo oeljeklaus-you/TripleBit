@@ -39,6 +39,8 @@ jobs:
             sparql/sparql11/add
             sparql/sparql11/drop
             sparql/sparql11/bind
+            sparql/sparql11/aggregates
+            sparql/sparql11/construct
             sparql/sparql11/cast
             sparql/sparql11/project-expression
             sparql/sparql11/grouping
@@ -75,7 +77,7 @@ jobs:
           "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
           python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
           python3 tests/w3c_query_results.py build/triplebit "$suite/../../sparql10/reduced" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
-          for group in subquery exists negation bind cast project-expression grouping property-path; do
+          for group in subquery exists negation bind cast aggregates construct bindings project-expression grouping property-path; do
             python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           done
 
