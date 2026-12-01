@@ -25,6 +25,7 @@ jobs:
           sparse-checkout: |
             sparql/sparql11/syntax-query
             sparql/sparql11/clear
+            sparql/sparql11/bindings
           persist-credentials: false
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
       - name: Verify bounded disk queries above the memory budget
@@ -52,6 +53,9 @@ jobs:
             "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/$name.ttl" > "$RUNNER_TEMP/w3c-clear/$name.nt"
           done
           build/triplebit_tests --w3c-clear "$suite" "$RUNNER_TEMP/w3c-clear"
+          suite=build/w3c-rdf-tests/sparql/sparql11/bindings
+          "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
+          python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
 
   sanitizer:
     runs-on: ubuntu-latest

@@ -1,0 +1,15 @@
+# SPARQL conformance coverage
+
+CI uses revision `c68f23406f98e880073304552177a43836735e63` of
+[w3c/rdf-tests](https://github.com/w3c/rdf-tests/tree/c68f23406f98e880073304552177a43836735e63/sparql/sparql11).
+The identifiers below refer to entries in the corresponding upstream manifests.
+Run the Python fixtures with the built CLI. The managed update fixtures use the
+C++ engine test binary and reopen the published dataset before comparing it.
+
+| Workstream | Manifest or fixture | Coverage and remaining cases |
+| --- | --- | --- |
+| Query syntax | `syntax-query` | 12 positive and 5 negative cases cover BIND scope, EXISTS, NOT EXISTS, MINUS and VALUES row width. Both readers must agree on returned rows or the parser error. See `tests/rdf_semantics.py`. |
+| Solution modifiers | `bindings` | `values-order-by`, `values-offset-limit`, `values-distinct` and `values-select-star` match the official SRX results in both readers. `values-group-order-by` needs LCASE. `values-subquery-offset-limit` needs SELECT subqueries. The runner checks the observed failure of each pending case. See `tests/w3c_modifiers.py`. |
+| CLEAR | `clear` | All four entries compare the reopened default graph, named graph contents and graph names with the official result. CI converts the original Turtle fixtures to N-Triples using Jena RIOT. |
+| Update templates | `basic-update`, `delete-insert` | Engine regressions exercise multi-target DATA, single-target WHERE, USING, staged reads and rollback. Template writes to several graphs from one WHERE solution set and variable graph targets are pending. The full upstream manifests still require dataset comparisons. |
+| Graph management | `drop`, `copy`, `move`, `add` | CLEAR preserves graph membership. Creating, removing and transferring graphs needs catalog changes and separate acceptance evidence. |
