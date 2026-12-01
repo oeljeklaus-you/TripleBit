@@ -76,11 +76,11 @@ def concurrent_clients(binary, directory):
     writer_entered, reader_entered, release = Event(), Event(), Event()
 
     class HeldEndpoint(Endpoint):
-        def _execute(self, update, body, output):
+        def _execute(self, update, body, output, control):
             if body.startswith(b"# held"):
                 (writer_entered if update else reader_entered).set()
                 assert release.wait(10), "request was never released"
-            return super()._execute(update, body, output)
+            return super()._execute(update, body, output, control)
 
     with serving(binary, db, True, HeldEndpoint, workers=2, queue_size=0) as url:
         client = Client(url)
@@ -141,6 +141,48 @@ def resident_engine(binary, directory):
         assert all(worker.poll() is not None for worker in workers)
 
 
+def client_cancellation(binary, directory):
+    from unittest.mock import patch
+    from triplebit_http import Client, ServiceError
+    from triplebit_http.server import CancellableRead
+    import time
+
+    db = directory / "cancel.tb"
+    rows = "".join(f"<s{i}> <p> <o> .\n" for i in range(2000))
+    subprocess.run([binary, "build", "-", db], input=rows.encode(), check=True)
+    attached = Event()
+    original_attach = CancellableRead.attach
+
+    def observe(control, child):
+        original_attach(control, child)
+        attached.set()
+
+    with patch.object(CancellableRead, "attach", observe):
+        with serving(binary, db, True, workers=1, queue_size=1) as url:
+            client = Client(url)
+            expect_error(lambda: client.cancel("unknown"), 404, "unknown_query")
+            with ThreadPoolExecutor(max_workers=2) as calls:
+                long = calls.submit(client.query, "SELECT (COUNT(*) AS ?n) { ?s <p> ?x . ?t <p> ?y . ?u <p> ?z }",
+                                    query_id="long")
+                assert attached.wait(5)
+                pending = calls.submit(client.query, "ASK {}", query_id="pending")
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        client.cancel("pending")
+                        break
+                    except ServiceError as error:
+                        if error.code != "unknown_query" or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.01)
+                client.cancel("long")
+                for future in (long, pending):
+                    expect_error(lambda: future.result(timeout=5), 409, "query_cancelled")
+            expect_error(lambda: client.cancel("long"), 404, "unknown_query")
+            client.update("INSERT DATA { <survived> <p> <o> }")
+            assert client.query("ASK { <survived> <p> <o> }", query_id="long")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -180,4 +222,5 @@ if __name__ == "__main__":
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))
+        client_cancellation(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

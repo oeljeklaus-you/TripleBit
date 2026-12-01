@@ -35,6 +35,34 @@ def engine_problem(message):
     return Problem(500, "engine_error", "database operation failed")
 
 
+QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+class CancellableRead:
+    def __init__(self):
+        self.lock = Lock()
+        self.cancelled = False
+        self.child = None
+
+    def cancel(self):
+        with self.lock:
+            self.cancelled = True
+            if self.child is not None:
+                self.child.terminate()
+
+    def attach(self, child):
+        with self.lock:
+            if self.cancelled:
+                raise Problem(409, "query_cancelled", "query was cancelled")
+            self.child = child
+
+    def detach(self):
+        with self.lock:
+            if self.cancelled and self.child is not None:
+                self.child.wait()
+            self.child = None
+
+
 class Endpoint(HTTPServer):
     request_queue_size = 64
 
@@ -50,11 +78,16 @@ class Endpoint(HTTPServer):
         self.timeout_ms = timeout_ms
         if workers < 1 or queue_size < 0:
             raise ValueError("workers must be positive and queue size nonnegative")
-        self._slots = BoundedSemaphore(workers + queue_size)
+        # Parse one control request even when every query slot is occupied.
+        self._slots = BoundedSemaphore(workers + queue_size + 1)
+        self.admission = BoundedSemaphore(workers + queue_size)
+        self._queries = {}
+        self._query_lock = Lock()
         self._writers = Lock()
         self._children = {}
         self._child_lock = Lock()
-        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-http")
+        self._pool = ThreadPoolExecutor(max_workers=workers + queue_size + 1, thread_name_prefix="triplebit-http")
+        self._engines = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-engine")
         super().__init__(("127.0.0.1", port), Handler)
 
     def process_request(self, request, client_address):
@@ -88,6 +121,7 @@ class Endpoint(HTTPServer):
     def server_close(self):
         super().server_close()
         self._pool.shutdown(wait=True)
+        self._engines.shutdown(wait=True)
         for child in self._children.values():
             self._close_child(child)
         self._children.clear()
@@ -97,13 +131,39 @@ class Endpoint(HTTPServer):
         connection.settimeout(10)
         return connection, address
 
-    def execute(self, update, body, output):
+    def execute(self, update, body, output, query_id=None):
+        control = None
+        if query_id is not None:
+            if update or not QUERY_ID.fullmatch(query_id):
+                raise Problem(400, "query_id", "expected a read query and a valid query identifier")
+            control = CancellableRead()
+            with self._query_lock:
+                if query_id in self._queries:
+                    raise Problem(409, "duplicate_query", "query identifier is already active")
+                self._queries[query_id] = control
+        try:
+            return self._engines.submit(self._dispatch, update, body, output, control).result()
+        finally:
+            if control is not None:
+                with self._query_lock:
+                    del self._queries[query_id]
+                    if control.cancelled:
+                        raise Problem(409, "query_cancelled", "query was cancelled")
+
+    def cancel(self, query_id):
+        with self._query_lock:
+            control = self._queries.get(query_id)
+            if control is None:
+                raise Problem(404, "unknown_query", "query identifier is not active")
+            control.cancel()
+
+    def _dispatch(self, update, body, output, control):
         if update:
             with self._writers:
-                return self._execute(update, body, output)
-        return self._execute(update, body, output)
+                return self._execute(update, body, output, None)
+        return self._execute(update, body, output, control)
 
-    def _execute(self, update, body, output):
+    def _execute(self, update, body, output, control):
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.
         owner = get_ident()
         with self._child_lock:
@@ -115,6 +175,8 @@ class Endpoint(HTTPServer):
                     [self.binary, "protocol-worker", str(self.snapshot), "--memory-mib", str(self.memory_mib),
                      "--timeout-ms", str(self.timeout_ms)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 self._children[owner] = child
+        if control is not None:
+            control.attach(child)
         try:
             child.stdin.write((b"U " if update else b"Q ") + str(len(body)).encode() + b"\n")
             child.stdin.write(body)
@@ -147,6 +209,9 @@ class Endpoint(HTTPServer):
                 del self._children[owner]
             self._close_child(child, terminate=True)
             raise Problem(500, "engine_error", "engine connection lost; check any update before retrying") from exc
+        finally:
+            if control is not None:
+                control.detach()
 
     @staticmethod
     def _close_child(child, terminate=False):
@@ -196,9 +261,22 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as err:
             self.problem(err)
 
+    def do_DELETE(self):
+        try:
+            self.check_origin()
+            prefix = "/v1/queries/"
+            ident = self.path.removeprefix(prefix)
+            if not self.path.startswith(prefix) or not QUERY_ID.fullmatch(ident):
+                raise Problem(404, "not_found", "unknown endpoint")
+            self.server.cancel(ident)
+            self.reply(204, None, 0)
+        except Problem as err:
+            self.problem(err)
+
     def do_POST(self):
         started = time.monotonic()
         status = 500
+        admitted = False
         try:
             self.check_origin()
             if self.path != "/v1/sparql":
@@ -214,6 +292,10 @@ class Handler(BaseHTTPRequestHandler):
             value = self.headers["Content-Length"]
             if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 1024 * 1024:
                 raise Problem(413, "request_too_large", "request exceeds 1 MiB")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
             size = int(value)
             body = self.rfile.read(size)
             if len(body) != size:
@@ -223,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
             with tempfile.TemporaryFile() as output:
-                media = self.server.execute(update, body, output)
+                media = self.server.execute(update, body, output, self.headers.get("X-TripleBit-Query-ID"))
                 status = 204 if update else 200
                 self.reply(status, media, output.tell())
                 output.seek(0)
@@ -232,6 +314,8 @@ class Handler(BaseHTTPRequestHandler):
             status = err.status
             self.problem(err)
         finally:
+            if admitted:
+                self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from urllib.parse import quote
 
 
 class ServiceError(RuntimeError):
@@ -23,9 +24,17 @@ class Client:
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
         self.timeout = timeout
 
-    def _post(self, command: str, sparql: str):
-        request = Request(self.endpoint, data=sparql.encode("utf-8"),
-                          headers={"Content-Type": "application/sparql-" + command})
+    def _post(self, command: str, sparql: str, query_id: str | None = None):
+        headers = {"Content-Type": "application/sparql-" + command}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"] = query_id
+        return self._request(Request(self.endpoint, data=sparql.encode("utf-8"), headers=headers))
+
+    def cancel(self, query_id: str) -> None:
+        url = self.endpoint.removesuffix("/sparql") + "/queries/" + quote(query_id, safe="")
+        self._request(Request(url, method="DELETE"))
+
+    def _request(self, request):
         try:
             response = urlopen(request, timeout=self.timeout)
         except HTTPError as exc:
@@ -41,8 +50,8 @@ class Client:
                 raise ServiceError(response.status, "version_mismatch", "expected TripleBit HTTP API v1")
             return response.headers.get_content_type(), response.read().decode("utf-8")
 
-    def query(self, sparql: str) -> Table | bool | str:
-        media, text = self._post("query", sparql)
+    def query(self, sparql: str, *, query_id: str | None = None) -> Table | bool | str:
+        media, text = self._post("query", sparql, query_id)
         if media == "application/sparql-results+json":
             return json.loads(text)["boolean"]
         if media == "application/n-triples":

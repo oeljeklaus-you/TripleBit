@@ -11,7 +11,7 @@ PYTHONPATH=python python3 -m triplebit_http.server graph.tb --binary build/tripl
 ```
 
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
-operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity a new connection receives HTTP 503 (`busy`) before its body is read.
+operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. One connection slot is reserved for control traffic when the query slots are full.
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,
@@ -54,6 +54,18 @@ Service errors have a stable machine-readable `code` and displayable
 `conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
 may occur after an update commits; check its effect before retrying.
 
+## Cancel a read
+
+Pass a unique identifier to the optional SDK argument `client.query(sparql, query_id="search_42")`.
+From another thread, call `client.cancel("search_42")`. On the wire the query supplies
+`X-TripleBit-Query-ID`; cancellation uses `DELETE /v1/queries/search_42`.
+Identifiers contain 1–64 ASCII letters, digits, underscores or hyphens. A queued
+or running read returns 409 `query_cancelled` after cancellation. The control
+request returns 204 for an active identifier and 404 after completion.
+Cancelling a running read terminates its assigned child; the service starts a new
+engine on demand. Updates do not accept query identifiers. A query deadline returns
+504 `timeout` and its engine can handle subsequent requests.
+
 ## Service metrics
 
 Scrape `GET /v1/metrics` in Prometheus text format. Counters and latency
@@ -65,7 +77,7 @@ for end-to-end p95 in seconds.
 
 | Metric | Meaning |
 | --- | --- |
-| `triplebit_rejected_connections_total` | Connections rejected before request parsing because the worker queue was full |
+| `triplebit_rejected_connections_total` | Connections or parsed requests rejected because service admission was full |
 | `triplebit_errors_total` | SPARQL requests returning HTTP 4xx or 5xx |
 | `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest observed engine child, including live workers after responses |
 | `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |
