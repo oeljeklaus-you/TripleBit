@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+from io import BytesIO, StringIO
+from urllib.parse import parse_qsl, urlsplit
 
 from .metrics import Metrics
 from .results import encode_bindings, preferred_type
@@ -253,9 +255,147 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != "http://" + host:
             raise Problem(403, "origin", "cross-origin requests are disabled")
 
+    def graph_target(self):
+        parsed = urlsplit(self.path)
+        if parsed.path != "/v1/data" or not self.server.dataset:
+            raise Problem(404, "not_found", "unknown endpoint")
+        if parsed.query == "default":
+            return None
+        try:
+            parameters = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
+        except ValueError:
+            raise Problem(400, "graph_target", "expected exactly one default or graph parameter") from None
+        if len(parameters) != 1 or parameters[0][0] != "graph" or not parameters[0][1]:
+            raise Problem(400, "graph_target", "expected exactly one default or graph parameter")
+        iri = parameters[0][1]
+        if not urlsplit(iri).scheme or any(character.isspace() or character in '<>"{}|^`\\' for character in iri):
+            raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
+        return "<" + iri + ">"
+
+    def read_body(self):
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
+            raise Problem(411, "length_required", "a single Content-Length is required")
+        value = self.headers["Content-Length"]
+        if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 1024 * 1024:
+            raise Problem(413, "request_too_large", "request exceeds 1 MiB")
+        body = self.rfile.read(int(value))
+        if len(body) != int(value):
+            raise Problem(400, "truncated", "incomplete request")
+        return body
+
+    def engine(self, update, body):
+        with tempfile.TemporaryFile() as output:
+            media = self.server.execute(update, body, output)
+            output.seek(0)
+            return media, output.read()
+
+    def graph_exists(self, graph):
+        if graph is None:
+            return True
+        query = f"SELECT ?g WHERE {{ GRAPH ?g {{}} FILTER(sameTerm(?g, {graph})) }}"
+        _, body = self.engine(False, query.encode())
+        return len(body.splitlines()) > 1
+
+    def graph_get(self, graph):
+        if not self.graph_exists(graph):
+            raise Problem(404, "graph_not_found", "named graph does not exist")
+        pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
+        _, body = self.engine(False, f"CONSTRUCT {{ ?s ?p ?o }} WHERE {{ {pattern} }}".encode())
+        accept = ",".join(self.headers.get_all("Accept") or [])
+        media = preferred_type(accept, "text/turtle", ("text/turtle", "application/n-triples"))
+        if media is None:
+            raise Problem(406, "not_acceptable", "expected Turtle or N-Triples")
+        self.reply(200, media, len(body))
+        self.wfile.write(body)
+
+    def graph_write(self, graph, replace):
+        media = self.headers.get_content_type()
+        formats = {"application/n-triples": "nt", "text/turtle": "turtle",
+                   "application/rdf+xml": "xml", "application/ld+json": "json-ld"}
+        syntax = formats.get(media)
+        if syntax is None:
+            raise Problem(415, "content_type", "expected an RDF graph media type")
+        body = self.read_body()
+        try:
+            body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise Problem(400, "encoding", "expected UTF-8") from None
+        existed = self.graph_exists(graph)
+        if syntax == "nt":
+            prefix = "" if graph is None else f"GRAPH {graph} {{\n"
+            suffix = "" if graph is None else "}\n"
+            operations = []
+            if graph is None:
+                if replace:
+                    operations.append("CLEAR DEFAULT;")
+            else:
+                operations.append(f"CREATE SILENT GRAPH {graph};")
+                if replace:
+                    operations.append(f"CLEAR GRAPH {graph};")
+            operations.append("INSERT DATA {\n" + prefix + body.decode() + "\n" + suffix + "}")
+            update = "\n".join(operations)
+        else:
+            try:
+                import rdflib
+                from .rdf_import import parse_document, write_graph_update
+            except ImportError:
+                raise Problem(415, "rdf_dependency", "install triplebit-http[rdf] for this RDF syntax") from None
+            rdflib.NORMALIZE_LITERALS = False
+            try:
+                parsed = parse_document(BytesIO(body), syntax, "http://localhost/v1/data")
+                request = StringIO()
+                write_graph_update(parsed, request, graph, replace)
+                update = request.getvalue()
+            except Exception as error:
+                raise Problem(400, "invalid_rdf", str(error)) from None
+        self.engine(True, update.encode())
+        self.reply(204 if existed else 201, None, 0)
+
+    def graph_delete(self, graph):
+        if graph is None:
+            update = "CLEAR DEFAULT"
+        else:
+            if not self.graph_exists(graph):
+                raise Problem(404, "graph_not_found", "named graph does not exist")
+            update = f"DROP GRAPH {graph}"
+        self.engine(True, update.encode())
+        self.reply(204, None, 0)
+
+    def graph_request(self, action):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if not self.server.updates and action != "get":
+                raise Problem(403, "read_only", "updates are disabled")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            graph = self.graph_target()
+            if action == "get":
+                self.graph_get(graph)
+                status = 200
+            elif action == "delete":
+                self.graph_delete(graph)
+                status = 204
+            else:
+                existed = self.graph_exists(graph)
+                self.graph_write(graph, action == "put")
+                status = 204 if existed else 201
+        except Problem as error:
+            status = error.status
+            self.problem(error)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_GET(self):
         try:
             self.check_origin()
+            if urlsplit(self.path).path == "/v1/data":
+                self.graph_request("get")
+                return
             if self.path != "/v1/metrics":
                 raise Problem(404, "not_found", "unknown endpoint")
             body = self.server.metrics.render(self.server.snapshot)
@@ -265,6 +405,9 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(err)
 
     def do_DELETE(self):
+        if urlsplit(self.path).path == "/v1/data":
+            self.graph_request("delete")
+            return
         try:
             self.check_origin()
             prefix = "/v1/queries/"
@@ -277,6 +420,9 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(err)
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/v1/data":
+            self.graph_request("post")
+            return
         started = time.monotonic()
         status = 500
         admitted = False
@@ -290,19 +436,11 @@ class Handler(BaseHTTPRequestHandler):
             update = media == "application/sparql-update"
             if update and not self.server.updates:
                 raise Problem(403, "read_only", "updates are disabled")
-            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
-                raise Problem(411, "length_required", "a single Content-Length is required")
-            value = self.headers["Content-Length"]
-            if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 1024 * 1024:
-                raise Problem(413, "request_too_large", "request exceeds 1 MiB")
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            size = int(value)
-            body = self.rfile.read(size)
-            if len(body) != size:
-                raise Problem(400, "truncated", "incomplete request")
+            body = self.read_body()
             try:
                 body.decode("utf-8")
             except UnicodeDecodeError:
@@ -335,6 +473,9 @@ class Handler(BaseHTTPRequestHandler):
             if admitted:
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
+
+    def do_PUT(self):
+        self.graph_request("put")
 
 
 def main():

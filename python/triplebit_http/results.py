@@ -10,8 +10,8 @@ _ESCAPES = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f",
 _ESCAPE = re.compile(r"""\\(?:u[\da-fA-F]{4}|U[\da-fA-F]{8}|[tbnrf"'\\])""")
 
 
-def preferred_type(accept, default):
-    offers = (TSV, JSON_RESULTS) if default == TSV else (default,)
+def preferred_type(accept, default, offers=None):
+    offers = tuple(offers) if offers is not None else ((TSV, JSON_RESULTS) if default == TSV else (default,))
     if not accept:
         return default
     ranges = []

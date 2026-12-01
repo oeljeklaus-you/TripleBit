@@ -31,7 +31,7 @@ def parse_document(source, syntax, base):
     return default
 
 
-def write_update(default, target):
+def _term_writer():
     from rdflib import BNode, Literal, URIRef
 
     blanks = {}
@@ -49,6 +49,14 @@ def write_update(default, target):
             return spelling
         raise ValueError("unsupported RDF term")
 
+    return term
+
+
+def write_update(default, target):
+    from rdflib import URIRef
+
+    term = _term_writer()
+
     names = [graph for graph in default.store.contexts() if graph.identifier != default.identifier]
     for graph in names:
         if not isinstance(graph.identifier, URIRef):
@@ -64,6 +72,24 @@ def write_update(default, target):
         if named:
             target.write("}\n")
     target.write("}\n")
+
+
+def write_graph_update(graph, target, graph_name, replace):
+    """Write one atomic graph replacement or append as SPARQL Update."""
+    term = _term_writer()
+    if graph_name is None:
+        if replace:
+            target.write("CLEAR DEFAULT;\n")
+        prefix = suffix = ""
+    else:
+        target.write(f"CREATE SILENT GRAPH {graph_name};\n")
+        if replace:
+            target.write(f"CLEAR GRAPH {graph_name};\n")
+        prefix, suffix = f"GRAPH {graph_name} {{\n", "}\n"
+    target.write("INSERT DATA {\n" + prefix)
+    for subject, predicate, obj in graph:
+        target.write(f"{term(subject)} {term(predicate)} {term(obj)} .\n")
+    target.write(suffix + "}\n")
 
 
 def main():

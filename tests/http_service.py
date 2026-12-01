@@ -8,6 +8,7 @@ import tempfile
 from threading import Event, Thread
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
+from urllib.parse import quote
 from urllib.error import HTTPError
 import json
 
@@ -241,6 +242,83 @@ def managed_dataset(binary, directory):
         expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
 
 
+def graph_store(binary, directory):
+    dataset = directory / "graph-store"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    graph = quote("urn:graph:one", safe="")
+    path = f"/v1/data?graph={graph}"
+
+    def request(url, method, target, body=None, media="application/n-triples", accept=None):
+        headers = {"Content-Type": media}
+        if accept:
+            headers["Accept"] = accept
+        return urlopen(Request(url + target, data=body, method=method, headers=headers))
+
+    with serving(binary, dataset, True, dataset=True) as url:
+        try:
+            request(url, "GET", path)
+        except HTTPError as error:
+            with error:
+                assert error.code == 404 and json.load(error)["code"] == "graph_not_found"
+        else:
+            raise AssertionError("missing named graph was readable")
+        with request(url, "PUT", path, b'<urn:a> <urn:p> "one" .') as response:
+            assert response.status == 201
+        with request(url, "GET", path, accept="application/n-triples") as response:
+            assert response.headers.get_content_type() == "application/n-triples"
+            assert response.read() == b'<urn:a> <urn:p> "one" .\n'
+        with request(url, "POST", path, b'<urn:b> <urn:p> "two" .') as response:
+            assert response.status == 204
+        with request(url, "PUT", path, b'<urn:c> <urn:p> "replacement" .') as response:
+            assert response.status == 204
+        with request(url, "GET", path) as response:
+            assert response.headers.get_content_type() == "text/turtle"
+            assert response.read() == b'<urn:c> <urn:p> "replacement" .\n'
+        try:
+            request(url, "PUT", path, b"not RDF")
+        except HTTPError as error:
+            with error:
+                assert error.code == 400
+        else:
+            raise AssertionError("invalid graph replacement succeeded")
+        with request(url, "GET", path) as response:
+            assert response.read() == b'<urn:c> <urn:p> "replacement" .\n'
+        try:
+            import rdflib  # noqa: F401 - the rdf extra enables protocol syntax coverage
+        except ImportError:
+            pass
+        else:
+            turtle = b'@prefix ex: <urn:turtle:> . ex:s ex:p "caf\xc3\xa9"@fr .'
+            with request(url, "PUT", path, turtle, media="text/turtle") as response:
+                assert response.status == 204
+            with request(url, "GET", path, accept="application/n-triples") as response:
+                assert response.read() == b'<urn:turtle:s> <urn:turtle:p> "caf\xc3\xa9"@fr .\n'
+            try:
+                request(url, "PUT", path, turtle + b" !", media="text/turtle")
+            except HTTPError as error:
+                with error:
+                    assert error.code == 400 and json.load(error)["code"] == "invalid_rdf"
+            else:
+                raise AssertionError("invalid Turtle replacement succeeded")
+            with request(url, "GET", path, accept="application/n-triples") as response:
+                assert response.read() == b'<urn:turtle:s> <urn:turtle:p> "caf\xc3\xa9"@fr .\n'
+        with request(url, "DELETE", path) as response:
+            assert response.status == 204
+        with request(url, "PUT", "/v1/data?default", b"<urn:d> <urn:p> <urn:o> .") as response:
+            assert response.status == 204
+        with request(url, "GET", "/v1/data?default") as response:
+            assert response.read() == b"<urn:d> <urn:p> <urn:o> .\n"
+
+    with serving(binary, dataset, False, dataset=True) as url:
+        try:
+            request(url, "DELETE", "/v1/data?default")
+        except HTTPError as error:
+            with error:
+                assert error.code == 403 and json.load(error)["code"] == "read_only"
+        else:
+            raise AssertionError("read-only graph store accepted DELETE")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -283,4 +361,5 @@ if __name__ == "__main__":
         client_cancellation(args.binary.resolve(), Path(temp))
         result_formats(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
+        graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")
