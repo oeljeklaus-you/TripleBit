@@ -296,17 +296,7 @@ public:
             }
             if (!all && query.projection.empty()) lexer_.fail("expected '*' or a projection");
         }
-        while (take("FROM")) {
-            const bool named = take("NAMED");
-            auto graph = resolved(pop(), false);
-            if (graph.variable || !graph.text.starts_with('<') || !graph.text.ends_with('>')) {
-                lexer_.fail("expected graph IRI after FROM");
-            }
-            auto& sources = named ? query.from_named : query.from_graphs;
-            if (std::find(sources.begin(), sources.end(), graph.text) == sources.end()) {
-                sources.push_back(std::move(graph.text));
-            }
-        }
+        dataset_clauses(query, "FROM");
         const bool where = take("WHERE");
         if (construct_short && !where) lexer_.fail("expected WHERE after CONSTRUCT dataset");
         auto root = query.form != Query::Form::Describe || where || current_ == "{"
@@ -519,13 +509,32 @@ private:
         return query;
     }
 
+    void dataset_clauses(Query& query, std::string_view keyword) {
+        while (take(keyword)) {
+            const bool named = take("NAMED");
+            auto graph = resolved(pop(), false);
+            if (graph.variable || !graph.text.starts_with('<') || !graph.text.ends_with('>')) {
+                lexer_.fail("expected graph IRI after " + std::string(keyword));
+            }
+            auto& sources = named ? query.from_named : query.from_graphs;
+            if (std::find(sources.begin(), sources.end(), graph.text) == sources.end()) {
+                sources.push_back(std::move(graph.text));
+            }
+        }
+    }
+
     Query update_where() {
+        Query dataset;
+        dataset_clauses(dataset, "USING");
         expect("WHERE");
         reset_variables();
-        default_update_graph_ = true;
+        default_update_graph_ = !dataset.has_dataset_clause();
         auto root = group(0);
         default_update_graph_ = false;
-        return select_all(std::move(root));
+        auto query = select_all(std::move(root));
+        query.from_graphs = std::move(dataset.from_graphs);
+        query.from_named = std::move(dataset.from_named);
+        return query;
     }
 
     std::vector<Query::Pattern> template_patterns(const Query::Group& root, bool variables) {

@@ -37,6 +37,6 @@ bool execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patt
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
-                     std::span<const NamedGraphView> named = {});
+                     std::span<const NamedGraphView> named = {}, std::size_t workspace = 0);
 
 }  // namespace triplebit::detail

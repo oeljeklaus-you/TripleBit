@@ -130,6 +130,8 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 `insert`、`delete`、`update`、`sparql-update`、`transaction` 和 `checkpoint` 在 v5 上支持 `--memory-mib`。限内存 SPARQL Update 可以单独执行，也可以作为显式事务中的 `SPARQL` 语句。模板结果先写入临时文件，再按先删后插的顺序应用。请求解析、待提交增量和已提交 WAL 覆盖层仍须放进预算。限内存检查点逐块构建替换快照，需要额外的临时磁盘空间。
 
+`USING` 和 `USING NAMED` 可从 `--named-graph '<iri>' source.tb` 注册的快照中选择更新的读取来源。由 `WHERE` 匹配生成的写入提交到目标快照。导入的空白节点使用独立身份。
+
 可在快速开始使用的同一终端继续运行以下命令。
 
 ```sh

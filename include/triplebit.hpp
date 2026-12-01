@@ -305,9 +305,10 @@ public:
                          std::size_t workers = 1, std::stop_token stop = {}) const;
 
 private:
+    friend class Store::Transaction;
     bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
-             QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const;
+             QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0) const;
     Store default_;
     std::map<std::string, Store> named_;
 };
@@ -320,12 +321,14 @@ public:
 
     std::uint64_t apply(std::istream& triples, Edit edit);
     UpdateResult apply_sparql(std::istream& request);
+    UpdateResult apply_sparql(std::istream& request, const Dataset& sources);
     Store view() const;
     UpdateResult commit();
     void rollback() noexcept;
 
 private:
     friend class Store;
+    UpdateResult apply_sparql(std::istream& request, const Dataset* sources);
     struct State;
     explicit Transaction(std::unique_ptr<State> state);
     std::unique_ptr<State> state_;

@@ -985,7 +985,7 @@ std::size_t scan_count(const Query::Group& group) {
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
-                     std::span<const NamedGraphView> named) {
+                     std::span<const NamedGraphView> named, std::size_t workspace) {
     ProfileClock clock(profile);
     auto planning = clock.measure(Phase::Planning);
     Query::Group basic;
@@ -1001,6 +1001,7 @@ void execute_algebra(const Graph& graph, const Query& query, const std::function
     const bool explicit_group = !query.group_by.empty() || !query.group_expressions.empty();
     const bool grouped = explicit_group || !query.aggregates.empty();
     std::size_t limit = graph.on_disk() ? graph.memory_budget() : std::numeric_limits<std::size_t>::max();
+    if (workspace) limit = std::min(limit, workspace);
     for (const auto& source : named) {
         if (source.graph->on_disk()) limit = std::min(limit, source.graph->memory_budget());
     }

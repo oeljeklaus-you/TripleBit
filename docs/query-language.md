@@ -328,9 +328,23 @@ triples. INSERT allocates fresh blank nodes for template labels.
 The request operates on the default graph of the selected snapshot.
 Use a named graph's snapshot path to update that graph separately.
 
+```sparql
+INSERT { ?s <urn:imported> ?o }
+USING NAMED <urn:source>
+WHERE { GRAPH <urn:source> { ?s <urn:p> ?o } }
+```
+
+Register source snapshots with repeatable `--named-graph '<iri>' source.tb`
+on `sparql-update` or `transaction`. The C++ transaction overload
+`apply_sparql(request, sources)` reads from a `Dataset` populated with
+`add_graph`. `USING` and `USING NAMED` select the read dataset like
+`FROM` and `FROM NAMED`. Writes still target the transaction snapshot.
+External blank bindings allocate fresh nodes per update operation on
+insertion, and deletion templates containing them match no target triples.
+
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
-in explicit transaction scripts. The bounded path evaluates each WHERE
-against the transaction's current view and stages its instantiated
+in explicit transaction scripts. The bounded path evaluates WHERE against
+the transaction's current view or explicit sources and stages its instantiated
 templates in temporary files before applying deletions and then insertions.
 The parsed request, existing WAL overlay and effective changes must fit in
 the budget. A parsing, execution or budget error aborts the entire

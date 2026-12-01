@@ -1385,6 +1385,52 @@ void sparql_updates() {
             "blank labels are shared inside an operation and fresh across requests");
 }
 
+void update_datasets() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto target = temp.path / "target.tb";
+    const auto left = build("<urn:a> <urn:p> <urn:b> .\n_:shared <urn:keep> <urn:o> .");
+    const auto right = build("<urn:b> <urn:p> <urn:c> .");
+    Dataset sources(Store{});
+    sources.add_graph("<urn:left>", left);
+    sources.add_graph("<urn:right>", right);
+    for (const auto budget : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        build("<urn:a> <urn:old> <urn:gone> .\n_:shared <urn:keep> <urn:o> .").save(target);
+        auto tx = budget ? Store::begin_disk(target, budget) : Store::begin(target);
+        std::istringstream request(
+            "DELETE { <urn:a> <urn:old> <urn:gone> } INSERT { <urn:a> <urn:reaches> ?end } "
+            "USING <urn:left> USING <urn:right> WHERE { <urn:a> <urn:p>/<urn:p> ?end }; "
+            "INSERT { ?b <urn:copy> ?o ; <urn:also> ?o } "
+            "USING NAMED <urn:left> WHERE { GRAPH <urn:left> { ?b <urn:keep> ?o } }; "
+            "DELETE { ?b <urn:keep> ?o } USING <urn:left> WHERE { ?b <urn:keep> ?o }; "
+            "INSERT { ?s <urn:next> ?o } WHERE { ?s <urn:reaches> ?o }");
+        const auto result = tx.apply_sparql(request, sources);
+        require(result.deleted == 1 && result.inserted == 4, "USING dataset drives templates on the target");
+        tx.commit();
+        const auto saved = Store::open(target);
+        require(saved.ask(parse("ASK { <urn:a> <urn:next> <urn:c> }")), "normal WHERE sees writes from USING");
+        require(!saved.ask(parse("ASK { ?s <urn:old> ?o }")), "USING can delete matching target triples");
+        const auto kept = run(saved, parse("SELECT ?b { ?b <urn:keep> <urn:o> }"));
+        const auto copied = run(saved, parse("SELECT ?b { ?b <urn:copy> <urn:o> ; <urn:also> <urn:o> }"));
+        require(kept == Rows{{"_:shared"}} && copied.size() == 1 && copied[0][0] != "_:shared",
+                "external blank identities stay separate from target blanks and remain shared within the import");
+        auto failed = budget ? Store::begin_disk(target, budget) : Store::begin(target);
+        std::istringstream invalid("INSERT DATA { <urn:x> <urn:p> <urn:y> }; "
+                                   "INSERT { ?s <urn:q> ?o } USING <urn:missing> WHERE { ?s <urn:p> ?o }");
+        try {
+            failed.apply_sparql(invalid, sources);
+            throw std::runtime_error("unregistered source accepted");
+        } catch (const std::invalid_argument&) {}
+        require(!Store::open(target).ask(parse("ASK { <urn:x> <urn:p> <urn:y> }")),
+                "unknown USING source rolls back earlier statements");
+        try {
+            failed.commit();
+            throw std::runtime_error("failed update did not close the transaction");
+        } catch (const std::logic_error&) {}
+    }
+}
+
 void bounded_sparql_updates() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2310,6 +2356,7 @@ int main() {
         sparql_updates();
         transactional_sparql();
         bounded_sparql_updates();
+        update_datasets();
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();

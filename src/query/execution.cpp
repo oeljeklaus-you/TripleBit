@@ -873,7 +873,7 @@ bool Dataset::uses_default_store(const Query& query) const {
 }
 
 void Dataset::run(const Query& query, const std::function<void(const Store::Row&)>& emit,
-                  QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const {
+                  QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace) const {
     check_cancelled(stop);
     const auto lookup = [&](const std::string& iri) -> const Store& {
         const auto found = named_.find(iri);
@@ -901,7 +901,7 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
             graph = Store{}.graph_;
         } else if (sources.size() > 1 && (!plan || profile)) {
             const auto start = profile ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-            auto budget = std::numeric_limits<std::size_t>::max();
+            auto budget = workspace ? workspace : std::numeric_limits<std::size_t>::max();
             const auto account = [&](const detail::Graph* source) {
                 if (source->on_disk()) budget = std::min(budget, source->memory_budget());
             };
@@ -933,7 +933,7 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
     } else {
         for (const auto& [name, store] : named_) include(name, store);
     }
-    detail::execute_algebra(*graph, query, emit, plan, profile, stop, named);
+    detail::execute_algebra(*graph, query, emit, plan, profile, stop, named, workspace);
     check_cancelled(stop);
 }
 

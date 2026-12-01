@@ -87,16 +87,21 @@ private:
 };
 
 void instantiate(const std::vector<Query::Pattern>& patterns, const std::vector<std::string>& columns,
-                 const Store::Row& row, std::string_view blank_scope, std::ostream& output) {
+                 const Store::Row& row, std::string_view blank_scope, std::ostream& output,
+                 bool foreign, std::string_view imported_scope = {}) {
     for (const auto& pattern : patterns) {
         const auto values = detail::instantiate_triple(pattern, columns, row);
         if (!values) continue;
+        if (foreign && imported_scope.empty() && std::any_of(values->begin(), values->end(),
+                [](std::string_view value) { return value.starts_with("_:"); })) continue;
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
         for (std::size_t i = 0; i < values->size(); ++i) {
             auto value = (*values)[i];
             if (i != 0) output << ' ';
             if (!terms[i]->variable && value.starts_with("_:")) {
                 output << "_:" << blank_scope << value.substr(2);
+            } else if (foreign && value.starts_with("_:")) {
+                output << "_:" << imported_scope << value.substr(2);
             } else {
                 output << value;
             }
@@ -127,6 +132,8 @@ Store::UpdateResult detail::apply_updates(Store::Transaction& transaction, const
             return pattern.subject.text.starts_with("_:") || pattern.object.text.starts_with("_:");
         });
         if (blanks && !prefix) prefix = new_blank_scope();
+        const bool foreign = operation.where && operation.where->has_dataset_clause();
+        const auto imported_scope = foreign && !operation.insert.empty() ? new_blank_scope() : std::string{};
         const std::vector<std::string> empty;
         const auto& columns = operation.where ? operation.where->projection : empty;
         const auto stage = [&](const Store::Row& row) {
@@ -135,8 +142,8 @@ Store::UpdateResult detail::apply_updates(Store::Transaction& transaction, const
                 if (sequence == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("blank node scope exhausted");
                 scope = *prefix + std::to_string(++sequence) + '_';
             }
-            instantiate(operation.remove, columns, row, {}, removals.output());
-            instantiate(operation.insert, columns, row, scope, insertions.output());
+            instantiate(operation.remove, columns, row, {}, removals.output(), foreign);
+            instantiate(operation.insert, columns, row, scope, insertions.output(), foreign, imported_scope);
         };
         if (operation.where) select(*operation.where, stage);
         else stage({});

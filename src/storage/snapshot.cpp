@@ -1997,6 +1997,14 @@ std::uint64_t Store::Transaction::apply(std::istream& triples, Edit edit) {
 }
 
 Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request) {
+    return apply_sparql(request, nullptr);
+}
+
+Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, const Dataset& sources) {
+    return apply_sparql(request, &sources);
+}
+
+Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, const Dataset* sources) {
     if (!state_) throw std::logic_error("transaction is closed");
     try {
         const bool disk = state_->graph.on_disk();
@@ -2014,6 +2022,11 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request) {
         }
         const auto result = detail::apply_updates(*this, detail::parse_updates(request, parser_workspace), disk,
             [&](const Query& query, const auto& emit) {
+                if (query.has_dataset_clause()) {
+                    if (!sources) throw std::invalid_argument("USING requires registered source graphs");
+                    sources->run(query, emit, nullptr, nullptr, {}, disk ? state_->graph.memory_budget_ : 0);
+                    return;
+                }
                 if (!disk) {
                     view().select(query, emit);
                     return;
