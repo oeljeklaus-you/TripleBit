@@ -12,6 +12,21 @@ graph execution. Their data models and query languages differ.
 - [MonetDB execution thread configuration](https://www.monetdb.org/documentation-Aug2024/admin-guide/manpages/monetdb/) and [transaction management](https://www.monetdb.org/documentation-Dec2025/user-guide/sql-manual/transactions/)
 - [Neo4j runtime concepts](https://neo4j.com/docs/cypher-manual/25/planning-and-tuning/runtimes/concepts/)
 
+## Roadmap after v0.1.0
+
+The P0–P5 acceptance record below belongs to [v0.1.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0), commit `7318cd2f`. Work through the following milestones in order. Each row stays open until the implementation, tests and evidence are available on main. Benchmark reports must identify hardware, software revisions, data sources and measurement commands.
+
+| Milestone | Deliverable | Acceptance |
+| --- | --- | --- |
+| S1 · v0.2 | Resident HTTP engine, concurrent snapshot readers, queued writes, bounded admission and query cancellation. | Exercise 16 HTTP readers and one continuous writer. Check that old readers keep one snapshot and a new request sees a completed commit. Verify overload, cancellation, worker reuse, clean shutdown and v1 SDK compatibility. Report end-to-end p95/p99 and write throughput. |
+| S2 · v0.2 | Turtle, N-Quads and TriG ingestion/export, named graphs over HTTP, Graph Store Protocol and SPARQL SELECT JSON. | Round-trip terms and graph names, including empty named graphs in formats that express them. Test standard media types, graph replacement and failures. An unmodified Java RDF4J client loads two graphs, joins across them and replaces one graph without changing the other. |
+| S3 · v0.2 | Public single-node comparison with Oxigraph and Jena TDB2/Fuseki. | At 1M and 10M triples, verify result multisets before measuring import time, file size, peak RSS and point, star and three-hop query p50/p95. Distinguish engine and HTTP timings and cold/warm reads. Measure sustained inserts/deletes, read p99 during checkpoint, restart time and recovered contents. Publish raw results and repeatable commands at both scales. |
+| S4 · v0.3 | Persist text and vector indexes by committed generation, apply incremental inserts/deletes and improve selective filtered retrieval. | Test restart, interrupted index publication, updates, deletes and old-reader isolation. Compare lexical, vector and hybrid modes on 100K real texts with 768-dimensional embeddings and relevance judgments. Report Recall@10, filtered recall and result count, p95, index size and update visibility latency. Include a restrictive filter with at least ten eligible answers. |
+| S5 · next | SHACL validation for minCount, maxCount, datatype and class, offline and at transaction commit. | Test conforming and violating graphs, validate RDF reports including focus node and result path where applicable, and prove a failed validation rolls back the entire transaction. Publish the supported subset. |
+| S6 · next | Shortest paths, neighborhoods bounded by predicate, direction and depth, and a lightweight graph workbench. | Verify path lengths and RDF evidence on ties, cycles and disconnected graphs. In the workbench, run SPARQL, view EXPLAIN, click to expand a node, and inspect the returned path statements. |
+
+Publish the v0.2 and v0.3 acceptance summaries against their tested commits. Reassess read replicas, point-in-time recovery and partitioning when measured capacity or availability needs justify them.
+
 ## Priorities
 
 | Priority | Work | Goal |
