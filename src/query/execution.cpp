@@ -1,4 +1,5 @@
 #include "algebra.hpp"
+#include "dataset_merge.hpp"
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
 #include "query/parallel/parallel_scan.hpp"
@@ -478,6 +479,7 @@ void execute_query(const Graph& storage, const Query& query,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}) {
     check_cancelled(cancellation);
+    if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
     if (query.returns_graph() || query.group || !query.order.empty() ||
         !query.aggregates.empty() || !query.group_by.empty() ||
         !query.group_expressions.empty() ||
@@ -794,7 +796,7 @@ void Store::construct(const Query& query, const std::function<void(const Row&)>&
     if (query.form != Query::Form::Construct) throw std::invalid_argument("expected a CONSTRUCT query");
     check_workers(workers);
     const auto graph = graph_;
-    detail::execute_algebra(*graph, query, emit, nullptr, nullptr, stop);
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; }, workers, nullptr, nullptr, stop);
     check_cancelled(stop);
 }
 
@@ -803,7 +805,7 @@ void Store::describe(const Query& query, const std::function<void(const Row&)>& 
     if (query.form != Query::Form::Describe) throw std::invalid_argument("expected a DESCRIBE query");
     check_workers(workers);
     const auto graph = graph_;
-    detail::execute_algebra(*graph, query, emit, nullptr, nullptr, stop);
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; }, workers, nullptr, nullptr, stop);
     check_cancelled(stop);
 }
 
@@ -865,14 +867,71 @@ void Dataset::add_graph(std::string name, Store graph) {
     }
 }
 
+bool Dataset::uses_default_store(const Query& query) const {
+    return !query.has_dataset_clause() &&
+        (named_.empty() || (!query.group && query.form != Query::Form::Describe));
+}
+
 void Dataset::run(const Query& query, const std::function<void(const Store::Row&)>& emit,
                   QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const {
-    const auto graph = default_.graph_;
+    check_cancelled(stop);
+    const auto lookup = [&](const std::string& iri) -> const Store& {
+        const auto found = named_.find(iri);
+        if (found == named_.end()) throw std::invalid_argument("unregistered dataset graph " + iri);
+        return found->second;
+    };
+    auto graph = default_.graph_;
     std::vector<std::shared_ptr<const detail::Graph>> pinned;
     std::vector<detail::NamedGraphView> named;
-    for (const auto& [name, store] : named_) {
+    const auto include = [&](std::string_view name, const Store& store) {
         pinned.push_back(store.graph_);
         named.push_back({name, pinned.back().get()});
+    };
+    if (query.has_dataset_clause()) {
+        for (const auto& name : query.from_named) include(name, lookup(name));
+        std::vector<const detail::Graph*> sources;
+        std::unordered_set<std::string_view> included;
+        for (const auto& name : query.from_graphs) {
+            if (!included.insert(name).second) continue;
+            pinned.push_back(lookup(name).graph_);
+            sources.push_back(pinned.back().get());
+            if (sources.size() == 1 || pinned.back()->on_disk()) graph = pinned.back();
+        }
+        if (sources.empty()) {
+            graph = Store{}.graph_;
+        } else if (sources.size() > 1 && (!plan || profile)) {
+            const auto start = profile ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+            auto budget = std::numeric_limits<std::size_t>::max();
+            const auto account = [&](const detail::Graph* source) {
+                if (source->on_disk()) budget = std::min(budget, source->memory_budget());
+            };
+            for (auto* source : sources) account(source);
+            for (const auto& source : named) account(source.graph);
+            const bool disk = budget != std::numeric_limits<std::size_t>::max();
+            constexpr std::size_t cursor_workspace = 16 * 1024;
+            const auto input_workspace = disk ? std::max(cursor_workspace, budget / 8) : budget;
+            if (disk && budget < 160 * 1024) {
+                throw std::runtime_error("multiple FROM sources require at least 160 KiB of disk workspace");
+            }
+            detail::DatasetMergeInput buffer(sources, input_workspace, stop);
+            std::istream input(&buffer);
+            input.exceptions(std::ios::badbit);
+            if (disk) {
+                detail::DatasetMergeDirectory scratch;
+                const auto path = scratch.snapshot();
+                Store::build_snapshot(input, path, budget - input_workspace - cursor_workspace);
+                check_cancelled(stop);
+                graph = Store::open_disk(path, budget).graph_;
+            } else {
+                graph = Store::build(input).graph_;
+            }
+            if (profile) {
+                profile->dataset_merge_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - start).count();
+            }
+        }
+    } else {
+        for (const auto& [name, store] : named_) include(name, store);
     }
     detail::execute_algebra(*graph, query, emit, plan, profile, stop, named);
     check_cancelled(stop);
@@ -880,7 +939,7 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
 
 void Dataset::select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                      std::size_t workers, std::stop_token stop) const {
-    if (!query.group || named_.empty()) return default_.select_parallel(query, emit, workers, stop);
+    if (uses_default_store(query)) return default_.select_parallel(query, emit, workers, stop);
     check_workers(workers);
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     run(query, emit, nullptr, nullptr, stop);
@@ -888,7 +947,7 @@ void Dataset::select(const Query& query, const std::function<void(const Store::R
 
 void Dataset::construct(const Query& query, const std::function<void(const Store::Row&)>& emit,
                         std::size_t workers, std::stop_token stop) const {
-    if (!query.group || named_.empty()) return default_.construct(query, emit, workers, stop);
+    if (uses_default_store(query)) return default_.construct(query, emit, workers, stop);
     check_workers(workers);
     if (query.form != Query::Form::Construct) throw std::invalid_argument("expected a CONSTRUCT query");
     run(query, emit, nullptr, nullptr, stop);
@@ -896,14 +955,14 @@ void Dataset::construct(const Query& query, const std::function<void(const Store
 
 void Dataset::describe(const Query& query, const std::function<void(const Store::Row&)>& emit,
                        std::size_t workers, std::stop_token stop) const {
-    if (named_.empty()) return default_.describe(query, emit, workers, stop);
+    if (uses_default_store(query)) return default_.describe(query, emit, workers, stop);
     check_workers(workers);
     if (query.form != Query::Form::Describe) throw std::invalid_argument("expected a DESCRIBE query");
     run(query, emit, nullptr, nullptr, stop);
 }
 
 bool Dataset::ask(const Query& query, std::size_t workers, std::stop_token stop) const {
-    if (!query.group || named_.empty()) return default_.ask_parallel(query, workers, stop);
+    if (uses_default_store(query)) return default_.ask_parallel(query, workers, stop);
     check_workers(workers);
     if (query.form != Query::Form::Ask) throw std::invalid_argument("expected an ASK query");
     bool matched = false;
@@ -912,7 +971,7 @@ bool Dataset::ask(const Query& query, std::size_t workers, std::stop_token stop)
 }
 
 QueryPlan Dataset::explain(const Query& query, std::size_t workers) const {
-    if (named_.empty() || (!query.group && query.form != Query::Form::Describe)) return default_.explain(query, workers);
+    if (uses_default_store(query)) return default_.explain(query, workers);
     check_workers(workers);
     QueryPlan plan;
     run(query, {}, &plan, nullptr, {});
@@ -921,7 +980,7 @@ QueryPlan Dataset::explain(const Query& query, std::size_t workers) const {
 
 QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                               std::size_t workers, std::stop_token stop) const {
-    if (named_.empty() || (!query.group && query.form != Query::Form::Describe)) {
+    if (uses_default_store(query)) {
         return default_.profile(query, emit, workers, stop);
     }
     check_workers(workers);

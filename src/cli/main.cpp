@@ -53,6 +53,11 @@ void print_plan(std::ostream& out, const triplebit::Query& query, const triplebi
     out << "strategy=" << strategy_name(plan.strategy) << " planned_workers=" << plan.workers;
     if (plan.first_pattern) out << " initial_pattern=" << *plan.first_pattern + 1;
     out << '\n';
+    if (query.has_dataset_clause()) {
+        if (query.from_graphs.empty()) out << "dataset_default=empty\n";
+        for (const auto& graph : query.from_graphs) out << "dataset_default=" << graph << '\n';
+        for (const auto& graph : query.from_named) out << "dataset_named=" << graph << '\n';
+    }
     for (const auto& operation : plan.operators) out << "operator=" << operation << '\n';
     for (std::size_t i = 0; i < plan.patterns.size(); ++i) {
         const auto& pattern = query.patterns[i];
@@ -80,6 +85,7 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
     };
     static_assert(phases.size() == static_cast<std::size_t>(triplebit::QueryProfile::Phase::Count));
     out << "query_elapsed_ns=" << profile.timing.elapsed_ns << '\n';
+    if (profile.dataset_merge_ns) out << "dataset_merge_ns=" << profile.dataset_merge_ns << '\n';
     for (std::size_t i = 0; i < phases.size(); ++i) {
         if (const auto elapsed = profile.timing.phase_ns[i]; elapsed != 0) {
             out << "timing_phase=" << phases[i] << " elapsed_ns=" << elapsed << '\n';

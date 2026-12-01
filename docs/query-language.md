@@ -17,6 +17,7 @@ supported SPARQL subset shown below. Embedded callers can include
 | `DESCRIBE` | Writes direct outgoing triples for selected resources as N-Triples. |
 | `WHERE` | Optional with both query forms. Braces are required. Separate patterns with a dot. A final dot is optional. |
 | `PREFIX` | Basic prefixed names, including an empty prefix name. The declaration goes before the query form. Prefixes expand to lexical IRI tokens. |
+| `BASE` | Resolves relative IRIs in query and update prologues, graph patterns, dataset clauses, and literal datatypes. |
 | `a` | In predicate position, expands to the standard RDF type IRI. |
 | `LIMIT` | An unsigned integer after the group or its solution modifiers. `LIMIT 0` returns no rows for SELECT and `false` for ASK. Without ORDER BY, the selected rows may depend on execution order. |
 | `OFFSET` | An unsigned count of rows to skip after ordering and projection deduplication. May appear before or after `LIMIT`. ASK tests for a remaining solution. |
@@ -24,6 +25,12 @@ supported SPARQL subset shown below. Embedded callers can include
 A triple pattern accepts variables in any of its three positions. The same
 variable must bind to the same RDF term at every occurrence. A missing
 constant yields no matches. An empty pattern `{}` has one empty binding, so
+An initial `BASE` must be absolute. A subsequent relative `BASE` resolves
+against the preceding one. Relative `PREFIX` namespaces use the base in
+effect at declaration time. The CLI and C++ parser take the base from the
+query text, without inferring it from the filename. Existing queries
+without `BASE` retain lexical handling of relative terms.
+
 `ASK {}` is true. Separate patterns with no shared variables form a Cartesian
 product. CLI rows are tab-separated RDF term tokens without headers. A
 matching constant-only `SELECT *` yields a blank line.
@@ -172,6 +179,34 @@ triplebit query default.tb query.rq --named-graph '<urn:people>' people.tb
 `GRAPH ?g { ... }` enumerates named graphs. Blank nodes are scoped to
 their source graph. Patterns outside GRAPH evaluate against the default
 graph. A dataset opens each snapshot independently.
+
+Query dataset clauses select from the registered snapshot IRIs. One or more
+`FROM <iri>` clauses supply the default graph, and each `FROM NAMED <iri>`
+exposes that graph by name. With only `FROM NAMED`, the default graph is
+empty. Repeated named IRIs are exposed once. An explicit dataset excludes
+registered named graphs omitted from its `FROM NAMED` clauses.
+
+```sparql
+SELECT ?person ?name
+FROM <urn:people>
+FROM NAMED <urn:labels>
+WHERE {
+  ?person <urn:team> <urn:engineering> .
+  GRAPH <urn:labels> { ?person <urn:name> ?name }
+}
+```
+
+Register both IRIs with `--named-graph` or `Dataset::add_graph`.
+IRI lookup is local. Unregistered IRIs produce an error. Multiple default
+sources are merged into one RDF graph. Identical triples collapse and
+blank nodes from different sources remain distinct. Joins and property
+paths can cross source boundaries.
+
+The merge is built per query. With a selected disk store, it uses a
+temporary snapshot and requires at least 160 KiB of workspace.
+`explain` shows dataset sources without building the merge, and `profile`
+reports merge preparation separately as `dataset_merge_ns`. Queries using
+these clauses run through the serial algebra executor.
 
 Property paths accept sequence `/`, alternative `|`, inverse `^`,
 parentheses, and repetition `*`, `+`, or `?` on a step or group.

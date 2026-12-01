@@ -1080,6 +1080,134 @@ void conditional_and_string_functions() {
             Store::open(path).ask(parse("ASK { <urn:a> <urn:title> \"Dr. Alice\" }")), "updates use conditional and string expressions");
 }
 
+void base_iris() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    constexpr std::string_view base = "BASE <http://a/b/c/d;p?q> ";
+    const std::pair<std::string_view, std::string_view> examples[]{
+        {"g", "http://a/b/c/g"}, {"./g", "http://a/b/c/g"}, {"g/", "http://a/b/c/g/"},
+        {"/g", "http://a/g"}, {"//host/g", "http://host/g"}, {"?", "http://a/b/c/d;p?"},
+        {"#f", "http://a/b/c/d;p?q#f"}, {"", "http://a/b/c/d;p?q"},
+        {"../../g", "http://a/g"}, {"../../../g", "http://a/g"},
+        {"g/../h", "http://a/b/c/h"}, {"g?y/../x", "http://a/b/c/g?y/../x"},
+        {"g#s/./x", "http://a/b/c/g#s/./x"}, {"%2e/g", "http://a/b/c/%2e/g"},
+        {R"(\u0067)", "http://a/b/c/g"}, {"urn:g", "urn:g"},
+        {"http://x/a/../b", "http://x/a/../b"},
+    };
+    for (const auto& [reference, expected] : examples) {
+        const auto query = parse(std::string(base) + "ASK { <" + std::string(reference) + "> <urn:p> <urn:o> }");
+        require(query.patterns.at(0).subject.text == "<" + std::string(expected) + ">",
+                "BASE resolves RFC 3986 path, query and fragment cases");
+    }
+    require_error([&] { parse("BASE <relative> ASK {}"); }, "first BASE needs an absolute IRI");
+    require_error([&] { parse("BASE \"literal\" ASK {}"); }, "BASE needs an IRI token");
+    require(parse("BASE <http://a> ASK { <g> <urn:p> <urn:o> }").patterns[0].subject.text == "<http://a/g>",
+            "relative path below an authority with no path starts at its root");
+    require(parse("ASK { <legacy> <urn:p> <urn:o> }").patterns[0].subject.text == "<legacy>",
+            "queries without BASE preserve lexical compatibility");
+
+    const TempDirectory temp;
+    const auto path = temp.path / "base.tb";
+    const auto graph = build("<http://a/b/s> <http://a/b/ns/p> \"ok\"^^<http://a/b/type> .");
+    graph.save(path);
+    for (const auto& store : {graph, Store::open_disk(path, 256 * 1024)}) {
+        require(store.ask(parse("BASE <http://a/b/> PREFIX ex: <ns/> BASE <../next/> "
+                                "ASK { <../b/s> ex:p \"ok\"^^<../b/type> }")),
+                "relative PREFIX keeps its declaration base and typed literals resolve their datatype");
+        Dataset dataset(build(""));
+        dataset.add_graph("<http://a/graphs/one>", store);
+        require(dataset.ask(parse("BASE <http://a/> ASK FROM <graphs/one> { <b/s> <b/ns/p> ?o }")),
+                "relative FROM resolves to a registered snapshot IRI");
+    }
+    std::istringstream update("BASE <http://a/b/> INSERT DATA { <x> <p> \"new\"^^<type> }; "
+                              "BASE <../c/> INSERT DATA { <x> <p> <../b/x> }");
+    require(Store::sparql_update(path, update, 1024 * 1024).inserted == 2 &&
+            Store::open_disk(path, 1024 * 1024).ask(parse(
+                "BASE <http://a/> ASK { <c/x> <c/p> <b/x> . <b/x> <b/p> \"new\"^^<b/type> }")),
+            "bounded update resolves BASE in every operation and persists absolute terms");
+}
+
+void dataset_clauses() {
+    using triplebit::Dataset;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "from.tb";
+    const auto original = build("<urn:original> <urn:p> <urn:o> .");
+    const auto first = build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:c> .");
+    first.save(path);
+    for (const auto& selected : {first, Store::open_disk(path, 256 * 1024)}) {
+        Dataset dataset(original);
+        dataset.add_graph("<urn:g1>", selected);
+        dataset.add_graph("<urn:g2>", build("<urn:b> <urn:tag> \"included\" ."));
+        dataset.add_graph("<urn:g3>", build("<urn:b> <urn:tag> \"excluded\" ."));
+        const auto select = [&](const char* text) {
+            Rows rows;
+            dataset.select(parse(text), [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+            std::sort(rows.begin(), rows.end());
+            return rows;
+        };
+        require(select("PREFIX ex: <urn:> SELECT ?s FROM ex:g1 FROM ex:g1 { ?s ex:p ?o }") ==
+                Rows{{"<urn:a>"}, {"<urn:b>"}}, "FROM selects the registered graph as the default");
+        require(dataset.ask(parse("ASK { <urn:original> <urn:p> ?o }")), "the configured default remains available");
+        require(!dataset.ask(parse("ASK FROM NAMED <urn:g1> { ?s <urn:p> ?o }")) &&
+                dataset.ask(parse("ASK FROM NAMED <urn:g1> { GRAPH <urn:g1> { ?s <urn:p> ?o } }")),
+                "FROM NAMED starts with an empty default graph");
+        require(!dataset.ask(parse("ASK FROM <urn:g1> { GRAPH <urn:g1> { ?s <urn:p> ?o } }")),
+                "FROM alone does not expose named graphs");
+        require(select("SELECT ?tag FROM <urn:g1> FROM NAMED <urn:g2> FROM NAMED <urn:g2> WHERE { "
+                       "<urn:a> <urn:p> ?s . GRAPH ?g { ?s <urn:tag> ?tag } }") ==
+                Rows{{"\"included\""}}, "FROM and FROM NAMED join while excluding unlisted and duplicate graphs");
+        require(select("SELECT ?g FROM NAMED <urn:g3> FROM NAMED <urn:g2> { GRAPH ?g { <urn:b> <urn:tag> ?tag } }") ==
+                Rows{{"<urn:g2>"}, {"<urn:g3>"}}, "multiple FROM NAMED clauses remain visible once each");
+        const auto path_query = parse("ASK FROM <urn:g1> { <urn:a> <urn:p>/<urn:p> <urn:c> }");
+        require(dataset.ask(path_query) && dataset.profile(path_query, {}).output_rows == 1 &&
+                dataset.explain(path_query).strategy == triplebit::QueryPlan::Strategy::Algebra,
+                "property paths, explain and profile use the selected graph");
+        Rows triples;
+        const auto emit = [&](const auto& row) { triples.emplace_back(row.begin(), row.end()); };
+        dataset.construct(parse("CONSTRUCT FROM <urn:g1> WHERE { <urn:a> <urn:p> ?o }"), emit);
+        require(triples == Rows{{"<urn:a>", "<urn:p>", "<urn:b>"}}, "CONSTRUCT shorthand accepts a dataset clause");
+        triples.clear();
+        dataset.describe(parse("DESCRIBE <urn:b> FROM NAMED <urn:g2>"), emit);
+        require(triples == Rows{{"<urn:b>", "<urn:tag>", "\"included\""}}, "DESCRIBE uses the selected dataset");
+        bool rejected = false;
+        try {
+            dataset.explain(parse("ASK FROM NAMED <urn:unknown> {}"));
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        require(rejected, "unregistered graph references fail during planning");
+    }
+    bool rejected = false;
+    try {
+        original.ask(parse("ASK FROM <urn:g1> {}"));
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    require(rejected, "Store cannot silently ignore a dataset clause");
+    require_error([&] { parse("ASK FROM NAMED ?g {}"); }, "dataset sources must be IRIs");
+
+    const auto left = build("<urn:x> <urn:p> <urn:y> .\n<urn:a> <urn:node> _:b .");
+    const auto right = build("<urn:x> <urn:p> <urn:y> .\n<urn:y> <urn:p> <urn:z> .\n"
+                             "<urn:c> <urn:node> _:b .\n_:b <urn:tag> \"local\" .");
+    left.save(path);
+    for (const auto& source : {left, Store::open_disk(path, 256 * 1024)}) {
+        Dataset dataset(original);
+        dataset.add_graph("<urn:left>", source);
+        dataset.add_graph("<urn:right>", right);
+        const auto query = parse("SELECT ?end FROM <urn:left> FROM <urn:right> { <urn:x> <urn:p> ?hop . ?hop <urn:p> ?end }");
+        Rows rows;
+        auto profile = dataset.profile(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+        require(rows == Rows{{"<urn:z>"}} && profile.dataset_merge_ns != 0,
+                "RDF merge deduplicates triples and allows cross-source joins");
+        require(dataset.ask(parse("ASK FROM <urn:left> FROM <urn:right> { <urn:x> <urn:p>/<urn:p> <urn:z> }")),
+                "a property path can cross source graphs in the merged default");
+        require(!dataset.ask(parse("ASK FROM <urn:left> FROM <urn:right> { <urn:a> <urn:node> ?b . ?b <urn:tag> ?tag }")) &&
+                dataset.ask(parse("ASK FROM <urn:left> FROM <urn:right> { <urn:c> <urn:node> ?b . ?b <urn:tag> ?tag }")),
+                "RDF merge standardizes blank nodes apart");
+    }
+}
+
 void paths_and_named_graphs() {
     const auto store = build(
         "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
@@ -2176,6 +2304,8 @@ int main() {
         numeric_expressions();
         conditional_and_string_functions();
         paths_and_named_graphs();
+        dataset_clauses();
+        base_iris();
         property_path_expressions();
         sparql_updates();
         transactional_sparql();

@@ -80,6 +80,10 @@ CLI 用制表符分隔 `SELECT` 结果列，输出无表头。未绑定列为空
 
 命名图各自对应一个快照，空白节点的作用域限于所属图。可在 C++ 中调用 `Dataset::add_graph`，也可在 CLI 中重复使用 `--named-graph`。
 
+查询可用 `FROM <urn:people>` 选择已注册快照作为默认图，并用多个 `FROM NAMED <iri>` 指定可见的命名图。只写 `FROM NAMED` 时，默认图为空。图 IRI 只匹配本地注册的快照。多个 `FROM` 会合并成一个默认图，重复三元组去重，各来源的空白节点互相独立。磁盘模式使用按查询创建的临时快照，至少需要 160 KiB 工作区。
+
+查询和 SPARQL Update 支持 `BASE <https://example.org/>`。相对词项、数据类型及数据集 IRI 以当前声明的基准解析。相对 `PREFIX` 用声明当时的基准展开。
+
 ```sh
 build/triplebit query default.tb query.rq --named-graph '<urn:people>' people.tb
 ```

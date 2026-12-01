@@ -103,8 +103,11 @@ struct Query {
     std::vector<GroupExpression> group_expressions;
     std::vector<Pattern> construct_template;
     std::vector<std::string> describe_iris;  // Explicit resources, independent of WHERE solutions.
+    std::vector<std::string> from_graphs;
+    std::vector<std::string> from_named;
 
     bool returns_graph() const { return form == Form::Construct || form == Form::Describe; }
+    bool has_dataset_clause() const { return !from_graphs.empty() || !from_named.empty(); }
 };
 
 Query parse_query(std::istream& input);
@@ -221,6 +224,7 @@ struct QueryProfile {
     AlgebraProfile algebra;
     std::vector<PatternProfile> patterns;
     Timing timing;
+    std::uint64_t dataset_merge_ns = 0;
 };
 
 // Immutable after construction. The ordinary read API runs on the calling thread.
@@ -301,6 +305,7 @@ public:
                          std::size_t workers = 1, std::stop_token stop = {}) const;
 
 private:
+    bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
              QueryPlan* plan, QueryProfile* profile, std::stop_token stop) const;
     Store default_;

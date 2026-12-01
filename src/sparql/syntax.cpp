@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "iri_reference.hpp"
 #include "rdf/rdf_value.hpp"
 #include <triplebit.hpp>
 
@@ -257,14 +258,14 @@ public:
 
     Query parse() {
         Query query;
-        prefixes();
+        prologue();
         bool construct_short = false;
         bool describe_all = false;
         std::unordered_set<std::string> projected;
         if (take("ASK")) query.form = Query::Form::Ask;
         else if (take("CONSTRUCT")) {
             query.form = Query::Form::Construct;
-            construct_short = is("WHERE");
+            construct_short = is("WHERE") || is("FROM");
             if (!construct_short) query.construct_template = parse_template(true, true);
             reset_variables();
         } else if (take("DESCRIBE")) {
@@ -295,7 +296,19 @@ public:
             }
             if (!all && query.projection.empty()) lexer_.fail("expected '*' or a projection");
         }
+        while (take("FROM")) {
+            const bool named = take("NAMED");
+            auto graph = resolved(pop(), false);
+            if (graph.variable || !graph.text.starts_with('<') || !graph.text.ends_with('>')) {
+                lexer_.fail("expected graph IRI after FROM");
+            }
+            auto& sources = named ? query.from_named : query.from_graphs;
+            if (std::find(sources.begin(), sources.end(), graph.text) == sources.end()) {
+                sources.push_back(std::move(graph.text));
+            }
+        }
         const bool where = take("WHERE");
+        if (construct_short && !where) lexer_.fail("expected WHERE after CONSTRUCT dataset");
         auto root = query.form != Query::Form::Describe || where || current_ == "{"
             ? group(0) : std::make_shared<Query::Group>();
         if (construct_short) query.construct_template = template_patterns(*root, true);
@@ -399,7 +412,7 @@ public:
         std::vector<detail::UpdateOperation> result;
         while (!current_.empty()) {
             lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
-            prefixes();
+            prologue();
             detail::UpdateOperation op;
             if (take("CLEAR") || take("DROP")) {
                 take("SILENT");
@@ -468,10 +481,18 @@ private:
         return number;
     }
 
-    void prefixes() {
-        while (take("PREFIX")) {
+    void prologue() {
+        while (is("BASE") || is("PREFIX")) {
+            if (take("BASE")) {
+                const auto iri = iri_token(pop());
+                const auto value = std::string_view(iri).substr(1, iri.size() - 2);
+                if (detail::iri_scheme(value).empty()) lexer_.fail("BASE requires an absolute IRI or a preceding BASE");
+                base_ = value;
+                continue;
+            }
+            expect("PREFIX");
             const auto name = pop();
-            const auto iri = pop();
+            const auto iri = iri_token(pop());
             if (name.empty() || name.back() != ':' || name.find(':') != name.size() - 1 ||
                 iri.size() < 2 || iri.front() != '<' || iri.back() != '>') {
                 lexer_.fail("expected PREFIX name: <iri>");
@@ -560,8 +581,19 @@ private:
         return name.text;
     }
 
+    std::string iri_token(std::string iri) {
+        if (iri.size() < 2 || !iri.starts_with('<') || !iri.ends_with('>')) lexer_.fail("expected IRI in angle brackets");
+        if (auto canonical = detail::canonical_term(iri)) iri = std::move(*canonical);
+        const auto reference = std::string_view(iri).substr(1, iri.size() - 2);
+        if (!base_.empty() && detail::iri_scheme(reference).empty()) {
+            lexer_.charge_update(base_.size(), 32);
+            return '<' + detail::resolve_relative_iri(base_, reference) + '>';
+        }
+        return iri;
+    }
+
     std::string expand(std::string name) {
-        if (name.starts_with('<')) return name;
+        if (name.starts_with('<')) return iri_token(std::move(name));
         const auto separator = name.find(':');
         if (separator == std::string::npos) lexer_.fail("expected a prefixed IRI");
         const auto found = prefixes_.find(name.substr(0, separator));
@@ -579,7 +611,7 @@ private:
         auto& value = result.text;
         if (result.variable) return result;
         if (value.starts_with('<')) {
-            if (auto normalized = detail::canonical_term(value)) value = std::move(*normalized);
+            value = iri_token(std::move(value));
             return result;
         }
         if (value.starts_with("_:")) {
@@ -976,6 +1008,7 @@ private:
     std::optional<std::size_t> filter_depth_;
     Lexer lexer_;
     std::string current_;
+    std::string base_;
     std::unordered_map<std::string, std::string> prefixes_;
     std::unordered_set<std::string> seen_;
     std::vector<std::string> names_;
