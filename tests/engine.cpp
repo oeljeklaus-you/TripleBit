@@ -1023,6 +1023,19 @@ void numeric_expressions() {
           {{typed("false", "boolean"), ""}});
     check(xsd + "SELECT (xsd:string(1E6) AS ?s) (xsd:string(0.001200) AS ?d) {}",
           {{"\"1.0E6\"", "\"0.0012\""}});
+    const auto generated = parse("SELECT ?a ?b (BNODE(\"foo\") AS ?c) (NOW() AS ?time) { "
+                                 "VALUES ?v { 1 1 } BIND(BNODE(\"foo\") AS ?a) BIND(BNODE(\"foo\") AS ?b) }");
+    for (const auto& store : {eager, disk}) {
+        Rows rows;
+        store.select(generated, [&](const auto& row) {
+            require(store.ask(parse("ASK { FILTER(isBlank(BNODE())) }")), "reentrant query generates its own blank");
+            rows.emplace_back(row.begin(), row.end());
+        });
+        require(rows.size() == 2 && rows[0][0] != rows[1][0] && rows[0][3] == rows[1][3],
+                "duplicate solutions have distinct blank scopes and share the enclosing NOW");
+        for (const auto& row : rows)
+            require(row[0] == row[1] && row[1] == row[2], "BIND and projection retain a solution's labeled blank");
+    }
     check(xsd + "SELECT (DAY(?t) AS ?d) (HOURS(?t) AS ?h) (TIMEZONE(?t) AS ?tz) "
                 "{ VALUES ?t { \"2024-02-29T24:00:00+05:30\"^^xsd:dateTime } }",
           {{typed("1", "integer"), typed("0", "integer"), typed("PT5H30M", "dayTimeDuration")}});

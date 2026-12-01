@@ -1,6 +1,7 @@
 #include "algebra.hpp"
 #include "blank_scope.hpp"
 #include "profile_clock.hpp"
+#include "query_functions.hpp"
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
@@ -17,7 +18,12 @@
 namespace triplebit::detail {
 namespace {
 
-using Binding = std::pmr::map<std::string_view, Text>;
+struct Binding : std::pmr::map<std::string_view, Text> {
+    using Base = std::pmr::map<std::string_view, Text>;
+    using Base::Base;
+    Binding(const Binding& other, std::pmr::memory_resource* memory) : Base(other, memory) {}
+    mutable std::uint64_t blank_scope = 0;
+};
 using Emit = std::function<bool(const Binding&)>;
 using Op = Query::Expression::Op;
 using Path = Query::Step::PathExpression;
@@ -159,6 +165,21 @@ struct ExpressionContext {
 
 Value expression(const Query::Expression& expr, const Binding& row, Memory* memory,
                  const ExpressionContext& context = {}) {
+    if (expr.op == Op::Now) return QueryFunctions::current().now(memory);
+    if (expr.op == Op::Rand) return format_number(std::generate_canonical<double, 53>(function_random()), RdfKind::Double, memory);
+    if (expr.op == Op::Uuid) return Text("<urn:uuid:" + uuid_v4() + ">", memory);
+    if (expr.op == Op::StrUuid) return literal(uuid_v4(), {}, memory);
+    if (expr.op == Op::BNode) {
+        if (expr.args.empty()) {
+            std::uint64_t fresh = 0;
+            return QueryFunctions::current().blank(fresh, {}, memory);
+        }
+        const auto arg = expression(expr.args.front(), row, memory, context);
+        if (!arg) return {};
+        const auto term = rdf_value(*arg);
+        if (term.kind != RdfKind::String) return {};
+        return QueryFunctions::current().blank(row.blank_scope, unescape(term.lexical, memory), memory);
+    }
     if (expr.op == Op::Extension) {
         auto iri = std::string_view(expr.term.text);
         if (expr.args.size() != 1 || !iri.starts_with('<') || !iri.ends_with('>')) return {};
@@ -963,6 +984,7 @@ private:
                 return proceed(row);
             }
             Binding next(row, memory_);
+            next.blank_scope = row.blank_scope;
             if (!source.correlation || !bound(row, step.target, source.correlation)) {
                 next.try_emplace(step.target, std::move(*value));
             }
@@ -1459,6 +1481,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             if (query.select_expressions.empty()) return consume(joined);
             auto work = clock.measure(Phase::Project);
             Binding extended(joined, &memory);
+            extended.blank_scope = joined.blank_scope;
             for (const auto& item : query.select_expressions) {
                 evaluator.check();
                 if (auto value = expression(item.expression, extended, &memory)) {
@@ -1779,6 +1802,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
                      std::span<const NamedGraphView> named, std::size_t workspace) {
+    QueryFunctions functions(graph, named);
     const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
                  plan, profile, stop, named, workspace, nullptr);

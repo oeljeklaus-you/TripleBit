@@ -34,7 +34,7 @@ and all 13 SILENT cases (including unavailable LOAD sources).
 
 Of the 13 required Query Language manifests, 12 run in full: aggregates, bind,
 bindings, cast, construct, exists, grouping, negation, project-expression,
-property-path, subquery and syntax-query. The functions manifest verifies 65
+property-path, subquery and syntax-query. The functions manifest verifies 70
 of 76 entries. Its pending IDs are listed in tests/w3c_query_results.py.
 
 The separate specifications for results formats (csv-tsv-res,

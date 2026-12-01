@@ -22,8 +22,7 @@ ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq", "values-o
 
 # IDs in the pinned functions manifest whose built-ins still need implementation.
 PENDING_FUNCTIONS = {
-    "bnode01", "bnode02", "now01", "rand01",
-    "replace01", "replace02", "replace03", "replace-case-insensitive", "uuid01", "uuid02", "struuid01",
+    "replace01", "replace02", "replace03", "replace-case-insensitive", "uuid01", "struuid01",
 }
 
 

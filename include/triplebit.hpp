@@ -37,7 +37,7 @@ struct Query {
                         In, NotIn, Add, Subtract, Multiply, Divide, Positive, Negative,
                         If, Coalesce, Concat, StrLen, StrStarts, StrEnds, Contains, StrBefore, StrAfter,
                         Exists, NotExists, LCase, UCase, Extension, StrDt, StrLang, Substr, EncodeForUri,
-                        Abs, Ceil, Floor, Round, Digest, DatePart, Iri };
+                        Abs, Ceil, Floor, Round, Digest, DatePart, Iri, Now, Rand, BNode, Uuid, StrUuid };
         Op op = Op::Term;
         Term term;
         std::vector<Expression> args;
