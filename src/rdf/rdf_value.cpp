@@ -591,6 +591,45 @@ Value constructor_cast(std::string_view type, std::string_view term, std::pmr::m
     return exact_literal(std::move(digits), truncate ? RdfKind::Integer : RdfKind::Decimal, memory);
 }
 
+Value date_part(std::string_view part, const RdfValue& value, std::pmr::memory_resource* memory) {
+    if (value.kind != RdfKind::DateTime) return {};
+    const auto pos = value.lexical.find_first_of("Z+-", 19);
+    const auto zone = pos == std::string_view::npos ? std::string_view{} : value.lexical.substr(pos);
+    if (part == "TZ") return literal(zone, {}, memory);
+    int offset = 0;
+    if (zone.size() == 6) {
+        const auto field = [&](unsigned i) { return 10 * (zone[i] - '0') + zone[i + 1] - '0'; };
+        offset = (field(1) * 60 + field(4)) * (zone.front() == '-' ? -1 : 1);
+    }
+    if (part == "TIMEZONE") {
+        if (zone.empty()) return {};
+        if (!offset) return literal("PT0S", "dayTimeDuration", memory);
+        Text duration(offset < 0 ? "-PT" : "PT", memory);
+        if (const auto h = std::abs(offset) / 60) { duration += std::to_string(h); duration += 'H'; }
+        if (const auto m = std::abs(offset) % 60) { duration += std::to_string(m); duration += 'M'; }
+        return literal(duration, "dayTimeDuration", memory);
+    }
+    using namespace std::chrono;
+    const sys_seconds local{seconds{static_cast<std::int64_t>(value.number)} + minutes{offset}};
+    const auto day = floor<days>(local);
+    const year_month_day date{day};
+    const hh_mm_ss time{local - day};
+    if (part == "SECONDS") {
+        Text text(std::to_string(time.seconds().count()), memory);
+        text += '.';
+        text += value.time_fraction.empty() ? std::string_view{"0"} : value.time_fraction;
+        return literal(text, "decimal", memory);
+    }
+    int component;
+    if (part == "YEAR") component = static_cast<int>(date.year());
+    else if (part == "MONTH") component = static_cast<unsigned>(date.month());
+    else if (part == "DAY") component = static_cast<unsigned>(date.day());
+    else if (part == "HOURS") component = static_cast<int>(time.hours().count());
+    else if (part == "MINUTES") component = static_cast<int>(time.minutes().count());
+    else return {};
+    return literal(std::to_string(component), "integer", memory);
+}
+
 Text add_decimals(std::string_view left, std::string_view right, std::pmr::memory_resource* memory) {
     auto a = decimal(left), b = decimal(right);
     const auto scale = std::max(a.fraction.size(), b.fraction.size());

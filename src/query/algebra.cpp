@@ -4,6 +4,7 @@
 #include "common/external_sort.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
+#include "sparql/iri_reference.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -240,6 +241,21 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::IsBlank: return boolean(rdf.kind == RdfKind::Blank, memory);
         case Op::IsLiteral: return boolean(rdf.kind >= RdfKind::String, memory);
         case Op::IsNumeric: return boolean(is_numeric(rdf.kind), memory);
+        case Op::DatePart: return date_part(expr.term.text, rdf, memory);
+        case Op::Iri: {
+            if (rdf.kind == RdfKind::Iri) return a;
+            if (rdf.kind != RdfKind::String) return {};
+            const auto value = unescape(rdf.lexical, memory);
+            if (std::any_of(value.begin(), value.end(), [](unsigned char c) {
+                    return c <= 0x20 || std::string_view("<>\"{}|^\\\x60").find(c) != std::string_view::npos;
+                })) return {};
+            Text iri("<", memory);
+            if (!iri_scheme(value).empty()) iri += value;
+            else if (!expr.term.text.empty()) iri += resolve_relative_iri(expr.term.text, value);
+            else return {};
+            iri += '>';
+            return iri;
+        }
         case Op::Digest:
             if (rdf.kind != RdfKind::String) return {};
             return digest(expr.term.text, unescape(rdf.lexical, memory), memory);

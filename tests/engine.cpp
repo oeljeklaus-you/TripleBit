@@ -1023,6 +1023,12 @@ void numeric_expressions() {
           {{typed("false", "boolean"), ""}});
     check(xsd + "SELECT (xsd:string(1E6) AS ?s) (xsd:string(0.001200) AS ?d) {}",
           {{"\"1.0E6\"", "\"0.0012\""}});
+    check(xsd + "SELECT (DAY(?t) AS ?d) (HOURS(?t) AS ?h) (TIMEZONE(?t) AS ?tz) "
+                "{ VALUES ?t { \"2024-02-29T24:00:00+05:30\"^^xsd:dateTime } }",
+          {{typed("1", "integer"), typed("0", "integer"), typed("PT5H30M", "dayTimeDuration")}});
+    check(xsd + "SELECT (SECONDS(?t) AS ?s) (TZ(?t) AS ?zone) (TIMEZONE(?t) AS ?missing) "
+                "{ VALUES ?t { \"2024-02-29T12:03:04.0012\"^^xsd:dateTime } }",
+          {{typed("4.0012", "decimal"), "\"\"", ""}});
     check(xsd + "SELECT (xsd:dateTime(\"2024-02-29T00:00:00Z\") AS ?t) (xsd:dateTime(\"bad\") AS ?bad) {}",
           {{typed("2024-02-29T00:00:00Z", "dateTime"), ""}});
     check("SELECT ?n { BIND (1+2*3-4 AS ?n) }", {{typed("3", "integer")}});

@@ -1258,6 +1258,9 @@ private:
             {"ISLITERAL", Op::IsLiteral, 1}, {"ISNUMERIC", Op::IsNumeric, 1}, {"SAMETERM", Op::SameTerm, 2},
             {"LANG", Op::Lang, 1}, {"DATATYPE", Op::Datatype, 1}, {"STR", Op::Str, 1}, {"LANGMATCHES", Op::LangMatches, 2},
             {"IF", Op::If, 3}, {"COALESCE", Op::Coalesce, 0}, {"CONCAT", Op::Concat, 0},
+            {"YEAR", Op::DatePart, 1}, {"MONTH", Op::DatePart, 1}, {"DAY", Op::DatePart, 1},
+            {"HOURS", Op::DatePart, 1}, {"MINUTES", Op::DatePart, 1}, {"SECONDS", Op::DatePart, 1},
+            {"TIMEZONE", Op::DatePart, 1}, {"TZ", Op::DatePart, 1}, {"IRI", Op::Iri, 1}, {"URI", Op::Iri, 1},
             {"MD5", Op::Digest, 1}, {"SHA1", Op::Digest, 1}, {"SHA256", Op::Digest, 1},
             {"SHA384", Op::Digest, 1}, {"SHA512", Op::Digest, 1}, {"STRDT", Op::StrDt, 2}, {"STRLANG", Op::StrLang, 2}, {"SUBSTR", Op::Substr, 0},
             {"ENCODE_FOR_URI", Op::EncodeForUri, 1}, {"ABS", Op::Abs, 1}, {"CEIL", Op::Ceil, 1},
@@ -1269,7 +1272,8 @@ private:
             if (!keyword(name, key)) continue;
             expect("(");
             Expression result{op, {}, {}};
-            if (op == Op::Digest) result.term.text = key;
+            if (op == Op::Digest || op == Op::DatePart) result.term.text = key;
+            if (op == Op::Iri) result.term.text = base_;
             if (!take(")")) {
                 do result.args.push_back(expression(0, depth + 1, aggregate_query)); while (take(","));
                 expect(")");
