@@ -4,6 +4,7 @@ project(TripleBit VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
 add_library(triplebit_core
+    src/rdf/digest.cpp
     src/rdf/rdf_value.cpp
     src/sparql/syntax.cpp
     src/sparql/sparql_update.cpp
@@ -20,6 +21,10 @@ add_library(triplebit_core
     src/storage/dataset_vacuum.cpp
 )
 target_link_libraries(triplebit_core PUBLIC Threads::Threads)
+if(NOT APPLE)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(triplebit_core PRIVATE OpenSSL::Crypto)
+endif()
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
 target_include_directories(triplebit_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"

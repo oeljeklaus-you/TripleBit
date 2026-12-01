@@ -3,8 +3,11 @@ CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic
 CPPFLAGS += -Iinclude
 CPPFLAGS += -pthread
 LDLIBS += -pthread
+ifneq ($(shell uname -s),Darwin)
+LDLIBS += -lcrypto
+endif
 BUILD ?= build
-CORE = src/rdf/rdf_value.cpp \
+CORE = src/rdf/digest.cpp src/rdf/rdf_value.cpp \
        src/sparql/syntax.cpp src/sparql/sparql_update.cpp \
        src/query/algebra.cpp src/query/execution.cpp \
        src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp \

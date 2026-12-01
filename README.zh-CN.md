@@ -8,7 +8,7 @@ TripleBit 是一个基于 TripleBit 论文中 Triple Matrix 设计的嵌入式 C
 
 ## 构建与快速开始
 
-支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)
+支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。Linux 上的 SPARQL 摘要函数使用 OpenSSL 的 libcrypto 头文件和库，macOS 使用 SDK 自带的 CommonCrypto。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)
 
 在仓库根目录运行以下命令。它们会编译程序、运行引擎测试，在临时目录建库，然后查询 Alice 通过两条 `knows` 边可达的人。
 

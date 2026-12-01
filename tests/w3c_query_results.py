@@ -22,8 +22,7 @@ ORDERED = {"sq11.rq", "sq13.rq", "projexp04.rq", "pp14.rq", "pp37.rq", "values-o
 
 # IDs in the pinned functions manifest whose built-ins still need implementation.
 PENDING_FUNCTIONS = {
-    "md5-01", "md5-02", "sha1-01", "sha1-02", "sha256-01", "sha256-02", "sha384-01",
-    "sha384-02", "sha512-01", "sha512-02", "hours", "minutes", "seconds", "year", "month", "day",
+    "hours", "minutes", "seconds", "year", "month", "day",
     "timezone", "tz", "bnode01", "bnode02", "now01", "rand01", "iri01", "iri02",
     "replace01", "replace02", "replace03", "replace-case-insensitive", "uuid01", "uuid02", "struuid01",
 }

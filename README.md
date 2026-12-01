@@ -12,7 +12,8 @@ to one thread. Eligible scans can decode chunks in parallel.
 
 ## Quickstart
 
-Use a C++20 compiler and GNU Make on macOS or Linux. For CMake, see the
+Use a C++20 compiler and GNU Make on macOS or Linux. Linux builds need the OpenSSL
+libcrypto headers and library. macOS uses CommonCrypto from its SDK. For CMake, see the
 [contribution guide](CONTRIBUTING.md#build-and-test).
 
 ```sh

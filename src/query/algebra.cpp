@@ -240,6 +240,9 @@ Value expression(const Query::Expression& expr, const Binding& row, Memory* memo
         case Op::IsBlank: return boolean(rdf.kind == RdfKind::Blank, memory);
         case Op::IsLiteral: return boolean(rdf.kind >= RdfKind::String, memory);
         case Op::IsNumeric: return boolean(is_numeric(rdf.kind), memory);
+        case Op::Digest:
+            if (rdf.kind != RdfKind::String) return {};
+            return digest(expr.term.text, unescape(rdf.lexical, memory), memory);
         case Op::Abs: return numeric_unary(rdf, rdf.lexical.starts_with('-'), memory);
         case Op::Ceil: return numeric_round(rdf, Rounding::Ceil, memory);
         case Op::Floor: return numeric_round(rdf, Rounding::Floor, memory);

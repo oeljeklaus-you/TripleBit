@@ -32,11 +32,12 @@ syntax manifests contribute 55 parser verdicts. The other 11 contribute
 rejections. This includes all 19 DELETE cases (default, WITH and USING)
 and all 13 SILENT cases (including unavailable LOAD sources).
 
-For Query Language, the required manifests already run in full are syntax-query,
-subquery, exists, negation, bind, cast, grouping, project-expression and property-path. The bindings manifest currently runs six solution
-modifier cases. The remaining query manifests to evaluate in full are aggregates,
-bind, bindings, cast, construct, functions, grouping, project-expression and
-property-path. The separate specifications for results formats (csv-tsv-res,
+Of the 13 required Query Language manifests, 12 run in full: aggregates, bind,
+bindings, cast, construct, exists, grouping, negation, project-expression,
+property-path, subquery and syntax-query. The functions manifest verifies 55
+of 76 entries. Its pending IDs are listed in tests/w3c_query_results.py.
+
+The separate specifications for results formats (csv-tsv-res,
 json-res), federation (syntax-fed, service), entailment, service-description,
 protocol and graph-store-protocol have no full-manifest verdict here.
 
