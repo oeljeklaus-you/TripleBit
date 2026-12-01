@@ -19,7 +19,7 @@ TripleBit 是嵌入式 C++20 RDF 数据库。Apache Jena TDB2 用于对照 RDF�
 
 S1 已在 [ac3bb5dc](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46759873056) 通过验收。已实现有界 HTTP 并发接入、服务内写入串行、过载计数及 SDK 回归测试。工作线程复用常驻引擎，发布新代次后刷新 v5 视图；回归覆盖外部提交、超时取消、工作进程替换及关闭。[16 读 1 写 HTTP 混合负载](benchmarks.md#http-readers-during-continuous-commits)已核对完整结果和提交后可见性。v1 客户端也可在查询槽位用尽时主动取消排队和执行中的读请求。CI 运行上述回归和混合负载。
 
-S2 进行中。HTTP SELECT 已按 Accept 协商标准 JSON，覆盖未绑定、带类型、带语言标签和空白节点的绑定。托管数据集 CLI 已支持 Turtle、N-Quads、TriG 导入导出，往返测试核对术语词形、跨图共享空白节点和 TriG 空命名图。目录使用 IRI 图名。托管图 HTTP 与 RDF4J 往返验收待完成。
+S2 已在 [fd4c135e](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46770529956) 通过验收。HTTP SELECT 按 Accept 协商标准 JSON，覆盖未绑定、带类型、带语言标签和空白节点的绑定。托管数据集 CLI 支持 Turtle、N-Quads、TriG 导入导出，往返测试核对术语词形、跨图共享空白节点、TriG 空命名图和导入失败的原子性。托管 HTTP 在同一目录快照上执行跨图 SPARQL 查询和原子更新。Graph Store Protocol 可读取、替换、追加和删除默认图或命名图，协商 Turtle/N-Triples，接受文档列明的 RDF 上传格式，并验证错误替换后旧图保持完整。CI 还运行原版 RDF4J 5.3.2 `SPARQLRepository`，写入两个命名图、跨图 JOIN、替换一图并确认另一图内容不变。
 
 v0.2、v0.3 分别在对应测试提交上发布验收汇总。根据实测容量和可用性需求再评估只读副本、按时间点恢复和分片。
 
