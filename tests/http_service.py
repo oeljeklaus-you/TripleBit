@@ -216,6 +216,31 @@ def result_formats(binary, directory):
             raise AssertionError("unavailable graph result format accepted")
 
 
+def managed_dataset(binary, directory):
+    from triplebit_http import Client, Table
+    dataset = directory / "dataset"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    request = """INSERT DATA {
+      <urn:root> <urn:left> <urn:a> .
+      GRAPH <urn:one> { <urn:a> <urn:p> <urn:b> }
+      GRAPH <urn:two> { <urn:b> <urn:q> <urn:c> }
+    }"""
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=request.encode(), check=True)
+    with serving(binary, dataset, True, dataset=True) as url:
+        client = Client(url)
+        query = """SELECT ?end WHERE {
+          <urn:root> <urn:left> ?a .
+          GRAPH <urn:one> { ?a <urn:p> ?b }
+          GRAPH <urn:two> { ?b <urn:q> ?end }
+        }"""
+        assert client.query(query) == Table(("end",), (("<urn:c>",),))
+        client.update("CLEAR GRAPH <urn:two>; INSERT DATA { GRAPH <urn:two> { <urn:b> <urn:q> <urn:d> } }")
+        assert client.query(query) == Table(("end",), (("<urn:d>",),))
+    with serving(binary, dataset, False, dataset=True) as url:
+        assert Client(url).query("ASK { GRAPH <urn:one> { <urn:a> <urn:p> <urn:b> } }")
+        expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -257,4 +282,5 @@ if __name__ == "__main__":
         resident_engine(args.binary.resolve(), Path(temp))
         client_cancellation(args.binary.resolve(), Path(temp))
         result_formats(args.binary.resolve(), Path(temp))
+        managed_dataset(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

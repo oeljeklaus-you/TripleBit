@@ -68,10 +68,11 @@ class Endpoint(HTTPServer):
     request_queue_size = 64
 
     def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
-                 workers=4, queue_size=16):
+                 workers=4, queue_size=16, dataset=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
+        self.dataset = dataset
         self.metrics = Metrics()
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
@@ -173,7 +174,8 @@ class Endpoint(HTTPServer):
                 if child is not None:
                     self._close_child(child)
                 child = subprocess.Popen(
-                    [self.binary, "protocol-worker", str(self.snapshot), "--memory-mib", str(self.memory_mib),
+                    [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
+                     str(self.snapshot), "--memory-mib", str(self.memory_mib),
                      "--timeout-ms", str(self.timeout_ms)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 self._children[owner] = child
         if control is not None:
@@ -345,9 +347,10 @@ def main():
     parser.add_argument("--timeout-ms", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--queue-size", type=int, default=16)
+    parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     args = parser.parse_args()
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
-                  args.timeout_ms, args.workers, args.queue_size) as server:
+                  args.timeout_ms, args.workers, args.queue_size, args.dataset) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

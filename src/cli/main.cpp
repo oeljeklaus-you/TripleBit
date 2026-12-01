@@ -438,9 +438,10 @@ void export_dataset(const triplebit::Dataset& dataset, std::string_view format) 
     });
 }
 
-void protocol_worker(const char* path, const QueryOptions& options) {
+void protocol_worker(const char* path, const QueryOptions& options, bool managed = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
-    triplebit::DiskReader reader(path, options.memory);
+    std::optional<triplebit::DiskReader> reader;
+    if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
         if (header.size() < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
@@ -454,10 +455,16 @@ void protocol_worker(const char* path, const QueryOptions& options) {
             std::string output;
             ProtocolResult result{"-", 0, 0};
             if (header[0] == 'U') {
-                triplebit::Store::sparql_update(path, request, options.memory);
+                if (managed) {
+                    auto tx = triplebit::DatasetStore::begin(path);
+                    tx.apply_sparql(request);
+                    tx.commit();
+                } else {
+                    triplebit::Store::sparql_update(path, request, options.memory);
+                }
             } else {
                 const auto query = triplebit::parse_query(request);
-                const triplebit::Dataset dataset(reader.view());
+                const auto dataset = managed ? triplebit::DatasetStore::open(path) : triplebit::Dataset(reader->view());
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     result = protocol_query(dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
@@ -490,8 +497,8 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
-        } else if (command == "protocol-worker" && argc >= 3) {
-            protocol_worker(argv[2], query_options(argc, argv, 3, true));
+        } else if ((command == "protocol-worker" || command == "dataset-protocol-worker") && argc >= 3) {
+            protocol_worker(argv[2], query_options(argc, argv, 3, true), command == "dataset-protocol-worker");
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

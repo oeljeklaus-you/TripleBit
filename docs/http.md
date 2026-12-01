@@ -10,6 +10,10 @@ printf '<urn:a> <urn:label> "hello" .\n' | build/triplebit build - graph.tb
 PYTHONPATH=python python3 -m triplebit_http.server graph.tb --binary build/triplebit --allow-update
 ```
 
+Pass `--dataset` when the path is a managed dataset directory. SPARQL queries
+then see the default graph and every named graph in one captured catalog, and
+updates publish all affected graphs through one dataset commit.
+
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
 operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. One connection slot is reserved for control traffic when the query slots are full.
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
