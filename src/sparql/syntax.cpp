@@ -500,7 +500,17 @@ public:
                 if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
             }
             const bool clear = take("CLEAR");
-            if (targets == detail::UpdateTargets::Dataset && take("CREATE")) {
+            if (targets == detail::UpdateTargets::Dataset && take("LOAD")) {
+                op.action = detail::UpdateOperation::Action::Load;
+                op.silent = take("SILENT");
+                op.read_graph = dataset_iri("LOAD");
+                std::string destination;
+                if (take("INTO")) {
+                    expect("GRAPH");
+                    destination = dataset_iri("LOAD INTO GRAPH");
+                }
+                op.match_all(destination, Store::Edit::Insert);
+            } else if (targets == detail::UpdateTargets::Dataset && take("CREATE")) {
                 op.action = detail::UpdateOperation::Action::Create;
                 op.silent = take("SILENT");
                 expect("GRAPH");

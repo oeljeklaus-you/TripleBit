@@ -22,7 +22,7 @@ void usage(std::ostream& out) {
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|->\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -370,10 +370,23 @@ int main(int argc, char** argv) {
             });
         } else if (command == "checkpoint" && argc >= 3) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
-        } else if (command == "dataset-update" && argc == 4) {
+        } else if (command == "dataset-update" && argc >= 4) {
+            std::map<std::string, std::string, std::less<>> documents;
+            for (int i = 4; i < argc; i += 3) {
+                if (i + 2 >= argc || std::string_view(argv[i]) != "--load-source")
+                    throw std::invalid_argument("expected --load-source '<iri>' <triples.nt>");
+                if (!documents.emplace(argv[i + 1], argv[i + 2]).second)
+                    throw std::invalid_argument("duplicate LOAD source");
+            }
             with_input(argv[3], [&](std::istream& request) {
                 auto tx = triplebit::DatasetStore::begin(argv[2]);
-                tx.apply_sparql(request);
+                tx.apply_sparql(request, [&](std::string_view iri) {
+                    const auto it = documents.find(iri);
+                    if (it == documents.end()) throw std::runtime_error("unmapped LOAD source: " + std::string(iri));
+                    std::ifstream input(it->second, std::ios::binary);
+                    if (!input) throw std::runtime_error("cannot open LOAD source: " + it->second);
+                    return triplebit::Store::build(input);
+                });
                 const auto result = tx.commit();
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });

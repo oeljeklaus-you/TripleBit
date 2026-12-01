@@ -365,7 +365,10 @@ public:
 
     // An empty graph name denotes the default graph. Named graphs must exist.
     std::uint64_t apply(std::string_view graph, std::istream& triples, Store::Edit edit);
+    // The resolver receives the expanded source IRI in angle brackets.
+    using LoadSource = std::function<Store(std::string_view)>;
     Store::UpdateResult apply_sparql(std::istream& request);
+    Store::UpdateResult apply_sparql(std::istream& request, const LoadSource& load);
     Dataset view() const;
     Store::UpdateResult commit();
     void rollback() noexcept;

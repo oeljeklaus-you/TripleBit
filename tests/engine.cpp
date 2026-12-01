@@ -1621,6 +1621,33 @@ void w3c_update(int argc, char** argv) {
         throw std::runtime_error(std::string(argv[2]) + ": reopened dataset differs from W3C result");
 }
 
+void managed_dataset_load() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "load";
+    DatasetStore::create(root, Dataset(build("<old> <p> <o> .")));
+    const auto resolver = [](std::string_view iri) {
+        if (iri == "<doc>") return build("_:one <p> <o> .\n_:one <q> <x> .");
+        if (iri == "<empty>") return triplebit::Store{};
+        throw std::runtime_error("document unavailable");
+    };
+    auto tx = DatasetStore::begin(root);
+    std::istringstream request("LOAD <doc> INTO GRAPH <doc>; LOAD <doc> INTO GRAPH <doc>; LOAD <doc>; "
+        "LOAD SILENT <missing> INTO GRAPH <missing>; LOAD <empty> INTO GRAPH <empty>; "
+        "INSERT { <seen> <p> <ok> } WHERE { GRAPH <doc> { ?b <p> <o>; <q> <x> } }");
+    require(tx.apply_sparql(request, resolver).inserted == 7 && tx.commit().inserted == 7,
+            "LOAD merges source graphs and exposes staged rows to later operations");
+    const auto reopened = DatasetStore::open(root);
+    require(reopened.ask(parse("ASK { <seen> <p> <ok> . GRAPH <empty> {} GRAPH <doc> { "
+        "?a <p> <o>; <q> <x>. ?b <p> <o>; <q> <x> FILTER(?a != ?b) } }")) &&
+        !reopened.ask(parse("ASK { GRAPH <missing> {} }")), "LOAD creates empty graphs and fresh blanks per load");
+    auto bad = DatasetStore::begin(root);
+    std::istringstream fail("CLEAR ALL; LOAD <missing> INTO GRAPH <ghost>");
+    require_error([&] { bad.apply_sparql(fail, resolver); }, "failed LOAD aborts request");
+    require(DatasetStore::open(root).ask(parse("ASK { <old> <p> <o> }")), "failed LOAD rolls back staged clears");
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3565,6 +3592,7 @@ int main(int argc, char** argv) {
         update_datasets();
         named_write_target();
         clear_named_graph();
+        managed_dataset_load();
         managed_dataset_transactions();
         managed_dataset_sparql_updates();
         managed_update_sources();

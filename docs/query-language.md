@@ -398,6 +398,11 @@ request writes zero triples. CREATE SILENT GRAPH skips an existing graph.
 A request containing only whitespace, comments or a PREFIX/BASE prologue
 does no work. A blank label can be repeated within one INSERT DATA block.
 Reusing it in a second INSERT DATA block of the same request is a syntax error.
+LOAD reads an RDF document through the embedding application's source resolver
+and merges it into the default graph or INTO GRAPH. The CLI accepts a repeatable
+`--load-source '<iri>' document.nt` mapping. Loading parses the document before
+changing its destination. Each load gives source blank nodes fresh identities.
+LOAD SILENT skips a source retrieval or parse error and continues the request.
 DROP GRAPH and DROP NAMED remove named graph entries, including empty graphs.
 DROP ALL also clears the permanent default graph. Recreating a dropped graph
 in the same transaction gives it a fresh identity. ADD merges into the

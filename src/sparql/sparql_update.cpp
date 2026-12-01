@@ -94,8 +94,8 @@ class UpdateBlankOrigins {
 public:
     UpdateBlankOrigins(const detail::UpdateOperation& op, std::string_view graph, detail::UpdateTargets targets,
                       std::span<const std::string_view> active_named)
-        : dataset_(op.where && (op.read_graph != graph || op.where->has_dataset_clause() || !active_named.empty())) {
-        if (!dataset_ || targets != detail::UpdateTargets::Dataset) return;
+        : dataset_(op.where && (op.action == detail::UpdateOperation::Action::Load || op.read_graph != graph || op.where->has_dataset_clause() || !active_named.empty())) {
+        if (!dataset_ || targets != detail::UpdateTargets::Dataset || op.action == detail::UpdateOperation::Action::Load) return;
         if (!op.where->has_dataset_clause()) {
             if (op.read_graph == graph) local_.emplace_back(detail::default_blank_scope);
             for (std::size_t i = 0; i < active_named.size(); ++i) {

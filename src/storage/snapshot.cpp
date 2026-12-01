@@ -2501,11 +2501,15 @@ Dataset DatasetStore::Transaction::view() const {
 }
 
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request) {
+    return apply_sparql(request, {});
+}
+
+Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request, const LoadSource& load) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
         const auto before = state_->result;
-        const auto execute = [&](const detail::UpdateOperation& op) {
+        const auto execute = [&](const detail::UpdateOperation& op, const Store* document = nullptr) {
             std::vector<std::string_view> named;
             if (op.reads_named) {
                 for (const auto& [name, entry] : state_->head.graphs)
@@ -2513,6 +2517,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
             }
             detail::apply_updates(std::span(&op, 1), false,
                 [&](const std::string& graph, const Query& query, const auto& emit) {
+                    if (document) return document->select(query, emit);
                     if (!query.has_dataset_clause()) {
                         if (!state_->head.graphs.contains(graph))
                             throw std::invalid_argument("unknown dataset source graph: " + graph);
@@ -2567,6 +2572,20 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         };
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;
+            if (op.action == detail::UpdateOperation::Action::Load) {
+                std::optional<Store> document;
+                try {
+                    if (!load) throw std::runtime_error("no LOAD source resolver for " + op.read_graph);
+                    document.emplace(load(op.read_graph));
+                } catch (const std::runtime_error&) {
+                    if (op.silent) continue;
+                    throw;
+                }
+                const auto& destination = op.writes.begin()->first;
+                if (!state_->head.graphs.contains(destination)) state_->create_graph(destination);
+                execute(op, &*document);
+                continue;
+            }
             if (op.action == detail::UpdateOperation::Action::Create) {
                 const auto& name = op.writes.begin()->first;
                 if (!state_->head.graphs.contains(name)) state_->create_graph(name);
