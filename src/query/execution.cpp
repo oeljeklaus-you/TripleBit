@@ -1060,6 +1060,11 @@ QueryProfile Store::profile_join(const Query& query, JoinAlgorithm algorithm,
     return profile_graph(graph_, query, emit, 1, cancellation, algorithm);
 }
 
+void Dataset::visit_graphs(const std::function<void(std::string_view, const Store&)>& visit) const {
+    visit({}, default_);
+    for (const auto& [name, graph] : named_) visit(name, graph);
+}
+
 void Dataset::add_graph(std::string name, Store graph) {
     if (name.size() < 3 || !name.starts_with('<') || !name.ends_with('>') ||
         name.find_first_of(" <>\t\r\n", 1) != name.size() - 1) {

@@ -339,6 +339,8 @@ public:
     void describe(const Query& query, const std::function<void(const Store::Row&)>& emit,
                   std::size_t workers = 1, std::stop_token stop = {}) const;
     void add_graph(std::string name, Store graph);
+    // Visit the default graph (empty name), then each named graph, including empty graphs.
+    void visit_graphs(const std::function<void(std::string_view, const Store&)>& visit) const;
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;
     bool ask(const Query& query, std::size_t workers = 1, std::stop_token stop = {}) const;

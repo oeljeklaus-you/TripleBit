@@ -680,3 +680,10 @@ and query its published generation with `triplebit dataset-query data join.rq`.
 Both commands accept `-` for standard input. A managed query opens its default
 and named graphs together in memory. It accepts `--threads` and `--timeout-ms`.
 Graph names, including empty named graphs, remain in the catalog until dropped.
+
+Use `triplebit dataset-export data trig` to stream the captured dataset to
+standard output. TriG includes a block for each named graph, even an empty
+one. Choose `nquads` for statements with explicit graph names (empty graphs
+have no N-Quads statement), or `turtle` for the default graph alone. All
+three use full RDF term spellings and keep shared blank node identities
+across the managed graphs.

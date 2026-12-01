@@ -28,6 +28,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
@@ -416,6 +417,27 @@ ProtocolResult protocol_query(const triplebit::Dataset& store, const triplebit::
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
 }
 
+void export_dataset(const triplebit::Dataset& dataset, std::string_view format) {
+    if (format != "turtle" && format != "nquads" && format != "trig")
+        throw std::invalid_argument("expected turtle, nquads or trig");
+    // N-Triples statement spelling is also valid Turtle. Use a single captured
+    // Dataset for graph discovery and scans so every block has one generation.
+    triplebit::Query triples;
+    triples.projection = {"s", "p", "o"};
+    triples.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
+    dataset.visit_graphs([&](std::string_view name, const triplebit::Store& graph) {
+        if (format == "turtle" && !name.empty()) return;
+        const bool block = format == "trig" && !name.empty();
+        if (block) std::cout << name << " {\n";
+        graph.select(triples, [&](const auto& row) {
+            if (format == "nquads" && !name.empty())
+                std::cout << row[0] << ' ' << row[1] << ' ' << row[2] << ' ' << name << " .\n";
+            else print_triple(row);
+        });
+        if (block) std::cout << "}\n";
+    });
+}
+
 void protocol_worker(const char* path, const QueryOptions& options) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     triplebit::DiskReader reader(path, options.memory);
@@ -498,6 +520,8 @@ int main(int argc, char** argv) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
         } else if (command == "dataset-create" && argc == 3) {
             triplebit::DatasetStore::create(argv[2], triplebit::Dataset(triplebit::Store{}));
+        } else if (command == "dataset-export" && argc == 4) {
+            export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
         } else if (command == "dataset-update" && argc >= 4) {
             std::map<std::string, std::string, std::less<>> documents;
             for (int i = 4; i < argc; i += 3) {
