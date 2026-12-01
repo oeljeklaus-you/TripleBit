@@ -2535,7 +2535,13 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                     for (const auto& name : query.from_named) include(name);
                     sources.select(query, emit);
                 },
-                [&](const std::string& graph, std::istream& triples, Store::Edit edit) { return apply(graph, triples, edit); },
+                [&](const std::string& graph, std::istream& triples, Store::Edit edit) -> std::uint64_t {
+                    if (!state_->head.graphs.contains(graph)) {
+                        if (edit == Store::Edit::Delete) return 0;
+                        state_->create_graph(graph);
+                    }
+                    return apply(graph, triples, edit);
+                },
                 detail::UpdateTargets::Dataset, named);
         };
         const auto drop_graph = [&](const std::string& name, bool silent) {
@@ -2605,10 +2611,9 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 }
                 continue;
             }
-            if (op.silent && !state_->head.graphs.contains(op.writes.begin()->first)) continue;
-            for (const auto& [graph, block] : op.writes) {
-                if (!graph.starts_with('?') && !state_->head.graphs.contains(graph))
-                    throw std::invalid_argument("unknown dataset graph: " + graph);
+            if (op.action == Action::Clear && !state_->head.graphs.contains(op.read_graph)) {
+                if (op.silent) continue;
+                throw std::invalid_argument("unknown dataset graph: " + op.read_graph);
             }
             execute(op);
         }

@@ -361,11 +361,13 @@ commits through the WAL of its bound snapshot. For C++, use
 `Transaction::apply_sparql_to_graph(request, iri, sources)`.
 
 For a managed dataset, use `triplebit dataset-update <dataset-dir> <request.ru|->`
-or `DatasetStore::Transaction::apply_sparql(request)`. A request may update
-different existing graphs in successive operations. Each operation targets the
-default graph, a fixed GRAPH IRI, or a WITH graph. An unqualified WHERE reads
+or `DatasetStore::Transaction::apply_sparql(request)`. A request may update several graphs. Write targets include the default graph,
+a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template
-GRAPH can direct writes to a different existing graph. Each read sees earlier
+GRAPH can direct writes to a different named graph. INSERT DATA and INSERT
+templates create a missing graph when they produce a triple for it. Empty
+blocks, unmatched solutions and unbound template triples leave it absent.
+Deleting from a missing graph has no effect. Each read sees earlier
 edits, including changes staged by the N-Triples API. An error rolls back the
 whole transaction. CREATE GRAPH registers an empty named graph even if a
 request writes zero triples. CREATE SILENT GRAPH skips an existing graph.

@@ -1674,7 +1674,7 @@ void managed_dataset_sparql_updates() {
         const auto committed = tx.commit();
         require(committed.deleted == 3 && committed.inserted == 4, "managed counters are published once");
     };
-    for (const auto* bad : {"INSERT DATA { <x> <p> <o> }; DELETE WHERE { GRAPH <absent> { ?s ?p ?o } }",
+    for (const auto* bad : {"INSERT DATA { <x> <p> <o> }; CLEAR GRAPH <absent>",
                             "INSERT DATA { <x> <p> <o> }; BAD"}) {
         auto tx = DatasetStore::begin(root);
         std::istringstream prior("<urn:x> <urn:p> <urn:o> ."), request(bad);
@@ -1709,7 +1709,7 @@ void managed_dataset_sparql_updates() {
             !after.ask(parse("PREFIX : <urn:> ASK { :s :ready :yes }")),
             "multi-target DATA preserves graph membership and local blank identity across GRAPH blocks");
     const auto captured = read(root / "HEAD");
-    for (const auto* request : {"INSERT DATA { <s> <p> <o> . GRAPH <absent> { <s> <p> <o> } }",
+    for (const auto* request : {"INSERT DATA { <s> <p> <o> . GRAPH <absent> { <s> <p> <o> } }; CLEAR GRAPH <missing>",
                                 "INSERT DATA { _:b <p> <o> . GRAPH <urn:g> { _:b <q> <v> } }"}) {
         auto invalid = DatasetStore::begin(root);
         std::istringstream input(request);
@@ -1761,6 +1761,28 @@ void managed_graph_transfers() {
     std::istringstream bad("CLEAR ALL; MOVE GRAPH <missing> TO <dst>");
     require_error<std::invalid_argument>([&] { failed.apply_sparql(bad); }, "failed transfer aborts earlier operations");
     require(dataset_contents(DatasetStore::open(root)) == contents, "failed transfer retains committed graph membership");
+}
+
+void managed_implicit_graphs() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "ds";
+    DatasetStore::create(root, Dataset(build("<s> <p> <dynamic> .")));
+    auto tx = DatasetStore::begin(root);
+    std::istringstream request(
+        "DELETE DATA { GRAPH <absent> { <x> <p> <o> } }; DELETE WHERE { GRAPH <absent> { ?s ?p ?o } }; "
+        "INSERT { GRAPH <no-match> { ?s <p> ?o } } WHERE { ?s <absent> ?o }; "
+        "INSERT { GRAPH <unbound> { ?bad <p> ?x } } WHERE {}; "
+        "DELETE { GRAPH <missing> { ?s <p> ?g } } INSERT { GRAPH ?g { ?s <seed> ?g } } WHERE { ?s <p> ?g }; "
+        "INSERT { GRAPH <fixed> { ?s <copy> ?o } } WHERE { GRAPH <dynamic> { ?s <seed> ?o } }");
+    const auto changes = tx.apply_sparql(request);
+    require(changes.deleted == 0 && changes.inserted == 2, "only instantiated insert quads create named graphs");
+    tx.commit();
+    const auto after = dataset_contents(DatasetStore::open(root));
+    require(after[2] == Rows{{"<dynamic>"}, {"<fixed>"}} &&
+            after[1] == Rows{{"<dynamic>", "<s>", "<seed>", "<dynamic>"}, {"<fixed>", "<s>", "<copy>", "<dynamic>"}},
+            "reopened dataset contains exactly the populated graph targets");
 }
 
 void managed_drop_graph() {
@@ -1948,8 +1970,8 @@ void managed_multi_target_templates() {
         "reopen preserves each graph and creates a fresh template blank per solution");
     const auto head = read(path / "HEAD");
     auto invalid = DatasetStore::begin(path);
-    std::istringstream bad("CLEAR ALL; INSERT { GRAPH <g> { ?s <p> ?v } GRAPH <unknown> { ?s <p> ?v } } WHERE { ?s <p> ?v }");
-    require_error<std::invalid_argument>([&] { invalid.apply_sparql(bad); }, "unknown template target aborts the request");
+    std::istringstream bad("CLEAR ALL; INSERT { GRAPH <g> { ?s <p> ?v } GRAPH <unknown> { ?s <p> ?v } } WHERE { ?s <p> ?v }; CLEAR GRAPH <missing>");
+    require_error<std::invalid_argument>([&] { invalid.apply_sparql(bad); }, "unknown CLEAR target aborts the request");
     require_error<std::logic_error>([&] { invalid.commit(); }, "multi-target failure closes transaction");
     require(head == read(path / "HEAD") && dataset_contents(DatasetStore::open(path)) == pending,
             "failed request cannot publish any prior operation");
@@ -3448,6 +3470,7 @@ int main(int argc, char** argv) {
         managed_named_where();
         managed_create_graph();
         managed_drop_graph();
+        managed_implicit_graphs();
         managed_graph_transfers();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();

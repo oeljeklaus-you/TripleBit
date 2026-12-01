@@ -28,6 +28,11 @@
       "after": {"default": "spo.ttl"}
     },
     {
+      "id": "insert-data-spo-named1", "request": "insert-data-named1.ru",
+      "before": {},
+      "after": {"g1": "spo.ttl"}
+    },
+    {
       "id": "insert-data-spo-named2", "request": "insert-data-named2.ru",
       "before": {"g1": "spo.ttl"},
       "after": {"g1": "spo2.ttl"}
@@ -41,6 +46,11 @@
       "id": "insert-where-01", "request": "insert-01.ru",
       "before": {"default": "insert-01-pre.ttl"},
       "after": {"default": "insert-01-post.ttl"}
+    },
+    {
+      "id": "insert-where-02", "request": "insert-02.ru",
+      "before": {"default": "insert-02-pre.ttl"},
+      "after": {"default": "insert-02-post.ttl", "g1": "insert-02-g1-post.ttl"}
     },
     {
       "id": "insert-where-03", "request": "insert-03.ru",

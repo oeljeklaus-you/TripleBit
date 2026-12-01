@@ -428,6 +428,7 @@ public:
                 expect("GRAPH");
                 op.writes.try_emplace(dataset_iri("CREATE GRAPH"));
             } else if (clear || take("DROP")) {
+                op.action = detail::UpdateOperation::Action::Clear;
                 op.silent = take("SILENT");
                 if (targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {
                     op.scope = is("NAMED") ? detail::UpdateOperation::Scope::Named : detail::UpdateOperation::Scope::All;

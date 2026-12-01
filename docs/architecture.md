@@ -147,7 +147,8 @@ all base and delta files.
 `DatasetStore` currently supports creating a dataset at a new directory,
 opening an eager read view, and applying N-Triples edits and SPARQL Update
 requests in one transaction. CREATE GRAPH adds a new named graph and may be
-followed by writes in the same transaction. Each operation sees earlier staged edits. The transaction publishes
+followed by writes in the same transaction. INSERT creates a missing named
+graph when it adds its first instantiated triple. Each operation sees earlier staged edits. The transaction publishes
 all affected graphs through one catalog replacement. One DATA operation can
 insert or delete triples in the default graph and several named graphs.
 
