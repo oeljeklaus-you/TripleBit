@@ -183,6 +183,39 @@ def client_cancellation(binary, directory):
             assert client.query("ASK { <survived> <p> <o> }", query_id="long")
 
 
+def result_formats(binary, directory):
+    db = directory / "formats.tb"
+    data = (r'<urn:a> <urn:label> "café\n\t\u5317"@fr . ' +
+            r'_:blank <urn:label> "4"^^<http://www.w3.org/2001/XMLSchema#integer> .')
+    subprocess.run([binary, "build", "-", db], input=data.encode(), check=True)
+    with serving(binary, db, False) as url:
+        def ask(query, accept):
+            request = Request(url + "/v1/sparql", data=query.encode(),
+                              headers={"Content-Type": "application/sparql-query", "Accept": accept})
+            with urlopen(request) as response:
+                return response.headers.get_content_type(), response.read()
+        media = "application/sparql-results+json"
+        query = "SELECT ?s ?label ?unbound { ?s <urn:label> ?label OPTIONAL { ?s <urn:unknown> ?unbound } }"
+        content_type, body = ask(query, media + ", text/*;q=0.2")
+        result = json.loads(body)
+        assert content_type == media and result["head"]["vars"] == ["s", "label", "unbound"]
+        rows = sorted(result["results"]["bindings"], key=lambda row: row["s"]["type"])
+        assert len(rows) == 2 and rows[0]["s"]["type"] == "bnode" and rows[0]["s"]["value"]
+        assert rows[0]["label"] == {"type": "literal", "value": "4", "datatype": "http://www.w3.org/2001/XMLSchema#integer"}
+        assert rows[1] == {"s": {"type": "uri", "value": "urn:a"},
+                           "label": {"type": "literal", "value": "café\n\t北", "xml:lang": "fr"}}
+        assert all("unbound" not in row for row in rows)
+        assert ask(query, media + ";q=0, */*;q=1")[0] == "text/tab-separated-values"
+        assert json.loads(ask("SELECT ?s { ?s <urn:absent> ?x }", media)[1])["results"] == {"bindings": []}
+        try:
+            ask("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", media)
+        except HTTPError as exc:
+            with exc:
+                assert exc.code == 406 and json.load(exc)["code"] == "not_acceptable"
+        else:
+            raise AssertionError("unavailable graph result format accepted")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -223,4 +256,5 @@ if __name__ == "__main__":
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))
         client_cancellation(args.binary.resolve(), Path(temp))
+        result_formats(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

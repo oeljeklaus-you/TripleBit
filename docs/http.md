@@ -40,7 +40,12 @@ except ServiceError as error:
 Send a UTF-8 direct POST to `/v1/sparql` with `Content-Length`.
 Use `application/sparql-query` or `application/sparql-update`.
 SELECT returns TSV with a variable header and an empty field for an unbound
-term. The SDK preserves RDF term spellings and represents unbound values as
+term. A SELECT request with `Accept: application/sparql-results+json`
+receives SPARQL Results JSON with URI, blank node and literal bindings.
+Language tags and datatypes are retained; unbound variables are omitted
+from each solution. Requests with weighted Accept ranges select a supported
+representation, or receive HTTP 406 when none matches.
+The SDK preserves RDF term spellings and represents unbound values as
 `None`. ASK returns SPARQL Results JSON and becomes a Python boolean.
 CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.

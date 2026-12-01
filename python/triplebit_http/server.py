@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from .metrics import Metrics
+from .results import encode_bindings, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -307,6 +308,21 @@ class Handler(BaseHTTPRequestHandler):
             with tempfile.TemporaryFile() as output:
                 media = self.server.execute(update, body, output, self.headers.get("X-TripleBit-Query-ID"))
                 status = 204 if update else 200
+                if media:
+                    selected = preferred_type(",".join(self.headers.get_all("Accept") or []), media)
+                    if selected is None:
+                        raise Problem(406, "not_acceptable", "no acceptable query result format")
+                    if selected != media:
+                        output.seek(0)
+                        with tempfile.TemporaryFile() as encoded:
+                            try:
+                                encode_bindings(output, encoded, 16 * 1024 * 1024)
+                            except OverflowError:
+                                raise Problem(413, "result_too_large", "result exceeds 16 MiB") from None
+                            self.reply(status, selected, encoded.tell())
+                            encoded.seek(0)
+                            shutil.copyfileobj(encoded, self.wfile)
+                        return
                 self.reply(status, media, output.tell())
                 output.seek(0)
                 shutil.copyfileobj(output, self.wfile)

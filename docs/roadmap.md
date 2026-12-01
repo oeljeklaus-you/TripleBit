@@ -27,6 +27,8 @@ The P0–P5 acceptance record below belongs to [v0.1.0](https://github.com/oelje
 
 S1 implementation and acceptance tests. Bounded concurrent HTTP admission, serialized service writes, an overload counter and SDK regressions are present. Workers reuse resident engines and refresh v5 views on publication; tests cover external commits, deadlines, replacement of a dead worker and shutdown. The [16-reader, one-writer HTTP workload](benchmarks.md#http-readers-during-continuous-commits) verifies complete reads and post-commit visibility. The v1 client can also cancel queued and active reads while all query slots are occupied. These tests and the mixed workload run in CI.
 
+S2 in progress. HTTP SELECT negotiates SPARQL Results JSON, including unbound, typed, language-tagged and blank-node bindings. RDF formats, managed graph HTTP and the RDF4J round trip are still open.
+
 Publish the v0.2 and v0.3 acceptance summaries against their tested commits. Reassess read replicas, point-in-time recovery and partitioning when measured capacity or availability needs justify them.
 
 ## Priorities
