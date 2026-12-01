@@ -63,6 +63,19 @@ and payloads as they read them. An eager open checks the full sequential
 section and cross-validates the two triple orders. An already-open disk
 reader pins the inode across atomic replacement.
 
+## Predicate statistics
+
+Running `triplebit analyze graph.tb` scans the committed snapshot and WAL to count rows,
+distinct subject and object IDs, and the most frequent ID and its degree on
+each side of every predicate. The command writes a checksummed sibling file
+with the suffix `.stats` by atomic rename. The database identity,
+generation and committed WAL sequence bind it to one immutable read view.
+Eager and bounded EXPLAIN report distinct counts and peak degrees for fixed
+predicates. Bounded opens reserve at most one sixteenth of their workspace for
+the table and preserve the minimum query workspace. Readers fall back to their
+ordinary estimates when statistics are missing, stale, damaged or too large.
+Run the command again after updates or checkpointing to refresh the estimates.
+
 ## Compatibility
 
 | Snapshot version | Dictionary on disk | Triple orderings on disk | Current reader |

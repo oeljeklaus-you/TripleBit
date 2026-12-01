@@ -789,6 +789,8 @@ struct Snapshot {
         return graph;
     }
 
+    static std::size_t analyze(const std::filesystem::path& path);
+    static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access);
     static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
     static Graph replay(Graph graph, const Journal& journal, Access access);
@@ -851,6 +853,85 @@ void replay_journal(const Journal& journal, Apply apply) {
             apply(triples, tag == 1 ? Store::Edit::Insert : Store::Edit::Delete, canonical, size);
         }
         input.finish(false);
+    }
+}
+
+// The statistics sidecar is advisory. Its generation and committed WAL sequence
+// must describe precisely the graph captured under the same directory lock.
+constexpr std::string_view stats_magic = "TBSTATS1";
+constexpr std::size_t stats_record_bytes = 7 * sizeof(Id) + sizeof(std::uint64_t);
+
+std::size_t Snapshot::analyze(const std::filesystem::path& path) {
+    const auto target = std::filesystem::canonical(path);
+    const SnapshotWriterLock lock(target, LOCK_SH);
+    const auto journal = journal_for(target);
+    const auto graph = recover(target, journal, Access::Query);
+    const auto statistics = graph.collect_statistics();
+    TemporaryPath temp(parent_of(target));
+    Descriptor fd(temp.create(), "create predicate statistics");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(stats_magic.data(), stats_magic.size());
+    out.varint(journal.generation.size());
+    out.bytes(journal.generation.data(), journal.generation.size());
+    out.number<std::uint64_t>(journal.segments.size());
+    out.number<std::uint64_t>(statistics.size());
+    for (const auto& entry : statistics) {
+        out.number(entry.predicate);
+        out.number(entry.rows);
+        for (const auto& end : {entry.subjects, entry.objects}) {
+            out.number(end.distinct);
+            out.number(end.mode);
+            out.number(end.peak);
+        }
+    }
+    out.finish();
+    sync_and_close(file);
+    temp.replace(target.string() + ".stats");
+    if (::fsync(lock.parent_fd()) != 0) io_error("sync predicate statistics");
+    return statistics.size();
+}
+
+void Snapshot::load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal) {
+    const int raw = ::open((path.string() + ".stats").c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (raw < 0) return;
+    Descriptor fd(raw, "open predicate statistics");
+    struct stat info {};
+    if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) return;
+    try {
+        auto file = stream(fd, "rb");
+        Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
+        if (input.text(stats_magic.size()) != stats_magic || input.varint() != journal.generation.size() ||
+            input.text(journal.generation.size()) != journal.generation ||
+            input.number<std::uint64_t>() != journal.segments.size()) return;
+        const auto count = input.number<std::uint64_t>();
+        if (count > graph.size() || count > std::vector<Graph::PredicateStats>{}.max_size() ||
+            count > static_cast<std::uint64_t>(info.st_size) / stats_record_bytes) return;
+        if (graph.on_disk()) {
+            const auto allowance = std::min(graph.memory_budget_ / 16, graph.memory_budget_ - minimum_disk_budget);
+            if (count > allowance / sizeof(Graph::PredicateStats)) return;
+        }
+        std::vector<Graph::PredicateStats> entries;
+        entries.reserve(count);
+        std::uint64_t rows = 0;
+        for (std::uint64_t i = 0; i < count; ++i) {
+            Graph::PredicateStats entry{input.number<Id>(), input.number<std::uint64_t>(), {}, {}};
+            if (entry.predicate == 0 || (!entries.empty() && entry.predicate <= entries.back().predicate) ||
+                entry.rows == 0 || entry.rows > graph.size() - rows) return;
+            for (auto* end : {&entry.subjects, &entry.objects}) {
+                *end = {input.number<Id>(), input.number<Id>(), input.number<Id>()};
+                if (end->distinct == 0 || end->distinct > entry.rows || end->mode == 0 ||
+                    end->peak == 0 || end->peak > entry.rows - end->distinct + 1) return;
+            }
+            rows += entry.rows;
+            entries.push_back(entry);
+        }
+        input.finish(false);
+        if (rows != graph.size()) return;
+        if (graph.on_disk()) graph.memory_budget_ -= entries.capacity() * sizeof(Graph::PredicateStats);
+        graph.statistics_ = std::move(entries);
+    } catch (const std::runtime_error&) {
+        // A damaged or unreadable optional cache must not make the database unavailable.
     }
 }
 
@@ -2905,8 +2986,10 @@ Store Store::open(const std::filesystem::path& path) {
     using detail::Snapshot;
     const auto target = std::filesystem::canonical(path);
     const detail::SnapshotWriterLock lock(target, LOCK_SH);
-    return Store(std::make_shared<detail::Graph>(
-        Snapshot::recover(target, detail::journal_for(target), Snapshot::Access::Query)));
+    const auto journal = detail::journal_for(target);
+    auto graph = std::make_shared<detail::Graph>(Snapshot::recover(target, journal, Snapshot::Access::Query));
+    Snapshot::load_statistics(*graph, target, journal);
+    return Store(std::move(graph));
 }
 
 Store Store::open_disk(const std::filesystem::path& path, std::size_t memory_budget) {
@@ -2916,7 +2999,13 @@ Store Store::open_disk(const std::filesystem::path& path, std::size_t memory_bud
         throw std::invalid_argument("disk query budget must be at least 65536 bytes");
     }
     const auto journal = detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
-    return Store(std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, memory_budget, journal)));
+    auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, memory_budget, journal));
+    detail::Snapshot::load_statistics(*graph, target, journal);
+    return Store(std::move(graph));
+}
+
+std::size_t Store::analyze(const std::filesystem::path& path) {
+    return detail::Snapshot::analyze(path);
 }
 
 void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_budget) {

@@ -29,6 +29,17 @@ public:
     std::size_t memory_budget() const { return memory_budget_; }
     void read_term(Id id, std::pmr::string& term) const;
     std::uint64_t estimate(Id subject, Id predicate, Id object) const;
+    struct EndpointStats {
+        Id distinct = 0;
+        Id mode = 0;
+        Id peak = 0;
+    };
+    struct PredicateStats {
+        Id predicate;
+        std::uint64_t rows;
+        EndpointStats subjects, objects;
+    };
+    const PredicateStats* statistics(Id predicate) const;
     std::size_t scan_chunk_count(Id predicate) const;
     std::vector<ScanChunk> scan_chunks(Id predicate) const;
 
@@ -38,6 +49,8 @@ private:
     struct Disk;
 
     using BlankEncoder = std::function<std::string(std::string_view)>;
+    std::vector<PredicateStats> collect_statistics() const;
+    std::vector<PredicateStats> statistics_;
     std::optional<DatasetBlanks> visible_blanks_;
     void translate_blanks(const BlankEncoder& encode);
 

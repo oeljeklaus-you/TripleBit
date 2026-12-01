@@ -118,8 +118,10 @@ struct QueryPlan {
     enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin, ParallelJoin, Algebra };
     struct PatternPlan {
         std::uint64_t estimated_rows = 0;
+        struct EndpointStats { Id distinct, peak; };
         std::uint64_t so_chunks = 0;
         std::uint64_t os_chunks = 0;
+        std::optional<EndpointStats> subjects, objects;
     };
     Strategy strategy = Strategy::Empty;
     std::size_t workers = 0;  // Serial execution counts as one.
@@ -241,6 +243,8 @@ public:
     static std::uint64_t build_snapshot(std::istream& triples, const std::filesystem::path& path,
                                         std::size_t memory_budget = 0);
     static Store open(const std::filesystem::path& path);
+    // Analyze the captured committed generation. Returns the number of predicates.
+    static std::size_t analyze(const std::filesystem::path& path);
     static Store open_disk(const std::filesystem::path& path, std::size_t memory_budget);
     static Transaction begin(const std::filesystem::path& path);
     static Transaction begin_disk(const std::filesystem::path& path, std::size_t memory_budget);

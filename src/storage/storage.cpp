@@ -519,6 +519,40 @@ void Graph::seal_indexes() {
     }
 }
 
+std::vector<Graph::PredicateStats> Graph::collect_statistics() const {
+    const auto summarize = [](const Direction& direction) {
+        EndpointStats stats;
+        Id previous = 0, frequency = 0;
+        for (const auto& block : direction.blocks) {
+            std::size_t offset = 0;
+            for (std::size_t row = 0; row < block.size; ++row) {
+                const auto key = block.decode(offset).first;
+                if (key != previous) {
+                    ++stats.distinct;
+                    previous = key;
+                    frequency = 0;
+                }
+                if (++frequency > stats.peak) {
+                    stats.mode = key;
+                    stats.peak = frequency;
+                }
+            }
+        }
+        return stats;
+    };
+    std::vector<PredicateStats> result;
+    result.reserve(buckets_.size());
+    for (const auto& [predicate, bucket] : buckets_)
+        result.push_back({predicate, bucket.size, summarize(bucket.so), summarize(bucket.os)});
+    return result;
+}
+
+const Graph::PredicateStats* Graph::statistics(Id predicate) const {
+    const auto pos = std::lower_bound(statistics_.begin(), statistics_.end(), predicate,
+        [](const PredicateStats& entry, Id value) { return entry.predicate < value; });
+    return pos != statistics_.end() && pos->predicate == predicate ? &*pos : nullptr;
+}
+
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
     if (disk_) {
         auto count = predicate != 0 ? disk_->bucket(predicate)[1] : disk_->triples;

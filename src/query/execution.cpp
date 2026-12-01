@@ -594,6 +594,10 @@ void execute_query(const Graph& storage, const Query& query,
                 scan = std::move(cursor).describe();
                 scan.estimated_rows = estimate(storage, values);
             }
+            if (const auto* stats = storage.statistics(pattern[1].constant)) {
+                scan.subjects = QueryPlan::PatternPlan::EndpointStats{stats->subjects.distinct, stats->subjects.peak};
+                scan.objects = QueryPlan::PatternPlan::EndpointStats{stats->objects.distinct, stats->objects.peak};
+            }
             plan->patterns.push_back(scan);
         }
         if (seed.pattern != patterns.size() && strategy != Strategy::MergeJoin) plan->first_pattern = seed.pattern;

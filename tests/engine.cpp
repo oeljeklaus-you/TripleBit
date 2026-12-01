@@ -2944,6 +2944,47 @@ void transactions_and_recovery() {
             Store::open_disk(path, 1024 * 1024).size() == 3, "new WAL generation continues after recovery");
 }
 
+void persisted_predicate_statistics() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "skew.tb";
+    std::ostringstream data;
+    for (unsigned i = 0; i < 1100; ++i) data << "<hub> <p> <v" << i << "> .\n";
+    data << "<s> <p> <v0> . <other> <q> <v0> .";
+    build(data.str()).save(path);
+    const auto query = parse("SELECT * { ?s <p> ?o }");
+    const auto plan = [&](const Store& store) { return store.explain(query).patterns.at(0); };
+    require(!plan(Store::open(path)).subjects && Store::analyze(path) == 2, "ANALYZE discovers predicates");
+    const auto before = Store::open(path);
+    for (const auto& store : {before, Store::open_disk(path, 1024 * 1024)}) {
+        const auto pattern = plan(store);
+        require(pattern.estimated_rows == 1101 && pattern.subjects && pattern.subjects->distinct == 2 &&
+                pattern.subjects->peak == 1100 && pattern.objects && pattern.objects->distinct == 1100 &&
+                pattern.objects->peak == 2, "persisted degree statistics include runs crossing a chunk boundary");
+    }
+    require(!plan(Store::open_disk(path, 65536)).subjects, "minimum workspace is available to queries");
+    std::istringstream insert("<new> <p> <v0> .");
+    Store::edit_snapshot(path, insert, Store::Edit::Insert);
+    require(!plan(Store::open(path)).subjects && plan(before).subjects->peak == 1100,
+            "a new WAL sequence invalidates statistics only for new readers");
+    require(Store::analyze(path) == 2 && plan(Store::open_disk(path, 1024 * 1024)).objects->peak == 3,
+            "analysis includes committed WAL changes");
+    const auto cache = std::filesystem::path(path.string() + ".stats");
+    auto damaged = read(cache);
+    damaged.back() ^= 1;
+    write(cache, damaged);
+    require(!plan(Store::open(path)).subjects && Store::open(path).size() == 1103,
+            "unusable optional statistics leave data accessible");
+    Store::analyze(path);
+    Store::checkpoint(path);
+    require(!plan(Store::open(path)).subjects && Store::analyze(path) == 2,
+            "checkpoint generation invalidates old statistics");
+    const auto other = temp.path / "other.tb";
+    build(data.str()).save(other);
+    std::filesystem::copy_file(cache, other.string() + ".stats");
+    require(!plan(Store::open(other)).subjects, "statistics from a different database are ignored");
+}
+
 void snapshot() {
     TempDirectory temp;
     const auto path = temp.path / "graph.tb";
@@ -3691,6 +3732,7 @@ int main(int argc, char** argv) {
         snapshot_versions();
         canonical_identity_and_backup();
         snapshot();
+        persisted_predicate_statistics();
         disk_queries();
         bounded_builds();
         disk_distinct_aggregates();

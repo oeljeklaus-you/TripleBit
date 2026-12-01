@@ -27,6 +27,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
+        << "  triplebit analyze <database.tb>\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
@@ -69,7 +70,12 @@ void print_plan(std::ostream& out, const triplebit::Query& query, const triplebi
         const auto& pattern = query.patterns[i];
         const auto& scan = plan.patterns[i];
         out << "pattern=" << i + 1 << " estimated_rows=" << scan.estimated_rows
-            << " so_chunks=" << scan.so_chunks << " os_chunks=" << scan.os_chunks << "  ";
+            << " so_chunks=" << scan.so_chunks << " os_chunks=" << scan.os_chunks;
+        if (scan.subjects && scan.objects) {
+            out << " distinct_subjects=" << scan.subjects->distinct << " peak_subject_degree=" << scan.subjects->peak
+                << " distinct_objects=" << scan.objects->distinct << " peak_object_degree=" << scan.objects->peak;
+        }
+        out << "  ";
         for (const auto* term : {&pattern.subject, &pattern.predicate, &pattern.object}) {
             if (term != &pattern.subject) out << ' ';
             if (term->variable) out << '?';
@@ -401,6 +407,9 @@ int main(int argc, char** argv) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
+        } else if (command == "analyze" && argc == 3) {
+            const auto count = triplebit::Store::analyze(argv[2]);
+            std::cout << "analyzed\t" << count << " predicates\n";
         } else if (command == "verify" && argc == 3) {
             const auto count = triplebit::Store::verify(argv[2]);
             std::cout << "verified\t" << count << " triples\n";
