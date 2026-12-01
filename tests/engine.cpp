@@ -2765,7 +2765,7 @@ void spilled_triple_overlay() {
     using triplebit::Store;
     const TempDirectory temp;
     const auto path = temp.path / "triple-overlay.tb";
-    constexpr std::size_t budget = 256 * 1024;
+    constexpr std::size_t budget = 128 * 1024;
     const auto line = [](int i) {
         return "<s:" + std::to_string(i % 97) + "> <p:" + std::to_string(i % 7) + "> <o:" +
                std::to_string(i) + "> .\n";
@@ -2795,7 +2795,13 @@ void spilled_triple_overlay() {
     const auto disk = Store::open_disk(path, budget);
     for (const auto& query : {all, parse("SELECT ?o { <s:7> <p:6> ?o }"), parse("SELECT ?s { ?s <p:2> <o:2> }")})
         require(run(disk, query) == run(eager, query), "indexed and full scans agree with the eager multiset");
+    const auto roomy = temp.path / "roomy.tb";
+    std::filesystem::copy_file(path, roomy);
+    std::filesystem::copy(path.string() + ".wal", roomy.string() + ".wal",
+                          std::filesystem::copy_options::recursive);
+    Store::checkpoint(roomy, 8 * 1024 * 1024);
     Store::checkpoint(path, budget);
+    require(read(path) == read(roomy), "external and in-memory checkpoint sorts produce identical v5 bytes");
     require(Store::verify(path) == eager.size() && run(Store::open_disk(path, budget), all) == run(eager, all),
             "checkpoint merges spilled insertions and tombstones into both snapshot indexes");
 }

@@ -42,14 +42,28 @@ def measure(command, output):
     return elapsed, rss, reads, hits
 
 
-def benchmark_wal(cli, work):
-    rows = 3000
+def benchmark_wal(cli, work, many_terms=False):
+    work.mkdir()
     source, changes, query = (work / name for name in ("wal-base.nt", "wal-delta.nt", "wal.rq"))
-    obj = "<urn:" + "x" * 512 + ">"
-    subjects = [f"<urn:n{i}>" for i in range(rows)]
-    for path, predicate in ((source, "<urn:p>"), (changes, "<urn:q>")):
-        path.write_text("".join(f"{subject} {predicate} {obj} .\n" for subject in subjects))
-    query.write_text(f"SELECT ?s {{ ?s <urn:q> {obj} }}")
+    if many_terms:
+        rows = 50_000
+        base_rows = 1
+        source.write_text("<urn:seed> <urn:p> <urn:hub> .\n")
+        expected = []
+        with changes.open("w") as file:
+            for i in range(rows):
+                subject, obj = f"<urn:s{i}>", f"<urn:o{i}>"
+                file.write(f"{subject} <urn:q> {obj} .\n")
+                expected.append(f"{subject}\t{obj}")
+        query.write_text("SELECT ?s ?o { ?s <urn:q> ?o }")
+    else:
+        rows = base_rows = 3000
+        obj = "<urn:" + "x" * 512 + ">"
+        expected = [f"<urn:n{i}>" for i in range(rows)]
+        for path, predicate in ((source, "<urn:p>"), (changes, "<urn:q>")):
+            path.write_text("".join(f"{subject} {predicate} {obj} .\n" for subject in expected))
+        query.write_text(f"SELECT ?s {{ ?s <urn:q> {obj} }}")
+    expected.sort()
     print(f"WAL input={changes.stat().st_size} bytes, workspace=1 MiB, effective inserts={rows}")
     print("operation\tcache\tseconds\tpeak_RSS_MiB")
     modes = ["warm"]
@@ -80,11 +94,11 @@ def benchmark_wal(cli, work):
                 segments = list(wal.glob("*.txn"))
                 if len(segments) != 1 or segments[0].stat().st_size <= 2**20 or digest(db) != before:
                     raise AssertionError("expected one WAL segment above budget and an unchanged base")
-            if stage == "reopen" and sorted(output.read_text().splitlines()) != sorted(subjects):
+            if stage == "reopen" and sorted(output.read_text().splitlines()) != expected:
                 raise AssertionError("bounded replay returned different subjects or multiplicities")
         result = subprocess.check_output([cli, "query", db, query], text=True)
         verified = subprocess.check_output([cli, "verify", db], text=True)
-        if sorted(result.splitlines()) != sorted(subjects) or verified.strip() != f"verified\t{2 * rows} triples":
+        if sorted(result.splitlines()) != expected or verified.strip() != f"verified\t{base_rows + rows} triples":
             raise AssertionError("checkpointed snapshot differs from the committed graph")
 
 
@@ -93,14 +107,15 @@ def main():
     parser.add_argument("triplebit", type=Path)
     parser.add_argument("--rows", type=int, default=240_000)
     parser.add_argument("--memory-mib", type=int, default=8)
-    parser.add_argument("--wal-only", action="store_true", help="run only the oversized WAL benchmark")
+    parser.add_argument("--wal-only", action="store_true", help="run only the oversized WAL benchmarks")
     args = parser.parse_args()
     if args.rows < 2 or args.memory_mib < 1:
         parser.error("--rows must be at least 2 and --memory-mib must be positive")
     cli = str(args.triplebit.resolve())
     with TemporaryDirectory(prefix="triplebit-disk-bench-") as directory:
         work = Path(directory)
-        benchmark_wal(cli, work)
+        benchmark_wal(cli, work / "repeated-terms")
+        benchmark_wal(cli, work / "distinct-terms", many_terms=True)
         if args.wal_only:
             return
         source, snapshot = work / "graph.nt", work / "graph.tb"

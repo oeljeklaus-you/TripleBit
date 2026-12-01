@@ -575,7 +575,7 @@ Transaction views retain their original overlay when subsequent writes change it
 
 Use `triplebit checkpoint graph.tb --memory-mib 8` or
 `Store::checkpoint(path, bytes)` to compact an indexed v5 snapshot
-without opening the full graph in memory. The budget must still hold
-the arrays used to order effective changes for the snapshot indexes. The checkpoint also
-uses temporary disk space for the replacement snapshot and index
-records.
+without opening the full graph in memory. Large checkpoints use external
+sorting for the lexical term index, both predicate triple orders and both
+endpoint posting indexes. Allow temporary disk space for the sort runs,
+index records and replacement snapshot.

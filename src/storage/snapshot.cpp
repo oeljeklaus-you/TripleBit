@@ -404,6 +404,76 @@ Triple bulk_key(const SortRow& row) {
     return key;
 }
 
+struct CheckpointChange {
+    Triple triple;
+    int delta;
+};
+
+// Each pass consumes the same records in a different index order. Small
+// changes use a vector; larger passes use fixed-width records in a scratch file.
+class CheckpointChanges {
+public:
+    CheckpointChanges(std::size_t capacity, bool spill) {
+        if (spill) file_.emplace();
+        else rows_.reserve(capacity);
+    }
+
+    void append(const CheckpointChange& change) {
+        if (file_) file_->append(change);
+        else rows_.push_back(change);
+        ++size_;
+    }
+
+    std::size_t size() const { return size_; }
+
+    CheckpointChange at(std::size_t i) {
+        if (!file_) return rows_.at(i);
+        if (i >= size_) throw std::out_of_range("checkpoint change index");
+        if (i < first_ || i - first_ >= cached_) {
+            first_ = i - i % cache_.size();
+            cached_ = std::min(cache_.size(), size_ - first_);
+            if (first_ > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max()) / sizeof(CheckpointChange))
+                throw std::length_error("checkpoint scratch file too large");
+            file_->seek(static_cast<off_t>(first_ * sizeof(CheckpointChange)));
+            file_->read(cache_.data(), cached_ * sizeof(CheckpointChange));
+        }
+        return cache_[i - first_];
+    }
+
+    void sort(Triple columns, std::size_t workspace) {
+        const auto key = [&](const Triple& t) { return Triple{t[columns[0]], t[columns[1]], t[columns[2]]}; };
+        if (!file_) {
+            std::sort(rows_.begin(), rows_.end(), [&](const auto& a, const auto& b) {
+                return key(a.triple) < key(b.triple);
+            });
+            return;
+        }
+        Budget memory(workspace, nullptr);
+        SortBuffer sorter(memory, workspace, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
+            return key(bulk_key(a)) < key(bulk_key(b));
+        }, {}, {}, {});
+        file_->rewind();
+        for (std::size_t i = 0; i < size_; ++i) {
+            const auto change = file_->next<CheckpointChange>();
+            auto row = bulk_key(change.triple, memory, change.delta > 0);
+            sorter.add(row);
+        }
+        ScratchFile sorted;
+        sorter.finish([&](const SortRow& row) {
+            sorted.append(CheckpointChange{bulk_key(row), row.ordinal ? 1 : -1});
+            return false;
+        });
+        file_ = std::move(sorted);
+        cached_ = 0;
+    }
+
+private:
+    std::vector<CheckpointChange> rows_;
+    std::optional<ScratchFile> file_;
+    std::array<CheckpointChange, 64> cache_;
+    std::size_t size_ = 0, first_ = 0, cached_ = 0;
+};
+
 constexpr std::string_view legacy_wal_magic = "TBWAL001";
 constexpr std::string_view wal_magic = "TBWAL002";
 constexpr std::string_view head_magic = "TBHEAD01";
@@ -1219,7 +1289,6 @@ void Snapshot::verify_base_checksum(const Graph& graph) {
 void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identity) {
     using Disk = Graph::Disk;
     using Record = Disk::Record;
-    struct Change { Triple triple; int delta; };
 
     const auto& disk = *graph.disk_;
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
@@ -1229,7 +1298,9 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     };
     const auto new_terms = graph.wal_terms_.size();
     if (new_terms) charge(1, graph.wal_terms_.longest() + 1);
-    charge(graph.disk_changes_.size(), sizeof(Change) + sizeof(const Change*));
+    const auto capacity = graph.disk_changes_.size();
+    const auto spill = capacity > remaining / (2 * sizeof(CheckpointChange));
+    if (!spill) charge(capacity, 2 * sizeof(CheckpointChange));
 
     // Validate the old sequential payload before using its dictionary and indexes.
     verify_base_checksum(graph);
@@ -1257,41 +1328,36 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     base.disk_ = graph.disk_;
     base.triple_count_ = disk.triples;
     Graph::Cursor cursor;
-    std::vector<Change> changes;
-    changes.reserve(graph.disk_changes_.size());
+    CheckpointChanges changes(capacity, spill), reverse(capacity, spill);
     auto pending = graph.disk_changes_.lower_bound({});
     Triple triple{};
     bool inserted;
     while (pending.next(triple, inserted)) {
         cursor.reset(base, triple);
         Triple found{};
-        if (cursor.next(found) != inserted) changes.push_back({triple, inserted ? 1 : -1});
+        if (cursor.next(found) == inserted) continue;
+        CheckpointChange change{triple, inserted ? 1 : -1};
+        changes.append(change);
+        reverse.append(change);
     }
-    const auto order = [](const Change& change, bool reversed) {
-        const auto& [subject, predicate, object] = change.triple;
-        return reversed ? std::tuple(predicate, object, subject) : std::tuple(predicate, subject, object);
+    changes.sort({1, 0, 2}, remaining);
+    reverse.sort({1, 2, 0}, remaining);
+    const auto group = [&](std::size_t first, Id predicate) {
+        std::int64_t delta = 0;
+        while (first < changes.size()) {
+            const auto change = changes.at(first);
+            if (change.triple[1] != predicate) break;
+            delta += change.delta;
+            ++first;
+        }
+        return std::pair{first, delta};
     };
-    std::sort(changes.begin(), changes.end(), [&](const auto& a, const auto& b) { return order(a, false) < order(b, false); });
-    std::vector<const Change*> reverse;
-    reverse.reserve(changes.size());
-    for (const auto& change : changes) reverse.push_back(&change);
-    std::sort(reverse.begin(), reverse.end(), [&](const auto* a, const auto* b) { return order(*a, true) < order(*b, true); });
-    const auto predicate_end = [&](std::size_t first, Id predicate) {
-        auto end = first;
-        while (end < changes.size() && changes[end].triple[1] == predicate) ++end;
-        return end;
-    };
-    const auto delta_sum = [](std::span<const Change> group) {
-        return std::accumulate(group.begin(), group.end(), std::int64_t{0},
-                               [](auto sum, const auto& change) { return sum + change.delta; });
-    };
-    const auto all = std::span<const Change>(changes);
     auto predicates = disk.count(Disk::Buckets);
     for (std::size_t i = 0; i < changes.size();) {
-        const auto predicate = changes[i].triple[1];
-        const auto end = predicate_end(i, predicate);
+        const auto predicate = changes.at(i).triple[1];
+        const auto [end, delta] = group(i, predicate);
         const auto before = disk.bucket(predicate)[1];
-        const auto after = quantity(before, delta_sum(all.subspan(i, end - i)));
+        const auto after = quantity(before, delta);
         predicates = quantity(predicates, int(after != 0) - int(before != 0));
         i = end;
     }
@@ -1352,14 +1418,14 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
             ++emitted;
             if (pairs.size() == Graph::block_rows) flush();
         };
+        auto& lane = reversed ? reverse : changes;
         while (existing || first < end) {
-            if (first == end || (existing && as_pair(triple) <
-                as_pair((reversed ? reverse[first]->triple : changes[first].triple)))) {
+            const auto change = first < end ? lane.at(first) : CheckpointChange{};
+            if (first == end || (existing && as_pair(triple) < as_pair(change.triple))) {
                 emit(as_pair(triple));
                 existing = cursor.next(triple);
                 continue;
             }
-            const auto& change = reversed ? *reverse[first] : changes[first];
             const auto pair = as_pair(change.triple);
             ++first;
             if (existing && as_pair(triple) == pair) {
@@ -1382,7 +1448,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     Id previous_predicate = 0;
     std::uint64_t total = 0;
     for (std::size_t first = 0; bucket_index < disk.count(Disk::Buckets) || first < changes.size();) {
-        const auto next = first < changes.size() ? changes[first].triple[1] : std::numeric_limits<Id>::max();
+        const auto next = first < changes.size() ? changes.at(first).triple[1] : std::numeric_limits<Id>::max();
         if (bucket_index < disk.count(Disk::Buckets) && (record[0] == 0 || record[0] > base_terms ||
             record[1] == 0 || record[1] > disk.triples)) invalid("invalid checkpoint input bucket");
         const Id predicate = bucket_index < disk.count(Disk::Buckets)
@@ -1390,8 +1456,8 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         if (predicate <= previous_predicate) invalid("checkpoint predicates are out of order");
         previous_predicate = predicate;
         const auto before = record[0] == predicate ? record[1] : 0;
-        const auto end = predicate_end(first, predicate);
-        const auto count = quantity(before, delta_sum(all.subspan(first, end - first)));
+        const auto [end, delta] = group(first, predicate);
+        const auto count = quantity(before, delta);
         if (count != 0) {
             if (count > graph.size() - total) invalid("checkpoint triple count overflow");
             total += count;
@@ -1453,24 +1519,29 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     table(Disk::Chunks, [&] { chunks.append_to(out); return chunks.size(); });
 
     const auto postings = [&](Disk::Table index, std::size_t endpoint) {
-        const auto key = [&](const Change& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
-        std::sort(changes.begin(), changes.end(), [&](const auto& a, const auto& b) { return key(a) < key(b); });
+        const auto key = [&](const CheckpointChange& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
+        changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining);
         const Pair sentinel{0, 0};
         auto read = [&](std::uint64_t i) { return i < disk.count(index) ? disk.record(index, i) : Record{}; };
         auto previous = sentinel;
         std::uint64_t records = 0, degrees = 0, i = 0;
         auto existing = read(i);
-        for (auto fresh = changes.begin(); i < disk.count(index) || fresh != changes.end();) {
+        for (std::size_t fresh = 0; i < disk.count(index) || fresh < changes.size();) {
             if (i < disk.count(index) && (existing[0] == 0 || existing[0] > base_terms || existing[1] == 0 ||
                 existing[1] > base_terms || existing[2] == 0 || existing[2] > base_terms)) invalid("checkpoint input posting");
             const Pair old{static_cast<Id>(existing[0]), static_cast<Id>(existing[1])};
-            const Pair current = old == sentinel ? key(*fresh) :
-                fresh == changes.end() ? old : std::min(old, key(*fresh));
+            const Pair current = old == sentinel ? key(changes.at(fresh)) :
+                fresh == changes.size() ? old : std::min(old, key(changes.at(fresh)));
             if (current <= previous) invalid("checkpoint postings are out of order");
             previous = current;
             const auto before = current == old ? existing[2] : 0;
             std::int64_t delta = 0;
-            while (fresh != changes.end() && key(*fresh) == current) delta += (fresh++)->delta;
+            while (fresh < changes.size()) {
+                const auto change = changes.at(fresh);
+                if (key(change) != current) break;
+                delta += change.delta;
+                ++fresh;
+            }
             const auto degree = quantity(before, delta);
             if (degree != 0) {
                 if (degree > term_count || degree > total - degrees) invalid("invalid checkpoint degree");

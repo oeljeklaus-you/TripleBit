@@ -165,7 +165,7 @@ checks the WAL segment size, the unchanged base after commit, the recovered
 subjects with multiplicities and the verified snapshot after checkpoint. This
 fixture exercises large serialized batches with a relatively small overlay.
 
-Run this case alone with `python3 tests/benchmark_disk.py build/triplebit --wal-only`.
+Run both WAL fixtures with `python3 tests/benchmark_disk.py build/triplebit --wal-only`.
 Linux runs it with eviction advice and with warmed files. On macOS arm64 one
 warm run measured the following end-to-end times and process peaks.
 
@@ -174,3 +174,16 @@ warm run measured the following end-to-end times and process peaks.
 | Commit | 0.246 | 1.95 |
 | Reopen and query | 0.226 | 2.11 |
 | Checkpoint | 0.235 | 2.17 |
+
+The second fixture inserts 50,000 distinct triples with 100,000 new endpoint
+terms into a one-triple base. Its 1,777,780-byte input is committed, replayed
+and checkpointed with a 1 MiB engine workspace. The test compares every
+projected subject/object pair and its multiplicity before and after checkpoint.
+One Linux run measured the following end-to-end times and process peaks.
+Eviction advice is applied before each measured operation on the indicated run.
+
+| Operation | Eviction-advised seconds | Eviction-advised peak RSS (MiB) | Warm seconds | Warm peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Commit | 0.807 | 17.05 | 0.801 | 22.95 |
+| Reopen and query | 0.734 | 17.05 | 0.679 | 22.95 |
+| Checkpoint | 2.127 | 22.93 | 2.056 | 24.20 |
