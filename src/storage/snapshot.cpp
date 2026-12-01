@@ -2126,6 +2126,59 @@ struct DatasetHead {
     }
 };
 
+// A graph first written before HEAD publication, or removed by a later
+// generation, may have no live catalog entry when vacuum next runs.
+using GraphOwners = std::set<std::pair<std::uint64_t, std::uint64_t>>;
+constexpr std::string_view owner_magic = "TBOWNER1";
+
+GraphOwners read_graph_owners(const std::filesystem::path& root, const Identity& anchor) {
+    const int raw = ::open((root / "GRAPH-OWNERS").c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (raw < 0 && errno == ENOENT) return {};
+    Descriptor fd(raw, "open dataset graph ownership file");
+    struct stat info {};
+    if (::fstat(fd.get(), &info) != 0) io_error("stat dataset graph ownership file");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("invalid dataset graph ownership file");
+    auto file = stream(fd, "rb");
+    Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
+    if (input.text(owner_magic.size()) != owner_magic || input.number<std::uint64_t>() != anchor.high ||
+        input.number<std::uint64_t>() != anchor.low) invalid("mismatched dataset graph ownership file");
+    GraphOwners owners;
+    const auto count = input.varint();
+    if (!count) invalid("empty dataset graph ownership file");
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const auto high = input.number<std::uint64_t>();
+        const auto low = input.number<std::uint64_t>();
+        if ((!high && !low) || !owners.emplace(high, low).second) invalid("invalid recorded graph identity");
+    }
+    input.finish(false);
+    return owners;
+}
+
+void remember_graph_owners(const std::filesystem::path& root, int directory, const Identity& anchor,
+                           const GraphOwners& additional) {
+    if (additional.empty()) return;
+    auto owners = read_graph_owners(root, anchor);
+    const auto before = owners.size();
+    owners.insert(additional.begin(), additional.end());
+    if (owners.size() == before) return;
+    TemporaryPath temp(root, identity_generation(anchor));
+    Descriptor fd(temp.create(), "create dataset graph ownership file");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(owner_magic.data(), owner_magic.size());
+    out.number(anchor.high);
+    out.number(anchor.low);
+    out.varint(owners.size());
+    for (const auto& [high, low] : owners) {
+        out.number(high);
+        out.number(low);
+    }
+    out.finish();
+    sync_and_close(file);
+    temp.replace(root / "GRAPH-OWNERS");
+    if (::fsync(directory) != 0) io_error("sync dataset graph ownership file");
+}
+
 std::string dataset_id() {
     const auto identity = new_identity();
     return std::to_string(identity.high) + "-" + std::to_string(identity.low);
@@ -2289,6 +2342,11 @@ struct DatasetStore::Transaction::State {
     detail::DatasetHead head;
     std::map<std::string, GraphChange> changes;
     Store::UpdateResult result;
+
+    void create_graph(const std::string& name) {
+        head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
+        changes.try_emplace(name);
+    }
 };
 
 void DatasetStore::create(const std::filesystem::path& directory, const Dataset& initial) {
@@ -2332,7 +2390,16 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
         live.insert(entry.base);
         live.insert(entry.segments.begin(), entry.segments.end());
     }
-    return detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live);
+    const auto owners = detail::read_graph_owners(root, head.graphs.at("").identity);
+    for (const auto& [high, low] : owners)
+        graph_ids.insert(detail::graph_id({high, low, 1}));
+    const auto removed = detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live);
+    // reclaim_dataset_files has synced all removals. Live IDs are covered by HEAD.
+    if (!owners.empty()) {
+        if (::unlinkat(writer.parent_fd(), "GRAPH-OWNERS", 0) != 0) detail::io_error("remove dataset graph ownership file");
+        if (::fsync(writer.parent_fd()) != 0) detail::io_error("sync vacuumed dataset graph ownership file");
+    }
+    return removed;
 }
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace) {
@@ -2472,6 +2539,12 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
         };
         for (auto& op : operations) {
             using Scope = detail::UpdateOperation::Scope;
+            if (op.action == detail::UpdateOperation::Action::Create) {
+                const auto& name = op.writes.begin()->first;
+                if (!state_->head.graphs.contains(name)) state_->create_graph(name);
+                else if (!op.silent) throw std::invalid_argument("dataset graph already exists: " + name);
+                continue;
+            }
             if (op.scope != Scope::Graph) {
                 const auto block = std::move(op.writes.begin()->second);
                 for (const auto& [name, entry] : state_->head.graphs) {
@@ -2500,17 +2573,27 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
 Store::UpdateResult DatasetStore::Transaction::commit() {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     const auto state = std::move(state_);
-    if (state->result.deleted == 0 && state->result.inserted == 0) return state->result;
+    detail::GraphOwners owners;
+    for (const auto& [name, entry] : state->head.graphs)
+        if (entry.base.empty()) owners.emplace(entry.identity.high, entry.identity.low);
+    if (state->result.deleted == 0 && state->result.inserted == 0 && owners.empty()) return state->result;
     const auto path = state->root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
     if (detail::read_dataset_head(path).id != state->head.id) {
         throw std::runtime_error("dataset transaction conflict: head changed after begin");
     }
     state->head.id = detail::dataset_id();
+    if (state->head.vacuumable)
+        detail::remember_graph_owners(state->root, lock.parent_fd(), state->head.graphs.at("").identity, owners);
     std::size_t ordinal = 0;
     for (const auto& [name, change] : state->changes) {
-        if (change.batches.empty()) continue;
         auto& graph = state->head.graphs.at(name);
+        if (graph.base.empty()) {
+            graph.base = "graph-" + state->head.component_stem(graph.identity, ordinal++) + ".tb";
+            detail::Snapshot::publish(change.graph, state->root / graph.base, lock.parent_fd(), graph.identity, true);
+            continue;
+        }
+        if (change.batches.empty()) continue;
         auto filename = "delta-" + state->head.component_stem(graph.identity, ordinal++) + ".txn";
         detail::publish_segment(state->root / filename, detail::identity_generation(graph.identity),
                                 graph.segments.size() + 1, change.batches, true);

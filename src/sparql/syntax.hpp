@@ -32,6 +32,8 @@ struct UpdateOperation {
     std::string read_graph;
     enum class Scope { Graph, Named, All };
     Scope scope = Scope::Graph;
+    enum class Action { Modify, Create };
+    Action action = Action::Modify;
     bool silent = false;
     bool reads_named = false;
 };

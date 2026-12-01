@@ -146,8 +146,8 @@ all base and delta files.
 
 `DatasetStore` currently supports creating a dataset at a new directory,
 opening an eager read view, and applying N-Triples edits and SPARQL Update
-requests to existing graphs in one transaction. The graph catalog is fixed at
-creation. Each operation sees earlier staged edits. The transaction publishes
+requests in one transaction. CREATE GRAPH adds a new named graph and may be
+followed by writes in the same transaction. Each operation sees earlier staged edits. The transaction publishes
 all affected graphs through one catalog replacement. One DATA operation can
 insert or delete triples in the default graph and several named graphs.
 
@@ -176,7 +176,11 @@ Vacuum verifies all live bases, indexes and WAL chains, one graph at a time
 in memory. It syncs the current catalog directory, removes unreferenced
 regular files bearing a resident graph's ID and a recognized component or
 temporary filename, and syncs the directory again. A successful call returns
-the number of files removed. After an interruption, rerun the command.
+the number of component files removed. On v2, CREATE records new graph IDs
+in a checksummed GRAPH-OWNERS file bound to the permanent default graph
+before publishing their bases. This lets vacuum reclaim unpublished graphs
+after an interruption. Vacuum removes this metadata after syncing component
+cleanup. Rerun vacuum after an interruption.
 
 New and restored datasets use a v2 catalog (`TBDSET02`). Existing v1 catalogs
 remain readable and writable. To enable vacuum on a v1 dataset, run

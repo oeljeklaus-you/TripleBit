@@ -367,7 +367,9 @@ default graph, a fixed GRAPH IRI, or a WITH graph. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template
 GRAPH can direct writes to a different existing graph. Each read sees earlier
 edits, including changes staged by the N-Triples API. An error rolls back the
-whole transaction. CLEAR NAMED clears all named graphs and CLEAR ALL clears
+whole transaction. CREATE GRAPH registers an empty named graph even if a
+request writes zero triples. CREATE SILENT GRAPH skips an existing graph.
+CLEAR NAMED clears all named graphs and CLEAR ALL clears
 the default and named graphs. Both preserve the graph names. CLEAR SILENT
 GRAPH skips missing graphs. Managed requests
 support multiple fixed targets within a single INSERT DATA or DELETE DATA

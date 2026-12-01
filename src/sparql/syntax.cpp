@@ -422,7 +422,12 @@ public:
                 if (!is("DELETE") && !is("INSERT")) lexer_.fail("WITH requires DELETE or INSERT templates");
             }
             const bool clear = take("CLEAR");
-            if (clear || take("DROP")) {
+            if (targets == detail::UpdateTargets::Dataset && take("CREATE")) {
+                op.action = detail::UpdateOperation::Action::Create;
+                op.silent = take("SILENT");
+                expect("GRAPH");
+                op.writes.try_emplace(dataset_iri("CREATE GRAPH"));
+            } else if (clear || take("DROP")) {
                 op.silent = take("SILENT");
                 if (clear && targets == detail::UpdateTargets::Dataset && (is("NAMED") || is("ALL"))) {
                     op.scope = is("NAMED") ? detail::UpdateOperation::Scope::Named : detail::UpdateOperation::Scope::All;

@@ -1736,6 +1736,59 @@ void managed_dataset_sparql_updates() {
     require(noop.commit().deleted == 0 && read(root / "HEAD") == head, "silent clear of absent graph is a no-op");
 }
 
+void managed_create_graph() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    DatasetStore::create(path, Dataset(triplebit::Store{}));
+    const auto before = read(path / "HEAD");
+    const auto create = [&] {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream request("CREATE GRAPH <new>; CREATE GRAPH <empty>; "
+                                   "INSERT DATA { GRAPH <new> { <s> <p> <o> } }; CREATE SILENT GRAPH <new>");
+        tx.apply_sparql(request);
+        require(dataset_contents(tx.view())[2] == Rows{{"<empty>"}, {"<new>"}}, "new graph names are transaction-local");
+        tx.commit();
+    };
+    crash_at(RecoveryStage::DatasetBeforePublish, create);
+    require(read(path / "HEAD") == before && dataset_contents(DatasetStore::open(path))[2].empty(),
+            "crash before CREATE publication leaves no new graph");
+    require(DatasetStore::vacuum(path) >= 2 && DatasetStore::vacuum(path) == 0,
+            "vacuum recognizes unpublished graph bases after a killed creator");
+    auto old = DatasetStore::begin(path);
+    crash_at(RecoveryStage::DatasetPublished, create);
+    require(dataset_contents(old.view())[2].empty(), "old catalog excludes both new graphs");
+    const auto after = dataset_contents(DatasetStore::open(path));
+    require(after[2] == Rows{{"<empty>"}, {"<new>"}} && after[1] == Rows{{"<new>", "<s>", "<p>", "<o>"}},
+            "reopened catalog contains the empty graph and new graph data");
+    old.rollback();
+    auto duplicate = DatasetStore::begin(path);
+    std::istringstream fail("CREATE GRAPH <never>; CREATE GRAPH <new>");
+    require_error<std::invalid_argument>([&] { duplicate.apply_sparql(fail); }, "duplicate CREATE aborts prior staged creation");
+    require(dataset_contents(DatasetStore::open(path)) == after, "rejected CREATE leaves catalog unchanged");
+    auto empty_only = DatasetStore::begin(path);
+    std::istringstream empty("CREATE GRAPH <alone>");
+    empty_only.apply_sparql(empty);
+    require(empty_only.commit().inserted == 0 && dataset_contents(DatasetStore::open(path))[2].size() == 3,
+            "CREATE with zero triple edits still commits its catalog");
+    const auto head = read(path / "HEAD");
+    auto silent = DatasetStore::begin(path);
+    std::istringstream noop("CREATE SILENT GRAPH <alone>");
+    silent.apply_sparql(noop);
+    silent.commit();
+    require(read(path / "HEAD") == head, "silent duplicate preserves generation");
+    const auto ledger = read(path / "GRAPH-OWNERS");
+    auto broken = ledger;
+    broken.back() ^= 1;
+    write(path / "GRAPH-OWNERS", broken);
+    require_error([&] { DatasetStore::vacuum(path); }, "damaged graph ownership file blocks vacuum");
+    write(path / "GRAPH-OWNERS", ledger);
+    require(DatasetStore::vacuum(path) == 0 && !std::filesystem::exists(path / "GRAPH-OWNERS"),
+            "vacuum retires ownership metadata after syncing cleanup");
+}
+
 void managed_named_where() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -3328,6 +3381,7 @@ int main(int argc, char** argv) {
         managed_update_sources();
         managed_multi_target_templates();
         managed_named_where();
+        managed_create_graph();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_dataset_vacuum();
