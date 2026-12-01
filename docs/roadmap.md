@@ -25,7 +25,7 @@ The P0–P5 acceptance record below belongs to [v0.1.0](https://github.com/oelje
 | S5 · next | SHACL validation for minCount, maxCount, datatype and class, offline and at transaction commit. | Test conforming and violating graphs, validate RDF reports including focus node and result path where applicable, and prove a failed validation rolls back the entire transaction. Publish the supported subset. |
 | S6 · next | Shortest paths, neighborhoods bounded by predicate, direction and depth, and a lightweight graph workbench. | Verify path lengths and RDF evidence on ties, cycles and disconnected graphs. In the workbench, run SPARQL, view EXPLAIN, click to expand a node, and inspect the returned path statements. |
 
-S1 in progress. Bounded concurrent HTTP admission, serialized service writes, an overload counter and SDK regressions are present. Requests still launch CLI processes. The resident engine and mixed-workload acceptance remain open.
+S1 in progress. Bounded concurrent HTTP admission, serialized service writes, an overload counter and SDK regressions are present. Workers reuse resident engines and refresh v5 views on publication; tests cover external commits, deadlines, replacement of a dead worker and shutdown. The 16-reader mixed-workload acceptance remains open.
 
 Publish the v0.2 and v0.3 acceptance summaries against their tested commits. Reassess read replicas, point-in-time recovery and partitioning when measured capacity or availability needs justify them.
 

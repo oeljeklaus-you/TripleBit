@@ -11,7 +11,7 @@ PYTHONPATH=python python3 -m triplebit_http.server graph.tb --binary build/tripl
 ```
 
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
-operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each request still opens a CLI process. Reads may overlap, and updates made by this service execute one at a time. At capacity a new connection receives HTTP 503 (`busy`) before its body is read.
+operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity a new connection receives HTTP 503 (`busy`) before its body is read.
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,
@@ -67,7 +67,7 @@ for end-to-end p95 in seconds.
 | --- | --- |
 | `triplebit_rejected_connections_total` | Connections rejected before request parsing because the worker queue was full |
 | `triplebit_errors_total` | SPARQL requests returning HTTP 4xx or 5xx |
-| `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest completed engine child |
+| `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest observed engine child, including live workers after responses |
 | `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Physical WAL directory file bytes, and number of transaction segment files at scrape time |

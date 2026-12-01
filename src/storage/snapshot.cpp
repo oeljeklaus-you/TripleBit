@@ -2993,15 +2993,28 @@ Store Store::open(const std::filesystem::path& path) {
 }
 
 Store Store::open_disk(const std::filesystem::path& path, std::size_t memory_budget) {
-    const auto target = std::filesystem::canonical(path);
+    return DiskReader(path, memory_budget).view();
+}
+
+Store DiskReader::view() {
+    const auto target = std::filesystem::canonical(path_);
     const detail::SnapshotWriterLock lock(target, LOCK_SH);
-    if (memory_budget < detail::minimum_disk_budget) {
+    if (budget_ < detail::minimum_disk_budget)
         throw std::invalid_argument("disk query budget must be at least 65536 bytes");
-    }
-    const auto journal = detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
-    auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, memory_budget, journal));
+    const auto journal = detail::journal_for(target, budget_ - detail::minimum_disk_budget);
+    // Legacy WAL has no committed head. Open it afresh on every request.
+    auto generation = journal.identity
+        ? journal.generation + ":" + detail::snapshot_generation(target) + ":" + std::to_string(journal.segments.size())
+        : std::string{};
+    const auto stats_path = target.string() + ".stats";
+    if (!generation.empty() && std::filesystem::is_regular_file(std::filesystem::symlink_status(stats_path)))
+        generation += ":" + detail::snapshot_generation(stats_path);
+    if (cached_ && !generation.empty() && generation_ == generation) return *cached_;
+    auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, budget_, journal));
     detail::Snapshot::load_statistics(*graph, target, journal);
-    return Store(std::move(graph));
+    cached_ = Store(std::move(graph));
+    generation_ = generation;
+    return *cached_;
 }
 
 std::size_t Store::analyze(const std::filesystem::path& path) {

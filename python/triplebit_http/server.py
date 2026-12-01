@@ -1,6 +1,6 @@
 """Optional loopback HTTP endpoint backed by the installed TripleBit CLI."""
 from concurrent.futures import ThreadPoolExecutor
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, get_ident
 import argparse
 import json
 import re
@@ -21,6 +21,20 @@ class Problem(Exception):
         self.code = code
 
 
+def engine_problem(message):
+    if message.startswith("line "):
+        return Problem(400, "invalid_sparql", message)
+    if "transaction conflict" in message:
+        return Problem(409, "conflict", "snapshot changed during update")
+    if message in ("query cancelled", "query timed out"):
+        return Problem(504, "timeout", "query exceeded its time budget")
+    if message == "HTTP result exceeds 16 MiB":
+        return Problem(413, "result_too_large", "result exceeds 16 MiB")
+    if "budget exceeded" in message or "exceeds its parser workspace" in message:
+        return Problem(422, "memory_budget", "operation exceeded its workspace")
+    return Problem(500, "engine_error", "database operation failed")
+
+
 class Endpoint(HTTPServer):
     request_queue_size = 64
 
@@ -38,6 +52,8 @@ class Endpoint(HTTPServer):
             raise ValueError("workers must be positive and queue size nonnegative")
         self._slots = BoundedSemaphore(workers + queue_size)
         self._writers = Lock()
+        self._children = {}
+        self._child_lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-http")
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -72,6 +88,9 @@ class Endpoint(HTTPServer):
     def server_close(self):
         super().server_close()
         self._pool.shutdown(wait=True)
+        for child in self._children.values():
+            self._close_child(child)
+        self._children.clear()
 
     def get_request(self):
         connection, address = super().get_request()
@@ -85,47 +104,60 @@ class Endpoint(HTTPServer):
         return self._execute(update, body, output)
 
     def _execute(self, update, body, output):
-        command = "sparql-update" if update else "protocol-query"
-        argv = [self.binary, command, str(self.snapshot), "-", "--memory-mib", str(self.memory_mib)]
-        if not update:
-            argv.extend(["--timeout-ms", str(self.timeout_ms)])
-        with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as diagnostics:
-            request.write(body)
-            request.seek(0)
-            with subprocess.Popen(argv, stdin=request, stdout=subprocess.PIPE, stderr=diagnostics) as proc:
-                try:
-                    while chunk := proc.stdout.read(65536):
-                        if output.tell() + len(chunk) > 16 * 1024 * 1024:
-                            raise Problem(413, "result_too_large", "result exceeds 16 MiB")
-                        output.write(chunk)
-                    status = proc.wait()
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-                        proc.wait()
-            diagnostics.seek(0)
-            log = diagnostics.read(8192).decode("utf-8", "replace")
-        if status:
-            message = log.removeprefix("triplebit: ").strip()
-            if message.startswith("line "):
-                raise Problem(400, "invalid_sparql", message)
-            if "transaction conflict" in message:
-                raise Problem(409, "conflict", "snapshot changed during update")
-            if "query cancelled" in message:
-                raise Problem(504, "timeout", "query exceeded its time budget")
-            if "budget exceeded" in message or "exceeds its parser workspace" in message:
-                raise Problem(422, "memory_budget", "operation exceeded its workspace")
-            raise Problem(500, "engine_error", "database operation failed")
-        if update:
-            return None
-        media = re.search(r"^response_type=(\S+)$", log, re.MULTILINE)
-        if not media:
-            raise Problem(500, "engine_protocol", "incompatible TripleBit executable")
-        stats = re.search(r"^workspace=(\d+) spill=(\d+)$", log, re.MULTILINE)
-        if not stats:
-            raise Problem(500, "engine_protocol", "missing query metrics")
-        self.metrics.query_stats(int(stats[1]), int(stats[2]))
-        return media.group(1)
+        # Each HTTP pool thread owns its pipe exclusively for the life of a request.
+        owner = get_ident()
+        with self._child_lock:
+            child = self._children.get(owner)
+            if child is None or child.poll() is not None:
+                if child is not None:
+                    self._close_child(child)
+                child = subprocess.Popen(
+                    [self.binary, "protocol-worker", str(self.snapshot), "--memory-mib", str(self.memory_mib),
+                     "--timeout-ms", str(self.timeout_ms)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                self._children[owner] = child
+        try:
+            child.stdin.write((b"U " if update else b"Q ") + str(len(body)).encode() + b"\n")
+            child.stdin.write(body)
+            child.stdin.flush()
+            header = child.stdout.readline(192)
+            error = re.fullmatch(rb"ERR ([0-9]{1,4})\n", header)
+            if error:
+                length = int(error[1])
+                detail = child.stdout.read(length)
+                if len(detail) != length:
+                    raise EOFError
+                raise engine_problem(detail.decode("utf-8", "replace"))
+            reply = re.fullmatch(rb"OK ([a-z+/.-]+) (\d+) (\d+) (\d+) (\d+)\n", header)
+            if not reply or int(reply[5]) > 16 * 1024 * 1024:
+                raise ValueError("invalid engine frame")
+            media = reply[1].decode("ascii")
+            if (media == "-") != update:
+                raise ValueError("unexpected engine response")
+            remaining = int(reply[5])
+            while remaining:
+                chunk = child.stdout.read(min(65536, remaining))
+                if not chunk:
+                    raise EOFError
+                output.write(chunk)
+                remaining -= len(chunk)
+            self.metrics.query_stats(int(reply[2]), int(reply[3]), int(reply[4]))
+            return None if update else media
+        except (OSError, ValueError, EOFError) as exc:
+            with self._child_lock:
+                del self._children[owner]
+            self._close_child(child, terminate=True)
+            raise Problem(500, "engine_error", "engine connection lost; check any update before retrying") from exc
+
+    @staticmethod
+    def _close_child(child, terminate=False):
+        if terminate and child.poll() is None:
+            child.kill()
+        try:
+            child.stdin.close()
+        except BrokenPipeError:
+            pass
+        child.stdout.close()
+        child.wait()
 
 
 class Handler(BaseHTTPRequestHandler):

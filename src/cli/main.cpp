@@ -10,8 +10,10 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <sys/resource.h>
 
 namespace {
 
@@ -378,6 +380,85 @@ void transaction(const char* path, std::istream& script, const QueryOptions& opt
     }
 }
 
+struct ProtocolResult {
+    const char* media;
+    std::size_t workspace;
+    std::uint64_t spill;
+};
+
+template<class Write>
+ProtocolResult protocol_query(const triplebit::Dataset& store, const triplebit::Query& query,
+                              std::size_t threads, std::stop_token stop, Write write) {
+    using Form = triplebit::Query::Form;
+    const bool ask = query.form == Form::Ask;
+    if (query.form == Form::Select) {
+        for (std::size_t i = 0; i < query.projection.size(); ++i) {
+            write(i ? "\t?" : "?");
+            write(query.projection[i]);
+        }
+        write("\n");
+    }
+    const auto profile = store.profile(query, [&](const triplebit::Store::Row& row) {
+        if (ask) return;
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            if (i) write(query.returns_graph() ? " " : "\t");
+            write(row[i]);
+        }
+        write(query.returns_graph() ? " .\n" : "\n");
+    }, threads, stop);
+    if (ask) write(profile.output_rows ? "{\"head\":{},\"boolean\":true}\n" : "{\"head\":{},\"boolean\":false}\n");
+    const auto& a = profile.algebra;
+    const auto spill = a.sort_spill_bytes + a.group_spill_bytes + a.aggregate_distinct_spill_bytes +
+        a.aggregate_replay_spill_bytes + a.construct_spill_bytes + a.describe_resource_sort.bytes + a.describe_graph_sort.bytes;
+    return {ask ? "application/sparql-results+json" : query.returns_graph() ? "application/n-triples" :
+                "text/tab-separated-values", a.peak_workspace_bytes, spill};
+}
+
+void protocol_worker(const char* path, const QueryOptions& options) {
+    if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
+    triplebit::DiskReader reader(path, options.memory);
+    std::string header;
+    while (std::getline(std::cin, header)) {
+        if (header.size() < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
+            throw std::runtime_error("invalid worker frame");
+        const auto length = std::string_view(header).substr(2);
+        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024, "invalid worker request size");
+        std::string body(size, '\0');
+        if (!std::cin.read(body.data(), body.size())) throw std::runtime_error("truncated worker frame");
+        try {
+            std::istringstream request(std::move(body));
+            std::string output;
+            ProtocolResult result{"-", 0, 0};
+            if (header[0] == 'U') {
+                triplebit::Store::sparql_update(path, request, options.memory);
+            } else {
+                const auto query = triplebit::parse_query(request);
+                const triplebit::Dataset dataset(reader.view());
+                with_deadline(options.timeout, [&](std::stop_token stop) {
+                    result = protocol_query(dataset, query, options.threads, stop, [&](std::string_view part) {
+                        if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
+                        output.append(part);
+                    });
+                });
+            }
+            struct rusage usage{};
+            if (::getrusage(RUSAGE_SELF, &usage) != 0) throw std::runtime_error("cannot read engine RSS");
+#ifdef __APPLE__
+            const auto rss = static_cast<std::uint64_t>(usage.ru_maxrss);
+#else
+            const auto rss = static_cast<std::uint64_t>(usage.ru_maxrss) * 1024;
+#endif
+            std::cout << "OK " << result.media << ' ' << result.workspace << ' ' << result.spill << ' '
+                      << rss << ' ' << output.size() << '\n' << output;
+        } catch (const std::exception& error) {
+            const auto message = std::string_view(error.what()).substr(0, 8192);
+            std::cout << "ERR " << message.size() << '\n' << message;
+        }
+        std::cout.flush();
+        if (!std::cout) throw std::runtime_error("worker response write failed");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -385,6 +466,8 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
+        } else if (command == "protocol-worker" && argc >= 3) {
+            protocol_worker(argv[2], query_options(argc, argv, 3, true));
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {
@@ -563,24 +646,10 @@ int main(int argc, char** argv) {
                 } else {
                     with_deadline(options.timeout, [&](std::stop_token stop) {
                         if (command == "protocol-query") {
-                            const bool ask = query.form == triplebit::Query::Form::Ask;
-                            const char* media = ask ? "application/sparql-results+json" :
-                                                query.returns_graph() ? "application/n-triples" : "text/tab-separated-values";
-                            if (query.form == triplebit::Query::Form::Select) {
-                                for (std::size_t i = 0; i < query.projection.size(); ++i)
-                                    std::cout << (i ? "\t?" : "?") << query.projection[i];
-                                std::cout << '\n';
-                            }
-                            const auto emit = ask ? +[](const triplebit::Store::Row&) {} :
-                                              query.returns_graph() ? print_triple : print_row;
-                            const auto profile = store.profile(query, emit, threads, stop);
-                            if (ask) std::cout << "{\"head\":{},\"boolean\":" << (profile.output_rows ? "true" : "false") << "}\n";
-                            const auto& a = profile.algebra;
-                            const auto spill = a.sort_spill_bytes + a.group_spill_bytes + a.aggregate_distinct_spill_bytes +
-                                a.aggregate_replay_spill_bytes + a.construct_spill_bytes +
-                                a.describe_resource_sort.bytes + a.describe_graph_sort.bytes;
-                            std::cerr << "workspace=" << a.peak_workspace_bytes << " spill=" << spill << '\n';
-                            std::cerr << "response_type=" << media << '\n';
+                            const auto result = protocol_query(store, query, threads, stop,
+                                [](std::string_view text) { std::cout << text; });
+                            std::cerr << "workspace=" << result.workspace << " spill=" << result.spill << '\n'
+                                      << "response_type=" << result.media << '\n';
                         } else if (command == "profile") {
                             const auto emit = query.returns_graph() ? print_triple : print_row;
                             const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)

@@ -310,11 +310,24 @@ public:
     std::uint64_t size() const;
 
 private:
+    friend class DiskReader;
     friend class Dataset;
     friend class DatasetStore;
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 
     std::shared_ptr<const detail::Graph> graph_;
+};
+
+// A single reader reuses its immutable disk view until the snapshot or committed WAL changes.
+class DiskReader {
+public:
+    DiskReader(std::filesystem::path path, std::size_t budget) : path_(std::move(path)), budget_(budget) {}
+    Store view();
+private:
+    std::filesystem::path path_;
+    std::size_t budget_;
+    std::string generation_;
+    std::optional<Store> cached_;
 };
 
 // A query dataset uses one default snapshot and zero or more named snapshots.

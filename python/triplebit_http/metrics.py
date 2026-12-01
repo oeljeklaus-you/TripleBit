@@ -14,6 +14,7 @@ class Metrics:
         self._lock = Lock()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
+        self.child_peak = 0
         self.rejected_connections = 0
         self.duration = 0.0
         self.buckets = [0] * len(self.bounds)
@@ -30,8 +31,9 @@ class Metrics:
         with self._lock:
             self.rejected_connections += 1
 
-    def query_stats(self, workspace, spill):
+    def query_stats(self, workspace, spill, rss):
         with self._lock:
+            self.child_peak = max(self.child_peak, rss)
             self.workspace_peak = max(self.workspace_peak, workspace)
             self.spill += spill
 
@@ -60,7 +62,7 @@ class Metrics:
             ("errors_total", "counter", self.errors),
             ("uptime_seconds", "gauge", time.monotonic() - self.started),
             ("process_peak_rss_bytes", "gauge", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale),
-            ("child_peak_rss_bytes", "gauge", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * scale),
+            ("child_peak_rss_bytes", "gauge", max(self.child_peak, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * scale)),
             ("query_workspace_peak_bytes", "gauge", self.workspace_peak),
             ("query_spill_bytes_total", "counter", self.spill),
             ("wal_bytes", "gauge", wal_bytes),

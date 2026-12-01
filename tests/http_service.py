@@ -105,6 +105,42 @@ def concurrent_clients(binary, directory):
         assert len(client.query("SELECT ?s { ?s <done> <yes> }").rows) == 16
 
 
+def resident_engine(binary, directory):
+    from unittest.mock import patch
+    from triplebit_http import Client
+    db = directory / "resident.tb"
+    rows = "".join(f"<s{i}> <p> <o> .\n" for i in range(2000))
+    subprocess.run([binary, "build", "-", db], input=rows.encode(), check=True)
+    workers = []
+    popen = subprocess.Popen
+
+    def track(argv, *args, **kwargs):
+        child = popen(argv, *args, **kwargs)
+        if argv[1] == "protocol-worker":
+            workers.append(child)
+        return child
+
+    with patch("subprocess.Popen", side_effect=track):
+        with serving(binary, db, True, workers=1, timeout_ms=10) as url:
+            client = Client(url)
+            def visible():
+                return client.query("ASK { <external> <p> <o> }")
+            assert not visible()
+            subprocess.run([binary, "insert", db, "-"], input=b"<external> <p> <o> .", check=True)
+            assert visible()
+            subprocess.run([binary, "checkpoint", db], check=True)
+            assert visible()
+            expect_error(lambda: client.query("SELECT ?s ?t { ?s <p> ?a . ?t <p> ?b }"), 504, "timeout")
+            assert visible()
+            client.update("DELETE DATA { <external> <p> <o> }")
+            assert not visible()
+            assert len(workers) == 1
+            workers[0].kill()
+            workers[0].wait(timeout=5)
+            assert not visible() and len(workers) == 2
+        assert all(worker.poll() is not None for worker in workers)
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -143,4 +179,5 @@ if __name__ == "__main__":
         exercise(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
+        resident_engine(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")
