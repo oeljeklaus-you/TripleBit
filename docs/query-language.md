@@ -366,7 +366,11 @@ different existing graphs in successive operations. Each operation targets the
 default graph, a fixed GRAPH IRI, or a WITH graph. WHERE sees earlier edits to
 its target, including edits made by the N-Triples API. An error rolls back the
 whole transaction. CLEAR SILENT GRAPH skips missing graphs. Managed requests
-currently require a single target per operation and do not accept USING clauses.
+support multiple fixed targets within a single INSERT DATA or DELETE DATA
+block. Repeated GRAPH blocks for the same graph share blank labels inside an
+INSERT DATA operation. A label shared by different target graphs is rejected
+because managed graphs store blank nodes in separate namespaces. WHERE
+templates currently use a single target. Managed USING clauses are pending.
 
 On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
 in explicit transaction scripts. The bounded path evaluates WHERE against

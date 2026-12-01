@@ -2435,7 +2435,7 @@ Dataset DatasetStore::Transaction::view() const {
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
-        auto operations = detail::parse_updates(request);
+        auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
         std::erase_if(operations, [&](const auto& operation) {
             return operation.silent && !state_->head.graphs.contains(operation.target_graph);
         });
@@ -2574,7 +2574,7 @@ Store::UpdateResult Store::Transaction::apply_sparql(std::istream& request, cons
         }
         auto canonical = detail::canonical_term(graph);
         if (canonical) graph = *canonical;
-        const auto operations = detail::parse_updates(request, parser_workspace);
+        const auto operations = detail::parse_updates(request, detail::UpdateTargets::SingleGraph, parser_workspace);
         for (const auto& operation : operations) {
             if (operation.target_graph != graph) {
                 throw std::invalid_argument("update write graph does not match the transaction target");

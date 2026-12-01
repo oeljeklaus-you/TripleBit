@@ -148,7 +148,8 @@ all base and delta files.
 opening an eager read view, and applying N-Triples edits and SPARQL Update
 requests to existing graphs in one transaction. The graph catalog is fixed at
 creation. Each operation sees earlier staged edits. The transaction publishes
-all affected graphs through one catalog replacement.
+all affected graphs through one catalog replacement. One DATA operation can
+insert or delete triples in the default graph and several named graphs.
 
 Run `triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]` or call
 `DatasetStore::checkpoint(directory, graph_workspace)` to consolidate the

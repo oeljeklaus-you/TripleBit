@@ -26,8 +26,9 @@ struct UpdateOperation {
     bool silent = false;
 };
 
-std::vector<UpdateOperation> parse_updates(
-    std::istream& input, std::size_t workspace = std::numeric_limits<std::size_t>::max());
+enum class UpdateTargets { SingleGraph, Dataset };
+std::vector<UpdateOperation> parse_updates(std::istream& input, UpdateTargets targets,
+                                         std::size_t workspace = std::numeric_limits<std::size_t>::max());
 
 using UpdateSelect = std::function<void(const std::string&, const Query&, const std::function<void(const Store::Row&)>&)>;
 using UpdateApply = std::function<std::uint64_t(const std::string&, std::istream&, Store::Edit)>;

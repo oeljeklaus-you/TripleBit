@@ -1657,6 +1657,28 @@ void managed_dataset_sparql_updates() {
             !current.ask(parse("ASK { ?s <urn:p> ?o }")) &&
             !current.ask(parse("ASK { GRAPH <urn:g> { ?b <urn:label> ?v } }")),
             "one dataset head publishes all graph changes while old readers stay isolated");
+    auto multi = DatasetStore::begin(root);
+    std::istringstream data(
+        "PREFIX : <urn:> INSERT DATA { :s :p :default . GRAPH :g { _:b :q :x } "
+        "GRAPH :g { _:b :r :y } :s :p :default . GRAPH :g { :s :p :named } }; "
+        "DELETE DATA { GRAPH :g { :s :p :named } :s :ready :yes }");
+    const auto counts = multi.apply_sparql(data);
+    require(counts.inserted == 4 && counts.deleted == 2, "multi-target DATA deduplicates within each graph");
+    multi.commit();
+    const auto after = DatasetStore::open(root);
+    require(after.ask(parse("PREFIX : <urn:> ASK { :s :p :default . GRAPH :g { ?b :q :x . ?b :r :y } }")) &&
+            !after.ask(parse("PREFIX : <urn:> ASK { GRAPH :g { :s :p :named } }")) &&
+            !after.ask(parse("PREFIX : <urn:> ASK { :s :ready :yes }")),
+            "multi-target DATA preserves graph membership and local blank identity across GRAPH blocks");
+    const auto captured = read(root / "HEAD");
+    for (const auto* request : {"INSERT DATA { <s> <p> <o> . GRAPH <absent> { <s> <p> <o> } }",
+                                "INSERT DATA { _:b <p> <o> . GRAPH <urn:g> { _:b <q> <v> } }"}) {
+        auto invalid = DatasetStore::begin(root);
+        std::istringstream input(request);
+        require_error<std::exception>([&] { invalid.apply_sparql(input); }, "unrepresentable DATA request fails");
+        require_error<std::logic_error>([&] { invalid.commit(); }, "failed multi-target DATA transaction is closed");
+        require(read(root / "HEAD") == captured, "failed multi-target DATA leaves all graphs untouched");
+    }
     auto noop = DatasetStore::begin(root);
     std::istringstream silent("CLEAR SILENT GRAPH <absent>");
     const auto head = read(root / "HEAD");

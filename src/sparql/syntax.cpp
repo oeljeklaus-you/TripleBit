@@ -411,7 +411,7 @@ public:
         return query;
     }
 
-    std::vector<detail::UpdateOperation> updates() {
+    std::vector<detail::UpdateOperation> updates(detail::UpdateTargets targets) {
         std::vector<detail::UpdateOperation> result;
         while (!current_.empty()) {
             lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
@@ -423,6 +423,7 @@ public:
             }
             std::optional<std::string> template_target;
             auto match_graph = op.target_graph;
+            bool data = false;
             const bool clear = take("CLEAR");
             if (clear || take("DROP")) {
                 op.silent = take("SILENT");
@@ -438,14 +439,19 @@ public:
                 op.where->patterns.push_back(std::move(all));
                 op.where->projection = {"s", "p", "o"};
             } else if (take("INSERT")) {
-                const bool data = take("DATA");
-                if (data && !op.target_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
-                op.insert = parse_update_template(!data, true, op.target_graph, template_target);
-                if (!data) op.where = update_where();
+                data = take("DATA");
+                if (data) {
+                    if (!op.target_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
+                    parse_data(true, targets, result);
+                } else {
+                    op.insert = parse_update_template(true, true, op.target_graph, template_target);
+                    op.where = update_where();
+                }
             } else if (take("DELETE")) {
-                if (take("DATA")) {
+                data = take("DATA");
+                if (data) {
                     if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
-                    op.remove = parse_update_template(false, false, op.target_graph, template_target);
+                    parse_data(false, targets, result);
                 } else if (take("WHERE")) {
                     if (!op.target_graph.empty()) lexer_.fail("WITH requires DELETE or INSERT templates");
                     reset_variables();
@@ -468,7 +474,7 @@ public:
                 (op.where->group || !op.where->patterns.empty())) {
                 lexer_.fail("WHERE reads a different graph than the write target; specify USING");
             }
-            result.push_back(std::move(op));
+            if (!data) result.push_back(std::move(op));
             if (current_.empty()) break;
             expect(";");
         }
@@ -603,30 +609,73 @@ private:
         return patterns;
     }
 
-    std::vector<Query::Pattern> update_patterns(const Query::Group& root, bool variables,
-                                                std::string_view fallback, std::optional<std::string>& target) {
+    void visit_update_template(const Query::Group& root, bool variables, std::string_view fallback,
+                               const auto& select_target, const auto& append) {
         if (!root.filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
-        std::vector<Query::Pattern> patterns;
-        const auto select_target = [&](std::string_view graph) {
-            if (!target) target.emplace(graph);
-            else if (*target != graph) lexer_.fail("update templates must write to one graph");
-        };
-        const auto append = [&](const Query::Step& step) {
+        const auto visit = [&](const Query::Step& step) {
             validate_template_triple(step, variables);
-            patterns.push_back(step.pattern);
+            append(step.pattern);
         };
         for (const auto& step : root.steps) {
             if (step.kind != Query::Step::Kind::Graph) {
                 select_target(fallback);
-                append(step);
+                visit(step);
                 continue;
             }
             if (step.graph.variable) lexer_.fail("write GRAPH requires a fixed IRI");
             if (!step.group->filters.empty()) lexer_.fail("FILTER is not allowed in a triple template");
             select_target(step.graph.text);
-            for (const auto& triple : step.group->steps) append(triple);
+            for (const auto& triple : step.group->steps) visit(triple);
         }
+    }
+
+    std::vector<Query::Pattern> update_patterns(const Query::Group& root, bool variables,
+                                                std::string_view fallback, std::optional<std::string>& target) {
+        std::vector<Query::Pattern> patterns;
+        visit_update_template(root, variables, fallback, [&](std::string_view graph) {
+            if (!target) target.emplace(graph);
+            else if (*target != graph) lexer_.fail("update templates must write to one graph");
+        }, [&](const Query::Pattern& pattern) { patterns.push_back(pattern); });
         return patterns;
+    }
+
+    void parse_data(bool insert, detail::UpdateTargets mode, std::vector<detail::UpdateOperation>& operations) {
+        allow_blank_ = insert;
+        const auto root = group(0);
+        allow_blank_ = false;
+        const auto first = operations.size();
+        std::unordered_map<std::string_view, std::size_t> targets;
+        std::size_t selected = first;
+        visit_update_template(*root, false, {}, [&](std::string_view graph) {
+            const auto [position, added] = targets.try_emplace(graph, operations.size());
+            if (added) {
+                if (operations.size() != first) {
+                    if (mode == detail::UpdateTargets::SingleGraph) lexer_.fail("update templates must write to one graph");
+                    lexer_.charge_update(sizeof(detail::UpdateOperation) + graph.size(), 4);
+                }
+                operations.emplace_back().target_graph = graph;
+            }
+            selected = position->second;
+        }, [&](const Query::Pattern& pattern) {
+            auto& op = operations[selected];
+            (insert ? op.insert : op.remove).push_back(pattern);
+        });
+        if (operations.size() == first) operations.emplace_back();  // Empty DATA block.
+        if (!insert || targets.size() < 2) return;
+
+        // Managed graphs have separate blank-node namespaces. A shared label
+        // across targets cannot be represented as one resource in this format.
+        std::unordered_map<std::string_view, std::size_t> blanks;
+        for (auto i = first; i < operations.size(); ++i) {
+            for (const auto& pattern : operations[i].insert) {
+                for (const auto* term : {&pattern.subject, &pattern.object}) {
+                    if (!term->text.starts_with("_:")) continue;
+                    const auto [position, added] = blanks.try_emplace(term->text, i);
+                    if (added) lexer_.charge_update(sizeof(*position), 2);
+                    else if (position->second != i) lexer_.fail("DATA blank label shared across target graphs");
+                }
+            }
+        }
     }
 
     std::vector<Query::Pattern> parse_update_template(bool variables, bool blank, std::string_view fallback,
@@ -1106,8 +1155,8 @@ private:
 
 Query parse_query(std::istream& input) { return QueryParser(input).parse(); }
 
-std::vector<detail::UpdateOperation> detail::parse_updates(std::istream& input, std::size_t workspace) {
-    return QueryParser(input, workspace).updates();
+std::vector<detail::UpdateOperation> detail::parse_updates(std::istream& input, UpdateTargets targets, std::size_t workspace) {
+    return QueryParser(input, workspace).updates(targets);
 }
 
 }  // namespace triplebit
