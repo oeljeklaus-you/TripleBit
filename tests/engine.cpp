@@ -2678,6 +2678,26 @@ void bounded_writes() {
             "failed writes publish neither partial edits nor tombstones");
 }
 
+void large_wal_batch() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "long-batch.tb";
+    constexpr std::size_t budget = 256 * 1024;
+    const std::string object = "<urn:" + std::string(512, 'x') + ">";
+    std::ostringstream base, delta;
+    for (int i = 0; i < 600; ++i) {
+        base << "<urn:n" << i << "> <urn:p> " << object << " .\n";
+        delta << "<urn:n" << i << "> <urn:q> " << object << " .\n";
+    }
+    build(base.str()).save(path);
+    require(delta.str().size() > budget, "serialized WAL batch exceeds the reader budget");
+    std::istringstream changes(delta.str());
+    require(Store::edit_snapshot(path, changes, Store::Edit::Insert) == 600, "commit large WAL batch");
+    require(Store::open_disk(path, budget).size() == 1200, "stream a WAL batch larger than the budget");
+    Store::checkpoint(path, budget);
+    require(Store::verify(path) == 1200, "checkpoint streamed WAL batch");
+}
+
 void bounded_builds() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -2897,6 +2917,7 @@ int main() {
         orphan_wal_cleanup();
         transactions_and_recovery();
         bounded_writes();
+        large_wal_batch();
         bounded_checkpoints();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

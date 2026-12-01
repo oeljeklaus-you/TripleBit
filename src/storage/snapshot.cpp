@@ -277,6 +277,30 @@ private:
     Checksum checksum_;
 };
 
+// Expose exactly one WAL batch to the parser while preserving the segment checksum.
+class WalBatchBuffer final : public std::streambuf {
+public:
+    WalBatchBuffer(Reader& reader, std::uint64_t size) : reader_(reader), remaining_(size) {
+        if (size == 0) invalid("empty WAL batch");
+        reader_.require(size);
+    }
+
+protected:
+    int_type underflow() override {
+        if (remaining_ == 0) return traits_type::eof();
+        const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(remaining_, buffer_.size()));
+        reader_.bytes(buffer_.data(), count);
+        remaining_ -= count;
+        setg(buffer_.data(), buffer_.data(), buffer_.data() + count);
+        return traits_type::to_int_type(*gptr());
+    }
+
+private:
+    Reader& reader_;
+    std::uint64_t remaining_;
+    std::array<char, 4096> buffer_;
+};
+
 void write_snapshot_header(Writer& out, std::uint64_t high, std::uint64_t low,
                            std::uint64_t version, Id terms, Id predicates) {
     out.bytes(magic.data(), magic.size());
@@ -668,8 +692,8 @@ struct Snapshot {
                                     std::size_t memory_budget = 0);
 };
 
-template<class Limit, class Apply>
-void replay_journal(const Journal& journal, Limit payload_limit, Apply apply) {
+template<class Apply>
+void replay_journal(const Journal& journal, Apply apply) {
     for (const auto& [sequence, segment] : journal.segments) {
         Descriptor fd(::open(segment.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
                       "open WAL transaction");
@@ -683,7 +707,8 @@ void replay_journal(const Journal& journal, Limit payload_limit, Apply apply) {
         const std::string_view type(header.data(), header.size());
         const bool canonical = type == wal_magic;
         if ((journal.identity && !canonical) || (!canonical && type != legacy_wal_magic)) invalid("invalid WAL header");
-        if (canonical && input.text(input.number<std::uint64_t>()) != journal.generation) {
+        if (canonical && (input.number<std::uint64_t>() != journal.generation.size() ||
+                          input.text(journal.generation.size()) != journal.generation)) {
             invalid("WAL transaction belongs to a different snapshot");
         }
         if (input.number<std::uint64_t>() != sequence) invalid("invalid WAL sequence");
@@ -693,9 +718,10 @@ void replay_journal(const Journal& journal, Limit payload_limit, Apply apply) {
             const auto tag = input.number<std::uint8_t>();
             if (tag != 1 && tag != 2) invalid("unknown WAL operation");
             const auto size = input.number<std::uint64_t>();
-            payload_limit(size);
-            std::istringstream triples(input.text(size));
-            apply(triples, tag == 1 ? Store::Edit::Insert : Store::Edit::Delete, canonical);
+            WalBatchBuffer buffer(input, size);
+            std::istream triples(&buffer);
+            triples.exceptions(std::ios::badbit);
+            apply(triples, tag == 1 ? Store::Edit::Insert : Store::Edit::Delete, canonical, size);
         }
         input.finish(false);
     }
@@ -707,7 +733,7 @@ Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journa
 }
 
 Graph Snapshot::replay(Graph graph, const Journal& journal, Access access) {
-    replay_journal(journal, [](std::uint64_t) {}, [&](std::istream& triples, Store::Edit edit, bool canonical) {
+    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical, std::uint64_t) {
         if (canonical) graph.normalize_terms();
         else if (graph.canonical_terms_) invalid("legacy WAL transaction follows canonical transaction");
         graph.apply_changes(triples, edit);
@@ -1712,12 +1738,10 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
     };
     // Include the temporary segment catalogue while replay is in progress.
     for (const auto& entry : journal.segments) charge(catalogue_bytes(entry.second));
-    std::size_t batch_workspace = 0;
-    replay_journal(journal, [&](std::uint64_t bytes) {
-        if (bytes > remaining / 4) overlay_budget();
-        batch_workspace = static_cast<std::size_t>(bytes) * 4;
+    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t bytes) {
+        const auto max_token = bytes <= remaining / 4 ? static_cast<std::size_t>(bytes) : remaining / 8;
+        const auto batch_workspace = max_token * 4;
         charge(batch_workspace);
-    }, [&](std::istream& triples, Store::Edit edit, bool canonical_batch) {
         parse_triples(triples, [&](const LexicalTriple& lexical) {
             Triple triple{};
             for (std::size_t i = 0; i < triple.size(); ++i) {
@@ -1735,7 +1759,7 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                 triple[i] = id;
             }
             apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
-        });
+        }, max_token);
         remaining += batch_workspace;
     });
     graph.memory_budget_ = minimum_disk_budget + remaining;
