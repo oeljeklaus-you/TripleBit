@@ -1518,36 +1518,27 @@ std::array<Rows, 3> dataset_contents(const triplebit::Dataset& dataset) {
     return result;
 }
 
-void w3c_clear(const std::filesystem::path& suite, const std::filesystem::path& triples) {
+void w3c_update(int argc, char** argv) {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
-    const auto dataset = [&](const char* base, const char* g1, const char* g2) {
-        Dataset d(build(read(triples / base)));
-        d.add_graph("<http://example.org/g1>", build(read(triples / g1)));
-        d.add_graph("<http://example.org/g2>", build(read(triples / g2)));
-        return d;
+    if (argc < 5 || (argc - 5) % 3 != 0) throw std::invalid_argument("invalid W3C update fixture arguments");
+    const auto load = [](std::string_view file) {
+        return file == "-" ? triplebit::Store{} : build(read(std::filesystem::path(file)));
     };
-    // mf:result file assignments in W3C sparql11/clear/manifest.ttl.
-    struct Case { const char* request; const char* base; const char* g1; const char* g2; };
-    constexpr const char* base = "clear-default.nt", *g1 = "clear-g1.nt", *g2 = "clear-g2.nt", *empty = "empty.nt";
-    const Case cases[] = {
-        {"clear-default-01.ru", empty, g1, g2},
-        {"clear-graph-01.ru", base, empty, g2},
-        {"clear-named-01.ru", base, empty, empty},
-        {"clear-all-01.ru", empty, empty, empty}
-    };
-    for (const auto& test : cases) {
-        const TempDirectory temp;
-        const auto path = temp.path / "dataset";
-        DatasetStore::create(path, dataset(base, g1, g2));
-        auto tx = DatasetStore::begin(path);
-        std::istringstream request(read(suite / test.request));
-        tx.apply_sparql(request);
-        tx.commit();
-        if (dataset_contents(DatasetStore::open(path)) != dataset_contents(dataset(test.base, test.g1, test.g2)))
-            throw std::runtime_error(std::string(test.request) + ": reopened dataset differs from W3C result");
-        std::cout << test.request << ": passed\n";
+    Dataset initial(load(argv[3])), expected(load(argv[4]));
+    for (int i = 5; i < argc; i += 3) {
+        if (std::string_view(argv[i + 1]) != "-") initial.add_graph(argv[i], load(argv[i + 1]));
+        if (std::string_view(argv[i + 2]) != "-") expected.add_graph(argv[i], load(argv[i + 2]));
     }
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    DatasetStore::create(path, initial);
+    auto tx = DatasetStore::begin(path);
+    std::istringstream request(read(argv[2]));
+    tx.apply_sparql(request);
+    tx.commit();
+    if (dataset_contents(DatasetStore::open(path)) != dataset_contents(expected))
+        throw std::runtime_error(std::string(argv[2]) + ": reopened dataset differs from W3C result");
 }
 
 void managed_dataset_transactions() {
@@ -3197,11 +3188,11 @@ void bounded_checkpoints() {
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 4 && std::string_view(argv[1]) == "--w3c-clear") {
-            w3c_clear(argv[2], argv[3]);
+        if (argc > 1 && std::string_view(argv[1]) == "--w3c-update") {
+            w3c_update(argc, argv);
             return 0;
         }
-        if (argc != 1) throw std::invalid_argument("expected --w3c-clear <suite> <ntriples-dir>");
+        if (argc != 1) throw std::invalid_argument("expected --w3c-update <request> <before> <after> [graph before after] ...");
         semantics();
         diagnostics();
         predicate_matrix();

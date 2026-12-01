@@ -1,0 +1,61 @@
+{
+  "clear": [
+    {
+      "id": "dawg-clear-default-01", "request": "clear-default-01.ru",
+      "before": {"default": "clear-default.ttl", "g1": "clear-g1.ttl", "g2": "clear-g2.ttl"},
+      "after": {"default": "empty.ttl", "g1": "clear-g1.ttl", "g2": "clear-g2.ttl"}
+    },
+    {
+      "id": "dawg-clear-graph-01", "request": "clear-graph-01.ru",
+      "before": {"default": "clear-default.ttl", "g1": "clear-g1.ttl", "g2": "clear-g2.ttl"},
+      "after": {"default": "clear-default.ttl", "g1": "empty.ttl", "g2": "clear-g2.ttl"}
+    },
+    {
+      "id": "dawg-clear-named-01", "request": "clear-named-01.ru",
+      "before": {"default": "clear-default.ttl", "g1": "clear-g1.ttl", "g2": "clear-g2.ttl"},
+      "after": {"default": "clear-default.ttl", "g1": "empty.ttl", "g2": "empty.ttl"}
+    },
+    {
+      "id": "dawg-clear-all-01", "request": "clear-all-01.ru",
+      "before": {"default": "clear-default.ttl", "g1": "clear-g1.ttl", "g2": "clear-g2.ttl"},
+      "after": {"default": "empty.ttl", "g1": "empty.ttl", "g2": "empty.ttl"}
+    }
+  ],
+  "basic-update": [
+    {
+      "id": "insert-data-spo1", "request": "insert-data-spo1.ru",
+      "before": {},
+      "after": {"default": "spo.ttl"}
+    },
+    {
+      "id": "insert-data-spo-named2", "request": "insert-data-named2.ru",
+      "before": {"g1": "spo.ttl"},
+      "after": {"g1": "spo2.ttl"}
+    },
+    {
+      "id": "insert-data-spo-named3", "request": "insert-data-named1.ru",
+      "before": {"g1": "spo.ttl"},
+      "after": {"g1": "spo.ttl"}
+    },
+    {
+      "id": "insert-where-01", "request": "insert-01.ru",
+      "before": {"default": "insert-01-pre.ttl"},
+      "after": {"default": "insert-01-post.ttl"}
+    },
+    {
+      "id": "insert-where-03", "request": "insert-03.ru",
+      "before": {"default": "insert-03-pre.ttl", "g1": "insert-03-g1-pre.ttl"},
+      "after": {"default": "insert-03-post.ttl", "g1": "insert-03-g1-post.ttl"}
+    },
+    {
+      "id": "insert-where-04", "request": "insert-04.ru",
+      "before": {"default": "insert-04-pre.ttl", "g1": "insert-04-g1-pre.ttl"},
+      "after": {"default": "insert-04-post.ttl", "g1": "insert-04-g1-post.ttl"}
+    },
+    {
+      "id": "insert-using-01", "request": "insert-using-01.ru",
+      "before": {"default": "insert-using-01-pre.ttl", "g1": "insert-using-01-g1-pre.ttl", "g2": "insert-using-01-g2-pre.ttl"},
+      "after": {"default": "insert-using-01-post.ttl", "g1": "insert-using-01-g1-post.ttl", "g2": "insert-using-01-g2-post.ttl"}
+    }
+  ]
+}

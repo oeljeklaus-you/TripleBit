@@ -25,6 +25,7 @@ jobs:
           sparse-checkout: |
             sparql/sparql11/syntax-query
             sparql/sparql11/clear
+            sparql/sparql11/basic-update
             sparql/sparql11/bindings
           persist-credentials: false
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
@@ -47,12 +48,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
-          suite=build/w3c-rdf-tests/sparql/sparql11/clear
-          mkdir -p "$RUNNER_TEMP/w3c-clear"
-          for name in clear-default clear-g1 clear-g2 empty; do
-            "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/$name.ttl" > "$RUNNER_TEMP/w3c-clear/$name.nt"
-          done
-          build/triplebit_tests --w3c-clear "$suite" "$RUNNER_TEMP/w3c-clear"
+          python3 tests/w3c_updates.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11 --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           suite=build/w3c-rdf-tests/sparql/sparql11/bindings
           "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot" --output=nt "$suite/data-modifiers.ttl" > "$RUNNER_TEMP/data-modifiers.nt"
           python3 tests/w3c_modifiers.py build/triplebit "$suite" "$RUNNER_TEMP/data-modifiers.nt"
