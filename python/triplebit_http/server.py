@@ -82,15 +82,17 @@ class Endpoint(HTTPServer):
         self.timeout_ms = timeout_ms
         if workers < 1 or queue_size < 0:
             raise ValueError("workers must be positive and queue size nonnegative")
-        # Parse one control request even when every query slot is occupied.
-        self._slots = BoundedSemaphore(workers + queue_size + 1)
+        # Keep two bounded control connections available while every query
+        # slot is occupied, so consecutive cancellation requests do not race
+        # the first handler's connection teardown.
+        self._slots = BoundedSemaphore(workers + queue_size + 2)
         self.admission = BoundedSemaphore(workers + queue_size)
         self._queries = {}
         self._query_lock = Lock()
         self._writers = Lock()
         self._children = {}
         self._child_lock = Lock()
-        self._pool = ThreadPoolExecutor(max_workers=workers + queue_size + 1, thread_name_prefix="triplebit-http")
+        self._pool = ThreadPoolExecutor(max_workers=workers + queue_size + 2, thread_name_prefix="triplebit-http")
         self._engines = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-engine")
         super().__init__(("127.0.0.1", port), Handler)
 
