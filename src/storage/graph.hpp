@@ -1,6 +1,6 @@
 #pragma once
 
-#include "triplebit.hpp"
+#include <triplebit.hpp>
 
 #include <array>
 #include <map>
@@ -102,6 +102,7 @@ private:
     TripleGroups read_triples(std::istream& triples, Store::Edit edit);
     std::uint64_t apply_changes(std::istream& triples, Store::Edit edit, std::ostream* journal = nullptr);
     void rebuild_postings();
+    void normalize_terms();
     void add_bucket(Id predicate, std::vector<Pair> pairs, Direction primary, bool index = true);
     static Bucket make_bucket(std::vector<Pair>& pairs, Direction primary);
     void register_bucket(Id predicate, Bucket bucket);
@@ -119,6 +120,7 @@ private:
     Buckets buckets_;
     Postings outgoing_, incoming_;
     std::uint64_t triple_count_ = 0;
+    bool canonical_terms_ = true;
     std::shared_ptr<const Disk> disk_;
     std::size_t memory_budget_ = 0;
     using Changes = std::map<Triple, bool>;

@@ -1,13 +1,16 @@
-#include "triplebit.hpp"
+#include <triplebit.hpp>
+#include "storage/recovery_test.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <random>
 #include <set>
 #include <sstream>
@@ -33,6 +36,27 @@ void require_error(Function action, const char* message) {
         return;
     }
     throw std::runtime_error(message);
+}
+
+void crash_at(triplebit::detail::RecoveryStage stage, const auto& action) {
+    using triplebit::detail::RecoveryStage;
+    const auto pid = ::fork();
+    if (pid < 0) throw std::runtime_error("fork failed");
+    if (pid == 0) {
+        static RecoveryStage target = stage;
+        triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
+            if (point == target) ::kill(::getpid(), SIGKILL);
+        };
+        try {
+            action();
+        } catch (...) {
+            ::_exit(2);
+        }
+        ::_exit(3);
+    }
+    int status = 0;
+    require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL,
+            "worker reached the requested publication boundary");
 }
 
 triplebit::Store build(const std::string& data) {
@@ -87,6 +111,12 @@ Rows reference(const std::set<Triple>& triples, const triplebit::Query& query) {
 
 void diagnostics() {
     using Strategy = triplebit::QueryPlan::Strategy;
+    using Phase = triplebit::QueryProfile::Phase;
+    const auto complete_timing = [](const triplebit::QueryProfile& profile) {
+        const auto& timing = profile.timing;
+        return timing.elapsed_ns != 0 && timing.elapsed_ns ==
+            std::accumulate(timing.phase_ns.begin(), timing.phase_ns.end(), std::uint64_t{0});
+    };
     const auto store = build(
         "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:c> .\n"
         "<urn:b> <urn:q> <urn:d> .\n<urn:c> <urn:q> <urn:d> .\n");
@@ -105,6 +135,8 @@ void diagnostics() {
     const auto& adjacent = prof.patterns[1];
     require(prof.workers == 1 && prof.solutions == 2 && prof.output_rows == 1 &&
             rows == run(store, traversal), "profile preserves DISTINCT and reports complete bindings");
+    require(complete_timing(prof) && prof.timing.nanoseconds(Phase::Reduction) != 0 &&
+            prof.timing.nanoseconds(Phase::Join) != 0, "basic query times reduction and JOIN separately");
     require(seed.reduction.opens == 1 && seed.reduction.rows == 2 && seed.reduction.chunks == 1 &&
             adjacent.reduction.opens == 2 && adjacent.reduction.rows == 2 &&
             adjacent.reduction.chunks == 2, "semi-join reduction counts both seed scans and probes");
@@ -133,9 +165,26 @@ void diagnostics() {
     const auto zero = store.profile(parse("SELECT * { ?s ?p ?o } LIMIT 0"), {});
     require(zero.plan.strategy == Strategy::Empty && zero.solutions == 0 &&
             zero.patterns[0].probe.opens == 0, "zero limit skips all operators");
+    require(complete_timing(zero) && zero.timing.nanoseconds(Phase::Scan) == 0 &&
+            zero.timing.nanoseconds(Phase::Output) == 0, "skipped operators carry zero elapsed time");
     const auto ask = store.profile(parse("ASK { ?s <urn:p> ?o }"), {}, 8);
     require(ask.workers == 1 && ask.output_rows == 1 && ask.patterns[0].probe.rows == 1,
             "ASK profile stops after the first match");
+    const auto algebra = parse(
+        "SELECT ?s (COUNT(?o) AS ?n) { ?s <urn:p> ?o OPTIONAL { ?o <urn:q> ?end } FILTER(BOUND(?o)) } "
+        "GROUP BY ?s HAVING (COUNT(?o) > 0) ORDER BY ?s");
+    Rows grouped_rows;
+    const auto grouped = store.profile(algebra, [&](const auto& row) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        grouped_rows.emplace_back(row.begin(), row.end());
+    });
+    require(grouped_rows == run(store, algebra) && complete_timing(grouped) &&
+            grouped.timing.nanoseconds(Phase::Output) >= 2000000,
+            "algebra reports callback time once and preserves results");
+    for (const auto phase : {Phase::Planning, Phase::Scan, Phase::Optional, Phase::Filter, Phase::Group,
+                             Phase::Aggregate, Phase::Having, Phase::Sort, Phase::Project}) {
+        require(grouped.timing.nanoseconds(phase) != 0, "executed algebra phase is timed");
+    }
 
     std::ostringstream data;
     for (int i = 0; i < 8193; ++i) data << "<urn:s" << i << "> <urn:p> <urn:o> .\n";
@@ -143,6 +192,8 @@ void diagnostics() {
     const auto full = large.profile(parse("SELECT * { ?s <urn:p> ?o }"), [](const auto&) {}, 8);
     const auto workers = std::clamp(std::thread::hardware_concurrency(), 1U, 3U);
     require(full.workers == workers && full.output_rows == 8193, "scan respects the pool capacity");
+    require(complete_timing(full) && full.timing.nanoseconds(Phase::Scan) != 0,
+            "scan timing accounts for worker coordination without summing worker times");
     if (workers == 1) return;
     require(full.plan.strategy == Strategy::ParallelScan &&
             full.plan.patterns[0].so_chunks == 9 && full.patterns[0].parallel.chunks == 9 &&
@@ -225,6 +276,7 @@ void parallel_scan() {
         "SELECT ?s { ?s <p> ?o }",
         "SELECT DISTINCT ?s { ?s ?p ?o }",
         "SELECT ?o { ?s ?p ?o } LIMIT 1100",
+        "SELECT ?o { ?s ?p ?o } OFFSET 1500 LIMIT 7",
         "SELECT * { ?x ?p ?x }",
         "SELECT * { ?s <p> ?o . ?s <q> <n15000> }"
     }) {
@@ -415,7 +467,7 @@ void sparql_algebra() {
     const auto optional =
         "SELECT ?s ?l WHERE { FILTER(?n >= +.5) ?s ex:score ?n "
         "OPTIONAL { ?s ex:label ?l FILTER(langMatches(lang(?l), \"en\")) } } ORDER BY ?n";
-    require(ordered(store, optional) == Rows{{"<urn:b>", ""}, {"<urn:c>", ""}, {"<urn:a>", "\"Hello\"@EN-gb"}},
+    require(ordered(store, optional) == Rows{{"<urn:b>", ""}, {"<urn:c>", ""}, {"<urn:a>", "\"Hello\"@en-gb"}},
             "OPTIONAL preserves unbound rows and sorts a hidden numeric key");
     require(ordered(store,
         "SELECT ?s { ?s ex:score ?n OPTIONAL { ?s ex:label ?l } FILTER(!BOUND(?l) || ?n < 3) } "
@@ -424,7 +476,7 @@ void sparql_algebra() {
             "numeric value equality differs from term identity");
     require(store.ask(query("ASK { ex:a ex:time ?t FILTER(?t = \"2026-12-01T01:30:00Z\"^^xsd:dateTime) }")),
             "datetime comparison normalizes timezone");
-    require(store.ask(query("ASK { ex:a ex:label ?l FILTER(lang(?l) = \"EN-gb\" && STR(?l) = \"Hello\") }")),
+    require(store.ask(query("ASK { ex:a ex:label ?l FILTER(lang(?l) = \"en-gb\" && STR(?l) = \"Hello\") }")),
             "language and string functions");
     require(store.ask(query("ASK { FILTER(true || ?missing = 1) }")), "true OR error");
     require(!store.ask(query("ASK { FILTER(false || ?missing = 1) }")), "false OR error is filtered");
@@ -453,7 +505,7 @@ void sparql_algebra() {
         "numeric aggregate projection");
     require_error([&] { query("SELECT ?s (COUNT(*) AS ?n) { ?s ex:score ?v }"); },
                   "ungrouped projection is rejected");
-    require_error([&] { query("SELECT ?s { ?s ex:score ?v } ORDER BY ?v OFFSET 1"); },
+    require_error([&] { query("SELECT ?s { ?s ex:score ?v } HAVING ()"); },
                   "unsupported solution modifier is rejected");
     const TempDirectory temp;
     const auto path = temp.path / "algebra.tb";
@@ -463,6 +515,412 @@ void sparql_algebra() {
     const auto profile = disk.profile(query(optional), [](const auto&) {}, 8);
     require(profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra && profile.output_rows == 3 &&
             profile.workers == 1 && !profile.plan.operators.empty(), "algebra diagnostics are populated");
+    require(profile.algebra.filter_evaluations == 5 && profile.algebra.filter_passes == 4 &&
+            profile.algebra.optional_matches == 1 && profile.algebra.optional_fallbacks == 2 &&
+            profile.algebra.scans.opens != 0 && profile.algebra.sort_peak_rows == 3 &&
+            profile.algebra.peak_workspace_bytes != 0, "algebra counts filters, OPTIONAL and sort workspace");
+    const auto distinct_order =
+        "SELECT DISTINCT ?g { ?s ex:group ?g ; ex:score ?n } ORDER BY ?g ?n LIMIT 2";
+    require(ordered(disk, distinct_order) == Rows{{"<urn:g1>"}, {"<urn:g2>"}},
+            "ordered DISTINCT with LIMIT retains enough rows for deduplication");
+    const auto grouped = disk.profile(query(
+        "SELECT ?g (COUNT(*) AS ?n) { ?s ex:group ?g ; ex:score ?v } GROUP BY ?g ORDER BY DESC(?n) LIMIT 1"),
+        [](const auto&) {});
+    require(grouped.algebra.aggregate_input_rows == 3 && grouped.algebra.aggregate_groups == 2 &&
+            grouped.algebra.sort_input_rows == 2 && grouped.algebra.sort_peak_rows == 1,
+            "grouped top-k counts input rows and groups separately");
+}
+
+void having_and_trailing_values() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "modifiers.tb";
+    const auto eager = build("<urn:a> <urn:group> <urn:g1> .\n<urn:b> <urn:group> <urn:g1> .\n"
+                             "<urn:c> <urn:group> <urn:g2> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 65536);
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        for (const auto& store : {eager, disk}) {
+            if (run(store, query) != expected) throw std::runtime_error("solution modifier mismatch for " + std::string(text));
+        }
+    };
+    const std::string two = "\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const std::string one = "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const std::string aggregate =
+        "SELECT ?g (COUNT(*) AS ?n) { ?s <urn:group> ?g } GROUP BY ?g "
+        "HAVING (COUNT(DISTINCT ?s) > 1) (?g = <urn:g1>) ORDER BY ?g "
+        "VALUES ?g { <urn:g1> <urn:g1> <urn:g2> }";
+    check(aggregate, {{"<urn:g1>", two}, {"<urn:g1>", two}});
+    check("SELECT ?g (COUNT(*) AS ?n) { ?s <urn:group> ?g } GROUP BY ?g HAVING (!BOUND(?n))",
+          {{"<urn:g1>", two}, {"<urn:g2>", one}});
+    check("SELECT ?g { ?s <urn:group> ?g } GROUP BY ?g HAVING (?g = <urn:g1>)", {{"<urn:g1>"}});
+    check("SELECT ?g { ?s <urn:group> ?g } GROUP BY ?g HAVING (?g < <urn:g2>)", {});
+    check("SELECT ?g { ?s <urn:group> ?g } HAVING (BOUND(?after)) VALUES ?after { <urn:value> }", {});
+    check("SELECT * {} VALUES (?s ?o) { (<urn:new> UNDEF) (<urn:new> UNDEF) }", {{"<urn:new>", ""}, {"<urn:new>", ""}});
+    check("SELECT ?s {} ORDER BY DESC(?s) LIMIT 1 VALUES ?s { <urn:a> <urn:z> }", {{"<urn:z>"}});
+    check("SELECT ?s { ?s <urn:group> ?g } VALUES ?s { UNDEF <urn:a> }",
+          {{"<urn:a>"}, {"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}});
+    check("SELECT DISTINCT ?s { ?s <urn:group> ?g } ORDER BY ?s LIMIT 1 OFFSET 1 "
+          "VALUES ?s { <urn:a> <urn:a> <urn:c> }", {{"<urn:c>"}});
+    for (const auto& store : {eager, disk}) {
+        require(store.ask(parse("ASK { ?s <urn:missing> ?g } HAVING (COUNT(*) = 0)")), "HAVING sees the implicit empty group");
+        require(!store.ask(parse("ASK { ?s <urn:group> ?g } HAVING (COUNT(*) = 0)")), "ASK honors rejection of its group");
+        require(!store.ask(parse("ASK {} VALUES ?x {}")), "trailing VALUES can eliminate the empty pattern match");
+    }
+    const auto profile = disk.profile(parse(aggregate), [](const auto&) {});
+    const std::vector<std::string> expected_ops{"indexed-scan", "group-sort", "aggregate-distinct-sort",
+                                                "aggregate", "having", "trailing-values",
+                                                "select-expression", "sort"};
+    require(profile.plan.operators == expected_ops && profile.algebra.aggregate_input_rows == 3 &&
+            profile.algebra.having_passes == 1 && profile.algebra.having_rejections == 1 &&
+            profile.algebra.values_rows == 2, "modifier diagnostics preserve evaluation order");
+    for (const auto text : {"SELECT * {} HAVING", "SELECT * {} HAVING (COUNT(COUNT(*)) > 0)",
+                            "SELECT (COUNT(*) AS ?n) {} VALUES ?n { 1 }",
+                            "SELECT * {} VALUES ?s { <urn:a> } LIMIT 1"}) {
+        require_error([&] { parse(text); }, "invalid modifier placement or scope is rejected");
+    }
+}
+
+void select_expressions() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "select-expressions.tb";
+    const auto eager = build(
+        "<urn:a> <urn:score> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        "<urn:a> <urn:score> \"2\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        "<urn:b> <urn:score> \"7\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 65536);
+    const auto number = [](std::string_view n) {
+        return "\"" + std::string(n) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    };
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        for (const auto& store : {eager, disk}) {
+            Rows rows;
+            store.select(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+            if (rows != expected) throw std::runtime_error("SELECT expression mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT (2*3 AS ?v) (?v+1 AS ?next) {}", {{number("6"), number("7")}});
+    check("SELECT (?n*2 AS ?v) {} VALUES ?n { 2 }", {{number("4")}});
+    check("SELECT (?n*2 AS ?v) { VALUES ?n { \"bad\" 2 } } ORDER BY ?v", {{""}, {number("4")}});
+    check("SELECT DISTINCT (?n*2 AS ?v) { VALUES ?n { 2 1 1 } } ORDER BY ?v LIMIT 1 OFFSET 1", {{number("4")}});
+    check("SELECT (SUM(?n)+COUNT(*) AS ?total) { ?s <urn:score> ?n }", {{number("13")}});
+    check("SELECT ?s { ?s <urn:score> ?n } GROUP BY ?s ORDER BY DESC(SUM(?n)) ?s",
+          {{"<urn:b>"}, {"<urn:a>"}});
+    check("SELECT ?s { ?s <urn:score> ?n } GROUP BY ?s ORDER BY DESC(COUNT(*)) ?s",
+          {{"<urn:a>"}, {"<urn:b>"}});
+    check("SELECT ?s (SUM(?n)*2 AS ?total) (?total+1 AS ?adjusted) { ?s <urn:score> ?n } "
+          "GROUP BY ?s HAVING (!BOUND(?total)) ORDER BY DESC(?adjusted) LIMIT 1",
+          {{"<urn:b>", number("14"), number("15")}});
+    require_error([&] { parse("SELECT (?n+1 AS ?n) { ?s <urn:score> ?n }"); }, "projection rejects alias already in scope");
+    require_error([&] { parse("SELECT (SUM(COUNT(*)) AS ?v) {}"); }, "projection rejects nested aggregate");
+    require_error([&] { parse("SELECT (?n+1 AS ?v) { ?s <urn:score> ?n } GROUP BY ?s"); }, "grouped projection requires a group key");
+}
+
+void group_expressions() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "group-expressions.tb";
+    const auto eager = build("<urn:a> <urn:p> \"x\" .\n<urn:b> <urn:p> \"x\"@en .\n"
+                             "<urn:c> <urn:p> \"y\" .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 65536);
+    const auto number = [](std::string_view n) {
+        return "\"" + std::string(n) + "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    };
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        for (const auto& store : {eager, disk}) {
+            Rows rows;
+            store.select(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+            if (rows != expected) throw std::runtime_error("GROUP BY expression mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT ?key (COUNT(*) AS ?n) { ?s <urn:p> ?v } "
+          "GROUP BY (STR(?v) AS ?key) HAVING (COUNT(*) > 1) ORDER BY ?key", {{"\"x\"", number("2")}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?v } GROUP BY STR(?v) ORDER BY ?n",
+          {{number("1")}, {number("2")}});
+    check("SELECT ?s (COUNT(*) AS ?n) { ?s <urn:p> ?v } GROUP BY (?s) (STR(?v)) ORDER BY ?s",
+          {{"<urn:a>", number("1")}, {"<urn:b>", number("1")}, {"<urn:c>", number("1")}});
+    check("SELECT ?m ?d (SUM(?d) AS ?sum) { VALUES ?v { 1 1 2 } } "
+          "GROUP BY (?v+1 AS ?m) (?m*2 AS ?d) ORDER BY ?m",
+          {{number("2"), number("4"), number("8")}, {number("3"), number("6"), number("6")}});
+    check("SELECT ?k (COUNT(*) AS ?all) (COUNT(?k) AS ?bound) { VALUES ?v { UNDEF \"bad\" 2 } } "
+          "GROUP BY (?v+1 AS ?k) ORDER BY ?k",
+          {{"", number("2"), number("0")}, {number("3"), number("1"), number("1")}});
+    check("SELECT (COUNT(*) AS ?n) { ?s <urn:missing> ?v } GROUP BY (STR(?v))", {});
+    check("SELECT ?key (?key AS ?out) { ?s <urn:p> ?v } GROUP BY (STR(?v) AS ?key) "
+          "ORDER BY ?out VALUES ?key { \"y\" }", {{"\"y\"", "\"y\""}});
+    const auto profile = disk.profile(
+        parse("SELECT ?key { ?s <urn:p> ?v } GROUP BY (STR(?v) AS ?key)"), [](const auto&) {});
+    require(profile.algebra.aggregate_input_rows == 3 && profile.algebra.aggregate_groups == 2 &&
+            profile.plan.operators == std::vector<std::string>{"indexed-scan", "group-expression", "group-sort", "aggregate"},
+            "computed grouping keys appear in the query plan");
+    for (const auto text : {"SELECT (COUNT(*) AS ?n) {} GROUP BY",
+                            "SELECT (COUNT(*) AS ?n) {} GROUP BY (COUNT(*) AS ?key)",
+                            "SELECT ?s { ?s <urn:p> ?v } GROUP BY (STR(?v) AS ?s)",
+                            "SELECT (COUNT(*) AS ?n) {} GROUP BY (1 AS ?key) (2 AS ?key)"}) {
+        require_error([&] { parse(text); }, "invalid grouping expression is rejected");
+    }
+}
+
+void union_and_offset() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "union.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:x> .\n<urn:b> <urn:p> <urn:y> .\n"
+                             "<urn:a> <urn:q> <urn:z> .\n<urn:c> <urn:q> <urn:w> .\n"
+                             "<urn:a> <urn:tag> <urn:ok> .\n<urn:c> <urn:tag> <urn:ok> .\n");
+    eager.save(path);
+    // Only one branch is active at a time, even at this workspace size.
+    const auto disk = Store::open_disk(path, 65536);
+    const auto bag = parse("SELECT * { { ?s <urn:p> ?left } UNION { ?s <urn:q> ?right } "
+                           "UNION { ?s <urn:p> ?left FILTER(?s = <urn:a>) } }");
+    const Rows expected{{"<urn:a>", "", "<urn:z>"}, {"<urn:a>", "<urn:x>", ""},
+                        {"<urn:a>", "<urn:x>", ""}, {"<urn:b>", "<urn:y>", ""},
+                        {"<urn:c>", "", "<urn:w>"}};
+    require(run(eager, bag) == expected && run(disk, bag) == expected,
+            "UNION preserves duplicate rows and unbound sibling columns in both execution modes");
+    const auto profile = disk.profile(bag, [](const auto&) {});
+    require(profile.algebra.union_branches == 3 && profile.algebra.union_rows == 5 &&
+            profile.plan.operators.front() == "union", "UNION explain and profile record branch execution");
+    const auto early = disk.profile(parse("SELECT ?s { { ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } } LIMIT 1"),
+                                    [](const auto&) {});
+    require(early.algebra.union_branches == 1 && early.algebra.union_rows == 1 && early.output_rows == 1,
+            "UNION streams and stops before later branches once LIMIT is satisfied");
+    const auto larger_disk = Store::open_disk(path, 256 * 1024);
+    for (const auto& store : {eager, larger_disk}) {
+        require(!store.ask(parse("ASK { <urn:a> <urn:tag> ?outer "
+                                 "{ FILTER(BOUND(?outer)) } UNION { <urn:missing> <urn:p> ?x } }")),
+                "UNION branch FILTER has local scope");
+        require(run(store, parse("SELECT ?s { ?s <urn:tag> <urn:ok> "
+                                 "{ { ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } } }")) ==
+                Rows{{"<urn:a>"}, {"<urn:a>"}, {"<urn:c>"}}, "nested UNION joins compatible outer rows");
+        require(run(store, parse("SELECT ?s { ?s <urn:p> ?x OPTIONAL { "
+                                 "{ ?s <urn:tag> ?tag } UNION { ?s <urn:q> ?q } } }")) ==
+                Rows{{"<urn:a>"}, {"<urn:a>"}, {"<urn:b>"}}, "OPTIONAL over UNION retains unmatched rows");
+        require(store.ask(parse("ASK { { <urn:missing> <urn:p> ?x } UNION {} }")),
+                "empty UNION branch contributes one solution");
+        require(store.ask(parse("ASK { ?s <urn:p> ?x } OFFSET 1")) &&
+                !store.ask(parse("ASK { ?s <urn:p> ?x } OFFSET 2")) &&
+                !store.ask(parse("ASK { { ?s <urn:p> ?x } UNION {} } OFFSET 3")),
+                "ASK tests existence after OFFSET in both executors");
+        require(run(store, parse("SELECT ?s { ?s <urn:p> ?x } OFFSET 1 LIMIT 0")).empty(),
+                "LIMIT zero takes precedence over any OFFSET");
+        for (const auto modifiers : {"LIMIT 1 OFFSET 1", "OFFSET 1 LIMIT 1"}) {
+            const auto page = parse("SELECT DISTINCT ?s { { ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } } "
+                                    "ORDER BY ?s " + std::string(modifiers));
+            Rows rows;
+            const auto page_profile = store.profile(page, [&](const auto& row) {
+                rows.emplace_back(row.begin(), row.end());
+            });
+            require(rows == Rows{{"<urn:b>"}} && page_profile.offset_rows == 1 &&
+                    page_profile.plan.operators.back() == "offset", "DISTINCT and ORDER BY precede pagination");
+        }
+    }
+    require(run(disk, parse("SELECT ?s { ?s <urn:p> ?x } ORDER BY ?s OFFSET 18446744073709551615 LIMIT 2")).empty(),
+            "an OFFSET plus LIMIT larger than uint64 does not wrap");
+    require(run(disk, parse("SELECT DISTINCT ?x { ?s <urn:tag> ?x } OFFSET 1")).empty(),
+            "external DISTINCT applies OFFSET after deduplication even without ORDER BY");
+    for (const auto text : {"SELECT * {} OFFSET -1", "SELECT * {} OFFSET", "SELECT * {} OFFSET 0 OFFSET 0",
+                            "SELECT * {} LIMIT 0 OFFSET 1 LIMIT 2", "SELECT * {} OFFSET 18446744073709551616",
+                            "ASK { {} UNION }", "ASK { UNION {} }"}) {
+        require_error([&] { parse(text); }, "invalid UNION or OFFSET syntax is rejected");
+    }
+    std::istringstream update(
+        "INSERT { ?s <urn:union> <urn:value> } WHERE { { ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } }");
+    require(Store::sparql_update(path, update).inserted == 3, "SPARQL Update WHERE supports UNION");
+    std::istringstream forbidden(
+        "INSERT { ?s <urn:union> <urn:value> } WHERE { {} UNION { GRAPH <urn:g> { ?s <urn:p> ?x } } }");
+    require_error([&] { Store::sparql_update(path, forbidden); }, "update graph restrictions apply within UNION");
+}
+
+void minus_and_values() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "inline.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:x> .\n<urn:b> <urn:p> <urn:y> .\n"
+                             "<urn:a> <urn:q> <urn:x> .\n<urn:b> <urn:q> <urn:x> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 128 * 1024);
+    const auto check = [&](std::string_view query, const Rows& expected) {
+        const auto parsed = parse(std::string(query));
+        if (run(eager, parsed) != expected || run(disk, parsed) != expected) {
+            throw std::runtime_error("MINUS or VALUES result mismatch for " + std::string(query));
+        }
+    };
+    check("SELECT * { ?s <urn:p> ?o MINUS { ?s <urn:q> ?hidden FILTER(?s = <urn:a>) } }",
+          {{"<urn:b>", "<urn:y>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { ?s <urn:q> ?o } }", {{"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { ?else <urn:q> ?other } MINUS {} }", {{"<urn:a>"}, {"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { { VALUES ?s { UNDEF } } UNION { VALUES ?s { <urn:b> } } } }",
+          {{"<urn:a>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { ?s <urn:q> ?value FILTER(BOUND(?o)) } }",
+          {{"<urn:a>"}, {"<urn:b>"}});
+    check("SELECT ?s { VALUES ?s { <urn:a> <urn:a> <urn:b> } MINUS { VALUES ?s { <urn:b> } } }",
+          {{"<urn:a>"}, {"<urn:a>"}});
+    check("SELECT * { VALUES (?s ?o) { (<urn:a> UNDEF) (UNDEF <urn:y>) (UNDEF UNDEF) } ?s <urn:p> ?o }",
+          {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:x>"}, {"<urn:b>", "<urn:y>"}, {"<urn:b>", "<urn:y>"}});
+    check("SELECT ?o { <urn:a> <urn:p> ?o VALUES ?o { <urn:y> UNDEF <urn:x> } }", {{"<urn:x>"}, {"<urn:x>"}});
+    check("SELECT ?v { VALUES ?v { <urn:outside> UNDEF } }", {{""}, {"<urn:outside>"}});
+    check("SELECT ?v { VALUES ?v {} }", {});
+    check("SELECT * { VALUES () { () () } }", {{}, {}});
+    check("SELECT ?v { VALUES ?v { 1 \"01\"^^<http://www.w3.org/2001/XMLSchema#integer> } "
+          "MINUS { VALUES ?v { 1 } } }", {{"\"01\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    require(disk.ask(parse("ASK { VALUES ?s { <urn:a> } MINUS { VALUES ?s { UNDEF } } }")),
+            "UNDEF is absent from the domain of a MINUS binding");
+    for (const auto query : {"SELECT * { VALUES (?v ?v) { (1 2) } }",
+                             "SELECT * { VALUES (?v ?x) { (1) } }",
+                             "SELECT * { VALUES (?v) { (1 2) } }",
+                             "SELECT * { VALUES ?v { ?x } }",
+                             "SELECT * { VALUES ?v { _:b } }",
+                             "ASK { MINUS <urn:p> }"}) {
+        require_error([&] { parse(query); }, "invalid MINUS or VALUES form is rejected");
+    }
+    const auto profile = disk.profile(parse("SELECT ?s { VALUES ?s { <urn:a> <urn:b> } MINUS { VALUES ?s { <urn:b> } } }"),
+                                      [](const auto&) {});
+    require(profile.algebra.minus_excluded == 1 && profile.algebra.values_rows == 4 &&
+            profile.plan.operators == std::vector<std::string>{"values", "minus", "values"},
+            "MINUS and VALUES diagnostics report evaluated rows");
+    const auto indexed = disk.profile(parse("SELECT ?s { ?s <urn:p> ?o MINUS { ?s <urn:q> ?o } }"),
+                                      [](const auto&) {});
+    require(indexed.algebra.scans.opens == 3 && indexed.algebra.scans.rows == 3 &&
+            indexed.algebra.minus_excluded == 1, "plain MINUS groups probe the disk with shared bindings");
+    std::istringstream update(
+        "INSERT { ?s <urn:new> ?o } WHERE { VALUES (?s ?o) { (<urn:a> <urn:x>) (<urn:b> <urn:y>) } "
+        "MINUS { VALUES ?s { <urn:a> } } }");
+    require(Store::sparql_update(path, update).inserted == 1 &&
+            Store::open(path).ask(parse("ASK { <urn:b> <urn:new> <urn:y> }")), "update WHERE supports MINUS and VALUES");
+}
+
+void bind_and_membership() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "bind.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:v> .\n<urn:b> <urn:p> <urn:w> .\n<urn:v> <urn:q> \"label\" .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 256 * 1024);
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        if (run(eager, query) != expected || run(disk, query) != expected) {
+            throw std::runtime_error("BIND or IN result mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT * { ?s <urn:p> ?o BIND (STR(?o) AS ?text) FILTER(?text IN (\"urn:v\", \"other\")) }",
+          {{"<urn:a>", "<urn:v>", "\"urn:v\""}});
+    check("SELECT ?label { BIND (<urn:v> AS ?s) ?s <urn:q> ?label }", {{"\"label\""}});
+    check("SELECT ?text { BIND (STR(?missing) AS ?text) }", {{""}});
+    check("SELECT ?label { BIND (STR(?missing) AS ?label) <urn:v> <urn:q> ?label }", {{"\"label\""}});
+    check("SELECT ?v { { BIND (1 AS ?v) } UNION { BIND (2 AS ?v) } }",
+          {{"\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"}, {"\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    check("SELECT ?s ?label { ?s <urn:p> ?o OPTIONAL { ?o <urn:q> ?v BIND (STR(?v) AS ?label) } }",
+          {{"<urn:a>", "\"label\""}, {"<urn:b>", ""}});
+    check("SELECT ?n { VALUES ?n { 1 2 3 } FILTER(?n IN (?missing, 2.0)) }",
+          {{"\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    check("SELECT ?n { VALUES ?n { 1 2 3 } FILTER(?n NOT IN (1, 3.0)) }",
+          {{"\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    require(disk.ask(parse("ASK { FILTER(2 NOT IN ()) }")) && !disk.ask(parse("ASK { FILTER(2 IN ()) }")) &&
+            !disk.ask(parse("ASK { FILTER(2 NOT IN (3, ?missing)) }")), "empty lists and membership errors");
+    require(disk.ask(parse("ASK { FILTER(false || 2 IN (1, 2) && 4 NOT IN (5)) }")), "membership precedes boolean operators");
+    for (const auto text : {"SELECT * { ?s <urn:p> ?v BIND (1 AS ?s) }",
+                            "SELECT * { { BIND (1 AS ?s) } BIND (2 AS ?s) }",
+                            "SELECT * { VALUES ?s { UNDEF } BIND (1 AS ?s) }",
+                            "ASK { FILTER(1 IN (1,)) }", "ASK { FILTER(1 NOT (2)) }"}) {
+        require_error([&] { parse(text); }, "invalid BIND or IN syntax is rejected");
+    }
+    const auto profile = disk.profile(parse("SELECT ?x { BIND (1 AS ?x) BIND (?missing AS ?y) }"),
+                                      [](const auto&) {});
+    require(profile.algebra.bind_rows == 1 && profile.algebra.bind_errors == 1 && profile.output_rows == 1 &&
+            profile.plan.operators == std::vector<std::string>{"bind", "bind"}, "BIND profile counts assignments and errors");
+    std::istringstream update("INSERT { ?s <urn:text> ?text } WHERE { ?s <urn:p> ?o BIND (STR(?o) AS ?text) FILTER(?s IN (<urn:a>)) }");
+    require(Store::sparql_update(path, update).inserted == 1 &&
+            Store::open(path).ask(parse("ASK { <urn:a> <urn:text> \"urn:v\" }")), "updates can use BIND and IN");
+}
+
+void numeric_expressions() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "arithmetic.tb";
+    const auto eager = build("<urn:a> <urn:value> \"0.1\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n"
+                             "<urn:b> <urn:value> \"0.2\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 256 * 1024);
+    const auto typed = [](std::string_view value, std::string_view type) {
+        return "\"" + std::string(value) + "\"^^<http://www.w3.org/2001/XMLSchema#" + std::string(type) + ">";
+    };
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto parsed = parse(std::string(text));
+        if (run(eager, parsed) != expected || run(disk, parsed) != expected) {
+            throw std::runtime_error("arithmetic result mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT ?n { BIND (1+2*3-4 AS ?n) }", {{typed("3", "integer")}});
+    check("SELECT ?n { VALUES ?x { 3 } BIND (-?x*+(2+1) AS ?n) }", {{typed("-9", "integer")}});
+    check("SELECT ?n { BIND (9007199254740993*11 AS ?n) }", {{typed("99079191802150923", "integer")}});
+    check("SELECT ?n { BIND (0.1+0.2-1.0 AS ?n) }", {{typed("-0.7", "decimal")}});
+    check("SELECT ?n { BIND (-.125*.16 AS ?n) }", {{typed("-0.02", "decimal")}});
+    check("SELECT ?n { BIND (1/8 AS ?n) }", {{typed("0.125", "decimal")}});
+    check("SELECT ?n { BIND (1.2/0.03 AS ?n) }", {{typed("40.0", "decimal")}});
+    check("SELECT ?n { BIND (1/3 AS ?n) }", {{typed("0." + std::string(64, '3'), "decimal")}});
+    check("SELECT ?n { BIND (1/100000000000000000000 AS ?n) }",
+          {{typed("0.00000000000000000001", "decimal")}});
+    check("SELECT ?n { BIND (1/0 AS ?n) }", {{""}});
+    check("SELECT ?n { BIND (1+\"1\" AS ?n) }", {{""}});
+    check("SELECT ?n { BIND (1e0/0 AS ?n) }", {{typed("INF", "double")}});
+    check("SELECT ?n { BIND (\"1\"^^<http://www.w3.org/2001/XMLSchema#float>+2 AS ?n) }", {{typed("3", "float")}});
+    check("SELECT (SUM(?v*2) AS ?n) { ?s <urn:value> ?v } HAVING (SUM(?v*10)=3)", {{typed("0.6", "decimal")}});
+    check("SELECT (COUNT(*) AS ?n) { VALUES ?x { 1 2 3 } } HAVING (COUNT(*) > 1)", {{typed("3", "integer")}});
+    check("SELECT ?x { VALUES ?x { 0.3 -0.1 0.1 } FILTER(?x > 0.1 || ?x >= -0.3 && ?x < 0) }",
+          {{typed("-0.1", "decimal")}, {typed("0.3", "decimal")}});
+    check("SELECT ?x { VALUES ?x { \"NaN\"^^<http://www.w3.org/2001/XMLSchema#double> } FILTER(?x >= 0) }", {});
+    require(disk.ask(parse("ASK { FILTER(8/2/2 = 2 && 1e-2 + .99 = 1e0) }")), "division associates to the left");
+    require(disk.ask(parse("PREFIX my-pref: <urn:> ASK { my-pref:a my-pref:value ?v FILTER(?v*10=1) }")),
+            "arithmetic retains hyphens in prefixes");
+    std::istringstream update("INSERT { ?s <urn:scaled> ?n } WHERE { ?s <urn:value> ?v BIND (?v*10 AS ?n) }");
+    require(Store::sparql_update(path, update).inserted == 2, "SPARQL Update WHERE supports arithmetic");
+}
+
+void conditional_and_string_functions() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "functions.tb";
+    const auto eager = build("<urn:a> <urn:name> \"Alice\"@en .\n<urn:b> <urn:name> \"Bob\" .\n");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 128 * 1024);
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        if (run(eager, query) != expected || run(disk, query) != expected) {
+            throw std::runtime_error("expression function mismatch for " + std::string(text));
+        }
+    };
+    check("SELECT (IF(true, \"yes\", 1/0) AS ?a) (IF(false, ?missing, \"no\") AS ?b) "
+          "(IF(<urn:iri>, \"yes\", \"no\") AS ?c) {}", {{"\"yes\"", "\"no\"", ""}});
+    check("SELECT (COALESCE(?missing, 1/0, \"fallback\", ?also_missing) AS ?a) "
+          "(COALESCE(?missing, 1/0) AS ?b) {}", {{"\"fallback\"", ""}});
+    check("SELECT (COALESCE(?missing, false, true) AS ?v) {}",
+          {{"\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>"}});
+    check("SELECT (CONCAT(\"a\"@EN, \"b\"@en) AS ?a) (CONCAT(\"a\"@en, \"b\") AS ?b) "
+          "(CONCAT(\"a\"@en, \"b\"@fr, \"c\"@en) AS ?c) (CONCAT(1, \"b\") AS ?d) {}",
+          {{"\"ab\"@en", "\"ab\"", "\"abc\"", ""}});
+    check("SELECT (STRLEN(\"\\u4E2D\\U0001F600e\\u0301\"@zh) AS ?length) {}",
+          {{"\"4\"^^<http://www.w3.org/2001/XMLSchema#integer>"}});
+    check("SELECT (STRBEFORE(\"abc\"@en, \"b\") AS ?a) (STRAFTER(\"abc\"@EN, \"b\"@en) AS ?b) "
+          "(STRAFTER(\"abc\"@en, \"z\") AS ?c) (STRBEFORE(\"abc\"@en, \"\" ) AS ?d) "
+          "(STRBEFORE(\"abc\", \"b\"@en) AS ?e) {}", {{"\"a\"@en", "\"c\"@en", "\"\"", "\"\"@en", ""}});
+    check("SELECT ?s { ?s <urn:name> ?name FILTER(STRSTARTS(?name, \"A\") && CONTAINS(?name, \"li\") "
+          "&& STRENDS(?name, \"ce\"@EN)) }", {{"<urn:a>"}});
+    require(!disk.ask(parse("ASK { FILTER(!CONTAINS(\"abc\"@en,\"a\"@fr)) }")),
+            "incompatible language tags produce an error rather than false");
+    require_error([&] { parse("ASK { FILTER(IF(true, false)) }"); }, "IF requires three arguments");
+    require_error([&] { parse("ASK { FILTER(STRLEN()) }"); }, "STRLEN requires a string argument");
+    require_error([&] { parse("ASK { FILTER(CONTAINS(\"a\", \"b\", \"c\")) }"); }, "CONTAINS rejects extra arguments");
+    std::istringstream update("INSERT { ?s <urn:title> ?title } WHERE { ?s <urn:name> ?name "
+                              "BIND (CONCAT(\"Dr. \", STR(?name)) AS ?title) FILTER(STRSTARTS(?name, \"A\")) }");
+    require(Store::sparql_update(path, update).inserted == 1 &&
+            Store::open(path).ask(parse("ASK { <urn:a> <urn:title> \"Dr. Alice\" }")), "updates use conditional and string expressions");
 }
 
 void paths_and_named_graphs() {
@@ -486,10 +944,133 @@ void paths_and_named_graphs() {
     require(!dataset.ask(parse("ASK { GRAPH <urn:g2> { <urn:b> <urn:p> <urn:d> } }")), "graphs remain isolated");
     require(!dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:a> <urn:p> ?x } "
                                "GRAPH <urn:g2> { <urn:a> <urn:p> ?x } }")), "blank nodes have graph-local scope");
+    require(dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:a> <urn:p> ?x } "
+                              "MINUS { GRAPH <urn:g2> { <urn:a> <urn:p> ?x } } }")),
+            "MINUS does not equate blank nodes from different graphs");
     Rows rows;
     dataset.select(parse("SELECT ?g { GRAPH ?g { ?s <urn:p> <urn:d> } } ORDER BY ?g"),
                    [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
     require(rows == Rows{{"<urn:g1>"}, {"<urn:g2>"}}, "GRAPH variable enumerates named graphs");
+    rows.clear();
+    dataset.select(parse("SELECT ?g { { GRAPH ?g { <urn:b> <urn:p> <urn:d> } } "
+                         "UNION { GRAPH ?g { <urn:c> <urn:p> <urn:d> } } } ORDER BY ?g"),
+                   [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    require(rows == Rows{{"<urn:g1>"}, {"<urn:g2>"}}, "UNION preserves named graph bindings");
+
+    const TempDirectory temp;
+    const auto path = temp.path / "named.tb";
+    build("<urn:a> <urn:p> _:x .\n_:x <urn:q> <urn:b> .\n_:x <urn:r> _:x .\n").save(path);
+    dataset.add_graph("<urn:g3>", triplebit::Store::open_disk(path, 1024 * 1024));
+    require(dataset.ask(parse("ASK { GRAPH <urn:g3> { <urn:a> <urn:p> ?x "
+                              "OPTIONAL { ?x <urn:q> ?v . ?x <urn:r> ?x } FILTER(BOUND(?v)) } }")),
+            "disk BGP resolves scoped input blanks and enforces a repeated variable");
+    require(!dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:a> <urn:p> ?x } "
+                               "GRAPH <urn:g3> { <urn:a> <urn:p> ?x . ?x <urn:q> <urn:b> } }")),
+            "disk BGP keeps blank nodes isolated across graphs");
+    const auto scoped_path = parse(
+        "SELECT ?g { GRAPH ?g { <urn:a> (<urn:p>/<urn:r>* / <urn:q>) <urn:b> } }");
+    rows.clear();
+    dataset.select(scoped_path, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    require(rows == Rows{{"<urn:g3>"}}, "compound paths use only the active named graph");
+}
+
+void property_path_expressions() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto store = build(
+        "<urn:a> <urn:p> <urn:b> .\n<urn:a> <urn:q> <urn:b> .\n<urn:a> <urn:q> <urn:c> .\n"
+        "<urn:b> <urn:r> <urn:d> .\n<urn:c> <urn:r> <urn:d> .\n"
+        "<urn:d> <urn:p> <urn:e> .\n<urn:d> <urn:q> <urn:e> .\n<urn:e> <urn:r> <urn:a> .\n"
+        "<urn:a> <urn:t> \"leaf\" .\n<urn:a> <urn:s> <urn:b> .\n"
+        "<urn:x> <urn:p> <urn:a> .\n<urn:y> <urn:q> <urn:a> .\n<urn:z> <urn:r> <urn:a> .\n");
+    const auto path = temp.path / "paths.tb";
+    store.save(path);
+    const auto disk = Store::open_disk(path, 128 * 1024);
+    const auto query = [](std::string_view text) {
+        return parse("PREFIX ex: <urn:> " + std::string(text));
+    };
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto parsed = query(text);
+        require(run(store, parsed) == expected && run(disk, parsed) == expected,
+                ("path result mismatch for " + std::string(text)).c_str());
+    };
+    check("SELECT ?x { ex:a ex:p|ex:q ?x }", {{"<urn:b>"}, {"<urn:b>"}, {"<urn:c>"}});
+    check("SELECT ?x { ex:a ex:p|ex:q/ex:r ?x }", {{"<urn:b>"}, {"<urn:d>"}, {"<urn:d>"}});
+    check("SELECT ?x { ?x (ex:p|ex:q)/ex:r ex:d }", {{"<urn:a>"}, {"<urn:a>"}, {"<urn:a>"}});
+    check("SELECT ?x { ex:d ^(ex:p/ex:r) ?x }", {{"<urn:a>"}});
+    check("SELECT ?x { ex:a ((ex:p|ex:q)/ex:r)+ ?x }", {{"<urn:a>"}, {"<urn:d>"}});
+    check("SELECT ?x { ex:a ((ex:p|ex:q)/ex:r)? ?x }", {{"<urn:a>"}, {"<urn:d>"}});
+    check("SELECT ?x { ex:a ((ex:p|ex:q)?)+ ?x }", {{"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}});
+    check("SELECT ?x { ex:outside (ex:p*/ex:r?) ?x }", {{"<urn:outside>"}});
+    check("SELECT ?x { \"leaf\" ^(ex:t|ex:q) ?x }", {{"<urn:a>"}});
+    check("SELECT ?x { ex:a !(ex:p|^ex:q) ?x }",
+          {{"\"leaf\""}, {"<urn:b>"}, {"<urn:c>"}, {"<urn:e>"}, {"<urn:x>"}, {"<urn:z>"}});
+    check("SELECT ?x { ?x !(ex:p|^ex:q) ex:a }",
+          {{"\"leaf\""}, {"<urn:b>"}, {"<urn:e>"}, {"<urn:y>"}, {"<urn:z>"}});
+    check("SELECT ?x { ex:a !^ex:q ?x }", {{"<urn:e>"}, {"<urn:x>"}, {"<urn:z>"}});
+    check("SELECT ?x { ex:a !() ?x }", {{"\"leaf\""}, {"<urn:b>"}, {"<urn:c>"}});
+    check("SELECT ?x { ?x (ex:p|ex:q)* ?x }",
+          {{"\"leaf\""}, {"<urn:a>"}, {"<urn:b>"}, {"<urn:c>"}, {"<urn:d>"}, {"<urn:e>"},
+           {"<urn:x>"}, {"<urn:y>"}, {"<urn:z>"}});
+    require(disk.ask(query("ASK { ex:a ex:q/ex:r? ex:b }")), "path modifiers bind to the preceding operand");
+    require(!disk.ask(query("ASK { ex:outside (ex:p?)* ex:unknown }")), "distinct absent endpoints do not alias");
+    const auto profile = disk.profile(query("SELECT ?x { ex:a ((ex:p|ex:q)/ex:r)+ ?x }"), [](const auto&) {});
+    require(profile.algebra.path_rows == 2 && profile.algebra.scans.disk_reads != 0 &&
+            profile.plan.operators.front() == "property-path", "compound paths retain diagnostics");
+    std::stop_source cancellation;
+    std::size_t emitted = 0;
+    require_error([&] {
+        disk.select_parallel(query("SELECT ?x { ex:a (ex:p|ex:q)+ ?x }"), [&](const auto&) {
+            ++emitted;
+            cancellation.request_stop();
+        }, 1, cancellation.get_token());
+    }, "compound path traversal checks query cancellation");
+    require(emitted == 1, "cancelled path emits no further results");
+    for (const auto text : {"ASK { ex:a ex:p||ex:q ex:b }", "ASK { ex:a ex:p** ex:b }",
+                            "ASK { ex:a !(ex:p/ex:q) ex:b }", "ASK { ex:a (ex:p|?p) ex:b }"}) {
+        require_error([&] { query(text); }, "invalid property path is rejected");
+    }
+    std::istringstream bad_template("INSERT DATA { <urn:a> (<urn:p>|<urn:q>) <urn:b> }");
+    require_error([&] { Store::sparql_update(path, bad_template); }, "update templates reject property paths");
+    std::istringstream path_update(
+        "PREFIX ex: <urn:> INSERT { ex:a ex:reaches ?x } WHERE { ex:a ((ex:p|ex:q)/ex:r)+ ?x }");
+    require(Store::sparql_update(path, path_update).inserted == 2, "update WHERE evaluates compound paths");
+}
+
+void transactional_sparql() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "transactional-update.tb";
+    build("<urn:before> <urn:p> <urn:o> .").save(path);
+    const auto before = read(path);
+    auto transaction = Store::begin(path);
+    std::istringstream first("INSERT DATA { <urn:intermediate> <urn:p> <urn:o> }; CLEAR SILENT DEFAULT");
+    const auto staged = transaction.apply_sparql(first);
+    require(staged.inserted == 1 && staged.deleted == 2 && transaction.view().size() == 0 &&
+            Store::open(path).size() == 1, "SPARQL CLEAR sees staged writes without publishing them");
+    std::istringstream second("INSERT DATA { <urn:after> <urn:p> <urn:o> }");
+    transaction.apply_sparql(second);
+    require(transaction.commit().inserted == 2 && read(path) == before &&
+            Store::open(path).ask(parse("ASK { <urn:after> <urn:p> <urn:o> }")), "one commit publishes both SPARQL requests");
+    auto rollback = Store::begin(path);
+    std::istringstream drop("DROP DEFAULT");
+    rollback.apply_sparql(drop);
+    require(rollback.view().size() == 0, "DROP DEFAULT clears the staged graph");
+    rollback.rollback();
+    require(Store::open(path).size() == 1, "rollback preserves the committed graph");
+    auto invalid = Store::begin(path);
+    std::istringstream clear("CLEAR DEFAULT");
+    invalid.apply_sparql(clear);
+    std::istringstream wrong_graph("CLEAR SILENT GRAPH <urn:unsupported>");
+    require_error([&] { invalid.apply_sparql(wrong_graph); }, "unsupported graph operation aborts the transaction");
+    require(Store::open(path).size() == 1, "a failed request publishes no clears");
+    try {
+        invalid.commit();
+        throw std::runtime_error("failed request left an open transaction");
+    } catch (const std::logic_error&) {}
+    std::istringstream standalone("DROP SILENT DEFAULT; CLEAR DEFAULT");
+    require(Store::sparql_update(path, standalone).deleted == 1 &&
+            Store::open_disk(path, 1024 * 1024).size() == 0, "standalone DROP publishes a durable cleared graph");
 }
 
 void sparql_updates() {
@@ -519,6 +1100,62 @@ void sparql_updates() {
             "blank labels are shared inside an operation and fresh across requests");
 }
 
+void bounded_sparql_updates() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "bounded-sparql.tb";
+    constexpr std::size_t budget = 256 * 1024;
+    std::ostringstream data;
+    for (int i = 0; i < 15000; ++i) data << "<urn:s:" << i << "> <urn:p> <urn:hub> .\n";
+    build(data.str()).save(path);
+    require(std::filesystem::file_size(path) > budget, "SPARQL Update fixture exceeds its workspace");
+    const auto base = read(path);
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto raw = parse("ASK { <urn:raw> <urn:p> <urn:hub> }");
+    const auto moved = parse("ASK { <urn:raw> <urn:new> <urn:hub> }");
+    const auto summary = parse("ASK { <urn:summary> <urn:q> <urn:hub> }");
+    auto transaction = Store::begin_disk(path, budget);
+    std::istringstream input("<urn:raw> <urn:p> <urn:hub> .");
+    transaction.apply(input, Store::Edit::Insert);
+    std::istringstream request(
+        "INSERT { <urn:summary> <urn:q> ?o } WHERE { ?s <urn:p> ?o }; "
+        "DELETE { ?s <urn:p> ?o } INSERT { ?s <urn:new> ?o } "
+        "WHERE { VALUES ?s { <urn:raw> } ?s <urn:p> ?o FILTER(?o = <urn:hub>) }; "
+        "INSERT DATA { <urn:temp> <urn:p> <urn:hub> }; DELETE DATA { <urn:temp> <urn:p> <urn:hub> }");
+    const auto changes = transaction.apply_sparql(request);
+    const auto staged = transaction.view();
+    require(changes.inserted == 3 && changes.deleted == 2 && staged.ask(summary) && staged.ask(moved) &&
+            !staged.ask(raw) && !Store::open_disk(path, budget).ask(summary),
+            "bounded SPARQL stages large template output and reads its own writes");
+    require(transaction.commit().inserted == 4 && read(path) == base &&
+            run(Store::open_disk(path, budget), all) == run(Store::open(path), all),
+            "bounded SPARQL publishes an ordinary WAL readable by both modes");
+
+    auto failed = Store::begin_disk(path, budget);
+    std::istringstream too_many_changes("INSERT DATA { <urn:abort> <urn:p> <urn:o> }; CLEAR DEFAULT");
+    require_error([&] { failed.apply_sparql(too_many_changes); }, "too many changes abort bounded SPARQL");
+    bool closed = false;
+    try {
+        failed.commit();
+    } catch (const std::logic_error&) {
+        closed = true;
+    }
+    require(closed && Store::open_disk(path, budget).size() == 15002 && read(path) == base,
+            "budget failure in a later operation publishes none of the transaction");
+    std::istringstream too_large_request("# " + std::string(budget, 'x') + "\nCLEAR DEFAULT");
+    require_error([&] { Store::sparql_update(path, too_large_request, budget); }, "bounded parser rejects oversized input");
+
+    const auto small = temp.path / "small-sparql.tb";
+    build("<urn:a> <urn:p> <urn:b> .\n<urn:c> <urn:p> <urn:d> .").save(small);
+    std::istringstream blanks("INSERT { _:x <urn:p> ?o ; <urn:q> ?o } WHERE { ?s <urn:p> ?o }");
+    require(Store::sparql_update(small, blanks, budget).inserted == 4 &&
+            run(Store::open_disk(small, budget), parse("SELECT ?s { ?s <urn:p> ?o ; <urn:q> ?o }")).size() == 2,
+            "disk staging shares blank labels within each solution and allocates them freshly across solutions");
+    std::istringstream clear("DROP SILENT DEFAULT");
+    require(Store::sparql_update(small, clear, budget).deleted == 6 && Store::verify(small) == 0,
+            "bounded DROP DEFAULT clears a graph that fits the change budget");
+}
+
 void snapshot_versions() {
     TempDirectory temp;
     const auto path = temp.path / "graph.tb";
@@ -533,8 +1170,8 @@ void snapshot_versions() {
     const Rows expected{{"<urn:a>"}, {"<urn:c>"}};
     require(run(legacy, incoming) == expected, "v1 inbound lookup");
     legacy.save(path);
-    require(read(path).starts_with("TRIPLEBIT\x04"), "v1 snapshot upgrades on save");
-    require(run(triplebit::Store::open(path), incoming) == expected, "v4 inbound lookup");
+    require(read(path).starts_with("TRIPLEBIT\x05"), "v1 snapshot upgrades on save");
+    require(run(triplebit::Store::open(path), incoming) == expected, "v5 inbound lookup");
 
     write(path, hex_bytes(
         "5452495042495402040000000100000007000000000000003c75726e3a61"
@@ -559,7 +1196,7 @@ void snapshot_versions() {
     require(run(triplebit::Store::open(path), incoming) ==
             Rows{{"<urn:a>"}, {"<urn:c>"}, {"<urn:d>"}}, "WAL replays on a legacy snapshot");
     triplebit::Store::checkpoint(path);
-    require(read(path).starts_with("TRIPLEBIT\x04"), "checkpoint upgrades legacy formats");
+    require(read(path).starts_with("TRIPLEBIT\x05"), "checkpoint upgrades legacy formats");
 
     // Valid CRC and ordering, but OS encodes a different subject for the second edge.
     write(path, hex_bytes(
@@ -568,6 +1205,88 @@ void snapshot_versions() {
         "3e07000000000000003c75726e3a633e0200000002000000000000000400"
         "0000018404810400000083038300b51a68ae"));
     require_error([&] { triplebit::Store::open(path); }, "inconsistent dual directions rejected");
+}
+
+void canonical_identity_and_backup() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto db = temp.path / "live.tb";
+    const auto archive = temp.path / "backup.tb";
+    const auto copied_archive = temp.path / "moved-backup.tb";
+    const auto restored = temp.path / "restored.tb";
+    const auto moved = temp.path / "moved-live.tb";
+    const auto fixture = temp.path / "old-v3.tb";
+    const std::string xsd = "<http://www.w3.org/2001/XMLSchema#";
+    const auto typed = [&](std::string_view value, std::string_view type) {
+        return "\"" + std::string(value) + "\"^^" + xsd + std::string(type) + ">";
+    };
+    const auto build_input = "<urn:s> <urn:p> \"hello\" .\n<urn:s> <urn:p> " + typed("hello", "string") +
+        " .\n<urn:s> <urn:p> \"h\\u0065llo\" .\n<urn:s> <urn:p> \"bonjour\"@FR .\n"
+        "<urn:s> <urn:p> \"bonjour\"@fr .\n<urn:s> <urn:n> " + typed("01", "integer") +
+        " .\n<urn:s> <urn:n> " + typed("1", "integer") + " .\n<urn:\\u0073> <urn:i> <urn:o> .\n";
+    const auto in_memory = build(build_input);
+    require(in_memory.size() == 5, "string aliases deduplicate while numeric lexical identities remain distinct");
+    in_memory.save(db);
+    const auto typed_match = parse("ASK { <urn:s> <urn:p> " + typed("hello", "string") + " }");
+    const auto join = parse("SELECT DISTINCT ?o { <urn:s> <urn:p> ?o . <urn:s> <urn:p> ?o }");
+    const auto same = parse("ASK { <urn:s> <urn:p> ?o FILTER(sameTerm(?o, " + typed("hello", "string") + ")) }");
+    for (const auto& opened : {Store::open(db), Store::open_disk(db, 1024 * 1024)}) {
+        require(opened.ask(typed_match) && opened.ask(same) && run(opened, join).size() == 2,
+                "lookup and expression equality agree across execution paths");
+        require(opened.ask(parse("ASK { <urn:s> <urn:i> <urn:o> }")), "escaped IRIs share their identity");
+    }
+    const auto profile = Store::open(db).profile(
+        parse("SELECT ?o { <urn:s> <urn:p> ?o . <urn:s> <urn:i> <urn:o> FILTER(isLiteral(?o)) }"),
+        [](const auto&) {});
+    require(profile.bgp_subplans == 1 && profile.bgp_rows == 2 && profile.output_rows == 2,
+            "advanced operators reuse an optimized basic graph pattern");
+    std::istringstream deletion("<urn:s> <urn:p> " + typed("hello", "string") + " .");
+    require(Store::edit_snapshot(db, deletion, Store::Edit::Delete) == 1, "delete resolves lexical aliases");
+    std::istringstream update("INSERT DATA { <urn:s> <urn:q> \"new\" }");
+    require(Store::sparql_update(db, update).inserted == 1 && Store::verify(db) == 5, "verify validates base and committed WAL");
+    const auto old = Store::open(db);
+    std::filesystem::copy_file(db, moved);
+    std::filesystem::copy(db.string() + ".wal", moved.string() + ".wal", std::filesystem::copy_options::recursive);
+    require(Store::verify(moved) == 5 && Store::open(moved).ask(parse("ASK { <urn:s> <urn:q> \"new\" }")),
+            "v5 WAL belongs to a persistent identity even after inode changes");
+    std::filesystem::path tail;
+    for (const auto& entry : std::filesystem::directory_iterator(moved.string() + ".wal")) {
+        if (entry.path().filename().string().ends_with(".2.txn")) tail = entry.path();
+    }
+    require(!tail.empty() && std::filesystem::remove(tail), "test removes committed WAL tail");
+    require_error([&] { Store::verify(moved); }, "WAL head detects a missing tail");
+    require_error([&] { Store::open_disk(moved, 1024 * 1024); }, "disk reader rejects a missing commit");
+    Store::backup(db, archive);
+    std::filesystem::copy_file(archive, copied_archive);
+    Store::restore(copied_archive, restored);
+    require(Store::verify(restored) == 5 && Store::open(restored).ask(parse("ASK { <urn:s> <urn:q> \"new\" }")),
+            "portable backup carries committed state and restores with a fresh identity");
+    require_error([&] { Store::restore(copied_archive, restored); }, "restore will not replace an existing database");
+    require_error([&] { Store::restore(db, temp.path / "not-backup.tb"); }, "live snapshots are not restore archives");
+    auto damaged = read(copied_archive);
+    damaged[damaged.size() - 125] ^= 1;
+    write(copied_archive, damaged);
+    require_error([&] { Store::restore(copied_archive, temp.path / "damaged.tb"); },
+                  "restore detects a corrupt disk index record");
+    auto orphan_name = tail.filename().string();
+    orphan_name.replace(orphan_name.size() - 6, 6, ".3.txn");
+    write(std::filesystem::path(db.string() + ".wal") / orphan_name, "unpublished segment");
+    require(Store::verify(db) == 5, "a renamed segment is invisible before commit head publication");
+    std::istringstream later("<urn:s> <urn:r> <urn:o> .");
+    require(Store::edit_snapshot(db, later, Store::Edit::Insert) == 1 && Store::verify(db) == 6,
+            "a subsequent writer replaces an unpublished segment");
+    Store::checkpoint(db);
+    require(Store::verify(db) == old.size() + 1 && old.size() == 5, "checkpoint preserves committed results and pinned readers");
+
+    // Historical v3 bytes contain both a plain string and its typed alias.
+    write(fixture, hex_bytes(
+        "545249504c454249540304000000010000000000000000073c75726e3a733e00073c75726e3a703e"
+        "00072268656c6c6f2200322268656c6c6f225e5e3c687474703a2f2f7777772e77332e6f72672f323030312f"
+        "584d4c536368656d6123737472696e673e02000000020000000000000004000000018401860400000083038405187c31fc"));
+    require(Store::open(fixture).size() == 1 && Store::open(fixture).ask(typed_match), "legacy aliases collapse on eager load");
+    std::istringstream remove_legacy("<urn:s> <urn:p> \"hello\" .");
+    require(Store::edit_snapshot(fixture, remove_legacy, Store::Edit::Delete) == 1 && Store::open(fixture).size() == 0,
+            "legacy base can replay canonical edits before upgrade");
 }
 
 void fitted_chunks() {
@@ -694,43 +1413,54 @@ void transactions_and_recovery() {
     rollback.rollback();
     require(Store::open(path).size() == 1, "rollback does not publish its writes");
 
-    // Kill a worker at either side of publication, then reopen in the parent.
-    for (const bool commit : {false, true}) {
-        const auto pid = ::fork();
-        if (pid < 0) throw std::runtime_error("fork failed");
-        if (pid == 0) {
-            try {
-                auto child = Store::begin(path);
-                std::istringstream input("<urn:c> <urn:r> <urn:d> .");
-                child.apply(input, Store::Edit::Insert);
-                if (commit) child.commit();
-                else write(wal / ".triplebit-crash", "incomplete unpublished transaction");
-                ::kill(::getpid(), SIGKILL);
-            } catch (...) {
-                ::_exit(2);
-            }
-            ::_exit(3);
-        }
-        int status = 0;
-        require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL,
-                "worker reached the crash point");
-        require(Store::open(path).size() == (commit ? 2U : 1U), "reader recovers only published transactions");
-    }
+    using triplebit::detail::RecoveryStage;
+    const auto insert = [&](const char* triple) {
+        std::istringstream input(triple);
+        Store::edit_snapshot(path, input, Store::Edit::Insert);
+    };
+    const auto orphan = parse("ASK { <urn:orphan> <urn:r> <urn:d> }");
+    crash_at(RecoveryStage::WalSegmentSynced, [&] { insert("<urn:orphan> <urn:r> <urn:d> ."); });
+    require(Store::open(path).size() == 1 && !Store::open_disk(path, 1024 * 1024).ask(orphan),
+            "a synced transaction segment is invisible before head publication");
+    crash_at(RecoveryStage::WalHeadSynced, [&] { insert("<urn:c> <urn:r> <urn:d> ."); });
+    require(Store::open(path).size() == 2 && !Store::open_disk(path, 1024 * 1024).ask(orphan) &&
+            Store::open_disk(path, 1024 * 1024).ask(parse("ASK { <urn:c> <urn:r> <urn:d> }")),
+            "retry supersedes the unpublished segment and recovers the synced commit");
 
     std::vector<std::pair<std::filesystem::path, std::string>> committed;
     for (const auto& entry : std::filesystem::directory_iterator(wal)) {
         if (entry.path().extension() == ".txn") committed.emplace_back(entry.path(), read(entry.path()));
     }
     require(committed.size() == 2, "one segment per committed transaction");
+    std::filesystem::remove(committed.front().first);
+    require_error([&] { Store::open(path); }, "eager recovery rejects a missing committed segment");
+    require_error([&] { Store::open_disk(path, 1024 * 1024); }, "bounded recovery rejects a missing committed segment");
+    require_error([&] { Store::checkpoint(path); }, "checkpoint cannot skip a missing committed segment");
+    write(committed.front().first, committed.front().second);
     auto corrupted = committed.front().second;
     corrupted.back() ^= 1;
     write(committed.front().first, corrupted);
     require_error([&] { Store::open(path); }, "corrupt published transaction fails recovery");
     write(committed.front().first, committed.front().second);
-    Store::checkpoint(path);
-    require(read(path) != before && Store::open_disk(path, 65536).size() == 2, "checkpoint materializes the WAL");
-    for (const auto& [segment, bytes] : committed) write(segment, bytes);
-    require(Store::open(path).size() == 2, "stale WAL is ignored after a crash before checkpoint cleanup");
+    crash_at(RecoveryStage::SnapshotBeforeReplace, [&] { Store::checkpoint(path, 1024 * 1024); });
+    require(read(path) == before && Store::open_disk(path, 1024 * 1024).size() == 2,
+            "interrupted checkpoint preserves the previous base and its committed WAL");
+    crash_at(RecoveryStage::CheckpointPublished, [&] { Store::checkpoint(path); });
+    const auto checkpointed = read(path);
+    require(checkpointed != before && Store::open_disk(path, 65536).size() == 2 &&
+            std::filesystem::exists(committed.front().first),
+            "published checkpoint is visible while the previous WAL is still present");
+    const auto segment_name = committed.front().first.filename().string();
+    const auto database_prefix = segment_name.substr(0, segment_name.rfind('-') + 1);
+    const auto future = wal / (database_prefix + "999.head");
+    const auto unrelated = wal / "other.txt";
+    write(future, "a future generation");
+    write(unrelated, "unrelated");
+    std::filesystem::remove(committed.front().first);
+    Store::checkpoint(path, 65536);
+    require(read(path) == checkpointed && std::filesystem::exists(future) &&
+            std::filesystem::exists(unrelated) && std::distance(std::filesystem::directory_iterator(wal),
+            std::filesystem::directory_iterator{}) == 2, "checkpoint retry removes only retired WAL without rewriting");
     std::istringstream after_checkpoint("<urn:d> <urn:r> <urn:e> .");
     require(Store::edit_snapshot(path, after_checkpoint, Store::Edit::Insert) == 1 &&
             Store::open_disk(path, 1024 * 1024).size() == 3, "new WAL generation continues after recovery");
@@ -756,8 +1486,9 @@ void snapshot() {
     require(run(opened, parse("SELECT * { <hub> <out> <hub> }")).empty(), "missing pair in multi-chunk bucket");
     opened.save(copy);
     const auto good = read(path);
-    require(good.starts_with("TRIPLEBIT\x04"), "new snapshot signature");
-    require(good == read(copy), "snapshot round trip is deterministic");
+    require(good.starts_with("TRIPLEBIT\x05"), "new snapshot signature");
+    require(good.substr(38, good.size() - 38 - 128) == read(copy).substr(38, good.size() - 38 - 128) &&
+            triplebit::Store::verify(copy) == 4400, "snapshot data round trip preserves contents");
     for (const auto length : {std::size_t{0}, good.size() / 2, good.size() - 1}) {
         write(copy, good.substr(0, length));
         require_error([&] { triplebit::Store::open(copy); }, "truncation rejected");
@@ -791,7 +1522,9 @@ void disk_queries() {
         data << "<http://example.org/node/" << i << "> <urn:p> <urn:hub> .\n";
     }
     data << "<urn:hub> <urn:q> <urn:tail> .\n"
-         << "<urn:hub> <urn:r> <http://example.org/node/17> .\n";
+         << "<urn:hub> <urn:r> <http://example.org/node/17> .\n"
+         << "<http://example.org/node/17> <urn:score> \"2\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+         << "<http://example.org/node/23> <urn:score> \"10\"^^<http://www.w3.org/2001/XMLSchema#decimal> .\n";
     const auto eager = build(data.str());
     eager.save(path);
     require(std::filesystem::file_size(path) > budget, "disk fixture exceeds the query budget");
@@ -823,19 +1556,183 @@ void disk_queries() {
         "SELECT ?y { ?s <urn:p> ?x . ?s <urn:p> ?y } LIMIT 20"), [](const auto&) {});
     require(reused.output_rows == 20 && reused.patterns[1].probe.disk_hits != 0,
             "an indexed join reuses a chunk across repeated probes");
-    require_error([&] {
-        disk.select(parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }"), [](const auto&) {});
-    }, "oversized DISTINCT is rejected under the configured budget");
     require(disk.ask(parse("ASK { ?s <urn:p> <urn:hub> }")), "disk ASK stops on existence");
     const auto minimum_budget = Store::open_disk(path, 65536);
+    const auto unique_subjects = parse("SELECT DISTINCT ?s { ?s <urn:p> ?o }");
+    Rows unique_rows;
+    const auto unique_profile = minimum_budget.profile(unique_subjects, [&](const auto& row) {
+        unique_rows.emplace_back(row.begin(), row.end());
+    });
+    std::sort(unique_rows.begin(), unique_rows.end());
+    require(unique_rows == run(eager, unique_subjects) && unique_profile.algebra.distinct_input_rows == 9000 &&
+            unique_profile.algebra.distinct_unique_rows == 9000 && unique_profile.algebra.sort_spill_runs > 2 &&
+            unique_profile.algebra.peak_workspace_bytes <= 32768 &&
+            unique_profile.plan.operators.back() == "external-distinct", "disk DISTINCT spills unique projections");
+    const auto limited_distinct = minimum_budget.profile(
+        parse("SELECT DISTINCT ?s { ?s <urn:p> ?o } LIMIT 2"), [](const auto&) {});
+    require(limited_distinct.output_rows == 2 && limited_distinct.algebra.distinct_unique_rows == 2,
+            "unordered disk DISTINCT applies LIMIT to unique projections");
     require(run(minimum_budget, parse("SELECT (COUNT(*) AS ?n) { ?s <urn:p> ?o }")) ==
             Rows{{"\"9000\"^^<http://www.w3.org/2001/XMLSchema#integer>"}},
             "disk COUNT streams under the minimum memory budget");
+    const std::string integer_type = "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+    const auto distinct_counts = parse(
+        "SELECT (COUNT(DISTINCT STR(?s)) AS ?n) (COUNT(DISTINCT ?o) AS ?objects) "
+        "(COUNT(DISTINCT (1 / 0)) AS ?errors) { ?s <urn:p> ?o }");
+    const auto distinct_count_profile = minimum_budget.profile(distinct_counts, [&](const auto& row) {
+        require(Rows{{row.begin(), row.end()}} ==
+                    Rows{{"\"9000" + integer_type, "\"1" + integer_type, "\"0" + integer_type}},
+                "disk distinct counts preserve overlapping runs and skip expression errors");
+    });
+    require(distinct_count_profile.output_rows == 1 &&
+            distinct_count_profile.algebra.aggregate_distinct_spill_runs > 2 &&
+            distinct_count_profile.algebra.aggregate_distinct_merge_passes > 1 &&
+            distinct_count_profile.algebra.peak_workspace_bytes <= 32768,
+            "COUNT(DISTINCT expression) spills for the implicit group");
+    require(run(minimum_budget, parse("SELECT (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:missing> ?o }")) ==
+            Rows{{"\"0" + integer_type}}, "empty implicit group has zero distinct values");
+    const auto distinct_solutions = parse(
+        "SELECT ?o (COUNT(DISTINCT *) AS ?n) (COUNT(*) AS ?rows) "
+        "{ ?s <urn:p> ?o VALUES ?x { <urn:duplicate> <urn:duplicate> } } "
+        "GROUP BY ?o HAVING (COUNT(DISTINCT *) = 9000)");
+    const auto distinct_solution_profile = minimum_budget.profile(distinct_solutions, [&](const auto& row) {
+        require(Rows{{row.begin(), row.end()}} ==
+                    Rows{{"<urn:hub>", "\"9000" + integer_type, "\"18000" + integer_type}},
+                "visible and hidden solution counts deduplicate repeated bindings across runs");
+    });
+    require(distinct_solution_profile.output_rows == 1 && distinct_solution_profile.algebra.group_spill_runs > 2 &&
+            distinct_solution_profile.algebra.aggregate_distinct_spill_runs > 2,
+            "COUNT(DISTINCT *) spills within an explicit group after grouping spills");
+    const auto distinct_by_length = parse(
+        "SELECT ?len (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:p> ?o } GROUP BY (STRLEN(STR(?s)) AS ?len) ORDER BY ?len");
+    require(run(minimum_budget, distinct_by_length) == run(eager, distinct_by_length),
+            "each group starts a new distinct count after the previous group spills");
+    const auto grouped_page = parse("SELECT ?s (COUNT(*) AS ?n) { ?s <urn:p> ?o } "
+                                    "GROUP BY ?s ORDER BY DESC(?s) LIMIT 7 OFFSET 1");
+    Rows eager_groups, disk_groups;
+    eager.select(grouped_page, [&](const auto& row) { eager_groups.emplace_back(row.begin(), row.end()); });
+    const auto group_profile = minimum_budget.profile(grouped_page, [&](const auto& row) {
+        disk_groups.emplace_back(row.begin(), row.end());
+    });
+    require(disk_groups == eager_groups && disk_groups.size() == 7 &&
+            group_profile.algebra.aggregate_groups == 9000 && group_profile.algebra.group_spill_runs > 2 &&
+            group_profile.algebra.group_merge_passes > 1 && group_profile.algebra.group_peak_rows < 9000 &&
+            group_profile.algebra.sort_peak_rows == 8 && group_profile.algebra.peak_workspace_bytes <= 32768,
+            "disk grouping spills thousands of groups before sorted pagination");
+    require(group_profile.timing.nanoseconds(triplebit::QueryProfile::Phase::Group) != 0 &&
+            group_profile.timing.nanoseconds(triplebit::QueryProfile::Phase::Sort) != 0,
+            "profile times disk grouping and result ordering separately");
+    const auto one_group = minimum_budget.profile(
+        parse("SELECT ?o (COUNT(*) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o HAVING (COUNT(*) = 9000)"),
+        [](const auto& row) {
+            require(row[0] == "<urn:hub>" && row[1] == "\"9000\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+                    "one group combines contributions from all runs");
+        });
+    require(one_group.output_rows == 1 && one_group.algebra.group_spill_runs > 1,
+            "merged group spans multiple runs");
+    require(run(disk, parse("SELECT ?o (COUNT(DISTINCT *) AS ?n) { VALUES ?s { "
+                            "<http://example.org/node/0> <http://example.org/node/0> <http://example.org/node/1> } "
+                            "?s <urn:p> ?o } GROUP BY ?o")) ==
+            Rows{{"<urn:hub>", "\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>"}},
+            "disk COUNT(DISTINCT *) keeps all input bindings");
+    const auto full_sort = parse("SELECT ?s { ?s <urn:p> ?o } ORDER BY ?s");
+    Rows full_rows, spilled_rows;
+    eager.select(full_sort, [&](const auto& row) { full_rows.emplace_back(row.begin(), row.end()); });
+    const auto spill_profile = minimum_budget.profile(full_sort, [&](const auto& row) {
+        spilled_rows.emplace_back(row.begin(), row.end());
+    });
+    require(spilled_rows == full_rows && spill_profile.algebra.sort_spill_runs > 2 &&
+            spill_profile.algebra.sort_merge_passes > 1 && spill_profile.algebra.sort_spill_bytes > 65536 &&
+            spill_profile.algebra.sort_peak_rows < full_rows.size() &&
+            spill_profile.algebra.peak_workspace_bytes <= 32768, "full disk sort merges runs under the query budget");
+    const auto top = parse("SELECT ?s { ?s <urn:p> ?o } ORDER BY ?s LIMIT 3");
+    Rows top_rows;
+    const auto top_profile = minimum_budget.profile(top, [&](const auto& row) {
+        top_rows.emplace_back(row.begin(), row.end());
+    });
+    require(top_rows.size() == 3 && std::equal(top_rows.begin(), top_rows.end(), full_rows.begin()),
+            "bounded sorting returns the first three rows of a full eager sort");
+    require(top_profile.algebra.sort_input_rows == 9000 && top_profile.algebra.sort_peak_rows == 3 &&
+            top_profile.algebra.sort_spill_runs == 0 && top_profile.plan.operators.back() == "top-k-sort",
+            "disk top-k stores small LIMIT results without spilling");
+    const auto large_top = parse("SELECT ?s { ?s <urn:p> ?o } ORDER BY ?s LIMIT 1500 OFFSET 250");
+    Rows large_top_rows;
+    const auto large_top_profile = minimum_budget.profile(large_top, [&](const auto& row) {
+        large_top_rows.emplace_back(row.begin(), row.end());
+    });
+    require(large_top_rows.size() == 1500 &&
+            std::equal(large_top_rows.begin(), large_top_rows.end(), full_rows.begin() + 250) &&
+            large_top_profile.offset_rows == 250 && large_top_profile.algebra.sort_spill_runs > 1,
+            "oversized top-k merges spilled runs before applying OFFSET and LIMIT");
+    const auto multiple_keys = parse("SELECT ?s { ?s <urn:p> ?o OPTIONAL { ?s <urn:score> ?v } } "
+                                     "ORDER BY DESC(?v) DESC(?s)");
+    Rows eager_keys, disk_keys;
+    eager.select(multiple_keys, [&](const auto& row) { eager_keys.emplace_back(row.begin(), row.end()); });
+    const auto key_profile = disk.profile(multiple_keys, [&](const auto& row) {
+        disk_keys.emplace_back(row.begin(), row.end());
+    });
+    require(disk_keys == eager_keys && disk_keys[0] == Rows::value_type{"<http://example.org/node/23>"} &&
+            disk_keys[1] == Rows::value_type{"<http://example.org/node/17>"} &&
+            key_profile.algebra.sort_spill_runs > 1, "spilled sort preserves typed, unbound and hidden keys");
+    const auto ordered_distinct = parse("SELECT DISTINCT ?o { ?s <urn:p> ?o } ORDER BY ?s");
+    const auto distinct_profile = minimum_budget.profile(ordered_distinct, [](const auto&) {});
+    require(distinct_profile.output_rows == 1 && distinct_profile.algebra.sort_spill_runs > 1 &&
+            distinct_profile.algebra.distinct_input_rows == 9000 && distinct_profile.algebra.distinct_unique_rows == 1 &&
+            distinct_profile.algebra.sort_input_rows == 1, "duplicates across runs collapse before final ordering");
+    const auto best_rank = parse("SELECT DISTINCT ?o { ?s ?p ?o } ORDER BY ?s DESC(?p) LIMIT 2");
+    Rows ranked, expected_ranked;
+    eager.select(best_rank, [&](const auto& row) { expected_ranked.emplace_back(row.begin(), row.end()); });
+    const auto rank_profile = minimum_budget.profile(best_rank, [&](const auto& row) {
+        ranked.emplace_back(row.begin(), row.end());
+    });
+    require(ranked.size() == 2 && ranked.front() == Rows::value_type{"<urn:hub>"} &&
+            ranked == expected_ranked && rank_profile.algebra.sort_spill_runs > 1 &&
+            rank_profile.algebra.distinct_unique_rows > rank_profile.output_rows,
+            "spilled DISTINCT keeps the best hidden order keys before ORDER BY and LIMIT");
+    Rows ordered_unique;
+    const auto ordered_unique_profile = minimum_budget.profile(
+        parse("SELECT DISTINCT ?s { ?s <urn:p> ?o } ORDER BY DESC(?s)"),
+        [&](const auto& row) { ordered_unique.emplace_back(row.begin(), row.end()); });
+    require(ordered_unique == Rows(full_rows.rbegin(), full_rows.rend()) &&
+            ordered_unique_profile.algebra.sort_input_rows == 9000 &&
+            ordered_unique_profile.algebra.sort_spill_runs > unique_profile.algebra.sort_spill_runs,
+            "ordered DISTINCT spills both projection deduplication and final ordering");
+    const auto unbound = parse("SELECT DISTINCT ?v { ?s <urn:p> ?o OPTIONAL { ?s <urn:score> ?v } } ORDER BY ?v");
+    Rows unbound_rows;
+    const auto unbound_profile = disk.profile(unbound, [&](const auto& row) {
+        unbound_rows.emplace_back(row.begin(), row.end());
+    });
+    require(unbound_rows == Rows{{""}, {"\"2\"^^<http://www.w3.org/2001/XMLSchema#integer>"},
+                                 {"\"10\"^^<http://www.w3.org/2001/XMLSchema#decimal>"}} &&
+            unbound_profile.algebra.sort_spill_runs > 1, "disk DISTINCT deduplicates unbound values");
+    std::stop_source cancellation;
+    std::size_t rows_before_cancel = 0;
     require_error([&] {
-        minimum_budget.select(parse("SELECT ?s { ?s <urn:p> ?o } ORDER BY ?s"), [](const auto&) {});
-    }, "disk sorting reports budget exhaustion");
+        minimum_budget.select_parallel(full_sort, [&](const auto&) {
+            ++rows_before_cancel;
+            cancellation.request_stop();
+        }, 1, cancellation.get_token());
+    }, "cancellation stops reading a merged run");
+    require(rows_before_cancel == 1, "cancellation arrives during merged output and stops further callbacks");
+    const auto large_records_path = temp.path / "large-records.tb";
+    const auto payload = [](char c) { return "\"" + std::string(12000, c) + "\""; };
+    build("<urn:c> <urn:p> " + payload('c') + " .\n<urn:a> <urn:p> " + payload('a') +
+          " .\n<urn:b> <urn:p> " + payload('b') + " .\n").save(large_records_path);
+    const auto large_records = Store::open_disk(large_records_path, 65536);
+    Rows records;
+    const auto record_profile = large_records.profile(parse("SELECT ?o { ?s <urn:p> ?o } ORDER BY ?s"),
+        [&](const auto& row) { records.emplace_back(row.begin(), row.end()); });
+    require(records == Rows{{payload('a')}, {payload('b')}, {payload('c')}} &&
+            record_profile.algebra.sort_spill_runs == 3, "large records bypass the run buffer and merge correctly");
+    const auto selective = parse("SELECT ?s WHERE { ?s <urn:p> ?o . ?o <urn:r> ?s FILTER(isIRI(?s)) }");
+    const auto advanced_join = disk.profile(selective, [](const auto&) {});
+    require(run(disk, selective) == Rows{{"<http://example.org/node/17>"}} &&
+            run(disk, selective) == run(eager, selective) && advanced_join.bgp_subplans == 1 &&
+            advanced_join.bgp_rows == 1 && advanced_join.algebra.scans.opens == 2 &&
+            advanced_join.algebra.scans.rows == 2, "disk algebra starts the indexed join from the selective triple");
     disk.save(copy);
-    require(read(path) == read(copy), "a disk store can copy its pinned snapshot");
+    require(Store::verify(copy) == disk.size() && run(Store::open_disk(copy, budget), point) == run(disk, point),
+            "a disk store can copy its pinned snapshot");
 
     std::istringstream removal("<urn:hub> <urn:q> <urn:tail> .");
     require(Store::edit_snapshot(path, removal, Store::Edit::Delete) == 1, "indexed snapshot remains editable");
@@ -857,6 +1754,235 @@ void disk_queries() {
     require_error([&] { damaged.select(point, [](const auto&) {}); }, "disk query rejects corrupted chunk payload");
 }
 
+void bounded_writes() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "bounded.tb";
+    constexpr std::size_t budget = 128 * 1024;
+    std::ostringstream data;
+    for (int i = 0; i < 7000; ++i) data << "<urn:n" << i << "> <urn:p> <urn:hub> .\n";
+    build(data.str()).save(path);
+    require(std::filesystem::file_size(path) > budget, "bounded writer fixture exceeds its memory budget");
+    const auto original = read(path);
+    const auto original_view = Store::open_disk(path, budget);
+    const auto removed = parse("ASK { <urn:n0> <urn:p> <urn:hub> }");
+    const auto added = parse("ASK { <urn:new> <urn:p> \"value\" }");
+    auto stale = Store::begin_disk(path, budget);
+    auto tx = Store::begin_disk(path, budget);
+    std::istringstream insert("<urn:new> <urn:p> \"value\"^^<http://www.w3.org/2001/XMLSchema#string> .\n"
+                              "<urn:new> <urn:p> \"value\" .\n<urn:n999> <urn:p> <urn:hub> .");
+    std::istringstream erase("<urn:n0> <urn:p> <urn:hub> .\n<urn:missing> <urn:p> <urn:hub> .");
+    require(tx.apply(insert, Store::Edit::Insert) == 1 && tx.apply(erase, Store::Edit::Delete) == 1,
+            "bounded writer checks indexed membership and canonicalizes aliases");
+    const auto view = tx.view();
+    require(view.ask(added) && !view.ask(removed) && original_view.ask(removed) &&
+            !std::filesystem::exists(path.string() + ".wal"), "bounded transaction isolates its pending view");
+    const auto committed = tx.commit();
+    require(committed.inserted == 1 && committed.deleted == 1 && read(path) == original,
+            "bounded commit publishes WAL without rewriting the snapshot");
+    std::istringstream stale_insert("<urn:stale> <urn:p> <urn:hub> .");
+    stale.apply(stale_insert, Store::Edit::Insert);
+    require_error([&] { stale.commit(); }, "bounded writer rejects a stale commit");
+
+    std::istringstream to_remove("<urn:new> <urn:p> \"value\" .");
+    std::istringstream to_restore("<urn:n0> <urn:p> <urn:hub> .\n<urn:circle> <urn:circle> <urn:circle> .");
+    const auto updated = Store::update_snapshot(path, to_remove, to_restore, budget);
+    require(updated.deleted == 1 && updated.inserted == 2 && read(path) == original &&
+            !view.ask(removed) && view.ask(added), "bounded update sees the WAL and leaves pinned views unchanged");
+    const auto current = Store::open_disk(path, budget);
+    require(current.ask(removed) && !current.ask(added) && Store::verify(path) == current.size() &&
+            current.size() == 7001, "legacy eager verification and bounded replay agree on new commits");
+
+    std::ostringstream too_many;
+    for (int i = 0; i < 300; ++i) too_many << "<urn:overflow" << i << "> <urn:p> <urn:hub> .\n";
+    std::istringstream overflow(too_many.str());
+    std::istringstream first_delete("<urn:n0> <urn:p> <urn:hub> .");
+    require_error([&] { Store::update_snapshot(path, first_delete, overflow, budget); },
+                  "bounded update rejects an oversized delta");
+    auto malformed = Store::begin_disk(path, budget);
+    std::istringstream malformed_input("<urn:valid> <urn:p> <urn:hub> .\n<urn:unfinished>");
+    require_error([&] { malformed.apply(malformed_input, Store::Edit::Insert); },
+                  "malformed input aborts the bounded transaction");
+    std::istringstream huge_token("<urn:large> <urn:p> \"" + std::string(10000, 'x') + "\" .");
+    require_error([&] { Store::edit_snapshot(path, huge_token, Store::Edit::Insert, budget); },
+                  "oversized tokens fail before parsing an entire term");
+    const auto recovered = Store::open_disk(path, budget);
+    require(recovered.size() == current.size() && recovered.ask(removed) &&
+            !recovered.ask(parse("ASK { <urn:valid> <urn:p> <urn:hub> }")),
+            "failed writes publish neither partial edits nor tombstones");
+}
+
+void bounded_builds() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "bulk.tb";
+    constexpr std::size_t budget = 128 * 1024;
+    std::ostringstream data;
+    for (int i = 0; i < 18000; ++i) {
+        data << "<urn:s:" << (i % 9000) << "> <urn:p:" << (i % 3) << "> <urn:hub> .\n";
+    }
+    data << "<urn:hub> <urn:p:3> \"hello\"@EN .\n"
+         << "<urn:hub> <urn:p:3> \"hello\"@en .\n"
+         << "<urn:hub> <urn:p:3> \"\\u0061\" .\n"
+         << "<urn:hub> <urn:p:3> \"a\"^^<http://www.w3.org/2001/XMLSchema#string> .\n";
+    require(data.str().size() > budget, "bulk build input exceeds its workspace");
+    const auto expected = build(data.str());
+    std::istringstream input(data.str());
+    require(Store::build_snapshot(input, path, budget) == expected.size() && expected.size() == 9002 &&
+            Store::verify(path) == expected.size(), "bounded build deduplicates input and writes valid v5 indexes");
+    const auto disk = Store::open_disk(path, 65536);
+    const auto reopened = Store::open(path);
+    for (const auto query : {
+            "SELECT * { ?s ?p ?o }", "SELECT * { ?s ?p <urn:hub> }",
+            "SELECT * { <urn:hub> ?p ?o }", "SELECT * { ?s <urn:p:2> <urn:hub> }",
+            "SELECT * { ?s ?p \"a\" }"}) {
+        const auto parsed = parse(query);
+        const auto rows = run(expected, parsed);
+        require(run(disk, parsed) == rows && run(reopened, parsed) == rows,
+                "bounded snapshot agrees with the eager builder in both directions");
+    }
+    std::istringstream wal("<urn:extra> <urn:p:3> <urn:hub> .");
+    require(Store::edit_snapshot(path, wal, Store::Edit::Insert) == 1, "bounded snapshot accepts WAL edits");
+    const auto pinned = Store::open_disk(path, 1024 * 1024);
+    const auto original = read(path);
+    std::istringstream malformed("<urn:s> <urn:p> <urn:o> .\n<urn:truncated>");
+    require_error([&] { Store::build_snapshot(malformed, path, budget); }, "failed bulk build aborts publication");
+    std::istringstream oversized("<urn:s> <urn:p> \"" + std::string(budget, 'x') + "\" .");
+    require_error([&] { Store::build_snapshot(oversized, path, budget); }, "bulk build bounds individual input terms");
+    require(read(path) == original && Store::verify(path) == expected.size() + 1,
+            "failed builds leave the prior snapshot and WAL intact");
+    std::istringstream empty("# deliberately empty\n");
+    require(Store::build_snapshot(empty, path, budget) == 0 && Store::verify(path) == 0 &&
+            Store::open_disk(path, 65536).size() == 0 && pinned.size() == expected.size() + 1 &&
+            disk.size() == expected.size(), "empty bulk rebuild replaces the old generation and keeps pinned readers");
+    for (const auto& file : std::filesystem::directory_iterator(temp.path)) {
+        require(!file.path().filename().string().starts_with(".triplebit-"), "bulk build cleans temporary snapshots");
+    }
+}
+
+void disk_distinct_aggregates() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "aggregate.tb";
+    std::ostringstream data;
+    for (int i = 0; i < 10000; ++i) {
+        data << "<urn:s:" << i << "> <urn:number> \"" << (i % 5000)
+             << "\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+    }
+    const auto eager = build(data.str());
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 65536);
+    const auto numeric = parse(
+        "SELECT (COUNT(DISTINCT ?v) AS ?n) (SUM(DISTINCT ?v) AS ?total) (AVG(DISTINCT ?v) AS ?mean) "
+        "(MIN(DISTINCT ?v) AS ?min) (MAX(DISTINCT ?v) AS ?max) "
+        "{ ?s <urn:number> ?v } HAVING (SUM(DISTINCT ?v) = 12497500)");
+    Rows actual;
+    const auto profile = disk.profile(numeric, [&](const auto& row) { actual.emplace_back(row.begin(), row.end()); });
+    require(actual.size() == 1 && actual == run(eager, numeric) &&
+            actual[0][2] == "\"2499.5\"^^<http://www.w3.org/2001/XMLSchema#decimal>" &&
+            profile.algebra.aggregate_distinct_spill_runs > 2 && profile.algebra.aggregate_replay_spill_runs > 2 &&
+            profile.algebra.peak_workspace_bytes <= 32768, "distinct numeric aggregates spill in both phases");
+    const auto grouped = parse("SELECT ?len (SUM(DISTINCT ?v) AS ?total) { ?s <urn:number> ?v } "
+                               "GROUP BY (STRLEN(STR(?v)) AS ?len) ORDER BY ?len");
+    require(run(disk, grouped) == run(eager, grouped), "distinct aggregate replay resets between groups");
+    const auto order = parse(
+        "SELECT (SUM(DISTINCT ?v) AS ?sum) (AVG(DISTINCT ?v) AS ?avg) "
+        "(GROUP_CONCAT(DISTINCT ?label; SEPARATOR=\",\") AS ?labels) (SAMPLE(DISTINCT ?label) AS ?first) "
+        "{ VALUES (?v ?label) { (1e30 \"z\") (-1e30 \"a\") (1e0 \"m\") (1e30 \"z\") (UNDEF UNDEF) } }");
+    const auto ordered = run(disk, order);
+    require(ordered == run(eager, order) && ordered.size() == 1 && ordered[0][2] == "\"z,a,m\"" &&
+            ordered[0][3] == "\"z\"", "distinct replay preserves first occurrence and skips unbound values");
+    const auto invalid = parse("SELECT (SUM(DISTINCT ?v) AS ?sum) (COUNT(DISTINCT ?v) AS ?n) "
+                               "{ VALUES ?v { 1 \"bad\" 2 \"bad\" } }");
+    require(run(disk, invalid) == run(eager, invalid), "invalid distinct aggregate does not affect other aggregates");
+}
+
+void bounded_checkpoints() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto db = temp.path / "checkpoint.tb";
+    const auto wal = db.string() + ".wal";
+    constexpr std::size_t budget = 128 * 1024;
+    std::ostringstream data;
+    for (int i = 0; i < 3073; ++i) {
+        data << "<https://example.org/data/" << i << "> <urn:p> <urn:hub> .\n";
+    }
+    data << "<urn:alone> <urn:drop> <urn:hub> .\n";
+    build(data.str()).save(db);
+    require(std::filesystem::file_size(db) > budget, "checkpoint input is larger than its memory budget");
+    const auto original = read(db);
+    const auto base_reader = Store::open_disk(db, budget);
+    std::istringstream deletions(
+        "<https://example.org/data/0> <urn:p> <urn:hub> .\n"
+        "<https://example.org/data/3072> <urn:p> <urn:hub> .\n"
+        "<urn:alone> <urn:drop> <urn:hub> .\n");
+    std::istringstream insertions(
+        "<urn:large> <urn:new> <urn:small> .\n"
+        "<urn:small> <urn:p> <urn:large> .\n");
+    const auto update = Store::update_snapshot(db, deletions, insertions, budget);
+    require(update.deleted == 3 && update.inserted == 2, "checkpoint fixture has changes to both indexes");
+    std::istringstream insert_then_delete("<urn:transient> <urn:new> <urn:small> .");
+    std::istringstream scrub("<urn:transient> <urn:new> <urn:small> .");
+    Store::edit_snapshot(db, insert_then_delete, Store::Edit::Insert, budget);
+    Store::edit_snapshot(db, scrub, Store::Edit::Delete, budget);
+    auto stale = Store::begin_disk(db, budget);
+    std::istringstream change("<urn:small> <urn:new> <urn:large> .");
+    stale.apply(change, Store::Edit::Insert);
+    const auto before = Store::open_disk(db, budget);
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto expected = run(Store::open(db), all);
+
+    require_error([&] { Store::checkpoint(db, 65536); }, "insufficient budget leaves the WAL and base intact");
+    require(read(db) == original && run(Store::open_disk(db, budget), all) == expected,
+            "failed bounded checkpoint has no visible side effects");
+    auto damaged = original;
+    std::uint64_t base_end = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        base_end |= std::uint64_t{static_cast<unsigned char>(original[original.size() - 124 + i])} << (8 * i);
+    }
+    damaged.at(base_end - 1) ^= 1;
+    write(db, damaged);
+    require_error([&] { Store::checkpoint(db, budget); }, "bounded checkpoint rejects a damaged base");
+    require(read(db) == damaged && !std::filesystem::is_empty(wal), "corruption does not publish a replacement");
+    write(db, original);
+    std::vector<std::pair<std::filesystem::path, std::string>> old_wal;
+    for (const auto& entry : std::filesystem::directory_iterator(wal)) {
+        old_wal.emplace_back(entry.path(), read(entry.path()));
+    }
+
+    Store::checkpoint(db, budget);
+    require(std::filesystem::is_empty(wal) && read(db) != original && Store::verify(db) == expected.size(),
+            "bounded checkpoint publishes a verified v5 snapshot and removes the old WAL");
+    require(run(Store::open_disk(db, 65536), all) == expected && run(before, all) == expected &&
+            base_reader.size() == 3074, "compacted results and pinned readers preserve their versions");
+    require_error([&] { stale.commit(); }, "bounded checkpoint invalidates stale writers");
+    // Restore old files to model a crash after replacing the snapshot and before WAL cleanup.
+    for (const auto& [file, contents] : old_wal) write(file, contents);
+    require(Store::open_disk(db, 65536).size() == expected.size() && Store::verify(db) == expected.size(),
+            "replaced generations ignore WAL files left behind by interrupted cleanup");
+    const auto compacted = read(db);
+    damaged = compacted;
+    damaged.at(54) ^= 1;
+    write(db, damaged);
+    require_error([&] { Store::checkpoint(db, budget); }, "WAL cleanup retry verifies the replacement snapshot");
+    require(std::filesystem::exists(old_wal.front().first), "a damaged replacement leaves retired WAL intact");
+    write(db, compacted);
+    Store::checkpoint(db, budget);
+    require(read(db) == compacted && std::filesystem::is_empty(wal),
+            "checkpoint with only retired WAL cleans up without rewriting the file");
+
+    const auto empty = temp.path / "empty.tb";
+    build("").save(empty);
+    std::istringstream only("<urn:x> <urn:y> <urn:z> .");
+    Store::edit_snapshot(empty, only, Store::Edit::Insert, budget);
+    Store::checkpoint(empty, budget);
+    require(Store::verify(empty) == 1, "bounded checkpoint starts from an empty dictionary");
+    std::istringstream last("<urn:x> <urn:y> <urn:z> .");
+    Store::edit_snapshot(empty, last, Store::Edit::Delete, budget);
+    Store::checkpoint(empty, budget);
+    require(Store::verify(empty) == 0, "bounded checkpoint can remove the last predicate");
+}
+
 }  // namespace
 
 int main() {
@@ -869,14 +1995,30 @@ int main() {
         parallel_joins();
         differential();
         sparql_algebra();
+        having_and_trailing_values();
+        select_expressions();
+        group_expressions();
+        union_and_offset();
+        minus_and_values();
+        bind_and_membership();
+        numeric_expressions();
+        conditional_and_string_functions();
         paths_and_named_graphs();
+        property_path_expressions();
         sparql_updates();
+        transactional_sparql();
+        bounded_sparql_updates();
         snapshot_versions();
+        canonical_identity_and_backup();
         snapshot();
         disk_queries();
+        bounded_builds();
+        disk_distinct_aggregates();
         fitted_chunks();
         edits();
         transactions_and_recovery();
+        bounded_writes();
+        bounded_checkpoints();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

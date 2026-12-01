@@ -1,0 +1,1327 @@
+#include "algebra.hpp"
+#include "profile_clock.hpp"
+#include "common/external_sort.hpp"
+#include "rdf/rdf_value.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <map>
+#include <set>
+#include <stdexcept>
+
+namespace triplebit::detail {
+namespace {
+
+using Binding = std::pmr::map<std::string_view, Text>;
+using Emit = std::function<bool(const Binding&)>;
+using Op = Query::Expression::Op;
+using Path = Query::Step::PathExpression;
+using Memory = std::pmr::memory_resource;
+
+Path legacy_path(const Query::Step& step) {
+    Path sequence(Path::Kind::Sequence);
+    for (const auto& edge : step.path) {
+        Path atom(Path::Kind::Predicate);
+        atom.predicate = edge.predicate;
+        if (edge.inverse) {
+            Path inverse(Path::Kind::Inverse);
+            inverse.children.push_back(std::move(atom));
+            atom = std::move(inverse);
+        }
+        sequence.children.push_back(std::move(atom));
+    }
+    if (step.path_repeat == 0) return sequence;
+    Path repeated(step.path_repeat == '*' ? Path::Kind::Star :
+                  step.path_repeat == '+' ? Path::Kind::Plus : Path::Kind::Optional);
+    repeated.children.push_back(std::move(sequence));
+    return repeated;
+}
+
+std::size_t path_cursors(const Path& path) {
+    if (path.children.empty()) return 1;
+    std::size_t live = 0;
+    for (const auto& child : path.children) {
+        const auto count = path_cursors(child);
+        live = path.kind == Path::Kind::Sequence ? live + count : std::max(live, count);
+    }
+    return live;
+}
+
+std::optional<std::string_view> bound(const Binding& row, std::string_view variable) {
+    const auto it = row.find(variable);
+    if (it == row.end()) return std::nullopt;
+    return it->second;
+}
+
+std::optional<std::string_view> resolve(const Query::Term& term, const Binding& row) {
+    return term.variable ? bound(row, term.text) : std::optional<std::string_view>{term.text};
+}
+
+Value boolean(std::optional<bool> value, Memory* memory) {
+    if (!value) return {};
+    return literal(*value ? "true" : "false", "boolean", memory);
+}
+
+Text integer(std::uint64_t value, Memory* memory);
+
+bool string_literal(const RdfValue& value) {
+    return value.kind == RdfKind::String || value.kind == RdfKind::Language;
+}
+
+char ascii_lower(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool same_language(std::string_view a, std::string_view b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](char x, char y) { return ascii_lower(x) == ascii_lower(y); });
+}
+
+Text string_result(std::string_view text, std::string_view language, Memory* memory) {
+    auto result = literal(text, {}, memory);
+    if (!language.empty()) {
+        result += '@';
+        result += language;
+    }
+    return result;
+}
+
+Value string_search(Op op, const RdfValue& left, const RdfValue& right, Memory* memory) {
+    if (!string_literal(left) || !string_literal(right) ||
+        (!right.language.empty() && !same_language(left.language, right.language))) return {};
+    const auto text = unescape(left.lexical, memory);
+    const auto term = unescape(right.lexical, memory);
+    switch (op) {
+        case Op::StrStarts: return boolean(text.starts_with(term), memory);
+        case Op::StrEnds: return boolean(text.ends_with(term), memory);
+        case Op::Contains: return boolean(text.find(term) != Text::npos, memory);
+        default: break;
+    }
+    const auto match = text.find(term);
+    if (match == Text::npos) return string_result({}, {}, memory);
+    const std::string_view view = text;
+    return string_result(op == Op::StrBefore ? view.substr(0, match) : view.substr(match + term.size()),
+                         left.language, memory);
+}
+
+Value expression(const Query::Expression& expr, const Binding& row, Memory* memory) {
+    if (expr.op == Op::Term) {
+        const auto value = resolve(expr.term, row);
+        return value ? Value{Text(*value, memory)} : std::nullopt;
+    }
+    if ((expr.op == Op::In || expr.op == Op::NotIn) && expr.args.size() == 1) {
+        return boolean(expr.op == Op::NotIn, memory);
+    }
+    if (expr.op == Op::Coalesce) {
+        for (const auto& argument : expr.args) {
+            if (auto value = expression(argument, row, memory)) return value;
+        }
+        return {};
+    }
+    if (expr.op == Op::Concat) {
+        Text combined(memory), language(memory);
+        bool first = true;
+        for (const auto& argument : expr.args) {
+            const auto value = expression(argument, row, memory);
+            if (!value) return {};
+            const auto rdf = rdf_value(*value);
+            if (!string_literal(rdf)) return {};
+            if (first) language = rdf.language;
+            else if (!same_language(language, rdf.language)) language.clear();
+            first = false;
+            combined += unescape(rdf.lexical, memory);
+        }
+        return string_result(combined, language, memory);
+    }
+    const auto a = expression(expr.args.at(0), row, memory);
+    const auto effective = [](const Value& value) { return value ? ebv(*value) : std::nullopt; };
+    if (expr.op == Op::If) {
+        const auto condition = effective(a);
+        return condition ? expression(expr.args.at(*condition ? 1 : 2), row, memory) : std::nullopt;
+    }
+    if (expr.op == Op::Bound) return boolean(a.has_value(), memory);
+    if (expr.op == Op::Not) {
+        const auto result = effective(a);
+        return result ? boolean(!*result, memory) : std::nullopt;
+    }
+    if (expr.op == Op::And || expr.op == Op::Or) {
+        const auto left = effective(a);
+        const bool disjunction = expr.op == Op::Or;
+        if (left == disjunction) return boolean(disjunction, memory);
+        const auto right = effective(expression(expr.args.at(1), row, memory));
+        if (right == disjunction) return boolean(disjunction, memory);
+        return left && right ? boolean(!disjunction, memory) : std::nullopt;
+    }
+    if (!a) return {};
+    if (expr.op == Op::In || expr.op == Op::NotIn) {
+        bool failed = false;
+        for (std::size_t i = 1; i < expr.args.size(); ++i) {
+            const auto candidate = expression(expr.args[i], row, memory);
+            const auto equal = candidate ? compare_values(*a, *candidate, true, memory) : std::nullopt;
+            if (equal == 0) return boolean(expr.op == Op::In, memory);
+            if (!equal) failed = true;
+        }
+        if (failed) return {};
+        return boolean(expr.op == Op::NotIn, memory);
+    }
+    const auto rdf = rdf_value(*a);
+    if (expr.op == Op::Positive || expr.op == Op::Negative) {
+        return numeric_unary(rdf, expr.op == Op::Negative, memory);
+    }
+    switch (expr.op) {
+        case Op::IsIri: return boolean(rdf.kind == RdfKind::Iri, memory);
+        case Op::IsBlank: return boolean(rdf.kind == RdfKind::Blank, memory);
+        case Op::IsLiteral: return boolean(rdf.kind >= RdfKind::String, memory);
+        case Op::IsNumeric: return boolean(is_numeric(rdf.kind), memory);
+        case Op::StrLen: {
+            if (!string_literal(rdf)) return {};
+            const auto text = unescape(rdf.lexical, memory);
+            const auto count = std::count_if(text.begin(), text.end(), [](unsigned char c) {
+                return (c & 0xc0U) != 0x80U;
+            });
+            return integer(static_cast<std::uint64_t>(count), memory);
+        }
+        case Op::Str:
+            if (rdf.kind == RdfKind::Iri || rdf.kind >= RdfKind::String) {
+                return literal(unescape(rdf.lexical, memory), {}, memory);
+            }
+            return {};
+        case Op::Lang:
+            return rdf.kind >= RdfKind::String ? Value(literal(rdf.language, {}, memory)) : std::nullopt;
+        case Op::Datatype: {
+            if (rdf.kind < RdfKind::String) return {};
+            Text iri("<", memory);
+            if (rdf.kind == RdfKind::String) { iri += xsd; iri += "string"; }
+            else iri += rdf.datatype;
+            iri += '>';
+            return iri;
+        }
+        default: break;
+    }
+    const auto b = expression(expr.args.at(1), row, memory);
+    if (!b) return {};
+    switch (expr.op) {
+        case Op::Add: return numeric_binary(NumericOp::Add, rdf, rdf_value(*b), memory);
+        case Op::Subtract: return numeric_binary(NumericOp::Subtract, rdf, rdf_value(*b), memory);
+        case Op::Multiply: return numeric_binary(NumericOp::Multiply, rdf, rdf_value(*b), memory);
+        case Op::Divide: return numeric_binary(NumericOp::Divide, rdf, rdf_value(*b), memory);
+        case Op::StrStarts: case Op::StrEnds: case Op::Contains: case Op::StrBefore: case Op::StrAfter:
+            return string_search(expr.op, rdf, rdf_value(*b), memory);
+        default: break;
+    }
+    if (expr.op == Op::SameTerm) return boolean(same_term(*a, *b, memory), memory);
+    if (expr.op == Op::LangMatches) {
+        const auto range = rdf_value(*b);
+        if (rdf.kind != RdfKind::String || range.kind != RdfKind::String) return {};
+        auto tag = unescape(rdf.lexical, memory);
+        auto prefix = unescape(range.lexical, memory);
+        std::transform(tag.begin(), tag.end(), tag.begin(), ascii_lower);
+        std::transform(prefix.begin(), prefix.end(), prefix.begin(), ascii_lower);
+        return boolean(prefix == "*" ? !tag.empty() : tag == prefix ||
+                       (tag.starts_with(prefix) && tag.size() > prefix.size() && tag[prefix.size()] == '-'), memory);
+    }
+    const auto order = compare_values(*a, *b, expr.op == Op::Equal || expr.op == Op::NotEqual, memory);
+    if (!order) return {};
+    switch (expr.op) {
+        case Op::Equal: return boolean(*order == 0, memory);
+        case Op::NotEqual: return boolean(*order != 0, memory);
+        case Op::Less: return boolean(*order < 0, memory);
+        case Op::LessEqual: return boolean(*order <= 0, memory);
+        case Op::Greater: return boolean(*order > 0 && *order != 2, memory);
+        case Op::GreaterEqual: return boolean(*order >= 0 && *order != 2, memory);
+        default: throw std::logic_error("unknown filter operator");
+    }
+}
+
+struct Source {
+    const Graph& graph;
+    std::string_view scope;
+};
+
+class Evaluator {
+public:
+    Evaluator(Memory* memory, std::stop_token stop, std::span<const NamedGraphView> named, QueryProfile* profile,
+              ProfileClock& clock)
+        : memory_(memory), stop_(stop), named_(named), profile_(profile), clock_(clock) {}
+
+    void check() const {
+        if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
+    }
+
+    bool group(Source source, const Query::Group& group, const Binding& row, const Emit& emit,
+               bool apply_filters = true) {
+        if (group.steps.size() > 256) {
+            throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
+        }
+        return walk(source, group, 0, row, [&](const Binding& matched) {
+            return (!apply_filters || passes(group, matched)) && emit(matched);
+        });
+    }
+
+private:
+    bool passes(const Query::Group& group, const Binding& row) {
+        if (group.filters.empty()) return true;
+        auto work = clock_.measure(Phase::Filter);
+        return std::all_of(group.filters.begin(), group.filters.end(), [&](const auto& filter) {
+            check();
+            const auto value = expression(filter, row, memory_);
+            const bool pass = value && ebv(*value).value_or(false);
+            if (profile_) {
+                ++profile_->algebra.filter_evaluations;
+                profile_->algebra.filter_passes += pass;
+            }
+            return pass;
+        });
+    }
+
+    bool bind(Binding& row, const Query::Term& term, std::string_view value) {
+        if (!term.variable) return term.text == value;
+        const auto [it, added] = row.try_emplace(term.text, value);
+        return added || it->second == value;
+    }
+
+    Id id(Source source, std::string_view text) {
+        if (text.starts_with("_:") && !source.scope.empty()) {
+            text.remove_prefix(2);
+            if (!text.starts_with(source.scope)) return 0;
+            text.remove_prefix(source.scope.size());
+            Text lexical("_:", memory_);
+            lexical += text;
+            return source.graph.lookup(lexical);
+        }
+        return source.graph.lookup(text);
+    }
+
+    Text name(Source source, Id id) {
+        Text text(memory_);
+        if (source.graph.on_disk()) source.graph.read_term(id, text);
+        else text = source.graph.term(id);
+        if (text.starts_with("_:") && !source.scope.empty()) text.insert(2, source.scope);
+        return text;
+    }
+
+    bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit) {
+        const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
+        Triple values{};
+        for (std::size_t i = 0; i < terms.size(); ++i) {
+            if (const auto term = resolve(*terms[i], row)) {
+                values[i] = id(source, *term);
+                if (values[i] == 0) return false;
+            }
+        }
+        Graph::Cursor cursor;
+        cursor.reset(source.graph, values, false, scan_stats());
+        Triple triple;
+        while (cursor.next(triple)) {
+            check();
+            Binding next(row, memory_);
+            bool compatible = true;
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                if (values[i] == 0 && !bind(next, *terms[i], name(source, triple[i]))) {
+                    compatible = false;
+                    break;
+                }
+            }
+            if (compatible && emit(next)) return true;
+        }
+        return false;
+    }
+
+    bool disk_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit) {
+        std::vector<JoinPattern> patterns;
+        std::vector<std::string_view> columns;
+        patterns.reserve(steps.size());
+        for (const auto& step : steps) {
+            const std::array terms{&step.pattern.subject, &step.pattern.predicate, &step.pattern.object};
+            JoinPattern pattern{};
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                if (const auto term = resolve(*terms[i], row)) {
+                    const auto value = id(source, *term);
+                    if (!value) return false;
+                    pattern[i].constant = value;
+                } else {
+                    const auto found = std::find(columns.begin(), columns.end(), terms[i]->text);
+                    const auto slot = static_cast<std::size_t>(found - columns.begin());
+                    if (found == columns.end()) columns.push_back(terms[i]->text);
+                    pattern[i] = {slot, 0, true};
+                }
+            }
+            patterns.push_back(pattern);
+        }
+        if (profile_) ++profile_->bgp_subplans;
+        return execute_index_join(source.graph, patterns, columns.size(), [&](std::span<const Id> matched) {
+            if (profile_) ++profile_->bgp_rows;
+            Binding next(row, memory_);
+            for (std::size_t i = 0; i < matched.size(); ++i) {
+                next.try_emplace(columns[i], name(source, matched[i]));
+            }
+            return emit(next);
+        }, stop_, scan_stats());
+    }
+
+    bool basic_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit) {
+        if (source.graph.on_disk()) return disk_group(source, steps, row, emit);
+        Query plan;
+        std::vector<std::string_view> columns;
+        plan.patterns.reserve(steps.size());
+        for (const auto& step : steps) {
+            auto pattern = step.pattern;
+            const std::array input{&step.pattern.subject, &step.pattern.predicate, &step.pattern.object};
+            const std::array output{&pattern.subject, &pattern.predicate, &pattern.object};
+            for (std::size_t i = 0; i < input.size(); ++i) {
+                if (!input[i]->variable) continue;
+                if (auto value = bound(row, input[i]->text)) {
+                    if (value->starts_with("_:") && !source.scope.empty()) {
+                        value->remove_prefix(2);
+                        if (!value->starts_with(source.scope)) return false;
+                        value->remove_prefix(source.scope.size());
+                        *output[i] = {false, "_:" + std::string(*value)};
+                    } else {
+                        *output[i] = {false, std::string(*value)};
+                    }
+                } else if (std::find(columns.begin(), columns.end(), input[i]->text) == columns.end()) {
+                    columns.push_back(input[i]->text);
+                    plan.projection.push_back(input[i]->text);
+                }
+            }
+            plan.patterns.push_back(std::move(pattern));
+        }
+        if (profile_) ++profile_->bgp_subplans;
+        bool done = false;
+        execute_basic(source.graph, plan, [&](const Store::Row& matched) {
+            if (profile_) ++profile_->bgp_rows;
+            Binding next(row, memory_);
+            for (std::size_t i = 0; i < matched.size(); ++i) {
+                Text value(matched[i], memory_);
+                if (value.starts_with("_:") && !source.scope.empty()) value.insert(2, source.scope);
+                next.try_emplace(columns[i], std::move(value));
+            }
+            return done = emit(next);
+        }, stop_, scan_stats());
+        return done;
+    }
+
+    QueryProfile::Scan* scan_stats() const { return profile_ ? &profile_->algebra.scans : nullptr; }
+
+    using PathEmit = std::function<bool(Id)>;
+    using PathIds = std::pmr::map<std::string_view, Id>;
+
+    bool path_edges(Source source, const Path& path, const PathIds& ids, bool backwards, Id start,
+                    const PathEmit& emit) {
+        if (start == 0) return false;  // A bound term outside the dictionary has no incident edges.
+        const auto traverse = [&](bool inverse, Id predicate, bool excluded) {
+            Graph::Cursor cursor;
+            cursor.reset(source.graph, inverse ? Triple{0, predicate, start} : Triple{start, predicate, 0},
+                         false, scan_stats());
+            std::pmr::set<Id> reached(memory_);
+            Triple triple;
+            while (cursor.next(triple)) {
+                check();
+                const auto target = triple[inverse ? 0 : 2];
+                if (excluded) {
+                    if (std::any_of(path.excluded.begin(), path.excluded.end(), [&](const auto& edge) {
+                        return edge.inverse == (inverse != backwards) && ids.at(edge.predicate) == triple[1];
+                    })) continue;
+                    if (!reached.insert(target).second) continue;
+                }
+                if (emit(target)) return true;
+            }
+            return false;
+        };
+        if (path.kind == Path::Kind::Predicate) {
+            const auto predicate = ids.at(path.predicate);
+            return predicate != 0 && traverse(backwards, predicate, false);
+        }
+        const bool forward = path.excluded.empty() || std::any_of(path.excluded.begin(), path.excluded.end(),
+            [](const auto& edge) { return !edge.inverse; });
+        const bool reverse = std::any_of(path.excluded.begin(), path.excluded.end(),
+            [](const auto& edge) { return edge.inverse; });
+        return (forward && traverse(backwards, 0, true)) || (reverse && traverse(!backwards, 0, true));
+    }
+
+    bool follow(Source source, const Path& path, const PathIds& ids, bool backwards, Id start,
+                const PathEmit& emit) {
+        check();
+        using Kind = Path::Kind;
+        switch (path.kind) {
+        case Kind::Predicate:
+        case Kind::Negated:
+            return path_edges(source, path, ids, backwards, start, emit);
+        case Kind::Inverse:
+            return follow(source, path.children.at(0), ids, !backwards, start, emit);
+        case Kind::Alternative:
+            return std::any_of(path.children.begin(), path.children.end(), [&](const auto& child) {
+                return follow(source, child, ids, backwards, start, emit);
+            });
+        case Kind::Sequence: {
+            const auto sequence = [&](auto&& self, std::size_t depth, Id current) -> bool {
+                if (depth == path.children.size()) return emit(current);
+                const auto index = backwards ? path.children.size() - depth - 1 : depth;
+                return follow(source, path.children[index], ids, backwards, current,
+                              [&](Id next) { return self(self, depth + 1, next); });
+            };
+            return sequence(sequence, 0, start);
+        }
+        case Kind::Optional:
+        case Kind::Star:
+        case Kind::Plus:
+            break;
+        }
+
+        const auto& child = path.children.at(0);
+        std::pmr::set<Id> reached(memory_);
+        if (path.kind != Kind::Plus) {
+            reached.insert(start);
+            if (emit(start)) return true;
+        }
+        if (path.kind == Kind::Optional) {
+            return follow(source, child, ids, backwards, start,
+                          [&](Id next) { return reached.insert(next).second && emit(next); });
+        }
+        std::pmr::vector<Id> pending(memory_);
+        pending.push_back(start);
+        while (!pending.empty()) {
+            const auto current = pending.back();
+            pending.pop_back();
+            if (follow(source, child, ids, backwards, current, [&](Id next) {
+                if (!reached.insert(next).second) return false;
+                // The start is expanded once, even when a nonempty route reaches it.
+                if (next != start) pending.push_back(next);
+                return emit(next);
+            })) return true;
+        }
+        return false;
+    }
+
+    bool path(Source source, const Query::Step& step, const Binding& row, const Emit& emit) {
+        const auto subject = resolve(step.pattern.subject, row);
+        const auto object = resolve(step.pattern.object, row);
+        const bool backwards = !subject && object.has_value();
+        const auto from = backwards ? object : subject;
+        const auto to = backwards ? subject : object;
+        const auto& first = backwards ? step.pattern.object : step.pattern.subject;
+        const auto& last = backwards ? step.pattern.subject : step.pattern.object;
+        const auto end = to ? id(source, *to) : 0;
+        const auto legacy = !step.path_expression ? std::optional<Path>{legacy_path(step)} : std::nullopt;
+        const auto& expr = step.path_expression ? *step.path_expression : *legacy;
+        PathIds ids(memory_);
+        const auto compile = [&](auto&& self, const Path& node) -> void {
+            check();
+            const auto remember = [&](std::string_view predicate) {
+                const auto [entry, added] = ids.try_emplace(predicate, 0);
+                if (added) entry->second = source.graph.lookup(predicate);
+            };
+            if (node.kind == Path::Kind::Predicate) remember(node.predicate);
+            for (const auto& edge : node.excluded) remember(edge.predicate);
+            for (const auto& child : node.children) self(self, child);
+        };
+        compile(compile, expr);
+
+        const auto visit = [&](Id start) {
+            if (to && end == 0 && (start != 0 || !from || *from != *to)) return false;
+            const auto start_name = start != 0 ? name(source, start) : Text(*from, memory_);
+            return follow(source, expr, ids, backwards, start, [&](Id target) {
+                if (to && target != end) return false;
+                Binding next(row, memory_);
+                if (!bind(next, first, start_name)) return false;
+                const bool compatible = target == start ? bind(next, last, start_name) :
+                                                           bind(next, last, name(source, target));
+                if (!compatible) return false;
+                if (profile_) ++profile_->algebra.path_rows;
+                return emit(next);
+            });
+        };
+        if (from) return visit(id(source, *from));
+        // Zero-length matches with two unbound ends range over subjects and objects.
+        std::pmr::set<Id> starts(memory_);
+        Graph::Cursor cursor;
+        cursor.reset(source.graph, {}, false, scan_stats());
+        Triple triple;
+        while (cursor.next(triple)) {
+            check();
+            if (starts.insert(triple[0]).second && visit(triple[0])) return true;
+            if (starts.insert(triple[2]).second && visit(triple[2])) return true;
+        }
+        return false;
+    }
+
+    bool compatible(const Binding& right, Binding& joined) {
+        for (const auto& [key, value] : right) {
+            auto [at, inserted] = joined.try_emplace(key, value);
+            if (!inserted && at->second != value) return false;
+        }
+        return true;
+    }
+
+    static bool plain_triples(const Query::Group& pattern) {
+        return std::all_of(pattern.steps.begin(), pattern.steps.end(), [](const auto& step) {
+            return step.kind == Query::Step::Kind::Triple && !step.has_path();
+        });
+    }
+
+    bool excluded(Source source, const Query::Group& right, const Binding& left) {
+        if (left.empty()) return false;
+        Binding seed(memory_);
+        if (plain_triples(right)) {
+            // Every variable in a plain BGP is bound by every match. Restrict
+            // its indexed probes using only shared bindings.
+            for (const auto& step : right.steps) {
+                for (const auto* term : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
+                    if (term->variable) {
+                        if (auto value = bound(left, term->text)) seed.try_emplace(term->text, *value);
+                    }
+                }
+            }
+            return !seed.empty() && group(source, right, seed, [](const Binding&) { return true; });
+        }
+        // A variable in a UNION, OPTIONAL or VALUES schema may be unbound.
+        return group(source, right, seed, [&](const Binding& candidate) {
+            auto work = clock_.measure(Phase::Minus);
+            bool shared = false;
+            for (const auto& [key, value] : candidate) {
+                if (auto match = bound(left, key)) {
+                    if (*match != value) return false;
+                    shared = true;
+                }
+            }
+            return shared;
+        });
+    }
+
+public:
+    bool values(const Query::Step::InlineData& table, const Binding& row, const Emit& emit) {
+        auto work = clock_.measure(Phase::Values);
+        for (const auto& record : table.rows) {
+            check();
+            if (record.size() != table.columns.size()) throw std::invalid_argument("invalid VALUES row width");
+            Binding next(row, memory_);
+            bool matches = true;
+            for (std::size_t i = 0; i < record.size(); ++i) {
+                if (!record[i]) continue;
+                const std::string_view value = *record[i];
+                const auto [entry, added] = next.try_emplace(table.columns[i], value);
+                if (!added && entry->second != value) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (!matches) continue;
+            if (profile_) ++profile_->algebra.values_rows;
+            if (emit(next)) return true;
+        }
+        return false;
+    }
+
+private:
+    bool walk(Source source, const Query::Group& parent, std::size_t i, const Binding& row, const Emit& emit) {
+        check();
+        if (depth_ == 512) throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
+        struct Depth { std::size_t& value; ~Depth() { --value; } } guard{depth_};
+        ++depth_;
+        if (i == parent.steps.size()) return emit(row);
+        const auto& step = parent.steps[i];
+        const auto resume = [&](std::size_t at, const Binding& next) {
+            auto downstream = clock_.measure(Phase::Other);
+            return walk(source, parent, at, next, emit);
+        };
+        const auto proceed = [&](const Binding& next) { return resume(i + 1, next); };
+        if (step.kind == Query::Step::Kind::Triple) {
+            if (!step.has_path()) {
+                auto end = i + 1;
+                while (end < parent.steps.size() && parent.steps[end].kind == Query::Step::Kind::Triple &&
+                       !parent.steps[end].has_path()) ++end;
+                if (end - i > 1) {
+                    auto work = clock_.measure(Phase::Join);
+                    return basic_group(source, std::span(parent.steps).subspan(i, end - i), row,
+                                       [&](const Binding& next) { return resume(end, next); });
+                }
+            }
+            auto work = clock_.measure(step.has_path() ? Phase::Path : Phase::Scan);
+            return step.has_path() ? path(source, step, row, proceed) : scan(source, step.pattern, row, proceed);
+        }
+        if (step.kind == Query::Step::Kind::Graph) {
+            auto work = clock_.measure(Phase::Graph);
+            const auto wanted = resolve(step.graph, row);
+            for (std::size_t j = 0; j < named_.size(); ++j) {
+                const auto& named = named_[j];
+                if (wanted && named.name != *wanted) continue;
+                Binding seed(memory_);
+                // GRAPH evaluates its group in isolation, then binds the graph name.
+                const auto scope = "g" + std::to_string(j + 1) + "_";
+                if (group({*named.graph, scope}, *step.group, seed, [&](const Binding& right) {
+                    auto match = clock_.measure(Phase::Graph);
+                    Binding joined(row, memory_);
+                    return compatible(right, joined) && bind(joined, step.graph, named.name) && proceed(joined);
+                })) return true;
+            }
+            return false;
+        }
+        if (step.kind == Query::Step::Kind::Union) {
+            auto work = clock_.measure(Phase::Union);
+            Binding seed(memory_);
+            for (const auto& branch : step.branches) {
+                if (profile_) ++profile_->algebra.union_branches;
+                // Each branch applies its filters before joining outer bindings.
+                if (group(source, *branch, seed, [&](const Binding& right) {
+                    auto match = clock_.measure(Phase::Union);
+                    Binding joined(row, memory_);
+                    if (!compatible(right, joined)) return false;
+                    if (profile_) ++profile_->algebra.union_rows;
+                    return proceed(joined);
+                })) return true;
+            }
+            return false;
+        }
+        if (step.kind == Query::Step::Kind::Minus) {
+            auto work = clock_.measure(Phase::Minus);
+            if (!excluded(source, *step.group, row)) return proceed(row);
+            if (profile_) ++profile_->algebra.minus_excluded;
+            return false;
+        }
+        if (step.kind == Query::Step::Kind::Values) return values(*step.values, row, proceed);
+        if (step.kind == Query::Step::Kind::Bind) {
+            auto work = clock_.measure(Phase::Bind);
+            auto value = expression(step.assignment, row, memory_);
+            if (!value) {
+                if (profile_) ++profile_->algebra.bind_errors;
+                return proceed(row);
+            }
+            Binding next(row, memory_);
+            next.try_emplace(step.target, std::move(*value));
+            if (profile_) ++profile_->algebra.bind_rows;
+            return proceed(next);
+        }
+        const bool optional = step.kind == Query::Step::Kind::Optional;
+        const auto phase = optional ? Phase::Optional : Phase::Join;
+        auto work = clock_.measure(phase);
+        const bool flat = optional && plain_triples(*step.group);
+        bool matched = false;
+        Binding empty(memory_);
+        const auto& seed = flat ? row : empty;
+        if (group(source, *step.group, seed, [&](const Binding& right) {
+            auto match = clock_.measure(phase);
+            Binding joined(row, memory_);
+            if (!compatible(right, joined) || (optional && !passes(*step.group, joined))) return false;
+            matched = true;
+            if (optional && profile_) ++profile_->algebra.optional_matches;
+            return proceed(joined);
+        }, !optional)) return true;
+        if (!optional || matched) return false;
+        if (profile_) ++profile_->algebra.optional_fallbacks;
+        return proceed(row);
+    }
+
+    Memory* memory_;
+    std::stop_token stop_;
+    std::span<const NamedGraphView> named_;
+    QueryProfile* profile_;
+    ProfileClock& clock_;
+    std::size_t depth_ = 0;
+};
+
+void key_part(Text& key, std::string_view value) {
+    const auto length = static_cast<std::uint64_t>(value.size());
+    for (unsigned i = 0; i < 8; ++i) key.push_back(static_cast<char>(length >> (8 * i)));
+    key += value;
+}
+
+std::string_view next_part(std::string_view& data) {
+    if (data.size() < 8) throw std::runtime_error("truncated query sort row");
+    std::uint64_t length = 0;
+    for (unsigned i = 0; i < 8; ++i) length |= std::uint64_t{static_cast<unsigned char>(data[i])} << (8 * i);
+    data.remove_prefix(8);
+    if (length > data.size()) throw std::runtime_error("invalid query sort field length");
+    const auto part = data.substr(0, length);
+    data.remove_prefix(length);
+    return part;
+}
+
+Text integer(std::uint64_t value, Memory* memory) {
+    char bytes[32];
+    const auto end = std::to_chars(bytes, bytes + sizeof(bytes), value).ptr;
+    return literal(std::string_view(bytes, end), "integer", memory);
+}
+
+bool needs_distinct_keys(const Query::Aggregate& spec) {
+    // SAMPLE stops at the first bound value, even with DISTINCT.
+    return spec.distinct && spec.kind != Query::Aggregate::Kind::Sample;
+}
+
+class Accumulator {
+public:
+    Accumulator(const Query::Aggregate& spec, Memory* memory)
+        : spec_(&spec), memory_(memory), distinct_(memory), exact_("0", memory),
+          concatenated_(memory), separator_(unescape(spec.separator, memory)) {}
+
+    void add(const Binding& row, SortBuffer* distinct_values, std::size_t index, std::uint64_t ordinal) {
+        if (failed_ || (spec_->kind == Kind::Sample && best_)) return;
+        const auto value = spec_->star ? Value{} : expression(spec_->expression, row, memory_);
+        if (!spec_->star && !value) return;
+        if (needs_distinct_keys(*spec_)) {
+            Text key(memory_);
+            if (distinct_values) {
+                // A private sort record starts with the aggregate index.
+                key.append(reinterpret_cast<const char*>(&index), sizeof(index));
+            }
+            if (spec_->star) {
+                for (const auto& [variable, term] : row) {
+                    key_part(key, variable);
+                    key_part(key, term);
+                }
+            } else key += *value;
+            if (distinct_values) {
+                SortRow record{std::move(key), ordinal};
+                distinct_values->add(record);
+                return;
+            }
+            if (!distinct_.insert(std::move(key)).second) return;
+        }
+        add_value(value ? std::string_view(*value) : std::string_view{});
+    }
+
+    void add_value(std::string_view value) {
+        if (failed_) return;
+        ++count_;
+        switch (spec_->kind) {
+            case Kind::Count: break;
+            case Kind::Sum:
+            case Kind::Avg: {
+                const auto numeric = rdf_value(value);
+                if (!is_numeric(numeric.kind)) { failed_ = true; break; }
+                if (promoted_ <= RdfKind::Decimal && numeric.kind <= RdfKind::Decimal) {
+                    exact_ = add_decimals(exact_, numeric.lexical, memory_);
+                } else if (promoted_ <= RdfKind::Decimal) {
+                    const auto prior = literal(exact_, "decimal", memory_);
+                    total_ = rdf_value(prior).number;
+                }
+                total_ += numeric.number;
+                promoted_ = std::max(promoted_, numeric.kind);
+                break;
+            }
+            case Kind::Min:
+            case Kind::Max: {
+                const auto order = best_ ? order_terms(value, *best_, memory_) : 0;
+                if (!best_ || (spec_->kind == Kind::Min ? order < 0 : order > 0)) {
+                    best_.emplace(value, memory_);
+                }
+                break;
+            }
+            case Kind::Sample: best_.emplace(value, memory_); break;
+            case Kind::GroupConcat: {
+                const auto rdf = rdf_value(value);
+                if (rdf.kind < RdfKind::String && rdf.kind != RdfKind::Iri) { failed_ = true; break; }
+                if (count_ > 1) concatenated_ += separator_;
+                concatenated_ += unescape(rdf.lexical, memory_);
+                break;
+            }
+        }
+    }
+
+    Value finish() {
+        if (failed_) return {};
+        switch (spec_->kind) {
+            case Kind::Count: return integer(count_, memory_);
+            case Kind::Sum:
+                if (promoted_ <= RdfKind::Decimal) {
+                    if (promoted_ == RdfKind::Decimal && exact_.find('.') == Text::npos) exact_ += ".0";
+                    return literal(exact_, promoted_ == RdfKind::Integer ? "integer" : "decimal", memory_);
+                }
+                return format_number(total_, promoted_, memory_);
+            case Kind::Avg:
+                if (count_ == 0) return integer(0, memory_);
+                if (promoted_ <= RdfKind::Decimal) {
+                    return literal(divide_decimal(exact_, count_, memory_), "decimal", memory_);
+                }
+                return format_number(total_ / count_, promoted_, memory_);
+            case Kind::GroupConcat: return literal(concatenated_, {}, memory_);
+            default: return std::move(best_);
+        }
+    }
+
+private:
+    using Kind = Query::Aggregate::Kind;
+    const Query::Aggregate* spec_;
+    Memory* memory_;
+    std::pmr::set<Text> distinct_;
+    Text exact_;
+    Text concatenated_;
+    Text separator_;
+    Value best_;
+    std::uint64_t count_ = 0;
+    long double total_ = 0;
+    RdfKind promoted_ = RdfKind::Integer;
+    bool failed_ = false;
+};
+
+struct AggregateGroup {
+    AggregateGroup(Memory* memory, const std::vector<Query::Aggregate>& specs)
+        : values(memory), accumulators(memory) {
+        accumulators.reserve(specs.size());
+        for (const auto& spec : specs) accumulators.emplace_back(spec, memory);
+    }
+
+    Binding values;
+    std::pmr::vector<Accumulator> accumulators;
+};
+
+void describe(const Query::Group& group, QueryPlan& plan) {
+    for (std::size_t i = 0; i < group.steps.size(); ++i) {
+        const auto& step = group.steps[i];
+        if (step.kind == Query::Step::Kind::Optional) plan.operators.emplace_back("left-join");
+        else if (step.kind == Query::Step::Kind::Graph) plan.operators.emplace_back("named-graph");
+        else if (step.kind == Query::Step::Kind::Union) plan.operators.emplace_back("union");
+        else if (step.kind == Query::Step::Kind::Minus) plan.operators.emplace_back("minus");
+        else if (step.kind == Query::Step::Kind::Values) plan.operators.emplace_back("values");
+        else if (step.kind == Query::Step::Kind::Bind) plan.operators.emplace_back("bind");
+        else if (step.has_path()) plan.operators.emplace_back("property-path");
+        else if (step.kind == Query::Step::Kind::Triple) {
+            const auto first = i;
+            while (i + 1 < group.steps.size() && group.steps[i + 1].kind == Query::Step::Kind::Triple &&
+                   !group.steps[i + 1].has_path()) ++i;
+            plan.operators.emplace_back(i == first ? "indexed-scan" : "basic-graph-pattern");
+        }
+        if (step.group) describe(*step.group, plan);
+        for (const auto& branch : step.branches) describe(*branch, plan);
+    }
+    if (!group.filters.empty()) plan.operators.emplace_back("filter");
+}
+
+}  // namespace
+
+void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
+                     QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
+                     std::span<const NamedGraphView> named) {
+    ProfileClock clock(profile);
+    auto planning = clock.measure(Phase::Planning);
+    Query::Group basic;
+    if (!query.group) {
+        basic.steps.reserve(query.patterns.size());
+        for (const auto& pattern : query.patterns) {
+            Query::Step step;
+            step.pattern = pattern;
+            basic.steps.push_back(std::move(step));
+        }
+    }
+    const auto& root = query.group ? *query.group : basic;
+    const bool explicit_group = !query.group_by.empty() || !query.group_expressions.empty();
+    const bool grouped = explicit_group || !query.aggregates.empty();
+    std::size_t limit = graph.on_disk() ? graph.memory_budget() : std::numeric_limits<std::size_t>::max();
+    for (const auto& source : named) {
+        if (source.graph->on_disk()) limit = std::min(limit, source.graph->memory_budget());
+    }
+    const bool spillable = limit != std::numeric_limits<std::size_t>::max();
+    const bool ask = query.form == Query::Form::Ask;
+    const bool disk_distinct = spillable && query.distinct && !ask;
+    const bool disk_aggregate_distinct = spillable &&
+        std::any_of(query.aggregates.begin(), query.aggregates.end(), needs_distinct_keys);
+    const auto keep = !query.order.empty() && (!query.distinct || disk_distinct) ? row_window(query) : std::nullopt;
+    if (disk_distinct && !query.group && query.order.empty() && !grouped && !query.trailing_values &&
+        query.select_expressions.empty()) {
+        for (const auto& name : query.projection) {
+            const auto bound_in_pattern = [&](const Query::Pattern& pattern) {
+                const auto matches = [&](const Query::Term& term) { return term.variable && term.text == name; };
+                return matches(pattern.subject) || matches(pattern.predicate) || matches(pattern.object);
+            };
+            if (!std::any_of(query.patterns.begin(), query.patterns.end(), bound_in_pattern)) {
+                throw std::invalid_argument("unbound projected variable ?" + name);
+            }
+        }
+    }
+    if (plan) {
+        plan->strategy = QueryPlan::Strategy::Algebra;
+        plan->workers = 1;
+        describe(root, *plan);
+        if (!query.group_expressions.empty()) plan->operators.emplace_back("group-expression");
+        if (spillable && explicit_group) plan->operators.emplace_back("group-sort");
+        if (disk_aggregate_distinct) plan->operators.emplace_back("aggregate-distinct-sort");
+        if (grouped) plan->operators.emplace_back("aggregate");
+        if (!query.having.empty()) plan->operators.emplace_back("having");
+        if (query.trailing_values) plan->operators.emplace_back("trailing-values");
+        if (!query.select_expressions.empty()) plan->operators.emplace_back("select-expression");
+        if (disk_distinct) plan->operators.emplace_back("external-distinct");
+        if (!query.order.empty()) plan->operators.emplace_back(keep ? "top-k-sort" : "sort");
+        if (query.offset) plan->operators.emplace_back("offset");
+        if (!profile) return;
+        profile->actual_strategy = plan->strategy;
+        profile->workers = 1;
+    }
+    // Reserve space for live cursors, call frames and scratch file I/O buffers outside PMR.
+    if (spillable) {
+        const auto scan_count = [&](auto&& self, const Query::Group& group) -> std::size_t {
+            std::size_t result = group.steps.size();
+            for (const auto& step : group.steps) {
+                if (step.group) result += self(self, *step.group);
+                std::size_t branch_peak = 0;
+                for (const auto& branch : step.branches) branch_peak = std::max(branch_peak, self(self, *branch));
+                result += branch_peak;
+                result += step.path_expression ? path_cursors(*step.path_expression) : step.path.size();
+            }
+            return result;
+        };
+        constexpr std::size_t per_step = 16384;
+        const auto count = scan_count(scan_count, root);
+        if (count >= limit / per_step) throw std::runtime_error("query algebra memory budget exceeded by cursors");
+        limit -= (count + 1) * per_step;
+        if (query.projection.size() > limit / sizeof(std::string_view)) throw BudgetExceeded();
+        limit -= query.projection.size() * sizeof(std::string_view);
+    }
+    auto* stats = profile ? &profile->algebra : nullptr;
+    Budget memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
+    Evaluator evaluator(&memory, stop, named, profile, clock);
+    planning.finish();
+    evaluator.check();
+    if (query.limit == 0) return;
+
+    auto remaining = query.limit;
+    auto offset = query.offset;
+    Store::Row projected(query.projection.size());
+    std::pmr::set<Text> distinct(&memory);
+    const auto output = [&] {
+        auto project = clock.measure(Phase::Project);
+        evaluator.check();
+        if (profile && !disk_distinct) ++profile->solutions;
+        Text key(&memory);
+        if (query.distinct && !disk_distinct && !ask) {
+            auto unique = clock.measure(Phase::Distinct);
+            for (const auto term : projected) key_part(key, term);
+            if (!distinct.insert(std::move(key)).second) return false;
+        }
+        if (offset != 0) {
+            --offset;
+            if (profile) ++profile->offset_rows;
+            return false;
+        }
+        if (profile) ++profile->output_rows;
+        auto writing = clock.measure(Phase::Output);
+        emit(projected);
+        return ask || (remaining && --*remaining == 0);
+    };
+    const auto project = [&](const Binding& row) {
+        auto work = clock.measure(Phase::Project);
+        for (std::size_t i = 0; i < projected.size(); ++i) {
+            projected[i] = bound(row, query.projection[i]).value_or(std::string_view{});
+        }
+        return output();
+    };
+    const auto passes_having = [&](const Binding& row) {
+        if (query.having.empty()) return true;
+        auto work = clock.measure(Phase::Having);
+        const bool passes = std::all_of(query.having.begin(), query.having.end(), [&](const auto& condition) {
+            evaluator.check();
+            const auto value = expression(condition, row, &memory);
+            return value && ebv(*value).value_or(false);
+        });
+        if (stats) {
+            if (passes) ++stats->having_passes;
+            else ++stats->having_rejections;
+        }
+        return passes;
+    };
+    const auto prepare = [&](const Binding& row, const auto& consume) {
+        const auto extend = [&](const Binding& joined) {
+            if (query.select_expressions.empty()) return consume(joined);
+            auto work = clock.measure(Phase::Project);
+            Binding extended(joined, &memory);
+            for (const auto& item : query.select_expressions) {
+                evaluator.check();
+                if (auto value = expression(item.expression, extended, &memory)) {
+                    extended.try_emplace(item.alias, std::move(*value));
+                }
+            }
+            return consume(extended);
+        };
+        return query.trailing_values ? evaluator.values(*query.trailing_values, row, extend) : extend(row);
+    };
+
+    Binding empty(&memory);
+    const Source source{graph, named.empty() ? "" : "g0_"};
+    if (!grouped && (ask || (query.order.empty() && !disk_distinct))) {
+        evaluator.group(source, root, empty, [&](const Binding& row) {
+            return passes_having(row) && prepare(row, project);
+        });
+        return;
+    }
+
+    const auto precedes = [&](const SortRow& a, const SortRow& b) {
+        evaluator.check();
+        std::string_view first = a.data, second = b.data;
+        for (const auto& key : query.order) {
+            const auto left = next_part(first), right = next_part(second);
+            const auto order = left.empty() || right.empty() ? int(!left.empty()) - int(!right.empty()) :
+                                                               order_terms(left, right, &memory);
+            if (order != 0) return key.descending ? order > 0 : order < 0;
+        }
+        return a.ordinal < b.ordinal;
+    };
+    const auto projection = [&](const SortRow& row) {
+        std::string_view data = row.data;
+        for (std::size_t i = 0; i < query.order.size(); ++i) next_part(data);
+        return data;
+    };
+    const auto output_sorted = [&](const SortRow& row) {
+        auto work = clock.measure(Phase::Project);
+        auto data = projection(row);
+        for (auto& term : projected) term = next_part(data);
+        return output();
+    };
+    const auto order_stats = stats ? std::optional<SortCounters>{
+        {stats->sort_peak_rows, stats->sort_spill_runs, stats->sort_spill_bytes, stats->sort_merge_passes}} : std::nullopt;
+    SortBuffer sorter(memory, limit, spillable, keep, precedes, {}, order_stats, stop);
+    std::optional<SortBuffer> unique;
+    if (disk_distinct) {
+        // Group identical projected RDF terms, keeping the earliest ORDER BY
+        // representative. Apply the requested result order to survivors only.
+        unique.emplace(memory, limit, spillable, std::nullopt,
+            [&](const SortRow& a, const SortRow& b) {
+                evaluator.check();
+                const auto comparison = projection(a).compare(projection(b));
+                return comparison == 0 ? precedes(a, b) : comparison < 0;
+            }, [&](const SortRow& a, const SortRow& b) { return projection(a) == projection(b); }, order_stats, stop);
+    }
+    auto& collector = unique ? *unique : sorter;
+    std::uint64_t ordinal = 0;
+    const auto finish = [&](const Binding& binding) {
+        if (ask || (query.order.empty() && !unique)) return project(binding);
+        auto work = clock.measure(unique ? Phase::Distinct : Phase::Sort);
+        SortRow row{Text(collector.row_memory()), ordinal++};
+        if (unique) {
+            if (profile) ++profile->solutions;
+            if (stats) ++stats->distinct_input_rows;
+        } else if (stats) {
+            ++stats->sort_input_rows;
+        }
+        for (const auto& order : query.order) {
+            const auto value = expression(order.expression, binding, &memory);
+            key_part(row.data, value ? std::string_view(*value) : std::string_view{});
+        }
+        if (!collector.accepts(row)) return false;
+        for (const auto& variable : query.projection) {
+            key_part(row.data, bound(binding, variable).value_or(std::string_view{}));
+        }
+        collector.add(row);
+        return false;
+    };
+    if (grouped) {
+        std::optional<SortBuffer> distinct_values, distinct_replay;
+        if (disk_aggregate_distinct) {
+            const bool needs_replay = std::any_of(query.aggregates.begin(), query.aggregates.end(), [](const auto& spec) {
+                return needs_distinct_keys(spec) && spec.kind != Query::Aggregate::Kind::Count;
+            });
+            const auto distinct_stats = stats ? std::optional<SortCounters>{
+                {stats->aggregate_distinct_peak_rows, stats->aggregate_distinct_spill_runs,
+                 stats->aggregate_distinct_spill_bytes, stats->aggregate_distinct_merge_passes}} : std::nullopt;
+            // Share one sort allowance between deduplication and replay.
+            distinct_values.emplace(memory, needs_replay ? limit / 2 : limit, true, std::nullopt,
+                [](const SortRow& a, const SortRow& b) {
+                    const auto comparison = a.data.compare(b.data);
+                    return comparison == 0 ? a.ordinal < b.ordinal : comparison < 0;
+                }, [](const SortRow& a, const SortRow& b) {
+                    return a.data == b.data;
+                }, distinct_stats, stop);
+            if (needs_replay) {
+                // Keep the earliest occurrence of each term and restore input
+                // order for floating-point sums, concatenation and tied extrema.
+                const auto replay_stats = stats ? std::optional<SortCounters>{
+                    {stats->aggregate_replay_peak_rows, stats->aggregate_replay_spill_runs,
+                     stats->aggregate_replay_spill_bytes, stats->aggregate_replay_merge_passes}} : std::nullopt;
+                distinct_replay.emplace(memory, limit / 2, true, std::nullopt,
+                    [](const SortRow& a, const SortRow& b) { return a.ordinal < b.ordinal; },
+                    RowCompare{}, replay_stats, stop);
+            }
+        }
+        const auto make_key = [&](const Binding& row) {
+            Text key(&memory);
+            for (const auto& variable : query.group_by) key_part(key, bound(row, variable).value_or(std::string_view{}));
+            for (const auto& item : query.group_expressions) {
+                if (item.alias.empty()) {
+                    evaluator.check();
+                    const auto value = expression(item.expression, row, &memory);
+                    key_part(key, value ? std::string_view(*value) : std::string_view{});
+                } else {
+                    key_part(key, bound(row, item.alias).value_or(std::string_view{}));
+                }
+            }
+            return key;
+        };
+        const auto group_variables = [&](const auto& visit) {
+            for (const auto& name : query.group_by) visit(name);
+            for (const auto& item : query.group_expressions) {
+                if (!item.alias.empty()) visit(item.alias);
+            }
+        };
+        const auto seed_group = [&](AggregateGroup& group, const Binding& row) {
+            group_variables([&](std::string_view name) {
+                if (const auto term = bound(row, name)) group.values.try_emplace(name, *term);
+            });
+        };
+        std::uint64_t aggregate_ordinal = 0;
+        const auto accumulate = [&](AggregateGroup& group, const Binding& row) {
+            auto work = clock.measure(Phase::Aggregate);
+            auto* values = distinct_values ? &*distinct_values : nullptr;
+            for (std::size_t i = 0; i < group.accumulators.size(); ++i) {
+                evaluator.check();
+                group.accumulators[i].add(row, values, i, aggregate_ordinal);
+            }
+            ++aggregate_ordinal;
+        };
+        const auto aggregate_index = [](const SortRow& row) {
+            std::size_t index;
+            std::memcpy(&index, row.data.data(), sizeof(index));
+            return index;
+        };
+        const auto emit_group = [&](AggregateGroup& group) {
+            auto work = clock.measure(Phase::Aggregate);
+            if (distinct_values) {
+                distinct_values->finish([&](SortRow& row) {
+                    const auto index = aggregate_index(row);
+                    if (query.aggregates[index].kind == Query::Aggregate::Kind::Count) {
+                        group.accumulators[index].add_value({});
+                    } else {
+                        distinct_replay->add(row);
+                    }
+                    return false;
+                });
+            }
+            if (distinct_replay) {
+                distinct_replay->finish([&](const SortRow& row) {
+                    const auto index = aggregate_index(row);
+                    group.accumulators[index].add_value(std::string_view(row.data).substr(sizeof(index)));
+                    return false;
+                });
+            }
+            const auto finish_aggregates = [&](bool hidden) {
+                for (std::size_t i = 0; i < group.accumulators.size(); ++i) {
+                    const auto& aggregate = query.aggregates[i];
+                    if (aggregate.hidden != hidden) continue;
+                    if (auto value = group.accumulators[i].finish()) {
+                        group.values.try_emplace(aggregate.alias, std::move(*value));
+                    }
+                }
+            };
+            finish_aggregates(true);
+            if (!passes_having(group.values)) return false;
+            finish_aggregates(false);
+            work.finish();
+            return prepare(group.values, finish);
+        };
+        const bool aliases = std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
+            [](const auto& item) { return !item.alias.empty(); });
+        const auto group_input = [&](const auto& consume) {
+            evaluator.group(source, root, empty, [&](const Binding& row) {
+                if (stats) ++stats->aggregate_input_rows;
+                if (!aliases) return consume(row);
+                auto work = clock.measure(Phase::Group);
+                Binding extended(row, &memory);
+                for (const auto& item : query.group_expressions) {
+                    if (item.alias.empty()) continue;
+                    evaluator.check();
+                    if (auto value = expression(item.expression, extended, &memory)) {
+                        extended.try_emplace(item.alias, std::move(*value));
+                    }
+                }
+                return consume(extended);
+            });
+        };
+        if (spillable && explicit_group) {
+            const auto group_stats = stats ? std::optional<SortCounters>{
+                {stats->group_peak_rows, stats->group_spill_runs, stats->group_spill_bytes,
+                 stats->group_merge_passes}} : std::nullopt;
+            SortBuffer input(memory, limit, true, std::nullopt, [&](const SortRow& a, const SortRow& b) {
+                evaluator.check();
+                std::string_view first = a.data, second = b.data;
+                const auto comparison = next_part(first).compare(next_part(second));
+                return comparison == 0 ? a.ordinal < b.ordinal : comparison < 0;
+            }, {}, group_stats, stop);
+            // Keep only the bindings the aggregate will read. COUNT(DISTINCT *)
+            // is the exception because it compares the complete solution.
+            std::pmr::set<std::string_view> columns(&memory);
+            group_variables([&](std::string_view name) { columns.insert(name); });
+            const auto record_columns = [&](auto&& self, const Query::Expression& item) -> void {
+                if (item.op == Op::Term && item.term.variable) columns.insert(item.term.text);
+                for (const auto& argument : item.args) self(self, argument);
+            };
+            bool all_columns = false;
+            for (const auto& aggregate : query.aggregates) {
+                if (!aggregate.star) record_columns(record_columns, aggregate.expression);
+                else if (aggregate.distinct) all_columns = true;
+            }
+            std::uint64_t sequence = 0;
+            group_input([&](const Binding& row) {
+                auto work = clock.measure(Phase::Group);
+                SortRow record{Text(&memory), sequence++};
+                key_part(record.data, make_key(row));
+                for (const auto& [variable, term] : row) {
+                    if (!all_columns && !columns.contains(variable)) continue;
+                    key_part(record.data, variable);
+                    key_part(record.data, term);
+                }
+                input.add(record);
+                return false;
+            });
+            columns.clear();
+
+            std::optional<AggregateGroup> active;
+            Text active_key(&memory);
+            bool stopped = false;
+            auto merging = clock.measure(Phase::Group);
+            input.finish([&](const SortRow& record) {
+                std::string_view data = record.data;
+                const auto key = next_part(data);
+                const bool new_group = !active || active_key != key;
+                if (new_group) {
+                    if (active && emit_group(*active)) return stopped = true;
+                    active.emplace(&memory, query.aggregates);
+                    active_key = key;
+                    if (stats) ++stats->aggregate_groups;
+                }
+                Binding row(&memory);
+                while (!data.empty()) {
+                    const auto variable = next_part(data);
+                    row.try_emplace(variable, next_part(data));
+                }
+                if (new_group) seed_group(*active, row);
+                accumulate(*active, row);
+                return false;
+            });
+            merging.finish();
+            if (stopped || (active && emit_group(*active))) return;
+        } else {
+            std::pmr::map<Text, AggregateGroup> groups(&memory);
+            if (!explicit_group) groups.try_emplace(Text(&memory), &memory, query.aggregates);
+            group_input([&](const Binding& row) {
+                auto work = clock.measure(Phase::Group);
+                const auto [group, inserted] = groups.try_emplace(make_key(row), &memory, query.aggregates);
+                if (inserted) seed_group(group->second, row);
+                accumulate(group->second, row);
+                return false;
+            });
+            if (stats) stats->aggregate_groups = groups.size();
+            while (!groups.empty()) {
+                auto node = groups.extract(groups.begin());
+                if (emit_group(node.mapped())) return;
+            }
+        }
+    } else {
+        evaluator.group(source, root, empty, [&](const Binding& row) {
+            return passes_having(row) && prepare(row, finish);
+        });
+    }
+    if (unique) {
+        auto work = clock.measure(Phase::Distinct);
+        unique->finish([&](SortRow& row) {
+            if (stats) ++stats->distinct_unique_rows;
+            if (query.order.empty()) return output_sorted(row);
+            if (stats) ++stats->sort_input_rows;
+            auto sorting = clock.measure(Phase::Sort);
+            sorter.add(row);
+            return false;
+        });
+    }
+    if (!query.order.empty() && !ask) {
+        auto work = clock.measure(Phase::Sort);
+        sorter.finish(output_sorted);
+    }
+}
+
+}  // namespace triplebit::detail

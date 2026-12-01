@@ -4,6 +4,10 @@
 
 ### Database behavior
 
+- Unified RDF term identity across import, query and update. Added v5
+  database identities, committed WAL heads, verified backup and restore.
+- Reused the basic-pattern optimizer inside eager queries with advanced operators.
+
 - Added FILTER, OPTIONAL, ORDER BY, GROUP BY and typed aggregates.
   Added named snapshot queries, property paths and transactional SPARQL Update.
 

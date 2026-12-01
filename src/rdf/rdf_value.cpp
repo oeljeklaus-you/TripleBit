@@ -10,6 +10,7 @@
 #include <limits>
 #include <locale>
 #include <sstream>
+#include <stdexcept>
 
 namespace triplebit::detail {
 namespace {
@@ -47,6 +48,9 @@ int compare_decimal(std::string_view left, std::string_view right) {
     int order = a.whole.size() < b.whole.size() ? -1 : a.whole.size() > b.whole.size() ? 1 : 0;
     if (!order) order = a.whole.compare(b.whole);
     if (!order) order = a.fraction.compare(b.fraction); // Trailing zeros have been removed.
+    // string_view::compare only guarantees the sign. The value comparator
+    // reserves 2 for an unordered floating-point comparison.
+    order = (order > 0) - (order < 0);
     return a.negative ? -order : order;
 }
 
@@ -58,6 +62,91 @@ Text decimal_digits(Decimal d, std::size_t scale, std::pmr::memory_resource* mem
     if (first == Text::npos) return Text("0", memory);
     digits.erase(0, first);
     return digits;
+}
+
+Text decimal_result(Text digits, std::size_t scale, bool negative) {
+    const auto first = digits.find_first_not_of('0');
+    if (first == Text::npos) return Text("0", digits.get_allocator());
+    digits.erase(0, first);
+    if (scale != 0) {
+        if (digits.size() <= scale) digits.insert(0, scale + 1 - digits.size(), '0');
+        digits.insert(digits.size() - scale, 1, '.');
+        while (digits.ends_with('0')) digits.pop_back();
+        if (digits.ends_with('.')) digits.pop_back();
+    }
+    if (negative) digits.insert(0, 1, '-');
+    return digits;
+}
+
+Text exact_literal(Text value, RdfKind kind, std::pmr::memory_resource* memory) {
+    if (kind == RdfKind::Decimal && value.find('.') == Text::npos) value += ".0";
+    return literal(value, kind == RdfKind::Integer ? "integer" : "decimal", memory);
+}
+
+bool magnitude_less(std::string_view a, std::string_view b) {
+    return a.size() != b.size() ? a.size() < b.size() : a < b;
+}
+
+void subtract_magnitude(Text& a, std::string_view b) {
+    int borrow = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto& c = a[a.size() - i - 1];
+        const auto other = i < b.size() ? b[b.size() - i - 1] - '0' : 0;
+        const auto digit = c - '0' - other - borrow;
+        borrow = digit < 0;
+        c = static_cast<char>('0' + digit + 10 * borrow);
+    }
+    const auto first = a.find_first_not_of('0');
+    a.erase(0, first == Text::npos ? a.size() - 1 : first);
+}
+
+Text multiply_decimal(Decimal a, Decimal b, std::pmr::memory_resource* memory) {
+    const auto x = decimal_digits(a, a.fraction.size(), memory);
+    const auto y = decimal_digits(b, b.fraction.size(), memory);
+    if (x == "0" || y == "0") return Text("0", memory);
+    Text product(x.size() + y.size(), '0', memory);
+    for (std::size_t i = x.size(); i != 0; --i) {
+        int carry = 0;
+        for (std::size_t j = y.size(); j != 0; --j) {
+            auto& slot = product[i + j - 1];
+            const auto value = (x[i - 1] - '0') * (y[j - 1] - '0') + (slot - '0') + carry;
+            slot = static_cast<char>('0' + value % 10);
+            carry = value / 10;
+        }
+        product[i - 1] = static_cast<char>('0' + carry);
+    }
+    return decimal_result(std::move(product), a.fraction.size() + b.fraction.size(), a.negative != b.negative);
+}
+
+Value quotient_decimal(Decimal a, Decimal b, std::pmr::memory_resource* memory) {
+    const auto scale = std::max(a.fraction.size(), b.fraction.size());
+    const auto numerator = decimal_digits(a, scale, memory);
+    const auto divisor = decimal_digits(b, scale, memory);
+    if (divisor == "0") return {};
+    Text quotient(memory), remainder("0", memory);
+    const auto append_digit = [&](char input) {
+        if (remainder == "0") remainder.front() = input;
+        else remainder += input;
+        int digit = 0;
+        while (!magnitude_less(remainder, divisor)) {
+            subtract_magnitude(remainder, divisor);
+            ++digit;
+        }
+        quotient += static_cast<char>('0' + digit);
+    };
+    for (const auto c : numerator) append_digit(c);
+    // Keep the leading fractional zeros and up to 64 further places.
+    std::size_t fraction = 0;
+    unsigned places = 64;
+    bool significant = quotient.find_first_not_of('0') != Text::npos;
+    while (remainder != "0" && places != 0) {
+        append_digit('0');
+        ++fraction;
+        significant = significant || quotient.back() != '0';
+        if (significant) --places;
+    }
+    return exact_literal(decimal_result(std::move(quotient), fraction, a.negative != b.negative),
+                         RdfKind::Decimal, memory);
 }
 
 bool numeric_lexical(std::string_view text, RdfKind kind) {
@@ -297,7 +386,15 @@ Text literal(std::string_view value, std::string_view type, std::pmr::memory_res
             case '\t': result += "\\t"; break;
             case '\b': result += "\\b"; break;
             case '\f': result += "\\f"; break;
-            default: result += c;
+            default: {
+                const auto byte = static_cast<unsigned char>(c);
+                if (byte < 32 || byte == 127) {
+                    constexpr std::string_view digits = "0123456789ABCDEF";
+                    result += "\\u00";
+                    result += digits[byte >> 4];
+                    result += digits[byte & 15];
+                } else result += c;
+            }
         }
     }
     result += '"';
@@ -329,7 +426,7 @@ Text add_decimals(std::string_view left, std::string_view right, std::pmr::memor
     auto a = decimal(left), b = decimal(right);
     const auto scale = std::max(a.fraction.size(), b.fraction.size());
     auto x = decimal_digits(a, scale, memory), y = decimal_digits(b, scale, memory);
-    if (x.size() < y.size() || (x.size() == y.size() && x < y)) {
+    if (magnitude_less(x, y)) {
         std::swap(x, y);
         std::swap(a, b);
     }
@@ -343,17 +440,51 @@ Text add_decimals(std::string_view left, std::string_view right, std::pmr::memor
         digit = static_cast<char>('0' + value - 10 * carry);
     }
     if (carry > 0) x.insert(0, 1, '1');
-    const auto nonzero = x.find_first_not_of('0');
-    if (nonzero == Text::npos) return Text("0", memory);
-    if (nonzero != 0) x.erase(0, nonzero);
-    if (scale != 0) {
-        if (x.size() <= scale) x.insert(0, scale + 1 - x.size(), '0');
-        x.insert(x.size() - scale, 1, '.');
-        while (x.ends_with('0')) x.pop_back();
-        if (x.ends_with('.')) x.pop_back();
+    return decimal_result(std::move(x), scale, a.negative);
+}
+
+Value numeric_unary(const RdfValue& value, bool negative, std::pmr::memory_resource* memory) {
+    if (!is_numeric(value.kind)) return {};
+    if (value.kind >= RdfKind::Float) {
+        return format_number(negative ? -value.number : value.number, value.kind, memory);
     }
-    if (a.negative) x.insert(0, 1, '-');
-    return x;
+    const auto d = decimal(value.lexical);
+    const auto scale = d.fraction.size();
+    return exact_literal(decimal_result(decimal_digits(d, scale, memory), scale, d.negative != negative),
+                         value.kind, memory);
+}
+
+Value numeric_binary(NumericOp op, const RdfValue& a, const RdfValue& b, std::pmr::memory_resource* memory) {
+    if (!is_numeric(a.kind) || !is_numeric(b.kind)) return {};
+    const auto kind = std::max(a.kind, b.kind);
+    if (kind >= RdfKind::Float) {
+        const auto evaluate = [op](auto x, auto y) {
+            switch (op) {
+                case NumericOp::Add: return x + y;
+                case NumericOp::Subtract: return x - y;
+                case NumericOp::Multiply: return x * y;
+                case NumericOp::Divide: return x / y;
+            }
+            throw std::logic_error("unknown numeric operator");
+        };
+        const auto result = kind == RdfKind::Float
+            ? static_cast<double>(evaluate(static_cast<float>(a.number), static_cast<float>(b.number)))
+            : evaluate(static_cast<double>(a.number), static_cast<double>(b.number));
+        return format_number(result, kind, memory);
+    }
+    if (op == NumericOp::Multiply) {
+        return exact_literal(multiply_decimal(decimal(a.lexical), decimal(b.lexical), memory), kind, memory);
+    }
+    if (op == NumericOp::Divide) return quotient_decimal(decimal(a.lexical), decimal(b.lexical), memory);
+    if (op == NumericOp::Subtract) {
+        auto rhs = b.lexical;
+        const bool positive = !rhs.starts_with('-');
+        if (rhs.starts_with('+') || !positive) rhs.remove_prefix(1);
+        Text negated(positive ? "-" : "", memory);
+        negated += rhs;
+        return exact_literal(add_decimals(a.lexical, negated, memory), kind, memory);
+    }
+    return exact_literal(add_decimals(a.lexical, b.lexical, memory), kind, memory);
 }
 
 Text divide_decimal(std::string_view lexical, std::uint64_t divisor, std::pmr::memory_resource* memory) {
@@ -400,6 +531,76 @@ bool same_term(std::string_view left, std::string_view right, std::pmr::memory_r
     if (a.kind == RdfKind::String && b.kind == RdfKind::String) return unescape(a.lexical, memory) == unescape(b.lexical, memory);
     return a.kind == b.kind && a.datatype == b.datatype && case_equal(a.language, b.language) &&
            a.kind != RdfKind::Invalid && unescape(a.lexical, memory) == unescape(b.lexical, memory);
+}
+
+std::optional<std::string> canonical_term(std::string_view term) {
+    constexpr std::string_view string_suffix = "\"^^<http://www.w3.org/2001/XMLSchema#string>";
+    const bool quoted = term.starts_with('"');
+    const bool iri = term.starts_with('<') && term.ends_with('>');
+    if (!quoted && !iri) return std::nullopt;
+    if (term.find('\\') == std::string_view::npos &&
+        !term.ends_with(string_suffix) && (!quoted || (term.find('@') == std::string_view::npos &&
+            std::none_of(term.begin(), term.end(), [](unsigned char c) { return c < 32 || c == 127; })))) {
+        return std::nullopt;
+    }
+    std::size_t end = term.size() - 1;
+    if (quoted) {
+        end = 1;
+        while (end < term.size() && term[end] != '"') end += term[end] == '\\' ? 2 : 1;
+        if (end >= term.size()) return std::nullopt;
+    }
+    const auto decode = [](std::string_view text, bool string) {
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] != '\\') continue;
+            if (++i == text.size()) return Text(text);
+            if (text[i] == 'u' || text[i] == 'U') {
+                const auto width = text[i] == 'u' ? 4U : 8U;
+                const auto hex = text.substr(i + 1, width);
+                unsigned cp = 0;
+                const auto parsed = std::from_chars(hex.data(), hex.data() + hex.size(), cp, 16);
+                if (hex.size() != width || parsed.ec != std::errc{} || parsed.ptr != hex.data() + hex.size() ||
+                    cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return Text(text);
+                i += width;
+            } else if (!string || std::string_view("tbnrf\"'\\").find(text[i]) == std::string_view::npos) {
+                return Text(text);
+            }
+        }
+        return unescape(text, std::pmr::get_default_resource());
+    };
+    const auto iri_value = [&](std::string_view raw) {
+        const auto decoded = decode(raw, false);
+        std::string result;
+        for (const auto ch : decoded) {
+            const auto byte = static_cast<unsigned char>(ch);
+            if (byte <= 32 || std::string_view("<>\"{}|^\x60\\").find(ch) != std::string_view::npos) {
+                constexpr std::string_view digits = "0123456789ABCDEF";
+                result += "\\u00";
+                result += digits[byte >> 4];
+                result += digits[byte & 15];
+            } else {
+                result += ch;
+            }
+        }
+        return result;
+    };
+    const auto lex = term.substr(1, end - 1);
+    std::string result;
+    if (iri) {
+        result = '<' + iri_value(lex) + '>';
+    } else {
+        const auto decoded = decode(lex, true);
+        result = literal(decoded, {}, std::pmr::get_default_resource());
+        const auto suffix = term.substr(end + 1);
+        if (suffix.starts_with('@')) {
+            for (const auto ch : suffix) result += ch >= 'A' && ch <= 'Z' ? char(ch + ('a' - 'A')) : ch;
+        } else if (suffix.starts_with("^^<") && suffix.ends_with('>')) {
+            const auto datatype = iri_value(suffix.substr(3, suffix.size() - 4));
+            if (datatype != "http://www.w3.org/2001/XMLSchema#string") result += "^^<" + datatype + '>';
+        } else {
+            result += suffix;
+        }
+    }
+    return result == term ? std::nullopt : std::optional<std::string>(std::move(result));
 }
 
 std::optional<bool> ebv(std::string_view term) {

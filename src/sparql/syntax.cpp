@@ -1,0 +1,950 @@
+#include "syntax.hpp"
+#include "rdf/rdf_value.hpp"
+#include <triplebit.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstdio>
+#include <deque>
+#include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace triplebit {
+namespace {
+
+bool space(int ch) {
+    return ch != EOF && std::isspace(static_cast<unsigned char>(ch));
+}
+
+class Lexer {
+public:
+    explicit Lexer(std::istream& input, bool sparql = false,
+                   std::size_t max_token = std::numeric_limits<std::size_t>::max(),
+                   std::size_t update_workspace = std::numeric_limits<std::size_t>::max())
+        : input_(input), sparql_(sparql), max_token_(max_token), update_workspace_(update_workspace) {}
+
+    std::string next() {
+        while (true) {
+            while (space(peek())) read();
+            if (peek() != '#') break;
+            while (peek() != EOF && read() != '\n') {}
+        }
+        const int lead = read();
+        if (lead == EOF) return {};
+        std::string token;
+        append(token, lead);
+        if (sparql_ && (lead == '!' || lead == '=' || lead == '>' || lead == '&' || lead == '|')) {
+            const int next = peek();
+            if (next == '=' || ((lead == '&' || lead == '|') && next == lead)) append(token, read());
+        } else if (sparql_ && lead == '<' && peek() == '=') {
+            append(token, read());
+        } else if (lead == '<' && (!sparql_ || iri_ahead())) {
+            delimited(token, '>');
+        } else if (lead == '"') {
+            delimited(token, '"');
+            if (peek() == '@') {
+                append(token, read());
+                const auto start = token.size();
+                while (peek() != EOF &&
+                       (std::isalnum(static_cast<unsigned char>(peek())) ||
+                        peek() == '-')) {
+                    append(token, read());
+                }
+                if (token.size() == start) fail("empty language tag");
+            } else if (peek() == '^') {
+                append(token, read());
+                if (read() != '^') fail("expected ^^datatype");
+                append(token, '^');
+                if (peek() == '<') {
+                    append(token, read());
+                    delimited(token, '>');
+                } else if (sparql_) {
+                    const auto start = token.size();
+                    while (peek() != EOF && !space(peek()) && (!punctuation(peek()) || peek() == '-')) {
+                        append(token, read());
+                    }
+                    if (start == token.size()) fail("expected datatype");
+                } else fail("expected ^^<datatype>");
+            }
+        } else if (!punctuation(lead) || (sparql_ && (lead == '+' || lead == '-' || lead == '.') &&
+                   (std::isdigit(static_cast<unsigned char>(peek())) ||
+                    (lead != '.' && peek() == '.' && std::isdigit(static_cast<unsigned char>(peek(1))))))) {
+            const bool number = sparql_ &&
+                (std::isdigit(static_cast<unsigned char>(lead)) || lead == '+' || lead == '-' || lead == '.');
+            while (peek() != EOF && !space(peek()) && peek() != '#') {
+                if (number && peek() == '.') {
+                    if (token.find('.') != std::string::npos || token.find_first_of("eE") != std::string::npos) break;
+                    const auto next = peek(1);
+                    if (!std::isdigit(static_cast<unsigned char>(next)) && next != 'e' && next != 'E') break;
+                    append(token, read());
+                    continue;
+                }
+                if (number && (peek() == '+' || peek() == '-') &&
+                    (token.back() == 'e' || token.back() == 'E')) {
+                    append(token, read());
+                    continue;
+                }
+                if (sparql_ && !number && lead != '?' && peek() == '-') {
+                    append(token, read());
+                    continue;
+                }
+                if (punctuation(peek()) || (sparql_ && (peek() == '<' || peek() == '>' || peek() == '?'))) break;
+                if (peek() == '<' || peek() == '"') {
+                    fail("expected a term separator");
+                }
+                append(token, read());
+            }
+        }
+        return token;
+    }
+
+    [[noreturn]] void fail(const std::string& message) const {
+        throw std::runtime_error("line " + std::to_string(line_) + ": " + message);
+    }
+
+    void charge_update(std::size_t units, std::size_t bytes_per_unit = 1) {
+        if (update_workspace_ == std::numeric_limits<std::size_t>::max()) return;
+        if (units > update_workspace_ / bytes_per_unit) fail("SPARQL Update request exceeds its parser workspace");
+        update_workspace_ -= units * bytes_per_unit;
+    }
+
+private:
+    void append(std::string& token, int ch) const {
+        if (token.size() == max_token_) fail("disk write memory budget exceeded by input term");
+        token += static_cast<char>(ch);
+    }
+
+    bool punctuation(int ch) const {
+        return ch == '.' || ch == '{' || ch == '}' || ch == '*' ||
+               (sparql_ && (ch == '(' || ch == ')' || ch == ',' || ch == ';' ||
+                            ch == '=' || ch == '!' || ch == '&' || ch == '|' || ch == '/' ||
+                            ch == '^' || ch == '+' || ch == '-' || ch == '<' || ch == '>'));
+    }
+
+    int pull() {
+        const int ch = input_.get();
+        if (input_.bad() || (input_.fail() && !input_.eof())) fail("input read failed");
+        // Budget token storage, syntax nodes and transient copies conservatively.
+        if (ch != EOF) charge_update(1, 64);
+        return ch;
+    }
+
+    int peek(std::size_t position = 0) {
+        while (pending_.size() <= position) {
+            const auto ch = pull();
+            if (ch == EOF) return EOF;
+            pending_.push_back(static_cast<unsigned char>(ch));
+        }
+        return pending_[position];
+    }
+
+    bool iri_ahead() {
+        for (std::size_t i = 0;; ++i) {
+            const auto ch = peek(i);
+            if (ch == '>') return true;
+            if (ch == EOF || ch <= ' ' || ch == '<' || ch == '"' || ch == '{' || ch == '}' ||
+                ch == '|' || ch == '^' || ch == '`') return false;
+        }
+    }
+
+    int read() {
+        const int ch = pending_.empty() ? pull() : pending_.front();
+        if (!pending_.empty()) pending_.pop_front();
+        if (ch == '\n') ++line_;
+        return ch;
+    }
+
+    void delimited(std::string& token, int end) {
+        while (true) {
+            const int ch = read();
+            if (ch == EOF || ch == '\n' || ch == '\r') fail("unterminated term");
+            append(token, ch);
+            if (ch == end) return;
+            if (ch == '\\') {
+                const int escaped = read();
+                if (escaped == EOF || escaped == '\n' || escaped == '\r') {
+                    fail("unterminated escape");
+                }
+                append(token, escaped);
+            }
+        }
+    }
+
+    std::istream& input_;
+    std::deque<unsigned char> pending_;
+    std::size_t line_ = 1;
+    bool sparql_;
+    std::size_t max_token_;
+    std::size_t update_workspace_;
+};
+
+bool keyword(std::string_view token, std::string_view word) {
+    return token.size() == word.size() &&
+           std::equal(token.begin(), token.end(), word.begin(), [](unsigned char a, char b) {
+               return std::toupper(a) == b;
+           });
+}
+
+Query::Term term(Lexer& lexer, std::string token, bool allow_variable, bool allow_literal) {
+    if (token.empty() || token == "." || token == "{" || token == "}" || token == "*") {
+        lexer.fail("expected a term");
+    }
+    if (token.front() == '?') {
+        if (!allow_variable || token.size() == 1 ||
+            !std::all_of(token.begin() + 1, token.end(), [](unsigned char ch) {
+                return std::isalnum(ch) || ch == '_';
+            })) {
+            lexer.fail("invalid variable " + token);
+        }
+        return {true, token.substr(1)};
+    }
+    if (!allow_literal && token.front() == '"') lexer.fail("literal is only allowed as object");
+    return {false, std::move(token)};
+}
+
+}  // namespace
+
+void detail::parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
+                           std::size_t max_token) {
+    Lexer lexer(input, false, max_token);
+    for (auto token = lexer.next(); !token.empty(); token = lexer.next()) {
+        const LexicalTriple triple{
+            term(lexer, std::move(token), false, false).text,
+            term(lexer, lexer.next(), false, false).text,
+            term(lexer, lexer.next(), false, true).text
+        };
+        if (lexer.next() != ".") lexer.fail("expected '.' after triple");
+        emit(triple);
+    }
+}
+
+namespace {
+
+constexpr std::string_view xsd = "http://www.w3.org/2001/XMLSchema#";
+
+std::string numeric_type(std::string_view text) {
+    std::size_t i = 0;
+    if (!text.empty() && (text.front() == '+' || text.front() == '-')) ++i;
+    const auto digits = [&] {
+        const auto first = i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') ++i;
+        return i != first;
+    };
+    const bool head = digits();
+    bool decimal = i < text.size() && text[i] == '.';
+    bool fraction = false;
+    if (decimal) {
+        ++i;
+        fraction = digits();
+    }
+    if (!head && !fraction) return {};
+    const bool floating = i < text.size() && (text[i] == 'e' || text[i] == 'E');
+    if (floating) {
+        ++i;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-')) ++i;
+        if (!digits()) return {};
+    }
+    if (i != text.size() || (decimal && !fraction && !floating)) return {};
+    return floating ? "double" : decimal ? "decimal" : "integer";
+}
+
+class QueryParser {
+public:
+    explicit QueryParser(std::istream& input, std::size_t update_workspace = std::numeric_limits<std::size_t>::max())
+        : lexer_(input, true, std::numeric_limits<std::size_t>::max(), update_workspace), current_(lexer_.next()) {}
+
+    Query parse() {
+        Query query;
+        prefixes();
+        if (take("ASK")) query.form = Query::Form::Ask;
+        else expect("SELECT");
+        bool all = false;
+        std::unordered_set<std::string> projected;
+        if (query.form == Query::Form::Select) {
+            query.distinct = take("DISTINCT");
+            all = take("*");
+            while (!all && (current_.starts_with('?') || current_ == "(")) {
+                auto name = current_ == "(" ? select_expression(query) : variable();
+                if (!projected.insert(name).second) lexer_.fail("duplicate projected variable");
+                query.projection.push_back(std::move(name));
+            }
+            if (!all && query.projection.empty()) lexer_.fail("expected '*' or a projection");
+        }
+        take("WHERE");
+        auto root = group(0);
+        if (take("GROUP")) {
+            expect("BY");
+            do group_key(query); while (!current_.empty() && !is("HAVING") && !is("ORDER") &&
+                                        !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
+        }
+        if (take("HAVING")) {
+            do {
+                query.having.push_back(primary(0, &query));
+            } while (!current_.empty() && !is("ORDER") && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
+        }
+        if (take("ORDER")) {
+            expect("BY");
+            do {
+                bool descending = false;
+                Query::Expression key;
+                if ((descending = take("DESC")) || take("ASC")) {
+                    expect("(");
+                    key = expression(0, 0, &query);
+                    expect(")");
+                } else {
+                    key = expression(0, 0, &query);
+                }
+                query.order.push_back({std::move(key), descending});
+            } while (!current_.empty() && !is("LIMIT") && !is("OFFSET") && !is("VALUES"));
+        }
+        bool has_offset = false;
+        while (is("LIMIT") || is("OFFSET")) {
+            if (take("LIMIT")) {
+                if (query.limit) lexer_.fail("duplicate LIMIT");
+                query.limit = unsigned_modifier("LIMIT");
+            } else {
+                pop();
+                if (has_offset) lexer_.fail("duplicate OFFSET");
+                has_offset = true;
+                query.offset = unsigned_modifier("OFFSET");
+            }
+        }
+        if (take("VALUES")) query.trailing_values = inline_data(true);
+        if (!current_.empty()) lexer_.fail("unexpected token " + current_);
+        const bool grouped = !query.aggregates.empty() || !query.group_by.empty() || !query.group_expressions.empty();
+        const auto group_variable = [&](std::string_view name) {
+            return std::find(query.group_by.begin(), query.group_by.end(), name) != query.group_by.end() ||
+                   std::any_of(query.group_expressions.begin(), query.group_expressions.end(),
+                               [&](const auto& item) { return item.alias == name; });
+        };
+        if (all) {
+            if (grouped) lexer_.fail("grouped SELECT requires explicit projections");
+            query.projection = names_;
+        }
+        std::unordered_set<std::string> aliases;
+        for (const auto& item : query.select_expressions) {
+            if (seen_.contains(item.alias)) lexer_.fail("SELECT alias is already in scope: ?" + item.alias);
+            if (grouped) {
+                const auto check = [&](auto&& self, const Query::Expression& value) -> void {
+                    if (value.op == Op::Term && value.term.variable) {
+                        const auto& name = value.term.text;
+                        if (!name.starts_with('@') && !group_variable(name) && !aliases.contains(name)) {
+                            lexer_.fail("SELECT expression needs a group key or aggregate: ?" + name);
+                        }
+                    }
+                    for (const auto& child : value.args) self(self, child);
+                };
+                check(check, item.expression);
+            }
+            aliases.insert(item.alias);
+        }
+        for (const auto& name : query.projection) {
+            const bool alias = aliases.contains(name);
+            if (!alias && !seen_.contains(name)) lexer_.fail("unbound projected variable ?" + name);
+            if (!alias && grouped && !group_variable(name)) {
+                lexer_.fail("projection must be grouped or aggregated: ?" + name);
+            }
+        }
+        const bool simple = root->filters.empty() && query.order.empty() && !grouped &&
+            query.having.empty() && !query.trailing_values && query.select_expressions.empty() &&
+            std::all_of(root->steps.begin(), root->steps.end(), [](const auto& step) {
+                return step.kind == Query::Step::Kind::Triple && !step.has_path();
+            });
+        if (simple) {
+            for (auto& step : root->steps) query.patterns.push_back(std::move(step.pattern));
+        } else {
+            query.group = std::move(root);
+        }
+        return query;
+    }
+
+    std::vector<detail::UpdateOperation> updates() {
+        std::vector<detail::UpdateOperation> result;
+        while (!current_.empty()) {
+            lexer_.charge_update(sizeof(detail::UpdateOperation), 4);
+            prefixes();
+            detail::UpdateOperation op;
+            if (take("CLEAR") || take("DROP")) {
+                take("SILENT");
+                if (!take("DEFAULT")) lexer_.fail("CLEAR and DROP currently require DEFAULT");
+                Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};
+                op.remove.push_back(all);
+                op.where.emplace();
+                op.where->patterns.push_back(std::move(all));
+                op.where->projection = {"s", "p", "o"};
+            } else if (take("INSERT")) {
+                const bool data = take("DATA");
+                op.insert = update_template(!data, true);
+                if (!data) op.where = update_where();
+            } else if (take("DELETE")) {
+                if (take("DATA")) {
+                    op.remove = update_template(false, false);
+                } else if (take("WHERE")) {
+                    reset_variables();
+                    const auto root = group(0);
+                    op.remove = template_patterns(*root, true);
+                    op.where = select_all(std::move(root));
+                } else {
+                    op.remove = update_template(true, false);
+                    if (take("INSERT")) op.insert = update_template(true, true);
+                    op.where = update_where();
+                }
+            } else {
+                lexer_.fail("expected INSERT, DELETE, CLEAR DEFAULT or DROP DEFAULT");
+            }
+            result.push_back(std::move(op));
+            if (current_.empty()) break;
+            expect(";");
+        }
+        if (result.empty()) lexer_.fail("expected a SPARQL Update request");
+        return result;
+    }
+
+private:
+    void group_key(Query& query) {
+        if (current_.starts_with('?')) {
+            query.group_by.push_back(variable());
+            return;
+        }
+        const bool parenthesized = take("(");
+        auto key = parenthesized ? expression() : primary(0, nullptr);
+        if (parenthesized && take("AS")) {
+            auto alias = variable();
+            if (seen_.contains(alias)) lexer_.fail("GROUP BY alias is already in scope: ?" + alias);
+            note(alias);
+            query.group_expressions.push_back({std::move(key), std::move(alias)});
+        } else if (parenthesized && key.op == Op::Term && key.term.variable) {
+            query.group_by.push_back(std::move(key.term.text));
+        } else {
+            if (!parenthesized && key.op == Op::Term) lexer_.fail("expected a GROUP BY variable or expression");
+            query.group_expressions.push_back({std::move(key), {}});
+        }
+        if (parenthesized) expect(")");
+    }
+
+    std::uint64_t unsigned_modifier(std::string_view name) {
+        const auto value = pop();
+        std::uint64_t number = 0;
+        const auto* end = value.data() + value.size();
+        const auto result = std::from_chars(value.data(), end, number);
+        if (result.ec != std::errc{} || result.ptr != end) lexer_.fail("expected unsigned " + std::string(name));
+        return number;
+    }
+
+    void prefixes() {
+        while (take("PREFIX")) {
+            const auto name = pop();
+            const auto iri = pop();
+            if (name.empty() || name.back() != ':' || name.find(':') != name.size() - 1 ||
+                iri.size() < 2 || iri.front() != '<' || iri.back() != '>') {
+                lexer_.fail("expected PREFIX name: <iri>");
+            }
+            prefixes_.insert_or_assign(name.substr(0, name.size() - 1), iri.substr(1, iri.size() - 2));
+        }
+    }
+
+    void reset_variables() {
+        names_.clear();
+        seen_.clear();
+    }
+
+    Query select_all(std::shared_ptr<const Query::Group> root) {
+        Query query;
+        query.projection = names_;
+        if (root->filters.empty() && std::all_of(root->steps.begin(), root->steps.end(), [](const auto& step) {
+                return step.kind == Query::Step::Kind::Triple && !step.has_path();
+            })) {
+            for (const auto& step : root->steps) query.patterns.push_back(step.pattern);
+        } else {
+            query.group = std::move(root);
+        }
+        return query;
+    }
+
+    Query update_where() {
+        expect("WHERE");
+        reset_variables();
+        auto root = group(0);
+        const auto has_graph = [&](auto&& self, const Query::Group& group) -> bool {
+            return std::any_of(group.steps.begin(), group.steps.end(), [&](const auto& step) {
+                return step.kind == Query::Step::Kind::Graph || (step.group && self(self, *step.group)) ||
+                    std::any_of(step.branches.begin(), step.branches.end(), [&](const auto& branch) {
+                        return self(self, *branch);
+                    });
+            });
+        };
+        if (has_graph(has_graph, *root)) lexer_.fail("update WHERE supports only the default graph");
+        return select_all(std::move(root));
+    }
+
+    std::vector<Query::Pattern> template_patterns(const Query::Group& root, bool variables) {
+        if (!root.filters.empty()) lexer_.fail("FILTER is only allowed in an update WHERE group");
+        std::vector<Query::Pattern> patterns;
+        for (const auto& step : root.steps) {
+            if (step.kind != Query::Step::Kind::Triple || step.has_path()) {
+                lexer_.fail("update templates require triples in the default graph");
+            }
+            for (const auto* item : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
+                if (!variables && item->variable) lexer_.fail("DATA blocks require ground triple terms");
+            }
+            const auto valid = [](const Query::Term& term, bool blank, bool literal) {
+                return term.variable || term.text.starts_with('<') ||
+                       (blank && term.text.starts_with("_:")) || (literal && term.text.starts_with('"'));
+            };
+            if (!valid(step.pattern.subject, true, false) || !valid(step.pattern.predicate, false, false) ||
+                !valid(step.pattern.object, true, true)) lexer_.fail("invalid RDF term in update template");
+            patterns.push_back(step.pattern);
+        }
+        return patterns;
+    }
+
+    std::vector<Query::Pattern> update_template(bool variables, bool blank) {
+        allow_blank_ = blank;
+        auto root = group(0);
+        allow_blank_ = false;
+        return template_patterns(*root, variables);
+    }
+
+    using Expression = Query::Expression;
+    using Op = Expression::Op;
+    using Path = Query::Step::PathExpression;
+
+    bool is(std::string_view key) { return keyword(current_, key); }
+    bool take(std::string_view key) {
+        if (!is(key)) return false;
+        pop();
+        return true;
+    }
+    void expect(std::string_view key) {
+        if (!take(key)) lexer_.fail("expected " + std::string(key) + ", got " + current_);
+    }
+    std::string pop() {
+        auto previous = std::move(current_);
+        current_ = lexer_.next();
+        return previous;
+    }
+
+    std::string variable() {
+        const auto name = term(lexer_, pop(), true, false);
+        if (!name.variable) lexer_.fail("expected a variable");
+        return name.text;
+    }
+
+    std::string expand(std::string name) {
+        if (name.starts_with('<')) return name;
+        const auto separator = name.find(':');
+        if (separator == std::string::npos) lexer_.fail("expected a prefixed IRI");
+        const auto found = prefixes_.find(name.substr(0, separator));
+        if (found == prefixes_.end()) lexer_.fail("undefined prefix in " + name);
+        lexer_.charge_update(found->second.size(), 32);
+        return '<' + found->second + name.substr(separator + 1) + '>';
+    }
+
+    Query::Term resolved(std::string token, bool literal, bool predicate = false) {
+        if (token == "(" || token == ")" || token == "," || token == ";" || token == "=" ||
+            token == "!" || token == "<" || token == ">" || token == "+" || token == "-" || token == "/" || token == "^") {
+            lexer_.fail("expected a term");
+        }
+        auto result = term(lexer_, std::move(token), true, literal);
+        auto& value = result.text;
+        if (result.variable) return result;
+        if (value.starts_with('<')) {
+            if (auto normalized = detail::canonical_term(value)) value = std::move(*normalized);
+            return result;
+        }
+        if (value.starts_with("_:")) {
+            if (!allow_blank_ || predicate || value.size() < 3) lexer_.fail("blank node not allowed here");
+            return result;
+        }
+        if (predicate && value == "a") {
+            value = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        } else if (value.starts_with('"')) {
+            const auto datatype = value.rfind("^^");
+            if (datatype != std::string::npos && datatype > value.find_last_of('"')) {
+                value = value.substr(0, datatype + 2) + expand(value.substr(datatype + 2));
+            }
+        } else if (literal && (value == "true" || value == "false")) {
+            value = '"' + value + "\"^^<" + std::string(xsd) + "boolean>";
+        } else if (auto type = literal ? numeric_type(value) : std::string{}; !type.empty()) {
+            value = '"' + value + "\"^^<" + std::string(xsd) + type + '>';
+        } else if (value.find(':') != std::string::npos) {
+            value = expand(value);
+        } else {
+            lexer_.fail("expected an RDF term, got " + value);
+        }
+        if (auto normalized = detail::canonical_term(value)) value = std::move(*normalized);
+        return result;
+    }
+
+    void note(std::string_view name) {
+        if (seen_.emplace(name).second) names_.emplace_back(name);
+    }
+
+    void count_path_node(unsigned& nodes) {
+        if (++nodes > 256) lexer_.fail("property path operator limit exceeded");
+    }
+
+    std::string path_iri() {
+        auto predicate = resolved(pop(), false, true);
+        if (predicate.variable || !predicate.text.starts_with('<')) lexer_.fail("expected path predicate IRI");
+        return std::move(predicate.text);
+    }
+
+    Path path_element(unsigned depth, unsigned& nodes) {
+        const bool inverse = take("^");
+        Path atom(Path::Kind::Predicate);
+        if (take("(")) {
+            atom = path_list(Path::Kind::Alternative, depth + 1, nodes);
+            expect(")");
+        } else if (take("!")) {
+            atom.kind = Path::Kind::Negated;
+            count_path_node(nodes);
+            const bool grouped = take("(");
+            if (!grouped || !take(")")) {
+                do {
+                    const bool reverse = take("^");
+                    count_path_node(nodes);
+                    atom.excluded.push_back({path_iri(), reverse});
+                } while (grouped && take("|"));
+                if (grouped) expect(")");
+            }
+        } else {
+            count_path_node(nodes);
+            atom.predicate = path_iri();
+        }
+        if (current_ == "*" || current_ == "+" || current_ == "?") {
+            const auto modifier = pop();
+            Path repeated(modifier == "*" ? Path::Kind::Star :
+                          modifier == "+" ? Path::Kind::Plus : Path::Kind::Optional);
+            count_path_node(nodes);
+            repeated.children.push_back(std::move(atom));
+            atom = std::move(repeated);
+        }
+        if (!inverse) return atom;
+        Path reversed(Path::Kind::Inverse);
+        count_path_node(nodes);
+        reversed.children.push_back(std::move(atom));
+        return reversed;
+    }
+
+    Path path_list(Path::Kind kind, unsigned depth, unsigned& nodes) {
+        if (depth >= 128) lexer_.fail("property path nesting limit exceeded");
+        const bool alternative = kind == Path::Kind::Alternative;
+        const auto element = [&] {
+            return alternative ? path_list(Path::Kind::Sequence, depth, nodes) : path_element(depth, nodes);
+        };
+        auto first = element();
+        const auto delimiter = alternative ? "|" : "/";
+        if (!take(delimiter)) return first;
+        Path list(kind);
+        count_path_node(nodes);
+        list.children.push_back(std::move(first));
+        do list.children.push_back(element()); while (take(delimiter));
+        return list;
+    }
+
+    std::shared_ptr<const Query::Step::InlineData> inline_data(bool visible) {
+        auto table = std::make_shared<Query::Step::InlineData>();
+        const bool tuples = take("(");
+        std::unordered_set<std::string> columns;
+        const auto read_column = [&] {
+            auto name = variable();
+            if (!columns.insert(name).second) lexer_.fail("duplicate VALUES column");
+            if (visible) note(name);
+            table->columns.push_back(std::move(name));
+        };
+        if (tuples) {
+            while (!take(")")) read_column();
+        } else {
+            read_column();
+        }
+        expect("{");
+        while (!take("}")) {
+            if (tuples) expect("(");
+            auto& row = table->rows.emplace_back();
+            row.reserve(table->columns.size());
+            for (std::size_t i = 0; i < table->columns.size(); ++i) {
+                if (take("UNDEF")) {
+                    row.emplace_back();
+                } else {
+                    auto value = resolved(pop(), true);
+                    if (value.variable || value.text.starts_with("_:")) lexer_.fail("expected a VALUES term or UNDEF");
+                    row.emplace_back(std::move(value.text));
+                }
+            }
+            if (tuples) expect(")");
+        }
+        return table;
+    }
+
+    bool group_clause() {
+        return current_ == "{" || is("OPTIONAL") || is("FILTER") ||
+               is("GRAPH") || is("MINUS") || is("VALUES") || is("BIND");
+    }
+
+    using Scope = std::unordered_set<std::string>;
+
+    std::shared_ptr<Query::Group> group(std::size_t depth, bool visible = true, Scope* enclosing = nullptr) {
+        if (depth >= 128) lexer_.fail("graph pattern nesting limit exceeded");
+        lexer_.charge_update(sizeof(Query::Group) + sizeof(Query::Step), 4);
+        expect("{");
+        auto result = std::make_shared<Query::Group>();
+        Scope scope;
+        const auto declare = [&](const Query::Term& term) {
+            if (!term.variable) return;
+            scope.insert(term.text);
+            if (visible) note(term.text);
+        };
+        while (!take("}")) {
+            Query::Step step;
+            if (take("FILTER")) {
+                result->filters.push_back(expression());
+            } else if (take("OPTIONAL")) {
+                step.kind = Query::Step::Kind::Optional;
+                step.group = group(depth + 1, visible, &scope);
+                result->steps.push_back(std::move(step));
+            } else if (take("MINUS")) {
+                step.kind = Query::Step::Kind::Minus;
+                step.group = group(depth + 1, false);
+                result->steps.push_back(std::move(step));
+            } else if (take("VALUES")) {
+                step.kind = Query::Step::Kind::Values;
+                step.values = inline_data(visible);
+                scope.insert(step.values->columns.begin(), step.values->columns.end());
+                result->steps.push_back(std::move(step));
+            } else if (take("BIND")) {
+                step.kind = Query::Step::Kind::Bind;
+                expect("(");
+                step.assignment = expression();
+                expect("AS");
+                step.target = variable();
+                expect(")");
+                if (!scope.insert(step.target).second) lexer_.fail("BIND target is already in scope: ?" + step.target);
+                if (visible) note(step.target);
+                result->steps.push_back(std::move(step));
+            } else if (take("GRAPH")) {
+                step.kind = Query::Step::Kind::Graph;
+                step.graph = resolved(pop(), false);
+                if (!step.graph.variable && !step.graph.text.starts_with('<')) lexer_.fail("expected graph IRI");
+                declare(step.graph);
+                step.group = group(depth + 1, visible, &scope);
+                result->steps.push_back(std::move(step));
+            } else if (current_ == "{") {
+                auto first = group(depth + 1, visible, &scope);
+                if (take("UNION")) {
+                    step.kind = Query::Step::Kind::Union;
+                    step.branches.push_back(std::move(first));
+                    do step.branches.push_back(group(depth + 1, visible, &scope)); while (take("UNION"));
+                } else {
+                    step.kind = Query::Step::Kind::Group;
+                    step.group = std::move(first);
+                }
+                result->steps.push_back(std::move(step));
+            } else {
+                const auto subject = resolved(pop(), true);
+                declare(subject);
+                for (;;) {
+                    step = Query::Step{};
+                    step.pattern.subject = subject;
+                    if (current_.starts_with('?') && current_ != "?") {
+                        step.pattern.predicate = resolved(pop(), false, true);
+                        declare(step.pattern.predicate);
+                    } else {
+                        const bool grouped = current_ == "(";
+                        unsigned nodes = 0;
+                        auto path = path_list(Path::Kind::Alternative, 0, nodes);
+                        if (path.kind == Path::Kind::Predicate && !grouped) {
+                            step.pattern.predicate = {false, std::move(path.predicate)};
+                        } else {
+                            step.path_expression = std::make_shared<Path>(std::move(path));
+                        }
+                    }
+                    if (!step.has_path() && subject.text.starts_with('"')) lexer_.fail("literal triple subject");
+                    do {
+                        step.pattern.object = resolved(pop(), true);
+                        declare(step.pattern.object);
+                        // Shorthand can duplicate a long subject or predicate
+                        // many times without repeating its spelling in the request.
+                        lexer_.charge_update(sizeof(Query::Step), 4);
+                        lexer_.charge_update(step.pattern.subject.text.size(), 8);
+                        lexer_.charge_update(step.pattern.predicate.text.size(), 8);
+                        result->steps.push_back(step);
+                    } while (take(","));
+                    if (!take(";")) break;
+                    while (take(";")) {}
+                    if (current_ == "." || current_ == "}" || group_clause()) break;
+                }
+                if (current_ != "." && current_ != "}" && !group_clause()) lexer_.fail("expected '.' or group clause");
+            }
+            take(".");
+        }
+        if (enclosing) enclosing->merge(scope);
+        return result;
+    }
+
+    Expression expression(unsigned min = 0, unsigned depth = 0, Query* aggregate_query = nullptr) {
+        if (depth >= 128) lexer_.fail("expression nesting limit exceeded");
+        Expression left = primary(depth, aggregate_query);
+        unsigned operators = 0;
+        for (;;) {
+            Op op;
+            unsigned precedence;
+            const bool signed_number = current_.size() > 1 && (current_.front() == '+' || current_.front() == '-') &&
+                                       (current_[1] == '.' || std::isdigit(static_cast<unsigned char>(current_[1])));
+            if (current_ == "||") { op = Op::Or; precedence = 1; }
+            else if (current_ == "&&") { op = Op::And; precedence = 2; }
+            else if (current_ == "+" || current_ == "-" || signed_number) {
+                op = current_.front() == '+' ? Op::Add : Op::Subtract;
+                precedence = 4;
+            } else if (current_ == "*" || current_ == "/") {
+                op = current_ == "*" ? Op::Multiply : Op::Divide;
+                precedence = 5;
+            }
+            else {
+                precedence = 3;
+                if (current_ == "=") op = Op::Equal;
+                else if (current_ == "!=") op = Op::NotEqual;
+                else if (current_ == "<") op = Op::Less;
+                else if (current_ == "<=") op = Op::LessEqual;
+                else if (current_ == ">") op = Op::Greater;
+                else if (current_ == ">=") op = Op::GreaterEqual;
+                else if (is("IN")) op = Op::In;
+                else if (is("NOT")) op = Op::NotIn;
+                else break;
+            }
+            if (precedence < min) break;
+            if (++operators > 128) lexer_.fail("expression operator limit exceeded");
+            // SPARQL also allows a signed numeric token as an additive operator
+            // followed by its unsigned value, as in ?x-2 or 1+2*3.
+            if (signed_number) current_.erase(0, 1);
+            else pop();
+            if (op == Op::In || op == Op::NotIn) {
+                if (op == Op::NotIn) expect("IN");
+                expect("(");
+                Expression list{op, {}, {std::move(left)}};
+                if (!take(")")) {
+                    do list.args.push_back(expression(0, depth + 1, aggregate_query)); while (take(","));
+                    expect(")");
+                }
+                left = std::move(list);
+            } else {
+                left = {op, {}, {std::move(left), expression(precedence + 1, depth + 1, aggregate_query)}};
+            }
+        }
+        return left;
+    }
+
+    Expression primary(unsigned depth, Query* aggregate_query) {
+        if (take("(")) {
+            auto inner = expression(0, depth + 1, aggregate_query);
+            expect(")");
+            return inner;
+        }
+        if (current_ == "!" || current_ == "+" || current_ == "-") {
+            const auto name = pop();
+            const auto op = name == "!" ? Op::Not : name == "+" ? Op::Positive : Op::Negative;
+            return {op, {}, {expression(6, depth + 1, aggregate_query)}};
+        }
+        const auto name = pop();
+        if (current_ != "(" || name.starts_with('?') || name.starts_with('<')) {
+            return {Op::Term, resolved(name, true), {}};
+        }
+        if (aggregate_query) {
+            if (const auto kind = aggregate_kind(name)) {
+                auto result = aggregate_call(*kind);
+                result.hidden = true;
+                result.alias = "@aggregate:" + std::to_string(aggregate_query->aggregates.size());
+                auto alias = result.alias;
+                aggregate_query->aggregates.push_back(std::move(result));
+                return {Op::Term, {true, std::move(alias)}, {}};
+            }
+        }
+        struct Function { std::string_view name; Op op; unsigned arity; };
+        const Function functions[]{
+            {"BOUND", Op::Bound, 1}, {"ISIRI", Op::IsIri, 1}, {"ISURI", Op::IsIri, 1}, {"ISBLANK", Op::IsBlank, 1},
+            {"ISLITERAL", Op::IsLiteral, 1}, {"ISNUMERIC", Op::IsNumeric, 1}, {"SAMETERM", Op::SameTerm, 2},
+            {"LANG", Op::Lang, 1}, {"DATATYPE", Op::Datatype, 1}, {"STR", Op::Str, 1}, {"LANGMATCHES", Op::LangMatches, 2},
+            {"IF", Op::If, 3}, {"COALESCE", Op::Coalesce, 0}, {"CONCAT", Op::Concat, 0},
+            {"STRLEN", Op::StrLen, 1}, {"STRSTARTS", Op::StrStarts, 2}, {"STRENDS", Op::StrEnds, 2},
+            {"CONTAINS", Op::Contains, 2}, {"STRBEFORE", Op::StrBefore, 2}, {"STRAFTER", Op::StrAfter, 2}
+        };
+        for (const auto& [key, op, arity] : functions) {
+            if (!keyword(name, key)) continue;
+            expect("(");
+            Expression result{op, {}, {}};
+            if (!take(")")) {
+                do result.args.push_back(expression(0, depth + 1, aggregate_query)); while (take(","));
+                expect(")");
+            }
+            if (arity && result.args.size() != arity) lexer_.fail(name + " requires " + std::to_string(arity) + " arguments");
+            if (op == Op::Bound && (result.args.front().op != Op::Term || !result.args.front().term.variable)) {
+                lexer_.fail("BOUND requires a variable");
+            }
+            return result;
+        }
+        lexer_.fail("unsupported expression function " + name);
+    }
+
+    static std::optional<Query::Aggregate::Kind> aggregate_kind(std::string_view name) {
+        using Kind = Query::Aggregate::Kind;
+        const std::pair<std::string_view, Kind> functions[]{
+            {"COUNT", Kind::Count}, {"SUM", Kind::Sum}, {"AVG", Kind::Avg}, {"MIN", Kind::Min},
+            {"MAX", Kind::Max}, {"SAMPLE", Kind::Sample}, {"GROUP_CONCAT", Kind::GroupConcat}
+        };
+        for (const auto& [key, kind] : functions) {
+            if (keyword(name, key)) return kind;
+        }
+        return std::nullopt;
+    }
+
+    Query::Aggregate aggregate_call(Query::Aggregate::Kind kind) {
+        using Kind = Query::Aggregate::Kind;
+        Query::Aggregate aggregate{};
+        aggregate.kind = kind;
+        expect("(");
+        aggregate.distinct = take("DISTINCT");
+        aggregate.star = take("*");
+        if (aggregate.star && kind != Kind::Count) lexer_.fail("only COUNT accepts '*'");
+        if (!aggregate.star) aggregate.expression = expression();
+        if (kind == Kind::GroupConcat && take(";")) {
+            expect("SEPARATOR");
+            expect("=");
+            const auto separator = pop();
+            if (separator.size() < 2 || separator.front() != '"' || separator.back() != '"') {
+                lexer_.fail("expected a plain string separator");
+            }
+            aggregate.separator = separator.substr(1, separator.size() - 2);
+        }
+        expect(")");
+        return aggregate;
+    }
+
+    std::string select_expression(Query& query) {
+        expect("(");
+        auto result = expression(0, 0, &query);
+        expect("AS");
+        auto alias = variable();
+        expect(")");
+        query.select_expressions.push_back({std::move(result), alias});
+        return alias;
+    }
+
+    bool allow_blank_ = false;
+    Lexer lexer_;
+    std::string current_;
+    std::unordered_map<std::string, std::string> prefixes_;
+    std::unordered_set<std::string> seen_;
+    std::vector<std::string> names_;
+};
+
+}  // namespace
+
+Query parse_query(std::istream& input) { return QueryParser(input).parse(); }
+
+std::vector<detail::UpdateOperation> detail::parse_updates(std::istream& input, std::size_t workspace) {
+    return QueryParser(input, workspace).updates();
+}
+
+}  // namespace triplebit

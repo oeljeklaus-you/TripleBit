@@ -1,5 +1,6 @@
 #include "disk.hpp"
-#include "syntax.hpp"
+#include "rdf/rdf_value.hpp"
+#include "sparql/syntax.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -158,7 +159,11 @@ Graph Graph::build(std::istream& triples) {
 Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit) {
     TripleGroups groups;
     const auto resolve = [&](const std::string& text) {
-        return edit == Store::Edit::Insert ? intern(text) : lookup(text);
+        if (edit == Store::Edit::Delete) return lookup(text);
+        if (canonical_terms_) {
+            if (const auto normalized = canonical_term(text)) return intern(*normalized);
+        }
+        return intern(text);
     };
     parse_triples(triples, [&](const LexicalTriple& triple) {
         const auto subject = resolve(triple[0]);
@@ -174,9 +179,47 @@ Graph::TripleGroups Graph::read_triples(std::istream& triples, Store::Edit edit)
 }
 
 Id Graph::lookup(std::string_view term) const {
+    const auto normalized = canonical_terms_ ? canonical_term(term) : std::nullopt;
+    if (normalized) term = *normalized;
     const auto found = ids_.find(term);
     if (found != ids_.end()) return found->second;
     return disk_ ? disk_->lookup(term) : 0;
+}
+
+void Graph::normalize_terms() {
+    if (canonical_terms_) return;
+    canonical_terms_ = true;
+    Graph normalized;
+    std::vector<Id> remap(dictionary_.size());
+    bool aliases = false;
+    for (std::size_t i = 1; i < dictionary_.size(); ++i) {
+        const auto value = canonical_term(dictionary_[i]);
+        remap[i] = normalized.intern(value ? *value : dictionary_[i]);
+        aliases |= remap[i] != i;
+    }
+    dictionary_ = std::move(normalized.dictionary_);
+    ids_ = std::move(normalized.ids_);
+    if (!aliases) return;
+    TripleGroups groups;
+    for (const auto& [predicate, bucket] : buckets_) {
+        auto& rows = groups[remap[predicate]];
+        for (const auto& block : bucket.so.blocks) {
+            std::size_t offset = 0;
+            for (std::size_t row = 0; row < block.size; ++row) {
+                const auto [s, o] = block.decode(offset);
+                rows.emplace_back(remap[s], remap[o]);
+            }
+        }
+    }
+    buckets_.clear();
+    outgoing_.clear();
+    incoming_.clear();
+    triple_count_ = 0;
+    for (auto& [predicate, rows] : groups) {
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        add_bucket(predicate, std::move(rows), {}, false);
+    }
 }
 
 void Graph::read_term(Id id, std::pmr::string& term) const {

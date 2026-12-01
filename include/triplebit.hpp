@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -31,14 +32,16 @@ struct Query {
     };
     struct Expression {
         enum class Op { Term, Not, And, Or, Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
-                        Bound, IsIri, IsBlank, IsLiteral, IsNumeric, SameTerm, Lang, Datatype, Str, LangMatches };
+                        Bound, IsIri, IsBlank, IsLiteral, IsNumeric, SameTerm, Lang, Datatype, Str, LangMatches,
+                        In, NotIn, Add, Subtract, Multiply, Divide, Positive, Negative,
+                        If, Coalesce, Concat, StrLen, StrStarts, StrEnds, Contains, StrBefore, StrAfter };
         Op op = Op::Term;
         Term term;
         std::vector<Expression> args;
     };
     struct Group;
     struct Step {
-        enum class Kind { Triple, Optional, Group, Graph };
+        enum class Kind { Triple, Optional, Group, Graph, Union, Minus, Values, Bind };
         Kind kind = Kind::Triple;
         Pattern pattern;
         std::shared_ptr<const Group> group;
@@ -46,6 +49,24 @@ struct Query {
         struct PathEdge { std::string predicate; bool inverse = false; };
         std::vector<PathEdge> path;
         char path_repeat = 0;
+        struct PathExpression {
+            enum class Kind { Predicate, Inverse, Sequence, Alternative, Negated, Optional, Star, Plus };
+            explicit PathExpression(Kind type) : kind(type) {}
+            Kind kind;
+            std::string predicate;
+            std::vector<PathExpression> children;
+            std::vector<PathEdge> excluded;
+        };
+        std::shared_ptr<const PathExpression> path_expression;
+        std::vector<std::shared_ptr<const Group>> branches;
+        struct InlineData {
+            std::vector<std::string> columns;
+            std::vector<std::vector<std::optional<std::string>>> rows;
+        };
+        std::shared_ptr<const InlineData> values;
+        Expression assignment;
+        std::string target;
+        bool has_path() const { return path_expression || !path.empty(); }
     };
     struct Group {
         std::vector<Step> steps;
@@ -60,6 +81,7 @@ struct Query {
         Expression expression;
         std::string alias;
         std::string separator = " ";
+        bool hidden = false;  // Internal result used by a query-level expression.
     };
     std::vector<Pattern> patterns;
     std::vector<std::string> projection;
@@ -70,6 +92,13 @@ struct Query {
     std::vector<Order> order;
     std::vector<Aggregate> aggregates;
     std::vector<std::string> group_by;
+    std::uint64_t offset = 0;
+    std::vector<Expression> having;
+    std::shared_ptr<const Step::InlineData> trailing_values;
+    struct SelectExpression { Expression expression; std::string alias; };
+    std::vector<SelectExpression> select_expressions;
+    struct GroupExpression { Expression expression; std::string alias; };
+    std::vector<GroupExpression> group_expressions;
 };
 
 Query parse_query(std::istream& input);
@@ -89,6 +118,17 @@ struct QueryPlan {
 };
 
 struct QueryProfile {
+    enum class Phase : std::size_t {
+        Other, Planning, Scan, Join, Reduction, Filter, Optional, Path, Graph,
+        Union, Minus, Values, Bind, Group, Aggregate, Having, Distinct, Sort,
+        Project, Output, Count
+    };
+    struct Timing {
+        std::uint64_t elapsed_ns = 0;
+        std::array<std::uint64_t, static_cast<std::size_t>(Phase::Count)> phase_ns{};
+
+        std::uint64_t nanoseconds(Phase phase) const { return phase_ns.at(static_cast<std::size_t>(phase)); }
+    };
     struct Scan {
         std::uint64_t opens = 0;
         std::uint64_t rows = 0;
@@ -105,16 +145,59 @@ struct QueryProfile {
         std::uint64_t group_opens = 0;
         std::uint64_t group_rows = 0;
     };
+    struct AlgebraProfile {
+        Scan scans;  // Triple, BGP and property-path cursors.
+        std::uint64_t filter_evaluations = 0;
+        std::uint64_t filter_passes = 0;
+        std::uint64_t optional_matches = 0;  // Compatible right-hand rows passing OPTIONAL filters.
+        std::uint64_t optional_fallbacks = 0;
+        std::uint64_t path_rows = 0;
+        std::uint64_t union_branches = 0;
+        std::uint64_t union_rows = 0;
+        std::uint64_t minus_excluded = 0;
+        std::uint64_t values_rows = 0;
+        std::uint64_t bind_rows = 0;
+        std::uint64_t bind_errors = 0;
+        std::uint64_t aggregate_input_rows = 0;
+        std::size_t aggregate_groups = 0;
+        std::size_t group_peak_rows = 0;
+        std::uint64_t group_spill_runs = 0;
+        std::uint64_t group_spill_bytes = 0;
+        std::uint64_t group_merge_passes = 0;
+        std::size_t aggregate_distinct_peak_rows = 0;
+        std::uint64_t aggregate_distinct_spill_runs = 0;
+        std::uint64_t aggregate_distinct_spill_bytes = 0;
+        std::uint64_t aggregate_distinct_merge_passes = 0;
+        std::size_t aggregate_replay_peak_rows = 0;
+        std::uint64_t aggregate_replay_spill_runs = 0;
+        std::uint64_t aggregate_replay_spill_bytes = 0;
+        std::uint64_t aggregate_replay_merge_passes = 0;
+        std::uint64_t having_passes = 0;
+        std::uint64_t having_rejections = 0;
+        std::uint64_t distinct_input_rows = 0;  // Candidates entering disk-backed projection deduplication.
+        std::uint64_t distinct_unique_rows = 0;  // Unique projections passed to the next stage.
+        std::uint64_t sort_input_rows = 0;
+        std::size_t sort_peak_rows = 0;
+        std::uint64_t sort_spill_runs = 0;
+        std::uint64_t sort_spill_bytes = 0;
+        std::uint64_t sort_merge_passes = 0;
+        std::size_t peak_workspace_bytes = 0;  // Allocations served by the algebra memory resource.
+    };
     QueryPlan plan;
     QueryPlan::Strategy actual_strategy = QueryPlan::Strategy::Empty;
     std::size_t workers = 0;
     std::uint64_t solutions = 0;  // Complete bindings seen before projection deduplication.
     std::uint64_t output_rows = 0;  // ASK counts one row on true, zero on false.
+    std::uint64_t offset_rows = 0;  // Rows skipped after projection deduplication.
     std::uint64_t join_batches = 0;
     std::uint64_t join_seed_rows = 0;
     std::uint64_t join_produced_rows = 0;
     std::size_t join_active_workers = 0;
+    std::uint64_t bgp_subplans = 0;
+    std::uint64_t bgp_rows = 0;
+    AlgebraProfile algebra;
     std::vector<PatternProfile> patterns;
+    Timing timing;
 };
 
 // Immutable after construction. The ordinary read API runs on the calling thread.
@@ -126,21 +209,29 @@ public:
     Store();
 
     static Store build(std::istream& triples);
+    static std::uint64_t build_snapshot(std::istream& triples, const std::filesystem::path& path,
+                                        std::size_t memory_budget = 0);
     static Store open(const std::filesystem::path& path);
     static Store open_disk(const std::filesystem::path& path, std::size_t memory_budget);
     static Transaction begin(const std::filesystem::path& path);
-    static void checkpoint(const std::filesystem::path& path);
+    static Transaction begin_disk(const std::filesystem::path& path, std::size_t memory_budget);
+    static void checkpoint(const std::filesystem::path& path, std::size_t memory_budget = 0);
+    static std::uint64_t verify(const std::filesystem::path& path);
+    static void backup(const std::filesystem::path& source, const std::filesystem::path& destination);
+    static void restore(const std::filesystem::path& source, const std::filesystem::path& destination);
     void save(const std::filesystem::path& path) const;
     enum class Edit { Insert, Delete };
     static std::uint64_t edit_snapshot(const std::filesystem::path& path,
-                                       std::istream& triples, Edit edit);
+                                       std::istream& triples, Edit edit, std::size_t memory_budget = 0);
     struct UpdateResult {
         std::uint64_t deleted = 0;
         std::uint64_t inserted = 0;
     };
     static UpdateResult update_snapshot(const std::filesystem::path& path,
-                                        std::istream& deletions, std::istream& insertions);
-    static UpdateResult sparql_update(const std::filesystem::path& path, std::istream& request);
+                                        std::istream& deletions, std::istream& insertions,
+                                        std::size_t memory_budget = 0);
+    static UpdateResult sparql_update(const std::filesystem::path& path, std::istream& request,
+                                      std::size_t memory_budget = 0);
 
     // The row container is reused. Algebra and disk results borrow views
     // only during the callback. Basic in-memory queries borrow graph terms.
@@ -191,6 +282,7 @@ public:
     ~Transaction();
 
     std::uint64_t apply(std::istream& triples, Edit edit);
+    UpdateResult apply_sparql(std::istream& request);
     Store view() const;
     UpdateResult commit();
     void rollback() noexcept;

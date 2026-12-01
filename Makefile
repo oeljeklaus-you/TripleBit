@@ -1,29 +1,33 @@
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++20 -Wall -Wextra -Wpedantic
-CPPFLAGS += -I.
+CPPFLAGS += -Iinclude
 CPPFLAGS += -pthread
 LDLIBS += -pthread
 BUILD ?= build
-CORE = syntax.cpp storage.cpp scan.cpp parallel_scan.cpp query_workers.cpp execution.cpp algebra.cpp rdf_value.cpp sparql_update.cpp snapshot.cpp
+CORE = src/rdf/rdf_value.cpp \
+       src/sparql/syntax.cpp src/sparql/sparql_update.cpp \
+       src/query/algebra.cpp src/query/execution.cpp \
+       src/query/parallel/parallel_scan.cpp src/query/parallel/query_workers.cpp \
+       src/storage/storage.cpp src/storage/scan.cpp src/storage/snapshot.cpp
 OBJECTS = $(CORE:%.cpp=$(BUILD)/%.o)
+CLI = $(BUILD)/src/cli/main.o
+TESTS = $(BUILD)/tests/engine.o
+BENCH = $(BUILD)/tests/benchmark.o
 
 .PHONY: all test clean
 all: $(BUILD)/triplebit
 
-$(BUILD)/triplebit: $(OBJECTS) $(BUILD)/main.o
+$(OBJECTS) $(TESTS): CPPFLAGS += -Isrc
+
+$(BUILD)/triplebit: $(OBJECTS) $(CLI)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(BUILD)/triplebit_tests: $(OBJECTS) $(BUILD)/tests.o
+$(BUILD)/triplebit_tests: $(OBJECTS) $(TESTS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(BUILD)/%.o: %.cpp triplebit.hpp | $(BUILD)
+$(BUILD)/%.o: %.cpp
+	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
-
-$(BUILD)/tests.o: tests/engine.cpp triplebit.hpp | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
-
-$(BUILD):
-	mkdir -p $(BUILD)
 
 test: $(BUILD)/triplebit_tests
 	$(BUILD)/triplebit_tests
@@ -31,10 +35,7 @@ test: $(BUILD)/triplebit_tests
 clean:
 	rm -rf $(BUILD)
 
-$(BUILD)/benchmark.o: tests/benchmark.cpp triplebit.hpp | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
-
-$(BUILD)/triplebit_bench: $(OBJECTS) $(BUILD)/benchmark.o
+$(BUILD)/triplebit_bench: $(OBJECTS) $(BENCH)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
--include $(OBJECTS:.o=.d)
+-include $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(BENCH:.o=.d)

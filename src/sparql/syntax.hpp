@@ -1,0 +1,33 @@
+#pragma once
+
+#include <triplebit.hpp>
+
+#include <array>
+#include <functional>
+#include <iosfwd>
+#include <limits>
+#include <string>
+
+namespace triplebit::detail {
+
+using LexicalTriple = std::array<std::string, 3>;
+
+// Emits one complete lexical triple at a time. The callback consumes it
+// during the call and must copy any terms it needs to keep.
+void parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
+                   std::size_t max_token = std::numeric_limits<std::size_t>::max());
+
+struct UpdateOperation {
+    std::vector<Query::Pattern> remove;
+    std::vector<Query::Pattern> insert;
+    std::optional<Query> where;
+};
+
+std::vector<UpdateOperation> parse_updates(
+    std::istream& input, std::size_t workspace = std::numeric_limits<std::size_t>::max());
+
+using UpdateSelect = std::function<void(const Query&, const std::function<void(const Store::Row&)>&)>;
+Store::UpdateResult apply_updates(Store::Transaction& transaction, const std::vector<UpdateOperation>& operations,
+                                  bool disk, const UpdateSelect& select);
+
+}  // namespace triplebit::detail

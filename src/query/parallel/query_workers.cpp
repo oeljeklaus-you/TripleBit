@@ -1,5 +1,5 @@
 #include "query_workers.hpp"
-#include "triplebit.hpp"
+#include <triplebit.hpp>
 
 #include <algorithm>
 #include <condition_variable>

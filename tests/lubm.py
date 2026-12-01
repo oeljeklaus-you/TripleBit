@@ -91,10 +91,10 @@ def jena_result(output, ask):
         return result["boolean"]
     rows = Counter()
     for binding in result["results"]["bindings"]:
-        row = [binding[var] for var in result["head"]["vars"]]
-        if any(term["type"] != "uri" for term in row):
-            raise ValueError("selected LUBM queries must return only IRIs")
-        rows[tuple(f"<{term['value']}>" for term in row)] += 1
+        row = [binding.get(var) for var in result["head"]["vars"]]
+        if any(term and term["type"] != "uri" for term in row):
+            raise ValueError("fixture projections must contain only IRIs or unbound variables")
+        rows[tuple(f"<{term['value']}>" if term else "" for term in row)] += 1
     return rows
 
 

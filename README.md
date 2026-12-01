@@ -1,5 +1,7 @@
 # TripleBit
 
+[简体中文](README.zh-CN.md)
+
 TripleBit is an embedded C++20 RDF database based on the
 Triple Matrix design in the TripleBit paper. It loads a graph from a triple
 stream, stores it in a durable snapshot, runs indexed SPARQL queries
@@ -61,17 +63,22 @@ to run it with per-phase counts. Both accept the same arguments as
 ## Scope
 
 By default, TripleBit opens the graph in RAM. Pass `--memory-mib` to run a
-query directly against a v4 snapshot under a per-query memory budget.
+query directly against a v5 snapshot under a per-query memory budget.
 
 ```sh
+build/triplebit build graph.nt graph.tb --memory-mib 8
 build/triplebit profile graph.tb query.rq --memory-mib 8
 build/triplebit pack old-graph.tb graph.tb
 ```
 
-The writer produces v4 snapshots and the eager reader accepts v1–v4.
+The bounded build streams N-Triples into temporary sort files and publishes
+a v5 snapshot after its dictionary and indexes are complete. [Bounded builds](docs/snapshot-format.md#bounded-bulk-build)
+
+The writer produces v5 snapshots and the eager reader accepts v1–v5.
 An edit commits only its changes to the write-ahead log (WAL). Use
 `build/triplebit checkpoint graph.tb` to fold committed changes into the
-base snapshot. [Transactions and recovery](docs/snapshot-format.md#publication-and-recovery)
+base snapshot. Use `backup`, `verify` and `restore` to move verified
+committed state between databases. [Backup and recovery](docs/snapshot-format.md#backup-restore-and-verification)
 Queries without ORDER BY have unspecified output order.
 
 ## SPARQL operators and updates

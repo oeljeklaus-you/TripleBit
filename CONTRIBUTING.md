@@ -37,13 +37,23 @@ queries can legitimately emit rows in different orders.
 
 ## Where changes belong
 
-- Parsing and token syntax belong in [syntax.cpp](syntax.cpp).
+The public C++ header is [include/triplebit.hpp](include/triplebit.hpp).
+For manual builds of consumers, add `-Iinclude` and include
+`<triplebit.hpp>`. CMake consumers linking `triplebit_core` inherit the
+public include directory.
+
+- Command-line input and output belong in [src/cli](src/cli).
+- RDF value semantics belong in [src/rdf](src/rdf).
+- Parsing and token syntax belong in [syntax.cpp](src/sparql/syntax.cpp).
+- SPARQL Update execution belongs in [sparql_update.cpp](src/sparql/sparql_update.cpp).
 - Pair encoding, dictionary logic and auxiliary indexes belong in
-  [storage.cpp](storage.cpp). Scan policy belongs in [scan.cpp](scan.cpp).
-- Join planning and result semantics belong in [execution.cpp](execution.cpp).
+  [storage.cpp](src/storage/storage.cpp). Scan policy belongs in [scan.cpp](src/storage/scan.cpp).
+- Join planning and result semantics belong in [execution.cpp](src/query/execution.cpp).
   Use the graph's read interface to access storage.
+- Advanced operators and parallel execution belong in [algebra.cpp](src/query/algebra.cpp)
+  and [src/query/parallel](src/query/parallel), respectively.
 - File validation, format versions and publication belong in
-  [snapshot.cpp](snapshot.cpp). Update the format specification and exercise
+  [snapshot.cpp](src/storage/snapshot.cpp). Update the format specification and exercise
   compatibility fixtures when changing the disk layout.
 
 For a performance change, include the input size, workload, compiler flags and

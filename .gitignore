@@ -2,3 +2,4 @@
 /cmake-build*/
 *.tb
 *.tb.wal/
+__pycache__/

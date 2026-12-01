@@ -9,16 +9,18 @@ supported SPARQL subset shown below. Embedded callers can include
 | Feature | Accepted form and behavior |
 | --- | --- |
 | `SELECT` | `SELECT ?s ?o WHERE { ?s <urn:p> ?o }`. Columns follow the projection list. Each projected variable must occur in the pattern, and projection names must be unique. |
+| `SELECT (expression AS ?variable)` | Projects an expression result under a fresh alias. Earlier aliases can be used by later expressions in the same SELECT list. An expression error leaves its result column unbound. |
 | `SELECT *` | Includes each variable once in order of first appearance across the triple patterns. |
-| `DISTINCT` | Deduplicates projected lexical bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
+| `DISTINCT` | Deduplicates projected RDF bindings before applying `LIMIT`. Without it, different matches can produce duplicate projected rows. |
 | `ASK` | Prints `true` for the first complete match and `false` if none exists. |
 | `WHERE` | Optional with both query forms. Braces are required. Separate patterns with a dot. A final dot is optional. |
 | `PREFIX` | Basic prefixed names, including an empty prefix name. The declaration goes before the query form. Prefixes expand to lexical IRI tokens. |
 | `a` | In predicate position, expands to the standard RDF type IRI. |
 | `LIMIT` | An unsigned integer after the group or its solution modifiers. `LIMIT 0` returns no rows for SELECT and `false` for ASK. Without ORDER BY, the selected rows may depend on execution order. |
+| `OFFSET` | An unsigned count of rows to skip after ordering and projection deduplication. May appear before or after `LIMIT`. ASK tests for a remaining solution. |
 
 A triple pattern accepts variables in any of its three positions. The same
-variable must bind to the same lexical term at every occurrence. A missing
+variable must bind to the same RDF term at every occurrence. A missing
 constant yields no matches. An empty pattern `{}` has one empty binding, so
 `ASK {}` is true. Separate patterns with no shared variables form a Cartesian
 product. CLI rows are tab-separated RDF term tokens without headers. A
@@ -51,27 +53,102 @@ LIMIT 10
   `BOUND`, `isIRI`, `isBlank`, `isLiteral`, `isNumeric`, `sameTerm`,
   `LANG`, `LANGMATCHES`, `DATATYPE` and `STR`. Evaluation errors discard
   the solution unless a boolean short circuit produces a result.
+- `IN` and `NOT IN` use the same RDF value comparison as `=`.
+  A match takes precedence over any error in another list entry.
+  If no entry matches and a comparison fails, the expression is an error.
+- `IF(condition, yes, no)` evaluates only the selected branch.
+  `COALESCE(...)` returns the first successful expression, including
+  a bound boolean false or an empty string.
+- `CONCAT`, `STRLEN`, `CONTAINS`, `STRSTARTS`, `STRENDS`,
+  `STRBEFORE` and `STRAFTER` accept string literals. `STRLEN`
+  counts Unicode code points in UTF-8 strings. The two-argument search
+  functions reject incompatible language tags. A successful
+  `STRBEFORE` or `STRAFTER` preserves the first argument's tag.
+  `CONCAT` preserves a tag when every argument has the same tag.
+- Numeric expressions support unary `+` and `-` and binary `+`, `-`,
+  `*`, and `/`, with multiplication and division evaluated before
+  addition and subtraction. Integer and decimal addition, subtraction,
+  and multiplication use exact digits. Integer division returns a decimal.
+  Decimal division keeps leading fractional zeros and up to 64 further
+  fractional places, truncating any remaining digits. Division by zero
+  raises an expression error for integer and decimal operands. Float and
+  double operations use their promoted floating-point type.
 - `OPTIONAL` preserves unmatched left-side bindings. An unbound TSV
   column is empty, and a bound empty string is printed as `""`.
 - `ORDER BY` accepts multiple keys, `ASC` and `DESC`. It can sort by
   variables outside the projection. Sorting precedes projection deduplication
-  and LIMIT. Ties can appear in any order.
+  and LIMIT. Sort keys can use SELECT aliases and aggregate calls such as
+  `ORDER BY DESC(SUM(?score))`. Ties can appear in any order.
 - Aggregates use `(FUNCTION(expression) AS ?name)`. Supported functions
   are `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `SAMPLE` and
-  `GROUP_CONCAT`. Aggregate DISTINCT, `COUNT(*)`, and `GROUP BY`
-  variables are supported. Grouped queries use explicit projections.
+  `GROUP_CONCAT`. Aggregate DISTINCT and `COUNT(*)` are supported.
+  `GROUP BY` accepts variables, parenthesized expressions, supported
+  built-in calls, and aliases such as `GROUP BY (STR(?v) AS ?key)`.
+  Grouped queries use explicit projections.
+- `HAVING` evaluates conditions after grouping. Conditions can use the
+  group keys and aggregate calls such as `HAVING (COUNT(*) > 1)`.
+  SELECT aliases are out of scope at this stage.
+
+For example, a grouped projection can compute a score from multiple
+aggregates and order by an aggregate that is absent from the result.
+
+```sparql
+SELECT ?team (SUM(?score) + COUNT(*) AS ?adjusted) WHERE {
+  ?team <urn:score> ?score .
+}
+GROUP BY ?team
+HAVING (COUNT(*) > 1)
+ORDER BY DESC(SUM(?score))
+```
+
+SELECT expressions are evaluated after HAVING and any trailing VALUES.
+Grouped SELECT expressions can use group keys, aggregates, and earlier
+SELECT aliases.
+
+A grouping alias is available to later grouping assignments, aggregate
+arguments, HAVING, projection and ORDER BY. A computed key without an
+alias partitions rows without creating a result variable. If its
+expression fails, that key position groups like an unbound value.
 - Value comparisons cover integers and their bounded XSD subtypes, decimals,
   float, double, boolean, strings and supported calendar literals. Integers
   and decimals compare and sum using their digits. Decimal AVG generates
   up to 64 fractional digits beyond the input scale. Supported date and
   date-time literals use four-digit years. Zoned comparisons normalize
   offsets, and mixed zoned/unzoned comparisons produce a type error.
-  Typed lexicals remain intact in the stored graph. Basic matching still
-  uses lexical identity, and `sameTerm` checks RDF term identity in filters.
+  Graph matching and `sameTerm` agree on implicit and explicit
+  `xsd:string`, language tag case and equivalent escaped characters.
+  Numeric typed literals retain their lexical forms. For example, the
+  integers `"01"` and `"1"` have different term identities and equal values.
 
 These queries use the serial algebra executor and appear as `algebra` in
-EXPLAIN and PROFILE. On disk stores, sort, grouping and path traversal
-allocate from the query budget and report an error when it is exhausted.
+EXPLAIN and PROFILE. Adjacent triples use the basic-pattern planner on
+eager stores and the indexed JOIN engine on disk stores. Disk JOINs choose
+the next pattern from the current bindings and decode terms after finding a match.
+With `ORDER BY` and `LIMIT K`, the `top-k-sort` operator retains up to
+K plus OFFSET rows in its buffer and evaluates ordering keys for every
+candidate. Use `ORDER BY` with a tie-breaker for predictable pages.
+Disk queries write sorted runs to temporary files when that buffer fills
+and stream results from the final merge. Disk-backed `SELECT DISTINCT`
+collects candidates and removes duplicate projected RDF bindings within
+each run and across runs. With `ORDER BY`, it retains the earliest
+candidate per projection under the requested order, then sorts the
+survivors and applies `LIMIT`. Without `ORDER BY`, deduplication still
+consumes the input before emitting results, and row order is unspecified.
+Explicit `GROUP BY` in disk mode uses a sort by group key, then evaluates
+one group at a time. The grouping sort can spill when its buffer fills.
+Disk execution can spill aggregate DISTINCT keys within a group, including
+the implicit group when there is no `GROUP BY`. Each aggregate keeps the
+first occurrence of each RDF term. `COUNT` consumes unique keys directly.
+`SUM`, `AVG`, `MIN`, `MAX`, and `GROUP_CONCAT` restore input order with
+a second spillable sort before accumulating the surviving terms.
+`SAMPLE(DISTINCT expression)` can use the first bound value directly.
+Aggregates read only the bindings they need, with complete solutions
+retained for `COUNT(DISTINCT *)`. The string built by `GROUP_CONCAT`
+and the rest of the live aggregate state must still fit in memory.
+Individual sort records, live merge records, and path traversal state
+also use the query budget. Temporary sort files use the system
+temporary directory (`TMPDIR` on Unix). They are unlinked on creation
+and closed on success, errors and cancellation.
 Algebra rows borrow their string views during each callback.
 
 ## Named graphs and property paths
@@ -89,29 +166,91 @@ triplebit query default.tb query.rq --named-graph '<urn:people>' people.tb
 their source graph. Patterns outside GRAPH evaluate against the default
 graph. A dataset opens each snapshot independently.
 
-Paths accept sequence `/`, inverse `^`, and single-edge repetition
-`*`, `+`, or `?`. A repeated path reports each reachable endpoint
-once per start, even in a cycle. Fixed sequences preserve multiplicity
-through different intermediate nodes. Examples are `?x ex:p/ex:q ?y`,
-`?x ^ex:p ?y` and `?x ex:p+ ?y`.
+Property paths accept sequence `/`, alternative `|`, inverse `^`,
+parentheses, and repetition `*`, `+`, or `?` on a step or group.
+For example, `?x (ex:parent|ex:guardian)+ ?y` follows either predicate
+at each hop. A negated property set such as `!(ex:blocked|^ex:ignored)`
+excludes the listed predicates in their respective directions.
 
-Query blank node labels, UNION, HAVING, OFFSET, and parenthesized or
-alternative paths are outside this subset.
+Sequences and alternatives preserve the multiplicity of their matches.
+Repetition reports each reachable endpoint once per start, even in a
+cycle. A zero-length match with both ends unbound ranges over the
+subjects and objects of the active graph. Paths also work in a
+SPARQL Update `WHERE` clause.
+
+## Alternative graph patterns
+
+Use `{ … } UNION { … }` inside a group to match any of its branches.
+Each branch evaluates its own filters. Duplicate solutions across branches
+are preserved, and a projected variable absent from a branch is unbound
+in its results. `UNION` also works inside `OPTIONAL` and SPARQL Update
+`WHERE` groups.
+
+## MINUS and assignments
+
+```sparql
+SELECT ?person ?name WHERE {
+  ?person <urn:name> ?literal .
+  BIND (STR(?literal) AS ?name)
+  FILTER (?name IN ("Alice", "Bob"))
+}
+```
+
+`BIND` evaluates a supported expression for each current solution.
+Its target must be new within the preceding elements of the same group.
+On an expression error, the result row survives and the target remains
+unbound at that point. `BIND` also works in SPARQL Update `WHERE`
+groups.
+
+`MINUS { … }` removes a left-side solution only when a right-side
+solution has at least one shared bound variable and agrees on every
+shared binding. Right-side filters evaluate within their own group, and
+right-only variables do not appear in `SELECT *`.
+
+```sparql
+SELECT ?person WHERE {
+  VALUES ?person { <urn:alice> <urn:bob> }
+  ?person <urn:memberOf> <urn:team> .
+  MINUS { ?person <urn:status> <urn:inactive> }
+}
+```
+
+`VALUES` also accepts tuples such as `VALUES (?person ?role) {
+(<urn:alice> UNDEF) (<urn:bob> <urn:reviewer>) }`. `UNDEF` leaves
+the column unbound. Duplicate table rows contribute duplicate
+solutions. Both operators work in SPARQL Update `WHERE` groups.
+
+Query-level `VALUES` comes after the solution modifiers in the syntax.
+Execution joins it after grouping and HAVING and before ordering,
+deduplication, and pagination. Duplicate and unbound cells have the same
+behavior as inline VALUES. Query blank node labels are outside this subset.
 
 ## SPARQL Update
 
 ```sh
 triplebit sparql-update graph.tb request.ru
+triplebit sparql-update graph.tb request.ru --memory-mib 8
 ```
 
 Supported write forms are `INSERT DATA`, `DELETE DATA`,
 `DELETE WHERE`, and `DELETE { ... } INSERT { ... } WHERE { ... }`
-with either template permitted on its own. A semicolon-separated request
+with either template permitted on its own. `CLEAR [SILENT] DEFAULT`
+and `DROP [SILENT] DEFAULT` both empty the default graph.
+A semicolon-separated request
 runs in order and commits atomically through the WAL. Later operations
 can see earlier operations in the same request. DATA blocks require ground
 triples. INSERT allocates fresh blank nodes for template labels.
 The request operates on the default graph of the selected snapshot.
 Use a named graph's snapshot path to update that graph separately.
+
+On v5 snapshots, `--memory-mib` also works with `SPARQL` statements
+in explicit transaction scripts. The bounded path evaluates each WHERE
+against the transaction's current view and stages its instantiated
+templates in temporary files before applying deletions and then insertions.
+The parsed request, existing WAL overlay and effective changes must fit in
+the budget. A parsing, execution or budget error aborts the entire
+transaction. The C++ entry points are `Store::sparql_update(path, request,
+budget)` and `Store::begin_disk(path, budget)` with `apply_sparql(request)`.
 
 ## Triple input
 
@@ -120,7 +259,7 @@ below illustrate IRIs, blank node labels, language tags, datatype IRIs and
 comments.
 
 ```nt
-# Terms are kept in lexical form.
+# Numeric and other typed literal lexical forms are preserved.
 <urn:alice> <urn:knows> _:person1 .
 _:person1 <urn:name> "Caroline"@en .
 _:person1 <urn:age> "34"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -128,10 +267,10 @@ _:person1 <urn:age> "34"^^<http://www.w3.org/2001/XMLSchema#integer> .
 
 Every triple ends with a dot. An object may be a quoted literal. The
 loader reports malformed delimiters, incomplete triples and variables in the
-input. It keeps lexical spellings, including escapes and language-tag
-spelling. Full RDF syntax validation and equivalence under datatype or
-Unicode normalization are outside the current loader. Use graph-local
-lexical blank node labels consistently across edit files.
+input. The term dictionary normalizes RDF string identity, language tag
+case and escaped characters. Full RDF syntax validation and Unicode
+normalization are outside the current loader. Use graph-local blank node
+labels consistently across edit files.
 
 ## C++ result lifetime
 
@@ -191,10 +330,26 @@ regular results to stdout, and prints the plan and counters to stderr.
 | `initial_pattern` | One-based choice for the first indexed probe before optional domain reduction. The join chooses subsequent patterns using current bindings. |
 | `planned_workers`, `actual_workers` | Planned and reserved scan or JOIN workers. Serial execution counts as one and an empty plan counts as zero. The parallel caller is excluded. |
 | `actual_strategy`, `join_active_workers` | Runtime strategy and workers that processed at least one JOIN seed batch. |
+| `query_elapsed_ns`, `timing_phase=… elapsed_ns=…` | Total engine wall-clock time and exclusive phase times, in nanoseconds. Zero-duration phases are omitted. |
 | `join_batches`, `join_seed_rows`, `join_produced_rows` | Seed batches, seed rows pulled, and complete bindings produced before caller-side deduplication or early completion. |
 | `opens`, `actual_rows`, `chunks` | Per-phase cursor starts, candidate rows delivered to the consuming operator, and chunk visits. Repeated visits to a chunk are counted each time. |
 | `parallel_decoded_rows` | Rows decoded by workers. With early termination, workers can decode more rows than the caller consumes. Parallel chunks count all decoded chunks. |
 | `solutions`, `output_rows` | Complete bindings seen and rows emitted after projection deduplication. Both count up to early termination. ASK reports one on success and zero on failure. |
+| `bgp_subplans`, `bgp_rows` | Algebra subplan invocations for adjacent triple patterns and complete bindings they emit. |
+| `algebra_scan_*`, `algebra_disk_*` | Cursor opens, rows, chunk visits, disk reads and chunk reuse across triple scans, JOIN subplans and property-path traversal. |
+| `filter_evaluations`, `filter_passes`, `optional_matches`, `optional_fallbacks`, `path_rows` | FILTER expression evaluations and passes, compatible OPTIONAL right-hand rows, OPTIONAL fallback rows, and path bindings emitted to the next operator. |
+| `union_branches`, `union_rows` | UNION branch invocations and branch rows that join successfully with the enclosing bindings. |
+| `minus_excluded`, `values_rows` | Left-side rows discarded by MINUS and compatible rows produced by inline or trailing VALUES. |
+| `bind_rows`, `bind_errors` | BIND assignments and expression errors that leave the target unbound. |
+| `having_passes`, `having_rejections` | Solutions or groups accepted or rejected by HAVING. |
+| `offset_rows` | Rows actually skipped by OFFSET after duplicate elimination, if requested. |
+| `aggregate_input_rows`, `aggregate_groups`, `sort_input_rows`, `sort_peak_rows` | Solutions entering aggregation, groups formed before query completion, solutions entering result sorting, and the maximum number of rows in the result sort buffer. |
+| `group_peak_rows`, `group_spill_runs`, `group_spill_bytes`, `group_merge_passes` | Peak buffered rows, initial runs, cumulative writes, and merge passes in the disk grouping sort. |
+| `aggregate_distinct_peak_rows`, `aggregate_distinct_spill_runs`, `aggregate_distinct_spill_bytes`, `aggregate_distinct_merge_passes` | Peak buffered keys and total initial runs, bytes written, and merge passes for deduplicating aggregate inputs. |
+| `aggregate_replay_peak_rows`, `aggregate_replay_spill_runs`, `aggregate_replay_spill_bytes`, `aggregate_replay_merge_passes` | Peak buffered keys and total initial runs, bytes written, and merge passes for restoring input order after aggregate deduplication. |
+| `distinct_input_rows`, `distinct_unique_rows` | Candidates entering disk projection deduplication and unique rows forwarded to ORDER BY or the caller. With an unordered LIMIT, the latter counts only rows consumed before the limit. |
+| `sort_spill_runs`, `sort_spill_bytes`, `sort_merge_passes` | Initial runs, cumulative temporary writes and merge passes across both ORDER BY and projection deduplication. |
+| `peak_workspace_bytes` | High-water mark of allocations from the algebra memory resource. Cursor buffers, scratch file I/O buffers, eager subplans and process overhead are outside this measurement. |
 
 The runtime phases are `reduction` for semi-join scans and existence
 probes, `merge` for ordered merge inputs, `probe` for indexed lookup,
@@ -203,12 +358,21 @@ reads report zero chunk visits because their rows are already decoded.
 The report lists phases that opened an input. Embedded callers can use
 `Store::explain` and `Store::profile` to get the structured counters.
 
+Timing starts in the execution engine, after opening the snapshot and
+parsing the query. It includes planning, execution, result callbacks,
+and engine cleanup. The `output` phase includes the caller's result
+callback. When a nested operator or output callback runs, its time
+is attributed to that phase alone. Parallel scan and JOIN report elapsed
+coordinator time, including waiting for workers. The `other` phase covers
+uncategorized engine work. Use `QueryProfile::timing.nanoseconds(phase)`
+for individual phase times in C++.
+
 ## Disk queries
 
 `query`, `explain`, `profile` and `info` accept `--memory-mib N` for
-v4 snapshots. The disk reader takes a file descriptor and reads indexed
+v5 snapshots and compatible v4 snapshots. The disk reader takes a file descriptor and reads indexed
 metadata and candidate chunks on demand. `triplebit pack old.tb new.tb`
-upgrades v1–v3 snapshots using the eager reader. New builds already write v4.
+upgrades v1–v4 snapshots using the eager reader. New builds write v5.
 
 Embedded callers can use `Store::open_disk(path, bytes)` with at least
 64 KiB. Disk queries run on one thread, using indexed scans and joins.
@@ -222,8 +386,9 @@ overlay. If the WAL exceeds the budget, increase the budget or run
 snapshot chunks. The returned row counts include changes from the overlay.
 
 The per-query budget reserves workspace for the plan and cursors, and bounds
-projection buffers and DISTINCT state. A query that exceeds it fails with a
-budget error. A streaming query may already have emitted rows when that
+projection and operator buffers. Sort and projection DISTINCT buffers can
+spill to temporary files. A query whose live working set still exceeds
+the budget fails with a budget error. A streaming query may already have emitted rows when that
 happens. The query AST supplied by the caller, output retained by callbacks,
 and the operating system file cache are outside this budget. Disk result
 views remain valid during the callback. Copy rows that need to outlive it.
@@ -234,6 +399,7 @@ views remain valid during the callback. Copy rows that need to outlive it.
 BEGIN
 DELETE old.nt
 INSERT new.nt
+SPARQL maintenance.ru
 COMMIT
 ```
 
@@ -242,9 +408,56 @@ Paths are relative to the working directory. Use `ROLLBACK` to discard
 the transaction. Each script contains one transaction, and the whole script
 must be valid before publication.
 
+The `SPARQL` statement applies a request file to the same transaction,
+and later statements see its changes. A failed request aborts the
+transaction. Use it with in-memory transactions. The C++ equivalent is
+`Transaction::apply_sparql(stream)`.
+
 In C++, call `Store::begin(path)`, then `apply(stream, edit)` for each
 batch. `view()` creates a read-only Store that includes the pending changes.
 `commit()` publishes them, and `rollback()` or destroying the transaction
 discards uncommitted work. If another writer commits first, retry the
 operation from a fresh transaction. The existing `insert`, `delete` and
 `update` commands each run in one implicit transaction.
+
+## Query execution timeout
+
+```sh
+triplebit query graph.tb query.rq --timeout-ms 500 --memory-mib 8
+```
+
+`query` and `profile` accept a positive timeout in milliseconds. The
+timer starts after opening the snapshots and parsing the query. On
+expiry the engine requests cooperative cancellation. A timed-out
+command reports an error and exits with status 1. A streaming SELECT
+may already have emitted rows.
+
+### Writes with a memory budget
+
+Pass `--memory-mib N` to `insert`, `delete`, `update` or
+`transaction` to use the disk indexes for an indexed v5 snapshot.
+
+```sh
+triplebit update graph.tb old.nt new.nt --memory-mib 8
+triplebit transaction graph.tb changes.txn --memory-mib 8
+```
+
+Embedded clients can call `Store::begin_disk(path, bytes)` or pass the
+budget in bytes to `edit_snapshot` and `update_snapshot`. The writer
+checks triple membership against the disk snapshot, committed WAL
+changes, and edits already staged by the current transaction. Each
+successful commit publishes a single WAL segment.
+
+The existing WAL overlay, the staged delta and the parser workspace
+must fit in the budget. If they exceed it, the writer aborts the
+entire transaction before publication. Checkpointing reduces the
+committed WAL overlay. Transaction views are independent snapshots
+owned by the caller. Bulk build and SPARQL Update still use the eager
+storage path.
+
+Use `triplebit checkpoint graph.tb --memory-mib 8` or
+`Store::checkpoint(path, bytes)` to compact an indexed v5 snapshot
+without opening the full graph in memory. The budget must still hold
+the committed WAL overlay and merge workspace. The checkpoint also
+uses temporary disk space for the replacement snapshot and index
+records.

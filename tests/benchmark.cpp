@@ -1,4 +1,4 @@
-#include "triplebit.hpp"
+#include <triplebit.hpp>
 
 #include <charconv>
 #include <chrono>

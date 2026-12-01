@@ -1,6 +1,6 @@
 #pragma once
 
-#include "graph.hpp"
+#include "storage/graph.hpp"
 #include "query_workers.hpp"
 
 namespace triplebit::detail {

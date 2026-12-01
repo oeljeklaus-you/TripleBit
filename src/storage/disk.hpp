@@ -2,7 +2,7 @@
 
 #include "graph.hpp"
 
-#include <cstdio>
+#include <limits>
 
 namespace triplebit::detail {
 
@@ -29,15 +29,17 @@ struct Graph::Disk {
     std::uint64_t degree(bool incoming, Id id, Id predicate) const;
     Record bucket(Id predicate) const;
     Id lookup(std::string_view term) const;
-    void read_term(Id id, std::pmr::string& term) const;
+    std::pair<std::uint64_t, Id> lexical_position(std::string_view term) const;
+    void read_term(Id id, std::pmr::string& term,
+                   std::size_t max_bytes = std::numeric_limits<std::size_t>::max()) const;
     void load_block(std::uint64_t index, bool reversed, Block& block) const;
-    void copy_to(std::FILE* file) const;
 
     std::uint64_t triples = 0;
     std::uint64_t base_end = 0;  // End of the sequential snapshot including its checksum.
     std::array<Section, TableCount> sections{};
 
 private:
+    friend struct Snapshot;
     void read(std::uint64_t offset, void* buffer, std::size_t size) const;
     Record term_location(Id id) const;
     int fd_;

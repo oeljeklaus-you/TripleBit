@@ -16,6 +16,7 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - run: python3 tests/lubm.py build/triplebit
+      - run: python3 tests/rdf_semantics.py build/triplebit
       - name: Verify bounded disk queries above the memory budget
         if: runner.os == 'Linux'
         run: python3 tests/benchmark_disk.py build/triplebit
@@ -24,7 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compare LUBM queries with Jena TDB2
+      - name: Compare LUBM and RDF semantics with Jena TDB2
         if: runner.os == 'Linux'
         run: |
           archive=apache-jena-5.4.0.tar.gz
@@ -34,6 +35,7 @@ jobs:
           tar -xzf "$archive"
           cd "$GITHUB_WORKSPACE"
           python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
 
   sanitizer:
     runs-on: ubuntu-latest

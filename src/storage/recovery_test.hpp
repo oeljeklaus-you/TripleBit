@@ -1,0 +1,19 @@
+#pragma once
+
+namespace triplebit::detail {
+
+enum class RecoveryStage {
+    WalSegmentSynced,
+    WalHeadSynced,
+    SnapshotBeforeReplace,
+    CheckpointPublished,
+};
+
+// An in-process test may stop its child at a precise publication boundary.
+inline thread_local void (*recovery_test_hook)(RecoveryStage) = nullptr;
+
+inline void observe_recovery_stage(RecoveryStage stage) {
+    if (recovery_test_hook) recovery_test_hook(stage);
+}
+
+}  // namespace triplebit::detail

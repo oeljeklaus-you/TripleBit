@@ -14,13 +14,16 @@ The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
 
 | Component | Owns | Contract |
 | --- | --- | --- |
-| [CLI](../main.cpp) | Arguments, streams, exit status and output | Uses the public API only. |
-| [Public API](../triplebit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
-| [Syntax](../syntax.cpp) | Tokenization, triple syntax, prefixes and query parsing | Emits a lexical triple or a `Query`. The parser has no dependency on dictionary IDs, indexes or file paths. |
-| [Query execution](../execution.cpp) | Binding slots, cardinality-based pattern order, semi-join reduction, merge eligibility and result semantics | Reads through term lookup, estimates and `Graph::Cursor`. It cannot access the private buckets or postings. |
-| [Graph storage](../graph.hpp) | Dictionary, SO/OS chunks, membership and degree indexes | Encodes pairs in [storage.cpp](../storage.cpp). [scan.cpp](../scan.cpp) applies constraints and yields logical triples in subject–predicate–object order. |
-| [Parallel scan](../parallel_scan.cpp) | Chunk scheduling, bounded buffers and worker lifetime | Decodes immutable SO chunks. The query executor keeps control of projection, deduplication and early termination. |
-| [Snapshot I/O](../snapshot.cpp) | Versioned records, physical validation, write locking and atomic publication | Serializes the graph's private chunk representation. Disk format changes must preserve the documented version rules. |
+| [CLI](../src/cli/main.cpp) | Arguments, streams, exit status and output | Uses the public API only. |
+| [Public API](../include/triplebit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
+| [Syntax](../src/sparql/syntax.cpp) | Tokenization, triple syntax, prefixes and query parsing | Emits a lexical triple or a `Query`. The parser has no dependency on dictionary IDs, indexes or file paths. |
+| [RDF values](../src/rdf/rdf_value.cpp) | RDF term identity, typed comparisons and numeric expressions | Used by the parser, query operators and storage. |
+| [SPARQL Update](../src/sparql/sparql_update.cpp) | Update templates and request execution | Stages modifications through the transaction API. |
+| [Query execution](../src/query/execution.cpp) | Binding slots, cardinality-based pattern order, semi-join reduction, merge eligibility and result semantics | Reads through term lookup, estimates and `Graph::Cursor`. It cannot access the private buckets or postings. |
+| [Query algebra](../src/query/algebra.cpp) | Advanced operators, projections and external sorting | Uses storage cursors and the basic-pattern executor. |
+| [Graph storage](../src/storage/graph.hpp) | Dictionary, SO/OS chunks, membership and degree indexes | Encodes pairs in [storage.cpp](../src/storage/storage.cpp). [scan.cpp](../src/storage/scan.cpp) applies constraints and yields logical triples in subject–predicate–object order. |
+| [Parallel scan](../src/query/parallel/parallel_scan.cpp) | Chunk scheduling, bounded buffers and worker lifetime | Decodes immutable SO chunks. The query executor keeps control of projection, deduplication and early termination. |
+| [Snapshot I/O](../src/storage/snapshot.cpp) | Versioned records, physical validation, write locking and atomic publication | Serializes the graph's private chunk representation. Disk format changes must preserve the documented version rules. |
 
 ## Import and open
 
@@ -38,7 +41,7 @@ The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
    sparse and compressed representations.
 4. The snapshot stores the dictionary and physical pair orderings. A query
    open validates the encoded data and rebuilds derived lookup metadata and
-   postings. A v1 open derives OS from SO. The eager reader accepts v1–v4.
+   postings. A v1 open derives OS from SO. The eager reader accepts v1–v5.
 
 ## A two-hop query
 
@@ -109,7 +112,8 @@ triple additions and removals in the WAL. Explicit transactions can
 query that private graph before commit. A subsequent open replays the
 committed segments or overlays them on the disk cursor. Existing readers
 keep their original view. Checkpointing materializes committed changes
-into a replacement v4 snapshot.
+into a replacement v5 snapshot. V5 binds WAL segments to a persistent
+database identity and uses a durable commit head to record visibility.
 
 [Snapshot format and publication guarantees](snapshot-format.md)
 

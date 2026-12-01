@@ -35,7 +35,12 @@ Text literal(std::string_view value, std::string_view type, std::pmr::memory_res
 Text format_number(long double value, RdfKind kind, std::pmr::memory_resource* memory);
 Text add_decimals(std::string_view left, std::string_view right, std::pmr::memory_resource* memory);
 Text divide_decimal(std::string_view value, std::uint64_t divisor, std::pmr::memory_resource* memory);
+enum class NumericOp { Add, Subtract, Multiply, Divide };
+Value numeric_binary(NumericOp op, const RdfValue& left, const RdfValue& right, std::pmr::memory_resource* memory);
+Value numeric_unary(const RdfValue& value, bool negative, std::pmr::memory_resource* memory);
 bool same_term(std::string_view left, std::string_view right, std::pmr::memory_resource* memory);
+// A missing result means the existing lexical token is already canonical.
+std::optional<std::string> canonical_term(std::string_view term);
 std::optional<bool> ebv(std::string_view term);
 std::optional<int> compare_values(std::string_view left, std::string_view right, bool equality,
                                   std::pmr::memory_resource* memory);

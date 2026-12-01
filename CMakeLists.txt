@@ -3,16 +3,31 @@ project(TripleBit VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
-add_library(triplebit_core syntax.cpp storage.cpp scan.cpp parallel_scan.cpp query_workers.cpp execution.cpp algebra.cpp rdf_value.cpp sparql_update.cpp snapshot.cpp)
+add_library(triplebit_core
+    src/rdf/rdf_value.cpp
+    src/sparql/syntax.cpp
+    src/sparql/sparql_update.cpp
+    src/query/algebra.cpp
+    src/query/execution.cpp
+    src/query/parallel/parallel_scan.cpp
+    src/query/parallel/query_workers.cpp
+    src/storage/storage.cpp
+    src/storage/scan.cpp
+    src/storage/snapshot.cpp
+)
 target_link_libraries(triplebit_core PUBLIC Threads::Threads)
 target_compile_features(triplebit_core PUBLIC cxx_std_20)
-target_include_directories(triplebit_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-add_executable(triplebit main.cpp)
+target_include_directories(triplebit_core
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(triplebit_tests tests/engine.cpp)
+    target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
     add_test(NAME engine COMMAND triplebit_tests)
 endif()

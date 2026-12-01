@@ -1,0 +1,176 @@
+# TripleBit 中文文档
+
+[English](README.md)
+
+TripleBit 是一个基于 TripleBit 论文中 Triple Matrix 设计的嵌入式 C++20 RDF 图数据库。它将主语、谓语、宾语三元组写入可持久化的快照，通过索引执行 SPARQL 查询，并用预写日志（WAL）提交增量事务。默认单线程执行，符合条件的扫描和 JOIN 可以并行。
+
+![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
+
+## 构建与快速开始
+
+支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)
+
+在仓库根目录运行以下命令。它们会编译程序、运行引擎测试，在临时目录建库，然后查询 Alice 通过两条 `knows` 边可达的人。
+
+```sh
+make -j4 all test
+demo_dir=$(mktemp -d)
+graph="$demo_dir/graph.tb"
+
+cat <<'NT' | build/triplebit build - "$graph"
+<urn:alice> <urn:knows> <urn:bob> .
+<urn:bob> <urn:knows> <urn:carol> .
+NT
+
+cat <<'SPARQL' | build/triplebit query "$graph" -
+PREFIX ex: <urn:>
+SELECT ?person WHERE {
+  ex:alice ex:knows ?friend .
+  ?friend ex:knows ?person .
+}
+SPARQL
+```
+
+查询输出 `<urn:carol>`。接着用一笔事务将 Bob 的关系从 Carol 改为 Dana。
+
+```sh
+printf '%s\n' '<urn:bob> <urn:knows> <urn:carol> .' > "$demo_dir/old.nt"
+printf '%s\n' '<urn:bob> <urn:knows> <urn:dana> .' > "$demo_dir/new.nt"
+build/triplebit update "$graph" "$demo_dir/old.nt" "$demo_dir/new.nt" --memory-mib 8
+
+printf '%s\n' 'ASK { <urn:alice> <urn:knows>/<urn:knows> <urn:dana> }' |
+  build/triplebit query "$graph" -
+build/triplebit info "$graph"
+```
+
+`ASK` 输出 `true`，`info` 显示 2 条三元组。输入文件参数中的 `-` 表示标准输入，`update` 的两个输入最多有一个使用标准输入。建库和批量修改都使用 N-Triples 风格的文本，每条三元组以点号结束。
+
+大数据集可用 `build/triplebit build graph.nt graph.tb --memory-mib 8` 限制构建工作区。构建仅读取一遍输入，使用临时文件排序和去重，写完词典和双向索引后原子发布 v5 快照。临时磁盘用量随输入增长，超长词项需要提高预算。此模式以完整拼写存储词项，重复 IRI 前缀较多时快照可能更大。
+
+## 查询能力
+
+| 功能 | 当前支持范围 |
+| --- | --- |
+| 查询与投影 | `SELECT`、`SELECT *`、`SELECT (表达式 AS ?变量)`、`DISTINCT`、`ASK`、`PREFIX`、三元组模式及星形、链式、环形 JOIN |
+| 图模式与绑定 | `FILTER`、`OPTIONAL`、`UNION`、`MINUS`、`BIND`、组内和查询末尾的 `VALUES`，包括元组和 `UNDEF` |
+| 排序与分页 | 多列 `ORDER BY`、`ASC`、`DESC`、聚合排序键、`LIMIT`、`OFFSET` |
+| 分组与聚合 | `GROUP BY` 变量、表达式和别名，`HAVING`、`COUNT`、`SUM`、`AVG`、`MIN`、`MAX`、`SAMPLE`、`GROUP_CONCAT`、聚合内的 `DISTINCT` |
+| 类型、比较与算术 | RDF 词项匹配、`sameTerm`、数值比较、`IN` / `NOT IN`，以及加、减、乘、除和一元正负号 |
+| 图与路径 | `GRAPH` 指定或枚举命名图，序列 `/`、分支 `\|`、逆向 `^`、括号分组、`*`、`+`、`?` 和带方向的否定属性集 |
+
+CLI 用制表符分隔 `SELECT` 结果列，输出无表头。未绑定列为空，绑定的空字符串显示为 `""`。排序和投影去重先于分页。没有 `ORDER BY` 时，输出顺序未定义。
+
+`HAVING` 在聚合后筛选分组，条件里可直接写 `COUNT(*)` 等聚合表达式。此时 `SELECT` 里的聚合别名尚未绑定。查询末尾的 `VALUES` 在 `HAVING` 之后联接结果，然后再排序和分页。表中的重复行会影响最终结果的行数。
+
+`BIND (STR(?value) AS ?text)` 可把表达式的结果绑定给新变量。表达式出错时保留当前行，目标变量在该位置保持未绑定。`IN` 和 `NOT IN` 按 RDF 值比较，例如整数 `2` 可以匹配小数 `2.0`。
+
+算术可用于 `BIND`、`FILTER`、聚合参数、`HAVING` 和排序键。整数和十进制小数的加、减、乘按精确数字运算。整数除法返回十进制小数，非终止结果保留小数点后的前导零及之后最多 64 位，剩余位截断。
+
+`SELECT (SUM(?score) + COUNT(*) AS ?adjusted)` 可直接返回计算结果，`ORDER BY DESC(SUM(?score))` 可按聚合值排序。投影表达式在 `HAVING` 和尾部 `VALUES` 之后求值，计算出错的结果列保持未绑定。
+
+`GROUP BY (STR(?label) AS ?key)` 可按计算结果分组，并在聚合参数、`HAVING`、投影或排序中引用 `?key`。分组表达式出错时，该键按未绑定值归组。
+
+`IF` 只求值被选中的分支，`COALESCE` 返回第一个成功求值的结果。字符串函数包括 `CONCAT`、`STRLEN`、`CONTAINS`、`STRSTARTS`、`STRENDS`、`STRBEFORE` 和 `STRAFTER`。`STRLEN` 按 Unicode 码点计数，字符串查找遵守语言标签的兼容规则。
+
+命名图各自对应一个快照，空白节点的作用域限于所属图。可在 C++ 中调用 `Dataset::add_graph`，也可在 CLI 中重复使用 `--named-graph`。
+
+```sh
+build/triplebit query default.tb query.rq --named-graph '<urn:people>' people.tb
+```
+
+[完整语法、类型与结果行为（英文）](docs/query-language.md)
+
+## 查询执行、内存预算与诊断
+
+| 模式 | 用法与行为 |
+| --- | --- |
+| 内存模式 | 默认打开方式。使用 `--threads N` 为符合条件的基本模式扫描和 JOIN 请求 1 到 64 个线程。小查询或工作线程池繁忙时可能走串行路径。 |
+| 磁盘模式 | 对 v5 和兼容的 v4 快照，可用 `--memory-mib N` 按需读取词典、索引和候选数据块。磁盘查询串行执行。 |
+| 排序、去重与分组溢写 | 磁盘查询可通过临时文件和外部归并执行排序、投影 `DISTINCT`、显式 `GROUP BY` 和聚合内的去重。带有限结果窗口的排序可用 Top-K。 |
+| 执行诊断 | `explain` 显示计划和估算。`profile` 执行查询并记录实际行数、数据块访问和复用、算子计数、溢写情况和各阶段耗时。 |
+
+```sh
+build/triplebit explain graph.tb query.rq --threads 4
+build/triplebit profile graph.tb query.rq --memory-mib 8
+build/triplebit query graph.tb query.rq --timeout-ms 500
+```
+
+`profile` 按纳秒报告计划、扫描、JOIN、过滤、分组、聚合、排序和结果回调等阶段的耗时。嵌套算子的耗时只计入当前阶段。并行阶段按协调线程经过的时间统计，包含等待工作线程的时间。
+
+内存预算约束数据库工作区。进程峰值 RSS 还受到运行时、调用方保留的结果等因素影响。磁盘模式先按分组键排序，再逐组聚合。组内去重保留每个值的首次出现顺序，去重和恢复顺序都能溢写。WAL 覆盖层、归并所需的当前记录、`GROUP_CONCAT` 的结果字符串和属性路径的访问集合仍须放进预算。
+
+`query` 和 `profile` 支持 `--timeout-ms N`。数据库打开和查询解析完成后开始计时，到期时请求取消执行。超时命令返回非零退出码，流式 `SELECT` 可能已输出部分结果。
+
+## 写入、事务与恢复
+
+| 命令 | 用途 |
+| --- | --- |
+| `insert graph.tb additions.nt`、`delete graph.tb removals.nt` | 提交单类批量修改 |
+| `update graph.tb old.nt new.nt` | 在同一笔事务内先删除再插入 |
+| `transaction graph.tb changes.txn` | 用 `BEGIN` 开启事务，执行 `INSERT`、`DELETE` 或 `SPARQL <文件>`，再用 `COMMIT` 或 `ROLLBACK` 结束 |
+| `sparql-update graph.tb request.ru` | 执行默认图上的数据插入、删除、带 `WHERE` 的修改，以及 `CLEAR DEFAULT` 和 `DROP DEFAULT` |
+| `checkpoint graph.tb` | 将已提交 WAL 合并进新快照。若进程在发布后中断，重跑会校验已发布快照并清理同一数据库的旧代 WAL。 |
+| `verify graph.tb` | 校验快照、索引和已提交 WAL |
+| `backup graph.tb backup.tb`、`restore backup.tb restored.tb` | 导出经过校验的已提交状态，从可移植备份恢复到新文件 |
+| `pack old.tb new.tb` | 将旧版快照迁移到 v5 |
+
+普通增量提交写入 WAL，已打开的读者继续读取原有版本。显式事务能读取自身未提交的修改，提交时会检查快照版本和 WAL 位置。发生写冲突时，调用方可开启新事务重试。
+
+内存事务脚本可以用 `SPARQL changes.ru` 加载更新请求。它与脚本中的其他修改共用一次提交，后续语句可读取这些修改。默认图始终存在，`CLEAR DEFAULT` 和 `DROP DEFAULT` 都会清空其中的三元组。
+
+`insert`、`delete`、`update`、`sparql-update`、`transaction` 和 `checkpoint` 在 v5 上支持 `--memory-mib`。限内存 SPARQL Update 可以单独执行，也可以作为显式事务中的 `SPARQL` 语句。模板结果先写入临时文件，再按先删后插的顺序应用。请求解析、待提交增量和已提交 WAL 覆盖层仍须放进预算。限内存检查点逐块构建替换快照，需要额外的临时磁盘空间。
+
+可在快速开始使用的同一终端继续运行以下命令。
+
+```sh
+build/triplebit checkpoint "$graph" --memory-mib 8
+build/triplebit verify "$graph"
+build/triplebit backup "$graph" "$demo_dir/backup.tb"
+build/triplebit restore "$demo_dir/backup.tb" "$demo_dir/restored.tb"
+build/triplebit verify "$demo_dir/restored.tb"
+```
+
+当前写出 v5 快照，内存读取支持 v1–v5。 [快照格式、崩溃恢复和备份规则（英文）](docs/snapshot-format.md)
+
+## C++ 接口与架构
+
+嵌入时使用 `#include <triplebit.hpp>`。链接 CMake 的 `triplebit_core` 目标时会自动获得公开头文件路径，手动编译时加上 `-Iinclude`。使用 `Store::open` 或 `Store::open_disk` 打开数据库，用 `parse_query` 解析查询，再调用 `select` 或 `ask`。查询回调复用行容器，需要跨回调保存字段时应复制字符串。显式事务通过 `Store::begin` 或 `Store::begin_disk` 创建。
+
+| 模块 | 职责 |
+| --- | --- |
+| [公开头文件](include/triplebit.hpp) | C++ 嵌入式接口和查询语法树 |
+| [CLI](src/cli) | 命令参数、输入输出和退出状态 |
+| [RDF 值](src/rdf) | 词项规范化、类型比较和数值计算 |
+| [SPARQL](src/sparql) | 三元组与查询解析、SPARQL Update |
+| [查询执行](src/query) | JOIN 计划、属性路径、过滤、聚合、排序、去重与结果投影 |
+| [并行执行](src/query/parallel) | 并行扫描和共享工作线程池 |
+| [存储](src/storage) | RDF 词典、SO/OS 索引、扫描、快照、WAL 和检查点 |
+| [测试](tests) | 引擎测试、结果校验和基准驱动 |
+
+[架构及论文设计对应关系（英文）](docs/architecture.md)
+
+## 验证、基准与路线图
+
+```sh
+make -j4 all test
+python3 tests/lubm.py build/triplebit
+python3 tests/rdf_semantics.py build/triplebit
+python3 tests/benchmark_disk.py build/triplebit --rows 240000 --memory-mib 8
+```
+
+LUBM 用例验证基础图模式和结果的重复次数，可选用 Apache Jena TDB2 对照结果。磁盘基准会对照内存与磁盘执行的结果摘要，并记录耗时、峰值 RSS 和数据块读取次数。
+
+| 优先级 | 后续方向 |
+| --- | --- |
+| P0 | 扩大 SPARQL 一致性测试覆盖，继续验证 WAL 发布和检查点边界的崩溃恢复 |
+| P1 | 更大事务的磁盘暂存、类型化批执行、算子耗时诊断和数据集更新语义 |
+| P2 | 可选 SPARQL HTTP 端点、客户端集成和运维指标 |
+| P3 | 按单机容量和可用性目标评估复制与分片 |
+
+目前公开入口是 CLI 和 C++ 嵌入式接口。SPARQL 的语法、算子和类型支持范围见查询使用手册。
+
+[基准（英文）](docs/benchmarks.md) · [路线图（英文）](docs/roadmap.md) · [贡献指南（英文）](CONTRIBUTING.md) · [变更日志（英文）](CHANGELOG.md)
+
+## 参考论文
+
+Pingpeng Yuan、Pu Liu、Buwen Wu、Hai Jin、Wenya Zhang、Ling Liu，*TripleBit: a Fast and Compact System for Large Scale RDF Data*，PVLDB 6(7)，517–528 页，2013 年。 [论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)

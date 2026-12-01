@@ -1,5 +1,7 @@
 #include "algebra.hpp"
-#include "parallel_scan.hpp"
+#include "profile_clock.hpp"
+#include "rdf/rdf_value.hpp"
+#include "query/parallel/parallel_scan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,18 +18,16 @@ namespace triplebit {
 namespace {
 
 using detail::Graph;
+using detail::Phase;
+using detail::ProfileClock;
 using detail::Triple;
 
 void check_cancelled(std::stop_token cancellation) {
     if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
 }
 
-struct Operand {
-    std::size_t slot;
-    Id constant;
-    bool variable;
-};
-using Pattern = std::array<Operand, 3>;
+using Operand = detail::JoinOperand;
+using Pattern = detail::JoinPattern;
 
 Triple constants(const Pattern& pattern) {
     return {pattern[0].constant, pattern[1].constant, pattern[2].constant};
@@ -248,9 +248,10 @@ using PatternStats = std::vector<QueryProfile::PatternProfile>;
 class JoinState {
 public:
     JoinState(const Graph& storage, const std::vector<Pattern>& patterns,
-              std::size_t slots, const Domains& domains, PatternStats* stats)
+              std::size_t slots, const Domains& domains, PatternStats* stats,
+              QueryProfile::Scan* probe = nullptr)
         : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
-          stats_(stats), chosen_(patterns.size()), frames_(patterns.size()) {}
+          stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {}
 
     std::vector<Id> bindings;
 
@@ -309,7 +310,7 @@ private:
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
-        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : nullptr);
+        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_);
         else if (frame.stats) ++frame.stats->group_opens;
         frame.next_row = 0;
         chosen_[index] = true;
@@ -350,6 +351,7 @@ private:
     const std::vector<Pattern>& patterns_;
     const Domains& domains_;
     PatternStats* stats_;
+    QueryProfile::Scan* probe_;
     std::vector<bool> chosen_;
     std::vector<Frame> frames_;
 };
@@ -472,14 +474,19 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
 }
 
 void execute_query(const Graph& storage, const Query& query,
-                   const std::function<void(const Store::Row&)>& emit, std::size_t workers = 1,
+                   const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
                    std::stop_token cancellation = {}) {
     check_cancelled(cancellation);
-    if (query.group || !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty()) {
-        detail::execute_algebra(storage, query, emit, plan, profile, cancellation);
+    if (query.group || !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
+        !query.group_expressions.empty() ||
+        !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
+        (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
+        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile, cancellation);
         return;
     }
+    ProfileClock clock(profile);
+    auto planning = clock.measure(Phase::Planning);
     QueryMemory memory(query_memory(storage, query));
     std::vector<Pattern> patterns;
     patterns.reserve(query.patterns.size());
@@ -512,6 +519,7 @@ void execute_query(const Graph& storage, const Query& query,
     using Strategy = QueryPlan::Strategy;
     const bool existence_only = query.form == Query::Form::Ask;
     const bool skipped = missing_constant || query.limit == 0;
+    const auto window = detail::row_window(query);
     const auto hub = skipped || storage.on_disk() ? std::nullopt : merge_key(patterns);
     auto strategy = Strategy::Empty;
     std::size_t selected_workers = skipped ? 0 : 1;
@@ -523,7 +531,7 @@ void execute_query(const Graph& storage, const Query& query,
         const auto independent = subject.variable && object.variable && subject.slot != object.slot &&
             (!predicate.variable || (predicate.slot != subject.slot && predicate.slot != object.slot));
         if (!storage.on_disk() && !existence_only && workers > 1 && independent &&
-            (!query.limit || *query.limit >= 1024)) {
+            (!window || *window >= 1024)) {
             selected_workers = detail::scan_worker_count(storage, predicate.constant, workers);
             if (selected_workers > 1) strategy = Strategy::ParallelScan;
         }
@@ -586,11 +594,15 @@ void execute_query(const Graph& storage, const Query& query,
             plan->patterns.push_back(scan);
         }
         if (seed.pattern != patterns.size() && strategy != Strategy::MergeJoin) plan->first_pattern = seed.pattern;
+        if (query.offset) plan->operators.emplace_back("offset");
         if (!profile) return;
+    }
+    if (profile) {
         profile->actual_strategy = runtime_strategy;
         profile->workers = selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : selected_workers;
         profile->patterns.resize(patterns.size());
     }
+    planning.finish();
     if (strategy == Strategy::Empty) return;
 
     Store::Row row(projection.size());
@@ -599,17 +611,26 @@ void execute_query(const Graph& storage, const Query& query,
     std::pmr::vector<std::pmr::string> lexical(&memory);
     if (storage.on_disk()) lexical.resize(projection.size());
     auto remaining = query.limit;
+    auto offset = query.offset;
     const auto output_ids = [&](std::span<const Id> ids) {
+        auto project = clock.measure(Phase::Project);
         check_cancelled(cancellation);
         if (profile) ++profile->solutions;
-        if (existence_only) {
-            if (profile) ++profile->output_rows;
-            emit(row);
-            return true;
-        }
-        if (query.distinct) {
+        if (query.distinct && !existence_only) {
+            auto distinct = clock.measure(Phase::Distinct);
             std::copy(ids.begin(), ids.end(), projected.begin());
             if (!seen.insert(projected).second) return false;
+        }
+        if (offset != 0) {
+            --offset;
+            if (profile) ++profile->offset_rows;
+            return false;
+        }
+        if (existence_only) {
+            if (profile) ++profile->output_rows;
+            auto output = clock.measure(Phase::Output);
+            emit(row);
+            return true;
         }
         if (profile) ++profile->output_rows;
         for (std::size_t i = 0; i < row.size(); ++i) {
@@ -620,8 +641,8 @@ void execute_query(const Graph& storage, const Query& query,
                 row[i] = storage.term(ids[i]);
             }
         }
-        emit(row);
-        return remaining && --*remaining == 0;
+        auto output = clock.measure(Phase::Output);
+        return emit(row) || (remaining && --*remaining == 0);
     };
 
     if (patterns.empty()) {
@@ -629,8 +650,9 @@ void execute_query(const Graph& storage, const Query& query,
         return;
     }
     if (runtime_strategy == Strategy::ParallelJoin) {
+        auto work = clock.measure(Phase::Join);
         const auto capacity = join_buffer_bytes / (row_bytes * (2 * reservation.size() + 1));
-        const auto target = existence_only ? 1 : std::min<std::uint64_t>(128, remaining.value_or(128));
+        const auto target = existence_only ? 1 : std::min<std::uint64_t>(128, window.value_or(128));
         const auto batch_rows = std::min<std::size_t>(capacity, target);
         join_parallel(storage, patterns, slots.size(), seed, projection, batch_rows,
                       reservation, profile, output_ids, cancellation);
@@ -645,6 +667,7 @@ void execute_query(const Graph& storage, const Query& query,
         return output_ids(serial_ids);
     };
     if (runtime_strategy == Strategy::ParallelScan) {
+        auto work = clock.measure(Phase::Scan);
         const auto& pattern = patterns.front();
         detail::scan_parallel(storage, pattern[1].constant, reservation, [&](const Triple& triple) {
             for (std::size_t i = 0; i < pattern.size(); ++i) {
@@ -666,13 +689,16 @@ void execute_query(const Graph& storage, const Query& query,
         }
     };
     if (runtime_strategy != Strategy::MergeJoin) {
-        if (runtime_strategy != Strategy::SemiJoin ||
-            reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) {
-            join.run(output, nullptr, cancellation);
+        if (runtime_strategy == Strategy::SemiJoin) {
+            auto work = clock.measure(Phase::Reduction);
+            if (!reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) return;
         }
+        auto work = clock.measure(patterns.size() == 1 ? Phase::Scan : Phase::Join);
+        join.run(output, nullptr, cancellation);
         return;
     }
 
+    auto work = clock.measure(Phase::Join);
     std::vector<MergeInput> scans;
     scans.reserve(patterns.size());
     for (std::size_t i = 0; i < patterns.size(); ++i) {
@@ -731,6 +757,33 @@ void check_workers(std::size_t workers) {
 
 }  // namespace
 
+bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
+                                const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
+                                QueryProfile::Scan* probe) {
+    const Domains domains;
+    JoinState join(graph, patterns, slots, domains, nullptr, probe);
+    auto emit = [&] { return consume(join.bindings); };
+    const bool done = join.run(emit, nullptr, stop);
+    check_cancelled(stop);
+    return done;
+}
+
+void detail::execute_basic(const Graph& graph, const Query& query, const RowConsumer& consume, std::stop_token stop,
+                           QueryProfile::Scan* scans) {
+    QueryProfile local;
+    execute_query(graph, query, consume, 1, nullptr, scans ? &local : nullptr, stop);
+    if (!scans) return;
+    for (const auto& pattern : local.patterns) {
+        for (const auto* phase : {&pattern.reduction, &pattern.merge, &pattern.probe}) {
+            scans->opens += phase->opens;
+            scans->rows += phase->rows;
+            scans->chunks += phase->chunks;
+            scans->disk_reads += phase->disk_reads;
+            scans->disk_hits += phase->disk_hits;
+        }
+    }
+}
+
 void Store::select(const Query& query, const std::function<void(const Row&)>& emit) const {
     select_parallel(query, emit, 1);
 }
@@ -740,7 +793,8 @@ void Store::select_parallel(const Query& query, const std::function<void(const R
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
-    execute_query(*graph, query, emit, workers, nullptr, nullptr, cancellation);
+    execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                  workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
 }
 
@@ -753,7 +807,8 @@ bool Store::ask_parallel(const Query& query, std::size_t workers, std::stop_toke
     if (query.form != Query::Form::Ask) throw std::invalid_argument("expected an ASK query");
     bool matched = false;
     const auto graph = graph_;
-    execute_query(*graph, query, [&](const Row&) { matched = true; }, workers, nullptr, nullptr, cancellation);
+    execute_query(*graph, query, [&](const Row&) { return matched = true; },
+                  workers, nullptr, nullptr, cancellation);
     check_cancelled(cancellation);
     return matched;
 }
@@ -771,9 +826,10 @@ QueryProfile Store::profile(const Query& query, const std::function<void(const R
     QueryProfile result;
     const auto graph = graph_;
     if (query.form == Query::Form::Ask) {
-        execute_query(*graph, query, [](const Row&) {}, workers, &result.plan, &result, cancellation);
+        execute_query(*graph, query, [](const Row&) { return true; }, workers, &result.plan, &result, cancellation);
     } else {
-        execute_query(*graph, query, emit, workers, &result.plan, &result, cancellation);
+        execute_query(*graph, query, [&](const Row& row) { emit(row); return false; },
+                      workers, &result.plan, &result, cancellation);
     }
     check_cancelled(cancellation);
     return result;
@@ -784,6 +840,7 @@ void Dataset::add_graph(std::string name, Store graph) {
         name.find_first_of(" <>\t\r\n", 1) != name.size() - 1) {
         throw std::invalid_argument("expected a named graph IRI in angle brackets");
     }
+    if (auto canonical = detail::canonical_term(name)) name = std::move(*canonical);
     if (!named_.try_emplace(std::move(name), std::move(graph)).second) {
         throw std::invalid_argument("duplicate named graph IRI");
     }

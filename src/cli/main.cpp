@@ -1,27 +1,35 @@
-#include "triplebit.hpp"
+#include <triplebit.hpp>
 
 #include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 
 void usage(std::ostream& out) {
     out << "Usage:\n"
-        << "  triplebit build <triples.nt|-> <database.tb>\n"
+        << "  triplebit build <triples.nt|-> <database.tb> [--memory-mib <N>]\n"
         << "  triplebit pack <input.tb> <output.tb>\n"
-        << "  triplebit insert <database.tb> <triples.nt|->\n"
-        << "  triplebit delete <database.tb> <triples.nt|->\n"
-        << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|->\n"
-        << "  triplebit sparql-update <database.tb> <request.ru|->\n"
-        << "  triplebit transaction <database.tb> <script|->\n"
-        << "  triplebit checkpoint <database.tb>\n"
+        << "  triplebit insert <database.tb> <triples.nt|-> [--memory-mib <N>]\n"
+        << "  triplebit delete <database.tb> <triples.nt|-> [--memory-mib <N>]\n"
+        << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|-> [--memory-mib <N>]\n"
+        << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>]\n"
+        << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
+        << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
+        << "  triplebit verify <database.tb>\n"
+        << "  triplebit backup <database.tb> <backup.tb>\n"
+        << "  triplebit restore <backup.tb> <new-database.tb>\n"
         << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  Query commands also accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
+        << "  query and profile also accept --timeout-ms <N>.\n"
         << "  triplebit info <database.tb> [--memory-mib <N>]\n";
 }
 
@@ -64,11 +72,54 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
     print_plan(out, query, profile.plan);
     out << "actual_workers=" << profile.workers << " actual_strategy=" << strategy_name(profile.actual_strategy)
         << " solutions=" << profile.solutions
-        << " output_rows=" << profile.output_rows << '\n';
+        << " offset_rows=" << profile.offset_rows << " output_rows=" << profile.output_rows << '\n';
+    constexpr std::array phases{
+        "other", "planning", "scan", "join", "reduction", "filter", "optional", "path", "graph",
+        "union", "minus", "values", "bind", "group", "aggregate", "having", "distinct", "sort",
+        "project", "output"
+    };
+    static_assert(phases.size() == static_cast<std::size_t>(triplebit::QueryProfile::Phase::Count));
+    out << "query_elapsed_ns=" << profile.timing.elapsed_ns << '\n';
+    for (std::size_t i = 0; i < phases.size(); ++i) {
+        if (const auto elapsed = profile.timing.phase_ns[i]; elapsed != 0) {
+            out << "timing_phase=" << phases[i] << " elapsed_ns=" << elapsed << '\n';
+        }
+    }
     if (profile.actual_strategy == triplebit::QueryPlan::Strategy::ParallelJoin) {
         out << "join_active_workers=" << profile.join_active_workers << " join_batches=" << profile.join_batches
             << " join_seed_rows=" << profile.join_seed_rows << " join_produced_rows="
             << profile.join_produced_rows << '\n';
+    }
+    if (profile.actual_strategy == triplebit::QueryPlan::Strategy::Algebra) {
+        out << "bgp_subplans=" << profile.bgp_subplans << " bgp_rows=" << profile.bgp_rows << '\n';
+        const auto& algebra = profile.algebra;
+        out << "algebra_scan_opens=" << algebra.scans.opens << " algebra_scan_rows=" << algebra.scans.rows
+            << " algebra_scan_chunks=" << algebra.scans.chunks << " algebra_disk_reads=" << algebra.scans.disk_reads
+            << " algebra_disk_hits=" << algebra.scans.disk_hits << '\n'
+            << "filter_evaluations=" << algebra.filter_evaluations << " filter_passes=" << algebra.filter_passes
+            << " optional_matches=" << algebra.optional_matches << " optional_fallbacks=" << algebra.optional_fallbacks
+            << " path_rows=" << algebra.path_rows << " union_branches=" << algebra.union_branches
+            << " union_rows=" << algebra.union_rows << " minus_excluded=" << algebra.minus_excluded
+            << " values_rows=" << algebra.values_rows << " bind_rows=" << algebra.bind_rows
+            << " bind_errors=" << algebra.bind_errors << '\n'
+            << "aggregate_input_rows=" << algebra.aggregate_input_rows << " aggregate_groups=" << algebra.aggregate_groups
+            << " group_peak_rows=" << algebra.group_peak_rows << " group_spill_runs=" << algebra.group_spill_runs
+            << " group_spill_bytes=" << algebra.group_spill_bytes << " group_merge_passes=" << algebra.group_merge_passes
+            << " aggregate_distinct_peak_rows=" << algebra.aggregate_distinct_peak_rows
+            << " aggregate_distinct_spill_runs=" << algebra.aggregate_distinct_spill_runs
+            << " aggregate_distinct_spill_bytes=" << algebra.aggregate_distinct_spill_bytes
+            << " aggregate_distinct_merge_passes=" << algebra.aggregate_distinct_merge_passes
+            << " aggregate_replay_peak_rows=" << algebra.aggregate_replay_peak_rows
+            << " aggregate_replay_spill_runs=" << algebra.aggregate_replay_spill_runs
+            << " aggregate_replay_spill_bytes=" << algebra.aggregate_replay_spill_bytes
+            << " aggregate_replay_merge_passes=" << algebra.aggregate_replay_merge_passes
+            << " having_passes=" << algebra.having_passes << " having_rejections=" << algebra.having_rejections
+            << " distinct_input_rows=" << algebra.distinct_input_rows
+            << " distinct_unique_rows=" << algebra.distinct_unique_rows
+            << " sort_input_rows=" << algebra.sort_input_rows << " sort_peak_rows=" << algebra.sort_peak_rows
+            << " sort_spill_runs=" << algebra.sort_spill_runs << " sort_spill_bytes=" << algebra.sort_spill_bytes
+            << " sort_merge_passes=" << algebra.sort_merge_passes
+            << " peak_workspace_bytes=" << algebra.peak_workspace_bytes << '\n';
     }
     for (std::size_t i = 0; i < profile.patterns.size(); ++i) {
         const auto& pattern = profile.patterns[i];
@@ -113,6 +164,7 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0;
+    std::chrono::milliseconds timeout{};
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
@@ -134,11 +186,39 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads)
             options.threads = number_option(argv[i + 1], triplebit::Store::max_query_workers,
                                             "expected --threads <1..64>");
             has_threads = true;
+        } else if (allow_threads && option == "--timeout-ms" && options.timeout.count() == 0) {
+            using namespace std::chrono;
+            constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
+            options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
         } else {
             throw std::invalid_argument("unexpected or duplicate query option " + std::string(option));
         }
     }
     return options;
+}
+
+template<class Action>
+void with_deadline(std::chrono::milliseconds timeout, Action action) {
+    if (timeout.count() == 0) {
+        action(std::stop_token{});
+        return;
+    }
+    std::stop_source cancellation;
+    std::jthread timer([&](std::stop_token stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        wake.wait_for(lock, stop, timeout, [] { return false; });
+        if (!stop.stop_requested()) cancellation.request_stop();
+    });
+    try {
+        action(cancellation.get_token());
+    } catch (const std::runtime_error& error) {
+        if (cancellation.stop_requested() && std::string_view(error.what()) == "query cancelled") {
+            throw std::runtime_error("query timed out");
+        }
+        throw;
+    }
 }
 
 triplebit::Store open_for_query(const char* path, const QueryOptions& options) {
@@ -157,7 +237,7 @@ void with_input(std::string_view path, Action action) {
     action(file);
 }
 
-void transaction(const char* path, std::istream& script) {
+void transaction(const char* path, std::istream& script, std::size_t memory) {
     using triplebit::Store;
     std::optional<Store::Transaction> active;
     std::optional<bool> commit;
@@ -171,7 +251,7 @@ void transaction(const char* path, std::istream& script) {
         if (commit) throw std::invalid_argument("unexpected statement after COMMIT or ROLLBACK");
         if (!active) {
             if (text != "BEGIN") throw std::invalid_argument("transaction script must start with BEGIN");
-            active.emplace(Store::begin(path));
+            active.emplace(memory ? Store::begin_disk(path, memory) : Store::begin(path));
             continue;
         }
         if (text == "COMMIT" || text == "ROLLBACK") {
@@ -180,13 +260,15 @@ void transaction(const char* path, std::istream& script) {
         }
         const auto separator = text.find_first_of(whitespace);
         const auto command = text.substr(0, separator);
-        if (separator == std::string_view::npos || (command != "INSERT" && command != "DELETE")) {
-            throw std::invalid_argument("expected INSERT <file>, DELETE <file>, COMMIT or ROLLBACK");
+        if (separator == std::string_view::npos ||
+            (command != "INSERT" && command != "DELETE" && command != "SPARQL")) {
+            throw std::invalid_argument("expected INSERT <file>, DELETE <file>, SPARQL <file>, COMMIT or ROLLBACK");
         }
         const auto file = text.substr(text.find_first_not_of(whitespace, separator));
         if (file == "-") throw std::invalid_argument("transaction statements require a triple file path");
-        with_input(file, [&](std::istream& triples) {
-            active->apply(triples, command == "INSERT" ? Store::Edit::Insert : Store::Edit::Delete);
+        with_input(file, [&](std::istream& input) {
+            if (command == "SPARQL") active->apply_sparql(input);
+            else active->apply(input, command == "INSERT" ? Store::Edit::Insert : Store::Edit::Delete);
         });
     }
     if (!script.eof() || script.bad()) throw std::runtime_error("read transaction script failed");
@@ -207,45 +289,59 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
-        } else if (command == "build" && argc == 4) {
+        } else if (command == "build" && argc >= 4) {
+            const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {
-                const auto store = triplebit::Store::build(input);
-                store.save(argv[3]);
-                std::cerr << "stored " << store.size() << " triples\n";
+                const auto count = triplebit::Store::build_snapshot(input, argv[3], memory);
+                std::cerr << "stored " << count << " triples\n";
             });
         } else if (command == "pack" && argc == 4) {
             if (std::filesystem::exists(argv[3]) && std::filesystem::equivalent(argv[2], argv[3])) {
                 throw std::invalid_argument("pack requires a separate output snapshot");
             }
             triplebit::Store::open(argv[2]).save(argv[3]);
-        } else if (command == "transaction" && argc == 4) {
-            with_input(argv[3], [&](std::istream& script) { transaction(argv[2], script); });
-        } else if (command == "sparql-update" && argc == 4) {
+        } else if (command == "transaction" && argc >= 4) {
+            const auto memory = query_options(argc, argv, 4, false).memory;
+            with_input(argv[3], [&](std::istream& script) { transaction(argv[2], script, memory); });
+        } else if (command == "sparql-update" && argc >= 4) {
+            const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[3], [&](std::istream& request) {
-                const auto result = triplebit::Store::sparql_update(argv[2], request);
+                const auto result = triplebit::Store::sparql_update(argv[2], request, memory);
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });
-        } else if (command == "checkpoint" && argc == 3) {
-            triplebit::Store::checkpoint(argv[2]);
-        } else if ((command == "insert" || command == "delete") && argc == 4) {
+        } else if (command == "checkpoint" && argc >= 3) {
+            triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
+        } else if (command == "verify" && argc == 3) {
+            const auto count = triplebit::Store::verify(argv[2]);
+            std::cout << "verified\t" << count << " triples\n";
+        } else if (command == "backup" && argc == 4) {
+            triplebit::Store::backup(argv[2], argv[3]);
+        } else if (command == "restore" && argc == 4) {
+            triplebit::Store::restore(argv[2], argv[3]);
+        } else if ((command == "insert" || command == "delete") && argc >= 4) {
+            const auto memory = query_options(argc, argv, 4, false).memory;
             const auto edit = command == "insert" ? triplebit::Store::Edit::Insert : triplebit::Store::Edit::Delete;
             with_input(argv[3], [&](std::istream& input) {
-                const auto changed = triplebit::Store::edit_snapshot(argv[2], input, edit);
+                const auto changed = triplebit::Store::edit_snapshot(argv[2], input, edit, memory);
                 std::cerr << (command == "insert" ? "inserted " : "deleted ") << changed << " triples\n";
             });
-        } else if (command == "update" && argc == 5) {
+        } else if (command == "update" && argc >= 5) {
+            const auto memory = query_options(argc, argv, 5, false).memory;
             if (std::string_view(argv[3]) == "-" && std::string_view(argv[4]) == "-") {
                 throw std::invalid_argument("only one update input can use stdin");
             }
             with_input(argv[3], [&](std::istream& deletions) {
                 with_input(argv[4], [&](std::istream& insertions) {
-                    const auto result = triplebit::Store::update_snapshot(argv[2], deletions, insertions);
+                    const auto result = triplebit::Store::update_snapshot(argv[2], deletions, insertions, memory);
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             });
         } else if ((command == "query" || command == "explain" || command == "profile") &&
                    argc >= 4) {
             const auto options = query_options(argc, argv, 4, true);
+            if (command == "explain" && options.timeout.count() != 0) {
+                throw std::invalid_argument("--timeout-ms applies to query and profile");
+            }
             const auto threads = options.threads;
             triplebit::Dataset store(open_for_query(argv[2], options));
             for (const auto& [name, path] : options.named_graphs) {
@@ -255,16 +351,20 @@ int main(int argc, char** argv) {
                 const auto query = triplebit::parse_query(input);
                 if (command == "explain") {
                     print_plan(std::cout, query, store.explain(query, threads));
-                } else if (command == "profile") {
-                    const auto profile = store.profile(query, print_row, threads);
-                    if (query.form == triplebit::Query::Form::Ask) {
-                        std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
-                    }
-                    print_profile(std::cerr, query, profile);
-                } else if (query.form == triplebit::Query::Form::Ask) {
-                    std::cout << (store.ask(query, threads) ? "true" : "false") << '\n';
                 } else {
-                    store.select(query, print_row, threads);
+                    with_deadline(options.timeout, [&](std::stop_token stop) {
+                        if (command == "profile") {
+                            const auto profile = store.profile(query, print_row, threads, stop);
+                            if (query.form == triplebit::Query::Form::Ask) {
+                                std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
+                            }
+                            print_profile(std::cerr, query, profile);
+                        } else if (query.form == triplebit::Query::Form::Ask) {
+                            std::cout << (store.ask(query, threads, stop) ? "true" : "false") << '\n';
+                        } else {
+                            store.select(query, print_row, threads, stop);
+                        }
+                    });
                 }
             });
         } else if (command == "info" && argc >= 3) {
