@@ -4,7 +4,7 @@ CPPFLAGS += -I.
 CPPFLAGS += -pthread
 LDLIBS += -pthread
 BUILD ?= build
-CORE = syntax.cpp storage.cpp scan.cpp parallel_scan.cpp execution.cpp snapshot.cpp
+CORE = syntax.cpp storage.cpp scan.cpp parallel_scan.cpp query_workers.cpp execution.cpp snapshot.cpp
 OBJECTS = $(CORE:%.cpp=$(BUILD)/%.o)
 
 .PHONY: all test clean

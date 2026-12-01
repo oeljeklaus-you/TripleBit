@@ -67,7 +67,7 @@ the queried graph, so copy strings for use after the last handle to that
 graph is released. `Store::ask` returns a boolean. Both functions check
 that the supplied query has the expected form.
 
-## Parallel scans
+## Parallel scans and joins
 
 The CLI accepts `--threads N` after the query input, and the library exposes
 `Store::select_parallel(query, emit, N)`. The worker limit is 1 through 64.
@@ -76,12 +76,25 @@ One thread uses the ordinary serial query path.
 Parallel decoding is eligible for a single `SELECT` triple pattern with
 distinct subject and object variables, and either a constant predicate or a
 third distinct variable. The scan must contain at least 8,192 candidate
-triples and, when present, the limit must be at least 1,024. ASK, joins,
-bound endpoints, repeated variables and smaller scans use the serial path.
+triples and, when present, the limit must be at least 1,024. Single-pattern
+ASK, bound endpoints, repeated variables and smaller scans use the serial path.
 
 Workers decode disjoint SO chunk batches. Results are delivered from the
 calling thread, which applies projection, `DISTINCT` and `LIMIT` across all
-batches. Early completion and callback exceptions stop and join the workers.
+batches. Early completion and callback exceptions stop the scheduled work.
+
+Parallel JOIN processes batches from the first indexed pattern. Each worker
+probes the remaining patterns with its own bindings and cursors. This works
+for stars, chains and cycles. The planner looks for at least 4,096 estimated
+seed rows. Bounded disk queries use the serial executor.
+
+Scans and joins share a reusable process-wide pool capped at the reported
+hardware concurrency and at most 64 workers. A concurrent or nested query
+can get fewer workers or run serially when the pool is busy. JOIN caps the
+queued and active result payload at 2 MiB per query. The calling thread
+applies projection deduplication, LIMIT and ASK to the combined stream.
+Parallel results have unspecified order. Embedded callers can pass a
+`std::stop_token` to `select_parallel`, `ask_parallel` or `profile`.
 
 ## Query plans and profiles
 
@@ -102,7 +115,9 @@ regular results to stdout, and prints the plan and counters to stderr.
 | `estimated_rows` | Cardinality estimate for each triple pattern with its query constants. Estimates precede repeated-variable checks, domain filtering and bindings from other patterns. |
 | `so_chunks`, `os_chunks` | Candidate chunks for that initial access, counted by direction. Runtime bindings can change the direction and candidate range. |
 | `initial_pattern` | One-based choice for the first indexed probe before optional domain reduction. The join chooses subsequent patterns using current bindings. |
-| `planned_workers`, `actual_workers` | Selected scan worker count. Serial execution counts as one and an empty plan counts as zero. The caller that delivers parallel results is excluded. |
+| `planned_workers`, `actual_workers` | Planned and reserved scan or JOIN workers. Serial execution counts as one and an empty plan counts as zero. The parallel caller is excluded. |
+| `actual_strategy`, `join_active_workers` | Runtime strategy and workers that processed at least one JOIN seed batch. |
+| `join_batches`, `join_seed_rows`, `join_produced_rows` | Seed batches, seed rows pulled, and complete bindings produced before caller-side deduplication or early completion. |
 | `opens`, `actual_rows`, `chunks` | Per-phase cursor starts, candidate rows delivered to the consuming operator, and chunk visits. Repeated visits to a chunk are counted each time. |
 | `parallel_decoded_rows` | Rows decoded by workers. With early termination, workers can decode more rows than the caller consumes. Parallel chunks count all decoded chunks. |
 | `solutions`, `output_rows` | Complete bindings seen and rows emitted after projection deduplication. Both count up to early termination. ASK reports one on success and zero on failure. |

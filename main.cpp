@@ -33,6 +33,7 @@ std::string_view strategy_name(triplebit::QueryPlan::Strategy strategy) {
         case Strategy::IndexedJoin: return "indexed-join";
         case Strategy::SemiJoin: return "indexed-join-with-reduction";
         case Strategy::MergeJoin: return "merge-join";
+        case Strategy::ParallelJoin: return "parallel-join";
     }
     throw std::logic_error("unknown query strategy");
 }
@@ -57,8 +58,14 @@ void print_plan(std::ostream& out, const triplebit::Query& query, const triplebi
 
 void print_profile(std::ostream& out, const triplebit::Query& query, const triplebit::QueryProfile& profile) {
     print_plan(out, query, profile.plan);
-    out << "actual_workers=" << profile.workers << " solutions=" << profile.solutions
+    out << "actual_workers=" << profile.workers << " actual_strategy=" << strategy_name(profile.actual_strategy)
+        << " solutions=" << profile.solutions
         << " output_rows=" << profile.output_rows << '\n';
+    if (profile.actual_strategy == triplebit::QueryPlan::Strategy::ParallelJoin) {
+        out << "join_active_workers=" << profile.join_active_workers << " join_batches=" << profile.join_batches
+            << " join_seed_rows=" << profile.join_seed_rows << " join_produced_rows="
+            << profile.join_produced_rows << '\n';
+    }
     for (std::size_t i = 0; i < profile.patterns.size(); ++i) {
         const auto& pattern = profile.patterns[i];
         const auto scan = [&](std::string_view phase, const triplebit::QueryProfile::Scan& counters) {
@@ -238,7 +245,7 @@ int main(int argc, char** argv) {
                     }
                     print_profile(std::cerr, query, profile);
                 } else if (query.form == triplebit::Query::Form::Ask) {
-                    std::cout << (store.ask(query) ? "true" : "false") << '\n';
+                    std::cout << (store.ask_parallel(query, threads) ? "true" : "false") << '\n';
                 } else {
                     store.select_parallel(query, print_row, threads);
                 }

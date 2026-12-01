@@ -57,13 +57,16 @@ int main(int argc, char** argv) {
             {"scan", "SELECT * { ?s ?p ?o }"},
             {"point", "SELECT * { <u500> <p> <v500> }"},
             {"star", "SELECT * { ?u <p> ?v . ?u <q> ?w }"},
+            {"chain", "SELECT * { ?u <p> ?v . ?v <r> ?w }"},
             {"cycle", "SELECT * { ?u <p> ?v . ?v <r> ?w . ?w <s> ?u }"},
         };
         for (const auto& [name, query_text] : workloads) {
             std::istringstream query_input{std::string(query_text)};
             const auto query = triplebit::parse_query(query_input);
             std::uint64_t expected = 0;
-            store.select_parallel(query, [&](const auto&) { ++expected; }, threads);
+            store.select(query, [&](const auto&) { ++expected; });
+            const auto profile = store.profile(query, [](const auto&) {}, threads);
+            if (profile.output_rows != expected) throw std::runtime_error("parallel row count differs from serial");
             start = Clock::now();
             for (int run = 0; run < repetitions; ++run) {
                 std::uint64_t rows = 0;
@@ -71,6 +74,7 @@ int main(int argc, char** argv) {
                 if (rows != expected) throw std::runtime_error("unstable row count");
             }
             std::cout << name << "_rows " << expected << '\n'
+                      << name << "_workers " << profile.workers << '\n'
                       << name << "_mean_s " << elapsed(start) / repetitions << '\n';
         }
     } catch (const std::exception& error) {

@@ -6,6 +6,7 @@
 #include <istream>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,7 +38,7 @@ struct Query {
 Query parse_query(std::istream& input);
 
 struct QueryPlan {
-    enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin };
+    enum class Strategy { Empty, Identity, SerialScan, ParallelScan, IndexedJoin, SemiJoin, MergeJoin, ParallelJoin };
     struct PatternPlan {
         std::uint64_t estimated_rows = 0;
         std::uint64_t so_chunks = 0;
@@ -67,9 +68,14 @@ struct QueryProfile {
         std::uint64_t group_rows = 0;
     };
     QueryPlan plan;
+    QueryPlan::Strategy actual_strategy = QueryPlan::Strategy::Empty;
     std::size_t workers = 0;
     std::uint64_t solutions = 0;  // Complete bindings seen before projection deduplication.
     std::uint64_t output_rows = 0;  // ASK counts one row on true, zero on false.
+    std::uint64_t join_batches = 0;
+    std::uint64_t join_seed_rows = 0;
+    std::uint64_t join_produced_rows = 0;
+    std::size_t join_active_workers = 0;
     std::vector<PatternProfile> patterns;
 };
 
@@ -100,15 +106,16 @@ public:
     // The row container is reused. With open_disk, views are valid during the callback.
     // Other stores borrow views from the queried graph.
     void select(const Query& query, const std::function<void(const Row&)>& emit) const;
-    // Workers decode eligible scans. The callback runs on the calling thread.
+    // Workers execute eligible scans and joins. The callback runs on the calling thread.
     static constexpr std::size_t max_query_workers = 64;
     void select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
-                         std::size_t workers) const;
+                         std::size_t workers, std::stop_token cancellation = {}) const;
     bool ask(const Query& query) const;
+    bool ask_parallel(const Query& query, std::size_t workers, std::stop_token cancellation = {}) const;
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
     // SELECT emits result rows. ASK is true when output_rows is one.
     QueryProfile profile(const Query& query, const std::function<void(const Row&)>& emit,
-                         std::size_t workers = 1) const;
+                         std::size_t workers = 1, std::stop_token cancellation = {}) const;
     std::uint64_t size() const;
 
 private:

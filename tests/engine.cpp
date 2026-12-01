@@ -141,7 +141,10 @@ void diagnostics() {
     for (int i = 0; i < 8193; ++i) data << "<urn:s" << i << "> <urn:p> <urn:o> .\n";
     const auto large = build(data.str());
     const auto full = large.profile(parse("SELECT * { ?s <urn:p> ?o }"), [](const auto&) {}, 8);
-    require(full.plan.strategy == Strategy::ParallelScan && full.workers == 3 &&
+    const auto workers = std::clamp(std::thread::hardware_concurrency(), 1U, 3U);
+    require(full.workers == workers && full.output_rows == 8193, "scan respects the pool capacity");
+    if (workers == 1) return;
+    require(full.plan.strategy == Strategy::ParallelScan &&
             full.plan.patterns[0].so_chunks == 9 && full.patterns[0].parallel.chunks == 9 &&
             full.patterns[0].parallel.rows == 8193 && full.patterns[0].parallel_decoded_rows == 8193 &&
             full.output_rows == 8193, "parallel profile reports selected workers and completed batches");
@@ -289,6 +292,68 @@ void differential() {
             }
         }
     }
+}
+
+void parallel_joins() {
+    using Strategy = triplebit::QueryPlan::Strategy;
+    std::ostringstream data;
+    for (int i = 0; i < 8300; ++i) {
+        data << "<u" << i << "> <p> <v" << i << "> .\n"
+             << "<u" << i << "> <q> <w" << i % 11 << "> .\n"
+             << "<v" << i << "> <r> <w" << i % 11 << "> .\n"
+             << "<w" << i % 11 << "> <s> <u" << i << "> .\n";
+    }
+    const auto store = build(data.str());
+    const auto caller = std::this_thread::get_id();
+    const std::array queries{
+        "SELECT * { ?u <p> ?v . ?u <q> ?w }",
+        "SELECT * { ?u <p> ?v . ?v <r> ?w }",
+        "SELECT * { ?u <p> ?v . ?v <r> ?w . ?w <s> ?u }",
+        "SELECT ?w { ?u <p> ?v . ?v <r> ?w }",
+        "SELECT DISTINCT ?w { ?u <p> ?v . ?v <r> ?w }",
+    };
+    for (const auto text : queries) {
+        const auto query = parse(text);
+        const auto expected = run(store, query);
+        for (const auto workers : {2U, 4U, 8U}) {
+            Rows actual;
+            const auto profile = store.profile(query, [&](const auto& row) {
+                require(std::this_thread::get_id() == caller, "join callback runs on the caller");
+                actual.emplace_back(row.begin(), row.end());
+            }, workers);
+            std::sort(actual.begin(), actual.end());
+            require(actual == expected, "parallel JOIN must preserve the result multiset");
+            if (std::thread::hardware_concurrency() > 1) {
+                require(profile.actual_strategy == Strategy::ParallelJoin && profile.workers <= workers &&
+                        profile.join_seed_rows == 8300 && profile.join_batches > 0 &&
+                        profile.join_active_workers > 0 && profile.join_produced_rows == 8300,
+                        "parallel JOIN reports actual seed and result work");
+            }
+        }
+    }
+    const auto limited = parse("SELECT DISTINCT ?w { ?u <p> ?v . ?v <r> ?w } LIMIT 3");
+    require(run(store, limited).size() == 3, "serial limit");
+    std::set<std::string> distinct;
+    store.select_parallel(limited, [&](const auto& row) { distinct.emplace(row[0]); }, 8);
+    require(distinct.size() == 3, "parallel DISTINCT and LIMIT are global");
+    const auto ask = parse("ASK { ?u <p> ?v . ?v <r> ?w }");
+    require(store.ask_parallel(ask, 8), "parallel ASK can stop early");
+    const auto full = parse(queries.front());
+    require_error([&] {
+        store.select_parallel(full, [](const auto&) { throw std::runtime_error("stop callback"); }, 8);
+    }, "callback exception releases join workers");
+    std::stop_source cancellation;
+    require_error([&] {
+        store.select_parallel(full, [&](const auto&) { cancellation.request_stop(); }, 8,
+                              cancellation.get_token());
+    }, "external cancellation releases join workers");
+    const auto nested = parse("SELECT * { ?u <p> ?v . ?u <q> ?w } LIMIT 1");
+    store.select_parallel(nested, [&](const auto&) {
+        const auto chain = parse("SELECT * { ?u <p> ?v . ?v <r> ?w }");
+        const auto inner = store.profile(chain, [](const auto&) {}, triplebit::Store::max_query_workers);
+        require(inner.workers == 1 && inner.output_rows == 8300,
+                "nested mixed-direction join safely falls back to serial");
+    }, triplebit::Store::max_query_workers);
 }
 
 struct TempDirectory {
@@ -665,6 +730,7 @@ int main() {
         predicate_matrix();
         high_degree_star();
         parallel_scan();
+        parallel_joins();
         differential();
         snapshot_versions();
         snapshot();

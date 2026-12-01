@@ -4,7 +4,6 @@
 #include <condition_variable>
 #include <exception>
 #include <mutex>
-#include <thread>
 
 namespace triplebit::detail {
 namespace {
@@ -23,9 +22,9 @@ std::size_t scan_worker_count(const Graph& graph, Id predicate, std::size_t work
     return std::max(std::size_t{1}, std::min(worker_limit, batch_count(graph.scan_chunk_count(predicate))));
 }
 
-void scan_parallel(const Graph& graph, Id predicate, std::size_t worker_count,
+void scan_parallel(const Graph& graph, Id predicate, QueryWorkers& workers,
                    const std::function<bool(const Triple&)>& consume,
-                   QueryProfile::PatternProfile* stats) {
+                   QueryProfile::PatternProfile* stats, std::stop_token cancellation) {
     const auto chunks = graph.scan_chunks(predicate);
     const auto batches = batch_count(chunks.size());
     if (stats) ++stats->parallel.opens;
@@ -39,65 +38,56 @@ void scan_parallel(const Graph& graph, Id predicate, std::size_t worker_count,
         std::uint64_t decoded_rows = 0;
         std::uint64_t decoded_chunks = 0;
     };
+    const auto worker_count = workers.size();
     std::vector<Mailbox> mailboxes(worker_count);
-    // Destroy the threads before the mailboxes, including when consume throws
-    // or a LIMIT finishes the scan while workers are waiting for space.
-    std::vector<std::jthread> threads;
-    threads.reserve(worker_count);
-    for (std::size_t worker = 0; worker < worker_count; ++worker) {
-        threads.emplace_back([&, worker](std::stop_token stop) {
-            auto& mailbox = mailboxes[worker];
-            for (auto batch = worker; batch < batches; batch += worker_count) {
-                {
-                    std::unique_lock lock(mailbox.mutex);
-                    if (!mailbox.changed.wait(lock, stop, [&] { return !mailbox.ready; }) ||
-                        stop.stop_requested()) return;
-                }
-                try {
-                    const auto first = batch * chunks_per_batch;
-                    const auto last = first + std::min(chunks_per_batch, chunks.size() - first);
-                    for (auto i = first; i < last; ++i) chunks[i].append_to(mailbox.rows);
-                    if (stats) {
-                        mailbox.decoded_rows += mailbox.rows.size();
-                        mailbox.decoded_chunks += last - first;
-                    }
-                } catch (...) {
-                    mailbox.error = std::current_exception();
-                }
-                {
-                    std::lock_guard lock(mailbox.mutex);
-                    mailbox.ready = true;
-                }
-                mailbox.changed.notify_all();
-                // The caller owns any published error until it joins this worker.
-                if (mailbox.error) return;
+    workers.run([&](std::size_t worker, std::stop_token stop) {
+        auto& mailbox = mailboxes[worker];
+        for (auto batch = worker; batch < batches; batch += worker_count) {
+            {
+                std::unique_lock lock(mailbox.mutex);
+                if (!mailbox.changed.wait(lock, stop, [&] { return !mailbox.ready; }) ||
+                    stop.stop_requested()) return;
             }
-        });
-    }
-
-    std::vector<Triple> rows;
-    bool done = false;
-    for (std::size_t batch = 0; batch < batches && !done; ++batch) {
-        auto& mailbox = mailboxes[batch % worker_count];
-        {
-            std::unique_lock lock(mailbox.mutex);
-            mailbox.changed.wait(lock, [&] { return mailbox.ready; });
-            if (mailbox.error) std::rethrow_exception(mailbox.error);
-            rows.swap(mailbox.rows);
-            mailbox.ready = false;
-        }
-        mailbox.changed.notify_all();
-        for (const auto& triple : rows) {
-            if (stats) ++stats->parallel.rows;
-            if (consume(triple)) {
-                done = true;
-                break;
+            try {
+                const auto first = batch * chunks_per_batch;
+                const auto last = first + std::min(chunks_per_batch, chunks.size() - first);
+                for (auto i = first; i < last; ++i) chunks[i].append_to(mailbox.rows);
+                if (stats) {
+                    mailbox.decoded_rows += mailbox.rows.size();
+                    mailbox.decoded_chunks += last - first;
+                }
+            } catch (...) {
+                mailbox.error = std::current_exception();
             }
+            {
+                std::lock_guard lock(mailbox.mutex);
+                mailbox.ready = true;
+            }
+            mailbox.changed.notify_all();
+            // The caller owns any published error until it joins this worker.
+            if (mailbox.error) return;
         }
-        rows.clear();
-    }
-    for (auto& thread : threads) thread.request_stop();
-    threads.clear();
+    }, [&](std::stop_token stop) {
+        std::vector<Triple> rows;
+        for (std::size_t batch = 0; batch < batches; ++batch) {
+            auto& mailbox = mailboxes[batch % worker_count];
+            {
+                std::unique_lock lock(mailbox.mutex);
+                if (!mailbox.changed.wait(lock, stop, [&] { return mailbox.ready; }) ||
+                    stop.stop_requested()) return;
+                if (mailbox.error) std::rethrow_exception(mailbox.error);
+                rows.swap(mailbox.rows);
+                mailbox.ready = false;
+            }
+            mailbox.changed.notify_all();
+            for (const auto& triple : rows) {
+                if (stop.stop_requested()) return;
+                if (stats) ++stats->parallel.rows;
+                if (consume(triple)) return;
+            }
+            rows.clear();
+        }
+    }, cancellation);
     if (stats) {
         for (const auto& mailbox : mailboxes) {
             stats->parallel.chunks += mailbox.decoded_chunks;

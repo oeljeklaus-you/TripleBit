@@ -43,16 +43,16 @@ The ASK query prints `true`, and `info` reports two triples. Use
 `build/triplebit insert "$graph" additions.nt` or
 `build/triplebit delete "$graph" removals.nt` for a single-kind edit.
 
-## Parallel scans
+## Parallel scans and joins
 
 ```sh
 printf '%s\n' 'SELECT * WHERE { ?s ?p ?o }' | \
   build/triplebit query "$graph" - --threads 4
 ```
 
-Use this option on a larger snapshot to run a parallel scan. The example
-graph is small enough to use the serial path. See the
-[scan eligibility and API contract](docs/query-language.md#parallel-scans).
+Use this option on a larger snapshot to run eligible scans and joins in
+parallel. The example graph is small enough to use the serial path.
+[Eligibility and API contract](docs/query-language.md#parallel-scans-and-joins)
 
 Use `triplebit explain` to see the initial query plan and `triplebit profile`
 to run it with per-phase counts. Both accept the same arguments as

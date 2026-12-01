@@ -3,8 +3,12 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
+#include <deque>
 #include <iterator>
 #include <limits>
+#include <mutex>
+#include <span>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -13,6 +17,10 @@ namespace {
 
 using detail::Graph;
 using detail::Triple;
+
+void check_cancelled(std::stop_token cancellation) {
+    if (cancellation.stop_requested()) throw std::runtime_error("query cancelled");
+}
 
 struct Operand {
     std::size_t slot;
@@ -145,7 +153,8 @@ std::optional<std::size_t> merge_key(const std::vector<Pattern>& patterns) {
 }
 
 bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
-                    std::size_t slot_count, Domains& domains, QueryProfile* profile) {
+                    std::size_t slot_count, Domains& domains, QueryProfile* profile,
+                    std::stop_token cancellation) {
     struct Incident {
         std::size_t pattern, endpoint;
         std::uint64_t estimate;
@@ -199,6 +208,7 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
         return true;
     };
     for (const auto slot : shared) {
+        check_cancelled(cancellation);
         const auto& incident = incidents[slot];
         const auto& seed = incident.front();
         if (seed.estimate > scan_budget) break;
@@ -210,6 +220,7 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                      profile ? &profile->patterns[seed.pattern].reduction : nullptr);
         Triple triple{};
         while (cursor.next(triple)) {
+            check_cancelled(cancellation);
             if (matches_domains(pattern, triple, slot)) domain.insert(triple[seed.endpoint]);
         }
         for (auto edge = std::next(incident.begin()); edge != incident.end(); ++edge) {
@@ -220,6 +231,7 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
                 cursor.reset(storage, scan_values(adjacent, slot, candidate), false,
                              profile ? &profile->patterns[edge->pattern].reduction : nullptr);
                 while (cursor.next(triple)) {
+                    check_cancelled(cancellation);
                     if (matches_domains(adjacent, triple, slot)) return false;
                 }
                 return true;
@@ -230,15 +242,247 @@ bool reduce_domains(const Graph& storage, const std::vector<Pattern>& patterns,
     return true;
 }
 
+using Groups = std::vector<std::vector<Triple>>;
+using PatternStats = std::vector<QueryProfile::PatternProfile>;
+
+class JoinState {
+public:
+    JoinState(const Graph& storage, const std::vector<Pattern>& patterns,
+              std::size_t slots, const Domains& domains, PatternStats* stats)
+        : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
+          stats_(stats), chosen_(patterns.size()), frames_(patterns.size()) {}
+
+    std::vector<Id> bindings;
+
+    template<class Emit>
+    bool seed(std::size_t index, const Triple& triple, std::stop_token stop, Emit& emit) {
+        auto& root = frames_.front();
+        root.pattern = index;
+        if (!bind(root, triple)) {
+            clear(root);
+            return false;
+        }
+        chosen_[index] = true;
+        const bool done = run(emit, nullptr, stop, 1);
+        chosen_[index] = false;
+        clear(root);
+        return done;
+    }
+
+    template<class Emit>
+    bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0) {
+        if (stop.stop_requested()) return true;
+        if (!start(frames_[first], groups)) return false;
+        auto depth = first;
+        while (!stop.stop_requested()) {
+            auto& frame = frames_[depth];
+            clear(frame);
+            Triple triple{};
+            if (!next(frame, groups, triple)) {
+                chosen_[frame.pattern] = false;
+                if (depth == first) return false;
+                --depth;
+                continue;
+            }
+            if (!bind(frame, triple)) continue;
+            if (depth + 1 == frames_.size()) {
+                if (emit()) return true;
+            } else if (start(frames_[depth + 1], groups)) {
+                ++depth;
+            }
+        }
+        return true;
+    }
+
+private:
+    struct Frame {
+        Graph::Cursor cursor;
+        QueryProfile::PatternProfile* stats = nullptr;
+        std::size_t pattern = 0;
+        std::size_t next_row = 0;
+        std::array<std::size_t, 3> introduced{};
+        std::size_t introduced_count = 0;
+    };
+
+    bool start(Frame& frame, const Groups* groups) {
+        const auto [index, values] = choose_pattern(storage_, patterns_, chosen_, bindings, groups);
+        if (index == patterns_.size()) return false;
+        frame.pattern = index;
+        frame.stats = stats_ ? &(*stats_)[index] : nullptr;
+        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : nullptr);
+        else if (frame.stats) ++frame.stats->group_opens;
+        frame.next_row = 0;
+        chosen_[index] = true;
+        return true;
+    }
+
+    bool next(Frame& frame, const Groups* groups, Triple& triple) {
+        if (!groups) return frame.cursor.next(triple);
+        const auto& rows = (*groups)[frame.pattern];
+        if (frame.next_row == rows.size()) return false;
+        triple = rows[frame.next_row++];
+        if (frame.stats) ++frame.stats->group_rows;
+        return true;
+    }
+
+    bool bind(Frame& frame, const Triple& triple) {
+        for (std::size_t i = 0; i < triple.size(); ++i) {
+            const auto& term = patterns_[frame.pattern][i];
+            if (!term.variable) continue;
+            auto& value = bindings[term.slot];
+            if (value != 0) {
+                if (value != triple[i]) return false;
+                continue;
+            }
+            const auto domain = domains_.find(term.slot);
+            if (domain != domains_.end() && !domain->second.contains(triple[i])) return false;
+            value = triple[i];
+            frame.introduced[frame.introduced_count++] = term.slot;
+        }
+        return true;
+    }
+
+    void clear(Frame& frame) {
+        while (frame.introduced_count != 0) bindings[frame.introduced[--frame.introduced_count]] = 0;
+    }
+
+    const Graph& storage_;
+    const std::vector<Pattern>& patterns_;
+    const Domains& domains_;
+    PatternStats* stats_;
+    std::vector<bool> chosen_;
+    std::vector<Frame> frames_;
+};
+
+constexpr std::size_t join_seed_batch = 32;
+constexpr std::size_t join_buffer_bytes = 2 * 1024 * 1024;
+
+void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, std::size_t slots,
+                   Candidate seed, const std::vector<std::size_t>& projection, std::size_t result_rows,
+                   detail::QueryWorkers& workers, QueryProfile* profile,
+                   const std::function<bool(std::span<const Id>)>& consume, std::stop_token cancellation) {
+    struct Batch {
+        std::vector<Id> ids;
+        std::size_t rows = 0;
+    };
+    struct WorkerStats {
+        PatternStats patterns;
+        std::uint64_t batches = 0;
+        std::uint64_t seeds = 0;
+        std::uint64_t solutions = 0;
+    };
+    std::vector<WorkerStats> stats(profile ? workers.size() : 0);
+    for (auto& worker : stats) worker.patterns.resize(patterns.size());
+    Graph::Cursor input;
+    input.reset(storage, seed.values, false, profile ? &profile->patterns[seed.pattern].probe : nullptr);
+    std::mutex input_mutex;
+    bool exhausted = false;
+    std::mutex output_mutex;
+    std::condition_variable_any output_ready;
+    std::deque<Batch> output;
+    std::exception_ptr failure;
+    auto active = workers.size();
+    const Domains no_domains;
+    const auto publish = [&](Batch& batch, std::stop_token stop) {
+        std::unique_lock lock(output_mutex);
+        if (!output_ready.wait(lock, stop, [&] { return output.size() < workers.size(); }) ||
+            stop.stop_requested()) return false;
+        output.push_back(std::move(batch));
+        lock.unlock();
+        output_ready.notify_all();
+        batch = {};
+        return true;
+    };
+    workers.run([&](std::size_t index, std::stop_token stop) {
+        try {
+            auto* local = profile ? &stats[index] : nullptr;
+            JoinState state(storage, patterns, slots, no_domains, local ? &local->patterns : nullptr);
+            std::array<Triple, join_seed_batch> seeds;
+            Batch batch;
+            const auto emit = [&] {
+                if (batch.rows == 0) batch.ids.reserve(result_rows * projection.size());
+                for (const auto slot : projection) batch.ids.push_back(state.bindings[slot]);
+                if (local) ++local->solutions;
+                return ++batch.rows == result_rows && !publish(batch, stop);
+            };
+            while (!stop.stop_requested()) {
+                std::size_t count = 0;
+                {
+                    std::lock_guard lock(input_mutex);
+                    if (!exhausted) {
+                        while (count < seeds.size() && input.next(seeds[count])) ++count;
+                        exhausted = count < seeds.size();
+                    }
+                }
+                if (count == 0) break;
+                if (local) {
+                    ++local->batches;
+                    local->seeds += count;
+                }
+                for (std::size_t row = 0; row < count && !stop.stop_requested(); ++row) {
+                    if (state.seed(seed.pattern, seeds[row], stop, emit)) break;
+                }
+            }
+            if (batch.rows != 0 && !stop.stop_requested()) publish(batch, stop);
+        } catch (...) {
+            std::lock_guard lock(output_mutex);
+            if (!failure) failure = std::current_exception();
+        }
+        {
+            std::lock_guard lock(output_mutex);
+            --active;
+        }
+        output_ready.notify_all();
+    }, [&](std::stop_token stop) {
+        for (;;) {
+            Batch batch;
+            {
+                std::unique_lock lock(output_mutex);
+                if (!output_ready.wait(lock, stop, [&] { return failure || !output.empty() || active == 0; }) ||
+                    stop.stop_requested()) return;
+                if (failure) std::rethrow_exception(failure);
+                if (output.empty()) break;
+                batch = std::move(output.front());
+                output.pop_front();
+            }
+            output_ready.notify_all();
+            auto values = std::span<const Id>(batch.ids);
+            for (std::size_t i = 0; i < batch.rows; ++i) {
+                if (consume(values.first(projection.size()))) return;
+                values = values.subspan(projection.size());
+            }
+        }
+    }, cancellation);
+    // Cancellation can leave workers finishing a probe or unwinding an error.
+    if (failure) std::rethrow_exception(failure);
+    if (!profile) return;
+    for (const auto& local : stats) {
+        if (local.batches != 0) ++profile->join_active_workers;
+        profile->join_batches += local.batches;
+        profile->join_seed_rows += local.seeds;
+        profile->join_produced_rows += local.solutions;
+        for (std::size_t i = 0; i < local.patterns.size(); ++i) {
+            auto& probe = profile->patterns[i].probe;
+            const auto& extra = local.patterns[i].probe;
+            probe.opens += extra.opens;
+            probe.rows += extra.rows;
+            probe.chunks += extra.chunks;
+        }
+    }
+}
+
 void execute_query(const Graph& storage, const Query& query,
                    const std::function<void(const Store::Row&)>& emit, std::size_t workers = 1,
-                   QueryPlan* plan = nullptr, QueryProfile* profile = nullptr) {
+                   QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
+                   std::stop_token cancellation = {}) {
+    check_cancelled(cancellation);
     QueryMemory memory(query_memory(storage, query));
     std::vector<Pattern> patterns;
     patterns.reserve(query.patterns.size());
     std::unordered_map<std::string_view, std::size_t> slots;
     bool missing_constant = false;
     for (const auto& source : query.patterns) {
+        check_cancelled(cancellation);
         Pattern pattern{};
         const std::array terms{&source.subject, &source.predicate, &source.object};
         for (std::size_t i = 0; i < terms.size(); ++i) {
@@ -293,10 +537,31 @@ void execute_query(const Graph& storage, const Query& query,
         strategy = storage.on_disk() ? Strategy::IndexedJoin : Strategy::SemiJoin;
     }
 
-    std::vector<bool> chosen(patterns.size(), false);
-    std::vector<Id> bindings(slots.size(), 0);
-    const auto prefer_object = [&](const Pattern& pattern) {
-        return strategy == Strategy::MergeJoin && (!pattern[0].variable || pattern[0].slot != *hub);
+    const auto seed = [&] {
+        if (strategy == Strategy::Empty || strategy == Strategy::Identity ||
+            (!plan && (storage.on_disk() || workers < 2 || patterns.size() < 2))) {
+            return Candidate{patterns.size()};
+        }
+        return choose_pattern(storage, patterns, std::vector<bool>(patterns.size()),
+                              std::vector<Id>(slots.size()), nullptr);
+    }();
+    const auto serial_strategy = strategy == Strategy::ParallelScan ? Strategy::SerialScan : strategy;
+    const auto row_bytes = std::max<std::size_t>(1, projection.size()) * sizeof(Id);
+    if (!storage.on_disk() && workers > 1 && patterns.size() > 1 && seed.pattern != patterns.size() &&
+        estimate(storage, seed.values) >= 4096 && row_bytes <= join_buffer_bytes / 5) {
+        const auto fit = (join_buffer_bytes / row_bytes - 1) / 2;
+        selected_workers = std::min({workers, detail::query_worker_limit(), fit});
+        if (selected_workers > 1) strategy = Strategy::ParallelJoin;
+    }
+    const bool explain_only = plan && !profile;
+    if (strategy == Strategy::ParallelScan) {
+        selected_workers = std::min(selected_workers, detail::query_worker_limit());
+        if (selected_workers < 2) strategy = serial_strategy;
+    }
+    detail::QueryWorkers reservation(explain_only ? 0 : selected_workers);
+    const auto runtime_strategy = selected_workers > 1 && reservation.size() == 0 ? serial_strategy : strategy;
+    const auto object_hub = [&](const Pattern& pattern) {
+        return hub && (!pattern[0].variable || pattern[0].slot != *hub);
     };
     if (plan) {
         plan->strategy = strategy;
@@ -310,47 +575,19 @@ void execute_query(const Graph& storage, const Query& query,
             if (!missing) {
                 const auto values = constants(pattern);
                 Graph::Cursor cursor;
-                cursor.reset(storage, values, prefer_object(pattern));
+                cursor.reset(storage, values, strategy == Strategy::MergeJoin && object_hub(pattern));
                 scan = std::move(cursor).describe();
                 scan.estimated_rows = estimate(storage, values);
             }
             plan->patterns.push_back(scan);
         }
-        if (strategy == Strategy::SerialScan || strategy == Strategy::ParallelScan ||
-            strategy == Strategy::IndexedJoin || strategy == Strategy::SemiJoin) {
-            const auto first = choose_pattern(storage, patterns, chosen, bindings, nullptr).pattern;
-            if (first != patterns.size()) plan->first_pattern = first;
-        }
+        if (seed.pattern != patterns.size() && strategy != Strategy::MergeJoin) plan->first_pattern = seed.pattern;
         if (!profile) return;
-        profile->workers = selected_workers;
+        profile->actual_strategy = runtime_strategy;
+        profile->workers = selected_workers > 1 ? std::max(std::size_t{1}, reservation.size()) : selected_workers;
         profile->patterns.resize(patterns.size());
     }
     if (strategy == Strategy::Empty) return;
-
-    struct Frame {
-        Graph::Cursor cursor;
-        QueryProfile::PatternProfile* stats = nullptr;
-        std::size_t pattern = 0;
-        std::size_t next_row = 0;
-        std::array<std::size_t, 3> introduced{};
-        std::size_t introduced_count = 0;
-    };
-    std::vector<Frame> frames(patterns.size());
-    using Groups = std::vector<std::vector<Triple>>;
-    const auto start = [&](Frame& frame, const Groups* groups) {
-        const auto [index, values] = choose_pattern(storage, patterns, chosen, bindings, groups);
-        if (index == patterns.size()) return false;
-        frame.pattern = index;
-        frame.stats = profile ? &profile->patterns[index] : nullptr;
-        if (groups == nullptr) {
-            frame.cursor.reset(storage, values, false, frame.stats ? &frame.stats->probe : nullptr);
-        } else if (frame.stats) {
-            ++frame.stats->group_opens;
-        }
-        frame.next_row = 0;
-        chosen[frame.pattern] = true;
-        return true;
-    };
 
     Store::Row row(projection.size());
     std::pmr::vector<Id> projected(projection.size(), &memory);
@@ -358,97 +595,61 @@ void execute_query(const Graph& storage, const Query& query,
     std::pmr::vector<std::pmr::string> lexical(&memory);
     if (storage.on_disk()) lexical.resize(projection.size());
     auto remaining = query.limit;
-    const auto output = [&] {
+    const auto output_ids = [&](std::span<const Id> ids) {
+        check_cancelled(cancellation);
         if (profile) ++profile->solutions;
         if (existence_only) {
             if (profile) ++profile->output_rows;
             emit(row);
             return true;
         }
-        for (std::size_t i = 0; i < projection.size(); ++i) {
-            projected[i] = bindings[projection[i]];
+        if (query.distinct) {
+            std::copy(ids.begin(), ids.end(), projected.begin());
+            if (!seen.insert(projected).second) return false;
         }
-        if (query.distinct && !seen.insert(projected).second) return false;
         if (profile) ++profile->output_rows;
         for (std::size_t i = 0; i < row.size(); ++i) {
             if (storage.on_disk()) {
-                storage.read_term(projected[i], lexical[i]);
+                storage.read_term(ids[i], lexical[i]);
                 row[i] = lexical[i];
             } else {
-                row[i] = storage.term(projected[i]);
+                row[i] = storage.term(ids[i]);
             }
         }
         emit(row);
         return remaining && --*remaining == 0;
     };
 
-    if (frames.empty()) {
-        output();
+    if (patterns.empty()) {
+        output_ids({});
         return;
     }
-    if (strategy == Strategy::ParallelScan) {
+    if (runtime_strategy == Strategy::ParallelJoin) {
+        const auto capacity = join_buffer_bytes / (row_bytes * (2 * reservation.size() + 1));
+        const auto target = existence_only ? 1 : std::min<std::uint64_t>(128, remaining.value_or(128));
+        const auto batch_rows = std::min<std::size_t>(capacity, target);
+        join_parallel(storage, patterns, slots.size(), seed, projection, batch_rows,
+                      reservation, profile, output_ids, cancellation);
+        return;
+    }
+
+    Domains domains;
+    JoinState join(storage, patterns, slots.size(), domains, profile ? &profile->patterns : nullptr);
+    std::vector<Id> serial_ids(projection.size());
+    const auto output = [&] {
+        for (std::size_t i = 0; i < projection.size(); ++i) serial_ids[i] = join.bindings[projection[i]];
+        return output_ids(serial_ids);
+    };
+    if (runtime_strategy == Strategy::ParallelScan) {
         const auto& pattern = patterns.front();
-        detail::scan_parallel(storage, pattern[1].constant, selected_workers, [&](const Triple& triple) {
+        detail::scan_parallel(storage, pattern[1].constant, reservation, [&](const Triple& triple) {
             for (std::size_t i = 0; i < pattern.size(); ++i) {
-                if (pattern[i].variable) bindings[pattern[i].slot] = triple[i];
+                if (pattern[i].variable) join.bindings[pattern[i].slot] = triple[i];
             }
             return output();
-        }, profile ? &profile->patterns.front() : nullptr);
+        }, profile ? &profile->patterns.front() : nullptr, cancellation);
         return;
     }
-    Domains domains;
-    const auto join = [&](const Groups* groups = nullptr) {
-        std::size_t depth = 0;
-        if (!start(frames.front(), groups)) return false;
-        for (;;) {
-            auto& frame = frames[depth];
-            while (frame.introduced_count != 0) {
-                bindings[frame.introduced[--frame.introduced_count]] = 0;
-            }
-            Triple triple{};
-            bool has_row;
-            if (groups == nullptr) {
-                has_row = frame.cursor.next(triple);
-            } else {
-                const auto& rows = (*groups)[frame.pattern];
-                has_row = frame.next_row < rows.size();
-                if (has_row) {
-                    triple = rows[frame.next_row++];
-                    if (frame.stats) ++frame.stats->group_rows;
-                }
-            }
-            if (!has_row) {
-                chosen[frame.pattern] = false;
-                if (depth == 0) return false;
-                --depth;
-                continue;
-            }
-            bool consistent = true;
-            for (std::size_t i = 0; i < triple.size(); ++i) {
-                const auto& term = patterns[frame.pattern][i];
-                if (!term.variable) continue;
-                auto& value = bindings[term.slot];
-                if (value == 0) {
-                    const auto domain = domains.find(term.slot);
-                    if (domain != domains.end() && !domain->second.contains(triple[i])) {
-                        consistent = false;
-                        break;
-                    }
-                    value = triple[i];
-                    frame.introduced[frame.introduced_count++] = term.slot;
-                } else if (value != triple[i]) {
-                    consistent = false;
-                    break;
-                }
-            }
-            if (!consistent) continue;
-            if (depth + 1 == frames.size()) {
-                if (output()) return true;
-            } else if (start(frames[depth + 1], groups)) {
-                ++depth;
-            }
-        }
-    };
 
     struct MergeInput {
         Graph::Cursor cursor;
@@ -460,9 +661,10 @@ void execute_query(const Graph& storage, const Query& query,
             if (!cursor.next(triple)) triple[endpoint] = 0;
         }
     };
-    if (strategy != Strategy::MergeJoin) {
-        if (strategy != Strategy::SemiJoin || reduce_domains(storage, patterns, slots.size(), domains, profile)) {
-            join();
+    if (runtime_strategy != Strategy::MergeJoin) {
+        if (runtime_strategy != Strategy::SemiJoin ||
+            reduce_domains(storage, patterns, slots.size(), domains, profile, cancellation)) {
+            join.run(output, nullptr, cancellation);
         }
         return;
     }
@@ -470,9 +672,9 @@ void execute_query(const Graph& storage, const Query& query,
     std::vector<MergeInput> scans;
     scans.reserve(patterns.size());
     for (std::size_t i = 0; i < patterns.size(); ++i) {
-        const bool object_hub = prefer_object(patterns[i]);
-        auto& scan = scans.emplace_back(MergeInput{Graph::Cursor{}, object_hub ? 2U : 0U});
-        scan.cursor.reset(storage, constants(patterns[i]), object_hub,
+        const bool reverse = object_hub(patterns[i]);
+        auto& scan = scans.emplace_back(MergeInput{Graph::Cursor{}, reverse ? 2U : 0U});
+        scan.cursor.reset(storage, constants(patterns[i]), reverse,
                           profile ? &profile->patterns[i].merge : nullptr);
     }
 
@@ -484,9 +686,13 @@ void execute_query(const Graph& storage, const Query& query,
     for (auto& scan : scans) scan.advance();
     Id target = 1;
     for (;;) {
+        check_cancelled(cancellation);
         bool converged = true;
         for (auto& scan : scans) {
-            while (scan.key() != 0 && scan.key() < target) scan.advance();
+            while (scan.key() != 0 && scan.key() < target) {
+                check_cancelled(cancellation);
+                scan.advance();
+            }
             if (scan.key() == 0) return;
             if (scan.key() > target) {
                 target = scan.key();
@@ -506,8 +712,9 @@ void execute_query(const Graph& storage, const Query& query,
             }
             buffered = scan.key() != target;
         }
-        bindings[*hub] = target;
-        if (join(buffered ? &groups : nullptr) || target == std::numeric_limits<Id>::max()) return;
+        join.bindings[*hub] = target;
+        if (join.run(output, buffered ? &groups : nullptr, cancellation) ||
+            target == std::numeric_limits<Id>::max()) return;
         ++target;
     }
 }
@@ -525,17 +732,25 @@ void Store::select(const Query& query, const std::function<void(const Row&)>& em
 }
 
 void Store::select_parallel(const Query& query, const std::function<void(const Row&)>& emit,
-                            std::size_t workers) const {
+                            std::size_t workers, std::stop_token cancellation) const {
     if (query.form != Query::Form::Select) throw std::invalid_argument("expected a SELECT query");
     check_workers(workers);
     const auto graph = graph_;  // Keep the graph alive across callbacks.
-    execute_query(*graph, query, emit, workers);
+    execute_query(*graph, query, emit, workers, nullptr, nullptr, cancellation);
+    check_cancelled(cancellation);
 }
 
 bool Store::ask(const Query& query) const {
+    return ask_parallel(query, 1);
+}
+
+bool Store::ask_parallel(const Query& query, std::size_t workers, std::stop_token cancellation) const {
+    check_workers(workers);
     if (query.form != Query::Form::Ask) throw std::invalid_argument("expected an ASK query");
     bool matched = false;
-    execute_query(*graph_, query, [&](const Row&) { matched = true; });
+    const auto graph = graph_;
+    execute_query(*graph, query, [&](const Row&) { matched = true; }, workers, nullptr, nullptr, cancellation);
+    check_cancelled(cancellation);
     return matched;
 }
 
@@ -547,15 +762,16 @@ QueryPlan Store::explain(const Query& query, std::size_t workers) const {
 }
 
 QueryProfile Store::profile(const Query& query, const std::function<void(const Row&)>& emit,
-                            std::size_t workers) const {
+                            std::size_t workers, std::stop_token cancellation) const {
     check_workers(workers);
     QueryProfile result;
     const auto graph = graph_;
     if (query.form == Query::Form::Ask) {
-        execute_query(*graph, query, [](const Row&) {}, workers, &result.plan, &result);
+        execute_query(*graph, query, [](const Row&) {}, workers, &result.plan, &result, cancellation);
     } else {
-        execute_query(*graph, query, emit, workers, &result.plan, &result);
+        execute_query(*graph, query, emit, workers, &result.plan, &result, cancellation);
     }
+    check_cancelled(cancellation);
     return result;
 }
 

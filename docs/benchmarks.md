@@ -81,7 +81,31 @@ in one benchmark invocation per worker limit. The callback counted all
 
 The scan workers overlapped chunk decoding with serial result processing.
 This run showed similar scan times from 2 to 8 workers. The star and cycle
-queries used the serial join executor at every setting.
+queries in that run used the prior serial JOIN implementation.
+
+## Parallel JOIN run
+
+The following run used 25,000 units (100,000 triples) per graph on macOS
+arm64 with eight logical CPUs. Each latency is the mean of five executions,
+with 25,000 rows per JOIN. Divide that row count by elapsed seconds for
+throughput. Peak RSS covers the benchmark process, including build and open.
+Generate the skewed input with
+`python3 tests/generate_benchmark.py 25000 --skew` to share one join hub
+across 90% of units.
+
+| Input | Workers | Star | Chain | Cycle | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uniform | 1 | 2.72 ms | 2.81 ms | 51.22 ms | 53.5 MiB |
+| Uniform | 2 | 13.72 ms | 13.21 ms | 26.88 ms | 53.1 MiB |
+| Uniform | 4 | 7.98 ms | 8.59 ms | 14.50 ms | 53.0 MiB |
+| Uniform | 8 | 7.92 ms | 7.75 ms | 11.33 ms | 53.0 MiB |
+| Skewed | 1 | 2.83 ms | 2.89 ms | 60.41 ms | 38.8 MiB |
+| Skewed | 2 | 15.74 ms | 15.71 ms | 31.45 ms | 39.0 MiB |
+| Skewed | 4 | 8.43 ms | 8.48 ms | 16.36 ms | 39.1 MiB |
+| Skewed | 8 | 7.30 ms | 7.48 ms | 11.68 ms | 39.6 MiB |
+
+The cyclic query benefited from concurrent probes. The two-pattern star
+and chain ran faster with the serial merge JOIN on these inputs.
 
 ## LUBM query correctness
 
