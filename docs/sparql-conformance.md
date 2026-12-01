@@ -15,5 +15,21 @@ C++ engine test binary and reopen the published dataset before comparing it.
 | Subqueries | `subquery` | All 16 manifest entries compare projected results or constructed graphs in both readers, including per-graph OFFSET/LIMIT and nested queries using blank node property lists. See `tests/w3c_subqueries.py`. |
 | Existence and negation | `exists`, `negation` | All 6 EXISTS and 12 negation entries compare bindings by variable name and preserve row multiplicity. Both readers run each query with the manifest's active dataset and query base IRI. See `tests/w3c_query_results.py`. |
 | CLEAR | `clear` | All four entries compare the reopened default graph, named graph contents and graph names with the official result. CI converts the original Turtle fixtures to N-Triples using Jena RIOT. |
-| Update templates | `basic-update`, `delete-insert` | All 13 upstream basic-update entries compare the whole resulting dataset, including implicit graph creation, WITH, USING and nested aggregation after blank-node insertions. See `tests/w3c-updates.json` for their input and result files. Engine regressions also exercise multi-target DATA, multi-target DELETE/INSERT templates reading the default or WITH graph, USING, staged reads and rollback. Multi-graph DELETE WHERE is covered by joined default and named graph regressions. Variable write targets cover fixed/variable aliases, unbound and non-IRI values, per-solution template blanks and DELETE WHERE. Cross-graph joins and repeated inserts preserve a shared blank node. All 17 delete-insert manifest entries are checked (9 reopened dataset comparisons and 8 parser rejections). Both delete-data and delete-where compare all six reopened datasets with the upstream results. |
+| Update templates | `basic-update`, `delete-insert` | All 13 upstream basic-update entries compare the whole resulting dataset, including implicit graph creation, WITH, USING and nested aggregation after blank-node insertions. The runner reads request paths, default data and named graph mappings directly from the pinned manifests. Engine regressions also exercise multi-target DATA, multi-target DELETE/INSERT templates reading the default or WITH graph, USING, staged reads and rollback. Multi-graph DELETE WHERE is covered by joined default and named graph regressions. Variable write targets cover fixed/variable aliases, unbound and non-IRI values, per-solution template blanks and DELETE WHERE. Cross-graph joins and repeated inserts preserve a shared blank node. All 17 delete-insert manifest entries are checked (9 reopened dataset comparisons and 8 parser rejections). Both delete-data and delete-where compare all six reopened datasets with the upstream results. |
 | Graph management | `drop`, `copy`, `move`, `add` | CLEAR preserves graph membership. CREATE and CREATE SILENT have catalog, crash and vacuum regressions. All four W3C DROP cases compare the complete reopened dataset. Regressions also cover crash boundaries, drop/recreate isolation, vacuum and portable backups. All 20 W3C ADD, COPY and MOVE entries compare reopened graphs and graph names. Regression tests cover repeated transfers, cross-graph deletion and preservation of shared blanks through checkpoint and restore. |
+
+## SPARQL 1.1 manifest inventory
+
+The upstream manifest-all.ttl lists 13 required Update manifests. The two
+syntax manifests contribute 55 parser verdicts. The other 11 contribute
+94 evaluation cases that reopen the committed dataset and 8 required syntax
+rejections. This includes all 19 DELETE cases (default, WITH and USING)
+and all 13 SILENT cases (including unavailable LOAD sources).
+
+For Query Language, the required manifests already run in full are syntax-query,
+subquery, exists and negation. The bindings manifest currently runs six solution
+modifier cases. The remaining query manifests to evaluate in full are aggregates,
+bind, bindings, cast, construct, functions, grouping, project-expression and
+property-path. The separate specifications for results formats (csv-tsv-res,
+json-res), federation (syntax-fed, service), entailment, service-description,
+protocol and graph-store-protocol have no full-manifest verdict here.
