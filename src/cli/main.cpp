@@ -27,6 +27,8 @@ void usage(std::ostream& out) {
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
+        << "  triplebit dataset-create <new-dataset-dir>\n"
+        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
@@ -494,6 +496,8 @@ int main(int argc, char** argv) {
             });
         } else if (command == "checkpoint" && argc >= 3) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
+        } else if (command == "dataset-create" && argc == 3) {
+            triplebit::DatasetStore::create(argv[2], triplebit::Dataset(triplebit::Store{}));
         } else if (command == "dataset-update" && argc >= 4) {
             std::map<std::string, std::string, std::less<>> documents;
             for (int i = 4; i < argc; i += 3) {
@@ -625,7 +629,7 @@ int main(int argc, char** argv) {
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             });
-        } else if ((command == "query" || command == "explain" || command == "profile" || command == "protocol-query") &&
+        } else if ((command == "query" || command == "dataset-query" || command == "explain" || command == "profile" || command == "protocol-query") &&
                    argc >= 4) {
             const auto options = query_options(argc, argv, 4, true);
             if (command == "explain" && options.timeout.count() != 0) {
@@ -634,8 +638,11 @@ int main(int argc, char** argv) {
             const auto threads = options.threads;
             if (options.join && (command != "profile" || threads != 1 || !options.named_graphs.empty()))
                 throw std::invalid_argument("--join requires a single-graph, single-worker profile");
-            auto graph = open_for_query(argv[2], options);
-            triplebit::Dataset store(graph);
+            const bool managed = command == "dataset-query";
+            if (managed && (options.memory || !options.named_graphs.empty()))
+                throw std::invalid_argument("dataset-query opens the complete managed dataset in memory");
+            auto graph = managed ? triplebit::Store{} : open_for_query(argv[2], options);
+            auto store = managed ? triplebit::DatasetStore::open(argv[2]) : triplebit::Dataset(graph);
             for (const auto& [name, path] : options.named_graphs) {
                 store.add_graph(name, open_for_query(path.c_str(), options));
             }

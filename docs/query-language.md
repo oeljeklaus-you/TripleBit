@@ -671,3 +671,12 @@ count, scanned rows and bytes, aggregate input rows, and the number of
 64-lane batches. Concurrent queries share the existing fixed-size pool.
 A caller that receives no worker slots runs the same reduction locally.
 Bounded readers use their query workspace and external grouping path.
+
+## Query a managed dataset
+
+Create a catalog with `triplebit dataset-create data`. The destination must
+be new. Run a SPARQL Update request with `triplebit dataset-update data edits.ru`
+and query its published generation with `triplebit dataset-query data join.rq`.
+Both commands accept `-` for standard input. A managed query opens its default
+and named graphs together in memory. It accepts `--threads` and `--timeout-ms`.
+Graph names, including empty named graphs, remain in the catalog until dropped.
