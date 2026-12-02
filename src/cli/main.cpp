@@ -181,6 +181,13 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
             << " sort_spill_runs=" << algebra.sort_spill_runs << " sort_spill_bytes=" << algebra.sort_spill_bytes
             << " sort_merge_passes=" << algebra.sort_merge_passes
             << " peak_workspace_bytes=" << algebra.peak_workspace_bytes << '\n';
+        for (std::size_t i = 0; i < profile.operators.size(); ++i) {
+            const auto& node = profile.operators[i];
+            out << "operator_node=" << i + 1 << " parent=" << node.parent
+                << " access_path=" << node.access_path << " estimated_rows=unavailable"
+                << " input_rows=" << node.input_rows << " actual_rows=" << node.output_rows
+                << " elapsed_ns=" << node.elapsed_ns << '\n';
+        }
         if (query.form == triplebit::Query::Form::Describe) {
             const auto print_spill = [&](std::string_view prefix, const auto& spill) {
                 out << ' ' << prefix << "_peak_rows=" << spill.peak_rows
@@ -820,14 +827,19 @@ int main(int argc, char** argv) {
                         } else if (profiling) {
                             const auto emit = query.returns_graph() ? print_triple : print_row;
                             const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
-                                                              : store.profile(query, emit, threads, stop);
+                                                              : store.profile(query, emit, threads, stop, managed);
                             if (query.form == triplebit::Query::Form::Ask) {
                                 std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
                             }
                             if (managed) {
-                                std::cerr << "scope=managed-dataset query_executed=true operator_elapsed_ns=unavailable\n";
-                                if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra)
-                                    std::cerr << "algebra_operator_estimates=unavailable algebra_operator_rows=unavailable\n";
+                                std::cerr << "scope=managed-dataset query_executed=true\n";
+                                if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
+                                    std::cerr << "algebra_operator_estimates=unavailable graph_operator_details="
+                                              << (profile.operators.empty() ? "unavailable" : "available")
+                                              << " projection_operator_details=unavailable\n";
+                                } else {
+                                    std::cerr << "operator_elapsed_ns=unavailable\n";
+                                }
                             }
                             print_profile(std::cerr, query, profile);
                         } else {

@@ -686,10 +686,17 @@ without executing the query, or `triplebit dataset-profile data join.rq`
 to execute it once. Each command opens the managed dataset in memory
 from one committed catalog. PROFILE preserves ordinary query output on
 stdout and writes diagnostics to stderr. Its execution deadline and timing
-do not include opening the dataset. An algebra plan lists operators; the
-profile reports measured phase timings and aggregate counters, not a
-per-operator row and timing breakdown. Unavailable fields are marked
-explicitly. Snapshot overrides and forced join strategies are not supported.
+do not include opening the dataset. The algebra plan lists access paths.
+The profile additionally emits numbered graph-pattern nodes with parent ID,
+input bindings, output bindings and elapsed nanoseconds. A node's elapsed
+time includes work in its nested graph pattern but excludes the continuation
+after yielding a row, so do not sum parent and child times. Scans grouped
+into one basic graph pattern count as one node. Standalone profile and
+HTTP query execution do not opt into these measurements. Per-node estimates,
+projection and aggregate node detail, subquery internals, and specialized
+count-scan node detail are not reported. Use the phase timing and aggregate
+counters for these cases. Snapshot overrides and forced join strategies are
+not supported.
 
 Run `triplebit dataset-analyze data` to collect optional planner statistics
 from committed triples, including WAL changes. It reads one graph at a time

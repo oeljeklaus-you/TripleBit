@@ -104,10 +104,16 @@ def checked(binary, root):
     assert (root / "data" / "HEAD").read_bytes() == before_plan
     assert run("dataset-profile", "data", "-", "--threads", "2", "--timeout-ms", "5000",
                data=cross_graph, diagnostics=("scope=managed-dataset", "actual_strategy=algebra",
-                   "output_rows=1", "algebra_scan_rows=", "operator_elapsed_ns=unavailable",
-                   "algebra_operator_rows=unavailable", "query_elapsed_ns=")) == "<urn:x>\t<urn:z>\n"
+                   "output_rows=1", "algebra_scan_rows=", "graph_operator_details=available",
+                   "algebra_operator_estimates=unavailable", "query_elapsed_ns=",
+                   "operator_node=1 parent=0 access_path=indexed-scan estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
+                   "operator_node=2 parent=0 access_path=named-graph estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
+                   "operator_node=3 parent=2 access_path=indexed-scan estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
+                   "operator_node=4 parent=0 access_path=named-graph estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=")) == "<urn:x>\t<urn:z>\n"
+    assert run("dataset-profile", "data", "-", data=cross_graph + " LIMIT 0",
+               diagnostics=("output_rows=0", "input_rows=0 actual_rows=0 elapsed_ns=0")) == ""
     assert run("dataset-profile", "data", "-", data="ASK { GRAPH <urn:empty> { ?s ?p ?o } }",
-               diagnostics=("output_rows=0",)) == "false\n"
+               diagnostics=("output_rows=0", "input_rows=1 actual_rows=0 elapsed_ns=")) == "false\n"
     assert run("dataset-profile", "data", "-", data=cross_graph.replace(
         "SELECT ?s ?value WHERE", "CONSTRUCT { ?s <urn:p> ?value } WHERE")) == "<urn:x> <urn:p> <urn:z> .\n"
     run("dataset-explain", "data", "-", "--timeout-ms", "1", code=1, error="applies to query and profile")

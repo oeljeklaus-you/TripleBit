@@ -560,7 +560,8 @@ void join_parallel(const Graph& storage, const std::vector<Pattern>& patterns, s
 void execute_query(const Graph& storage, const Query& query,
                    const detail::RowConsumer& emit, std::size_t workers = 1,
                    QueryPlan* plan = nullptr, QueryProfile* profile = nullptr,
-                   std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {}) {
+                   std::stop_token cancellation = {}, std::optional<Store::JoinAlgorithm> algorithm = {},
+                   bool operator_details = false) {
     check_cancelled(cancellation);
     if (algorithm && query.patterns.size() < 2) throw std::invalid_argument("join profiling requires at least two basic patterns");
     if (query.has_dataset_clause()) throw std::invalid_argument("FROM requires a Dataset with registered graph IRIs");
@@ -570,7 +571,8 @@ void execute_query(const Graph& storage, const Query& query,
         !query.having.empty() || query.trailing_values || !query.select_expressions.empty() ||
         (storage.on_disk() && query.distinct && query.form == Query::Form::Select)) {
         if (algorithm) throw std::invalid_argument("join profiling requires a basic graph pattern");
-        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile, cancellation, {}, 0, workers);
+        detail::execute_algebra(storage, query, [&](const auto& row) { emit(row); }, plan, profile,
+                                cancellation, {}, 0, workers, operator_details);
         return;
     }
     ProfileClock clock(profile);
@@ -1036,14 +1038,15 @@ namespace {
 
 QueryProfile profile_graph(std::shared_ptr<const Graph> graph, const Query& query,
                            const std::function<void(const Store::Row&)>& emit, std::size_t workers,
-                           std::stop_token cancellation, std::optional<Store::JoinAlgorithm> algorithm) {
+                           std::stop_token cancellation, std::optional<Store::JoinAlgorithm> algorithm,
+                           bool operator_details = false) {
     check_workers(workers);
     QueryProfile result;
     const bool ask = query.form == Query::Form::Ask;
     execute_query(*graph, query, [&](const Store::Row& row) {
         if (!ask) emit(row);
         return ask;
-    }, workers, &result.plan, &result, cancellation, algorithm);
+    }, workers, &result.plan, &result, cancellation, algorithm, operator_details);
     check_cancelled(cancellation);
     return result;
 }
@@ -1082,7 +1085,8 @@ bool Dataset::uses_default_store(const Query& query) const {
 }
 
 void Dataset::run(const Query& query, const std::function<void(const Store::Row&)>& emit,
-                  QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace) const {
+                  QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace,
+                  bool operator_details) const {
     check_cancelled(stop);
     const auto lookup = [&](const std::string& iri) -> const Store& {
         const auto found = named_.find(iri);
@@ -1142,7 +1146,7 @@ void Dataset::run(const Query& query, const std::function<void(const Store::Row&
     } else {
         for (const auto& [name, store] : named_) include(name, store);
     }
-    detail::execute_algebra(*graph, query, emit, plan, profile, stop, named, workspace);
+    detail::execute_algebra(*graph, query, emit, plan, profile, stop, named, workspace, 1, operator_details);
     check_cancelled(stop);
 }
 
@@ -1189,13 +1193,20 @@ QueryPlan Dataset::explain(const Query& query, std::size_t workers) const {
 
 QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                               std::size_t workers, std::stop_token stop) const {
+    return profile(query, emit, workers, stop, false);
+}
+
+QueryProfile Dataset::profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                              std::size_t workers, std::stop_token stop, bool operator_details) const {
+    // Keep the ordinary single-graph execution strategy. Opt in to operator
+    // tracing in its algebra path via the same planner and worker pool.
     if (uses_default_store(query)) {
-        return default_.profile(query, emit, workers, stop);
+        return profile_graph(default_.graph_, query, emit, workers, stop, {}, operator_details);
     }
     check_workers(workers);
     QueryProfile profile;
-    if (query.form == Query::Form::Ask) run(query, [](const auto&) {}, &profile.plan, &profile, stop);
-    else run(query, emit, &profile.plan, &profile, stop);
+    if (query.form == Query::Form::Ask) run(query, [](const auto&) {}, &profile.plan, &profile, stop, 0, operator_details);
+    else run(query, emit, &profile.plan, &profile, stop, 0, operator_details);
     return profile;
 }
 

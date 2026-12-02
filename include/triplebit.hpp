@@ -244,7 +244,13 @@ struct QueryProfile {
     std::size_t join_active_workers = 0;
     std::uint64_t bgp_subplans = 0;
     std::uint64_t bgp_rows = 0;
+    struct OperatorProfile {
+        std::string_view access_path;  // Static operator label.
+        std::size_t parent = 0;  // One-based diagnostic node ID; zero denotes the root.
+        std::uint64_t input_rows = 0, output_rows = 0, elapsed_ns = 0;
+    };
     AlgebraProfile algebra;
+    std::vector<OperatorProfile> operators;
     std::vector<PatternProfile> patterns;
     Timing timing;
     std::uint64_t dataset_merge_ns = 0;
@@ -347,13 +353,17 @@ public:
     QueryPlan explain(const Query& query, std::size_t workers = 1) const;
     QueryProfile profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
                          std::size_t workers = 1, std::stop_token stop = {}) const;
+    // Detailed instrumentation is optional and covers eligible graph-pattern nodes.
+    QueryProfile profile(const Query& query, const std::function<void(const Store::Row&)>& emit,
+                         std::size_t workers, std::stop_token stop, bool operator_details) const;
 
 private:
     friend class Store::Transaction;
     friend class DatasetStore;
     bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
-             QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0) const;
+             QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0,
+             bool operator_details = false) const;
     Store default_;
     std::map<std::string, Store> named_;
 };

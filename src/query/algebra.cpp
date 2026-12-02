@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -464,13 +465,92 @@ std::optional<FilterProbe> filter_probe(const Graph& graph, const Query::Group& 
 // SELECT subqueries use the same solution modifiers and allocator as the outer query.
 void algebra_rows(Source source, const Query& query, const RowConsumer& consume, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
-                  std::size_t workspace, Budget* parent_memory, std::size_t workers = 1);
+                  std::size_t workspace, Budget* parent_memory, std::size_t workers = 1,
+                  bool operator_details = false);
+
+std::size_t basic_run_end(const Query::Group& group, std::size_t first) {
+    auto end = first + 1;
+    while (end < group.steps.size() && group.steps[end].kind == Query::Step::Kind::Triple &&
+           !group.steps[end].has_path()) ++end;
+    return end;
+}
+
+class OperatorTrace {
+public:
+    explicit OperatorTrace(std::vector<QueryProfile::OperatorProfile>& details) : details_(details) {}
+
+    void add(const Query::Group& group, std::size_t parent = 0) {
+        for (std::size_t i = 0, end = 0; i < group.steps.size(); i = end) {
+            const auto& step = group.steps[i];
+            using Kind = Query::Step::Kind;
+            end = step.kind == Kind::Triple && !step.has_path() ? basic_run_end(group, i) : i + 1;
+            std::string_view path = "group-join";
+            switch (step.kind) {
+                case Kind::Triple:
+                    path = step.has_path() ? "property-path" : end > i + 1 ? "basic-graph-pattern" : "indexed-scan";
+                    break;
+                case Kind::Optional: path = "left-join"; break;
+                case Kind::Graph: path = "named-graph"; break;
+                case Kind::Union: path = "union"; break;
+                case Kind::Minus: path = "minus"; break;
+                case Kind::Subquery: path = "subquery"; break;
+                case Kind::Values: path = "values"; break;
+                case Kind::Bind: path = "bind"; break;
+                default: break;
+            }
+            if (!indices_.emplace(&step, details_.size()).second) continue;
+            details_.push_back({path, parent});
+            const auto id = details_.size();
+            if (step.group) add(*step.group, id);
+            for (const auto& branch : step.branches) add(*branch, id);
+        }
+    }
+
+    QueryProfile::OperatorProfile* find(const Query::Step& step) {
+        const auto found = indices_.find(&step);
+        return found == indices_.end() ? nullptr : &details_[found->second];
+    }
+
+private:
+    std::vector<QueryProfile::OperatorProfile>& details_;
+    std::map<const Query::Step*, std::size_t> indices_;
+};
+
+class OperatorSample {
+public:
+    explicit OperatorSample(QueryProfile::OperatorProfile* output) : output_(output) {
+        if (output_) {
+            ++output_->input_rows;
+            resume();
+        }
+    }
+    ~OperatorSample() { pause(); }
+
+    void yield() {
+        if (output_) ++output_->output_rows;
+        pause();
+    }
+    void resume() {
+        if (output_) start_ = Clock::now();
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    void pause() {
+        if (start_) {
+            output_->elapsed_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - *start_).count();
+            start_.reset();
+        }
+    }
+    QueryProfile::OperatorProfile* output_;
+    std::optional<Clock::time_point> start_;
+};
 
 class Evaluator {
 public:
     Evaluator(Budget* memory, std::size_t workspace, std::stop_token stop, std::span<const NamedGraphView> named, QueryProfile* profile,
-              ProfileClock& clock)
-        : memory_(memory), workspace_(workspace), stop_(stop), named_(named), profile_(profile), clock_(clock) {}
+              ProfileClock& clock, OperatorTrace* trace)
+        : memory_(memory), workspace_(workspace), stop_(stop), named_(named), profile_(profile), clock_(clock), trace_(trace) {}
 
     void check() const {
         if (stop_.stop_requested()) throw std::runtime_error("query cancelled");
@@ -923,16 +1003,18 @@ private:
         ++depth_;
         if (i == parent.steps.size()) return emit(row);
         const auto& step = parent.steps[i];
+        OperatorSample sample(trace_ ? trace_->find(step) : nullptr);
         const auto resume = [&](std::size_t at, const Binding& next) {
             auto downstream = clock_.measure(Phase::Other);
-            return walk(source, parent, at, next, emit);
+            sample.yield();
+            const auto done = walk(source, parent, at, next, emit);
+            sample.resume();
+            return done;
         };
         const auto proceed = [&](const Binding& next) { return resume(i + 1, next); };
         if (step.kind == Query::Step::Kind::Triple) {
             if (!step.has_path()) {
-                auto end = i + 1;
-                while (end < parent.steps.size() && parent.steps[end].kind == Query::Step::Kind::Triple &&
-                       !parent.steps[end].has_path()) ++end;
+                const auto end = basic_run_end(parent, i);
                 if (end - i > 1) {
                     auto work = clock_.measure(Phase::Join);
                     return basic_group(source, std::span(parent.steps).subspan(i, end - i), row,
@@ -1043,6 +1125,7 @@ private:
     std::span<const NamedGraphView> named_;
     QueryProfile* profile_;
     ProfileClock& clock_;
+    OperatorTrace* trace_;
     std::size_t depth_ = 0;
 };
 
@@ -1537,7 +1620,7 @@ std::size_t scan_count(const Query::Group& group) {
 
 void algebra_rows(Source source, const Query& query, const RowConsumer& emit, QueryPlan* plan,
                   QueryProfile* profile, std::stop_token stop, std::span<const NamedGraphView> named,
-                  std::size_t workspace, Budget* parent_memory, std::size_t workers) {
+                  std::size_t workspace, Budget* parent_memory, std::size_t workers, bool operator_details) {
     const auto& graph = source.graph;
     ProfileClock clock(profile);
     auto planning = clock.measure(Phase::Planning);
@@ -1617,7 +1700,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
     auto* stats = profile ? &profile->algebra : nullptr;
     Budget local_memory(limit, stats ? &stats->peak_workspace_bytes : nullptr);
     auto& memory = parent_memory ? *parent_memory : local_memory;
-    Evaluator evaluator(&memory, limit, stop, named, profile, clock);
+    std::optional<OperatorTrace> trace;
+    if (operator_details && profile && !spillable && !skip_solutions && !count_scan) {
+        trace.emplace(profile->operators);
+        trace->add(root);
+    }
+    Evaluator evaluator(&memory, limit, stop, named, profile, clock, trace ? &*trace : nullptr);
     planning.finish();
     evaluator.check();
     if (query.limit == 0 && !describe_query) return;
@@ -2178,11 +2266,12 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,
-                     std::span<const NamedGraphView> named, std::size_t workspace, std::size_t workers) {
+                     std::span<const NamedGraphView> named, std::size_t workspace, std::size_t workers,
+                     bool operator_details) {
     QueryFunctions functions(graph, named);
     const Source source{graph, named.empty() || graph.has_dataset_blanks() ? std::string_view{} : default_blank_scope};
     algebra_rows(source, query, [&](const Store::Row& row) { emit(row); return false; },
-                 plan, profile, stop, named, workspace, nullptr, workers);
+                 plan, profile, stop, named, workspace, nullptr, workers, operator_details);
 }
 
 }  // namespace triplebit::detail
