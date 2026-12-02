@@ -4,9 +4,38 @@
 
 TripleBit 是嵌入式 C++20 RDF 数据库。Apache Jena TDB2 用于对照 RDF、SPARQL 和事务语义，MonetDB 用于参考单机列式执行和并行资源控制，Neo4j 用于参考图查询执行诊断。
 
+## 单机版补全：优先于 S4
+
+先补齐原生单机 RDF 数据库的日常操作，再继续 S4 的检索索引和基准工作。
+执行顺序：**L0 → L1 → L2 → L3 → S5 → S6 → L4 → S4**。保留 S1–S3、
+v0.2 和 P0–P5 已有验收。S5、S6 保持原标准并前移，S4 保留已有成果及原验收要求。
+下文所列的拟新增能力不代表已可使用。
+
+依据：[CLI 源码](../src/cli/main.cpp)、[查询与事务](query-language.md)、
+[HTTP 协议](http.md)、[运维](operations.md)和[一致性清单](sparql-conformance.md)。
+对照 [Jena TDB2/Fuseki 工具](https://jena.apache.org/documentation/tdb2/tdb2_cmds.html)、
+[Jena SHACL](https://jena.apache.org/documentation/shacl/) 和
+[Oxigraph Store](https://oxigraph.org/pyoxigraph/stable/index.html) 的 RDF 功能；
+参考 Neo4j 的[最短路径](https://neo4j.com/docs/cypher-manual/current/patterns/shortest-paths/)
+和[事务管理](https://neo4j.com/docs/operations-manual/current/database-internals/show-and-terminate-transactions/)操作，不要求兼容其语法。
+
+| 关卡 | 缺口与交付 | 验收证据 |
+| --- | --- | --- |
+| L0 · 命令清单 | CLI、C++、HTTP 和 Python SDK 的能力不完全一致。发布中英文能力矩阵，区分已支持、部分支持、计划补齐和不在范围。覆盖图管理和增删改查（SPARQL SELECT/ASK/CONSTRUCT/DESCRIBE、INSERT/DELETE/MODIFY、CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD）、事务恢复、导入导出、诊断、约束和遍历。提供可复制的调用、退出码/错误和快照/数据集适用范围。 | 编译后对照 CLI 帮助、分发与清单；CI 跑每条核心工作流，并验证不支持的模式或格式返回稳定错误。 |
+| L1 · 托管数据集命令补齐 | 单快照已有事务脚本、`info`、`verify`、`analyze`、`explain`、`profile`；托管数据集已有查询更新、备份恢复、检查点及清理。补齐托管图枚举、状态、完整性检查、统计与计划诊断，以及可跨默认图和命名图执行暂存查询、显式提交和回滚的托管事务脚本。HTTP 补齐在途读查询查看与取消，不承诺撤销已经提交的写入。 | CLI/SDK 用默认图加两个命名图测试读己之写、老读者隔离、后续语句错误导致整笔回滚、超时、并行写冲突及重开；核对完整四元组与图名（包括空图）；验证 EXPLAIN 不执行查询。 |
+| L2 · RDF 互操作与协议 | 托管 CLI 已有 Turtle/N-Quads/TriG，HTTP 已有 Graph Store 和部分结果格式。补统一的图/数据集格式契约：N-Triples/Turtle、N-Quads/TriG，解析器允许时补图级 RDF/XML 与 JSON-LD；按查询类型支持标准 JSON/XML/CSV/TSV 结果。补 CLI/HTTP 内容协商、机器可读错误，以及超过交互响应上限的限内存导出。 | 往返核对数据类型、语言标签、跨图空白节点和可表达的空图；测试 Accept 权重、错误媒体类型、超限或失败输入不发布任何修改、限内存大结果导出。对照 Jena/Oxigraph 的绑定、图、ASK 和适用错误，并接入固定版本的 W3C 结果格式、协议和 Graph Store 适用清单，列出排除项。 |
+| L3 · 恢复与维护 | 已有备份恢复和检查点。补恢复前校验、托管目录健康/状态、检查点和清理进度，以及可复现的维护影响说明。沿用 S3 发现的 WAL 检查点读阻塞问题，区分排队和执行耗时，验证可安全缓解的方案。 | Linux/macOS 按发布方式演练安装、导入、更新、备份、验证、恢复和重开，比较完整四元组与图名。覆盖坏备份、磁盘满或中断、检查点期间读请求和重启恢复。在相同固定负载上公布调整前后的读 p95/p99 并说明剩余阻塞。 |
+| L4 · 单机版验收门槛 | S5/S6 完成后，把 SHACL 校验及失败回滚、带 RDF 边的最短路径/有界邻域、工作台流程，与 CLI/C++ 核心及本地 HTTP/SDK 串起来。 | 干净环境运行一套脚本和 CI：导入、列图、查询/看计划、提交/回滚、校验、找路径/展开节点、导出、备份恢复。单机验收汇总附测试提交、实际结果与限制，不能只改文档就标完成。 |
+
+范围：先完善原生 RDF/SPARQL，不在此关卡追求完整 Cypher/openCypher
+兼容、集群或通用图算法。[SPARQL 规范总览](https://www.w3.org/TR/sparql11-overview/)
+把查询/更新、联邦、推理和服务描述分开。明确记录各自的实测范围；通过本关卡不代表支持远端
+`SERVICE`、任意网络 `LOAD`、完整 SHACL Core 或通用 RDFS/OWL 推理。
+保留本地 `LOAD` 显式来源映射，以及当前仅供受信任本地部署的 HTTP 边界。
+
 ## v0.1.0 之后的路线图
 
-下方 P0–P5 是 [v0.1.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0)（提交 `7318cd2f`）的验收记录。后续按下表顺序推进，每项在 main 上具备实现、测试和验收证据后关闭。基准报告记录硬件、软件版本、数据来源和复现命令。
+下方 P0–P5 是 [v0.1.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0)（提交 `7318cd2f`）的验收记录。后续按上方单机补全顺序推进，每项在 main 上具备实现、测试和验收证据后关闭。基准报告记录硬件、软件版本、数据来源和复现命令。
 
 | 里程碑 | 交付内容 | 验收条件 |
 | --- | --- | --- |

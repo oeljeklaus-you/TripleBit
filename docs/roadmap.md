@@ -12,9 +12,45 @@ graph execution. Their data models and query languages differ.
 - [MonetDB execution thread configuration](https://www.monetdb.org/documentation-Aug2024/admin-guide/manpages/monetdb/) and [transaction management](https://www.monetdb.org/documentation-Dec2025/user-guide/sql-manual/transactions/)
 - [Neo4j runtime concepts](https://neo4j.com/docs/cypher-manual/25/planning-and-tuning/runtimes/concepts/)
 
+## Standalone database completion (priority before S4)
+
+Complete the native single-node RDF workflow before resuming S4 retrieval
+index and benchmark work. Implementation order: **L0 → L1 → L2 → L3 → S5 →
+S6 → L4 → S4**. Existing S1–S3, v0.2 and P0–P5 acceptance records remain
+valid. S5 and S6 keep their original requirements and run earlier; S4
+keeps its original requirements and existing work. Proposed command names
+below are not yet supported interfaces.
+
+This gap review uses the [CLI implementation](../src/cli/main.cpp),
+[query and transaction documentation](query-language.md),
+[protocol guide](http.md), [operations guide](operations.md), and
+[conformance inventory](sparql-conformance.md).
+[Jena TDB2/Fuseki tooling](https://jena.apache.org/documentation/tdb2/tdb2_cmds.html),
+[Jena SHACL](https://jena.apache.org/documentation/shacl/), and
+[Oxigraph Store](https://oxigraph.org/pyoxigraph/stable/index.html) are direct
+RDF references; [Neo4j shortest paths](https://neo4j.com/docs/cypher-manual/current/patterns/shortest-paths/)
+and [transaction controls](https://neo4j.com/docs/operations-manual/current/database-internals/show-and-terminate-transactions/)
+are workflow references, not syntax compatibility targets.
+
+| Gate | Current gap and delivery | Required evidence |
+| --- | --- | --- |
+| L0 · Command inventory | CLI, C++ API, HTTP and Python SDK expose different subsets. Publish a bilingual matrix of available, partial, planned and out-of-scope capabilities. Cover graph lifecycle and CRUD (SPARQL SELECT/ASK/CONSTRUCT/DESCRIBE, INSERT/DELETE/MODIFY and CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD), transaction and recovery commands, import/export and formats, diagnostics, SHACL and traversal. Include copyable invocations, exit/error semantics and supported snapshot/dataset modes. | Build the CLI and compare its public help/dispatch with the matrix; CI runs every documented core workflow and tests stable errors for unsupported mode/format combinations. |
+| L1 · Managed-dataset command parity | Standalone files already expose transaction scripts, `info`, `verify`, `analyze`, `explain` and `profile`; managed catalogs already expose query/update, backup/restore, checkpoint and vacuum. Complete managed graph listing/inspection and integrity verification, statistics and plan/profile counterparts, plus a managed transaction runner with staged queries and explicit commit/rollback across default and named graphs. Provide inspect/cancel operations for active HTTP reads without claiming cancellation of committed writes. | CLI/SDK tests exercise two named graphs and default graph, read-your-writes, old-reader isolation, rollback after a later error, timeout, competing writes and reopen. Compare resulting quads and graph names, including an empty graph; verify managed plans do not execute on EXPLAIN. |
+| L2 · RDF interchange and protocol | Managed CLI already supports Turtle/N-Quads/TriG and HTTP has Graph Store and selected result formats. Complete consistent, documented graph vs dataset formats: N-Triples/Turtle, N-Quads/TriG, graph RDF/XML and JSON-LD where the supported parser permits; SPARQL result JSON/XML/CSV/TSV as applicable to the query form. Add repeatable CLI/HTTP format negotiation, stable machine-readable errors and bounded result export beyond the interactive response cap. | Round-trip typed/language terms, shared blanks and empty named graphs where representable. Test Accept q-values, unsupported media types, oversized/failed input with zero published changes, and large export under a measured memory limit. Compare bindings, graphs and appropriate ASK/error behavior against Jena or Oxigraph; add applicable pinned W3C result/protocol/Graph Store manifests, recording exclusions. |
+| L3 · Recovery and maintenance workflow | Backup/restore and checkpoint exist; round out verify-before-restore, managed catalog status/health, observable checkpoint/vacuum progress, and documented maintenance impact. Carry forward the S3 finding of long reads during WAL checkpoint; instrument wait vs execution and test a safe mitigation instead of hiding the stall. | Rehearse install → load → update → backup → verify → restore → reopen on released-style Linux/macOS builds; compare full quad contents and catalog names; test malformed backup, disk-full/interruption, concurrent reader during checkpoint and post-restart recovery. Publish baseline and revised checkpoint p95/p99 on the same pinned workload, explain residual stalls. |
+| L4 · Standalone release gate | After S5 and S6, tie the full workflow to the existing CLI/C++ core and optional local HTTP/SDK: scoped SHACL validation and atomic rejection, shortest paths and bounded neighbors with RDF edges, and the workbench. | One scripted demo and CI job from a clean install: load, list graphs, query/plan, commit/rollback, validate, find a path and expand a node, export, backup and restore. Link test commit, results and remaining limitations in a single standalone acceptance summary. Do not mark the gate complete based only on documentation. |
+
+Scope: RDF/SPARQL first; no wholesale Cypher/openCypher compatibility, clustered
+deployment or generic graph analytics in this gate. The [SPARQL family overview](https://www.w3.org/TR/sparql11-overview/)
+separates query/update from federation, entailment and service description.
+Document their tested support explicitly; remote `SERVICE` and unrestricted
+network `LOAD`, full SHACL Core, and broad RDFS/OWL reasoning are not implied by
+passing the core gate. Preserve explicit source mapping for local `LOAD`; keep
+the existing trusted-local HTTP deployment boundary.
+
 ## Roadmap after v0.1.0
 
-The P0–P5 acceptance record below belongs to [v0.1.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0), commit `7318cd2f`. Work through the following milestones in order. Each row stays open until the implementation, tests and evidence are available on main. Benchmark reports must identify hardware, software revisions, data sources and measurement commands.
+The P0–P5 acceptance record below belongs to [v0.1.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.1.0), commit `7318cd2f`. Follow the standalone-first implementation order above. Each row stays open until the implementation, tests and evidence are available on main. Benchmark reports must identify hardware, software revisions, data sources and measurement commands.
 
 | Milestone | Deliverable | Acceptance |
 | --- | --- | --- |
