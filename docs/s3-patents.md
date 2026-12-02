@@ -164,3 +164,29 @@ the checkpoint for verification. Each duration includes the result bag check.
 These operations do different work; the reported transport identifies the
 two HTTP measurements and the native Oxigraph measurement. The workflow
 archives `mutations.json`, `checkpoint.json` and `reference-maintenance.json`.
+
+## Same-host reads, sustained updates and recovery at 1d9ccc33
+
+The [unmodified Actions archive](benchmarks/s3/1d9ccc33-read-write.zip) for
+[1d9ccc33](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46786400004)
+has SHA-256 `4392f799c344e43dfe87d8f51018716b99cc10679dbbb2ba11a09cd33b13796c`.
+It includes native and HTTP cold/warm samples, import and storage results,
+every sustained transaction duration, restart timings and recovery digests
+from the same host. Warm HTTP p95 values below include JSON decoding.
+The edit rate in each row applies to inserts and deletes separately.
+
+| Triples | Engine | Point p95 (ms) | Star p95 (ms) | Three-hop p95 (ms) | Inserts/s and deletes/s | Restart to correct read (ms) |
+|---|---|---:|---:|---:|---:|---:|
+| 1M | TripleBit | 1.135 | 4.389 | 2.032 | 103.45 | 1235.3 |
+| 1M | Jena | 10.219 | 23.881 | 12.678 | 9297.67 | 976.2 |
+| 1M | Oxigraph | 0.447 | 2.266 | 0.475 | 3565.04 | 1917.5 |
+| 10M | TripleBit | 1.201 | 1.578 | 2.835 | 97.13 | 1327.9 |
+| 10M | Jena | 9.848 | 11.137 | 14.676 | 8601.42 | 1050.0 |
+| 10M | Oxigraph | 0.340 | 0.456 | 0.624 | 4292.04 | 2625.2 |
+
+All six reopened graphs matched the independent full-content digest. This
+left 999,936 and 9,999,936 rows at the two scales after the final batch.
+The separate TripleBit WAL checkpoint took 2.270 s and 11.895 s. Among
+20 and 57 overlapping HTTP point reads, p99 reached 2.251 s and 11.845 s.
+At these sample counts nearest-rank p99 is the longest observed request.
+Reopening each checkpoint verified 995,904 and 9,995,904 rows respectively.

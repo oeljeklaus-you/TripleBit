@@ -21,7 +21,7 @@ S1 已在 [ac3bb5dc](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46
 
 S2 已在 [fd4c135e](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46770529956) 通过验收。HTTP SELECT 按 Accept 协商标准 JSON，覆盖未绑定、带类型、带语言标签和空白节点的绑定。托管数据集 CLI 支持 Turtle、N-Quads、TriG 导入导出，往返测试核对术语词形、跨图共享空白节点、TriG 空命名图和导入失败的原子性。托管 HTTP 在同一目录快照上执行跨图 SPARQL 查询和原子更新。Graph Store Protocol 可读取、替换、追加和删除默认图或命名图，协商 Turtle/N-Triples，接受文档列明的 RDF 上传格式，并验证错误替换后旧图保持完整。CI 还运行原版 RDF4J 5.3.2 `SPARQLRepository`，写入两个命名图、跨图 JOIN、替换一图并确认另一图内容不变。
 
-S3 进行中。在 [d8a50409](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46782697494)，TripleBit、Jena TDB2 和 Oxigraph 在 100 万与 1,000 万条去重专利引用上均通过导入条数、点查、星形和三跳查询的结果多重集校验。[六组导入原始记录](benchmarks/s3/d8a50409-imports.json) 给出同机耗时、逻辑字节数、磁盘分配字节数和进程峰值 RSS。复现步骤与负载范围见[基准说明](s3-patents.md)。[190b8894 原生查询记录](benchmarks/s3/190b8894-native.zip) 包含两个规模、三个引擎、三种查询各自的 20 次冷读与 100 次热读原始耗时及 p50/p95。HTTP 查询延迟、持续增删、检查点期间读 p99、重启与恢复内容仍待发布实测记录。
+S3 进行中。在 [d8a50409](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46782697494)，TripleBit、Jena TDB2 和 Oxigraph 在 100 万与 1,000 万条去重专利引用上均通过导入条数、点查、星形和三跳查询的结果多重集校验。[六组导入原始记录](benchmarks/s3/d8a50409-imports.json) 给出同机耗时、逻辑字节数、磁盘分配字节数和进程峰值 RSS。复现步骤与负载范围见[基准说明](s3-patents.md)。[190b8894 原生查询记录](benchmarks/s3/190b8894-native.zip) 包含两个规模、三个引擎、三种查询各自的 20 次冷读与 100 次热读原始耗时及 p50/p95。[1d9ccc33 同机原始记录](benchmarks/s3/1d9ccc33-read-write.zip) 包含三个引擎的原生和 HTTP 冷热读、持续增删、重启及恢复后全量内容哈希，以及 TripleBit WAL 检查点期间读 p99。Jena 和 Oxigraph 维护期间的读延迟对照仍待核验。
 
 v0.2、v0.3 分别在对应测试提交上发布验收汇总。根据实测容量和可用性需求再评估只读副本、按时间点恢复和分片。
 
