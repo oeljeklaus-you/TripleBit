@@ -29,6 +29,8 @@ S1 accepted at [ac3bb5dc](https://github.com/oeljeklaus-you/TripleBit/actions/ru
 
 S2 accepted at [fd4c135e](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46770529956). HTTP SELECT negotiates SPARQL Results JSON, including unbound, typed, language-tagged and blank-node bindings. The managed CLI imports and exports Turtle, N-Quads and TriG; round trips check lexical terms, shared blanks, empty named TriG blocks and atomic failure. Managed HTTP captures the complete IRI-named graph catalog for SPARQL queries and atomic updates. The Graph Store Protocol reads, replaces, appends and deletes default or named graphs, negotiates Turtle/N-Triples, accepts the documented RDF upload types and preserves the prior graph after malformed replacements. CI also runs the stock RDF4J 5.3.2 `SPARQLRepository`: it writes two named graphs, joins across them, replaces one and verifies the other remains intact.
 
+S3 is in progress. At [d8a50409](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46782697494), TripleBit, Jena TDB2 and Oxigraph matched the reference counts and point, star and three-hop result bags on 1M and 10M distinct patent citations. The [six raw import observations](benchmarks/s3/d8a50409-imports.json) record elapsed time, logical and allocated bytes, and peak process RSS on one host. See the [commands and workload limits](s3-patents.md). Query latency, sustained edits, checkpoint read p99 and verified restart remain open until their raw measurements are published.
+
 Publish the v0.2 and v0.3 acceptance summaries against their tested commits. Reassess read replicas, point-in-time recovery and partitioning when measured capacity or availability needs justify them.
 
 ## Priorities
