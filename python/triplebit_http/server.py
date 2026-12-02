@@ -105,11 +105,14 @@ class Endpoint(HTTPServer):
     request_queue_size = 64
 
     def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
-                 workers=4, queue_size=16, dataset=False):
+                 workers=4, queue_size=16, dataset=False, dataset_disk_reads=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.dataset = dataset
+        if dataset_disk_reads and not dataset:
+            raise ValueError("dataset disk reads require a managed dataset")
+        self.dataset_disk_reads = dataset_disk_reads
         self.metrics = Metrics()
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
@@ -276,10 +279,12 @@ class Endpoint(HTTPServer):
             if child is None or child.poll() is not None:
                 if child is not None:
                     self._close_child(child)
-                child = subprocess.Popen(
-                    [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
-                     str(self.snapshot), "--memory-mib", str(self.memory_mib),
-                     "--timeout-ms", str(self.timeout_ms)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                args = [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
+                        str(self.snapshot), "--memory-mib", str(self.memory_mib),
+                        "--timeout-ms", str(self.timeout_ms)]
+                if self.dataset_disk_reads:
+                    args.extend(("--graph-memory-mib", str(self.memory_mib)))
+                child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 self._children[owner] = child
         if control is not None:
             control.attach(child)
@@ -698,9 +703,13 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--queue-size", type=int, default=16)
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
+    parser.add_argument("--dataset-disk-reads", action="store_true",
+                        help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
     args = parser.parse_args()
+    if args.dataset_disk_reads and not args.dataset:
+        parser.error("--dataset-disk-reads requires --dataset")
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
-                  args.timeout_ms, args.workers, args.queue_size, args.dataset) as server:
+                  args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

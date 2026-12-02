@@ -474,6 +474,15 @@ def managed_dataset(binary, directory):
         assert Client(url).query("ASK { GRAPH <urn:one> { <urn:a> <urn:p> <urn:b> } }")
         expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
 
+    with serving(binary, dataset, True, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        assert client.query(query) == Table(("end",), (("<urn:d>",),))
+        client.update("CLEAR GRAPH <urn:two>; INSERT DATA { GRAPH <urn:two> { <urn:b> <urn:q> <urn:e> } }")
+        assert client.query(query) == Table(("end",), (("<urn:e>",),))
+        subprocess.run([binary, "dataset-checkpoint", dataset], check=True)
+        subprocess.run([binary, "dataset-vacuum", dataset], check=True)
+        assert client.query(query) == Table(("end",), (("<urn:e>",),))
+
 
 def managed_writer_isolation(binary, directory):
     from triplebit_http import Client

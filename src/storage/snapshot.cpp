@@ -782,7 +782,9 @@ struct Snapshot {
     }
 
     static void expose_dataset_blanks(Graph& graph, const DatasetBlanks& blanks) {
-        graph.translate_blanks([&](auto label) { return blanks.visible(label); });
+        // Indexed views keep physical labels in their immutable dictionaries;
+        // disk lexical reads/lookups translate only the labels they use.
+        if (!graph.on_disk()) graph.translate_blanks([&](auto label) { return blanks.visible(label); });
         graph.visible_blanks_ = blanks;
     }
 
@@ -2606,6 +2608,30 @@ void DatasetStore::create(const std::filesystem::path& directory, const Dataset&
 
 Dataset DatasetStore::open(const std::filesystem::path& directory) {
     return begin(directory).view();
+}
+
+Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    if (graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    const auto open_graph = [&](const detail::DatasetGraph& entry) {
+        const auto path = detail::dataset_base(root, entry);
+        auto journal = detail::dataset_journal(root, entry, graph_workspace);
+        auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(path, graph_workspace, journal));
+        detail::scope_dataset_statistics(journal, entry);
+        detail::Snapshot::load_statistics(*graph, path, journal);
+        detail::Snapshot::expose_dataset_blanks(*graph, entry.blanks);
+        return Store(std::move(graph));
+    };
+    Dataset result(open_graph(head.graphs.at("")));
+    for (const auto& [name, entry] : head.graphs) {
+        if (!name.empty()) result.add_graph(name, open_graph(entry));
+    }
+    // The view owns open base index descriptors and all replayed WAL state.
+    // Vacuum may safely reclaim an old generation after this short pin.
+    return result;
 }
 
 std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {

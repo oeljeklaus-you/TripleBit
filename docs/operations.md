@@ -221,6 +221,27 @@ and checkpoints the source, then compares every restored triple. The release
 job publishes the validated archive, wheel and checksums after the build
 and sanitizer jobs pass.
 
+## Disk-indexed reads for managed datasets
+
+```sh
+triplebit dataset-query data/managed query.rq --graph-memory-mib 64
+triplebit dataset-profile data/managed query.rq --graph-memory-mib 64
+```
+
+Use the same option with `dataset-explain`, or call
+`DatasetStore::open_disk(directory, graph_workspace)` from C++ with a
+budget in bytes. A read captures one catalog and opens the referenced
+graph indexes before yielding the view. The opened view still answers
+from that generation if a later checkpoint or vacuum removes old files.
+Blank-node identities are translated consistently across graphs. CLI and
+HTTP result conventions are unchanged.
+
+The budget is per graph, not a process memory cap. Large committed WAL
+overlays can exceed the workspace; checkpoint or increase the budget.
+The catalog and file descriptor count still grow with the graph count.
+See [the HTTP option](http.md) for managed services. Exports and SPARQL
+transaction updates are unchanged.
+
 ## Concurrent managed graph edits
 
 Use `dataset-transaction` with an explicit raw-edit script to prepare changes

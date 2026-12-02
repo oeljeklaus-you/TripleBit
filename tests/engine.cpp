@@ -2074,6 +2074,11 @@ void managed_shared_blanks() {
     require(raw.apply("<b>", collision, Store::Edit::Insert) == 1 && raw.commit().inserted == 1,
             "a local raw label can spell the storage encoding of a different node");
     const auto captured = dataset_contents(DatasetStore::open(root));
+    require_error([&] { DatasetStore::open_disk(root, 64 * 1024); },
+                  "an undersized disk read fails instead of falling back to the eager reader");
+    const auto disk_view = DatasetStore::open_disk(root, 1024 * 1024);
+    require(dataset_contents(disk_view) == captured && disk_view.ask(connected),
+            "disk-indexed views preserve shared and separately scoped blank identities");
     const auto archive = temp.path / "archive", restored = temp.path / "restored", copy = temp.path / "copy";
     DatasetStore::backup(root, archive);
     DatasetStore::restore(archive, restored);
@@ -2095,6 +2100,13 @@ void managed_shared_blanks() {
     recreated.apply("<a>", native, Store::Edit::Insert);
     recreated.commit();
     require(!DatasetStore::open(root).ask(connected), "a recreated graph has a fresh namespace for raw labels");
+    DatasetStore::checkpoint(root);
+    require(DatasetStore::vacuum(root) != 0, "vacuum can unlink superseded indexed files");
+    const auto current = DatasetStore::open_disk(root, 1024 * 1024);
+    require(dataset_contents(current) == dataset_contents(DatasetStore::open(root)) && !current.ask(connected),
+            "fresh disk views see the current graph catalog after checkpoint and vacuum");
+    require(dataset_contents(disk_view) == captured && disk_view.ask(connected),
+            "pinned indexed view keeps old graph data and WAL state after checkpoint and vacuum");
 }
 
 void managed_implicit_graphs() {

@@ -39,6 +39,16 @@ writes receive HTTP 503 (`busy`) with `Retry-After: 1`. A backlog of admitted
 writes cannot occupy the read workers; this does not bypass the global
 connection cap, parsing, or storage-level waits. Single-worker and read-only
 configurations keep their original worker allocation.
+
+For larger managed datasets, start the service with `--dataset --dataset-disk-reads`
+to query each committed graph via its disk index rather than opening entire
+graph payloads in memory. `--memory-mib` applies per graph in this mode;
+catalog size, output buffers, scratch files and OS caches are separate.
+Each query captures one catalog; concurrent writes and checkpoints do not
+mix versions inside that query.
+Slow scans still have to read their matching data. This switch does not
+change the update path or the default managed reader.
+
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,

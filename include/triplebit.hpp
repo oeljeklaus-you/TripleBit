@@ -445,6 +445,9 @@ public:
     class Transaction;
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
+    // Pin one catalog and open its graphs through their disk indexes.
+    // The workspace is per graph; the catalog and OS cache are separate.
+    static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace);
     struct GraphInfo {
         std::string name;  // Empty for the default graph.
         std::uint64_t triples = 0;

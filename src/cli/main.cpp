@@ -40,9 +40,9 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
-        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv]\n"
-        << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>]\n"
-        << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
+        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -262,7 +262,7 @@ enum class MaintenanceDetail { None, Timing, Progress };
 
 struct QueryOptions {
     std::size_t threads = 1;
-    std::size_t memory = 0;
+    std::size_t memory = 0, graph_workspace = 0;
     bool timing = false, progress = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
@@ -272,7 +272,8 @@ struct QueryOptions {
 };
 
 QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false,
-                           bool allow_format = false, MaintenanceDetail maintenance = MaintenanceDetail::None) {
+                           bool allow_format = false, MaintenanceDetail maintenance = MaintenanceDetail::None,
+                           bool allow_managed_disk = false) {
     QueryOptions options;
     bool has_threads = false;
     for (int i = first; i < argc; ++i) {
@@ -297,6 +298,10 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             constexpr std::size_t mib = 1024 * 1024;
             options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
                                                   "expected a positive --memory-mib value");
+        } else if (allow_managed_disk && option == "--graph-memory-mib" && options.graph_workspace == 0) {
+            constexpr std::size_t mib = 1024 * 1024;
+            options.graph_workspace = mib * number_option(argv[i + 1],
+                std::numeric_limits<std::size_t>::max() / mib, "expected a positive --graph-memory-mib value");
         } else if (allow_format && option == "--format" && options.format == QueryOptions::Format::Native) {
             const std::string_view value = argv[i + 1];
             if (value == "csv") options.format = QueryOptions::Format::Csv;
@@ -948,7 +953,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 }
             } else {
                 const auto query = triplebit::parse_query(request);
-                const auto dataset = managed ? triplebit::DatasetStore::open(path) : triplebit::Dataset(reader->view());
+                const auto dataset = !managed ? triplebit::Dataset(reader->view()) : options.graph_workspace ?
+                    triplebit::DatasetStore::open_disk(path, options.graph_workspace) : triplebit::DatasetStore::open(path);
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     result = protocol_query(dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
@@ -990,7 +996,9 @@ int main(int argc, char** argv) {
             triples.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
             graph.select(triples, print_triple);
         } else if ((command == "protocol-worker" || command == "dataset-protocol-worker") && argc >= 3) {
-            protocol_worker(argv[2], query_options(argc, argv, 3, true), command == "dataset-protocol-worker");
+            const bool managed = command == "dataset-protocol-worker";
+            protocol_worker(argv[2], query_options(argc, argv, 3, true, false, false,
+                                                   MaintenanceDetail::None, managed), managed);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {
@@ -1211,7 +1219,8 @@ int main(int argc, char** argv) {
             const bool profiling = command == "profile" || command == "dataset-profile";
             const bool managed = command.starts_with("dataset-");
             const auto options = query_options(argc, argv, 4, true, false,
-                                               command == "query" || command == "dataset-query");
+                                               command == "query" || command == "dataset-query",
+                                               MaintenanceDetail::None, managed);
             if (explaining && options.timeout.count() != 0) {
                 throw std::invalid_argument("--timeout-ms applies to query and profile");
             }
@@ -1222,7 +1231,8 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument(std::string(command) +
                     " opens the complete managed dataset in memory and does not accept snapshot overrides");
             auto graph = managed ? triplebit::Store{} : open_for_query(argv[2], options);
-            auto store = managed ? triplebit::DatasetStore::open(argv[2]) : triplebit::Dataset(graph);
+            auto store = !managed ? triplebit::Dataset(graph) : options.graph_workspace ?
+                triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace) : triplebit::DatasetStore::open(argv[2]);
             for (const auto& [name, path] : options.named_graphs) {
                 store.add_graph(name, open_for_query(path.c_str(), options));
             }

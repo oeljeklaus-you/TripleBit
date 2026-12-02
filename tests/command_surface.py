@@ -512,6 +512,16 @@ def checked(binary, root):
         "INSERT <urn:right> large.nt\nCOMMIT\n", code=1, error="memory budget exceeded by input term")
     assert tx_head.read_bytes() == head and run("dataset-export", "tx-data", "nquads") == before
 
+    # Disk-indexed reads cover the same RDF bindings and only change how graphs are opened.
+    for query in (staged, 'SELECT ?s ?o { GRAPH ?g { ?s ?p ?o } } ORDER BY ?s ?o',
+                  'SELECT ?s FROM <urn:left> FROM <urn:right> { ?s ?p ?o } ORDER BY ?s',
+                  'CONSTRUCT { ?s <urn:p> ?o } WHERE { GRAPH <urn:right> { ?s <urn:label> ?o } }'):
+        args = ("dataset-query", "tx-data", "-")
+        assert run(*args, data=query) == run(*args, "--graph-memory-mib", "1", data=query)
+    run("dataset-explain", "tx-data", "-", "--graph-memory-mib", "1", data=staged)
+    assert run("dataset-profile", "tx-data", "-", "--graph-memory-mib", "1", data=staged) == "true\n"
+    run("query", "db.tb", "-", "--graph-memory-mib", "1", data="ASK {}", code=1, error="--graph-memory-mib")
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

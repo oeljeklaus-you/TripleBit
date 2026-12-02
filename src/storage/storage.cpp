@@ -188,6 +188,13 @@ Id Graph::lookup(std::string_view term) const {
     const auto normalized = canonical_terms_ ? canonical_term(term) : std::nullopt;
     if (normalized) term = *normalized;
     if (disk_) {
+        std::string physical;
+        if (visible_blanks_ && term.starts_with("_:")) {
+            const auto label = term.substr(2);
+            if (!label.starts_with(visible_blanks_->origin) && visible_blanks_->escape.empty()) return 0;
+            physical = visible_blanks_->storage(label);
+            term = physical;
+        }
         if (const auto local = wal_terms_.find(term)) return static_cast<Id>(disk_->count(Disk::Terms) + local);
         return disk_->lookup(term);
     }
@@ -250,6 +257,8 @@ void Graph::read_term(Id id, std::pmr::string& term) const {
     const auto base = disk_->count(Disk::Terms);
     if (id <= base) disk_->read_term(id, term);
     else wal_terms_.read(static_cast<Id>(id - base), term);
+    if (visible_blanks_ && term.starts_with("_:"))
+        term.assign(visible_blanks_->visible(std::string_view(term).substr(2)));
 }
 
 Id Graph::intern(const std::string& term) {
