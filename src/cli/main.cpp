@@ -34,7 +34,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
-        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml]\n"
+        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
@@ -52,7 +52,7 @@ void usage(std::ostream& out) {
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
-        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>] [--format csv|xml]\n"
+        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>] [--format csv|xml|json|tsv]\n"
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  Query, sparql-update and transaction accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
@@ -254,7 +254,7 @@ struct QueryOptions {
     std::size_t memory = 0;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
-    enum class Format { Native, Csv, Xml } format = Format::Native;
+    enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
@@ -280,7 +280,9 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             const std::string_view value = argv[i + 1];
             if (value == "csv") options.format = QueryOptions::Format::Csv;
             else if (value == "xml") options.format = QueryOptions::Format::Xml;
-            else throw std::invalid_argument("expected --format csv or xml");
+            else if (value == "json") options.format = QueryOptions::Format::Json;
+            else if (value == "tsv") options.format = QueryOptions::Format::Tsv;
+            else throw std::invalid_argument("expected --format csv, xml, json or tsv");
         } else if (allow_threads && option == "--join" && !options.join) {
             using Algorithm = triplebit::Store::JoinAlgorithm;
             const std::string_view value = argv[i + 1];
@@ -541,6 +543,90 @@ void print_xml(const triplebit::Dataset& store, const triplebit::Query& query,
         if (!std::cout) throw std::runtime_error("output write failed");
     }, threads, stop);
     std::cout << "</results></sparql>";
+}
+
+void print_tsv(const triplebit::Dataset& store, const triplebit::Query& query,
+               std::size_t threads, std::stop_token stop) {
+    if (query.form != triplebit::Query::Form::Select)
+        throw std::invalid_argument("--format tsv requires SELECT");
+    for (std::size_t i = 0; i < query.projection.size(); ++i)
+        std::cout << (i ? "\t?" : "?") << query.projection[i];
+    std::cout << '\n';
+    store.select(query, [&](const triplebit::Store::Row& row) {
+        print_row(row);
+        if (!std::cout) throw std::runtime_error("output write failed");
+    }, threads, stop);
+}
+
+void json_string(std::ostream& out, std::string_view value) {
+    constexpr std::string_view hex = "0123456789abcdef";
+    out.put('"');
+    for (const unsigned char byte : value) {
+        switch (byte) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (byte < 0x20) out << "\\u00" << hex[byte >> 4] << hex[byte & 0x0f];
+                else out.put(static_cast<char>(byte));
+        }
+    }
+    out.put('"');
+}
+
+void print_json(const triplebit::Dataset& store, const triplebit::Query& query,
+                std::size_t threads, std::stop_token stop) {
+    using Form = triplebit::Query::Form;
+    using namespace triplebit::detail;
+    if (query.form == Form::Ask) {
+        std::cout << (store.ask(query, threads, stop) ? "{\"head\":{},\"boolean\":true}\n"
+                                                     : "{\"head\":{},\"boolean\":false}\n");
+        return;
+    }
+    if (query.form != Form::Select)
+        throw std::invalid_argument("--format json requires SELECT or ASK");
+    std::cout << "{\"head\":{\"vars\":[";
+    for (std::size_t i = 0; i < query.projection.size(); ++i) {
+        if (i) std::cout.put(',');
+        json_string(std::cout, query.projection[i]);
+    }
+    std::cout << "]},\"results\":{\"bindings\":[";
+    const auto decode = [](std::string_view value) { return unescape(value, std::pmr::get_default_resource()); };
+    bool first_row = true;
+    store.select(query, [&](const triplebit::Store::Row& row) {
+        if (row.size() != query.projection.size()) throw std::logic_error("wrong JSON binding count");
+        if (!first_row) std::cout.put(',');
+        first_row = false;
+        std::cout.put('{');
+        bool first_binding = true;
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            if (row[i].empty()) continue;
+            const auto rdf = rdf_value(row[i]);
+            if (rdf.kind == RdfKind::Invalid) throw std::logic_error("invalid RDF binding");
+            const auto type = rdf.kind == RdfKind::Iri ? "uri" : rdf.kind == RdfKind::Blank ? "bnode" : "literal";
+            if (!first_binding) std::cout.put(',');
+            first_binding = false;
+            json_string(std::cout, query.projection[i]);
+            std::cout << ":{\"type\":\"" << type << "\",\"value\":";
+            if (rdf.kind == RdfKind::Blank) json_string(std::cout, rdf.lexical);
+            else json_string(std::cout, decode(rdf.lexical));
+            if (!rdf.language.empty()) {
+                std::cout << ",\"xml:lang\":";
+                json_string(std::cout, rdf.language);
+            } else if (!rdf.datatype.empty()) {
+                std::cout << ",\"datatype\":";
+                json_string(std::cout, decode(rdf.datatype));
+            }
+            std::cout.put('}');
+        }
+        std::cout.put('}');
+        if (!std::cout) throw std::runtime_error("output write failed");
+    }, threads, stop);
+    std::cout << "]}}";
 }
 
 void print_query(const triplebit::Dataset& store, const triplebit::Query& query,
@@ -954,6 +1040,8 @@ int main(int argc, char** argv) {
                             switch (options.format) {
                                 case QueryOptions::Format::Csv: print_csv(store, query, threads, stop); break;
                                 case QueryOptions::Format::Xml: print_xml(store, query, threads, stop); break;
+                                case QueryOptions::Format::Json: print_json(store, query, threads, stop); break;
+                                case QueryOptions::Format::Tsv: print_tsv(store, query, threads, stop); break;
                                 case QueryOptions::Format::Native: print_query(store, query, threads, stop); break;
                             }
                         }

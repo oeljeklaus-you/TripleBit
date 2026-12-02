@@ -100,6 +100,9 @@ def checked(binary, root):
     plan = run("dataset-explain", "data", "-", data=cross_graph)
     assert "scope=managed-dataset query_executed=false" in plan and "strategy=algebra" in plan
     assert run("dataset-query", "data", "-", "--format", "csv", data=cross_graph) == "s,value\nurn:x,urn:z\n"
+    assert run("dataset-query", "data", "-", "--format", "tsv", data=cross_graph) == "?s\t?value\n<urn:x>\t<urn:z>\n"
+    assert run("dataset-query", "data", "-", "--format", "json", data="ASK {}") == '{"head":{},"boolean":true}\n'
+    run("dataset-query", "data", "-", "--format", "tsv", data="ASK {}", code=1, error="requires SELECT")
     xml = run("dataset-query", "data", "-", "--format", "xml", data=cross_graph)
     assert '<binding name="value"><uri>urn:z</uri></binding>' in xml
     run("dataset-query", "data", "-", "--format", "xml", code=1, error="requires SELECT or ASK",

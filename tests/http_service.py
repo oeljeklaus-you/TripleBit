@@ -273,6 +273,16 @@ def result_formats(binary, directory):
         assert rows[1] == {"s": {"type": "uri", "value": "urn:a"},
                            "label": {"type": "literal", "value": "café\n\t北", "xml:lang": "fr"}}
         assert all("unbound" not in row for row in rows)
+        for opt, accept, payload in (("json", media, body), ("tsv", "text/tab-separated-values",
+                                                           ask(query, "text/tab-separated-values")[1])):
+            for memory in ([], ["--memory-mib", "1"]):
+                cmd = [binary, "query", str(db), "-", "--format", opt, *memory]
+                cli = subprocess.run(cmd, input=query.encode(), check=True, capture_output=True)
+                assert cli.stdout == payload, (cmd, accept, cli.stdout, payload)
+        for query_ask in ("ASK {}", "ASK { ?s <urn:missing> ?o }"):
+            cli = subprocess.run([binary, "query", str(db), "-", "--format", "json"],
+                                 input=query_ask.encode(), check=True, capture_output=True)
+            assert cli.stdout == ask(query_ask, media)[1]
         assert ask(query, media + ";q=0, */*;q=1")[0] == "text/tab-separated-values"
         assert json.loads(ask("SELECT ?s { ?s <urn:absent> ?x }", media)[1])["results"] == {"bindings": []}
         csv_media = "text/csv"

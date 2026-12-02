@@ -694,6 +694,11 @@ bindings or boolean as HTTP XML. It preserves datatype and language tags.
 An XML 1.0 unrepresentable value aborts with a nonzero exit; as with a
 timeout, discard any partial CLI stream from a failed command.
 
+Use `--format json` for [SPARQL Results JSON](https://www.w3.org/TR/sparql11-results-json/)
+on SELECT or ASK, and `--format tsv` for SELECT with a question-mark variable
+header and preserved RDF term syntax. Without a format flag the legacy CLI
+output remains unchanged. Non-tabular graph results remain N-Triples.
+
 For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
 without executing the query, or `triplebit dataset-profile data join.rq`
 to execute it once. Each command opens the managed dataset in memory

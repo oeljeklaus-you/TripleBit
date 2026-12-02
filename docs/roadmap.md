@@ -83,7 +83,8 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-Continue L2 format and protocol interoperability evidence. SELECT CSV
-is available on CLI and HTTP. Next add and verify XML results, media
-negotiation, errors and large-result behavior. Keep the old on-disk format
+Continue L2 format and protocol interoperability evidence. CLI and HTTP
+now offer the same SELECT CSV/TSV and SELECT/ASK JSON/XML encodings. Next
+pin result-format manifests, test media negotiation and machine-readable
+errors, and deliver bounded exports beyond the interactive cap. Keep the old on-disk format
 and trusted-local HTTP boundary unless a separately reviewed design changes them.
