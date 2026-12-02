@@ -223,11 +223,11 @@ def checked(binary, root):
     stdout, events = compact("--memory-mib", "1")
     assert stdout == f"checkpointed\t{count} graphs\n"
     assert [event["phase"] for event in events] == [
-        "waiting_for_lock", "started", *(["graph_staged"] * count), "publishing", "complete"]
+        "waiting_for_lock", "started", *(["graph_staged"] * count), "waiting_to_publish", "publishing", "complete"]
     assert events[0] == {"phase": "waiting_for_lock", "staged_graphs": 0, "total_graphs": 0}
     assert events[1] == {"phase": "started", "staged_graphs": 0, "total_graphs": count}
-    assert [event["graph"] for event in events[2:-2]] == graphs
-    assert [event["staged_graphs"] for event in events[2:-2]] == list(range(1, count + 1))
+    assert [event["graph"] for event in events[2:-3]] == graphs
+    assert [event["staged_graphs"] for event in events[2:-3]] == list(range(1, count + 1))
     assert all(event["total_graphs"] == count for event in events[1:])
     assert events[-1]["staged_graphs"] == count
     noop, noop_events = compact()

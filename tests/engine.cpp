@@ -2462,14 +2462,15 @@ void managed_dataset_vacuum() {
     require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && busy, "active reader blocks cross-process vacuum");
     crash_at(RecoveryStage::DatasetVacuumUnlinked, [&] { DatasetStore::vacuum(root); });
     require(count() == before - 1 && DatasetStore::open(root).ask(both), "interrupted vacuum preserves committed data");
-    // Two old bases, two checkpointed deltas, two unpublished deltas and two temporary files.
+    // Two old bases, two checkpointed deltas, two unpublished deltas, two staged
+    // checkpoint files from the interrupted compaction, and one temporary HEAD.
     using Phase = DatasetStore::VacuumProgress::Phase;
     std::vector<Phase> progress;
     const auto removed = DatasetStore::vacuum(root, [&](const auto& event) {
         progress.push_back(event.phase);
         if (event.phase == Phase::Reclaiming) throw std::runtime_error("observer stopped");
     });
-    require(removed == 7 && count() == before - 8 && DatasetStore::vacuum(root) == 0 &&
+    require(removed == 8 && count() == before - 9 && DatasetStore::vacuum(root) == 0 &&
             progress == std::vector<Phase>{Phase::WaitingForWriter, Phase::CheckingReaders, Phase::Verifying,
                                           Phase::GraphVerified, Phase::GraphVerified, Phase::Reclaiming},
             "vacuum safely retries reclamation even when the progress observer fails");
@@ -2666,6 +2667,68 @@ void managed_dataset_checkpoint() {
                 progress == std::vector<Phase>{Phase::WaitingForLock, Phase::Started, Phase::GraphStaged} &&
                 DatasetStore::open(root).ask(parse("ASK { <urn:later> <urn:p> <urn:new> }")),
                 "an observer failure stops reporting without aborting checkpoint publication");
+    }
+}
+
+void managed_checkpoint_allows_concurrent_commits() {
+    using namespace triplebit;
+    using Phase = DatasetStore::CheckpointProgress::Phase;
+    using namespace std::chrono_literals;
+    for (const bool same_graph : {false, true}) {
+        const TempDirectory temp;
+        const auto root = temp.path / "dataset";
+        Dataset initial(Store{});
+        initial.add_graph("<urn:other>", Store{});
+        DatasetStore::create(root, initial);
+        const auto insert = [&](const char* graph, const char* triple) {
+            auto tx = DatasetStore::begin_graph_edits(root, 1024 * 1024);
+            std::istringstream input(triple);
+            tx.apply(graph, input, Store::Edit::Insert);
+            return tx.commit().inserted;
+        };
+        require(insert("", "<urn:initial> <urn:p> <urn:value> .") == 1, "initial WAL for managed checkpoint");
+        const auto query = parse(same_graph ? "ASK { <urn:new> <urn:p> <urn:value> }" :
+                                              "ASK { GRAPH <urn:other> { <urn:new> <urn:p> <urn:value> } }");
+        const auto pinned = DatasetStore::open_disk(root, 1024 * 1024);
+        std::promise<void> at_stage, release;
+        auto staged = at_stage.get_future();
+        auto resume = release.get_future();
+        bool paused = false;
+        unsigned retries = 0;
+        auto checkpoint = std::async(std::launch::async, [&] {
+            return DatasetStore::checkpoint(root, 1024 * 1024, [&](const auto& event) {
+                if (event.phase == Phase::Retrying) ++retries;
+                if (event.phase != Phase::GraphStaged || paused) return;
+                paused = true;
+                at_stage.set_value();
+                resume.wait();
+            });
+        });
+        if (staged.wait_for(5s) != std::future_status::ready) {
+            release.set_value();
+            checkpoint.get();
+            require(false, "managed checkpoint never staged");
+        }
+        auto writer = std::async(std::launch::async, [&] {
+            if (!vacuum_busy(root)) return false;
+            return insert(same_graph ? "" : "<urn:other>", "<urn:new> <urn:p> <urn:value> .") == 1 &&
+                   DatasetStore::open_disk(root, 1024 * 1024).ask(query);
+        });
+        const bool completed_while_staged = writer.wait_for(5s) == std::future_status::ready;
+        release.set_value();
+        require(writer.get() && completed_while_staged,
+                "a managed writer and reader finish before checkpoint publication");
+        require(checkpoint.get() == 1 && retries == static_cast<unsigned>(same_graph),
+                "retry only when a staged graph's generation changes");
+        const auto reopened = DatasetStore::open(root);
+        require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
+                !pinned.ask(query), "checkpoint preserves the new commit and the old read snapshot");
+        const auto info = DatasetStore::info(root);
+        require(info[0].wal_segments == 0 && info[1].wal_segments == static_cast<std::size_t>(!same_graph),
+                "checkpoint leaves unrelated WAL pending and compacts touched WAL");
+        for (const auto& entry : std::filesystem::directory_iterator(root))
+            require(!entry.path().filename().string().starts_with(".triplebit-"),
+                    "retry and success both clean their temporary snapshots");
     }
 }
 
@@ -4525,6 +4588,7 @@ int main(int argc, char** argv) {
         managed_shared_blanks();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
+        managed_checkpoint_allows_concurrent_commits();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();
         snapshot_versions();

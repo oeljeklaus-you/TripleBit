@@ -491,14 +491,16 @@ public:
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
     struct CheckpointProgress {
-        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete };
+        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete, Retrying, WaitingToPublish };
         Phase phase;
         std::size_t staged_graphs, total_graphs;
         std::string_view graph; // Only for GraphStaged; empty means the default graph.
     };
-    // Reports progress synchronously. Do not re-enter maintenance from the
-    // observer. The graph view is valid only during its call. If it throws,
-    // reporting is disabled, but checkpoint semantics do not change.
+    // Builds replacements under a reader pin, then takes the writer lock to
+    // validate and publish. If the same graph changed, retries once under the
+    // writer lock. Progress can repeat after Retrying. Do not re-enter the
+    // dataset from the observer. The graph view is valid only during its
+    // call. If the observer throws, reporting stops without affecting compaction.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
                                   const std::function<void(const CheckpointProgress&)>& observer);
     static Transaction begin(const std::filesystem::path& directory);

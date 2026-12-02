@@ -69,13 +69,14 @@ def measure(args, scale, mode):
     query = case["query"].replace("SELECT ?o", "SELECT ?o ?a ?b").rsplit("}", 1)[0]
     query += f". {subject} {predicate} ?a . GRAPH {other} {{ {subject} {predicate} ?b }} }}"
     ready = [Event(), Event()]
-    maintenance, finished = Event(), Event()
+    maintenance, checkpoint_finished, finished = Event(), Event(), Event()
     epoch = clock()
 
     def read(url, idx):
         client = Client(url, timeout=60)
         samples = []
-        while len(samples) < args.reads or (not finished.is_set() and len(samples) < args.reads * 40):
+        while len(samples) < args.reads or (not (finished.is_set() and checkpoint_finished.is_set())
+                                            and len(samples) < args.reads * 40):
             begin = clock() - epoch
             ready[idx].set()
             result, retries = with_busy_retry(lambda: client.query(query))
@@ -88,7 +89,7 @@ def measure(args, scale, mode):
             assert not samples or version >= samples[-1]["version"], samples
             samples.append({"start_ns": begin, "duration_ns": clock() - epoch - begin,
                             "version": version, "busy_retries": retries})
-            if not finished.is_set():
+            if not (finished.is_set() and checkpoint_finished.is_set()):
                 time.sleep(0.1)
         # Keep one post-commit read, even when the overlap sample limit was reached.
         assert finished.wait(120), "writer never finished"
@@ -114,7 +115,9 @@ def measure(args, scale, mode):
                     maintenance.set()
             output = task.stdout.read()
             assert task.wait(timeout=5) == 0 and output == "checkpointed\t2 graphs\n", (samples, output)
-        return {"start_ns": begin, "end_ns": clock() - epoch, "stages": samples}
+        end = clock() - epoch
+        checkpoint_finished.set()
+        return {"start_ns": begin, "end_ns": end, "stages": samples}
 
     def write():
         try:
@@ -163,6 +166,13 @@ def measure(args, scale, mode):
               "write": measures(writes), "write_overlap": measures([w for w in writes if overlap(w)]),
               "acknowledged_edits_per_sec": args.commits * 4e9 /
               (writes[-1]["start_ns"] + writes[-1]["duration_ns"] - writes[0]["start_ns"])}
+    initial_staging_end = next((x["offset_ns"] for x in obs["stages"] if x["phase"] == "waiting_to_publish"),
+                               next(x["offset_ns"] for x in obs["stages"] if x["phase"] == "publishing"))
+    result["first_stage_ns"] = initial_staging_end - mid
+    result["checkpoint_retries"] = sum(x["phase"] == "retrying" for x in obs["stages"])
+    result["commits_during_first_stage"] = sum(
+        w["status"] == "committed" and mid <= w["start_ns"] + w["duration_ns"] <= initial_staging_end
+        for w in writes)
     result_path = work / "samples.json"
     result_path.write_text(json.dumps(result, indent=2) + "\n")
     result["reopened_sha256"] = reopen(args.cli, work, db, data, args.commits)

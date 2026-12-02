@@ -158,11 +158,18 @@ bin/triplebit dataset-checkpoint data/managed --memory-mib 64 --progress
 The optional flag writes JSON lines to stderr and leaves the normal
 `checkpointed\tN graphs` summary on stdout. It reports
 `waiting_for_lock`, `started`, one `graph_staged` event per changed graph,
-`publishing`, and `complete`. Each event has `staged_graphs` and
+`waiting_to_publish`, `publishing`, and `complete`. Each event has `staged_graphs` and
 `total_graphs`; the total is not known during lock wait. A graph event's
 `graph` is null for the default graph and otherwise the lexical graph IRI.
-Staged does not mean visible: only one catalog is published, after every
-graph completes. A no-op reports zero graphs and skips publication.
+The first attempt holds a reader pin while it replays and writes snapshots,
+not the writer lock. Readers and transactions can proceed; vacuum refuses to
+run while the checkpoint pins its inputs. The writer lock is taken for
+validation and publication only. Unrelated committed graph changes stay in
+the new catalog. If a compacted graph changed, the stale output is discarded
+and a single retry under the writer lock guarantees progress. A `retrying`
+event precedes a fresh `waiting_for_lock`, `started` and staging sequence;
+that retry already has the writer lock and can still delay writers. Staged does not mean visible: publication
+is atomic across graphs. A no-op reports zero graphs and skips publication.
 
 Run with stderr drained while the command is active. Use the exit code
 and the final `complete` event to distinguish success from incomplete

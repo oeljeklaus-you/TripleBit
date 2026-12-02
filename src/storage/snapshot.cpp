@@ -2304,6 +2304,11 @@ struct DatasetGraph {
     DatasetBlanks blanks{"d" + graph_id(identity) + "_", {}};
 };
 
+bool same_dataset_graph(const DatasetGraph& a, const DatasetGraph& b) {
+    return a.identity == b.identity && a.base == b.base && a.segments == b.segments &&
+           a.blanks.origin == b.blanks.origin && a.blanks.escape == b.blanks.escape;
+}
+
 struct DatasetHead {
     std::string id;
     std::map<std::string, DatasetGraph> graphs;
@@ -2798,49 +2803,99 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
     }
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
-    notify(Phase::WaitingForLock, 0, 0);
-    const detail::SnapshotWriterLock lock(path);
-    auto head = detail::read_dataset_head(path);
-    const auto changed = static_cast<std::size_t>(std::count_if(head.graphs.begin(), head.graphs.end(),
-        [](const auto& item) { return !item.second.segments.empty(); }));
-    notify(Phase::Started, 0, changed);
-    if (changed == 0) {
-        notify(Phase::Complete, 0, 0);
-        return 0;
-    }
+    const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
+        std::optional<detail::SnapshotWriterLock> writer;
+        notify(Phase::WaitingForLock, 0, 0);
+        if (exclusive) writer.emplace(path);
+        // Keep both the captured catalog's components and the staged files
+        // safe from vacuum. Vacuum takes the writer lock first but *does not
+        // wait* for reader pins; this attempt can acquire the writer lock
+        // while holding its pin, just like a managed write transaction.
+        const detail::DatasetReaderLock reader(root);
+        const auto captured = detail::read_pinned_dataset(root, reader);
+        const auto changed = static_cast<std::size_t>(std::count_if(captured.graphs.begin(), captured.graphs.end(),
+            [](const auto& item) { return !item.second.segments.empty(); }));
+        notify(Phase::Started, 0, changed);
+        if (changed == 0) {
+            notify(Phase::Complete, 0, 0);
+            return 0;
+        }
 
-    head.id = detail::dataset_id();
-    std::vector<std::filesystem::path> staged;
-    staged.reserve(changed);
-    try {
-        for (auto& [name, entry] : head.graphs) {
+        struct Replacement {
+            const std::string* name; // Lives in the pinned catalog for the whole attempt.
+            detail::Identity identity;
+            std::unique_ptr<detail::TemporaryPath> temporary;
+        };
+        std::vector<Replacement> staged;
+        staged.reserve(changed);
+        for (const auto& [name, entry] : captured.graphs) {
             if (entry.segments.empty()) {
                 detail::dataset_base(root, entry);
                 continue;
             }
             auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace);
-            if (entry.identity.backup() || entry.identity.version == detail::backup_flag - 1) {
+            auto identity = entry.identity;
+            if (identity.backup() || identity.version == detail::backup_flag - 1)
                 throw std::runtime_error("invalid dataset snapshot generation for checkpoint");
-            }
-            ++entry.identity.version;
-            entry.base = "graph-" + head.component_stem(entry.identity, staged.size()) + ".tb";
-            auto destination = root / entry.base;
-            detail::Snapshot::publish(graph, destination, lock.parent_fd(), entry.identity, true, graph_workspace != 0);
-            staged.push_back(std::move(destination));
-            entry.segments.clear();
+            ++identity.version;
+            auto temporary = std::make_unique<detail::TemporaryPath>(root, detail::identity_generation(identity));
+            detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, nullptr);
+            staged.push_back({&name, identity, std::move(temporary)});
             notify(Phase::GraphStaged, staged.size(), changed, name);
         }
-    } catch (...) {
-        // HEAD still refers to the previous generation throughout preparation.
-        for (const auto& file : staged) ::unlink(file.c_str());
-        throw;
-    }
-    // After a rename, a directory sync error leaves the outcome uncertain.
-    // Every replacement must remain available from here onwards.
-    notify(Phase::Publishing, staged.size(), changed);
-    detail::publish_dataset_head(path, head, lock.parent_fd());
-    notify(Phase::Complete, staged.size(), changed);
-    return staged.size();
+
+        if (!exclusive) {
+            notify(Phase::WaitingToPublish, staged.size(), changed);
+            writer.emplace(path);
+        }
+        auto current = detail::read_pinned_dataset(root, reader);
+        if (current.id != captured.id) {
+            if (current.vacuumable != captured.vacuumable ||
+                detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
+                return std::nullopt;
+            for (const auto& replacement : staged) {
+                const auto found = current.graphs.find(*replacement.name);
+                if (found == current.graphs.end() ||
+                    !detail::same_dataset_graph(found->second, captured.graphs.at(*replacement.name)))
+                    return std::nullopt;
+            }
+            // A disjoint commit need not invalidate the encoded snapshots.
+            // Publish on top of the latest catalog, keeping all unrelated
+            // graph changes and their WAL chains.
+        }
+
+        current.id = detail::dataset_id();
+        std::vector<std::filesystem::path> installed;
+        installed.reserve(staged.size());
+        try {
+            for (auto& replacement : staged) {
+                auto& entry = current.graphs.at(*replacement.name);
+                entry.identity = replacement.identity;
+                entry.base = "graph-" + current.component_stem(entry.identity, installed.size()) + ".tb";
+                auto destination = root / entry.base;
+                detail::Snapshot::publish_staged(*replacement.temporary, destination, writer->parent_fd(), true,
+                                                nullptr);
+                installed.push_back(std::move(destination));
+                entry.segments.clear();
+            }
+        } catch (...) {
+            // HEAD still points to the old catalog. A component that was
+            // linked just before an I/O error may be left for vacuum.
+            for (const auto& file : installed) ::unlink(file.c_str());
+            throw;
+        }
+        // A failure syncing a renamed HEAD leaves publication uncertain, so
+        // no installed component is removed after entering this call.
+        notify(Phase::Publishing, staged.size(), changed);
+        detail::publish_dataset_head(path, current, writer->parent_fd());
+        notify(Phase::Complete, staged.size(), changed);
+        return staged.size();
+    };
+    if (const auto result = attempt(false)) return *result;
+    // A writer to a compacted graph beat us to publication. Refresh once
+    // under the exclusive lock to make progress even with steady writers.
+    notify(Phase::Retrying, 0, 0);
+    return attempt(true).value();
 }
 
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory) {
@@ -3098,9 +3153,7 @@ Store::UpdateResult DatasetStore::Transaction::commit() {
         for (const auto& [name, change] : state->changes) {
             const auto& pinned = state->head.graphs.at(name);
             const auto found = current.graphs.find(name);
-            if (found == current.graphs.end() || found->second.identity != pinned.identity ||
-                found->second.base != pinned.base || found->second.segments != pinned.segments ||
-                found->second.blanks.origin != pinned.blanks.origin || found->second.blanks.escape != pinned.blanks.escape)
+            if (found == current.graphs.end() || !detail::same_dataset_graph(found->second, pinned))
                 throw std::runtime_error("dataset transaction conflict: edited graph changed after begin: " +
                                          (name.empty() ? std::string("DEFAULT") : name));
         }
