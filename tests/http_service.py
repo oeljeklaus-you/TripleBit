@@ -429,6 +429,98 @@ def managed_dataset(binary, directory):
         expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
 
 
+def managed_readiness(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "readiness"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"],
+                   input=b"CREATE GRAPH <urn:empty>; INSERT DATA { <urn:a> <urn:p> <urn:b> }", check=True)
+    wal = next(dataset.glob("delta-*.txn"))
+    original = wal.read_bytes()
+    good = {"status": "ready", "check": "metadata", "graphs": 2, "named_graphs": 1, "wal_segments": 1}
+
+    def get(url, target, status=200):
+        try:
+            response = urlopen(url + target, timeout=6)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == status, response.status
+            assert response.headers.get("Cache-Control") == "no-store" or status == 404
+            return json.load(response)
+
+    with serving(binary, dataset, False, dataset=True) as url:
+        assert get(url, "/v1/live") == {"status": "alive"}
+        assert get(url, "/v1/ready") == good
+        wal.unlink()
+        try:
+            assert get(url, "/v1/live") == {"status": "alive"}
+            assert get(url, "/v1/ready", 503) == {
+                "status": "not_ready", "check": "metadata", "reason": "metadata_unavailable"}
+        finally:
+            wal.write_bytes(original)
+        assert get(url, "/v1/ready") == good
+
+    snapshot = directory / "liveness.tb"
+    subprocess.run([binary, "build", "-", snapshot], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
+    with serving(binary, snapshot, False) as url:
+        assert get(url, "/v1/live") == {"status": "alive"}
+        assert get(url, "/v1/ready", 404)["code"] == "not_found"
+
+    entered, release = Event(), Event()
+
+    class HeldQuery(Endpoint):
+        def _execute(self, update, body, output, control):
+            entered.set()
+            assert release.wait(5), "query was not released"
+            return super()._execute(update, body, output, control)
+
+    with serving(binary, dataset, False, HeldQuery, dataset=True, workers=1, queue_size=0) as url:
+        with ThreadPoolExecutor(max_workers=1) as calls:
+            query = calls.submit(Client(url).query, "ASK { <urn:a> <urn:p> <urn:b> }")
+            try:
+                assert entered.wait(5)
+                assert get(url, "/v1/ready") == good
+            finally:
+                release.set()
+            assert query.result(timeout=5) is True
+
+    entered, release = Event(), Event()
+
+    class HeldProbe(Endpoint):
+        def _metadata_probe(self):
+            entered.set()
+            assert release.wait(5), "probe was not released"
+            return super()._metadata_probe()
+
+    with serving(binary, dataset, False, HeldProbe, dataset=True) as url:
+        with ThreadPoolExecutor(max_workers=1) as calls:
+            probe = calls.submit(get, url, "/v1/ready")
+            try:
+                assert entered.wait(5)
+                assert get(url, "/v1/ready", 503)["reason"] == "probe_busy"
+                assert get(url, "/v1/live") == {"status": "alive"}
+            finally:
+                release.set()
+            assert probe.result(timeout=5) == good
+        assert get(url, "/v1/ready") == good
+
+    class FailedProbe(Endpoint):
+        fail_timeout = True
+
+        def _metadata_probe(self):
+            if self.fail_timeout:
+                self.fail_timeout = False
+                raise subprocess.TimeoutExpired("binary-path-not-for-http", 2)
+            return subprocess.CompletedProcess([], 0, b"not JSON", b"diagnostic-not-for-http")
+
+    with serving(binary, dataset, False, FailedProbe, dataset=True) as url:
+        assert get(url, "/v1/ready", 503)["reason"] == "probe_timeout"
+        assert get(url, "/v1/ready", 503)["reason"] == "probe_failed"
+
+
 def graph_store(binary, directory):
     dataset = directory / "graph-store"
     subprocess.run([binary, "dataset-create", dataset], check=True)
@@ -605,5 +697,6 @@ if __name__ == "__main__":
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
+        managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

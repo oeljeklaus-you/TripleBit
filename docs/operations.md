@@ -89,6 +89,8 @@ headers and footers, and committed WAL headers, without loading graph
 payloads or replaying transactions. A healthy probe is not an integrity
 or recovery guarantee: use `dataset-verify` to validate full contents.
 Cost grows with the number of referenced components, not triple count.
+For a service launched with `--dataset`, use [`GET /v1/ready`](http.md#liveness-and-managed-readiness)
+for metadata readiness and `GET /v1/live` for listener liveness.
 
 ```sh
 bin/triplebit dataset-backup data/managed backup-001

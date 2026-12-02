@@ -42,6 +42,7 @@ def engine_problem(message):
 
 
 MAX_REQUEST_BYTES = 1024 * 1024
+READINESS_TIMEOUT_SECONDS = 2
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _DATASET_PARAMETERS = {"default-graph-uri", "named-graph-uri", "using-graph-uri", "using-named-graph-uri"}
@@ -123,6 +124,7 @@ class Endpoint(HTTPServer):
         self.admission = BoundedSemaphore(workers + queue_size)
         self._queries = {}
         self._query_lock = Lock()
+        self._readiness_lock = Lock()
         self._writers = Lock()
         self._children = {}
         self._child_lock = Lock()
@@ -170,6 +172,39 @@ class Endpoint(HTTPServer):
         connection, address = super().get_request()
         connection.settimeout(10)
         return connection, address
+
+    def _metadata_probe(self):
+        return subprocess.run([self.binary, "dataset-health", self.snapshot],
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=READINESS_TIMEOUT_SECONDS)
+
+    def readiness(self):
+        def unavailable(reason):
+            return 503, {"status": "not_ready", "check": "metadata", "reason": reason}
+
+        # Health probes neither consume engine slots nor queue up subprocesses.
+        if not self._readiness_lock.acquire(blocking=False):
+            return unavailable("probe_busy")
+        try:
+            try:
+                probe = self._metadata_probe()
+                result = json.loads(probe.stdout)
+            except subprocess.TimeoutExpired:
+                return unavailable("probe_timeout")
+            except (OSError, ValueError):
+                return unavailable("probe_failed")
+            if not isinstance(result, dict) or result.get("check") != "metadata":
+                return unavailable("probe_failed")
+            if probe.returncode == 1 and result.get("status") == "not_ready":
+                return unavailable("metadata_unavailable")
+            counts = {key: result.get(key) for key in ("graphs", "named_graphs", "wal_segments")}
+            if (probe.returncode != 0 or result.get("status") != "ready"
+                    or any(type(value) is not int or value < 0 for value in counts.values())
+                    or counts["graphs"] != counts["named_graphs"] + 1):
+                return unavailable("probe_failed")
+            return 200, {"status": "ready", "check": "metadata", **counts}
+        finally:
+            self._readiness_lock.release()
 
     def execute(self, update, body, output, query_id=None):
         control = None
@@ -526,6 +561,12 @@ class Handler(BaseHTTPRequestHandler):
             self.check_origin()
             if urlsplit(self.path).path == "/v1/data":
                 self.graph_request("get")
+                return
+            if self.path == "/v1/live" or (self.path == "/v1/ready" and self.server.dataset):
+                status, result = (200, {"status": "alive"}) if self.path == "/v1/live" else self.server.readiness()
+                body = json.dumps(result).encode("utf-8")
+                self.reply(status, "application/json", len(body), no_store=True)
+                self.wfile.write(body)
                 return
             if self.path == "/v1/queries":
                 body = json.dumps({"queries": self.server.list_queries()}).encode("utf-8")

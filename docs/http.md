@@ -70,6 +70,25 @@ except ServiceError as error:
     print(error.status, error.code, str(error))
 ```
 
+### Liveness and managed readiness
+
+`GET /v1/live` returns HTTP 200 with `{"status":"alive"}` in either mode.
+It checks the listener, not the data. In managed mode (`--dataset`),
+`GET /v1/ready` invokes the read-only `dataset-health` metadata check. A
+200 response includes `status: "ready"`, `check: "metadata"`, `graphs`,
+`named_graphs`, and `wal_segments`. A 503 response has `status: "not_ready"`
+with a `reason`: `metadata_unavailable`, `probe_timeout`, `probe_busy`, or
+`probe_failed`. Database paths and diagnostics are not sent over HTTP.
+
+The metadata subprocess is limited to two seconds and one probe at a time.
+The endpoints use existing reserved control connections, not SPARQL engine
+workers; global connection saturation can still return 503 `busy`.
+Responses are not cached. After a missing component is restored, the next
+successful probe returns 200 without restarting the process. Use
+`dataset-verify` for integrity checking; readiness does not replay the WAL
+or validate all RDF payloads. Standalone snapshot mode has no
+`/v1/ready` endpoint yet.
+
 ## Protocol v1
 
 Send a UTF-8 direct POST to `/v1/sparql` with `Content-Length`.
