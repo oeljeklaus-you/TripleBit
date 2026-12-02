@@ -70,7 +70,8 @@ def checked(binary, root):
     timing = json.loads(run("checkpoint", "graph.tb", "--timing"))
     phases = ("lock_wait_ns", "journal_read_ns", "prepare_ns", "encode_ns",
               "snapshot_sync_ns", "publish_ns", "wal_cleanup_ns")
-    assert set(timing) == {*phases, "wrote_snapshot", "wal_segments", "total_ns"}, timing
+    assert set(timing) == {*phases, "wrote_snapshot", "wal_segments", "optimistic_retries", "total_ns"}, timing
+    assert timing["optimistic_retries"] == 0, timing
     assert timing["wrote_snapshot"] is True and timing["wal_segments"] > 0, timing
     assert all(type(timing[key]) is int and timing[key] >= 0 for key in phases)
     assert 0 < sum(timing[key] for key in phases) <= timing["total_ns"], timing

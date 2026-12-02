@@ -825,6 +825,10 @@ struct Snapshot {
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                         Identity identity = new_identity(), bool create_only = false,
                         bool bounded_checkpoint = false, Store::CheckpointTiming* timing = nullptr);
+    static void stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
+                               bool bounded_checkpoint, Store::CheckpointTiming* timing);
+    static void publish_staged(TemporaryPath& temporary, const std::filesystem::path& path, int parent_fd,
+                               bool create_only, Store::CheckpointTiming* timing);
     static void write_graph(const Graph& graph, Writer& out, Identity identity);
     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
     static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
@@ -1080,8 +1084,14 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
 
 void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                        Identity identity, bool create_only, bool bounded_checkpoint, Store::CheckpointTiming* timing) {
-    const auto begin = checkpoint_mark(timing);
     TemporaryPath temporary(parent_of(path), create_only ? identity_generation(identity) : std::string{});
+    stage_snapshot(graph, temporary, identity, bounded_checkpoint, timing);
+    publish_staged(temporary, path, parent_fd, create_only, timing);
+}
+
+void Snapshot::stage_snapshot(const Graph& graph, TemporaryPath& temporary, Identity identity,
+                              bool bounded_checkpoint, Store::CheckpointTiming* timing) {
+    const auto begin = checkpoint_mark(timing);
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
     {
@@ -1111,10 +1121,14 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
         }
     }
     const auto encoded = checkpoint_mark(timing);
-    if (timing) timing->encode_ns = checkpoint_elapsed(begin, encoded);
+    if (timing) timing->encode_ns += checkpoint_elapsed(begin, encoded);
     sync_and_close(file);
+    if (timing) timing->snapshot_sync_ns += checkpoint_elapsed(encoded, CheckpointClock::now());
+}
+
+void Snapshot::publish_staged(TemporaryPath& temporary, const std::filesystem::path& path, int parent_fd,
+                              bool create_only, Store::CheckpointTiming* timing) {
     const auto synced = checkpoint_mark(timing);
-    if (timing) timing->snapshot_sync_ns = checkpoint_elapsed(encoded, synced);
     observe_recovery_stage(RecoveryStage::SnapshotBeforeReplace);
     if (create_only) temporary.publish_new(path);
     else temporary.replace(path);
@@ -3136,37 +3150,53 @@ std::size_t Store::analyze(const std::filesystem::path& path) {
 
 namespace {
 
-void checkpoint_snapshot(const std::filesystem::path& path, std::size_t memory_budget,
-                         Store::CheckpointTiming* timing) {
-    if (memory_budget != 0 && memory_budget < detail::minimum_disk_budget) {
-        throw std::invalid_argument("disk checkpoint budget must be at least 65536 bytes");
-    }
-    const auto target = std::filesystem::canonical(path);
-    const auto waiting = detail::checkpoint_mark(timing);
-    const detail::SnapshotWriterLock lock(target);
-    const auto locked = detail::checkpoint_mark(timing);
-    if (timing) timing->lock_wait_ns = detail::checkpoint_elapsed(waiting, locked);
-    const auto journal = memory_budget == 0 ? detail::journal_for(target) :
-        detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
-    const auto discovered = detail::checkpoint_mark(timing);
-    if (timing) {
-        timing->journal_read_ns = detail::checkpoint_elapsed(locked, discovered);
-        timing->wal_segments = journal.segments.size();
-    }
+// Return false only if another writer changed the staged checkpoint's input.
+bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory_budget,
+                         Store::CheckpointTiming* timing, bool optimistic) {
+    std::optional<detail::SnapshotWriterLock> lock;
+    const auto acquire = [&](int mode) {
+        const auto waiting = detail::checkpoint_mark(timing);
+        lock.emplace(target, mode);
+        if (timing) timing->lock_wait_ns += detail::checkpoint_elapsed(waiting, detail::CheckpointClock::now());
+    };
+    const auto read_journal = [&] {
+        const auto start = detail::checkpoint_mark(timing);
+        auto journal = memory_budget == 0 ? detail::journal_for(target) :
+            detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
+        if (timing) {
+            timing->journal_read_ns += detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+            timing->wal_segments = journal.segments.size();
+        }
+        return journal;
+    };
+    acquire(optimistic ? LOCK_SH : LOCK_EX);
+    auto journal = read_journal();
     if (memory_budget != 0 && !journal.identity) {
         throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
     }
+    if (optimistic && (!journal.identity || journal.segments.empty())) {
+        // The legacy log has no committed head. No-op cleanup may reclaim
+        // orphan files, so both cases retain an exclusive, freshly read view.
+        lock.reset();
+        acquire(LOCK_EX);
+        journal = read_journal();
+        if (memory_budget != 0 && !journal.identity) {
+            throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
+        }
+        optimistic = false;
+    }
+    const auto discovered = detail::checkpoint_mark(timing);
     if (journal.segments.empty()) {
         if (journal.identity && !journal.identity->backup()) {
             detail::prune_wal(journal.directory, *journal.identity, true, [&] {
                 const auto base = detail::Snapshot::open_disk(target, detail::minimum_disk_budget, journal);
                 detail::Snapshot::verify_base_checksum(base);
                 // The previous process may have stopped just after rename.
-                if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync checkpoint parent before WAL cleanup");
+                if (::fsync(lock->parent_fd()) != 0) detail::io_error("sync checkpoint parent before WAL cleanup");
             });
         }
-        if (timing) timing->wal_cleanup_ns = detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
-        return;
+        if (timing) timing->wal_cleanup_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
+        return true;
     }
     auto graph = memory_budget == 0 ? detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit) :
         detail::Snapshot::open_disk(target, memory_budget, journal);
@@ -3176,25 +3206,59 @@ void checkpoint_snapshot(const std::filesystem::path& path, std::size_t memory_b
         if (identity.version == detail::backup_flag - 1) throw std::length_error("snapshot generation exhausted");
         ++identity.version;
     }
-    if (timing) timing->prepare_ns = detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
-    detail::Snapshot::publish(graph, target, lock.parent_fd(), identity, false, memory_budget != 0, timing);
+    const auto generation = optimistic ? detail::snapshot_generation(target) : std::string{};
+    if (timing) timing->prepare_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
+    if (optimistic) {
+        // The eager graph owns its rows; the bounded graph owns an open
+        // descriptor to the immutable base and has already replayed the WAL.
+        // Encoding is therefore independent of later commits and renames.
+        lock.reset();
+        detail::TemporaryPath temporary(detail::parent_of(target));
+        detail::Snapshot::stage_snapshot(graph, temporary, identity, memory_budget != 0, timing);
+        detail::observe_recovery_stage(detail::RecoveryStage::CheckpointStaged);
+        acquire(LOCK_EX);
+        const auto checking = detail::checkpoint_mark(timing);
+        const bool current = detail::snapshot_identity(target) == journal.identity &&
+            detail::snapshot_generation(target) == generation &&
+            detail::journal_head(journal) == journal.segments.rbegin()->first;
+        if (timing) timing->journal_read_ns += detail::checkpoint_elapsed(checking, detail::CheckpointClock::now());
+        if (!current) {
+            if (timing) ++timing->optimistic_retries;
+            return false;  // RAII removes the unpublished file before retry.
+        }
+        detail::Snapshot::publish_staged(temporary, target, lock->parent_fd(), false, timing);
+    } else {
+        detail::Snapshot::publish(graph, target, lock->parent_fd(), identity, false, memory_budget != 0, timing);
+    }
     const auto cleanup = detail::checkpoint_mark(timing);
     detail::observe_recovery_stage(detail::RecoveryStage::CheckpointPublished);
     detail::remove_segments(journal);
     if (journal.identity) detail::prune_wal(journal.directory, identity, false, [] {});
-    if (timing) timing->wal_cleanup_ns = detail::checkpoint_elapsed(cleanup, detail::CheckpointClock::now());
+    if (timing) timing->wal_cleanup_ns += detail::checkpoint_elapsed(cleanup, detail::CheckpointClock::now());
+    return true;
+}
+
+void checkpoint_current(const std::filesystem::path& path, std::size_t memory_budget, Store::CheckpointTiming* timing) {
+    if (memory_budget != 0 && memory_budget < detail::minimum_disk_budget) {
+        throw std::invalid_argument("disk checkpoint budget must be at least 65536 bytes");
+    }
+    const auto target = std::filesystem::canonical(path);
+    if (!checkpoint_snapshot(target, memory_budget, timing, true)) {
+        // A continuously active writer cannot starve checkpointing.
+        checkpoint_snapshot(target, memory_budget, timing, false);
+    }
 }
 
 }  // namespace
 
 void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_budget) {
-    checkpoint_snapshot(path, memory_budget, nullptr);
+    checkpoint_current(path, memory_budget, nullptr);
 }
 
 Store::CheckpointTiming Store::checkpoint_with_timing(const std::filesystem::path& path, std::size_t memory_budget) {
     Store::CheckpointTiming timing;
     const auto begin = detail::CheckpointClock::now();
-    checkpoint_snapshot(path, memory_budget, &timing);
+    checkpoint_current(path, memory_budget, &timing);
     timing.total_ns = detail::checkpoint_elapsed(begin, detail::CheckpointClock::now());
     return timing;
 }

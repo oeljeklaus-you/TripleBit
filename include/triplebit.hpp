@@ -276,7 +276,7 @@ public:
     static void checkpoint(const std::filesystem::path& path, std::size_t memory_budget = 0);
     struct CheckpointTiming {
         bool wrote_snapshot = false;
-        std::uint64_t wal_segments = 0;
+        std::uint64_t wal_segments = 0, optimistic_retries = 0;
         std::uint64_t lock_wait_ns = 0, journal_read_ns = 0, prepare_ns = 0, encode_ns = 0;
         std::uint64_t snapshot_sync_ns = 0, publish_ns = 0, wal_cleanup_ns = 0, total_ns = 0;
     };

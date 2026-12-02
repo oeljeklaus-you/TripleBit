@@ -15,6 +15,7 @@
 #include <csignal>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -4120,6 +4121,71 @@ void disk_distinct_aggregates() {
     require(run(disk, invalid) == run(eager, invalid), "invalid distinct aggregate does not affect other aggregates");
 }
 
+struct CheckpointPause {
+    std::promise<void> staged;
+    std::shared_future<void> resume;
+};
+
+thread_local CheckpointPause* checkpoint_pause = nullptr;
+
+void pause_staged_checkpoint(triplebit::detail::RecoveryStage stage) {
+    if (stage != triplebit::detail::RecoveryStage::CheckpointStaged) return;
+    checkpoint_pause->staged.set_value();
+    checkpoint_pause->resume.wait();
+}
+
+void checkpoints_allow_reads_and_preserve_concurrent_writes() {
+    using triplebit::Store;
+    using namespace std::chrono_literals;
+    for (const std::size_t budget : {0U, 1024U * 1024U}) {
+        const TempDirectory temp;
+        const auto path = temp.path / "snapshot.tb";
+        build("<urn:base> <urn:p> <urn:v> .").save(path);
+        const auto insert = [&](const char* triple) {
+            std::istringstream input(triple);
+            Store::edit_snapshot(path, input, Store::Edit::Insert);
+        };
+        insert("<urn:committed> <urn:p> <urn:v> .");
+        const auto base = read(path);
+        const auto before = Store::open_disk(path, 1024 * 1024);
+        const auto new_query = parse("ASK { <urn:later> <urn:p> <urn:v> }");
+        std::promise<void> resume;
+        CheckpointPause pause{{}, resume.get_future().share()};
+        auto staged = pause.staged.get_future();
+        auto checkpoint = std::async(std::launch::async, [&] {
+            checkpoint_pause = &pause;
+            triplebit::detail::recovery_test_hook = pause_staged_checkpoint;
+            return Store::checkpoint_with_timing(path, budget);
+        });
+        if (staged.wait_for(5s) != std::future_status::ready) {
+            resume.set_value();
+            checkpoint.get();
+            require(false, "checkpoint never staged a verified generation");
+        }
+        auto other = std::async(std::launch::async, [&] {
+            const bool base_unchanged = read(path) == base;
+            const auto during = Store::open_disk(path, 1024 * 1024);
+            insert("<urn:later> <urn:p> <urn:v> .");
+            return base_unchanged && during.size() == 2 && !during.ask(new_query);
+        });
+        const bool concurrent = other.wait_for(5s) == std::future_status::ready;
+        resume.set_value();
+        const auto timing = checkpoint.get();
+        require(other.get() && concurrent, "reads and writes proceed before checkpoint publication");
+        require(timing.wrote_snapshot && timing.optimistic_retries == 1 && timing.wal_segments == 2,
+                "a stale staged image must be discarded and checkpointed again from the new WAL");
+        require(Store::verify(path) == 3 && Store::open_disk(path, 65536).ask(new_query),
+                "reopen preserves the concurrently committed write");
+        require(before.size() == 2 && !before.ask(new_query), "pinned reader retains the old generation");
+        for (const auto& entry : std::filesystem::directory_iterator(temp.path)) {
+            require(!entry.path().filename().string().starts_with(".triplebit-"),
+                    "stale staged snapshot does not leak a staging file");
+        }
+        const auto noop = Store::checkpoint_with_timing(path, budget);
+        require(!noop.wrote_snapshot && noop.wal_segments == 0, "successful retry reclaimed incorporated WAL");
+    }
+}
+
 void bounded_checkpoints() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -4306,6 +4372,7 @@ int main(int argc, char** argv) {
         spilled_wal_term_index();
         spilled_triple_overlay();
         bounded_checkpoints();
+        checkpoints_allow_reads_and_preserve_concurrent_writes();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

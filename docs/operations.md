@@ -45,9 +45,19 @@ the directory lock; `journal_read_ns` is WAL discovery, not replay.
 be part of bounded encoding. `snapshot_sync_ns` covers the staged file's
 flush/sync/close, and `publish_ns` covers rename and directory sync.
 `wal_cleanup_ns` also includes checks needed before recovery cleanup.
-No-op checkpoints report `wrote_snapshot: false` and zero encoding and
-publication time. The flag does not change the lock scope or durability.
-Without it a successful standalone checkpoint remains silent.
+A checkpoint with no changes reports `wrote_snapshot: false`. With no
+discarded attempt, it reports zero encoding and publication time.
+`optimistic_retries` is 0 or 1; the other timings include any discarded work.
+The flag does not change checkpoint behavior. Without it a successful
+standalone checkpoint remains silent.
+
+For a v5 snapshot with committed WAL, a shared lock captures an immutable
+view. Encoding and file sync then run without the directory lock. Before
+rename, an exclusive lock rechecks base identity and committed WAL head.
+If a writer changed either, the old staged image is discarded and the
+checkpoint retries once with the exclusive lock held. Legacy and no-op
+recovery cleanup use the conservative exclusive path. File and directory
+sync and WAL cleanup retain their original ordering.
 
 ## Backup and restore
 

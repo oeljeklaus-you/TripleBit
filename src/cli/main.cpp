@@ -858,6 +858,7 @@ int main(int argc, char** argv) {
                 const auto t = triplebit::Store::checkpoint_with_timing(argv[2], options.memory);
                 std::cout << "{\"wrote_snapshot\":" << (t.wrote_snapshot ? "true" : "false")
                           << ",\"wal_segments\":" << t.wal_segments
+                          << ",\"optimistic_retries\":" << t.optimistic_retries
                           << ",\"lock_wait_ns\":" << t.lock_wait_ns
                           << ",\"journal_read_ns\":" << t.journal_read_ns
                           << ",\"prepare_ns\":" << t.prepare_ns
