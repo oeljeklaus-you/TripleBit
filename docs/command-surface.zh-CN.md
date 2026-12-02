@@ -23,6 +23,7 @@
 | `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时。 |
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
+| `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | 从同一托管快照返回有界的一跳 RDF 边，可按图与谓词筛选。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数。一次打开一张图。 |
 | `dataset-analyze` | `triplebit dataset-analyze data` | 逐图生成优化器统计，输出各图谓词计数之和；不发布新目录代次。执行时需暂停同目录的写入。 |

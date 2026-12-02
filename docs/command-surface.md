@@ -27,6 +27,7 @@ fixture that exercises all the commands below.
 | `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. Optional `--timing` emits a JSON phase breakdown. |
 | `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
 | `dataset-list` | `triplebit dataset-list data` | List graph names from the catalog only: DEFAULT first, then sorted named graphs, including empty graphs. |
+| `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | Unweighted resource path with original RDF edges; reports search limits separately from unreachable. |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | Bounded one-hop RDF edges from one committed managed view; filter by graph and predicate. |
 | `dataset-info` | `triplebit dataset-info data` | Report committed triple and WAL segment counts by graph as TSV; opens one graph at a time. |
 | `dataset-analyze` | `triplebit dataset-analyze data` | Refresh planner statistics per committed graph and report the sum of predicate counts. Does not publish a new catalog; waits for and blocks writers while analyzing. |

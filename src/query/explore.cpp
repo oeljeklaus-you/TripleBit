@@ -3,7 +3,10 @@
 #include "rdf/rdf_value.hpp"
 #include "storage/graph.hpp"
 
+#include <algorithm>
+#include <deque>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace triplebit {
 namespace {
@@ -18,6 +21,22 @@ bool resource_token(std::string_view value) {
         value.find_first_of(" \t\r\n<>") == std::string_view::npos);
 }
 
+void validate_traversal(const NeighborOptions& options) {
+    if (!options.predicate.empty() && !iri_token(options.predicate))
+        throw std::invalid_argument("expected a neighbor predicate IRI");
+    if (!options.max_edges || options.max_edges > NeighborOptions::max_allowed_edges)
+        throw std::invalid_argument("expected neighbor edge budget in 1..10000");
+    if (options.direction != EdgeDirection::Out && options.direction != EdgeDirection::In &&
+        options.direction != EdgeDirection::Both)
+        throw std::invalid_argument("invalid neighbor direction");
+}
+
+std::string path_node(std::string_view term) {
+    if (!resource_token(term)) throw std::invalid_argument("expected a path endpoint IRI or blank node");
+    auto canonical = detail::canonical_term(term);
+    return canonical ? std::move(*canonical) : std::string(term);
+}
+
 std::string lexical(const detail::Graph& storage, Id id) {
     if (!storage.on_disk()) return std::string(storage.term(id));
     std::pmr::string value;
@@ -29,13 +48,7 @@ std::string lexical(const detail::Graph& storage, Id id) {
 
 NeighborResult Dataset::neighbors(std::string_view node, const NeighborOptions& options) const {
     if (!resource_token(node)) throw std::invalid_argument("expected a neighbor resource IRI or blank node");
-    if (!options.predicate.empty() && !iri_token(options.predicate))
-        throw std::invalid_argument("expected a neighbor predicate IRI");
-    if (!options.max_edges || options.max_edges > NeighborOptions::max_allowed_edges)
-        throw std::invalid_argument("expected neighbor edge budget in 1..10000");
-    if (options.direction != EdgeDirection::Out && options.direction != EdgeDirection::In &&
-        options.direction != EdgeDirection::Both)
-        throw std::invalid_argument("invalid neighbor direction");
+    validate_traversal(options);
 
     NeighborResult result;
     const auto scan = [&](std::string_view name, const Store& store) {
@@ -82,6 +95,76 @@ NeighborResult Dataset::neighbors(std::string_view node, const NeighborOptions& 
         if (entry == named_.end()) throw std::invalid_argument("unknown neighbor graph");
         scan(entry->first, entry->second);
     }
+    return result;
+}
+
+ShortestPathResult Dataset::shortest_path(std::string_view source, std::string_view target,
+                                          const ShortestPathOptions& options) const {
+    using Status = ShortestPathResult::Status;
+    validate_traversal(options.traversal);
+    if (!options.max_hops || options.max_hops > ShortestPathOptions::max_allowed_hops)
+        throw std::invalid_argument("expected path hop limit in 1..64");
+    const auto start = path_node(source), goal = path_node(target);
+    ShortestPathResult result;
+    auto scan_options = options.traversal;
+    if (start == goal) {
+        // A zero-edge path requires an actual endpoint in the selected scope,
+        // but has no direction or predicate to which a filter could apply.
+        scan_options.direction = EdgeDirection::Both;
+        scan_options.predicate.clear();
+        scan_options.max_edges = 1;
+        const auto witness = neighbors(start, scan_options);
+        result.examined_edges = witness.edges.size();
+        result.status = witness.edges.empty() ? Status::Unreachable : Status::Found;
+        return result;
+    }
+
+    struct Previous {
+        std::string node;
+        NeighborEdge edge;
+    };
+    std::unordered_map<std::string, Previous> visited;
+    visited.try_emplace(start);
+    std::deque<std::pair<std::string, std::size_t>> queue{{start, 0}};
+    bool clipped_depth = false;
+    while (!queue.empty()) {
+        auto [node, depth] = std::move(queue.front());
+        queue.pop_front();
+        if (depth == options.max_hops) {
+            clipped_depth = true;
+            continue;
+        }
+        scan_options.max_edges = options.traversal.max_edges - result.examined_edges;
+        if (!scan_options.max_edges) {
+            result.status = Status::EdgeLimit;
+            return result;
+        }
+        auto adjacent = neighbors(node, scan_options);
+        result.examined_edges += adjacent.edges.size();
+        for (auto& edge : adjacent.edges) {
+            // Literals remain visible in the neighbor API but are not
+            // intermediate vertices or endpoints for a resource path.
+            if (!resource_token(edge.neighbor) || visited.contains(edge.neighbor)) continue;
+            const auto next = edge.neighbor;
+            visited.emplace(next, Previous{node, std::move(edge)});
+            if (next == goal) {
+                for (auto cursor = goal; cursor != start;) {
+                    const auto& step = visited.at(cursor);
+                    result.edges.push_back(step.edge);
+                    cursor = step.node;
+                }
+                std::reverse(result.edges.begin(), result.edges.end());
+                result.status = Status::Found;
+                return result;
+            }
+            queue.emplace_back(next, depth + 1);
+        }
+        if (adjacent.truncated) {
+            result.status = Status::EdgeLimit;
+            return result;
+        }
+    }
+    result.status = clipped_depth ? Status::HopLimit : Status::Unreachable;
     return result;
 }
 

@@ -4212,6 +4212,14 @@ void neighbor_reads_pin_the_committed_dataset() {
     require(current.edges.size() == 2 && current.edges[0].neighbor == "<urn:current>" &&
             current.edges[1].neighbor == "<urn:current>",
             "new neighbor reads see the atomic multi-graph commit");
+    ShortestPathOptions path_options;
+    path_options.traversal = options;
+    const auto old_path = old.shortest_path("<urn:center>", "<urn:previous>", path_options);
+    const auto new_path = DatasetStore::open(path).shortest_path("<urn:center>", "<urn:previous>", path_options);
+    require(old_path.status == ShortestPathResult::Status::Found && old_path.edges.size() == 1,
+            "shortest path uses the pinned old generation");
+    require(new_path.status == ShortestPathResult::Status::Unreachable,
+            "new shortest path does not traverse superseded edges");
 }
 
 void bounded_checkpoints() {

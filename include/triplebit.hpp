@@ -366,6 +366,19 @@ struct NeighborResult {
     bool truncated = false;
 };
 
+struct ShortestPathOptions {
+    NeighborOptions traversal;
+    static constexpr std::size_t max_allowed_hops = 64;
+    std::size_t max_hops = 8;
+};
+
+struct ShortestPathResult {
+    enum class Status { Found, Unreachable, EdgeLimit, HopLimit };
+    Status status = Status::Unreachable;
+    std::size_t examined_edges = 0;
+    std::vector<NeighborEdge> edges;
+};
+
 // A query dataset uses one default snapshot and zero or more named snapshots.
 class Dataset {
 public:
@@ -379,6 +392,9 @@ public:
     void visit_graphs(const std::function<void(std::string_view, const Store&)>& visit) const;
     // Indexed one-hop scan of this captured dataset. Return original RDF terms and graph names.
     NeighborResult neighbors(std::string_view node, const NeighborOptions& options = {}) const;
+    // Search resources in the same captured dataset. The traversal edge budget is global.
+    ShortestPathResult shortest_path(std::string_view source, std::string_view target,
+                                     const ShortestPathOptions& options = {}) const;
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;
     bool ask(const Query& query, std::size_t workers = 1, std::stop_token stop = {}) const;

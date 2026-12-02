@@ -33,6 +33,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-info <dataset-dir>\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>]\n"
+        << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
+           " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>]\n"
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
@@ -588,10 +590,10 @@ void json_string(std::ostream& out, std::string_view value) {
     out.put('"');
 }
 
-triplebit::NeighborOptions neighbor_options(int argc, char** argv) {
+triplebit::NeighborOptions neighbor_options(int argc, char** argv, int first, std::size_t* hops = nullptr) {
     triplebit::NeighborOptions result;
-    bool direction = false, range = false, limit = false;
-    for (int i = 4; i < argc; ++i) {
+    bool direction = false, range = false, limit = false, hop_limit = false;
+    for (int i = first; i < argc; ++i) {
         const std::string_view option = argv[i];
         if (option == "--all-graphs" && !range) {
             result.graph.reset();
@@ -615,6 +617,10 @@ triplebit::NeighborOptions neighbor_options(int argc, char** argv) {
             result.max_edges = number_option(value, triplebit::NeighborOptions::max_allowed_edges,
                                              "expected --max-edges <1..10000>");
             limit = true;
+        } else if (option == "--max-hops" && hops && !hop_limit) {
+            *hops = number_option(value, triplebit::ShortestPathOptions::max_allowed_hops,
+                                  "expected --max-hops <1..64>");
+            hop_limit = true;
         } else {
             throw std::invalid_argument("unexpected or duplicate neighbor option " + std::string(option));
         }
@@ -622,10 +628,10 @@ triplebit::NeighborOptions neighbor_options(int argc, char** argv) {
     return result;
 }
 
-void print_neighbors(const triplebit::NeighborResult& result) {
-    std::cout << "{\"truncated\":" << (result.truncated ? "true" : "false") << ",\"edges\":[";
+void print_traversal_edges(const std::vector<triplebit::NeighborEdge>& edges) {
     bool first = true;
-    for (const auto& edge : result.edges) {
+    std::cout.put('[');
+    for (const auto& edge : edges) {
         if (!first) std::cout << ',';
         first = false;
         std::cout << "{\"graph\":";
@@ -641,7 +647,25 @@ void print_neighbors(const triplebit::NeighborResult& result) {
         json_string(std::cout, edge.neighbor);
         std::cout << ",\"direction\":\"" << (edge.direction == triplebit::EdgeDirection::Out ? "out" : "in") << "\"}";
     }
-    std::cout << "]}\n";
+    std::cout.put(']');
+}
+
+void print_neighbors(const triplebit::NeighborResult& result) {
+    std::cout << "{\"truncated\":" << (result.truncated ? "true" : "false") << ",\"edges\":";
+    print_traversal_edges(result.edges);
+    std::cout << "}\n";
+}
+
+void print_shortest_path(const triplebit::ShortestPathResult& result) {
+    using Status = triplebit::ShortestPathResult::Status;
+    const char* status = "unreachable";
+    if (result.status == Status::Found) status = "found";
+    else if (result.status == Status::EdgeLimit) status = "edge_limit";
+    else if (result.status == Status::HopLimit) status = "hop_limit";
+    std::cout << "{\"status\":\"" << status << "\",\"examined_edges\":" << result.examined_edges
+              << ",\"edges\":";
+    print_traversal_edges(result.edges);
+    std::cout << "}\n";
 }
 
 void print_json(const triplebit::Dataset& store, const triplebit::Query& query,
@@ -934,8 +958,12 @@ int main(int argc, char** argv) {
             for (const auto& name : triplebit::DatasetStore::list_graphs(argv[2]))
                 std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
         } else if (command == "dataset-neighbors" && argc >= 4) {
-            const auto options = neighbor_options(argc, argv);
+            const auto options = neighbor_options(argc, argv, 4);
             print_neighbors(triplebit::DatasetStore::open(argv[2]).neighbors(argv[3], options));
+        } else if (command == "dataset-shortest-path" && argc >= 5) {
+            triplebit::ShortestPathOptions options;
+            options.traversal = neighbor_options(argc, argv, 5, &options.max_hops);
+            print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));
         } else if (command == "dataset-info" && argc == 3) {
             const auto graphs = triplebit::DatasetStore::info(argv[2]);
             std::cout << "graph\ttriples\twal_segments\n";

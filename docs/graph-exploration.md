@@ -27,5 +27,29 @@ The C++ entry point is `Dataset::neighbors()`. An opened Dataset is
 one immutable committed view, so several reads on the same object see the
 same graph state. The scan uses bound endpoint indexes and stops once it
 can prove truncation. The edge limit is a row limit, not a byte or memory
-ceiling: the managed CLI currently loads the dataset into memory. Multi-hop
-shortest paths remain the next S6a feature; HTTP and the workbench are S6b.
+ceiling: the managed CLI currently loads the dataset into memory.
+
+## Unweighted shortest paths
+
+```sh
+triplebit dataset-shortest-path data '<urn:start>' '<urn:goal>' --all-graphs --max-hops 4 --max-edges 500
+```
+
+The C++ entry point is `Dataset::shortest_path()`. A breadth-first search
+returns one minimum-hop path in the captured dataset. It accepts the same
+direction, predicate and graph filters as neighbors, and `--max-hops` from
+1 to 64 (default 8). The 1–10,000 edge budget is shared across the whole
+search, not reset per vertex (default 1,000). `examined_edges` includes
+rows collected for the current vertex; a single look-ahead row may tell
+the scan that the budget ran out. Result edges are in traversal order and
+preserve original subject, predicate, object, graph name and direction.
+Equal-length paths favor the same index discovery order in this snapshot.
+Revisiting a vertex is unnecessary and cycles cannot grow the frontier.
+
+`found` means a shortest path, with no edges for an existing node to itself;
+`unreachable` means the eligible frontier was exhausted. `hop_limit` and
+`edge_limit` mean the search stopped before it could rule out a path, and
+are not equivalent to unreachable. IRI and blank-node endpoints are
+allowed; literals are not traversed. An existing node for a zero-edge path
+is a subject or object in the chosen graph scope, regardless of predicate
+and direction because no edge is taken. HTTP and workbench are S6b.

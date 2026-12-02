@@ -87,9 +87,9 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-S6a starts with [one-hop neighbors](graph-exploration.md). Next add
-unweighted shortest paths with a bounded search and explicit incomplete
-status. Then resume the remaining recovery and SHACL work. L3 recovery and maintenance has a [read-only preflight for managed backups](operations.md#managed-datasets).
+S6a has [one-hop neighbors and bounded unweighted shortest paths](graph-exploration.md).
+Verify the S6a command and engine evidence, then resume the remaining
+recovery and SHACL work. L3 recovery and maintenance has a [read-only preflight for managed backups](operations.md#managed-datasets).
 Next finish the recovery drills, operational health and maintenance progress.
 Measure and improve checkpoint read-tail and small-write performance on the
 original 1M/10M workloads without changing durability. See

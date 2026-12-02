@@ -256,6 +256,61 @@ def checked(binary, root):
     assert hub["truncated"] is True and len(hub["edges"]) == 5
     assert len({e["neighbor"] for e in hub["edges"]}) == 5
 
+    run("dataset-create", "paths")
+    run("dataset-update", "paths", "-", data='''CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+            <urn:start> <urn:p> <urn:offscope> .
+            GRAPH <urn:blue> {
+                <urn:start> <urn:p> <urn:left>, <urn:right> .
+                <urn:left> <urn:p> <urn:start> .
+                <urn:start> <urn:fast> <urn:goal> .
+                <urn:right> <urn:p> <urn:detour> .
+            }
+            GRAPH <urn:red> {
+                <urn:left> <urn:p> <urn:goal> .
+                <urn:right> <urn:p> <urn:goal> .
+                <urn:detour> <urn:p> <urn:goal> .
+            }
+        }''')
+    command = ("dataset-shortest-path", "paths")
+    pair = ("<urn:start>", "<urn:goal>")
+    scope = ("--all-graphs", "--predicate", "<urn:p>")
+    def shortest(*options):
+        return json.loads(run(*command, *pair, *options))
+
+    assert shortest()["status"] == "unreachable"
+    assert shortest("--graph", "<urn:blue>", "--predicate", "<urn:p>")["status"] == "unreachable"
+    assert shortest("--graph", "<urn:empty>")["status"] == "unreachable"
+    assert shortest(*scope, "--max-hops", "1")["status"] == "hop_limit"
+    limit = shortest(*scope, "--max-edges", "1")
+    assert limit == {"status": "edge_limit", "examined_edges": 1, "edges": []}, limit
+    path = shortest(*scope, "--max-hops", "2")
+    assert path["status"] == "found" and len(path["edges"]) == 2, path
+    first, second = path["edges"]
+    assert (first["subject"], first["graph"], first["predicate"]) == ("<urn:start>", "<urn:blue>", "<urn:p>")
+    assert first["object"] in ("<urn:left>", "<urn:right>")
+    assert (second["subject"], second["object"], second["graph"]) == (first["object"], "<urn:goal>", "<urn:red>")
+    assert shortest(*scope, "--max-hops", "2") == path  # Same snapshot, deterministic tie.
+    fast = shortest("--all-graphs")
+    assert fast["status"] == "found" and len(fast["edges"]) == 1 and fast["edges"][0]["predicate"] == "<urn:fast>"
+    reverse = json.loads(run(*command, *pair[::-1], *scope, "--direction", "in"))
+    assert reverse["status"] == "found" and len(reverse["edges"]) == 2
+    assert all(e["direction"] == "in" and e["neighbor"] == e["subject"] for e in reverse["edges"])
+    assert reverse["edges"][0]["object"] == "<urn:goal>" and reverse["edges"][1]["subject"] == "<urn:start>"
+    either = json.loads(run(*command, *pair[::-1], *scope, "--direction", "both"))
+    assert either["status"] == "found" and len(either["edges"]) == 2
+    unknown = json.loads(run(*command, "<urn:absent>", "<urn:absent>", *scope))
+    assert unknown == {"status": "unreachable", "examined_edges": 0, "edges": []}
+    same = json.loads(run(*command, "<urn:goal>", "<urn:goal>", "--all-graphs"))
+    assert same["status"] == "found" and same["edges"] == []
+    assert not run(*command, *pair, "--max-hops", "65", code=1, error="--max-hops")
+    assert not run(*command, *pair, "--max-hops", "1", "--max-hops", "2", code=1, error="neighbor option")
+    assert not run(*command, *pair, "--graph", "<urn:missing>", code=1, error="unknown neighbor graph")
+    hub_path = json.loads(run("dataset-shortest-path", "neighbors", "<urn:hub>", "<urn:missing>",
+                              "--max-edges", "5"))
+    assert hub_path == {"status": "edge_limit", "examined_edges": 5, "edges": []}
+
+
     run("dataset-create", "tx-data")
     root.joinpath("staged changes.ru").write_text(
         """CREATE GRAPH <urn:empty>; INSERT DATA {
