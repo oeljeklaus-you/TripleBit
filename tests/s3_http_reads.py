@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def server(engine, database, executable, opener):
+def server(engine, database, executable, opener, *, writable=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -31,13 +31,18 @@ def server(engine, database, executable, opener):
         env["PYTHONPATH"] = str(ROOT / "python")
         cmd = [sys.executable, "-m", "triplebit_http.server", database, "--binary", executable,
                "--workers", "1", "--memory-mib", "64", "--port", str(port)]
+        if writable:
+            cmd.append("--allow-update")
         ready, query = "/v1/metrics", "/v1/sparql"
     elif engine == "jena":
         cmd = ["java", "-jar", executable, "--localhost", "--tdb2", f"--loc={database}",
                f"--port={port}", "/patents"]
+        if writable:
+            cmd.insert(-1, "--update")
         ready, query = "/$/ping", "/patents/query"
     elif engine == "oxigraph":
-        cmd = [executable, "serve-read-only", "--location", database, "--bind", f"127.0.0.1:{port}"]
+        cmd = [executable, "serve" if writable else "serve-read-only", "--location", database,
+               "--bind", f"127.0.0.1:{port}"]
         ready, query = "/", "/query"
     else:
         raise ValueError(engine)

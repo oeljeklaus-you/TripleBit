@@ -10,6 +10,8 @@ on:
       - tests/s3_reads.py
       - tests/s3_ox_read.py
       - tests/s3_http_reads.py
+      - tests/s3_mutations.py
+      - tests/s3_checkpoint.py
       - tests/S3Read.java
       - .github/workflows/s3-patents.yml
 
@@ -82,6 +84,19 @@ jobs:
             python tests/s3_http_reads.py "$RUNNER_TEMP/scale-$n" build/triplebit "$RUNNER_TEMP/apache-jena-fuseki-5.4.0/fuseki-server.jar" "$RUNNER_TEMP/oxigraph-cli"
             jq -c . "$RUNNER_TEMP/scale-$n/http-reads.json"
           done
+      - name: Measure sustained commits and verify each reopened graph
+        run: |
+          set -euxo pipefail
+          for n in 1000000 10000000; do
+            dir="$RUNNER_TEMP/scale-$n"
+            python tests/s3_mutations.py "$dir" build/triplebit "$RUNNER_TEMP/apache-jena-5.4.0/bin" "$RUNNER_TEMP/apache-jena-fuseki-5.4.0/fuseki-server.jar" "$RUNNER_TEMP/oxigraph-cli"
+          done
+      - name: Measure HTTP reads during TripleBit WAL checkpoint
+        run: |
+          set -euxo pipefail
+          for n in 1000000 10000000; do
+            python tests/s3_checkpoint.py "$RUNNER_TEMP/scale-$n" build/triplebit
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,5 +108,7 @@ jobs:
             ${{ runner.temp }}/scale-*/imports.json
             ${{ runner.temp }}/scale-*/engine-reads.json
             ${{ runner.temp }}/scale-*/http-reads.json
+            ${{ runner.temp }}/scale-*/mutations.json
+            ${{ runner.temp }}/scale-*/checkpoint.json
             ${{ runner.temp }}/scale-*/load-*.stdout
             ${{ runner.temp }}/scale-*/load-*.stderr

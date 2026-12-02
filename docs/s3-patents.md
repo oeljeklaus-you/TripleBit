@@ -104,3 +104,36 @@ request, full response and JSON decoding. Startup and the subsequent bag
 comparison are excluded. Lazy initialization during a first request is
 included. TripleBit uses one service worker with its 64 MiB disk reader.
 `http-reads.json` uses the native report's sample layout and percentile rule.
+
+## Sustained updates, restart and checkpoint
+
+The mutation benchmark copies each verified store. One HTTP writer uses the
+first 4,096 distinct citations in 64 batches, deletes an initial batch and
+then rotates the absent batch for at least 60 seconds. Each acknowledged
+transaction deletes 64 real edges and reinserts the previous 64. Record each
+transaction duration, wall time and effective insert/delete throughput.
+After stopping the writer service, time a fresh service through its first
+correct ASK for an inserted and an absent edge. This restart uses the OS cache
+left by the writer. All three stores then run a full native SELECT; GNU sort
+and SHA-256 compare every recovered row, including multiplicity, with the
+original RDF input minus the final absent batch. The files in the original
+correctness run stay available for the next measurement.
+
+The TripleBit checkpoint workload uses a separate fresh copy, deletes 4,096
+real edges outside the point query's subject, and checks for a committed WAL
+segment. One warmed loopback client issues sequential verified reads while a
+second process checkpoints the database. Record the start offset and latency
+for every request overlapping that command, plus nearest-rank p99, overlap
+count, checkpoint time, reopened count and WAL reclamation. This number
+describes TripleBit's WAL checkpoint. Other engines' maintenance operations
+need their own measurement and description.
+
+```sh
+for n in 1000000 10000000; do
+  d="$work/scale-$n"
+  bench-env/bin/python tests/s3_mutations.py "$d" build/triplebit /path/to/apache-jena-5.4.0/bin /path/to/fuseki-server.jar /path/to/oxigraph || exit 1
+  bench-env/bin/python tests/s3_checkpoint.py "$d" build/triplebit || exit 1
+done
+```
+
+The workflow archives `mutations.json` and `checkpoint.json` for each scale.
