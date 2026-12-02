@@ -111,6 +111,12 @@ public:
         : directory_(::open(parent_of(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                      "open snapshot directory") {
         // Lock the directory inode, which remains stable across snapshot renames.
+        change_mode(mode);
+    }
+
+    // The OS may drop the existing lock before granting the new one.
+    // Callers changing modes must revalidate what was captured earlier.
+    void change_mode(int mode) const {
         while (::flock(directory_.get(), mode) != 0) {
             if (errno != EINTR) io_error("lock snapshot directory");
         }
@@ -3242,9 +3248,11 @@ std::size_t Store::analyze(const std::filesystem::path& path) {
 
 namespace {
 
+enum class CheckpointMode { Optimistic, Guarded, Exclusive };
+
 // Return false only if another writer changed the staged checkpoint's input.
 bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory_budget,
-                         Store::CheckpointTiming* timing, bool optimistic) {
+                         Store::CheckpointTiming* timing, CheckpointMode mode) {
     std::optional<detail::SnapshotWriterLock> lock;
     const auto acquire = [&](int mode) {
         const auto waiting = detail::checkpoint_mark(timing);
@@ -3261,12 +3269,12 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         }
         return journal;
     };
-    acquire(optimistic ? LOCK_SH : LOCK_EX);
+    acquire(mode == CheckpointMode::Exclusive ? LOCK_EX : LOCK_SH);
     auto journal = read_journal();
     if (memory_budget != 0 && !journal.identity) {
         throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
     }
-    if (optimistic && (!journal.identity || journal.segments.empty())) {
+    if (mode != CheckpointMode::Exclusive && (!journal.identity || journal.segments.empty())) {
         // The legacy log has no committed head. No-op cleanup may reclaim
         // orphan files, so both cases retain an exclusive, freshly read view.
         lock.reset();
@@ -3275,7 +3283,7 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         if (memory_budget != 0 && !journal.identity) {
             throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
         }
-        optimistic = false;
+        mode = CheckpointMode::Exclusive;
     }
     const auto discovered = detail::checkpoint_mark(timing);
     if (journal.segments.empty()) {
@@ -3298,24 +3306,32 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         if (identity.version == detail::backup_flag - 1) throw std::length_error("snapshot generation exhausted");
         ++identity.version;
     }
-    const auto generation = optimistic ? detail::snapshot_generation(target) : std::string{};
+    const auto generation = mode != CheckpointMode::Exclusive ? detail::snapshot_generation(target) : std::string{};
     if (timing) timing->prepare_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
-    if (optimistic) {
-        // The eager graph owns its rows; the bounded graph owns an open
-        // descriptor to the immutable base and has already replayed the WAL.
-        // Encoding is therefore independent of later commits and renames.
-        lock.reset();
+    if (mode != CheckpointMode::Exclusive) {
+        // The graph owns its rows or a pinned base descriptor with its WAL
+        // already replayed. The first attempt can prepare without any lock.
+        // On a conflict, keep the shared lock for the retry so writes pause
+        // during encoding but new read views can still open.
+        const bool guarded = mode == CheckpointMode::Guarded;
+        if (guarded) detail::observe_recovery_stage(detail::RecoveryStage::CheckpointGuarded);
+        else lock.reset();
         detail::TemporaryPath temporary(detail::parent_of(target));
         detail::Snapshot::stage_snapshot(graph, temporary, identity, memory_budget != 0, timing);
-        detail::observe_recovery_stage(detail::RecoveryStage::CheckpointStaged);
-        acquire(LOCK_EX);
+        if (guarded) {
+            const auto waiting = detail::checkpoint_mark(timing);
+            lock->change_mode(LOCK_EX);
+            if (timing) timing->lock_wait_ns += detail::checkpoint_elapsed(waiting, detail::CheckpointClock::now());
+        } else {
+            detail::observe_recovery_stage(detail::RecoveryStage::CheckpointStaged);
+            acquire(LOCK_EX);
+        }
         const auto checking = detail::checkpoint_mark(timing);
         const bool current = detail::snapshot_identity(target) == journal.identity &&
             detail::snapshot_generation(target) == generation &&
             detail::journal_head(journal) == journal.segments.rbegin()->first;
         if (timing) timing->journal_read_ns += detail::checkpoint_elapsed(checking, detail::CheckpointClock::now());
         if (!current) {
-            if (timing) ++timing->optimistic_retries;
             return false;  // RAII removes the unpublished file before retry.
         }
         detail::Snapshot::publish_staged(temporary, target, lock->parent_fd(), false, timing);
@@ -3335,10 +3351,13 @@ void checkpoint_current(const std::filesystem::path& path, std::size_t memory_bu
         throw std::invalid_argument("disk checkpoint budget must be at least 65536 bytes");
     }
     const auto target = std::filesystem::canonical(path);
-    if (!checkpoint_snapshot(target, memory_budget, timing, true)) {
-        // A continuously active writer cannot starve checkpointing.
-        checkpoint_snapshot(target, memory_budget, timing, false);
-    }
+    if (checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Optimistic)) return;
+    if (timing) ++timing->optimistic_retries;
+    if (checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Guarded)) return;
+    // Lock conversion is not guaranteed atomic. Preserve the original
+    // liveness fallback if another writer commits in that second window.
+    if (timing) ++timing->exclusive_retries;
+    checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Exclusive);
 }
 
 }  // namespace

@@ -47,17 +47,21 @@ flush/sync/close, and `publish_ns` covers rename and directory sync.
 `wal_cleanup_ns` also includes checks needed before recovery cleanup.
 A checkpoint with no changes reports `wrote_snapshot: false`. With no
 discarded attempt, it reports zero encoding and publication time.
-`optimistic_retries` is 0 or 1; the other timings include any discarded work.
-The flag does not change checkpoint behavior. Without it a successful
+`optimistic_retries` and `exclusive_retries` are each 0 or 1; the other
+timings include any discarded work. The flag does not change checkpoint behavior. Without it a successful
 standalone checkpoint remains silent.
 
 For a v5 snapshot with committed WAL, a shared lock captures an immutable
 view. Encoding and file sync then run without the directory lock. Before
 rename, an exclusive lock rechecks base identity and committed WAL head.
-If a writer changed either, the old staged image is discarded and the
-checkpoint retries once with the exclusive lock held. Legacy and no-op
-recovery cleanup use the conservative exclusive path. File and directory
-sync and WAL cleanup retain their original ordering.
+If a writer changed either, the old staged image is discarded. The first
+retry holds a shared lock through encoding and sync. Fresh readers can
+still open; writers wait. Before publication, it converts to an exclusive
+lock and validates the base and WAL again, because lock conversion can let
+a writer enter. A second conflict triggers the original fully exclusive
+fallback; legacy and no-op recovery cleanup also take the conservative
+path. File and directory sync and WAL cleanup retain their original
+ordering.
 
 ## Backup and restore
 

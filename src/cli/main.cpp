@@ -991,6 +991,7 @@ int main(int argc, char** argv) {
                 std::cout << "{\"wrote_snapshot\":" << (t.wrote_snapshot ? "true" : "false")
                           << ",\"wal_segments\":" << t.wal_segments
                           << ",\"optimistic_retries\":" << t.optimistic_retries
+                          << ",\"exclusive_retries\":" << t.exclusive_retries
                           << ",\"lock_wait_ns\":" << t.lock_wait_ns
                           << ",\"journal_read_ns\":" << t.journal_read_ns
                           << ",\"prepare_ns\":" << t.prepare_ns

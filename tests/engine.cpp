@@ -4140,14 +4140,21 @@ void disk_distinct_aggregates() {
 struct CheckpointPause {
     std::promise<void> staged;
     std::shared_future<void> resume;
+    std::promise<void> guarded;
+    std::shared_future<void> resume_guarded;
 };
 
 thread_local CheckpointPause* checkpoint_pause = nullptr;
 
 void pause_staged_checkpoint(triplebit::detail::RecoveryStage stage) {
-    if (stage != triplebit::detail::RecoveryStage::CheckpointStaged) return;
-    checkpoint_pause->staged.set_value();
-    checkpoint_pause->resume.wait();
+    using Stage = triplebit::detail::RecoveryStage;
+    if (stage == Stage::CheckpointStaged) {
+        checkpoint_pause->staged.set_value();
+        checkpoint_pause->resume.wait();
+    } else if (stage == Stage::CheckpointGuarded) {
+        checkpoint_pause->guarded.set_value();
+        checkpoint_pause->resume_guarded.wait();
+    }
 }
 
 void checkpoints_allow_reads_and_preserve_concurrent_writes() {
@@ -4165,9 +4172,10 @@ void checkpoints_allow_reads_and_preserve_concurrent_writes() {
         const auto base = read(path);
         const auto before = Store::open_disk(path, 1024 * 1024);
         const auto new_query = parse("ASK { <urn:later> <urn:p> <urn:v> }");
-        std::promise<void> resume;
-        CheckpointPause pause{{}, resume.get_future().share()};
+        std::promise<void> resume, resume_guarded;
+        CheckpointPause pause{{}, resume.get_future().share(), {}, resume_guarded.get_future().share()};
         auto staged = pause.staged.get_future();
+        auto guarded = pause.guarded.get_future();
         auto checkpoint = std::async(std::launch::async, [&] {
             checkpoint_pause = &pause;
             triplebit::detail::recovery_test_hook = pause_staged_checkpoint;
@@ -4175,6 +4183,7 @@ void checkpoints_allow_reads_and_preserve_concurrent_writes() {
         });
         if (staged.wait_for(5s) != std::future_status::ready) {
             resume.set_value();
+            resume_guarded.set_value();
             checkpoint.get();
             require(false, "checkpoint never staged a verified generation");
         }
@@ -4186,10 +4195,18 @@ void checkpoints_allow_reads_and_preserve_concurrent_writes() {
         });
         const bool concurrent = other.wait_for(5s) == std::future_status::ready;
         resume.set_value();
+        const bool retried = guarded.wait_for(5s) == std::future_status::ready;
+        auto reader = std::async(std::launch::async, [&] {
+            return read(path) == base && Store::open_disk(path, 1024 * 1024).ask(new_query);
+        });
+        const bool retry_reader = reader.wait_for(5s) == std::future_status::ready;
+        resume_guarded.set_value();
         const auto timing = checkpoint.get();
-        require(other.get() && concurrent, "reads and writes proceed before checkpoint publication");
-        require(timing.wrote_snapshot && timing.optimistic_retries == 1 && timing.wal_segments == 2,
-                "a stale staged image must be discarded and checkpointed again from the new WAL");
+        require(other.get() && concurrent, "reads and writes proceed before first checkpoint publication attempt");
+        require(reader.get() && retried && retry_reader, "fresh disk readers proceed during the guarded rebuild");
+        require(timing.wrote_snapshot && timing.optimistic_retries == 1 && timing.exclusive_retries == 0 &&
+                timing.wal_segments == 2,
+                "a stale staged image rebuilds under a shared lock from the new committed WAL");
         require(Store::verify(path) == 3 && Store::open_disk(path, 65536).ask(new_query),
                 "reopen preserves the concurrently committed write");
         require(before.size() == 2 && !before.ask(new_query), "pinned reader retains the old generation");

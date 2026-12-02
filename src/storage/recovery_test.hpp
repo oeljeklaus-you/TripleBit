@@ -7,6 +7,7 @@ enum class RecoveryStage {
     WalHeadSynced,
     SnapshotBeforeReplace,
     CheckpointStaged,
+    CheckpointGuarded,
     CheckpointPublished,
     DatasetBeforePublish,
     DatasetPublished,

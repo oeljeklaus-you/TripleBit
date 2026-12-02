@@ -130,8 +130,8 @@ standalone v5 mixed-workload run, reuse its verified directory and base
 snapshot with each binary. A separate CLI process commits distinct batches
 during the same interval as the HTTP point-read probe. The runner requires
 actual overlap, retains raw read and write start offsets/durations, counts
-commits acknowledged during the checkpoint, and records any optimistic
-retry in the checkpoint timing. It checks the full reopened RDF contents
+commits acknowledged during the checkpoint, and records optimistic and
+exclusive retries when provided by checkpoint timing. It checks the full reopened RDF contents
 against an independent sorted digest of the input, seed deletions and every
 acknowledged new batch.
 
@@ -151,6 +151,7 @@ A sample with only a few overlapping reads is not a stable tail estimate.
 This runner does not characterize managed catalog checkpointing or claim
 parallel writer publication.
 See the [1M and 10M same-host L3 result and raw archive](benchmarks/l3-checkpoint-ab.md).
+See also the [shared-lock retry follow-up](benchmarks/l3-checkpoint-guarded.md).
 
 ## Sustained updates, restart and checkpoint
 
