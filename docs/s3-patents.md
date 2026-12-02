@@ -33,3 +33,19 @@ S3 also requires separate performance observations for loading, storage,
 resident memory, engine and HTTP reads, cache state, writes, checkpoint and
 recovery. The correctness run supplies the input and reference answers for
 those measurements.
+
+After both correctness reports exist, repeat each import into an empty
+database on the same machine that produced those reports:
+
+```sh
+for n in 1000000 10000000; do
+  bench-env/bin/python tests/s3_imports.py "$work/scale-$n" build/triplebit /path/to/apache-jena-5.4.0/bin || exit 1
+done
+```
+
+Each loader receives the same RDF bytes after a sequential read of the input.
+`imports.json` records one wall-clock observation per loader from process
+launch through exit, OS-reported maximum RSS (MiB), logical file bytes and
+allocated file bytes after close. The log files contain the loader output.
+Maximum RSS is the process high-water mark reported by wait4, not a sum of
+concurrent processes. The Python startup cost is included for Oxigraph.
