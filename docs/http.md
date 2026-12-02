@@ -29,6 +29,23 @@ workspace budget covers engine-managed allocations; result spooling,
 process memory and OS caches are separate. Use this endpoint within a
 trusted local deployment.
 
+### Results larger than the HTTP cap
+
+Use an indexed standalone snapshot and stream the CLI response to a file:
+
+```sh
+triplebit query graph.tb query.rq --memory-mib 1 --format tsv > result.tsv
+```
+
+Check the command's exit status before consuming the file; a failed local
+query can leave partial output. Increase the workspace if the query shape
+needs it. The managed dataset CLI still opens its graph catalog in memory.
+CI's [bounded export fixture](../tests/bounded_result_export.py) verifies
+all 48,000 SELECT rows in a ~36 MiB result, with a 1 MiB engine workspace
+and measured CLI peak RSS below 32 MiB. The same query receives HTTP 413
+on the interactive endpoint; the service still handles the next request.
+The fixture budget is not a blanket memory ceiling for other queries.
+
 Run this example with `PYTHONPATH=python python3 example.py`. The same
 client package can also be installed from the `python/` directory.
 

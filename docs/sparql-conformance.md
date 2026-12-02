@@ -64,3 +64,8 @@ can emit explicit RDF datatypes for the same terms. XML has a separate
 bindings, character escaping and both ASK outcomes. Neither group implies
 full SPARQL HTTP Protocol, dataset selection, all RDF interchange formats
 or the separate Graph Store manifest has been accepted.
+
+The [large-result fixture](../tests/bounded_result_export.py) separately
+verifies complete bounded CLI export beyond the HTTP cap, one HTTP 413
+response, and subsequent service availability. This does not add an HTTP
+bulk endpoint or bounded managed-dataset execution.
