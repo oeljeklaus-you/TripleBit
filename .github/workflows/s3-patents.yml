@@ -1,0 +1,51 @@
+name: S3 real-data correctness
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tests/s3_patents.py
+      - .github/workflows/s3-patents.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install engines and fetch the original citation graph
+        run: |
+          set -euxo pipefail
+          make -j2 build/triplebit
+          python -m pip install pyoxigraph==0.5.4
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 -O https://archive.apache.org/dist/jena/binaries/apache-jena-5.4.0.tar.gz
+          tar xzf apache-jena-5.4.0.tar.gz
+          curl -fLsS --retry 3 -O https://snap.stanford.edu/data/cit-Patents.txt.gz
+          sha256sum cit-Patents.txt.gz apache-jena-5.4.0.tar.gz
+      - name: Verify both scales sequentially on this host
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          (uname -a; lscpu; free -b; df -T; java -version; python -V; python -m pip show pyoxigraph; g++ --version; git rev-parse HEAD) > evidence/host.txt 2>&1
+          for n in 1000000 10000000; do
+            python tests/s3_patents.py "$RUNNER_TEMP/cit-Patents.txt.gz" "$RUNNER_TEMP/scale-$n" "$n" build/triplebit "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s3-correctness-${{ github.sha }}
+          path: |
+            evidence/host.txt
+            ${{ runner.temp }}/scale-*/manifest.json
+            ${{ runner.temp }}/scale-*/correctness.json
