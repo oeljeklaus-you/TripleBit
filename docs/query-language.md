@@ -731,6 +731,12 @@ have no N-Quads statement), or `turtle` for the default graph alone. All
 three use full RDF term spellings and keep shared blank node identities
 across the managed graphs.
 
+With the RDF extra installed, `triplebit-rdf-export data rdfxml` and
+`triplebit-rdf-export data jsonld` serialize the default graph to stdout.
+They materialize that graph to encode it and do not export named graphs.
+Use native TriG/N-Quads output for a dataset. Managed HTTP Graph Store
+can negotiate RDF/XML or JSON-LD for a selected default or named graph.
+
 ### Run one explicit managed transaction
 
 Write one statement per line; blank lines and whole-line comments are allowed:

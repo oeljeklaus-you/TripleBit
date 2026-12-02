@@ -1,0 +1,71 @@
+"""Export the default graph of a local managed dataset as RDF/XML or JSON-LD."""
+import argparse
+from io import BytesIO
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from .rdf_import import _check_xml, parse_document
+
+GRAPH_SYNTAX = {"application/rdf+xml": "xml", "application/ld+json": "json-ld"}
+
+
+def encode_graph(triples, syntax):
+    import rdflib
+
+    # The adapter does not normalize lexical forms of typed literals.
+    rdflib.NORMALIZE_LITERALS = False
+    graph = parse_document(BytesIO(triples), "nt", None)
+    if syntax == "json-ld":
+        # Emit expanded JSON-LD. Do not convert lexical values to JSON
+        # numbers or compact RDF lists: two resources may share a list node.
+        def identifier(term):
+            return term.n3() if isinstance(term, rdflib.BNode) else str(term)
+
+        nodes = {}
+        for subject, predicate, obj in graph:
+            name = identifier(subject)
+            values = nodes.setdefault(name, {"@id": name}).setdefault(str(predicate), [])
+            if isinstance(obj, rdflib.Literal):
+                value = {"@value": str(obj)}
+                if obj.language:
+                    value["@language"] = obj.language
+                elif obj.datatype:
+                    value["@type"] = str(obj.datatype)
+                values.append(value)
+            else:
+                values.append({"@id": identifier(obj)})
+        return json.dumps(list(nodes.values()), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if syntax == "xml":
+        # XML normalizes literal carriage returns unless escaped. The
+        # serializer only uses LF for markup line endings.
+        document = graph.serialize(format=syntax, encoding="utf-8").replace(b"\r", b"&#13;")
+        _check_xml(document.decode("utf-8"))
+        return document
+    raise ValueError("unsupported graph output syntax")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset", type=Path)
+    parser.add_argument("format", choices=("rdfxml", "jsonld"))
+    parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
+    args = parser.parse_args()
+    try:
+        import rdflib  # Required only for the optional graph adapter.
+    except ImportError:
+        parser.exit(2, "install triplebit-http[rdf] to use RDF export\n")
+    try:
+        # Native Turtle export emits an N-Triples-compatible subset from
+        # one committed default graph, including its blank node scope.
+        triples = subprocess.check_output([args.binary, "dataset-export", args.dataset, "turtle"])
+        document = encode_graph(triples, "xml" if args.format == "rdfxml" else "json-ld")
+        sys.stdout.buffer.write(document)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"RDF export failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

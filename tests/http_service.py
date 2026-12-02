@@ -526,6 +526,11 @@ def graph_store(binary, directory):
                     assert response.status == 204
                 with request(url, "GET", path, accept="application/n-triples") as response:
                     assert response.read() == b'<urn:x:s> <urn:x:p> "value" .\n'
+            for media, syntax in (("application/rdf+xml", "xml"), ("application/ld+json", "json-ld")):
+                with request(url, "GET", path, accept=media) as response:
+                    assert response.headers.get_content_type() == media
+                    exported = rdflib.Graph().parse(data=response.read(), format=syntax)
+                    assert list(exported) == [(rdflib.URIRef("urn:x:s"), rdflib.URIRef("urn:x:p"), rdflib.Literal("value"))]
             for media, text in (
                 ("application/rdf+xml", b"<!DOCTYPE rdf:RDF>" + xml),
                 ("application/ld+json", b'{"@context":"file:///missing-context.jsonld"}'),

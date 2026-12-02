@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Lock, get_ident
 import argparse
+from importlib.util import find_spec
 import json
 import re
 import shutil
@@ -13,6 +14,7 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from .metrics import Metrics
+from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -349,9 +351,19 @@ class Handler(BaseHTTPRequestHandler):
         pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
         _, body = self.engine(False, f"CONSTRUCT {{ ?s ?p ?o }} WHERE {{ {pattern} }}".encode())
         accept = ",".join(self.headers.get_all("Accept") or [])
-        media = preferred_type(accept, "text/turtle", ("text/turtle", "application/n-triples"))
+        offers = ("text/turtle", "application/n-triples")
+        if find_spec("rdflib") is not None:
+            offers += tuple(GRAPH_SYNTAX)
+        media = preferred_type(accept, "text/turtle", offers)
         if media is None:
-            raise Problem(406, "not_acceptable", "expected Turtle or N-Triples")
+            raise Problem(406, "not_acceptable", "no acceptable RDF graph format")
+        if media in GRAPH_SYNTAX:
+            try:
+                body = encode_graph(body, GRAPH_SYNTAX[media])
+            except (ImportError, ValueError):
+                raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format") from None
+            if len(body) > 16 * 1024 * 1024:
+                raise Problem(413, "result_too_large", "result exceeds 16 MiB")
         self.reply(200, media, len(body))
         self.wfile.write(body)
 

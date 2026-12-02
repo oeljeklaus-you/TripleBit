@@ -70,6 +70,30 @@ def exercise(binary, directory):
         load(db, fmt, graph)
         assert set(cli("dataset-export", db, "turtle").splitlines()) == set(nt.splitlines()), fmt
         assert cli("dataset-list", db) == "DEFAULT\n"
+    export_db = directory / "export-roundtrip"
+    cli("dataset-create", export_db)
+    source = nt + '<urn:line> <urn:test:label> "a\\rb" .\n'
+    load(export_db, "ntriples", source)
+    cli("dataset-update", export_db, "-", data="INSERT DATA { GRAPH <urn:private> { <urn:s> <urn:p> <urn:o> } }")
+    load(export_db, "ntriples", """
+        <urn:first> <urn:test:list> _:head .
+        <urn:second> <urn:test:list> _:head .
+        _:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> "item" .
+        _:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+    """)
+    for fmt in ("rdfxml", "jsonld"):
+        response = subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", export_db, fmt,
+                                   "--binary", binary], env=env, text=True, capture_output=True, check=True)
+        roundtrip = directory / ("roundtrip-" + fmt)
+        cli("dataset-create", roundtrip)
+        load(roundtrip, fmt, response.stdout)
+        from rdflib import Graph
+        from rdflib.compare import isomorphic
+        out = cli("dataset-export", roundtrip, "turtle")
+        original_out = cli("dataset-export", export_db, "turtle")
+        assert set(source.splitlines()).issubset(out.splitlines()), fmt
+        assert isomorphic(Graph().parse(data=original_out, format="nt"), Graph().parse(data=out, format="nt")), fmt
+        assert cli("dataset-list", roundtrip) == "DEFAULT\n"
     before = (original / "HEAD").read_bytes()
     for fmt, malformed, note in (
         ("rdfxml", "<!DOCTYPE rdf:RDF>" + xml, "DTDs are not allowed"),

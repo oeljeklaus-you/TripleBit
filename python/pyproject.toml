@@ -13,6 +13,7 @@ rdf = ["rdflib==7.1.4"]
 
 [project.scripts]
 triplebit-rdf-import = "triplebit_http.rdf_import:main"
+triplebit-rdf-export = "triplebit_http.rdf_export:main"
 triplebit-serve = "triplebit_http.server:main"
 
 [tool.setuptools]
