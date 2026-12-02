@@ -429,6 +429,104 @@ def managed_dataset(binary, directory):
         expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
 
 
+def managed_writer_isolation(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "managed-writer-isolation"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"],
+                   input=b"CREATE GRAPH <urn:other>", check=True)
+    started, waiting, release = Event(), Event(), Event()
+
+    class HeldWriter(Endpoint):
+        def execute(self, update, body, output, query_id=None):
+            if update and body.startswith(b"# queued"):
+                waiting.set()
+            return super().execute(update, body, output, query_id)
+
+        def _execute(self, update, body, output, control):
+            if update and body.startswith(b"# held"):
+                started.set()
+                assert release.wait(10), "writer was never released"
+            return super()._execute(update, body, output, control)
+
+    def update(i):
+        return (f"INSERT DATA {{ <urn:edit:{i}> <urn:marker> <urn:done> . "
+                f"GRAPH <urn:other> {{ <urn:edit:{i}> <urn:marker> <urn:done> }} }}")
+
+    def snapshot(client):
+        query = ("SELECT ?s ?a ?b { { ?s <urn:marker> ?a } UNION "
+                 "{ GRAPH <urn:other> { ?s <urn:marker> ?b } } }")
+        rows = client.query(query).rows
+        default = {subject for subject, a, b in rows if a is not None}
+        named = {subject for subject, a, b in rows if b is not None}
+        assert len(rows) == len(default) + len(named) and default == named, rows
+        return default
+
+    with serving(binary, dataset, True, HeldWriter, dataset=True, workers=2, queue_size=1) as url:
+        client = Client(url)
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(client.update, "# held\n" + update(0))
+            try:
+                assert started.wait(5), "writer did not enter"
+                second = callers.submit(client.update, "# queued\n" + update(1))
+                assert waiting.wait(5), "second writer was not admitted"
+                for target, body, media, method in (
+                    ("/v1/sparql", update(2), "application/sparql-update", "POST"),
+                    ("/v1/sparql", urlencode({"update": update(2)}), "application/x-www-form-urlencoded", "POST"),
+                    ("/v1/data?graph=urn%3Aother", None, "text/plain", "DELETE"),
+                ):
+                    request = Request(url + target, data=body.encode() if body else None,
+                                      headers={"Content-Type": media}, method=method)
+                    try:
+                        with urlopen(request, timeout=5):
+                            raise AssertionError("a write exceeded the managed queue limit")
+                    except HTTPError as error:
+                        with error:
+                            assert (error.code, error.headers["Retry-After"], json.load(error)["code"]) == (
+                                503, "1", "busy")
+                assert snapshot(client) == set(), "reader did not make progress while both writer slots were occupied"
+                assert not first.done() and not second.done(), "neither paused writer should have completed"
+            finally:
+                release.set()
+            first.result(timeout=5)
+            second.result(timeout=5)
+        assert snapshot(client) == {"<urn:edit:0>", "<urn:edit:1>"}
+        with urlopen(url + "/v1/metrics", timeout=5) as response:
+            assert b"triplebit_rejected_connections_total 3\n" in response.read()
+
+    with serving(binary, dataset, True, dataset=True, workers=4, queue_size=2) as url:
+        client = Client(url)
+        gate = Event()
+
+        def write_series(ids):
+            assert gate.wait(5)
+            for i in ids:
+                client.update(update(i))
+
+        def read_series():
+            assert gate.wait(5)
+            previous = set()
+            for _ in range(24):
+                latest = snapshot(client)
+                assert previous <= latest, "a resident reader regressed to an older commit"
+                previous = latest
+
+        with ThreadPoolExecutor(max_workers=4) as callers:
+            jobs = [callers.submit(write_series, range(2, 42, 2)), callers.submit(write_series, range(3, 42, 2)),
+                    callers.submit(read_series), callers.submit(read_series)]
+            gate.set()
+            for job in jobs:
+                job.result(timeout=30)
+
+    expected = {f"<urn:edit:{i}>" for i in range(42)}
+    subprocess.run([binary, "dataset-verify", dataset], check=True)
+    with serving(binary, dataset, False, dataset=True) as url:
+        assert snapshot(Client(url)) == expected, "reopened service lost or duplicated a committed row"
+    print("Managed HTTP writers are bounded; readers progress and reopen sees all atomic writes")
+
+
 def managed_readiness(binary, directory):
     from triplebit_http import Client
     from triplebit_http.server import Endpoint
@@ -697,6 +795,7 @@ if __name__ == "__main__":
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
+        managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

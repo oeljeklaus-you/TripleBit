@@ -129,7 +129,12 @@ class Endpoint(HTTPServer):
         self._children = {}
         self._child_lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers + queue_size + 2, thread_name_prefix="triplebit-http")
-        self._engines = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triplebit-engine")
+        # Managed writes may block behind a checkpoint or an external writer.
+        # Never occupy a reader worker merely waiting for the service writer.
+        split = dataset and updates and workers > 1
+        self._write_slots = BoundedSemaphore(1 + queue_size) if split else None
+        self._write_engine = ThreadPoolExecutor(max_workers=1, thread_name_prefix="triplebit-writer") if split else None
+        self._engines = ThreadPoolExecutor(max_workers=workers - int(split), thread_name_prefix="triplebit-engine")
         super().__init__(("127.0.0.1", port), Handler)
 
     def process_request(self, request, client_address):
@@ -164,6 +169,8 @@ class Endpoint(HTTPServer):
         super().server_close()
         self._pool.shutdown(wait=True)
         self._engines.shutdown(wait=True)
+        if self._write_engine is not None:
+            self._write_engine.shutdown(wait=True)
         for child in self._children.values():
             self._close_child(child)
         self._children.clear()
@@ -206,6 +213,17 @@ class Endpoint(HTTPServer):
         finally:
             self._readiness_lock.release()
 
+    def admit_writer(self):
+        if self._write_slots is None:
+            return False
+        if not self._write_slots.acquire(blocking=False):
+            self.metrics.reject_connection()
+            raise Problem(503, "busy", "managed write queue is full")
+        return True
+
+    def release_writer(self):
+        self._write_slots.release()
+
     def execute(self, update, body, output, query_id=None):
         control = None
         if query_id is not None:
@@ -217,7 +235,8 @@ class Endpoint(HTTPServer):
                     raise Problem(409, "duplicate_query", "query identifier is already active")
                 self._queries[query_id] = control
         try:
-            return self._engines.submit(self._dispatch, update, body, output, control).result()
+            pool = self._write_engine if update and self._write_engine is not None else self._engines
+            return pool.submit(self._dispatch, update, body, output, control).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -315,20 +334,22 @@ class Endpoint(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "TripleBit/0.1.0"
 
-    def reply(self, status, media, length, *, no_store=False):
+    def reply(self, status, media, length, *, no_store=False, retry_after=None):
         self.send_response(status)
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
             self.send_header("Content-Type", media)
         if no_store:
             self.send_header("Cache-Control", "no-store")
+        if retry_after is not None:
+            self.send_header("Retry-After", str(retry_after))
         if status != 204:
             self.send_header("Content-Length", str(length))
         self.end_headers()
 
     def problem(self, err):
         data = json.dumps({"code": err.code, "message": str(err)}).encode()
-        self.reply(err.status, "application/json", len(data))
+        self.reply(err.status, "application/json", len(data), retry_after=1 if err.code == "busy" else None)
         if self.command != "HEAD":
             self.wfile.write(data)
 
@@ -473,11 +494,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(204, None, 0)
 
     def graph_request(self, action):
-        started, status, admitted = time.monotonic(), 500, False
+        started, status, admitted, writer = time.monotonic(), 500, False, False
         try:
             self.check_origin()
-            if not self.server.updates and action not in ("get", "head"):
-                raise Problem(403, "read_only", "updates are disabled")
+            if action not in ("get", "head"):
+                if not self.server.updates:
+                    raise Problem(403, "read_only", "updates are disabled")
+                writer = self.server.admit_writer()
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
@@ -499,6 +522,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             if admitted:
                 self.server.admission.release()
+            if writer:
+                self.server.release_writer()
             self.server.metrics.record(time.monotonic() - started, status)
 
     def sparql_execute(self, update, body):
@@ -609,7 +634,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         started = time.monotonic()
         status = 500
-        admitted = False
+        admitted = writer = False
         try:
             self.check_origin()
             if parsed.path != "/v1/sparql":
@@ -624,8 +649,10 @@ class Handler(BaseHTTPRequestHandler):
             if charset not in (None, "utf-8", "utf8"):
                 raise Problem(400, "encoding", "expected UTF-8")
             update = None if form else media == "application/sparql-update"
-            if update and not self.server.updates:
-                raise Problem(403, "read_only", "updates are disabled")
+            if update:
+                if not self.server.updates:
+                    raise Problem(403, "read_only", "updates are disabled")
+                writer = self.server.admit_writer()
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
@@ -640,8 +667,10 @@ class Handler(BaseHTTPRequestHandler):
                 if len(operations) != 1 or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
                 update = operations[0][0] == "update"
-                if update and not self.server.updates:
-                    raise Problem(403, "read_only", "updates are disabled")
+                if update:
+                    if not self.server.updates:
+                        raise Problem(403, "read_only", "updates are disabled")
+                    writer = self.server.admit_writer()
                 body = operations[0][1].encode("utf-8")
             status = self.sparql_execute(update, body)
         except Problem as err:
@@ -650,6 +679,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             if admitted:
                 self.server.admission.release()
+            if writer:
+                self.server.release_writer()
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_PUT(self):

@@ -29,7 +29,16 @@ without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
 
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
-operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. One connection slot is reserved for control traffic when the query slots are full.
+operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. Two connection slots are reserved for control traffic when the query slots are full.
+
+For writable managed datasets (`--dataset --allow-update`) with at least two
+engine workers, one worker is reserved for writes and the remaining workers
+handle reads. The shared admission limit still applies. At most one managed
+write plus `--queue-size` pending managed writes can be admitted. Additional
+writes receive HTTP 503 (`busy`) with `Retry-After: 1`. A backlog of admitted
+writes cannot occupy the read workers; this does not bypass the global
+connection cap, parsing, or storage-level waits. Single-worker and read-only
+configurations keep their original worker allocation.
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,
