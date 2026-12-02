@@ -294,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
     def problem(self, err):
         data = json.dumps({"code": err.code, "message": str(err)}).encode()
         self.reply(err.status, "application/json", len(data))
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def check_origin(self):
         host = self.headers.get("Host", "")
@@ -345,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         _, body = self.engine(False, query.encode())
         return len(body.splitlines()) > 1
 
-    def graph_get(self, graph):
+    def graph_get(self, graph, *, head_only=False):
         if not self.graph_exists(graph):
             raise Problem(404, "graph_not_found", "named graph does not exist")
         pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
@@ -364,8 +365,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format") from None
             if len(body) > 16 * 1024 * 1024:
                 raise Problem(413, "result_too_large", "result exceeds 16 MiB")
-        self.reply(200, media, len(body))
-        self.wfile.write(body)
+        self.reply(200, media + "; charset=utf-8", len(body))
+        if not head_only:
+            self.wfile.write(body)
 
     def graph_write(self, graph, replace):
         media = self.headers.get_content_type()
@@ -439,15 +441,15 @@ class Handler(BaseHTTPRequestHandler):
         started, status, admitted = time.monotonic(), 500, False
         try:
             self.check_origin()
-            if not self.server.updates and action != "get":
+            if not self.server.updates and action not in ("get", "head"):
                 raise Problem(403, "read_only", "updates are disabled")
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
             graph = self.graph_target()
-            if action == "get":
-                self.graph_get(graph)
+            if action in ("get", "head"):
+                self.graph_get(graph, head_only=action == "head")
                 status = 200
             elif action == "delete":
                 self.graph_delete(graph)
@@ -537,6 +539,12 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except Problem as err:
             self.problem(err)
+
+    def do_HEAD(self):
+        if urlsplit(self.path).path == "/v1/data":
+            self.graph_request("head")
+        else:
+            self.problem(Problem(404, "not_found", "unknown endpoint"))
 
     def do_DELETE(self):
         if urlsplit(self.path).path == "/v1/data":

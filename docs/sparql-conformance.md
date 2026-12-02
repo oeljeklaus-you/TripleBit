@@ -63,9 +63,20 @@ can emit explicit RDF datatypes for the same terms. XML has a separate
 [HTTP/CLI regression](../tests/http_service.py) for typed/language/unbound
 bindings, character escaping and both ASK outcomes. Neither group implies
 full SPARQL HTTP Protocol, dataset selection, all RDF interchange formats
-or the separate Graph Store manifest has been accepted.
+or full Graph Store Protocol conformance.
 
 The [large-result fixture](../tests/bounded_result_export.py) separately
 verifies complete bounded CLI export beyond the HTTP cap, one HTTP 413
 response, and subsequent service availability. This does not add an HTTP
 bulk endpoint or bounded managed-dataset execution.
+
+## Graph Store Protocol (L2)
+
+`tests/w3c_graph_store.py` runs 7 of 9 sequences (19 HTTP requests) in
+`graph-store-protocol/manifest-indirect.ttl` from the same pinned W3C
+revision. Checks compare HTTP statuses, RDF graphs up to blank-node
+renaming, empty HEAD responses, and one-pass percent decoding of graph
+IRIs. The excluded sequences require multipart merge or server-generated
+graph IRIs. The separate direct-identification manifest is not applicable
+to the query-parameter-only endpoint. These are explicit scope limits,
+not passing test cases.

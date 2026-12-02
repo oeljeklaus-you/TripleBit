@@ -48,6 +48,7 @@ jobs:
             sparql/sparql11/syntax-query
             sparql/sparql11/csv-tsv-res
             sparql/sparql11/json-res
+            sparql/sparql11/graph-store-protocol
             sparql/sparql11/syntax-update-1
             sparql/sparql11/syntax-update-2
             sparql/sparql11/clear
@@ -78,6 +79,9 @@ jobs:
       - name: Check pinned W3C result formats through CLI and HTTP
         run: |
           "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_result_formats.py build/triplebit build/w3c-rdf-tests/sparql/sparql11
+      - name: Check pinned W3C indirect Graph Store request sequences
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_graph_store.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/graph-store-protocol/manifest-indirect.ttl
       - run: python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
       - name: Verify bounded disk queries above the memory budget

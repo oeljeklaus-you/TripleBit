@@ -22,6 +22,8 @@ or removes a named graph. N-Triples uploads use the native RDF parser and
 are validated before a graph change is submitted. Invalid documents return
 400 and do not change the target graph. Install the
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
+HEAD returns GET's negotiated headers without a body. Direct graph URLs,
+multipart merge, and server-assigned graph IRIs are not supported.
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
