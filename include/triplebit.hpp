@@ -397,6 +397,9 @@ public:
     static std::vector<std::string> list_graphs(const std::filesystem::path& directory);
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
+    // Update optional planner statistics for each committed graph. Returns
+    // the sum of per-graph predicate counts; does not publish a new catalog.
+    static std::size_t analyze(const std::filesystem::path& directory);
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);

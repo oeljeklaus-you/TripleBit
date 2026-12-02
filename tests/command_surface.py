@@ -151,6 +151,11 @@ def checked(binary, root):
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")
     assert run("dataset-info", "restored-data") == run("dataset-info", "data")
     assert run("dataset-verify", "restored-data") == "verified\t4 graphs\n"
+    stats_query = "SELECT ?s ?o { ?s <urn:p> ?o }"
+    assert "distinct_subjects=" not in run("dataset-explain", "restored-data", "-", data=stats_query)
+    assert run("dataset-analyze", "restored-data") == "analyzed\t3 graph-predicate pairs\n"
+    stats_plan = run("dataset-explain", "restored-data", "-", data=stats_query)
+    assert "distinct_subjects=1" in stats_plan and "peak_subject_degree=1" in stats_plan
     assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
         "dataset-query", "data", "-", data=graph_list)
 

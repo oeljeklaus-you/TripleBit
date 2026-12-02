@@ -790,6 +790,8 @@ struct Snapshot {
     }
 
     static std::size_t analyze(const std::filesystem::path& path);
+    static std::size_t save_statistics(const std::filesystem::path& target, const Graph& graph,
+                                       const Journal& journal, int parent_fd, std::string_view temporary_tag = {});
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access);
     static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
@@ -866,8 +868,13 @@ std::size_t Snapshot::analyze(const std::filesystem::path& path) {
     const SnapshotWriterLock lock(target, LOCK_SH);
     const auto journal = journal_for(target);
     const auto graph = recover(target, journal, Access::Query);
+    return save_statistics(target, graph, journal, lock.parent_fd());
+}
+
+std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const Graph& graph,
+                                      const Journal& journal, int parent_fd, std::string_view temporary_tag) {
     const auto statistics = graph.collect_statistics();
-    TemporaryPath temp(parent_of(target));
+    TemporaryPath temp(parent_of(target), temporary_tag);
     Descriptor fd(temp.create(), "create predicate statistics");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -888,7 +895,7 @@ std::size_t Snapshot::analyze(const std::filesystem::path& path) {
     out.finish();
     sync_and_close(file);
     temp.replace(target.string() + ".stats");
-    if (::fsync(lock.parent_fd()) != 0) io_error("sync predicate statistics");
+    if (::fsync(parent_fd) != 0) io_error("sync predicate statistics");
     return statistics.size();
 }
 
@@ -2417,12 +2424,24 @@ Journal dataset_journal(const std::filesystem::path& root, const DatasetGraph& e
     return journal;
 }
 
+// A base filename scopes the cache to that immutable base. Each published
+// WAL append has a unique final component name and retains its predecessors.
+void scope_dataset_statistics(Journal& journal, const DatasetGraph& entry) {
+    journal.generation = "managed:" + journal.generation;
+    if (!entry.segments.empty()) journal.generation += ":" + entry.segments.back();
+}
+
 Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
                          std::size_t graph_workspace = 0) {
     const auto base = dataset_base(root, entry);
-    const auto journal = dataset_journal(root, entry, graph_workspace);
+    auto journal = dataset_journal(root, entry, graph_workspace);
     if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal);
-    return Snapshot::recover(base, journal, access);
+    auto graph = Snapshot::recover(base, journal, access);
+    if (access == Snapshot::Access::Query) {
+        scope_dataset_statistics(journal, entry);
+        Snapshot::load_statistics(graph, base, journal);
+    }
+    return graph;
 }
 
 Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry) {
@@ -2536,6 +2555,29 @@ std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::p
     return graphs;
 }
 
+std::size_t DatasetStore::analyze(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    // Serialize publication against writers and maintenance while calculating
+    // from a single catalog. Already-captured readers do not take this lock.
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    std::size_t total = 0;
+    for (const auto& [name, entry] : head.graphs) {
+        const auto base = detail::dataset_base(root, entry);
+        auto journal = detail::dataset_journal(root, entry, 0);
+        const auto graph = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query);
+        detail::scope_dataset_statistics(journal, entry);
+        const auto count = detail::Snapshot::save_statistics(
+            base, graph, journal, lock.parent_fd(),
+            head.vacuumable ? detail::identity_generation(entry.identity) : std::string{});
+        if (count > std::numeric_limits<std::size_t>::max() - total)
+            throw std::length_error("dataset predicate statistics count overflow");
+        total += count;
+    }
+    return total;
+}
+
 std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
@@ -2560,6 +2602,7 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
         detail::verified_dataset_graph(root, entry);
         graph_ids.insert(detail::graph_id(entry.identity));
         live.insert(entry.base);
+        live.insert(entry.base + ".stats");
         live.insert(entry.segments.begin(), entry.segments.end());
     }
     const auto owners = detail::read_graph_owners(root, head.graphs.at("").identity);

@@ -3481,6 +3481,59 @@ void persisted_predicate_statistics() {
     require(!plan(Store::open(other)).subjects, "statistics from a different database are ignored");
 }
 
+void managed_predicate_statistics() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed";
+    Dataset initial(build("<urn:hub> <urn:p> <urn:v1> . <urn:hub> <urn:p> <urn:v2> ."));
+    initial.add_graph("<urn:named>", build("<urn:n> <urn:q> <urn:v1> ."));
+    initial.add_graph("<urn:empty>", triplebit::Store{});
+    DatasetStore::create(path, initial);
+    const auto query = parse("SELECT * { ?s <urn:p> ?o }");
+    const auto shape = [&](const Dataset& view) { return view.explain(query).patterns.at(0); };
+    require(!shape(DatasetStore::open(path)).subjects, "no managed statistics before analyze");
+    const auto head = read(path / "HEAD");
+    require(DatasetStore::analyze(path) == 2 && read(path / "HEAD") == head, "analyze leaves HEAD unchanged");
+    const auto pinned = DatasetStore::open(path);
+    require(shape(pinned).subjects.value().peak == 2, "managed planner uses persisted statistics");
+    auto tx = DatasetStore::begin(path);
+    std::istringstream update("INSERT DATA { <urn:hub> <urn:p> <urn:v3> }");
+    tx.apply_sparql(update);
+    require(!shape(tx.view()).subjects, "committed statistics not applied to staged graphs");
+    tx.commit();
+    auto view = DatasetStore::open(path);
+    require(!shape(view).subjects && shape(pinned).subjects.value().peak == 2, "statistics follow captured WAL");
+    bool named_stats = false;
+    view.visit_graphs([&](auto name, const auto& store) {
+        if (name == "<urn:named>")
+            named_stats = store.explain(parse("SELECT * { ?s <urn:q> ?o }")).patterns.at(0).subjects.has_value();
+    });
+    require(named_stats, "unchanged graph retains its cached statistics despite catalog update");
+    require(DatasetStore::analyze(path) == 2 && shape(DatasetStore::open(path)).subjects.value().peak == 3,
+            "analyze includes committed updates");
+
+    const auto default_head = read(path / "HEAD");
+    std::filesystem::path damaged;
+    for (const auto& file : std::filesystem::directory_iterator(path)) {
+        if (!file.path().filename().string().ends_with(".tb.stats")) continue;
+        auto bytes = read(file.path());
+        bytes.back() ^= 1;
+        write(file.path(), bytes);
+        if (!shape(DatasetStore::open(path)).subjects) { damaged = file.path(); break; }
+        bytes.back() ^= 1;
+        write(file.path(), bytes);
+    }
+    require(!damaged.empty() && read(path / "HEAD") == default_head && DatasetStore::verify(path) == 3,
+            "a bad optional cache is ignored without affecting committed data");
+    require(DatasetStore::checkpoint(path) == 1 && !shape(DatasetStore::open(path)).subjects,
+            "checkpoint has a new graph base without statistics");
+    DatasetStore::vacuum(path);
+    require(!std::filesystem::exists(damaged), "vacuum reclaims obsolete graph statistics");
+    require(DatasetStore::analyze(path) == 2 && shape(DatasetStore::open(path)).subjects.value().peak == 3,
+            "statistics can be rebuilt on the new base");
+}
+
 void snapshot() {
     TempDirectory temp;
     const auto path = temp.path / "graph.tb";
@@ -4235,6 +4288,7 @@ int main(int argc, char** argv) {
         canonical_identity_and_backup();
         snapshot();
         persisted_predicate_statistics();
+        managed_predicate_statistics();
         column_scan_batches();
         numeric_aggregate_batches();
         lexical_aggregate_batches();

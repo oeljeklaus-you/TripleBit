@@ -24,6 +24,7 @@
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数。一次打开一张图。 |
+| `dataset-analyze` | `triplebit dataset-analyze data` | 逐图生成优化器统计，输出各图谓词计数之和；不发布新目录代次。执行时需暂停同目录的写入。 |
 | `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL，成功时输出验证过的图数。不修改目录，不检查已废弃文件。 |
 | `dataset-export` | `triplebit dataset-export data trig` | Turtle 只导出默认图，N-Quads 不表示空图，TriG 保留空图。 |
 | `dataset-query` | `triplebit dataset-query data query.rq` | 在内存打开完整托管数据集，不支持磁盘查询工作内存参数。 |

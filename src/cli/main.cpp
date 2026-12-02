@@ -30,6 +30,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
+        << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
@@ -648,6 +649,9 @@ int main(int argc, char** argv) {
             for (const auto& graph : graphs)
                 std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
                           << graph.triples << '\t' << graph.wal_segments << '\n';
+        } else if (command == "dataset-analyze" && argc == 3) {
+            const auto count = triplebit::DatasetStore::analyze(argv[2]);
+            std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
         } else if (command == "dataset-verify" && argc == 3) {
             const auto count = triplebit::DatasetStore::verify(argv[2]);
             std::cout << "verified\t" << count << " graphs\n";

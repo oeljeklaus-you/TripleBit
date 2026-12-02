@@ -29,6 +29,7 @@ bool decimal(std::string_view field) {
 bool dataset_component(std::string_view name, const std::set<std::string>& graph_ids) {
     const std::string_view temporary_prefix = ".triplebit-v5-";
     const bool temporary = name.starts_with(temporary_prefix);
+    if (name.starts_with("graph-") && name.ends_with(".tb.stats")) name.remove_suffix(6);
     if (name.starts_with("graph-") && name.ends_with(".tb")) {
         name.remove_prefix(6);
         name.remove_suffix(3);

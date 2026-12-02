@@ -28,6 +28,7 @@ fixture that exercises all the commands below.
 | `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
 | `dataset-list` | `triplebit dataset-list data` | List graph names from the catalog only: DEFAULT first, then sorted named graphs, including empty graphs. |
 | `dataset-info` | `triplebit dataset-info data` | Report committed triple and WAL segment counts by graph as TSV; opens one graph at a time. |
+| `dataset-analyze` | `triplebit dataset-analyze data` | Refresh planner statistics per committed graph and report the sum of predicate counts. Does not publish a new catalog; waits for and blocks writers while analyzing. |
 | `dataset-verify` | `triplebit dataset-verify data` | Verify committed snapshots, indexes and WAL one graph at a time; report the number checked. Does not mutate the dataset or check obsolete files. |
 | `dataset-export` | `triplebit dataset-export data trig` | Turtle exports default graph; N-Quads cannot express empty graphs; TriG preserves them. |
 | `dataset-query` | `triplebit dataset-query data query.rq` | Open one managed catalog in memory; no disk-memory option. |

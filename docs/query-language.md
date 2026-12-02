@@ -691,6 +691,14 @@ profile reports measured phase timings and aggregate counters, not a
 per-operator row and timing breakdown. Unavailable fields are marked
 explicitly. Snapshot overrides and forced join strategies are not supported.
 
+Run `triplebit dataset-analyze data` to collect optional planner statistics
+from committed triples, including WAL changes. It reads one graph at a time
+and holds the shared catalog writer lock while analyzing. Schedule large
+analyses outside write-heavy intervals. Each sidecar is bound to a graph base
+and its committed WAL tail. Updates/compaction invalidate changed graphs
+for new readers; corrupt statistics are ignored. Statistics are not part
+of the backup, and can be regenerated after restore.
+
 Use `triplebit dataset-export data trig` to stream the captured dataset to
 standard output. TriG includes a block for each named graph, even an empty
 one. Choose `nquads` for statements with explicit graph names (empty graphs
