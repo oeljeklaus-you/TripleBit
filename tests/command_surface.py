@@ -479,6 +479,21 @@ def checked(binary, root):
     assert run("dataset-list", "tx-data") == "DEFAULT\n<urn:empty>\n<urn:left>\n<urn:right>\n"
     assert run("dataset-verify", "tx-data") == "verified\t4 graphs\n"
 
+    root.joinpath("graph edits.nt").write_text("<urn:raw> <urn:p> <urn:o> .\n", encoding="utf-8")
+    raw = ("BEGIN GRAPH EDITS\nINSERT DEFAULT graph edits.nt\n"
+           "INSERT <urn:right> graph edits.nt\nDELETE <urn:empty> graph edits.nt\n")
+    before = tx_head.read_bytes()
+    txn(raw + "QUERY staged.rq\nCOMMIT\n", code=1, error="expected INSERT or DELETE")
+    txn(raw + "INSERT <urn:missing> graph edits.nt\nCOMMIT\n", code=1, error="unknown dataset graph")
+    txn(raw + "ROLLBACK\n", diagnostics=("rolled back",))
+    assert tx_head.read_bytes() == before
+    txn(raw + "COMMIT\n", diagnostics=("inserted 2 triples",))
+    raw_both = "ASK { <urn:raw> <urn:p> <urn:o> . GRAPH <urn:right> { <urn:raw> <urn:p> <urn:o> } }"
+    assert run("dataset-query", "tx-data", "-", data=raw_both) == "true\n"
+    txn("BEGIN GRAPH EDITS\nDELETE <urn:right> graph edits.nt\nCOMMIT\n", diagnostics=("deleted 1",))
+    assert run("dataset-query", "tx-data", "-", data=raw_both) == "false\n"
+    assert run("dataset-query", "tx-data", "-", data="ASK { <urn:raw> <urn:p> <urn:o> }") == "true\n"
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

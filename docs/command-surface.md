@@ -38,7 +38,7 @@ fixture that exercises all the commands below.
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | Plan against one committed catalog without running the SPARQL query; plan on stdout. |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | Run once; results on stdout and measured diagnostics on stderr. |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | Atomic multi-graph update. LOAD uses an explicit local N-Triples mapping. |
-| `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | Explicit BEGIN, file-backed SPARQL updates and staged queries, then COMMIT or ROLLBACK; reads through script EOF before publishing. |
+| `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | Explicit BEGIN, file-backed SPARQL updates and staged queries, then COMMIT or ROLLBACK; reads through script EOF before publishing. Also supports [raw graph edits](operations.md#concurrent-managed-graph-edits). |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | Compact managed graphs; the limit is per-graph workspace. Optional `--progress` reports JSON lines to stderr. |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active readers can keep it busy. Optional `--progress` shows verification and reclamation. |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed managed catalog to a new directory. |

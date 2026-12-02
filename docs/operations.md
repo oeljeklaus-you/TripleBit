@@ -220,3 +220,32 @@ drill migrates a v3 database with pending WAL, captures a live backup, edits
 and checkpoints the source, then compares every restored triple. The release
 job publishes the validated archive, wheel and checksums after the build
 and sanitizer jobs pass.
+
+## Concurrent managed graph edits
+
+Use `dataset-transaction` with an explicit raw-edit script to prepare changes
+to existing graphs without treating unrelated graph changes as conflicts:
+
+```text
+BEGIN GRAPH EDITS
+INSERT DEFAULT incoming.nt
+DELETE <urn:archive> obsolete triples.nt
+INSERT <urn:archive> replacement.nt
+COMMIT
+```
+
+Use one statement per line, and replace `COMMIT` with `ROLLBACK` to discard the
+batch. Use local N-Triples files relative to the command's working directory
+(paths may contain spaces); blank-node labels are graph-local. Create named
+graphs separately before starting. `QUERY`, SPARQL, and graph creation or
+deletion are not allowed in this mode. In C++, call
+`DatasetStore::begin_graph_edits` and use `apply` with a separate transaction
+per writer. Use normal `BEGIN` for query-dependent and SPARQL transactions.
+
+Disjoint writers can prepare at the same time. Under the dataset writer lock,
+each commit checks every touched graph, even if an edit matched nothing, then
+publishes one durable catalog while preserving unrelated commits. If a touched
+graph was updated, replaced, dropped, or compacted, the complete transaction
+fails with a conflict; restart it with fresh input. Readers keep their pinned
+snapshot. It is not a same-graph merge, parallel durability barrier, or a
+throughput guarantee; existing HTTP/SPARQL write behavior is unchanged.

@@ -499,6 +499,13 @@ public:
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
                                   const std::function<void(const CheckpointProgress&)>& observer);
     static Transaction begin(const std::filesystem::path& directory);
+    // Raw edits to existing graphs only: no view or SPARQL. Commit validates
+    // every touched graph, including no-op edits, and preserves unrelated
+    // commits. Each transaction belongs to one caller; allocate one per writer.
+    static Transaction begin_graph_edits(const std::filesystem::path& directory);
+
+private:
+    static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits);
 };
 
 class DatasetStore::Transaction {

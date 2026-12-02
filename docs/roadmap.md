@@ -112,3 +112,9 @@ publication and fsync with repeated recovery. Publish p95/p99 and sustained
 small-write throughput on the pinned workload. Ship scalable concurrency in
 stages; do not claim fine-grained multi-writer commits until independently
 verified, and do not trade durability for throughput.
+
+[Graph-scoped raw edits](operations.md#concurrent-managed-graph-edits) allow
+writers to prepare disjoint existing graphs concurrently and commit without an
+unrelated-graph conflict. Overlapping graph versions still conflict; general
+read/write transactions require the original catalog. Durable publication
+remains serialized. Sustained throughput and admission remain separate gates.

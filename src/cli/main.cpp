@@ -45,6 +45,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
+        << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -781,6 +782,7 @@ void print_query(const triplebit::Dataset& store, const triplebit::Query& query,
 }
 
 void dataset_transaction(const char* path, std::istream& script, const ManagedWriteOptions& options) {
+    bool graph_edits = false;
     std::optional<triplebit::DatasetStore::Transaction> active;
     std::optional<bool> commit;
     std::string line;
@@ -795,8 +797,11 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
             text = text.substr(first, text.find_last_not_of(whitespace) - first + 1);
             if (commit) throw std::invalid_argument("unexpected statement after COMMIT or ROLLBACK");
             if (!active) {
-                if (text != "BEGIN") throw std::invalid_argument("transaction script must start with BEGIN");
-                active.emplace(triplebit::DatasetStore::begin(path));
+                graph_edits = text == "BEGIN GRAPH EDITS";
+                if (text != "BEGIN" && !graph_edits)
+                    throw std::invalid_argument("transaction script must start with BEGIN or BEGIN GRAPH EDITS");
+                active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path) :
+                                             triplebit::DatasetStore::begin(path));
                 continue;
             }
             if (text == "COMMIT" || text == "ROLLBACK") {
@@ -805,6 +810,23 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
             }
             const auto separator = text.find_first_of(whitespace);
             const auto command = text.substr(0, separator);
+            if (graph_edits) {
+                const auto expected = "expected INSERT or DELETE with DEFAULT or <iri> and a local triples file";
+                if (separator == text.npos || (command != "INSERT" && command != "DELETE"))
+                    throw std::invalid_argument(expected);
+                const auto scope = text.substr(text.find_first_not_of(whitespace, separator));
+                const auto end = scope.find_first_of(whitespace);
+                if (end == scope.npos) throw std::invalid_argument(expected);
+                const auto graph = scope.substr(0, end);
+                const auto file = scope.substr(scope.find_first_not_of(whitespace, end));
+                if ((graph != "DEFAULT" && (!graph.starts_with('<') || !graph.ends_with('>'))) || file == "-")
+                    throw std::invalid_argument(expected);
+                with_input(file, [&](std::istream& input) {
+                    active->apply(graph == "DEFAULT" ? std::string_view{} : graph, input,
+                        command == "INSERT" ? triplebit::Store::Edit::Insert : triplebit::Store::Edit::Delete);
+                });
+                continue;
+            }
             if (separator == text.npos || (command != "SPARQL" && command != "QUERY"))
                 throw std::invalid_argument("expected SPARQL <file>, QUERY <file>, COMMIT or ROLLBACK");
             const auto file = text.substr(text.find_first_not_of(whitespace, separator));

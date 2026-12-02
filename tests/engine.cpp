@@ -1705,6 +1705,101 @@ void managed_dataset_load() {
     require(DatasetStore::open(root).ask(parse("ASK { <old> <p> <o> }")), "failed LOAD rolls back staged clears");
 }
 
+void managed_parallel_graph_edits() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:a>", Store{});
+    initial.add_graph("<urn:b>", Store{});
+    DatasetStore::create(path, initial);
+    const auto insert = [](auto& tx, const char* graph, const char* triples) {
+        std::istringstream input(triples);
+        return tx.apply(graph, input, Store::Edit::Insert);
+    };
+    const auto attach_edits = [&](auto tx, const char* graph) {
+        require(insert(tx, graph, "<urn:s> <urn:p> <urn:o> .") == 1, "prepare a graph edit");
+        return tx;
+    };
+    const auto ack = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:o> } "
+                           "GRAPH <urn:b> { <urn:s> <urn:p> <urn:o> } }");
+    const auto pinned = DatasetStore::open(path);
+    auto prep_a = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path), "<urn:a>");
+    auto prep_b = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path), "<urn:b>");
+    std::latch ready(2);
+    const auto write = [&](auto tx) {
+        ready.arrive_and_wait();
+        return tx.commit().inserted;
+    };
+    auto a = prep_a.get(), b = prep_b.get();
+    auto wa = std::async(std::launch::async, write, std::move(a));
+    auto wb = std::async(std::launch::async, write, std::move(b));
+    require(wa.get() == 1 && wb.get() == 1, "disjoint writers commit against the same original catalog");
+    require(!pinned.ask(ack) && DatasetStore::open(path).ask(ack) && DatasetStore::verify(path) == 3,
+            "old reader unchanged; reopened catalog includes both acknowledged writes");
+
+    auto conflicted = DatasetStore::begin_graph_edits(path);
+    require(insert(conflicted, "<urn:a>", "<urn:s> <urn:p> <urn:o> .") == 0,
+            "an edit that observes an existing row still establishes a graph dependency");
+    insert(conflicted, "<urn:b>", "<urn:lost> <urn:p> <urn:o> .");
+    auto choice = DatasetStore::begin_graph_edits(path);
+    std::istringstream deletion("<urn:s> <urn:p> <urn:o> .");
+    choice.apply("<urn:a>", deletion, Store::Edit::Delete);
+    choice.commit();
+    const auto head = read(path / "HEAD");
+    require_error([&] { conflicted.commit(); }, "same-graph change aborts an entire multi-graph transaction");
+    require(read(path / "HEAD") == head &&
+            !DatasetStore::open(path).ask(parse("ASK { GRAPH <urn:b> { <urn:lost> <urn:p> <urn:o> } }")),
+            "the invalidated transaction publishes no unrelated graph writes");
+
+    auto strict = DatasetStore::begin(path);
+    require(!strict.view().ask(ack), "normal transactions may read across graphs");
+    insert(strict, "<urn:a>", "<urn:strict> <urn:p> <urn:o> .");
+    auto unrelated = DatasetStore::begin_graph_edits(path);
+    require_error<std::logic_error>([&] { unrelated.view(); }, "graph edit mode cannot expose a read view");
+    insert(unrelated, "<urn:b>", "<urn:other> <urn:p> <urn:o> .");
+    unrelated.commit();
+    require_error([&] { strict.commit(); }, "normal transactions still require the complete catalog to match");
+
+    auto bad = DatasetStore::begin_graph_edits(path);
+    std::istringstream forbidden("DELETE WHERE { ?s ?p ?o }");
+    require_error<std::logic_error>([&] { bad.apply_sparql(forbidden); }, "graph edit mode cannot execute SPARQL");
+    auto replaced = DatasetStore::begin_graph_edits(path);
+    insert(replaced, "<urn:a>", "<urn:stale> <urn:p> <urn:o> .");
+    auto drop = DatasetStore::begin(path);
+    std::istringstream replace("DROP GRAPH <urn:a>; CREATE GRAPH <urn:a>");
+    drop.apply_sparql(replace);
+    drop.commit();
+    require_error([&] { replaced.commit(); }, "an identically named replacement is a different graph");
+
+    // Install the crash hook only after the first writer has published.
+    const auto publish_stale = [&](RecoveryStage stage) {
+        crash_at(stage, [&] {
+            auto hook = triplebit::detail::recovery_test_hook;
+            triplebit::detail::recovery_test_hook = nullptr;
+            auto stale = DatasetStore::begin_graph_edits(path);
+            insert(stale, "<urn:a>", "<urn:after> <urn:p> <urn:o> .");
+            auto other = DatasetStore::begin_graph_edits(path);
+            insert(other, "<urn:b>", stage == RecoveryStage::DatasetBeforePublish ?
+                "<urn:ack-before> <urn:p> <urn:o> ." : "<urn:ack-after> <urn:p> <urn:o> .");
+            other.commit();
+            triplebit::detail::recovery_test_hook = hook;
+            stale.commit();
+        });
+    };
+    const auto after = parse("ASK { GRAPH <urn:a> { <urn:after> <urn:p> <urn:o> } }");
+    publish_stale(RecoveryStage::DatasetBeforePublish);
+    require(!DatasetStore::open(path).ask(after) && DatasetStore::open(path).ask(parse(
+        "ASK { GRAPH <urn:b> { <urn:ack-before> <urn:p> <urn:o> } }")), "interrupted rebase preserves earlier commit");
+    publish_stale(RecoveryStage::DatasetPublished);
+    require(DatasetStore::open(path).ask(after) && DatasetStore::open(path).ask(parse(
+        "ASK { GRAPH <urn:b> { <urn:ack-before> <urn:p> <urn:o> . <urn:ack-after> <urn:p> <urn:o> } }")) &&
+        DatasetStore::verify(path) == 3, "reopened catalog contains both acknowledged writes after interrupted publication");
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -4406,6 +4501,7 @@ int main(int argc, char** argv) {
         clear_named_graph();
         managed_dataset_load();
         managed_dataset_transactions();
+        managed_parallel_graph_edits();
         managed_dataset_sparql_updates();
         managed_update_sources();
         managed_multi_target_templates();

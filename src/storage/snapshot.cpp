@@ -2564,6 +2564,7 @@ struct DatasetStore::Transaction::State {
     std::map<std::string, GraphChange> changes;
     Store::UpdateResult result;
     detail::GraphOwners retired;
+    bool graph_edits = false;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -2809,11 +2810,19 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
 }
 
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory) {
+    return begin_with_mode(directory, false);
+}
+
+DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem::path& directory) {
+    return begin_with_mode(directory, true);
+}
+
+DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits) {
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}}));
+        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits}));
 }
 
 DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -2869,6 +2878,7 @@ Store DatasetStore::Transaction::graph_view(const std::string& name) const {
 
 Dataset DatasetStore::Transaction::view() const {
     if (!state_) throw std::logic_error("dataset transaction is closed");
+    if (state_->graph_edits) throw std::logic_error("graph edit transaction does not allow queries");
     Dataset result(graph_view(""));
     for (const auto& [name, entry] : state_->head.graphs) {
         if (!name.empty()) result.add_graph(name, graph_view(name));
@@ -2883,6 +2893,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request, const LoadSource& load) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
+        if (state_->graph_edits) throw std::logic_error("graph edit transaction does not allow SPARQL");
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
         const auto before = state_->result;
         const auto execute = [&](const detail::UpdateOperation& op, const Store* document = nullptr) {
@@ -3025,12 +3036,33 @@ Store::UpdateResult DatasetStore::Transaction::commit() {
     auto owners = std::move(state->retired);
     for (const auto& [name, entry] : state->head.graphs)
         if (entry.base.empty()) owners.emplace(entry.identity.high, entry.identity.low);
-    if (state->result.deleted == 0 && state->result.inserted == 0 && owners.empty()) return state->result;
+    const bool no_writes = state->result.deleted == 0 && state->result.inserted == 0 && owners.empty();
+    if (no_writes && (!state->graph_edits || state->changes.empty())) return state->result;
     const auto path = state->root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
-    if (detail::read_dataset_head(path).id != state->head.id) {
-        throw std::runtime_error("dataset transaction conflict: head changed after begin");
+    auto current = detail::read_pinned_dataset(state->root, state->reader);
+    if (current.id != state->head.id) {
+        if (!state->graph_edits)
+            throw std::runtime_error("dataset transaction conflict: head changed after begin");
+        // Raw edits cannot observe other graphs. Compare the full committed
+        // component chain, not just the segment count (checkpoint resets it).
+        // Start from the latest catalog so unrelated writes and graph lifecycle
+        // changes survive. Raw edits do not modify blank namespace metadata.
+        if (current.graphs.at("").identity.high != state->head.graphs.at("").identity.high ||
+            current.graphs.at("").identity.low != state->head.graphs.at("").identity.low)
+            throw std::runtime_error("dataset transaction conflict: dataset identity changed after begin");
+        for (const auto& [name, change] : state->changes) {
+            const auto& pinned = state->head.graphs.at(name);
+            const auto found = current.graphs.find(name);
+            if (found == current.graphs.end() || found->second.identity != pinned.identity ||
+                found->second.base != pinned.base || found->second.segments != pinned.segments ||
+                found->second.blanks.origin != pinned.blanks.origin || found->second.blanks.escape != pinned.blanks.escape)
+                throw std::runtime_error("dataset transaction conflict: edited graph changed after begin: " +
+                                         (name.empty() ? std::string("DEFAULT") : name));
+        }
+        state->head = std::move(current);
     }
+    if (no_writes) return state->result;
     state->head.id = detail::dataset_id();
     if (state->head.vacuumable)
         detail::remember_graph_owners(state->root, lock.parent_fd(), state->head.graphs.at("").identity, owners);
