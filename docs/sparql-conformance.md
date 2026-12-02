@@ -98,3 +98,17 @@ via protocol URI parameters, one requires an implicit service base IRI,
 and one specifically tests conflicts with a dataset parameter that this
 endpoint rejects outright. None is counted as passing. The local endpoint
 does not fetch RDF from protocol dataset URIs.
+
+## Cross-engine format checks (L2)
+
+The Linux CI comparison uses the checksum-pinned Apache Jena TDB2 5.4.0
+distribution. [The test](../tests/jena_http_formats.py) loads the same
+TriG dataset in both engines, then compares all four SELECT result
+formats and both ASK encodings using the managed TripleBit CLI and HTTP.
+The fixture includes duplicate solutions, an unbound variable, a
+language-tagged multiline string and a custom typed lexical value. It
+compares a named graph served as N-Triples, Turtle, RDF/XML and JSON-LD,
+and an HTTP CONSTRUCT, with the Jena graph up to blank-node renaming.
+Jena rejects the malformed query; TripleBit exposes that rejection as a
+stable HTTP 400 error. This is a semantic comparison, not a claim that
+the Jena CLI exposes the same HTTP status or media negotiation.

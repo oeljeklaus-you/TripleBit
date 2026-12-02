@@ -120,6 +120,10 @@ jobs:
           for group in subquery exists negation bind cast functions aggregates construct bindings project-expression grouping property-path; do
             python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           done
+      - name: Compare managed CLI and HTTP formats with Jena TDB2
+        if: runner.os == 'Linux'
+        run: |
+          PYTHONPATH=python "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/jena_http_formats.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
 
   sanitizer:
     runs-on: ubuntu-latest
