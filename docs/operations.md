@@ -119,8 +119,28 @@ checkpointing the source. It checks every restored quad, the empty named
 graph, and a shared blank node across graphs after reopening. A truncated
 backup is rejected. A process-local file size limit (the kernel returns
 `EFBIG`) interrupts staging writes without publishing a destination or
-changing the source. This is a write-limit test, not a full-filesystem
-`ENOSPC` or power-loss drill.
+changing the source. This is a write-limit test; the separate drill
+below exercises kernel `ENOSPC`.
+
+### Full-volume recovery drill (Linux)
+
+```sh
+sh tests/run_enospc.sh build/triplebit
+```
+
+The runner creates a private mount namespace and an empty 8 MiB tmpfs.
+It rejects any other volume and verifies that a filler write returns
+kernel `ENOSPC`. Managed updates, checkpoints, backup and restore, and
+standalone updates and checkpoints must fail without publishing an
+incomplete generation or destination. After removing the filler, the
+same operations succeed and the complete data and graph names are
+rechecked from new CLI processes. It never fills the workspace disk.
+
+Local Linux requires user mount namespaces. The test also runs on
+GitHub-hosted Linux push builds: elevated privileges are used only to
+create the private mount, then the test and database run as the normal
+runner user. This checks the real kernel capacity error on tmpfs; it
+does not reproduce power loss or every storage filesystem's behavior.
 
 To run it with a locally installed CLI:
 

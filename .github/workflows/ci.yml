@@ -92,6 +92,9 @@ jobs:
           "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_sparql_protocol.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/protocol/manifest.ttl
       - run: python3 tests/w3c_syntax.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11
       - run: python3 tests/rdf_semantics.py build/triplebit --w3c-syntax build/w3c-rdf-tests/sparql/sparql11/syntax-query
+      - name: Verify real filesystem ENOSPC recovery in an isolated volume
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: sh tests/run_enospc.sh --github-hosted build/triplebit
       - name: Verify checkpoint overlapping reads and writes
         if: runner.os == 'Linux'
         run: |
