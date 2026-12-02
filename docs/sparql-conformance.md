@@ -51,3 +51,16 @@ on both readers for evaluations and once for negative syntax. The comparator
 reads XML, JSON and RDF result sets, builds separate named graphs from TriG,
 and compares CONSTRUCT graphs up to a bijection of blank nodes. Computed
 numeric bindings retain datatype identity and compare by XSD value.
+
+## Result formats (L2)
+
+The CI job runs all 7 CSV/TSV and all 4 JSON manifest entries from the
+[same pinned W3C revision](https://github.com/w3c/rdf-tests/tree/c68f23406f98e880073304552177a43836735e63/sparql/sparql11).
+It compares expected bindings or ASK answers to actual CLI and HTTP bytes,
+checks CSV record endings, and treats result-local blank labels as scoped.
+For TSV it recognizes numeric shorthand in the expected fixtures; the engine
+can emit explicit RDF datatypes for the same terms. XML has a separate
+[HTTP/CLI regression](../tests/http_service.py) for typed/language/unbound
+bindings, character escaping and both ASK outcomes. Neither group implies
+full SPARQL HTTP Protocol, dataset selection, all RDF interchange formats
+or the separate Graph Store manifest has been accepted.
