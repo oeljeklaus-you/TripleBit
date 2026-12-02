@@ -99,6 +99,9 @@ def checked(binary, root):
     before_plan = (root / "data" / "HEAD").read_bytes()
     plan = run("dataset-explain", "data", "-", data=cross_graph)
     assert "scope=managed-dataset query_executed=false" in plan and "strategy=algebra" in plan
+    assert run("dataset-query", "data", "-", "--format", "csv", data=cross_graph) == "s,value\nurn:x,urn:z\n"
+    run("dataset-query", "data", "-", "--format", "csv", data="ASK {}", code=1, error="requires SELECT")
+    run("dataset-profile", "data", "-", "--format", "csv", data=cross_graph, code=1, error="unexpected")
     assert "algebra_operator_estimates=unavailable" in plan and plan.count("operator=named-graph\n") == 2
     assert "output_rows=" not in plan and "query_elapsed_ns=" not in plan and "<urn:x>\t" not in plan
     assert (root / "data" / "HEAD").read_bytes() == before_plan

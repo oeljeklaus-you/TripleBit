@@ -31,7 +31,7 @@ fixture that exercises all the commands below.
 | `dataset-analyze` | `triplebit dataset-analyze data` | Refresh planner statistics per committed graph and report the sum of predicate counts. Does not publish a new catalog; waits for and blocks writers while analyzing. |
 | `dataset-verify` | `triplebit dataset-verify data` | Verify committed snapshots, indexes and WAL one graph at a time; report the number checked. Does not mutate the dataset or check obsolete files. |
 | `dataset-export` | `triplebit dataset-export data trig` | Turtle exports default graph; N-Quads cannot express empty graphs; TriG preserves them. |
-| `dataset-query` | `triplebit dataset-query data query.rq` | Open one managed catalog in memory; no disk-memory option. |
+| `dataset-query` | `triplebit dataset-query data query.rq` | Open one managed catalog in memory; no disk-memory option. SELECT accepts `--format csv`. |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | Plan against one committed catalog without running the SPARQL query; plan on stdout. |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | Run once; results on stdout and measured diagnostics on stderr. |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | Atomic multi-graph update. LOAD uses an explicit local N-Triples mapping. |
@@ -47,7 +47,7 @@ fixture that exercises all the commands below.
 | `verify` | `triplebit verify graph.tb` | Check a standalone snapshot and committed state. |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | Back up the committed standalone snapshot. |
 | `restore` | `triplebit restore graph.backup.tb restored.tb` | Verify and restore to a new standalone path. |
-| `query` | `triplebit query graph.tb query.rq` | Run SELECT, ASK, CONSTRUCT or outgoing DESCRIBE; supports explicit snapshot aliases. |
+| `query` | `triplebit query graph.tb query.rq` | Run SELECT, ASK, CONSTRUCT or outgoing DESCRIBE; supports explicit snapshot aliases. SELECT accepts `--format csv`. |
 | `explain` | `triplebit explain graph.tb query.rq` | Show the plan without running a standalone query. |
 | `profile` | `triplebit profile graph.tb query.rq` | Run a standalone query and report execution metrics. |
 | `info` | `triplebit info graph.tb` | Show committed triple count, not a catalog status command. |

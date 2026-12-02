@@ -35,8 +35,7 @@ before implementation.
 ## Delivery order and historical continuity
 
 Continue **L0 → L1 → L2 → L3 → S5 → S6 → L4 → S4 → A1**. L0 is accepted;
-L1 has delivered several independently tested features and remains open
-until the diagnostic and complete workflow evidence is recorded. S5/S6 are the
+L1 is also accepted; see [verified diagnostics and workflow evidence](capability-evidence.md). S5/S6 are the
 narrow SHACL and traversal/workbench subsets needed for the standalone release;
 this does not pull in all of P4. Production multi-user development and P5
 do not block standalone completion. Correctness and reliability take priority
@@ -84,10 +83,7 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-Finish L1 managed diagnostics: expose measured per-node rows, access paths
-and timing where available without executing EXPLAIN; report unsupported
-estimates or metrics explicitly. Verify against two named graphs plus the
-default graph, and publish one evidence summary for L1. Then continue L2:
-pin a result-format and protocol matrix with conformance cases, starting with
-CLI/HTTP result-format parity. Keep the old on-disk format and trusted-local
-HTTP boundary unless a separately reviewed design changes them.
+Continue L2 format and protocol interoperability evidence. SELECT CSV
+is available on CLI and HTTP. Next add and verify XML results, media
+negotiation, errors and large-result behavior. Keep the old on-disk format
+and trusted-local HTTP boundary unless a separately reviewed design changes them.

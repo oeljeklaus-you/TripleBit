@@ -681,6 +681,15 @@ Both commands accept `-` for standard input. A managed query opens its default
 and named graphs together in memory. It accepts `--threads` and `--timeout-ms`.
 Graph names, including empty named graphs, remain in the catalog until dropped.
 
+Both `query` and `dataset-query` accept `--format csv` for SELECT.
+This streams a UTF-8 header and CSV records with CRLF to stdout using the
+[SPARQL CSV format](https://www.w3.org/TR/sparql11-results-csv-tsv/).
+It matches the HTTP CSV encoding for the same result order. Use ORDER BY
+when comparing order. CSV omits datatypes and language tags and cannot
+distinguish an unbound cell from an empty literal; the existing default
+output is unchanged. ASK, graph results and diagnostics do not take this
+option.
+
 For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
 without executing the query, or `triplebit dataset-profile data join.rq`
 to execute it once. Each command opens the managed dataset in memory

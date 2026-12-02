@@ -244,7 +244,7 @@ def result_formats(binary, directory):
             with urlopen(request) as response:
                 return response.headers.get_content_type(), response.read()
         media = "application/sparql-results+json"
-        query = "SELECT ?s ?label ?unbound { ?s <urn:label> ?label OPTIONAL { ?s <urn:unknown> ?unbound } }"
+        query = "SELECT ?s ?label ?unbound { ?s <urn:label> ?label OPTIONAL { ?s <urn:unknown> ?unbound } } ORDER BY ?s"
         content_type, body = ask(query, media + ", text/*;q=0.2")
         result = json.loads(body)
         assert content_type == media and result["head"]["vars"] == ["s", "label", "unbound"]
@@ -259,6 +259,10 @@ def result_formats(binary, directory):
         csv_media = "text/csv"
         selected, body = ask(query, "text/csv;header=present;charset=utf-8;q=1, " + media + ";q=0.5")
         assert selected == csv_media and body.endswith(b"\r\n")
+        for opts in ([], ["--memory-mib", "1"]):
+            command = [binary, "query", str(db), "-", "--format", "csv", *opts]
+            disk = subprocess.run(command, input=query.encode(), check=True, capture_output=True)
+            assert disk.stdout == body, (command, disk.stdout, body)
         records = list(csv.reader(StringIO(body.decode("utf-8"), newline="")))
         assert records[0] == ["s", "label", "unbound"]
         blank, iri = sorted(records[1:])

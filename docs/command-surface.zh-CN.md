@@ -27,7 +27,7 @@
 | `dataset-analyze` | `triplebit dataset-analyze data` | 逐图生成优化器统计，输出各图谓词计数之和；不发布新目录代次。执行时需暂停同目录的写入。 |
 | `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL，成功时输出验证过的图数。不修改目录，不检查已废弃文件。 |
 | `dataset-export` | `triplebit dataset-export data trig` | Turtle 只导出默认图，N-Quads 不表示空图，TriG 保留空图。 |
-| `dataset-query` | `triplebit dataset-query data query.rq` | 在内存打开完整托管数据集，不支持磁盘查询工作内存参数。 |
+| `dataset-query` | `triplebit dataset-query data query.rq` | 在内存打开完整托管数据集，不支持磁盘查询工作内存参数。；SELECT 可加 `--format csv`。 |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | 在同一已提交代次上生成计划，不执行 SPARQL 查询；计划写 stdout。 |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr。 |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 |
@@ -43,7 +43,7 @@
 | `verify` | `triplebit verify graph.tb` | 校验单快照及已提交状态。 |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | 备份已提交单快照。 |
 | `restore` | `triplebit restore graph.backup.tb restored.tb` | 校验并恢复到新单快照路径。 |
-| `query` | `triplebit query graph.tb query.rq` | 运行 SELECT、ASK、CONSTRUCT 或出边 DESCRIBE，可显式指定命名快照。 |
+| `query` | `triplebit query graph.tb query.rq` | 运行 SELECT、ASK、CONSTRUCT 或出边 DESCRIBE，可显式指定命名快照。；SELECT 可加 `--format csv`。 |
 | `explain` | `triplebit explain graph.tb query.rq` | 查看单快照计划，不执行查询。 |
 | `profile` | `triplebit profile graph.tb query.rq` | 执行单快照查询并报告执行指标。 |
 | `info` | `triplebit info graph.tb` | 显示已提交三元组数，不是托管目录状态命令。 |

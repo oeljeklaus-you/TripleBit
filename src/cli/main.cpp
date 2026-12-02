@@ -1,5 +1,6 @@
 #include <triplebit.hpp>
 #include <triplebit_search.hpp>
+#include "../rdf/rdf_value.hpp"
 
 #include <iomanip>
 
@@ -33,7 +34,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
-        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
+        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
@@ -51,7 +52,7 @@ void usage(std::ostream& out) {
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
-        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
+        << "  triplebit query <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>] [--format csv]\n"
         << "  triplebit explain <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  triplebit profile <database.tb> <query.rq|-> [--threads <1..64>] [--memory-mib <N>]\n"
         << "  Query, sparql-update and transaction accept --named-graph '<iri>' <snapshot.tb> (repeatable).\n"
@@ -253,11 +254,12 @@ struct QueryOptions {
     std::size_t memory = 0;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
+    bool csv = false;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
-QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false) {
+QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false, bool allow_csv = false) {
     QueryOptions options;
     bool has_threads = false;
     for (int i = first; i < argc; i += 2) {
@@ -274,6 +276,10 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             constexpr std::size_t mib = 1024 * 1024;
             options.memory = mib * number_option(argv[i + 1], std::numeric_limits<std::size_t>::max() / mib,
                                                   "expected a positive --memory-mib value");
+        } else if (allow_csv && option == "--format" && !options.csv) {
+            if (std::string_view(argv[i + 1]) != "csv")
+                throw std::invalid_argument("expected --format csv");
+            options.csv = true;
         } else if (allow_threads && option == "--join" && !options.join) {
             using Algorithm = triplebit::Store::JoinAlgorithm;
             const std::string_view value = argv[i + 1];
@@ -434,6 +440,45 @@ void apply_managed_update(triplebit::DatasetStore::Transaction& tx, std::istream
         if (!input) throw std::runtime_error("cannot open LOAD source: " + it->second);
         return triplebit::Store::build(input);
     });
+}
+
+void csv_field(std::ostream& out, std::string_view value, bool single_field) {
+    const bool quote = (single_field && value.empty()) || value.find_first_of(",\"\r\n") != value.npos;
+    if (quote) out.put('"');
+    for (const char c : value) {
+        if (quote && c == '"') out.put('"');
+        out.put(c);
+    }
+    if (quote) out.put('"');
+}
+
+void print_csv(const triplebit::Dataset& store, const triplebit::Query& query,
+               std::size_t threads, std::stop_token stop) {
+    using namespace triplebit::detail;
+    if (query.form != triplebit::Query::Form::Select)
+        throw std::invalid_argument("--format csv requires SELECT");
+    const bool single_field = query.projection.size() == 1;
+    for (std::size_t i = 0; i < query.projection.size(); ++i) {
+        if (i) std::cout.put(',');
+        csv_field(std::cout, query.projection[i], single_field);
+    }
+    std::cout << "\r\n";
+    store.select(query, [&](const triplebit::Store::Row& row) {
+        if (row.size() != query.projection.size()) throw std::logic_error("wrong CSV binding count");
+        for (std::size_t i = 0; i < row.size(); ++i) {
+            if (i) std::cout.put(',');
+            const auto term = row[i];
+            if (term.empty() || term.starts_with("_:")) {
+                csv_field(std::cout, term, single_field);
+            } else {
+                const auto value = rdf_value(term);
+                if (value.kind == RdfKind::Invalid) throw std::logic_error("invalid RDF binding");
+                csv_field(std::cout, unescape(value.lexical, std::pmr::get_default_resource()), single_field);
+            }
+        }
+        std::cout << "\r\n";
+        if (!std::cout) throw std::runtime_error("output write failed");
+    }, threads, stop);
 }
 
 void print_query(const triplebit::Dataset& store, const triplebit::Query& query,
@@ -792,7 +837,8 @@ int main(int argc, char** argv) {
             const bool explaining = command == "explain" || command == "dataset-explain";
             const bool profiling = command == "profile" || command == "dataset-profile";
             const bool managed = command.starts_with("dataset-");
-            const auto options = query_options(argc, argv, 4, true);
+            const auto options = query_options(argc, argv, 4, true, false,
+                                               command == "query" || command == "dataset-query");
             if (explaining && options.timeout.count() != 0) {
                 throw std::invalid_argument("--timeout-ms applies to query and profile");
             }
@@ -843,7 +889,8 @@ int main(int argc, char** argv) {
                             }
                             print_profile(std::cerr, query, profile);
                         } else {
-                            print_query(store, query, threads, stop);
+                            if (options.csv) print_csv(store, query, threads, stop);
+                            else print_query(store, query, threads, stop);
                         }
                     });
                 }

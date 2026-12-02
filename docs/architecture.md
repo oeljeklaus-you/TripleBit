@@ -16,7 +16,7 @@ The diagram source is editable in Graphviz. [architecture.dot](architecture.dot)
 
 | Component | Owns | Contract |
 | --- | --- | --- |
-| [CLI](../src/cli/main.cpp) | Arguments, streams, exit status and output | Uses the public API only. |
+| [CLI](../src/cli/main.cpp) | Arguments, streams, exit status and output | Uses public query/storage APIs and shared RDF term helpers for CSV encoding. |
 | [Public API](../include/triplebit.hpp) | `Store`, query syntax tree and result callback | Copies of a store share an immutable graph. A callback receives a reusable row of borrowed lexical views. |
 | [Syntax](../src/sparql/syntax.cpp) | Tokenization, triple syntax, prefixes and query parsing | Emits a lexical triple or a `Query`. The parser has no dependency on dictionary IDs, indexes or file paths. |
 | [RDF values](../src/rdf/rdf_value.cpp) | RDF term identity, typed comparisons and numeric expressions | Used by the parser, query operators and storage. |
