@@ -418,6 +418,9 @@ public:
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     static void restore(const std::filesystem::path& backup, const std::filesystem::path& destination);
+    // Validate the backup catalog and each referenced backup snapshot and index.
+    // No destination or staging directory is created. Returns the number of graphs.
+    static std::size_t verify_backup(const std::filesystem::path& backup);
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

@@ -35,6 +35,7 @@
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区。 |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作。 |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | 将已提交目录备份到新路径。 |
+| `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | 恢复前只读校验备份目录、图快照和索引，成功时输出图数。 |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 |
 | `analyze` | `triplebit analyze graph.tb` | 为单快照生成谓词统计。 |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | 在单图视图上融合全文和向量排名，可过滤并限制扩展。 |

@@ -56,6 +56,24 @@ verify the intended recovery point, and start the service on the restored
 path. A checkpoint merges committed WAL into the base snapshot; monitor
 `triplebit_wal_segments` and free disk space when scheduling checkpoints.
 
+### Managed datasets
+
+```sh
+bin/triplebit dataset-backup data/managed backup-001
+bin/triplebit dataset-backup-verify backup-001
+bin/triplebit dataset-restore backup-001 data/restored-dataset
+bin/triplebit dataset-verify data/restored-dataset
+bin/triplebit dataset-list data/restored-dataset
+```
+
+Preflight verification requires a managed backup, not a live catalog. It
+validates the backup catalog and each referenced snapshot and index, including
+empty graphs. It reports the graph count without creating a staging or destination
+directory. It reads graphs one at a time, but is not a fixed-memory check.
+Keep the backup immutable; restore verifies it again before publication and
+requires a new destination. Compare the restored graph names and application
+content or digests before cutover.
+
 ## Upgrade and roll back
 
 Quiesce writers, take a verified backup and retain the previous distribution.

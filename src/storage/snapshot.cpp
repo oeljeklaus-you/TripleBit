@@ -2456,20 +2456,27 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
 
 }  // namespace
 
+DatasetHead read_dataset_backup(const std::filesystem::path& root) {
+    auto head = read_dataset_head(root / "BACKUP", dataset_backup_magic);
+    for (const auto& [name, entry] : head.graphs) {
+        if (!entry.identity.backup() || !entry.segments.empty()) {
+            invalid("expected a backup graph snapshot without WAL");
+        }
+    }
+    return head;
+}
+
 void write_dataset_copy(const std::filesystem::path& source, const std::filesystem::path& staging,
                         DatasetCopy operation) {
     const bool restore = operation == DatasetCopy::Restore;
     std::optional<DatasetReaderLock> reader;
     if (!restore) reader.emplace(source);
-    const auto input = restore ? read_dataset_head(source / "BACKUP", dataset_backup_magic)
-                               : read_pinned_dataset(source, *reader);
+    const auto input = restore ? read_dataset_backup(source) : read_pinned_dataset(source, *reader);
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     DatasetHead output{dataset_id(), {}, restore};
     if (restore) DatasetReaderLock::create(staging);
     for (const auto& [name, entry] : input.graphs) {
-        if (entry.identity.backup() != restore || (restore && !entry.segments.empty())) {
-            invalid("unexpected graph type or WAL in dataset copy");
-        }
+        if (!restore && entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
         auto graph = verified_dataset_graph(source, entry);
         auto identity = new_identity();
         if (!restore) identity.version |= backup_flag;
@@ -2584,6 +2591,15 @@ std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
     const auto head = detail::read_pinned_dataset(root, reader);
     for (const auto& [name, entry] : head.graphs) {
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
+        detail::verified_dataset_graph(root, entry);
+    }
+    return head.graphs.size();
+}
+
+std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
+    const auto root = std::filesystem::canonical(backup);
+    const auto head = detail::read_dataset_backup(root);
+    for (const auto& [name, entry] : head.graphs) {
         detail::verified_dataset_graph(root, entry);
     }
     return head.graphs.size();

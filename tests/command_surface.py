@@ -162,6 +162,19 @@ def checked(binary, root):
     assert all(line.endswith("\t0") for line in run("dataset-info", "data").splitlines()[1:])
     run("dataset-vacuum", "data")
     run("dataset-backup", "data", "backup-data")
+    backup = root / "backup-data"
+    backup_files = {p.name: p.read_bytes() for p in backup.iterdir()}
+    siblings = set(root.iterdir())
+    assert run("dataset-backup-verify", "backup-data") == "verified\t4 graphs\n"
+    assert not run("dataset-backup-verify", "data", code=1, error="open dataset head")
+    for name in ("BACKUP", next(p.name for p in backup.glob("graph-*.tb"))):
+        (backup / name).write_bytes(backup_files[name][:8])
+        assert not run("dataset-backup-verify", "backup-data", code=1, error="triplebit:")
+        assert (backup / name).read_bytes() == backup_files[name][:8]
+        assert not run("dataset-restore", "backup-data", "rejected-restore", code=1, error="triplebit:")
+        assert set(root.iterdir()) == siblings
+        (backup / name).write_bytes(backup_files[name])
+    assert {p.name: p.read_bytes() for p in backup.iterdir()} == backup_files
     run("dataset-restore", "backup-data", "restored-data")
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")

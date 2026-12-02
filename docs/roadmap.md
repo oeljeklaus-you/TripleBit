@@ -35,7 +35,7 @@ before implementation.
 ## Delivery order and historical continuity
 
 Continue **L0 → L1 → L2 → L3 → S5 → S6 → L4 → S4 → A1**. L0 is accepted;
-L1 is also accepted; see [verified diagnostics and workflow evidence](capability-evidence.md). S5/S6 are the
+L1 is [accepted](capability-evidence.md), and L2 is [accepted within its documented scope](l2-acceptance.md). S5/S6 are the
 narrow SHACL and traversal/workbench subsets needed for the standalone release;
 this does not pull in all of P4. Production multi-user development and P5
 do not block standalone completion. Correctness and reliability take priority
@@ -44,7 +44,7 @@ over benchmark or product claims. Ship one tested, reviewable feature per commit
 | Existing ID | New phase | Continuity |
 | --- | --- | --- |
 | L0, L1 | P1 / P2 / P3 | Command inventory; managed graph inspection, transactions, plan/profile, statistics and running-read controls. Keep graph identity, timeout and rollback tests. |
-| L2, S2 | P1 / P3 | S2 evidence stays accepted; fill remaining formats, negotiation and bounded export in L2. |
+| L2, S2 | P1 / P3 | S2 evidence stays accepted; see [verified L2 formats, negotiation and bounded export](l2-acceptance.md). |
 | L3 | P0 / P2 / P3 | Verified backups and operational health, plus the actual S3 checkpoint read-tail and small-write problems. Preserve durability; publish comparable wait, execution, flush and publication timings. |
 | S1 | P0 / P3 | Accepted HTTP isolation, bounded admission, worker reuse and cancellation evidence. |
 | S3 | P2 | Accepted 1M/10M same-host experiment; extend to multi-predicate LUBM/BSBM, not a retest of old acceptance. |
@@ -83,8 +83,8 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-Continue L2 format and protocol interoperability evidence. CLI and HTTP
-now offer the same SELECT CSV/TSV and SELECT/ASK JSON/XML encodings. Next
-pin result-format manifests, test media negotiation and machine-readable
-errors, and deliver bounded exports beyond the interactive cap. Keep the old on-disk format
-and trusted-local HTTP boundary unless a separately reviewed design changes them.
+L3 recovery and maintenance has a [read-only preflight for managed backups](operations.md#managed-datasets).
+Next finish the recovery drills, operational health and maintenance progress.
+Measure and improve checkpoint read-tail and small-write performance on the
+original 1M/10M workloads without changing durability. See
+[L2 acceptance and exclusions](l2-acceptance.md).

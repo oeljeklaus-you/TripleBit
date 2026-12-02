@@ -39,6 +39,7 @@ fixture that exercises all the commands below.
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | Compact managed graphs; the limit is per-graph workspace. |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active reader or backup can keep it busy. |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed managed catalog to a new directory. |
+| `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | Read-only backup catalog, snapshot and index check before restore. Reports the graph count. |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. |
 | `analyze` | `triplebit analyze graph.tb` | Write predicate statistics for a standalone snapshot. |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | Rank lexical and vector hits on a captured single graph, with optional filtering and bounded expansion. |

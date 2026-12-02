@@ -163,6 +163,7 @@ build/triplebit dataset-vacuum dataset
 
 ```sh
 build/triplebit dataset-backup dataset backup-dir
+build/triplebit dataset-backup-verify backup-dir
 build/triplebit dataset-restore backup-dir restored-dataset
 ```
 

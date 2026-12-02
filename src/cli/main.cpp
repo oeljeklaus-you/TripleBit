@@ -42,6 +42,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
+        << "  triplebit dataset-backup-verify <backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
@@ -885,6 +886,9 @@ int main(int argc, char** argv) {
             std::cout << "removed\t" << count << " files\n";
         } else if (command == "dataset-backup" && argc == 4) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);
+        } else if (command == "dataset-backup-verify" && argc == 3) {
+            const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
+            std::cout << "verified\t" << count << " graphs\n";
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
         } else if (command == "hybrid-search" && argc >= 6) {
