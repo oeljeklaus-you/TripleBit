@@ -131,3 +131,25 @@ Among title tokens in the corresponding query, the script selects the
 smallest eligible set covering at least ten judged positives and at most
 5% of the corpus. Ties use query ID then token. This case measures filtered
 search separately from the complete judged query set.
+
+The [verified corpus manifest, queries, judgments and filter](benchmarks/s4/5d0bcc23-corpus.zip)
+from [5d0bcc23](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46802520627)
+cover 100,000 of 382,545 source texts, all 2,099 judged document IDs and 49
+test queries. Query 43's `bottled` title filter selects 38 documents, including
+13 judged relevant. The 100,000 ordered texts have SHA-256
+`a8d609e54a62bb1f42e7e62ccff43b3c0617519d1d4bb86b6efe16f0d40c62cb`.
+
+Generate the document and query vectors with Python 3.12 on an x86-64 AVX2 CPU:
+
+```sh
+python -m pip install numpy==1.26.4 onnxruntime==1.20.1 tokenizers==0.21.0
+TOKENIZERS_PARALLELISM=false python tests/s4_embeddings.py s4-corpus s4-embeddings
+```
+
+The encoder uses the upstream AVX2-quantized DistilBERT weights from
+[`multi-qa-distilbert-cos-v1` revision a5299a36](https://huggingface.co/sentence-transformers/multi-qa-distilbert-cos-v1/tree/a5299a36f46714eb4121563ea0178b51cf0d4b78).
+Each document uses title followed by body, capped at 128 tokens, and every
+query uses the same tokenizer and encoder. Attention-masked mean pooling
+and L2 normalization produce 768 float32 components per text. The lexical
+input retains the full title and body. The manifest binds both matrices
+to the corpus and query bytes, row ordering, model revision and SHA-256.

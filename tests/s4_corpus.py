@@ -11,6 +11,7 @@ from zipfile import ZipFile
 SIZE = 100_000
 URL = "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/webis-touche2020.zip"
 BEIR_MD5 = "46f650ba5a527fc69e0a6521c5a23563"
+ARCHIVE_SHA256 = "1a706ed9c03ecc75cf012495bd8e37b761f7b0350a939910d0f54862e26fc601"
 
 
 def tokens(text):
@@ -108,6 +109,8 @@ if __name__ == "__main__":
             raise ValueError("archive differs from the published BEIR checksum")
         f.seek(0)
         digest = hashlib.file_digest(f, "sha256").hexdigest()
+        if digest != ARCHIVE_SHA256:
+            raise ValueError("archive differs from the verified S4 input")
     args.output.mkdir()
     with ZipFile(args.archive) as source:
         report = prepare(source, args.output)

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - tests/s4_corpus.py
+      - tests/s4_embeddings.py
       - .github/workflows/s4-retrieval.yml
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   corpus:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,3 +37,18 @@ jobs:
             ${{ runner.temp }}/s4-corpus/manifest.json
             ${{ runner.temp }}/s4-corpus/topics.json
             ${{ runner.temp }}/s4-corpus/filter.json
+      - name: Encode every real text and judged query on CPU
+        env:
+          TOKENIZERS_PARALLELISM: 'false'
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4 onnxruntime==1.20.1 tokenizers==0.21.0
+          python tests/s4_embeddings.py "$RUNNER_TEMP/s4-corpus" "$RUNNER_TEMP/s4-embeddings"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-embeddings-${{ github.sha }}
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/s4-embeddings/embeddings.json
+            ${{ runner.temp }}/s4-embeddings/documents.npy
+            ${{ runner.temp }}/s4-embeddings/queries.npy
