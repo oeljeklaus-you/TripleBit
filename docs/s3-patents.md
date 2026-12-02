@@ -49,3 +49,10 @@ launch through exit, OS-reported maximum RSS (MiB), logical file bytes and
 allocated file bytes after close. The log files contain the loader output.
 Maximum RSS is the process high-water mark reported by wait4, not a sum of
 concurrent processes. The Python startup cost is included for Oxigraph.
+
+At [revision d8a50409](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46782697494)
+all three stores matched the independent counts and result bags at both scales.
+The [raw import observations](benchmarks/s3/d8a50409-imports.json) include
+the reproduction commands, file sizes, maximum RSS and exact elapsed seconds.
+On the 10M prefix TripleBit took 27.07 s, Jena TDB2 84.54 s and Oxigraph
+26.02 s. These are individual wall-clock observations on the same runner.

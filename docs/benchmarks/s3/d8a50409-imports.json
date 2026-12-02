@@ -1,0 +1,108 @@
+{
+  "commit": "d8a504094068ca533a1bd8e66bd80d22ed6101de",
+  "run": "https://github.com/oeljeklaus-you/TripleBit/actions/runs/46782697494",
+  "artifact_id": 15558081199,
+  "artifact_sha256": "669250d119315a627a776bee190870f0fbfbc758f64329a8ceab60c4fcd6748c",
+  "results": [
+    {
+      "scale": 1000000,
+      "nt_sha256": "1677f96234738610eb62e660b9bb1899e63f7a3d7a7bf6bd3be0d19f8a8f3a92",
+      "input_cache": "read before each load",
+      "observations": [
+        {
+          "engine": "triplebit",
+          "command": [
+            "/home/runner/work/TripleBit/TripleBit/build/triplebit",
+            "build",
+            "/home/runner/work/_temp/scale-1000000/graph.nt",
+            "/home/runner/work/_temp/scale-1000000/tmpo8ke0a2m/db"
+          ],
+          "wall_seconds": 3.454698562000033,
+          "max_rss_mib": 420.52734375,
+          "file_count": 1,
+          "logical_bytes": 97001564,
+          "allocated_bytes": 97005568
+        },
+        {
+          "engine": "jena",
+          "command": [
+            "/home/runner/work/_temp/apache-jena-5.4.0/bin/tdb2.tdbloader",
+            "--loc",
+            "/home/runner/work/_temp/scale-1000000/tmpw6_r3tkf/db",
+            "/home/runner/work/_temp/scale-1000000/graph.nt"
+          ],
+          "wall_seconds": 12.842117348000045,
+          "max_rss_mib": 2300.40234375,
+          "file_count": 43,
+          "logical_bytes": 357303922,
+          "allocated_bytes": 171511808
+        },
+        {
+          "engine": "oxigraph",
+          "command": [
+            "/opt/hostedtoolcache/Python/3.12.16/x64/bin/python",
+            "-c",
+            "import sys; from pyoxigraph import Store, RdfFormat; Store(sys.argv[1]).bulk_load(path=sys.argv[2], format=RdfFormat.N_TRIPLES)",
+            "/home/runner/work/_temp/scale-1000000/tmp9o6slgr6/db",
+            "/home/runner/work/_temp/scale-1000000/graph.nt"
+          ],
+          "wall_seconds": 2.476315194000051,
+          "max_rss_mib": 767.38671875,
+          "file_count": 17,
+          "logical_bytes": 119988185,
+          "allocated_bytes": 120020992
+        }
+      ]
+    },
+    {
+      "scale": 10000000,
+      "nt_sha256": "b76201d588c97cfb66c648171845aedd3d7feaf335571d0f505aac4cdb7aefef",
+      "input_cache": "read before each load",
+      "observations": [
+        {
+          "engine": "triplebit",
+          "command": [
+            "/home/runner/work/TripleBit/TripleBit/build/triplebit",
+            "build",
+            "/home/runner/work/_temp/scale-10000000/graph.nt",
+            "/home/runner/work/_temp/scale-10000000/tmp1dehn4oc/db"
+          ],
+          "wall_seconds": 27.06643552199995,
+          "max_rss_mib": 1807.98046875,
+          "file_count": 1,
+          "logical_bytes": 490458583,
+          "allocated_bytes": 490459136
+        },
+        {
+          "engine": "jena",
+          "command": [
+            "/home/runner/work/_temp/apache-jena-5.4.0/bin/tdb2.tdbloader",
+            "--loc",
+            "/home/runner/work/_temp/scale-10000000/tmpem8n51xh/db",
+            "/home/runner/work/_temp/scale-10000000/graph.nt"
+          ],
+          "wall_seconds": 84.53601585300004,
+          "max_rss_mib": 5040.6171875,
+          "file_count": 43,
+          "logical_bytes": 1552121929,
+          "allocated_bytes": 1378086912
+        },
+        {
+          "engine": "oxigraph",
+          "command": [
+            "/opt/hostedtoolcache/Python/3.12.16/x64/bin/python",
+            "-c",
+            "import sys; from pyoxigraph import Store, RdfFormat; Store(sys.argv[1]).bulk_load(path=sys.argv[2], format=RdfFormat.N_TRIPLES)",
+            "/home/runner/work/_temp/scale-10000000/tmp54zv2tzf/db",
+            "/home/runner/work/_temp/scale-10000000/graph.nt"
+          ],
+          "wall_seconds": 26.01792739000001,
+          "max_rss_mib": 2477.17578125,
+          "file_count": 53,
+          "logical_bytes": 1109278007,
+          "allocated_bytes": 1109393408
+        }
+      ]
+    }
+  ]
+}
