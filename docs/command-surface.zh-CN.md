@@ -58,7 +58,7 @@
 | --- | --- | --- |
 | 图管理和增删改查 | CLI、C++ 和 HTTP/SDK 可执行 SELECT/ASK/CONSTRUCT/出边 DESCRIBE。托管图 CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD 及 INSERT/DELETE/MODIFY 用 `dataset-update` 或 C++ `DatasetStore::Transaction::apply_sparql()`。用 `dataset-list` 列图，`dataset-info` 查看计数，`dataset-verify` 校验已提交图。 | LOAD 通过解析器映射，CLI 须显式绑定本地来源，不任意下载远端内容；已测范围见 [SPARQL 一致性](sparql-conformance.md)。 |
 | 事务与运维 | C++ 的 `Store::begin()`、`DatasetStore::begin()` 可查看暂存数据并提交或回滚。HTTP/Python 一次更新请求对应一笔事务，例如 `client.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")`。 | 托管 CLI 事务脚本支持暂存查询；HTTP/Python 暂无跨请求事务、备份恢复和健康接口。托管 CLI 的计划和剖析命令不能混用单快照参数。 |
-| 导入导出 | 原生 N-Triples 建库；托管 CLI 导出 Turtle/N-Quads/TriG；安装 RDF 扩展后用 `triplebit-rdf-import data trig example.trig --binary build/triplebit` 导入。托管 Graph Store 提供 HTTP 图读写。 | SELECT 返回 TSV，或通过 Accept 请求标准 JSON；ASK 返回 JSON，图查询返回 N-Triples。Graph Store 上传支持 N-Triples 和若干扩展解析格式，不等同完整协议一致性或原生批量 RDF 导入。 |
+| 导入导出 | 原生 N-Triples 建库；托管 CLI 导出 Turtle/N-Quads/TriG；安装 RDF 扩展后用 `triplebit-rdf-import data trig example.trig --binary build/triplebit` 导入。托管 Graph Store 提供 HTTP 图读写。 | HTTP SELECT 默认 TSV，也可通过 Accept 请求标准 JSON 或有损 CSV；ASK 返回 JSON，图查询返回 N-Triples。Graph Store 上传支持 N-Triples 和若干扩展解析格式，不等同完整协议一致性或原生批量 RDF 导入。 |
 | 查询控制 | 快照 CLI 有 `explain`/`profile`，托管 CLI 有 `dataset-explain`/`dataset-profile`，C++ 有 `Dataset::explain()`/`profile()`。本地 HTTP 可查看、取消在途 SPARQL 读及获取指标，Python 用 `client.list_queries()` 和 `client.cancel("my_query")`。 | 不支持撤销已提交的写。托管 PROFILE 为图模式节点提供访问路径、实际行数和耗时；逐节点估算及投影、聚合等仍使用阶段与合计诊断。HTTP 提供状态和稳定编码，如 403 `read_only`、415 `content_type`、409 `query_cancelled`。 |
 | 图质量与 AI | CLI 和 C++ 已有全文、向量、混合检索及 SPARQL 属性路径的端点匹配。 | 提交时 SHACL 校验、返回原始边的最短路径和工作台待 S5/S6；同代次持久化检索和 Python/HTTP 证据检索待 S4/A1。此关卡不做 Cypher、集群和通用 OWL 推理。 |
 

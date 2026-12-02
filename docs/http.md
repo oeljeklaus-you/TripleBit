@@ -62,6 +62,13 @@ receives SPARQL Results JSON with URI, blank node and literal bindings.
 Language tags and datatypes are retained; unbound variables are omitted
 from each solution. Requests with weighted Accept ranges select a supported
 representation, or receive HTTP 406 when none matches.
+SELECT also supports [SPARQL Results CSV](https://www.w3.org/TR/sparql11-results-csv-tsv/)
+via `Accept: text/csv`: UTF-8, CRLF records and a variable header. RDF
+datatype and language information are not retained, and unbound variables
+cannot be distinguished from empty literals. Use TSV/JSON to preserve RDF
+terms. CSV preserves RDF data as supplied; do not open untrusted values
+as executable spreadsheet formulas. The v1 SDK still defaults to TSV.
+The interactive response cap also applies to the negotiated encoding.
 The SDK preserves RDF term spellings and represents unbound values as
 `None`. ASK returns SPARQL Results JSON and becomes a Python boolean.
 CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return

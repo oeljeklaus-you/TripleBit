@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from .metrics import Metrics
-from .results import encode_bindings, preferred_type
+from .results import CSV, encode_bindings, encode_csv, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -434,10 +434,12 @@ class Handler(BaseHTTPRequestHandler):
                     output.seek(0)
                     with tempfile.TemporaryFile() as encoded:
                         try:
-                            encode_bindings(output, encoded, 16 * 1024 * 1024)
+                            encoder = encode_csv if selected == CSV else encode_bindings
+                            encoder(output, encoded, 16 * 1024 * 1024)
                         except OverflowError:
                             raise Problem(413, "result_too_large", "result exceeds 16 MiB") from None
-                        self.reply(status, selected, encoded.tell())
+                        response_type = "text/csv; charset=utf-8; header=present" if selected == CSV else selected
+                        self.reply(status, response_type, encoded.tell())
                         encoded.seek(0)
                         shutil.copyfileobj(encoded, self.wfile)
                     return status

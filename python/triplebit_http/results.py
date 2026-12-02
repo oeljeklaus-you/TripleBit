@@ -1,9 +1,11 @@
-"""Negotiate v1 query result media types and encode RDF bindings as SPARQL Results JSON."""
+"""Negotiate v1 result media types and encode SELECT bindings."""
+import csv
 import json
 import re
 
 
 TSV = "text/tab-separated-values"
+CSV = "text/csv"
 JSON_RESULTS = "application/sparql-results+json"
 _ESCAPES = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f",
             '"': '"', "'": "'", "\\": "\\"}
@@ -11,7 +13,7 @@ _ESCAPE = re.compile(r"""\\(?:u[\da-fA-F]{4}|U[\da-fA-F]{8}|[tbnrf"'\\])""")
 
 
 def preferred_type(accept, default, offers=None):
-    offers = tuple(offers) if offers is not None else ((TSV, JSON_RESULTS) if default == TSV else (default,))
+    offers = tuple(offers) if offers is not None else ((TSV, JSON_RESULTS, CSV) if default == TSV else (default,))
     if not accept:
         return default
     ranges = []
@@ -24,9 +26,13 @@ def preferred_type(accept, default, offers=None):
                 value = value.strip()
                 quality = float(value) if re.fullmatch(r"(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)", value) else 0
                 break
-            if key.strip() != "charset" or value.strip().strip('"') != "utf-8":
-                quality = 0
-                break
+            value = value.strip().strip('"')
+            if key.strip() == "charset" and value == "utf-8":
+                continue
+            if name == CSV and key.strip() == "header" and value == "present":
+                continue
+            quality = 0
+            break
         ranges.append((name, quality))
 
     def score(offer):
@@ -71,23 +77,56 @@ def binding(term):
     return value
 
 
+def _header(source):
+    header = source.readline().decode("utf-8").removesuffix("\n")
+    return [v.removeprefix("?") for v in header.split("\t")] if header else []
+
+
+def _rows(source, columns):
+    for line in source:
+        text = line.decode("utf-8").removesuffix("\n")
+        cells = text.split("\t") if columns else ([] if not text else [text])
+        if len(cells) != columns:
+            raise ValueError("wrong binding count")
+        yield cells
+
+
+def _write_limited(target, data, limit):
+    if target.tell() + len(data) > limit:
+        raise OverflowError("encoded result exceeds response limit")
+    target.write(data)
+
+
 def encode_bindings(source, target, limit):
     def write(data):
-        if target.tell() + len(data) > limit:
-            raise OverflowError("encoded result exceeds response limit")
-        target.write(data)
+        _write_limited(target, data, limit)
 
     def encode(obj):
         return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
-    header = source.readline().decode().removesuffix("\n")
-    names = [v.removeprefix("?") for v in header.split("\t")] if header else []
+    names = _header(source)
     write(b'{"head":{"vars":' + encode(names) + b'},"results":{"bindings":[')
-    for index, line in enumerate(source):
+    for index, cells in enumerate(_rows(source, len(names))):
         if index:
             write(b",")
-        cells = line.decode().removesuffix("\n").split("\t") if names else []
-        if len(cells) != len(names):
-            raise ValueError("wrong binding count")
         write(encode({name: binding(term) for name, term in zip(names, cells) if term}))
     write(b"]}}")
+
+
+def encode_csv(source, target, limit):
+    # csv.writer only needs a write() method. Use UTF-8 byte accounting and
+    # a row at a time instead of building another complete results table.
+    class Sink:
+        def write(self, row):
+            _write_limited(target, row.encode("utf-8"), limit)
+
+    def cell(term):
+        if not term or term.startswith("_:"):
+            return term
+        return binding(term)["value"]
+
+    names = _header(source)
+    writer = csv.writer(Sink(), lineterminator="\r\n")
+    writer.writerow(names)
+    for cells in _rows(source, len(names)):
+        writer.writerow(cell(term) for term in cells)

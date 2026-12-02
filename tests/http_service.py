@@ -217,6 +217,22 @@ def client_cancellation(binary, directory):
 
 
 def result_formats(binary, directory):
+    import csv
+    from io import BytesIO, StringIO
+    from triplebit_http.results import encode_csv
+
+    test_row = ('?x\n' + r'"< \" \r \n é"' + '\n').encode()
+    target = BytesIO()
+    encode_csv(BytesIO(test_row), target, 1024)
+    encoded = target.getvalue()
+    assert encoded == 'x\r\n"< "" \r \n é"\r\n'.encode()
+    try:
+        encode_csv(BytesIO(test_row), BytesIO(), len(encoded) - 1)
+    except OverflowError:
+        pass
+    else:
+        raise AssertionError("CSV serialization exceeds its output limit")
+
     db = directory / "formats.tb"
     data = (r'<urn:a> <urn:label> "café\n\t\u5317"@fr . ' +
             r'_:blank <urn:label> "4"^^<http://www.w3.org/2001/XMLSchema#integer> .')
@@ -240,6 +256,23 @@ def result_formats(binary, directory):
         assert all("unbound" not in row for row in rows)
         assert ask(query, media + ";q=0, */*;q=1")[0] == "text/tab-separated-values"
         assert json.loads(ask("SELECT ?s { ?s <urn:absent> ?x }", media)[1])["results"] == {"bindings": []}
+        csv_media = "text/csv"
+        selected, body = ask(query, "text/csv;header=present;charset=utf-8;q=1, " + media + ";q=0.5")
+        assert selected == csv_media and body.endswith(b"\r\n")
+        records = list(csv.reader(StringIO(body.decode("utf-8"), newline="")))
+        assert records[0] == ["s", "label", "unbound"]
+        blank, iri = sorted(records[1:])
+        assert blank[0].startswith("_:") and blank[1:] == ["4", ""]
+        assert iri == ["urn:a", "café\n\t北", ""]
+        assert ask(query, csv_media + ";q=0, text/*;q=1")[0] == "text/tab-separated-values"
+        assert ask("SELECT ?s { ?s <urn:absent> ?x }", csv_media)[1] == b"s\r\n"
+        try:
+            ask("ASK {}", csv_media)
+        except HTTPError as exc:
+            with exc:
+                assert exc.code == 406 and json.load(exc)["code"] == "not_acceptable"
+        else:
+            raise AssertionError("ASK returned an unsupported CSV result")
         try:
             ask("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", media)
         except HTTPError as exc:
