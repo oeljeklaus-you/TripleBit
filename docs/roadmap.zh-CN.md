@@ -23,6 +23,8 @@ S2 已在 [fd4c135e](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46
 
 S3 已在 [83cadd91](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46787132690) 验收。100 万与 1,000 万条真实专利引用上，三个引擎均通过多重集、持续增删和重启全量内容核验，并完成原定同机测量。[v0.2 验收汇总](v0.2-acceptance.md) 给出测试提交、原始记录、复现命令和各引擎维护方式；[基准说明](s3-patents.md) 另保留相同输入上的历次实测。
 
+S4 进行中。[0d4d31a5](https://github.com/oeljeklaus-you/TripleBit/commit/0d4d31a56c145c3a38c2ab29ba141883f37d5a5f) 在全文和向量候选截断前应用 SPARQL 过滤。引擎回归把 12 个合格资源放在 48 个干扰项之后，分别验证全文、向量和混合检索的十个不同命中，并覆盖精确打分与候选预算。按提交代次持久化索引、增量维护、中断及旧读者测试，以及 10 万篇真实文本、768 维向量和相关性标注的正式对照仍待完成。
+
 v0.2、v0.3 分别在对应测试提交上发布验收汇总。根据实测容量和可用性需求再评估只读副本、按时间点恢复和分片。
 
 ## 优先级

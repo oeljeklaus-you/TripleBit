@@ -31,6 +31,8 @@ S2 accepted at [fd4c135e](https://github.com/oeljeklaus-you/TripleBit/actions/ru
 
 S3 accepted at [83cadd91](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46787132690). The 1M and 10M real patent citation workloads passed bag and full recovery checks for all three engines and produced every required same-host measurement. The [v0.2 acceptance summary](v0.2-acceptance.md) identifies the tested revision, reproduction commands, raw observations and maintenance operations. The [benchmark guide](s3-patents.md) includes earlier runs on the same fixed inputs.
 
+S4 is in progress. At [0d4d31a5](https://github.com/oeljeklaus-you/TripleBit/commit/0d4d31a56c145c3a38c2ab29ba141883f37d5a5f) SPARQL eligibility is applied before either retrieval channel truncates its ranked candidates. The engine regression places 12 eligible embeddings behind 48 excluded distractors and checks ten distinct lexical, vector and hybrid hits with exact and budgeted scoring. Committed-generation text/vector persistence, incremental maintenance, crash/old-reader tests and the 100K-text 768-dimensional judged comparison remain open.
+
 Publish the v0.2 and v0.3 acceptance summaries against their tested commits. Reassess read replicas, point-in-time recovery and partitioning when measured capacity or availability needs justify them.
 
 ## Priorities
