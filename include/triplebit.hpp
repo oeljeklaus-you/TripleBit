@@ -468,6 +468,16 @@ public:
     static std::size_t verify(const std::filesystem::path& directory);
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
+    struct VacuumProgress {
+        enum class Phase { WaitingForWriter, CheckingReaders, Verifying, GraphVerified, Reclaiming, FilesUnlinked, Complete };
+        Phase phase;
+        std::size_t verified_graphs, total_graphs, removed_files;
+        std::string_view graph; // Only for GraphVerified; empty means the default graph.
+    };
+    // Progress is synchronous and advisory. Never re-enter the operation
+    // from the observer. The graph view is only valid during its call.
+    static std::size_t vacuum(const std::filesystem::path& directory,
+                              const std::function<void(const VacuumProgress&)>& observer);
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     static void restore(const std::filesystem::path& backup, const std::filesystem::path& destination);

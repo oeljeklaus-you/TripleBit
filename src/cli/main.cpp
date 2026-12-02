@@ -46,7 +46,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress]\n"
-        << "  triplebit dataset-vacuum <dataset-dir>\n"
+        << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-backup-verify <backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
@@ -656,6 +656,28 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     std::cerr << line.str();
 }
 
+void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
+    if (!std::cerr) return;
+    using Phase = triplebit::DatasetStore::VacuumProgress::Phase;
+    const char* phase = "waiting_for_writer";
+    if (event.phase == Phase::CheckingReaders) phase = "checking_readers";
+    else if (event.phase == Phase::Verifying) phase = "verifying";
+    else if (event.phase == Phase::GraphVerified) phase = "graph_verified";
+    else if (event.phase == Phase::Reclaiming) phase = "reclaiming";
+    else if (event.phase == Phase::FilesUnlinked) phase = "files_unlinked";
+    else if (event.phase == Phase::Complete) phase = "complete";
+    std::ostringstream line;
+    line << "{\"phase\":\"" << phase << "\",\"verified_graphs\":" << event.verified_graphs
+         << ",\"total_graphs\":" << event.total_graphs << ",\"removed_files\":" << event.removed_files;
+    if (event.phase == Phase::GraphVerified) {
+        line << ",\"graph\":";
+        if (event.graph.empty()) line << "null";
+        else json_string(line, event.graph);
+    }
+    line << "}\n";
+    std::cerr << line.str();
+}
+
 void print_traversal_edges(const std::vector<triplebit::NeighborEdge>& edges) {
     bool first = true;
     std::cout.put('[');
@@ -1035,8 +1057,13 @@ int main(int argc, char** argv) {
                 triplebit::DatasetStore::checkpoint(argv[2], options.memory, checkpoint_progress) :
                 triplebit::DatasetStore::checkpoint(argv[2], options.memory);
             std::cout << "checkpointed\t" << count << " graphs\n";
-        } else if (command == "dataset-vacuum" && argc == 3) {
-            const auto count = triplebit::DatasetStore::vacuum(argv[2]);
+        } else if (command == "dataset-vacuum" && (argc == 3 || argc == 4)) {
+            const bool progress = argc == 4;
+            if (progress && std::string_view(argv[3]) != "--progress")
+                throw std::invalid_argument("expected dataset-vacuum --progress");
+            if (progress) std::signal(SIGPIPE, SIG_IGN);
+            const auto count = progress ? triplebit::DatasetStore::vacuum(argv[2], vacuum_progress) :
+                                          triplebit::DatasetStore::vacuum(argv[2]);
             std::cout << "removed\t" << count << " files\n";
         } else if (command == "dataset-backup" && argc == 4) {
             triplebit::DatasetStore::backup(argv[2], argv[3]);

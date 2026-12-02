@@ -74,7 +74,7 @@ LICENSE。商用分发或宣称复用权利前，先核对原始实现来源、�
 
 S6a 的[一跳邻居查询与有界最短路径](graph-exploration.md#s6a-acceptance-evidence)已通过 CLI 与 C++ 验收。
 L3 已有托管库元数据健康检查、服务就绪、备份预检和[检查点进度](operations.md#managed-checkpoint-progress)。
-下一步补齐清理进度、恢复演练与并发验证。沿原百万/千万规模测量并优化检查点
+已新增[清理进度](operations.md#managed-vacuum-progress)。下一步是恢复演练与并发验证。沿原百万/千万规模测量并优化检查点
 读长尾和小事务吞吐，不放宽持久性。详见 [L2 验收与未涵盖范围](l2-acceptance.md)。
 
 知识图谱以 RDF 存储和 SPARQL 为底座，补齐图探索、失败整笔回滚的 SHACL 校验，

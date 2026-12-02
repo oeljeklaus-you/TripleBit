@@ -144,7 +144,26 @@ Run with stderr drained while the command is active. Use the exit code
 and the final `complete` event to distinguish success from incomplete
 progress; a failed command may append a non-JSON diagnostic and does not
 emit `complete`. The flag neither changes the lock scope nor reclaims old
-graph files. Vacuum reclaimed files are reported separately.
+graph files.
+
+### Managed vacuum progress
+
+```sh
+bin/triplebit dataset-vacuum data/managed --progress
+```
+
+The normal `removed\tN files` summary stays on stdout. Progress on
+stderr starts with `waiting_for_writer` and `checking_readers`. A pinned
+reader or backup makes the latter step fail without removing files.
+After `verifying`, `graph_verified` counts each live graph. Only then
+does `reclaiming` start. `files_unlinked` reports every 64 obsolete
+components, and the final `complete` reports the durable removal count.
+The JSON fields are `phase`, `verified_graphs`, `total_graphs`, and
+`removed_files`. A graph event includes its `graph` name (null for
+default). There is no estimate of total reclaimable files. A failed or
+interrupted vacuum may have removed some obsolete files; do not treat
+an intermediate event as a durable final count. Live graphs, catalog
+publication, and restart checks are unchanged.
 
 ## Upgrade and roll back
 

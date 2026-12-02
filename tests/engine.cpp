@@ -2356,8 +2356,16 @@ void managed_dataset_vacuum() {
     crash_at(RecoveryStage::DatasetVacuumUnlinked, [&] { DatasetStore::vacuum(root); });
     require(count() == before - 1 && DatasetStore::open(root).ask(both), "interrupted vacuum preserves committed data");
     // Two old bases, two checkpointed deltas, two unpublished deltas and two temporary files.
-    require(DatasetStore::vacuum(root) == 7 && count() == before - 8 && DatasetStore::vacuum(root) == 0,
-            "vacuum reclaims only obsolete files and is safe to retry after a crash");
+    using Phase = DatasetStore::VacuumProgress::Phase;
+    std::vector<Phase> progress;
+    const auto removed = DatasetStore::vacuum(root, [&](const auto& event) {
+        progress.push_back(event.phase);
+        if (event.phase == Phase::Reclaiming) throw std::runtime_error("observer stopped");
+    });
+    require(removed == 7 && count() == before - 8 && DatasetStore::vacuum(root) == 0 &&
+            progress == std::vector<Phase>{Phase::WaitingForWriter, Phase::CheckingReaders, Phase::Verifying,
+                                          Phase::GraphVerified, Phase::GraphVerified, Phase::Reclaiming},
+            "vacuum safely retries reclamation even when the progress observer fails");
     const auto current = DatasetStore::open(root);
     require(read(root / "HEAD") == head && !eager.ask(both) && current.ask(both) &&
             current.ask(parse("ASK { GRAPH <urn:named> { <urn:s> <urn:p> <urn:committed> } }")) &&

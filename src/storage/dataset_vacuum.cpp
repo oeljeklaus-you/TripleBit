@@ -99,7 +99,8 @@ DatasetReaderLock::DatasetReaderLock(DatasetReaderLock&& other) noexcept : fd_(s
 DatasetReaderLock::~DatasetReaderLock() { if (fd_ >= 0) ::close(fd_); }
 
 std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int directory_fd,
-                                  const std::set<std::string>& graph_ids, const std::set<std::string>& live) {
+                                  const std::set<std::string>& graph_ids, const std::set<std::string>& live,
+                                  const std::function<void(std::size_t)>& on_unlinked) {
     // Make the visible HEAD durable before unlinking anything needed by its predecessor.
     if (::fsync(directory_fd) != 0) fail(errno, "sync dataset before vacuum");
     std::size_t removed = 0;
@@ -110,6 +111,8 @@ std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int di
         if (::unlinkat(directory_fd, name.c_str(), 0) != 0) fail(errno, "remove obsolete dataset component");
         ++removed;
         observe_recovery_stage(RecoveryStage::DatasetVacuumUnlinked);
+        // Report in batches; avoid one event per obsolete file.
+        if (on_unlinked && removed % 64 == 0) on_unlinked(removed);
     }
     if (::fsync(directory_fd) != 0) fail(errno, "sync vacuumed dataset");
     return removed;

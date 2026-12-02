@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@ private:
 
 // Requires both the dataset writer lock and exclusive reader lock.
 std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int directory_fd,
-                                  const std::set<std::string>& graph_ids, const std::set<std::string>& live);
+                                  const std::set<std::string>& graph_ids, const std::set<std::string>& live,
+                                  const std::function<void(std::size_t)>& on_unlinked = {});
 
 }  // namespace triplebit::detail

@@ -40,7 +40,7 @@ fixture that exercises all the commands below.
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | Atomic multi-graph update. LOAD uses an explicit local N-Triples mapping. |
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | Explicit BEGIN, file-backed SPARQL updates and staged queries, then COMMIT or ROLLBACK; reads through script EOF before publishing. |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | Compact managed graphs; the limit is per-graph workspace. Optional `--progress` reports JSON lines to stderr. |
-| `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active reader or backup can keep it busy. |
+| `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active readers can keep it busy. Optional `--progress` shows verification and reclamation. |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed managed catalog to a new directory. |
 | `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | Read-only backup catalog, snapshot and index check before restore. Reports the graph count. |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. |

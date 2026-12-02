@@ -2683,13 +2683,33 @@ std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
 }
 
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
+    return vacuum(directory, {});
+}
+
+std::size_t DatasetStore::vacuum(const std::filesystem::path& directory,
+                                const std::function<void(const VacuumProgress&)>& observer) {
+    using Phase = VacuumProgress::Phase;
+    bool reporting = static_cast<bool>(observer);
+    std::size_t verified = 0, total = 0;
+    const auto notify = [&](Phase phase, std::size_t removed = 0, std::string_view graph = {}) {
+        if (!reporting) return;
+        try {
+            observer({phase, verified, total, removed, graph});
+        } catch (...) {
+            reporting = false;
+        }
+    };
     const auto root = std::filesystem::canonical(directory);
+    notify(Phase::WaitingForWriter);
     const detail::SnapshotWriterLock writer(root / "HEAD");
+    notify(Phase::CheckingReaders);
     const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
     const auto head = detail::read_pinned_dataset(root, readers);
     if (!head.vacuumable) {
         throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
     }
+    total = head.graphs.size();
+    notify(Phase::Verifying);
     std::set<std::string> live, graph_ids;
     for (const auto& [name, entry] : head.graphs) {
         detail::verified_dataset_graph(root, entry);
@@ -2697,16 +2717,22 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
         live.insert(entry.base);
         live.insert(entry.base + ".stats");
         live.insert(entry.segments.begin(), entry.segments.end());
+        ++verified;
+        notify(Phase::GraphVerified, 0, name);
     }
     const auto owners = detail::read_graph_owners(root, head.graphs.at("").identity);
     for (const auto& [high, low] : owners)
         graph_ids.insert(detail::graph_id({high, low, 1}));
-    const auto removed = detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live);
+    notify(Phase::Reclaiming);
+    std::function<void(std::size_t)> on_unlinked;
+    if (reporting) on_unlinked = [&](std::size_t count) { notify(Phase::FilesUnlinked, count); };
+    const auto removed = detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live, on_unlinked);
     // reclaim_dataset_files has synced all removals. Live IDs are covered by HEAD.
     if (!owners.empty()) {
         if (::unlinkat(writer.parent_fd(), "GRAPH-OWNERS", 0) != 0) detail::io_error("remove dataset graph ownership file");
         if (::fsync(writer.parent_fd()) != 0) detail::io_error("sync vacuumed dataset graph ownership file");
     }
+    notify(Phase::Complete, removed);
     return removed;
 }
 

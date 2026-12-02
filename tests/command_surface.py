@@ -1,4 +1,5 @@
 """Check the documented public CLI against help, dispatch and real operations."""
+import fcntl
 import json
 import os
 import re
@@ -243,7 +244,46 @@ def checked(binary, root):
     finally:
         os.close(broken_stderr)
     assert all(line.endswith("\t0") for line in run("dataset-info", "data").splitlines()[1:])
-    run("dataset-vacuum", "data")
+    def vacuum(expected_code=0):
+        result = subprocess.run([binary, "dataset-vacuum", "data", "--progress"], cwd=root,
+                                timeout=30, capture_output=True, text=True)
+        assert result.returncode == expected_code, (result.stdout, result.stderr)
+        events = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+        return result.stdout, events
+
+    catalog = head.read_bytes()
+    live_base = next(p for p in head.parent.glob("graph-*.tb") if p.name.encode() in catalog)
+    graph_id = "-".join(live_base.stem.split("-")[1:3])
+    stale_files = [head.parent / f".triplebit-v5-{graph_id}-99-{i:06d}" for i in range(75)]
+    for obsolete in stale_files:
+        obsolete.write_bytes(b"interrupted staging file")
+    unrelated = head.parent / "vacuum-unrelated.txt"
+    unrelated.write_bytes(b"preserve")
+    with (head.parent / "READERS").open("rb") as reader_lock:
+        fcntl.flock(reader_lock, fcntl.LOCK_SH)
+        failed_output, failed = vacuum(expected_code=1)
+        assert not failed_output
+        assert [event["phase"] for event in failed] == ["waiting_for_writer", "checking_readers"]
+        assert all(p.exists() for p in stale_files) and head.read_bytes() == catalog
+
+    output, cleaned = vacuum()
+    removed = int(output.split()[1])
+    assert output == f"removed\t{removed} files\n" and removed >= len(stale_files)
+    assert [event["phase"] for event in cleaned] == [
+        "waiting_for_writer", "checking_readers", "verifying",
+        *(["graph_verified"] * len(rows)), "reclaiming",
+        *(["files_unlinked"] * (removed // 64)), "complete"]
+    verified = [e for e in cleaned if e["phase"] == "graph_verified"]
+    assert [event["graph"] for event in verified] == [None, "<urn:added>", "<urn:empty>", "<urn:g>"]
+    assert [event["verified_graphs"] for event in verified] == list(range(1, len(rows) + 1))
+    assert [e["removed_files"] for e in cleaned if e["phase"] == "files_unlinked"] == list(range(64, removed + 1, 64))
+    assert cleaned[-1] == {"phase": "complete", "verified_graphs": len(rows),
+                           "total_graphs": len(rows), "removed_files": removed}
+    assert all(not p.exists() for p in stale_files) and head.read_bytes() == catalog
+    assert unrelated.read_bytes() == b"preserve" and live_base.is_file()
+    assert vacuum()[1][-1]["removed_files"] == 0
+    assert run("dataset-vacuum", "data") == "removed\t0 files\n"
+    assert not run("dataset-vacuum", "data", "--unknown", code=1, error="expected dataset-vacuum --progress")
     run("dataset-backup", "data", "backup-data")
     backup = root / "backup-data"
     backup_files = {p.name: p.read_bytes() for p in backup.iterdir()}
