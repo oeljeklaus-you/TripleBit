@@ -10,6 +10,7 @@ import tempfile
 import time
 from io import BytesIO, StringIO
 from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 from .metrics import Metrics
 from .results import encode_bindings, preferred_type
@@ -46,6 +47,19 @@ class CancellableRead:
         self.lock = Lock()
         self.cancelled = False
         self.child = None
+        self.running = False
+        self.registered = time.monotonic()
+
+    def start(self):
+        with self.lock:
+            if self.cancelled:
+                raise Problem(409, "query_cancelled", "query was cancelled")
+            self.running = True
+
+    def snapshot(self, now):
+        with self.lock:
+            state = "cancelling" if self.cancelled else "running" if self.running else "queued"
+            return state, max(0, int((now - self.registered) * 1000))
 
     def cancel(self):
         with self.lock:
@@ -163,10 +177,21 @@ class Endpoint(HTTPServer):
                 raise Problem(404, "unknown_query", "query identifier is not active")
             control.cancel()
 
+    def list_queries(self):
+        with self._query_lock:
+            now = time.monotonic()
+            queries = []
+            for query_id, control in sorted(self._queries.items()):
+                state, elapsed_ms = control.snapshot(now)
+                queries.append({"id": query_id, "state": state, "elapsed_ms": elapsed_ms})
+            return queries
+
     def _dispatch(self, update, body, output, control):
         if update:
             with self._writers:
                 return self._execute(update, body, output, None)
+        if control is not None:
+            control.start()
         return self._execute(update, body, output, control)
 
     def _execute(self, update, body, output, control):
@@ -235,11 +260,13 @@ class Endpoint(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "TripleBit/0.1.0"
 
-    def reply(self, status, media, length):
+    def reply(self, status, media, length, *, no_store=False):
         self.send_response(status)
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
             self.send_header("Content-Type", media)
+        if no_store:
+            self.send_header("Cache-Control", "no-store")
         if status != 204:
             self.send_header("Content-Length", str(length))
         self.end_headers()
@@ -393,8 +420,11 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def sparql_execute(self, update, body):
+        query_id = self.headers.get("X-TripleBit-Query-ID")
+        if not update and query_id is None:
+            query_id = uuid4().hex
         with tempfile.TemporaryFile() as output:
-            media = self.server.execute(update, body, output, self.headers.get("X-TripleBit-Query-ID"))
+            media = self.server.execute(update, body, output, query_id)
             status = 204 if update else 200
             if media:
                 selected = preferred_type(",".join(self.headers.get_all("Accept") or []), media)
@@ -446,6 +476,11 @@ class Handler(BaseHTTPRequestHandler):
             self.check_origin()
             if urlsplit(self.path).path == "/v1/data":
                 self.graph_request("get")
+                return
+            if self.path == "/v1/queries":
+                body = json.dumps({"queries": self.server.list_queries()}).encode("utf-8")
+                self.reply(200, "application/json", len(body), no_store=True)
+                self.wfile.write(body)
                 return
             if self.path != "/v1/metrics":
                 raise Problem(404, "not_found", "unknown endpoint")

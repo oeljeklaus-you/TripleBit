@@ -19,6 +19,13 @@ class Table:
     rows: tuple[tuple[str | None, ...], ...]
 
 
+@dataclass(frozen=True)
+class ActiveQuery:
+    id: str
+    state: str
+    elapsed_ms: int
+
+
 class Client:
     def __init__(self, base_url: str, timeout: float = 35):
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
@@ -29,6 +36,13 @@ class Client:
         if query_id is not None:
             headers["X-TripleBit-Query-ID"] = query_id
         return self._request(Request(self.endpoint, data=sparql.encode("utf-8"), headers=headers))
+
+    def list_queries(self) -> tuple[ActiveQuery, ...]:
+        url = self.endpoint.removesuffix("/sparql") + "/queries"
+        media, text = self._request(Request(url, method="GET"))
+        if media != "application/json":
+            raise ServiceError(200, "response_format", "expected a JSON query list")
+        return tuple(ActiveQuery(**entry) for entry in json.loads(text)["queries"])
 
     def cancel(self, query_id: str) -> None:
         url = self.endpoint.removesuffix("/sparql") + "/queries/" + quote(query_id, safe="")

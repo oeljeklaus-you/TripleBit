@@ -144,7 +144,7 @@ def resident_engine(binary, directory):
 
 def client_cancellation(binary, directory):
     from unittest.mock import patch
-    from triplebit_http import Client, ServiceError
+    from triplebit_http import Client
     from triplebit_http.server import CancellableRead
     import time
 
@@ -162,24 +162,56 @@ def client_cancellation(binary, directory):
         with serving(binary, db, True, workers=1, queue_size=1) as url:
             client = Client(url)
             expect_error(lambda: client.cancel("unknown"), 404, "unknown_query")
+            with urlopen(url + "/v1/queries", timeout=5) as response:
+                assert response.headers.get("Cache-Control") == "no-store"
+                assert json.load(response) == {"queries": []}
+            try:
+                urlopen(Request(url + "/v1/queries", headers={"Origin": "https://example.invalid"}), timeout=5)
+            except HTTPError as error:
+                with error:
+                    assert error.code == 403 and json.load(error)["code"] == "origin"
+            else:
+                raise AssertionError("external origin could list queries")
+
+            slow = "SELECT (COUNT(*) AS ?n) { ?s <p> ?x . ?t <p> ?y . ?u <p> ?z }"
             with ThreadPoolExecutor(max_workers=2) as calls:
-                long = calls.submit(client.query, "SELECT (COUNT(*) AS ?n) { ?s <p> ?x . ?t <p> ?y . ?u <p> ?z }",
-                                    query_id="long")
+                long = calls.submit(client.query, slow, query_id="long")
                 assert attached.wait(5)
                 pending = calls.submit(client.query, "ASK {}", query_id="pending")
                 deadline = time.monotonic() + 5
                 while True:
-                    try:
-                        client.cancel("pending")
+                    queries = client.list_queries()
+                    if len(queries) == 2:
                         break
-                    except ServiceError as error:
-                        if error.code != "unknown_query" or time.monotonic() >= deadline:
-                            raise
-                        time.sleep(0.01)
+                    assert time.monotonic() < deadline
+                    time.sleep(0.01)
+                assert [(q.id, q.state) for q in queries] == [("long", "running"), ("pending", "queued")]
+                assert all(q.elapsed_ms >= 0 for q in queries)
+                client.cancel("pending")
                 client.cancel("long")
                 for future in (long, pending):
                     expect_error(lambda: future.result(timeout=5), 409, "query_cancelled")
             expect_error(lambda: client.cancel("long"), 404, "unknown_query")
+            assert not client.list_queries()
+            attached.clear()
+            with ThreadPoolExecutor(max_workers=1) as calls:
+                # Direct GET without a caller-supplied ID still appears and can be cancelled.
+                def anonymous():
+                    with urlopen(url + "/v1/sparql?" + urlencode({"query": slow}), timeout=10) as response:
+                        return json.load(response)
+                active = calls.submit(anonymous)
+                assert attached.wait(5)
+                auto, = client.list_queries()
+                assert len(auto.id) == 32 and auto.state == "running"
+                client.cancel(auto.id)
+                try:
+                    active.result(timeout=5)
+                except HTTPError as error:
+                    with error:
+                        assert error.code == 409 and json.load(error)["code"] == "query_cancelled"
+                else:
+                    raise AssertionError("anonymous query completed despite cancellation")
+            assert not client.list_queries()
             client.update("INSERT DATA { <survived> <p> <o> }")
             assert client.query("ASK { <survived> <p> <o> }", query_id="long")
 

@@ -76,7 +76,7 @@ Service errors have a stable machine-readable `code` and displayable
 `conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
 may occur after an update commits; check its effect before retrying.
 
-## Cancel a read
+## List and cancel reads
 
 Pass a unique identifier to the optional SDK argument `client.query(sparql, query_id="search_42")`.
 From another thread, call `client.cancel("search_42")`. On the wire the query supplies
@@ -87,6 +87,17 @@ request returns 204 for an active identifier and 404 after completion.
 Cancelling a running read terminates its assigned child; the service starts a new
 engine on demand. Updates do not accept query identifiers. A query deadline returns
 504 `timeout` and its engine can handle subsequent requests.
+
+`GET /v1/queries` (Python: `client.list_queries()`) lists admitted SPARQL
+reads as `{"queries":[{"id":"search_42","state":"running","elapsed_ms":12}]}`,
+sorted by ID. Reads without an explicit identifier receive an automatic
+one. States are `queued`, `running` and `cancelling`; elapsed time is
+since admission to the engine queue. Updates and internal Graph Store
+queries are not listed. Only status and identifiers are returned, not
+query text or user data. This is a point-in-time list: a read can finish
+before the subsequent DELETE. Use a distinct ID for every request to
+avoid targeting a newer request that recycled the same ID. Like
+cancellation, this endpoint is for trusted loopback users only.
 
 ## Service metrics
 
