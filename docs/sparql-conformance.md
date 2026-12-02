@@ -80,3 +80,21 @@ IRIs. The excluded sequences require multipart merge or server-generated
 graph IRIs. The separate direct-identification manifest is not applicable
 to the query-parameter-only endpoint. These are explicit scope limits,
 not passing test cases.
+
+## SPARQL HTTP Protocol (L2)
+
+[The protocol runner](../tests/w3c_sparql_protocol.py) runs 16 of the 34
+sequences in the pinned W3C `protocol/manifest.ttl`. It sends the original
+HTTP methods, request parameters, media types and body encodings after
+mapping the endpoint path. It checks status classes and parses the
+expected ASK result. Covered cases include direct POST queries, form and
+direct POST updates, and rejection of invalid methods, duplicate
+operations, missing or incorrect media types, non-UTF-8 bodies and bad
+syntax. The separate [HTTP regressions](../tests/http_service.py) exercise
+successful GET and form queries without protocol dataset parameters.
+
+The 18 exclusions are explicit: 16 require successful dataset selection
+via protocol URI parameters, one requires an implicit service base IRI,
+and one specifically tests conflicts with a dataset parameter that this
+endpoint rejects outright. None is counted as passing. The local endpoint
+does not fetch RDF from protocol dataset URIs.
