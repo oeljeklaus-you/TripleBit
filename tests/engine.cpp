@@ -2297,6 +2297,13 @@ void managed_dataset_vacuum() {
     crash_at(RecoveryStage::SnapshotBeforeReplace, [&] { DatasetStore::checkpoint(root); });
     require(DatasetStore::checkpoint(root) == 2, "checkpoint both graphs");
     require(vacuum_busy(root) && !pinned.view().ask(both), "lazy transaction pins its original files");
+    require(DatasetStore::list_graphs(root) == std::vector<std::string>{"", "<urn:named>"},
+            "list includes default and named graphs while a reader pins older files");
+    const auto info = DatasetStore::info(root);
+    require(info.size() == 2 && info[0].name.empty() && info[0].triples == 2 && info[0].wal_segments == 0 &&
+            info[1].name == "<urn:named>" && info[1].triples == 1 && info[1].wal_segments == 0,
+            "info reads the current generation even while an older one is pinned");
+    require(DatasetStore::verify(root) == 2, "verify shares its reader lock without changing the head");
     pinned.rollback();
     crash_at(RecoveryStage::DatasetBeforePublish, [&] { insert("<urn:aborted>"); });
     insert("<urn:committed>");
@@ -2324,6 +2331,9 @@ void managed_dataset_vacuum() {
         auto corrupt = bytes;
         corrupt.at(corrupt.size() - (path == base ? 9 : 1)) ^= 1;
         write(path, corrupt);
+        require_error([&] { DatasetStore::verify(root); }, "read-only verification rejects damaged index or WAL");
+        require(read(root / "HEAD") == head && read(path) == corrupt && before == count(),
+                "failed read-only verification leaves all files alone");
         require_error([&] { DatasetStore::vacuum(root); }, "vacuum rejects damaged snapshot index or WAL");
         require(before == count(), "verification failure preserves all obsolete files");
         write(path, bytes);

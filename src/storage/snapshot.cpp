@@ -2513,6 +2513,40 @@ Dataset DatasetStore::open(const std::filesystem::path& directory) {
     return begin(directory).view();
 }
 
+std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    std::vector<std::string> names;
+    names.reserve(head.graphs.size());
+    for (const auto& [name, entry] : head.graphs) names.push_back(name);
+    return names;
+}
+
+std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    std::vector<GraphInfo> graphs;
+    graphs.reserve(head.graphs.size());
+    for (const auto& [name, entry] : head.graphs) {
+        const auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+        graphs.push_back({name, graph.size(), entry.segments.size()});
+    }
+    return graphs;
+}
+
+std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    for (const auto& [name, entry] : head.graphs) {
+        if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
+        detail::verified_dataset_graph(root, entry);
+    }
+    return head.graphs.size();
+}
+
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::SnapshotWriterLock writer(root / "HEAD");

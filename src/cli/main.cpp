@@ -28,6 +28,9 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
+        << "  triplebit dataset-list <dataset-dir>\n"
+        << "  triplebit dataset-info <dataset-dir>\n"
+        << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
@@ -527,6 +530,18 @@ int main(int argc, char** argv) {
             triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
         } else if (command == "dataset-create" && argc == 3) {
             triplebit::DatasetStore::create(argv[2], triplebit::Dataset(triplebit::Store{}));
+        } else if (command == "dataset-list" && argc == 3) {
+            for (const auto& name : triplebit::DatasetStore::list_graphs(argv[2]))
+                std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
+        } else if (command == "dataset-info" && argc == 3) {
+            const auto graphs = triplebit::DatasetStore::info(argv[2]);
+            std::cout << "graph\ttriples\twal_segments\n";
+            for (const auto& graph : graphs)
+                std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
+                          << graph.triples << '\t' << graph.wal_segments << '\n';
+        } else if (command == "dataset-verify" && argc == 3) {
+            const auto count = triplebit::DatasetStore::verify(argv[2]);
+            std::cout << "verified\t" << count << " graphs\n";
         } else if (command == "dataset-export" && argc == 4) {
             export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
         } else if (command == "dataset-update" && argc >= 4) {

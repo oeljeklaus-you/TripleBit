@@ -387,6 +387,19 @@ public:
     class Transaction;
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
+    struct GraphInfo {
+        std::string name;  // Empty for the default graph.
+        std::uint64_t triples = 0;
+        std::size_t wal_segments = 0;
+    };
+    // Capture the committed HEAD. The default graph comes first, even when empty.
+    // Listing reads only the catalog; it does not verify graph data.
+    static std::vector<std::string> list_graphs(const std::filesystem::path& directory);
+    // Count committed triples after replay; opens one graph at a time.
+    static std::vector<GraphInfo> info(const std::filesystem::path& directory);
+    // Validate the catalog's committed snapshots, indexes and WAL without changing them.
+    // Verifies one graph at a time; returns the number of graphs including the default.
+    static std::size_t verify(const std::filesystem::path& directory);
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     // Both operations publish to a new directory and verify graphs one at a time.

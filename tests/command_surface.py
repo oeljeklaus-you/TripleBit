@@ -70,6 +70,9 @@ def checked(binary, root):
     assert run("verify", "restored.tb") == "verified\t4 triples\n"
 
     run("dataset-create", "data")
+    assert run("dataset-list", "data") == "DEFAULT\n"
+    assert run("dataset-info", "data") == "graph\ttriples\twal_segments\nDEFAULT\t0\t0\n"
+    assert run("dataset-verify", "data") == "verified\t1 graphs\n"
     root.joinpath("loaded.nt").write_text(a, encoding="utf-8")
     run("dataset-update", "data", "-", "--load-source", "<urn:source>", "loaded.nt",
         data="""CREATE GRAPH <urn:empty>; LOAD <urn:source> INTO GRAPH <urn:g>;
@@ -88,11 +91,38 @@ def checked(binary, root):
     assert a.strip().replace(" .", " <urn:g> .") in quads
     assert "<urn:empty> {\n}\n" in run("dataset-export", "data", "trig")
     assert run("dataset-export", "data", "turtle") == "<urn:x> <urn:p> <urn:z> .\n"
+    assert run("dataset-list", "data") == "DEFAULT\n<urn:added>\n<urn:empty>\n<urn:g>\n"
+    head = root / "data" / "HEAD"
+    files = {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file()}
+    stats = run("dataset-info", "data").splitlines()
+    assert stats[0] == "graph\ttriples\twal_segments"
+    rows = {name: (int(count), int(segments)) for name, count, segments in
+            (line.split("\t") for line in stats[1:])}
+    assert {n: row[0] for n, row in rows.items()} == {
+        "DEFAULT": 1, "<urn:added>": 1, "<urn:empty>": 0, "<urn:g>": 1}
+    assert rows["DEFAULT"][1] > 0
+    assert run("dataset-verify", "data") == "verified\t4 graphs\n"
+    assert {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file()} == files
+
+    # Listing is catalog-only: a missing committed WAL must fail inspection
+    # and verification, but must not hide graph names from the diagnostic list.
+    segment = next(p for p in head.parent.glob("*.txn") if p.name.encode() in files["HEAD"])
+    hidden = segment.with_suffix(".hidden")
+    segment.rename(hidden)
+    assert run("dataset-list", "data").splitlines()[0] == "DEFAULT"
+    for command in ("dataset-info", "dataset-verify"):
+        assert not run(command, "data", code=1, error="triplebit:")
+    hidden.rename(segment)
+    assert run("dataset-verify", "data") == "verified\t4 graphs\n"
     run("dataset-checkpoint", "data")
+    assert all(line.endswith("\t0") for line in run("dataset-info", "data").splitlines()[1:])
     run("dataset-vacuum", "data")
     run("dataset-backup", "data", "backup-data")
     run("dataset-restore", "backup-data", "restored-data")
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
+    assert run("dataset-list", "restored-data") == run("dataset-list", "data")
+    assert run("dataset-info", "restored-data") == run("dataset-info", "data")
+    assert run("dataset-verify", "restored-data") == "verified\t4 graphs\n"
     assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
         "dataset-query", "data", "-", data=graph_list)
 
