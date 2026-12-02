@@ -136,4 +136,13 @@ for n in 1000000 10000000; do
 done
 ```
 
-The workflow archives `mutations.json` and `checkpoint.json` for each scale.
+Run `bench-env/bin/python tests/s3_reference_maintenance.py "$d" /path/to/fuseki-server.jar`
+for each scale with the standalone Maven `jena-fuseki-server:5.4.0` jar. On
+another copy with the same deletions, Fuseki serves verified HTTP reads
+while TDB2 compacts. The maintenance interval runs through the successful
+task-status poll (10 ms polling interval). Oxigraph serves embedded SPARQL
+reads during a live RocksDB checkpoint through `Store.backup` and reopens
+the checkpoint for verification. Each duration includes the result bag check.
+These operations do different work; the reported transport identifies the
+two HTTP measurements and the native Oxigraph measurement. The workflow
+archives `mutations.json`, `checkpoint.json` and `reference-maintenance.json`.

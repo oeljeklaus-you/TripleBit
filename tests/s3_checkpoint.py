@@ -17,15 +17,13 @@ from s3_mutations import post
 from s3_patents import patent
 
 
-def checkpoint(cli, db):
+def timed(operation):
     begin = time.perf_counter_ns()
-    subprocess.run([cli, "checkpoint", db], check=True, timeout=1200)
+    operation()
     return begin, time.perf_counter_ns()
 
 
-def exercise(directory, cli, manifest, work, deletions=4096):
-    db = work / "active.tb"
-    shutil.copy2(directory / "snapshot.tb", db)
+def sample_deletions(directory, manifest, work, deletions):
     probe_subject = patent(manifest["anchor"]).encode()
     change = work / "delete.nt"
     count = 0
@@ -39,42 +37,55 @@ def exercise(directory, cli, manifest, work, deletions=4096):
                 break
     if count != deletions:
         raise ValueError("not enough edges outside the probe subject")
+    return change
+
+
+def point_read(opener, url, case):
+    data = json.loads(post(opener, url, "query", case["query"]))
+    rows = data["results"]["bindings"]
+    if (data["head"]["vars"] != ["o"] or any(r["o"]["type"] != "uri" for r in rows)
+            or Counter("<" + r["o"]["value"] + ">" for r in rows) != case["bag"]):
+        raise AssertionError("inconsistent checkpoint read")
+
+
+def overlapping_reads(operation, read):
+    for _ in range(3):
+        read()
+    samples = []
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(timed, operation)
+        while not future.done():
+            samples.append(timed(read))
+        begin, end = future.result()
+    read()
+    overlapping = [[a - begin, b - a] for a, b in samples if a < end and b > begin]
+    if not overlapping:
+        raise ValueError("no overlapping reads for p99")
+    durations = sorted(row[1] for row in overlapping)
+    return {"maintenance_ns": end - begin, "overlap_samples": len(durations),
+            "read_p99_ns": durations[math.ceil(.99 * len(durations)) - 1],
+            "request_start_offset_and_duration_ns": overlapping}
+
+
+def exercise(directory, cli, manifest, work, deletions=4096):
+    db = work / "active.tb"
+    shutil.copy2(directory / "snapshot.tb", db)
+    change = sample_deletions(directory, manifest, work, deletions)
     subprocess.run([cli, "delete", db, change, "--memory-mib", "64"], check=True)
     wal = Path(str(db) + ".wal")
     if not any(wal.glob("*.txn")):
         raise AssertionError("checkpoint requires a live committed WAL")
     case = manifest["cases"]["point"]
     opener = build_opener(ProxyHandler({}))
-    samples = []
-    with server("triplebit", db, cli, opener) as url, ThreadPoolExecutor(max_workers=1) as pool:
-        def read():
-            start = time.perf_counter_ns()
-            data = json.loads(post(opener, url, "query", case["query"]))
-            end = time.perf_counter_ns()
-            rows = data["results"]["bindings"]
-            if (data["head"]["vars"] != ["o"] or any(r["o"]["type"] != "uri" for r in rows)
-                    or Counter("<" + r["o"]["value"] + ">" for r in rows) != case["bag"]):
-                raise AssertionError("inconsistent checkpoint read")
-            return start, end
-
-        for _ in range(3):
-            read()
-        future = pool.submit(checkpoint, cli, db)
-        while not future.done():
-            samples.append(read())
-        begin, end = future.result()
-        read()
-    overlapping = [[a - begin, b - a] for a, b in samples if a < end and b > begin]
-    if not overlapping:
-        raise ValueError("no overlapping reads for p99")
+    with server("triplebit", db, cli, opener) as url:
+        samples = overlapping_reads(lambda: subprocess.run([cli, "checkpoint", db], check=True, timeout=1200),
+                                    lambda: point_read(opener, url, case))
     verified = int(subprocess.check_output([cli, "verify", db], text=True).split()[1])
-    if verified != manifest["scale"] - count or any(wal.glob("*.txn")):
+    if verified != manifest["scale"] - deletions or any(wal.glob("*.txn")):
         raise AssertionError("checkpointed contents or WAL reclamation differ")
-    durations = sorted(row[1] for row in overlapping)
     return {"engine": "triplebit", "scale": manifest["scale"], "nt_sha256": manifest["nt_sha256"],
-            "query": case["query"], "deleted": count, "verified_rows": verified, "checkpoint_ns": end - begin,
-            "overlap_samples": len(durations), "read_p99_ns": durations[math.ceil(.99 * len(durations)) - 1],
-            "request_start_offset_and_duration_ns": overlapping}
+            "query": case["query"], "deleted": deletions, "verified_rows": verified, "transport": "HTTP",
+            "operation": "WAL checkpoint", **samples}
 
 
 if __name__ == "__main__":
