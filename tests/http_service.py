@@ -465,11 +465,38 @@ def graph_store(binary, directory):
             request(url, "PUT", path, b"not RDF")
         except HTTPError as error:
             with error:
-                assert error.code == 400
+                assert error.code == 400 and json.load(error)["code"] == "invalid_rdf"
         else:
             raise AssertionError("invalid graph replacement succeeded")
         with request(url, "GET", path) as response:
             assert response.read() == b'<urn:c> <urn:p> "replacement" .\n'
+        before = (dataset / "HEAD").read_bytes()
+        malformed = b'<urn:valid> <urn:p> "term" .\n<urn:incomplete> <urn:p>'
+        for method in ("PUT", "POST"):
+            try:
+                request(url, method, path, malformed)
+            except HTTPError as error:
+                with error:
+                    assert error.code == 400 and json.load(error)["code"] == "invalid_rdf"
+            else:
+                raise AssertionError("partially valid N-Triples was accepted")
+            assert (dataset / "HEAD").read_bytes() == before
+        prefix, suffix = b'<urn:s> <urn:p> "', b'" .\n'
+        large = prefix + b"a" * (1024 * 1024 - len(prefix) - len(suffix)) + suffix
+        try:
+            request(url, "PUT", path, large)
+        except HTTPError as error:
+            with error:
+                assert error.code == 413 and json.load(error)["code"] == "request_too_large"
+        else:
+            raise AssertionError("oversized normalized update was accepted")
+        assert (dataset / "HEAD").read_bytes() == before
+        typed = b'_:b1 <urn:p> "001"^^<http://www.w3.org/2001/XMLSchema#integer> .'
+        with request(url, "PUT", path, typed) as response:
+            assert response.status == 204
+        with request(url, "GET", path, accept="application/n-triples") as response:
+            result = response.read()
+            assert result.startswith(b"_:") and result.endswith(typed[len(b"_:b1"):] + b"\n"), result
         try:
             import rdflib  # noqa: F401 - the rdf extra enables protocol syntax coverage
         except ImportError:

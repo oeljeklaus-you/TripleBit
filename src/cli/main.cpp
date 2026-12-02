@@ -810,6 +810,14 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
+        } else if (command == "protocol-normalize-nt" && argc == 2) {
+            // The HTTP adapter only receives canonical triples from this
+            // data-only parser, never SPARQL operations from a graph upload.
+            const auto graph = triplebit::Store::build(std::cin);
+            triplebit::Query triples;
+            triples.projection = {"s", "p", "o"};
+            triples.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
+            graph.select(triples, print_triple);
         } else if ((command == "protocol-worker" || command == "dataset-protocol-worker") && argc >= 3) {
             protocol_worker(argv[2], query_options(argc, argv, 3, true), command == "dataset-protocol-worker");
         } else if (command == "build" && argc >= 4) {

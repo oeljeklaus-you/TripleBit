@@ -39,6 +39,7 @@ def engine_problem(message):
     return Problem(500, "engine_error", "database operation failed")
 
 
+MAX_REQUEST_BYTES = 1024 * 1024
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _DATASET_PARAMETERS = {"default-graph-uri", "named-graph-uri", "using-graph-uri", "using-named-graph-uri"}
@@ -322,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
             raise Problem(411, "length_required", "a single Content-Length is required")
         value = self.headers["Content-Length"]
-        if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > 1024 * 1024:
+        if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > MAX_REQUEST_BYTES:
             raise Problem(413, "request_too_large", "request exceeds 1 MiB")
         body = self.rfile.read(int(value))
         if len(body) != int(value):
@@ -368,6 +369,18 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, "encoding", "expected UTF-8") from None
         existed = self.graph_exists(graph)
         if syntax == "nt":
+            try:
+                normalized = subprocess.run([self.server.binary, "protocol-normalize-nt"], input=body,
+                                            capture_output=True, timeout=self.server.timeout_ms / 1000)
+            except subprocess.TimeoutExpired:
+                raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget") from None
+            except OSError:
+                raise Problem(500, "engine_error", "could not start the RDF parser") from None
+            if normalized.returncode != 0:
+                reason = normalized.stderr.decode("utf-8", "replace")
+                if reason.startswith("triplebit: line "):
+                    raise Problem(400, "invalid_rdf", "invalid N-Triples document")
+                raise Problem(500, "engine_error", "could not normalize the RDF document")
             prefix = "" if graph is None else f"GRAPH {graph} {{\n"
             suffix = "" if graph is None else "}\n"
             operations = []
@@ -378,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                 operations.append(f"CREATE SILENT GRAPH {graph};")
                 if replace:
                     operations.append(f"CLEAR GRAPH {graph};")
-            operations.append("INSERT DATA {\n" + prefix + body.decode() + "\n" + suffix + "}")
+            operations.append("INSERT DATA {\n" + prefix + normalized.stdout.decode("utf-8") + suffix + "}")
             update = "\n".join(operations)
         else:
             try:
@@ -394,7 +407,10 @@ class Handler(BaseHTTPRequestHandler):
                 update = request.getvalue()
             except Exception as error:
                 raise Problem(400, "invalid_rdf", str(error)) from None
-        self.engine(True, update.encode())
+        encoded = update.encode("utf-8")
+        if len(encoded) > MAX_REQUEST_BYTES:
+            raise Problem(413, "request_too_large", "normalized graph update exceeds 1 MiB")
+        self.engine(True, encoded)
         self.reply(204 if existed else 201, None, 0)
 
     def graph_delete(self, graph):

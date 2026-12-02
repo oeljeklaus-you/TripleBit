@@ -18,7 +18,9 @@ Managed datasets also expose the W3C Graph Store Protocol at `/v1/data`.
 Select the default graph with `?default` or an IRI-named graph with
 `?graph=<percent-encoded-IRI>`. GET returns Turtle or N-Triples. PUT replaces
 one graph atomically, POST appends to it, and DELETE clears the default graph
-or removes a named graph. Uploads accept N-Triples directly; install the
+or removes a named graph. N-Triples uploads use the native RDF parser and
+are validated before a graph change is submitted. Invalid documents return
+400 and do not change the target graph. Install the
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
