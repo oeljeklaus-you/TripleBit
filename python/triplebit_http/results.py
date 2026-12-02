@@ -2,18 +2,34 @@
 import csv
 import json
 import re
+from xml.sax.saxutils import escape
 
 
 TSV = "text/tab-separated-values"
 CSV = "text/csv"
 JSON_RESULTS = "application/sparql-results+json"
+XML_RESULTS = "application/sparql-results+xml"
+_XML_INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_XML_START = b'<?xml version="1.0" encoding="UTF-8"?><sparql xmlns="http://www.w3.org/2005/sparql-results#">'
+
+
+class UnrepresentableXml(ValueError):
+    pass
+
 _ESCAPES = {"t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f",
             '"': '"', "'": "'", "\\": "\\"}
 _ESCAPE = re.compile(r"""\\(?:u[\da-fA-F]{4}|U[\da-fA-F]{8}|[tbnrf"'\\])""")
 
 
 def preferred_type(accept, default, offers=None):
-    offers = tuple(offers) if offers is not None else ((TSV, JSON_RESULTS, CSV) if default == TSV else (default,))
+    if offers is not None:
+        offers = tuple(offers)
+    elif default == TSV:
+        offers = (TSV, JSON_RESULTS, CSV, XML_RESULTS)
+    elif default == JSON_RESULTS:
+        offers = (JSON_RESULTS, XML_RESULTS)
+    else:
+        offers = (default,)
     if not accept:
         return default
     ranges = []
@@ -130,3 +146,44 @@ def encode_csv(source, target, limit):
     writer.writerow(names)
     for cells in _rows(source, len(names)):
         writer.writerow(cell(term) for term in cells)
+
+
+def _xml(value, attribute=False):
+    if _XML_INVALID.search(value):
+        raise UnrepresentableXml("RDF result contains a character not representable in XML 1.0")
+    entities = {"\r": "&#13;"}
+    if attribute:
+        entities.update({'"': "&quot;", "\n": "&#10;", "\t": "&#9;"})
+    return escape(value, entities)
+
+
+def encode_xml(source, target, limit, *, boolean=False):
+    def write(data):
+        _write_limited(target, data.encode("utf-8"), limit)
+
+    _write_limited(target, _XML_START, limit)
+    if boolean:
+        result = json.load(source)["boolean"]
+        write("<head/><boolean>" + ("true" if result else "false") + "</boolean></sparql>")
+        return
+
+    names = _header(source)
+    write("<head>")
+    for name in names:
+        write('<variable name="' + _xml(name, attribute=True) + '"/>')
+    write("</head><results>")
+    for cells in _rows(source, len(names)):
+        write("<result>")
+        for name, term in zip(names, cells):
+            if not term:
+                continue
+            rdf = binding(term)
+            tag = rdf["type"]
+            attrs = ""
+            for key in ("xml:lang", "datatype"):
+                if key in rdf:
+                    attrs += ' ' + key + '="' + _xml(rdf[key], attribute=True) + '"'
+            write('<binding name="' + _xml(name, attribute=True) + '"><' + tag + attrs + '>' +
+                  _xml(rdf["value"]) + '</' + tag + '></binding>')
+        write("</result>")
+    write("</results></sparql>")

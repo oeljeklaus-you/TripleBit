@@ -219,7 +219,8 @@ def client_cancellation(binary, directory):
 def result_formats(binary, directory):
     import csv
     from io import BytesIO, StringIO
-    from triplebit_http.results import encode_csv
+    from xml.etree import ElementTree
+    from triplebit_http.results import UnrepresentableXml, encode_csv, encode_xml
 
     test_row = ('?x\n' + r'"< \" \r \n é"' + '\n').encode()
     target = BytesIO()
@@ -232,6 +233,24 @@ def result_formats(binary, directory):
         pass
     else:
         raise AssertionError("CSV serialization exceeds its output limit")
+
+    xml_source = ('?x\n' + r'"a<&\"\r\n"' + '\n').encode()
+    xml_target = BytesIO()
+    encode_xml(BytesIO(xml_source), xml_target, 2048)
+    assert ElementTree.fromstring(xml_target.getvalue()).find(".//{*}literal").text == 'a<&"\r\n'
+    try:
+        encode_xml(BytesIO(xml_source), BytesIO(), len(xml_target.getvalue()) - 1)
+    except OverflowError:
+        pass
+    else:
+        raise AssertionError("XML serialization exceeds its output limit")
+    unrepresentable = ('?x\n' + r'"a\u0001"' + '\n').encode()
+    try:
+        encode_xml(BytesIO(unrepresentable), BytesIO(), 2048)
+    except UnrepresentableXml:
+        pass
+    else:
+        raise AssertionError("forbidden XML 1.0 character emitted")
 
     db = directory / "formats.tb"
     data = (r'<urn:a> <urn:label> "café\n\t\u5317"@fr . ' +
@@ -270,6 +289,29 @@ def result_formats(binary, directory):
         assert iri == ["urn:a", "café\n\t北", ""]
         assert ask(query, csv_media + ";q=0, text/*;q=1")[0] == "text/tab-separated-values"
         assert ask("SELECT ?s { ?s <urn:absent> ?x }", csv_media)[1] == b"s\r\n"
+        xml_media = "application/sparql-results+xml"
+        selected, body = ask(query, xml_media + ";q=0.9, " + media + ";q=0.3")
+        ns = {"r": "http://www.w3.org/2005/sparql-results#"}
+        xml = ElementTree.fromstring(body)
+        assert selected == xml_media and xml.tag == "{" + ns["r"] + "}sparql"
+        assert [node.attrib["name"] for node in xml.findall("r:head/r:variable", ns)] == ["s", "label", "unbound"]
+        xml_rows = [{entry.attrib["name"]: entry[0] for entry in node}
+                    for node in xml.findall("r:results/r:result", ns)]
+        assert len(xml_rows) == 2 and all("unbound" not in row for row in xml_rows)
+        bnode, uri = sorted(xml_rows, key=lambda row: row["s"].tag)
+        assert bnode["s"].tag.endswith("}bnode") and bnode["s"].text
+        assert bnode["label"].attrib == {"datatype": "http://www.w3.org/2001/XMLSchema#integer"}
+        assert bnode["label"].text == "4"
+        assert uri["s"].text == "urn:a" and uri["label"].text == "café\n\t北"
+        assert uri["label"].attrib == {"{http://www.w3.org/XML/1998/namespace}lang": "fr"}
+        assert ask(query, xml_media + ";q=0, */*;q=1")[0] == "text/tab-separated-values"
+        for q, expected in (("ASK {}", "true"), ("ASK { ?s <urn:missing> ?o }", "false")):
+            fmt, payload = ask(q, xml_media)
+            result = ElementTree.fromstring(payload)
+            assert fmt == xml_media and result.find("r:boolean", ns).text == expected
+            assert not result.findall("r:head/r:variable", ns)
+        empty = ElementTree.fromstring(ask("SELECT ?s { ?s <urn:absent> ?x }", xml_media)[1])
+        assert empty.find("r:results", ns) is not None and not empty.findall("r:results/r:result", ns)
         try:
             ask("ASK {}", csv_media)
         except HTTPError as exc:

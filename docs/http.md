@@ -69,6 +69,11 @@ cannot be distinguished from empty literals. Use TSV/JSON to preserve RDF
 terms. CSV preserves RDF data as supplied; do not open untrusted values
 as executable spreadsheet formulas. The v1 SDK still defaults to TSV.
 The interactive response cap also applies to the negotiated encoding.
+SELECT and ASK also support [SPARQL Results XML](https://www.w3.org/TR/rdf-sparql-XMLres/)
+when requested with `Accept: application/sparql-results+xml`.
+XML preserves literal metadata and omits unbound bindings. An XML 1.0
+unrepresentable value returns 406 without sending partial XML. The default
+ASK encoding remains JSON; graph query results still use RDF media types.
 The SDK preserves RDF term spellings and represents unbound values as
 `None`. ASK returns SPARQL Results JSON and becomes a Python boolean.
 CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return

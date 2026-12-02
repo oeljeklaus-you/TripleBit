@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from .metrics import Metrics
-from .results import CSV, encode_bindings, encode_csv, preferred_type
+from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -434,8 +434,13 @@ class Handler(BaseHTTPRequestHandler):
                     output.seek(0)
                     with tempfile.TemporaryFile() as encoded:
                         try:
-                            encoder = encode_csv if selected == CSV else encode_bindings
-                            encoder(output, encoded, 16 * 1024 * 1024)
+                            if selected == XML_RESULTS:
+                                encode_xml(output, encoded, 16 * 1024 * 1024, boolean=media == JSON_RESULTS)
+                            else:
+                                encoder = encode_csv if selected == CSV else encode_bindings
+                                encoder(output, encoded, 16 * 1024 * 1024)
+                        except UnrepresentableXml as error:
+                            raise Problem(406, "not_acceptable", str(error)) from None
                         except OverflowError:
                             raise Problem(413, "result_too_large", "result exceeds 16 MiB") from None
                         response_type = "text/csv; charset=utf-8; header=present" if selected == CSV else selected
