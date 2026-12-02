@@ -54,7 +54,34 @@ def exercise(binary, directory):
         assert ("<urn:test:empty>" in result) == (fmt == "trig")
     assert load(original, "trig", trig + " !", check=False).returncode != 0
     assert dump(original) == expected
-    print("Turtle, N-Quads and TriG round trips, shared blank identity, empty graphs and atomic failure passed")
+    xml = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+           xmlns:p="urn:test:"><rdf:Description rdf:about="relative">
+           <p:label xml:lang="zh">北京</p:label>
+           <p:number rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">001</p:number>
+           </rdf:Description></rdf:RDF>"""
+    jsonld = """{"@context":{"p":"urn:test:", "xsd":"http://www.w3.org/2001/XMLSchema#"},
+        "@id":"relative", "p:label":{"@language":"zh","@value":"北京"},
+        "p:number":{"@type":"xsd:integer","@value":"001"}}"""
+    nt = ('<https://example.org/base/relative> <urn:test:label> "北京"@zh .\n'
+          '<https://example.org/base/relative> <urn:test:number> "001"^^<http://www.w3.org/2001/XMLSchema#integer> .\n')
+    for fmt, graph in (("rdfxml", xml), ("jsonld", jsonld), ("ntriples", nt)):
+        db = directory / fmt
+        cli("dataset-create", db)
+        load(db, fmt, graph)
+        assert set(cli("dataset-export", db, "turtle").splitlines()) == set(nt.splitlines()), fmt
+        assert cli("dataset-list", db) == "DEFAULT\n"
+    before = (original / "HEAD").read_bytes()
+    for fmt, malformed, note in (
+        ("rdfxml", "<!DOCTYPE rdf:RDF>" + xml, "DTDs are not allowed"),
+        ("rdfxml", xml[:90], "RDF import failed"),
+        ("jsonld", '{"@context":"file:///missing-context.jsonld"}', "requires inline contexts"),
+        ("jsonld", '{"@context":{"@import":"file:///missing-context.jsonld"}}', "imports are not allowed"),
+        ("jsonld", '{"@id":"urn:g","@graph":[{"@id":"urn:s","urn:p":"o"}]}', "named graphs are not supported"),
+    ):
+        result = load(original, fmt, malformed, check=False)
+        assert result.returncode == 1 and note in result.stderr, (fmt, result.stderr)
+        assert (original / "HEAD").read_bytes() == before
+    print("RDF graph and dataset format imports, shared blanks, empty graphs and atomic failure passed")
 
 
 if __name__ == "__main__":

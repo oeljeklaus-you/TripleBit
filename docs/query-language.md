@@ -761,7 +761,10 @@ transaction; start a new transaction to retry.
 
 Install the optional RDF parser with `python3 -m pip install './python[rdf]'`.
 Use `triplebit-rdf-import data trig example.trig --binary build/triplebit`.
-The format can also be `turtle` or `nquads`. A dash reads standard input;
+Use `trig` or `nquads` for datasets, and `turtle`, `ntriples`, `rdfxml`
+or `jsonld` for a local graph in the default graph. RDF/XML DTDs and
+external JSON-LD contexts or context imports are rejected. Named JSON-LD
+graphs are not supported by graph import; use TriG or N-Quads. A dash reads standard input;
 `--base <absolute-iri>` sets the base for relative references. File imports
 default to the file URI as their base.
 

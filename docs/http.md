@@ -20,6 +20,9 @@ Select the default graph with `?default` or an IRI-named graph with
 one graph atomically, POST appends to it, and DELETE clears the default graph
 or removes a named graph. Uploads accept N-Triples directly; install the
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
+RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
+without changing the target graph. Use inline contexts and TriG or N-Quads
+via the CLI importer for datasets.
 
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
 operation. The local service runs up to four HTTP workers and queues sixteen more connections by default. Set `--workers` and `--queue-size` to adjust these limits. Each active HTTP worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. One connection slot is reserved for control traffic when the query slots are full.

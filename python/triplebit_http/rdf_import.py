@@ -1,4 +1,4 @@
-"""Import a Turtle, N-Quads or TriG document into an existing managed TripleBit dataset."""
+"""Import a local RDF graph or dataset document into an existing managed TripleBit dataset."""
 import argparse
 import json
 from pathlib import Path
@@ -6,6 +6,42 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from xml.parsers import expat
+from xml.sax import SAXException
+
+
+def _check_xml(text):
+    # Parse only for XML framing before handing bytes to the RDF/XML parser.
+    # Reject DTDs before entity processing (including external resources).
+    def reject(*_):
+        raise ValueError("RDF/XML DTDs are not allowed")
+
+    checker = expat.ParserCreate()
+    checker.StartDoctypeDeclHandler = reject
+    try:
+        checker.Parse(text, True)
+    except expat.ExpatError as error:
+        raise ValueError(str(error)) from error
+
+
+def _check_jsonld(value):
+    # The RDF library resolves string-valued contexts and @import URLs.
+    # Keep local RDF ingestion local; plain IRI strings outside context
+    # values are data, not sources, and still work.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict):
+            for name, child in item.items():
+                if name == "@import":
+                    raise ValueError("JSON-LD context imports are not allowed")
+                if name == "@context":
+                    contexts = child if isinstance(child, list) else [child]
+                    if any(context is not None and not isinstance(context, dict) for context in contexts):
+                        raise ValueError("JSON-LD requires inline contexts")
+                pending.append(child)
 
 
 def parse_document(source, syntax, base):
@@ -26,6 +62,24 @@ def parse_document(source, syntax, base):
         union = rdflib.ConjunctiveGraph(store=default.store, identifier=default.identifier)
         union.default_context = default
         TrigSinkParser(GraphSink(union), baseURI=base, turtle=True).loadStream(source)
+    elif syntax == "xml":
+        data = source.read().decode("utf-8-sig")
+        _check_xml(data)
+        try:
+            default.parse(data=data, format=syntax, publicID=base)
+        except SAXException as error:
+            raise ValueError(str(error)) from error
+    elif syntax == "json-ld":
+        from rdflib.plugins.parsers.jsonld import to_rdf
+
+        data = json.loads(source.read().decode("utf-8-sig"))
+        _check_jsonld(data)
+        # Explicitly keep the parser on our memory store with no URL source.
+        dataset = rdflib.ConjunctiveGraph(store=default.store, identifier=default.identifier)
+        dataset.default_context = default
+        to_rdf(data, dataset, base=base, version=1.1)
+        if any(graph.identifier != default.identifier for graph in default.store.contexts()):
+            raise ValueError("JSON-LD named graphs are not supported by graph import; use TriG or N-Quads")
     else:
         default.parse(source=source, format=syntax, publicID=base)
     return default
@@ -95,7 +149,9 @@ def write_graph_update(graph, target, graph_name, replace):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
-    parser.add_argument("format", choices=("trig", "nquads", "turtle"))
+    formats = {"trig": "trig", "nquads": "nquads", "turtle": "turtle", "ntriples": "nt",
+               "rdfxml": "xml", "jsonld": "json-ld"}
+    parser.add_argument("format", choices=formats)
     parser.add_argument("document", help="a local file, or - for standard input")
     parser.add_argument("--base", help="base IRI for relative references")
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
@@ -109,10 +165,10 @@ def main():
     base = args.base or (Path.cwd() / "stdin" if args.document == "-" else Path(args.document)).resolve().as_uri()
     try:
         if args.document == "-":
-            graph = parse_document(sys.stdin.buffer, args.format, base)
+            graph = parse_document(sys.stdin.buffer, formats[args.format], base)
         else:
             with open(args.document, "rb") as source:
-                graph = parse_document(source, args.format, base)
+                graph = parse_document(source, formats[args.format], base)
         with tempfile.TemporaryFile("w+", encoding="utf-8") as request:
             write_update(graph, request)
             request.seek(0)

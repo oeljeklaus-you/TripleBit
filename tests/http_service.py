@@ -489,6 +489,30 @@ def graph_store(binary, directory):
                 raise AssertionError("invalid Turtle replacement succeeded")
             with request(url, "GET", path, accept="application/n-triples") as response:
                 assert response.read() == b'<urn:turtle:s> <urn:turtle:p> "caf\xc3\xa9"@fr .\n'
+            xml = b"""<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+              xmlns:p="urn:x:"><rdf:Description rdf:about="urn:x:s"><p:p>value</p:p>
+              </rdf:Description></rdf:RDF>"""
+            valid = (("application/rdf+xml", xml),
+                     ("application/ld+json", b'{"@id":"urn:x:s","urn:x:p":"value"}'))
+            for media, text in valid:
+                with request(url, "PUT", path, text, media=media) as response:
+                    assert response.status == 204
+                with request(url, "GET", path, accept="application/n-triples") as response:
+                    assert response.read() == b'<urn:x:s> <urn:x:p> "value" .\n'
+            for media, text in (
+                ("application/rdf+xml", b"<!DOCTYPE rdf:RDF>" + xml),
+                ("application/ld+json", b'{"@context":"file:///missing-context.jsonld"}'),
+                ("application/ld+json", b'{"@id":"urn:g","@graph":[{"@id":"urn:s","urn:p":"o"}]}'),
+            ):
+                try:
+                    request(url, "PUT", path, text, media=media)
+                except HTTPError as error:
+                    with error:
+                        assert error.code == 400 and json.load(error)["code"] == "invalid_rdf"
+                else:
+                    raise AssertionError("out of scope RDF replacement succeeded")
+            with request(url, "GET", path, accept="application/n-triples") as response:
+                assert response.read() == b'<urn:x:s> <urn:x:p> "value" .\n'
         with request(url, "DELETE", path) as response:
             assert response.status == 204
         with request(url, "PUT", "/v1/data?default", b"<urn:d> <urn:p> <urn:o> .") as response:
