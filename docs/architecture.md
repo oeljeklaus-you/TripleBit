@@ -1,10 +1,12 @@
 # Architecture
 
-TripleBit is an embedded C++20 engine for a single default RDF graph. The
-`Store` handle exposes immutable graph reads and file-based batch writes.
-Operations default to the calling thread. Eligible scans can decode chunks
-on worker threads. The CLI opens a snapshot
-per query command. An embedded caller can open once and reuse a handle.
+TripleBit is an embedded C++20 RDF engine. `Store` exposes immutable
+reads and file-based batch writes on one graph. `DatasetStore` atomically
+manages a default graph and IRI-named graphs. Operations default to the
+calling thread; eligible scans and joins may use a bounded worker pool.
+A CLI opens a view for the command; embedded callers can reuse a handle.
+The optional Python service is a loopback interface, not a production
+multi-tenant boundary. See [storage](storage.md) and [query execution](query-engine.md).
 
 ![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](architecture.svg)
 

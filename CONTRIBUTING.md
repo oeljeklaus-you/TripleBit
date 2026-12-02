@@ -61,3 +61,10 @@ before/after results from the same environment. Keep user-visible behavior and
 format changes in the [changelog](CHANGELOG.md).
 
 [Architecture](docs/architecture.md) · [Benchmarks](docs/benchmarks.md)
+
+When adding public capabilities, update the bilingual roadmaps and command
+matrix as appropriate, link a tested revision and record remaining gaps in
+[capability evidence](docs/capability-evidence.md). File-format, transaction,
+planner and deployment-boundary redesigns need a design note and a
+compatibility/recovery test plan before implementation. For security issues
+use [private reporting guidance](SECURITY.md).

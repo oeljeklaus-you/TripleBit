@@ -1,0 +1,23 @@
+# Storage engine
+
+TripleBit interns RDF terms as integer IDs and groups pairs by predicate.
+Each bucket has subject-first and object-first order; the dictionary and
+ordered, role-tagged compressed pairs are persisted. The two layouts
+support targeted scans in both directions. In-memory lookup uses fitted
+chunk bounds and endpoint-to-predicate postings; the v5 disk reader uses
+persisted dictionary, chunk-boundary and posting indexes. The disk cursor
+only decodes candidate chunks. See [paper mapping](architecture.md#relationship-to-the-paper),
+[the snapshot format](snapshot-format.md) and [the implementation](../src/storage).
+
+An immutable base plus committed WAL is one snapshot's visible state.
+A managed dataset publishes all changed graphs through one checksummed
+catalog replacement; older readers keep their captured generation.
+Checkpoint takes the committed chain into a new base; vacuum must not
+remove data pinned by readers. Optional planner statistics follow the
+committed base and WAL and are not required for recovery.
+
+[Bounded bulk build and query](snapshot-format.md#bounded-bulk-build) use
+scratch files where appropriate. These workspace guarantees are not a
+process RSS ceiling. Managed queries still open the complete dataset in
+memory. See [operations](operations.md) for backup/restore and [benchmarks](benchmark.md)
+for what has actually been measured.

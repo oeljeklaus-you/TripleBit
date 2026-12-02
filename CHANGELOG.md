@@ -44,5 +44,10 @@
 
 ### Documentation
 
+- Reorganized the product roadmap around database correctness, RDF
+  interoperability, measured performance, production workflows, advanced
+  knowledge graphs and enterprise readiness. Historical acceptance records
+  are preserved; no implementation or compatibility change is implied.
+
 - Added architecture, query reference, reproducible benchmarks, contribution
   guidance and the roadmap. Expanded the snapshot compatibility documentation.

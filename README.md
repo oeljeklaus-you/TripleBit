@@ -2,11 +2,24 @@
 
 [简体中文](README.zh-CN.md)
 
-TripleBit is an embedded C++20 RDF database based on the
-Triple Matrix design in the TripleBit paper. It loads a graph from a triple
-stream, stores it in a durable snapshot, runs indexed SPARQL queries
-and supports batched insertions, deletions and atomic updates. Queries default
-to one thread. Eligible scans can decode chunks in parallel.
+**High-performance, memory-efficient RDF database**
+
+TripleBit is a modern C++20 RDF database project built around compressed
+triple storage, bounded query workspaces, efficient SPARQL and reliable
+transactional storage. It follows the Triple Matrix ideas from the
+[2013 TripleBit paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf).
+Its file formats, execution strategies and performance are this
+implementation's own, not an exact reproduction of the paper.
+
+- **Available:** Embedded C++ and CLI, RDF named graphs, documented SPARQL
+  Query/Update coverage, WAL and crash recovery, checks and verified backup/restore.
+- **Available with limits:** Optional trusted-loopback HTTP and Python SDK,
+  selected RDF formats, bounded snapshot operations and snapshot-local
+  text/vector/hybrid retrieval. Queries default to one thread; some eligible
+  scans and joins can use more.
+- **Planned:** Broader standards conformance, production multi-user deployment,
+  SHACL enforcement, managed retrieval indexes and advanced graph operations.
+  See the [capability evidence](docs/capability-evidence.md) for tests and gaps.
 
 ![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
 
@@ -61,8 +74,8 @@ parallel. The example graph is small enough to use the serial path.
 [Eligibility and API contract](docs/query-language.md#parallel-scans-and-joins)
 
 Use `triplebit explain` to see the initial query plan and `triplebit profile`
-to run it with per-phase counts. Both accept the same arguments as
-`triplebit query`. [Query plans and profiles](docs/query-language.md#query-plans-and-profiles)
+to run it with per-phase counts. Use the [command inventory](docs/command-surface.md) for flags and
+managed dataset equivalents. [Query plans and profiles](docs/query-language.md#query-plans-and-profiles)
 
 ## Scope
 
@@ -84,7 +97,8 @@ An edit commits only its changes to the write-ahead log (WAL). Use
 base snapshot. Use `backup`, `verify` and `restore` to move verified
 committed state between databases. [Backup and recovery](docs/snapshot-format.md#backup-restore-and-verification)
 For a managed dataset, run `dataset-update <dataset-dir> <request.ru>` for an atomic SPARQL Update
-across existing graphs. Run `dataset-checkpoint <dataset-dir>` to compact
+across default and named graphs. Use `dataset-transaction` for staged queries
+and explicit commit/rollback. Run `dataset-checkpoint <dataset-dir>` to compact
 changes across graphs and `dataset-vacuum <dataset-dir>` to reclaim obsolete
 files once active transactions and backups finish. [Managed datasets](docs/architecture.md#cross-graph-transactions)
 
@@ -96,6 +110,18 @@ TripleBit supports FILTER, OPTIONAL, ORDER BY, grouping and aggregates,
 typed value comparisons, named snapshots, property paths and transactional
 SPARQL Update. [Supported SPARQL syntax](docs/query-language.md)
 
+## Measured performance
+
+At commit [`83cadd91`](https://github.com/oeljeklaus-you/TripleBit/tree/83cadd91a0cd619f9e16b5c6cf7e20d4727c568e),
+we measured 10 million distinct Stanford SNAP patent citation edges on the
+same Linux host (AMD EPYC 9V45, four logical CPUs, 16.76 GB RAM). TripleBit
+imported them in 22.3 s using 468 MiB of logical storage. The compared
+Jena TDB2 and Oxigraph runs used 1,480 and 1,058 MiB respectively. Oxigraph
+was faster on the selected warm HTTP queries; TripleBit's sustained updates
+and checkpoint read tails were weaker. This is one workload with one main
+relationship type, not a universal performance ranking. See [method, versions
+and raw results](docs/v0.2-acceptance.md#s3--single-node-comparisons).
+
 ## Documentation
 
 | Guide | What's inside |
@@ -103,7 +129,10 @@ SPARQL Update. [Supported SPARQL syntax](docs/query-language.md)
 | [Architecture](docs/architecture.md) | Component boundaries, a two-hop query walkthrough and the mapping to the TripleBit paper |
 | [Query language and input](docs/query-language.md) | Supported grammar, result behavior and C++ lifetimes |
 | [Snapshot format](docs/snapshot-format.md) | Disk layout, compatibility, integrity checks and publication rules |
-| [Benchmarks](docs/benchmarks.md) | Reproduction steps, expected result counts and measured results |
+| [Benchmarks](docs/benchmark.md) | Reproduction rules, expected result counts and measured results |
+| [Storage](docs/storage.md) and [query engine](docs/query-engine.md) | Implementation guides |
+| [Capability evidence](docs/capability-evidence.md) and [competitors](docs/competitors.md) | What is verified, partial or planned, and how to compare |
+| [Security](SECURITY.md) and [operations](docs/operations.md) | Reporting, deployment, backup and recovery |
 | [Contributing](CONTRIBUTING.md) | Build instructions, testing and where changes belong |
 | [Changelog](CHANGELOG.md) and [roadmap](docs/roadmap.md) | Changes to behavior and planned milestones |
 
