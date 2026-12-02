@@ -138,7 +138,9 @@ struct VectorIndex::Impl {
                 frontier.pop();
                 const auto& node = nodes[id];
                 if (node.left == 0) {
-                    for (auto i = node.first; i < node.end && budget; ++i, --budget) visit(ids[i]);
+                    for (auto i = node.first; i < node.end && budget; ++i) {
+                        if (visit(ids[i])) --budget;
+                    }
                     continue;
                 }
                 const double delta = query[node.axis] * scale - node.split;
@@ -155,7 +157,8 @@ struct VectorIndex::Impl {
 
     mutable std::once_flag build_once;
     mutable std::unique_ptr<Tree> tree;
-    VectorSearchResult rank(std::span<const float> query, std::size_t limit, std::optional<std::size_t> budget) const;
+    VectorSearchResult rank(std::span<const float> query, std::size_t limit, std::optional<std::size_t> budget,
+                            const std::unordered_set<std::string>* eligible = nullptr) const;
 
 };
 
@@ -197,38 +200,53 @@ VectorSearchResult VectorIndex::nearest(std::span<const float> query, std::size_
 
 VectorSearchResult VectorIndex::nearest_approximate(std::span<const float> query, std::size_t limit,
                                                     std::size_t candidates) const {
-    if (candidates < std::min(limit, size())) throw std::invalid_argument("candidate budget is smaller than requested hits");
     return index_->rank(query, limit, candidates);
 }
 
+VectorSearchResult VectorIndex::search_candidates(std::span<const float> query, std::size_t limit, std::size_t budget,
+                                                  const std::unordered_set<std::string>* eligible) const {
+    return index_->rank(query, limit, budget ? std::optional{budget} : std::nullopt, eligible);
+}
+
 VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::size_t limit,
-                                          std::optional<std::size_t> budget) const {
+                                          std::optional<std::size_t> budget,
+                                          const std::unordered_set<std::string>* eligible) const {
+    const auto upper_bound = eligible ? std::min(eligible->size(), resources.size()) : resources.size();
+    if (budget && *budget < std::min(limit, upper_bound)) {
+        // A SPARQL filter may also select resources without an embedding.
+        const auto available = eligible ? static_cast<std::size_t>(std::count_if(resources.begin(), resources.end(),
+            [&](const auto& name) { return eligible->contains(name); })) : resources.size();
+        if (*budget < std::min(limit, available))
+            throw std::invalid_argument("candidate budget is smaller than requested hits");
+    }
     const auto scale = inverse_norm(query);
     if (!resources.empty() && query.size() != width) throw std::invalid_argument("query vector dimension differs from index");
     VectorSearchResult result;
-    if (!limit || resources.empty()) return result;
+    if (!limit || !upper_bound) return result;
     struct Candidate { std::size_t id; double score; };
     std::vector<Candidate> heap;
-    heap.reserve(std::min(limit, resources.size()));
+    heap.reserve(std::min(limit, upper_bound));
     const auto better = [&](const Candidate& a, const Candidate& b) {
         if (a.score != b.score) return a.score > b.score;
         return resources[a.id] < resources[b.id];
     };
     const auto score = [&](std::size_t id) {
+        if (eligible && !eligible->contains(resources[id])) return false;
         const auto vector = row(id);
         double dot = 0;
         for (std::size_t j = 0; j < query.size(); ++j) dot += static_cast<double>(vector[j]) * query[j];
         const Candidate hit{id, std::clamp(dot * scale * inverse_norms[id], -1.0, 1.0)};
         ++result.examined;
         if (heap.size() == limit) {
-            if (!better(hit, heap.front())) return;
+            if (!better(hit, heap.front())) return true;
             std::pop_heap(heap.begin(), heap.end(), better);
             heap.pop_back();
         }
         heap.push_back(hit);
         std::push_heap(heap.begin(), heap.end(), better);
+        return true;
     };
-    if (budget) {
+    if (budget && (!eligible || *budget < upper_bound)) {
         std::call_once(build_once, [&] { tree = std::make_unique<Tree>(*this); });
         tree->search(query, scale, *budget, score);
     } else {

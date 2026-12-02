@@ -84,10 +84,13 @@ triplebit hybrid-search graph.tb '<urn:embedding>' '[1,0]' 'train station' \
 
 `eligible.rq` can contain `SELECT ?resource { ?resource <urn:public> true }`.
 `HybridIndex` searches one captured default graph. It takes the best matching
-statement for each lexical resource and the top cosine results, up to the
-candidate window in each channel. Each channel contributes 1/(60+rank).
-SPARQL restricts this union to the projected resources. A restrictive filter
-can return fewer than the requested limit. Ties use RDF resource spelling.
+statement for each lexical resource and the top cosine results. When a
+SPARQL filter is supplied, both channels restrict scoring to the projected
+resources before truncating their candidate windows. BM25 keeps whole-index
+term statistics. The approximate vector budget counts eligible vectors scored.
+Each channel contributes 1/(60+rank) using its eligible-resource ranking.
+Search returns up to the requested number of distinct matching resources.
+Ties use RDF resource spelling.
 Set a vector visit budget for approximate search, use `-` in place of a query
 vector for lexical-only retrieval, or an empty search string for vector-only.
 

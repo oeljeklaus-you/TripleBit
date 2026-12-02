@@ -120,7 +120,8 @@ TextSearchResult TextIndex::search_resources(std::string_view query, std::size_t
     return rank(query, limit, language, true);
 }
 
-TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std::string_view language, bool unique) const {
+TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std::string_view language, bool unique,
+                                 const std::unordered_set<std::string>* eligible) const {
     TextSearchResult result;
     if (!limit || !size()) return result;
     std::vector<std::string> words;
@@ -137,7 +138,7 @@ TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std:
         const double idf = std::log1p((size() - df + 0.5) / (df + 0.5));
         for (const auto& posting : found->second) {
             const auto& doc = index_->docs[posting.id];
-            if (!has_language(doc.language, range)) continue;
+            if (!has_language(doc.language, range) || (eligible && !eligible->contains(doc.resource))) continue;
             const auto normalizer = k1 * (1 - b + b * doc.length / index_->mean_length);
             scores[posting.id] += idf * posting.frequency * (k1 + 1) / (posting.frequency + normalizer);
         }

@@ -3345,6 +3345,46 @@ void hybrid_retrieval() {
     require_error<std::invalid_argument>([&] { index.search("bus", vector, opts); }, "invalid filter shape rejected");
 }
 
+void selective_hybrid_retrieval() {
+    std::ostringstream triples;
+    for (int i = 0; i < 60; ++i) {
+        const bool eligible = i >= 48;
+        // The first 48 subjects win unfiltered BM25 ties and also have better cosine.
+        const auto subject = std::string(eligible ? "<z" : "<a") + std::to_string(i) + ">";
+        triples << subject << " <label> \"train\" .\n"
+                << subject << " <vec> \"" << (eligible ? "[0,1]" : "[1,0]")
+                << "\"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .\n";
+        if (eligible) triples << subject << " <eligible> <yes> .\n";
+    }
+    triples << "<no-vector> <eligible> <yes> .\n";
+    const auto view = build(triples.str());
+    const triplebit::HybridIndex index(view, "<vec>", "<label>");
+    auto filter = parse("SELECT ?resource WHERE { ?resource <eligible> <yes> }");
+    triplebit::HybridOptions opts;
+    opts.filter = &filter;
+    opts.candidates = opts.limit = 10;
+    opts.depth = 0;
+    const std::array vector{1.0F, 0.0F};
+    for (const auto budget : {0u, 10u}) {
+        opts.vector_budget = budget;
+        for (const auto& hits : {index.search("train", {}, opts), index.search("", vector, opts),
+                                 index.search("train", vector, opts)}) {
+            require(hits.size() == 10, "selective search fills the requested window");
+            std::set<std::string> distinct;
+            for (const auto& hit : hits) {
+                require(hit.resource.starts_with("<z") && (hit.text || hit.embedding), "eligible evidence returned");
+                distinct.insert(hit.resource);
+            }
+            require(distinct.size() == hits.size(), "filtered resources remain distinct");
+        }
+    }
+    opts.limit = opts.candidates = 13;
+    opts.vector_budget = 12;
+    require(index.search("", vector, opts).size() == 12, "non-vector resources consume no scoring budget");
+    filter = parse("SELECT ?resource { ?resource <absent> <yes> }");
+    require(index.search("train", vector, opts).empty(), "empty filter yields no candidates");
+}
+
 void text_retrieval() {
     using triplebit::Store;
     using triplebit::TextIndex;
@@ -4139,6 +4179,7 @@ int main(int argc, char** argv) {
         resident_reader_snapshot();
         text_retrieval();
         hybrid_retrieval();
+        selective_hybrid_retrieval();
         parallel_joins();
         differential();
         sparql_algebra();

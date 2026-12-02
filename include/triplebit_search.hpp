@@ -3,6 +3,7 @@
 #include <triplebit.hpp>
 
 #include <span>
+#include <unordered_set>
 
 namespace triplebit {
 
@@ -30,6 +31,9 @@ public:
                                            std::size_t candidates) const;
 
 private:
+    friend class HybridIndex;
+    VectorSearchResult search_candidates(std::span<const float> query, std::size_t limit, std::size_t budget,
+                                         const std::unordered_set<std::string>* eligible) const;
     struct Impl;
     std::shared_ptr<const Impl> index_;
 };
@@ -45,7 +49,9 @@ struct TextSearchResult {
 };
 
 class TextIndex {
-    TextSearchResult rank(std::string_view query, std::size_t limit, std::string_view language, bool unique) const;
+    friend class HybridIndex;
+    TextSearchResult rank(std::string_view query, std::size_t limit, std::string_view language, bool unique,
+                          const std::unordered_set<std::string>* eligible = nullptr) const;
 public:
     explicit TextIndex(const Store& view, std::string_view predicate = {});
     std::size_t size() const;

@@ -50,15 +50,21 @@ std::vector<HybridHit> HybridIndex::search(std::string_view query, std::span<con
     if (opts.limit > opts.candidates) throw std::invalid_argument("candidate window is smaller than result limit");
     if (!opts.expand_predicate.empty() && detail::rdf_value(opts.expand_predicate).kind != detail::RdfKind::Iri)
         throw std::invalid_argument("expected an expansion predicate IRI");
-    std::size_t column = 0;
+    std::unordered_set<std::string> allowed;
     if (opts.filter) {
         const auto& cols = opts.filter->projection;
         const auto it = std::find(cols.begin(), cols.end(), "resource");
         if (opts.filter->form != Query::Form::Select || it == cols.end())
             throw std::invalid_argument("SPARQL filter must select ?resource");
-        column = static_cast<std::size_t>(it - cols.begin());
+        const auto column = static_cast<std::size_t>(it - cols.begin());
+        if (opts.limit && (!query.empty() || !vector.empty())) {
+            view_.select(*opts.filter, [&](const auto& row) {
+                allowed.emplace(row[column]);
+            });
+        }
     }
     if (!opts.limit) return {};
+    const auto* eligible = opts.filter ? &allowed : nullptr;
     std::unordered_map<std::string, HybridHit> candidates;
     const auto add = [&](const std::string& name, std::size_t rank) -> HybridHit& {
         auto& hit = candidates[name];
@@ -67,7 +73,7 @@ std::vector<HybridHit> HybridIndex::search(std::string_view query, std::span<con
         return hit;
     };
     if (!query.empty()) {
-        auto lexical = text_.search_resources(query, opts.candidates, opts.language);
+        auto lexical = text_.rank(query, opts.candidates, opts.language, true, eligible);
         for (std::size_t i = 0; i < lexical.hits.size(); ++i) {
             auto& hit = add(lexical.hits[i].resource, i + 1);
             hit.text_rank = i + 1;
@@ -75,24 +81,16 @@ std::vector<HybridHit> HybridIndex::search(std::string_view query, std::span<con
         }
     }
     if (!vector.empty()) {
-        const auto dense = opts.vector_budget ? vectors_.nearest_approximate(vector, opts.candidates, opts.vector_budget)
-                                              : vectors_.nearest(vector, opts.candidates);
+        const auto dense = vectors_.search_candidates(vector, opts.candidates, opts.vector_budget, eligible);
         for (std::size_t i = 0; i < dense.hits.size(); ++i) {
             auto& hit = add(dense.hits[i].resource, i + 1);
             hit.vector_rank = i + 1;
             hit.cosine = dense.hits[i].score;
         }
     }
-    std::unordered_set<std::string> allowed;
-    if (opts.filter && !candidates.empty()) {
-        view_.select(*opts.filter, [&](const auto& row) {
-            auto found = candidates.find(std::string(row[column]));
-            if (found != candidates.end()) allowed.insert(found->first);
-        });
-    }
     std::vector<HybridHit> ranked;
-    for (auto& [key, hit] : candidates)
-        if (!opts.filter || allowed.contains(key)) ranked.push_back(std::move(hit));
+    ranked.reserve(candidates.size());
+    for (auto& [key, hit] : candidates) ranked.push_back(std::move(hit));
     const auto count = std::min(opts.limit, ranked.size());
     std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end(), [](const auto& a, const auto& b) {
         return a.score == b.score ? a.resource < b.resource : a.score > b.score;
