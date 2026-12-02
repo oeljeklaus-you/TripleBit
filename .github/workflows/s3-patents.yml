@@ -5,10 +5,15 @@ on:
     branches: [main]
     paths:
       - tests/s3_patents.py
+      - tests/s3_imports.py
       - .github/workflows/s3-patents.yml
 
 permissions:
   contents: read
+
+concurrency:
+  group: s3-patent-benchmarks
+  cancel-in-progress: false
 
 jobs:
   compare:
@@ -32,7 +37,7 @@ jobs:
           curl -fLsS --retry 3 -O https://archive.apache.org/dist/jena/binaries/apache-jena-5.4.0.tar.gz
           tar xzf apache-jena-5.4.0.tar.gz
           curl -fLsS --retry 3 -O https://snap.stanford.edu/data/cit-Patents.txt.gz
-          sha256sum cit-Patents.txt.gz apache-jena-5.4.0.tar.gz
+          echo '9d05955aa997fbc84953c9eb7786675af80336a356404e75dc18aaa90d3553b0  cit-Patents.txt.gz' | sha256sum -c -
       - name: Verify both scales sequentially on this host
         run: |
           set -euxo pipefail
@@ -40,6 +45,14 @@ jobs:
           (uname -a; lscpu; free -b; df -T; java -version; python -V; python -m pip show pyoxigraph; g++ --version; git rev-parse HEAD) > evidence/host.txt 2>&1
           for n in 1000000 10000000; do
             python tests/s3_patents.py "$RUNNER_TEMP/cit-Patents.txt.gz" "$RUNNER_TEMP/scale-$n" "$n" build/triplebit "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          done
+      - name: Measure fresh imports after both correctness checks
+        run: |
+          set -euxo pipefail
+          for n in 1000000 10000000; do
+            dir="$RUNNER_TEMP/scale-$n"
+            python tests/s3_imports.py "$dir" build/triplebit "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+            cat "$dir/imports.json"
           done
       - uses: actions/upload-artifact@v4
         if: always()
@@ -49,3 +62,6 @@ jobs:
             evidence/host.txt
             ${{ runner.temp }}/scale-*/manifest.json
             ${{ runner.temp }}/scale-*/correctness.json
+            ${{ runner.temp }}/scale-*/imports.json
+            ${{ runner.temp }}/scale-*/load-*.stdout
+            ${{ runner.temp }}/scale-*/load-*.stderr
