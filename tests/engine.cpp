@@ -4186,6 +4186,34 @@ void checkpoints_allow_reads_and_preserve_concurrent_writes() {
     }
 }
 
+void neighbor_reads_pin_the_committed_dataset() {
+    using namespace triplebit;
+    const TempDirectory temp;
+    const auto path = temp.path / "dataset";
+    Dataset initial(build("<urn:center> <urn:p> <urn:previous> ."));
+    initial.add_graph("<urn:one>", build("<urn:center> <urn:p> <urn:previous> ."));
+    DatasetStore::create(path, initial);
+    const auto old = DatasetStore::open(path);
+    NeighborOptions options;
+    options.graph.reset();
+    auto writer = DatasetStore::begin(path);
+    std::istringstream change(
+        "CLEAR DEFAULT; CLEAR GRAPH <urn:one>; "
+        "INSERT DATA { <urn:center> <urn:p> <urn:current> . "
+        "GRAPH <urn:one> { <urn:center> <urn:p> <urn:current> } }");
+    writer.apply_sparql(change);
+    writer.commit();
+    const auto earlier = old.neighbors("<urn:center>", options);
+    const auto current = DatasetStore::open(path).neighbors("<urn:center>", options);
+    require(earlier.edges.size() == 2 && earlier.edges[0].graph.empty() &&
+            earlier.edges[1].graph == "<urn:one>" &&
+            earlier.edges[0].neighbor == "<urn:previous>" && earlier.edges[1].neighbor == "<urn:previous>",
+            "neighbor scan preserves one captured default/named generation");
+    require(current.edges.size() == 2 && current.edges[0].neighbor == "<urn:current>" &&
+            current.edges[1].neighbor == "<urn:current>",
+            "new neighbor reads see the atomic multi-graph commit");
+}
+
 void bounded_checkpoints() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -4372,6 +4400,7 @@ int main(int argc, char** argv) {
         spilled_wal_term_index();
         spilled_triple_overlay();
         bounded_checkpoints();
+        neighbor_reads_pin_the_committed_dataset();
         checkpoints_allow_reads_and_preserve_concurrent_writes();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

@@ -34,7 +34,10 @@ before implementation.
 
 ## Delivery order and historical continuity
 
-Continue **L0 → L1 → L2 → L3 → S5 → S6 → L4 → S4 → A1**. L0 is accepted;
+Continue **L0 → L1 → L2 → S6a → finish L3 → S5 → S6b → L4 → S4 → A1**.
+S6a brings forward the read-only C++ and CLI graph exploration core;
+S6b adds HTTP/workbench integration and the original end-to-end evidence.
+This does not remove any L3, S5 or S6 acceptance condition. L0 is accepted;
 L1 is [accepted](capability-evidence.md), and L2 is [accepted within its documented scope](l2-acceptance.md). S5/S6 are the
 narrow SHACL and traversal/workbench subsets needed for the standalone release;
 this does not pull in all of P4. Production multi-user development and P5
@@ -48,7 +51,8 @@ over benchmark or product claims. Ship one tested, reviewable feature per commit
 | L3 | P0 / P2 / P3 | Verified backups and operational health, plus the actual S3 checkpoint read-tail and small-write problems. Preserve durability; publish comparable wait, execution, flush and publication timings. |
 | S1 | P0 / P3 | Accepted HTTP isolation, bounded admission, worker reuse and cancellation evidence. |
 | S3 | P2 | Accepted 1M/10M same-host experiment; extend to multi-predicate LUBM/BSBM, not a retest of old acceptance. |
-| S5, S6, L4 | P4 / P3 | Scoped SHACL and atomic rollback; bounded paths and workbench with original RDF edges; clean-install release drill. |
+| S6a | P4 | Read-only neighbors and unweighted shortest paths with direction, predicate, graph scope, hop and work bounds. Retain edge direction, lexical RDF terms and graph identity; prove cycles, high degree, disconnection and stable committed snapshots. |
+| S5, S6b, L4 | P4 / P3 | Scoped SHACL and atomic rollback; HTTP/workbench integration with original RDF edges; clean-install release drill. |
 | S4, A1 | P4 | Persist and incrementally maintain indexes with verified rebuild; keep the existing judged corpus and strict pre-filtering. Expose Python/HTTP evidence with original RDF edges and source/version/span, all from one committed generation. |
 | C0, C1, C2 | P5 | Validate demand → pilot self-managed → verify willingness to pay. Discovery may run independently; no production trial before its security boundary, and no untested AI capability is promised. |
 
@@ -83,8 +87,27 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-L3 recovery and maintenance has a [read-only preflight for managed backups](operations.md#managed-datasets).
+S6a starts with [one-hop neighbors](graph-exploration.md). Next add
+unweighted shortest paths with a bounded search and explicit incomplete
+status. Then resume the remaining recovery and SHACL work. L3 recovery and maintenance has a [read-only preflight for managed backups](operations.md#managed-datasets).
 Next finish the recovery drills, operational health and maintenance progress.
 Measure and improve checkpoint read-tail and small-write performance on the
 original 1M/10M workloads without changing durability. See
 [L2 acceptance and exclusions](l2-acceptance.md).
+
+The knowledge-graph baseline is RDF storage and SPARQL. Delivery adds
+graph exploration, SHACL validation with whole-transaction rollback, and
+same-generation provenance: original RDF edges and graph, source/document
+ID, version and available source locations. Missing provenance is explicit.
+RDFS/OWL profiles remain a later, separately tested scope.
+
+### Concurrent reads and writes
+
+Validate the current snapshot and file-lock model under sustained concurrent
+readers and writers. Check old-reader isolation, parallel preparation, stale
+same-graph and cross-graph writers, bounded admission and backpressure,
+checkpoint overlap, and reopen after interruption. Preserve atomic catalog
+publication and fsync with repeated recovery. Publish p95/p99 and sustained
+small-write throughput on the pinned workload. Ship scalable concurrency in
+stages; do not claim fine-grained multi-writer commits until independently
+verified, and do not trade durability for throughput.

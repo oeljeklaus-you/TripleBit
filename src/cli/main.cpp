@@ -31,6 +31,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
+        << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
+           " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>]\n"
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
@@ -586,6 +588,62 @@ void json_string(std::ostream& out, std::string_view value) {
     out.put('"');
 }
 
+triplebit::NeighborOptions neighbor_options(int argc, char** argv) {
+    triplebit::NeighborOptions result;
+    bool direction = false, range = false, limit = false;
+    for (int i = 4; i < argc; ++i) {
+        const std::string_view option = argv[i];
+        if (option == "--all-graphs" && !range) {
+            result.graph.reset();
+            range = true;
+            continue;
+        }
+        if (i + 1 == argc) throw std::invalid_argument("missing neighbor option value");
+        const std::string_view value = argv[++i];
+        if (option == "--graph" && !range && !value.empty()) {
+            result.graph = value;
+            range = true;
+        } else if (option == "--predicate" && result.predicate.empty() && !value.empty()) {
+            result.predicate = value;
+        } else if (option == "--direction" && !direction) {
+            if (value == "out") result.direction = triplebit::EdgeDirection::Out;
+            else if (value == "in") result.direction = triplebit::EdgeDirection::In;
+            else if (value == "both") result.direction = triplebit::EdgeDirection::Both;
+            else throw std::invalid_argument("expected --direction out, in or both");
+            direction = true;
+        } else if (option == "--max-edges" && !limit) {
+            result.max_edges = number_option(value, triplebit::NeighborOptions::max_allowed_edges,
+                                             "expected --max-edges <1..10000>");
+            limit = true;
+        } else {
+            throw std::invalid_argument("unexpected or duplicate neighbor option " + std::string(option));
+        }
+    }
+    return result;
+}
+
+void print_neighbors(const triplebit::NeighborResult& result) {
+    std::cout << "{\"truncated\":" << (result.truncated ? "true" : "false") << ",\"edges\":[";
+    bool first = true;
+    for (const auto& edge : result.edges) {
+        if (!first) std::cout << ',';
+        first = false;
+        std::cout << "{\"graph\":";
+        if (edge.graph.empty()) std::cout << "null";
+        else json_string(std::cout, edge.graph);
+        std::cout << ",\"subject\":";
+        json_string(std::cout, edge.subject);
+        std::cout << ",\"predicate\":";
+        json_string(std::cout, edge.predicate);
+        std::cout << ",\"object\":";
+        json_string(std::cout, edge.object);
+        std::cout << ",\"neighbor\":";
+        json_string(std::cout, edge.neighbor);
+        std::cout << ",\"direction\":\"" << (edge.direction == triplebit::EdgeDirection::Out ? "out" : "in") << "\"}";
+    }
+    std::cout << "]}\n";
+}
+
 void print_json(const triplebit::Dataset& store, const triplebit::Query& query,
                 std::size_t threads, std::stop_token stop) {
     using Form = triplebit::Query::Form;
@@ -875,6 +933,9 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-list" && argc == 3) {
             for (const auto& name : triplebit::DatasetStore::list_graphs(argv[2]))
                 std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
+        } else if (command == "dataset-neighbors" && argc >= 4) {
+            const auto options = neighbor_options(argc, argv);
+            print_neighbors(triplebit::DatasetStore::open(argv[2]).neighbors(argv[3], options));
         } else if (command == "dataset-info" && argc == 3) {
             const auto graphs = triplebit::DatasetStore::info(argv[2]);
             std::cout << "graph\ttriples\twal_segments\n";

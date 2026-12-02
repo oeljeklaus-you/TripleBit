@@ -210,6 +210,52 @@ def checked(binary, root):
     assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
         "dataset-query", "data", "-", data=graph_list)
 
+    run("dataset-create", "neighbors")
+    run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+            <urn:a> <urn:p> <urn:b>, <urn:a> .
+            <urn:b> <urn:p> <urn:a> .
+            <urn:a> <urn:label> "北京"@zh .
+            GRAPH <urn:blue> {
+                <urn:a> <urn:p> <urn:b> .
+                <urn:c> <urn:p> <urn:a> .
+                _:near <urn:p> <urn:a> .
+            }
+            GRAPH <urn:red> { <urn:a> <urn:p> <urn:d> }
+        }''')
+    center = ("dataset-neighbors", "neighbors", "<urn:a>")
+    def nearest(*options):
+        return json.loads(run(*center, *options))
+
+    default = nearest()
+    assert default["truncated"] is False
+    assert len(default["edges"]) == 3
+    assert all(e["graph"] is None and e["direction"] == "out" for e in default["edges"])
+    assert any(e["object"] == '"北京"@zh' for e in default["edges"])
+    all_edges = nearest("--direction", "both", "--all-graphs", "--predicate", "<urn:p>")
+    assert all_edges["truncated"] is False and len(all_edges["edges"]) == 7, all_edges
+    assert sum(e["subject"] == e["object"] for e in all_edges["edges"]) == 1
+    assert {e["graph"] for e in all_edges["edges"] if e["subject"] == "<urn:a>" and e["object"] == "<urn:b>"} == {
+        None, "<urn:blue>"}
+    incoming = nearest("--direction", "in", "--graph", "<urn:blue>", "--max-edges", "2")
+    assert incoming["truncated"] is False and len(incoming["edges"]) == 2
+    assert all(e["neighbor"] == e["subject"] and e["object"] == "<urn:a>" and e["direction"] == "in"
+               for e in incoming["edges"])
+    blank = next(e["subject"] for e in incoming["edges"] if e["subject"].startswith("_:"))
+    blank_result = json.loads(run("dataset-neighbors", "neighbors", blank, "--graph", "<urn:blue>"))
+    assert len(blank_result["edges"]) == 1 and blank_result["edges"][0]["neighbor"] == "<urn:a>"
+    assert nearest("--graph", "<urn:empty>") == {"truncated": False, "edges": []}
+    assert not run(*center, "--graph", "<urn:missing>", code=1, error="unknown neighbor graph")
+    assert not run(*center, "--all-graphs", "--graph", "<urn:blue>", code=1, error="neighbor option")
+    assert not run(*center, "--max-edges", "0", code=1, error="--max-edges")
+    assert not run("dataset-neighbors", "neighbors", '"bad"', code=1, error="neighbor resource")
+    assert json.loads(run("dataset-neighbors", "neighbors", "<urn:unknown>"))["edges"] == []
+    spokes = " ".join(f"<urn:hub> <urn:p> <urn:n{i}> ." for i in range(512))
+    run("dataset-update", "neighbors", "-", data="INSERT DATA { " + spokes + " }")
+    hub = json.loads(run("dataset-neighbors", "neighbors", "<urn:hub>", "--max-edges", "5"))
+    assert hub["truncated"] is True and len(hub["edges"]) == 5
+    assert len({e["neighbor"] for e in hub["edges"]}) == 5
+
     run("dataset-create", "tx-data")
     root.joinpath("staged changes.ru").write_text(
         """CREATE GRAPH <urn:empty>; INSERT DATA {

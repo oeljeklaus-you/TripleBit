@@ -345,6 +345,27 @@ private:
     std::optional<Store> cached_;
 };
 
+enum class EdgeDirection { Out, In, Both };
+
+struct NeighborOptions {
+    EdgeDirection direction = EdgeDirection::Out;
+    // Empty string means the default graph; nullopt explicitly selects all graphs.
+    std::optional<std::string> graph = std::string{};
+    std::string predicate;  // Empty means all predicates.
+    static constexpr std::size_t max_allowed_edges = 10000;
+    std::size_t max_edges = 1000;
+};
+
+struct NeighborEdge {
+    std::string graph, subject, predicate, object, neighbor;
+    EdgeDirection direction;
+};
+
+struct NeighborResult {
+    std::vector<NeighborEdge> edges;
+    bool truncated = false;
+};
+
 // A query dataset uses one default snapshot and zero or more named snapshots.
 class Dataset {
 public:
@@ -356,6 +377,8 @@ public:
     void add_graph(std::string name, Store graph);
     // Visit the default graph (empty name), then each named graph, including empty graphs.
     void visit_graphs(const std::function<void(std::string_view, const Store&)>& visit) const;
+    // Indexed one-hop scan of this captured dataset. Return original RDF terms and graph names.
+    NeighborResult neighbors(std::string_view node, const NeighborOptions& options = {}) const;
     void select(const Query& query, const std::function<void(const Store::Row&)>& emit,
                 std::size_t workers = 1, std::stop_token stop = {}) const;
     bool ask(const Query& query, std::size_t workers = 1, std::stop_token stop = {}) const;

@@ -14,6 +14,7 @@ add_library(triplebit_core
     src/sparql/sparql_update.cpp
     src/query/algebra.cpp
     src/query/execution.cpp
+    src/query/explore.cpp
     src/query/parallel/parallel_scan.cpp
     src/query/parallel/query_workers.cpp
     src/storage/storage.cpp
