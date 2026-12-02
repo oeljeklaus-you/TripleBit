@@ -74,6 +74,23 @@ Keep the backup immutable; restore verifies it again before publication and
 requires a new destination. Compare the restored graph names and application
 content or digests before cutover.
 
+The [managed recovery drill](../tests/managed_recovery.py) runs on the
+CMake-installed CLI on Linux and macOS and on the packaged Linux binary.
+It backs up a dataset with committed WAL, then restores after changing and
+checkpointing the source. It checks every restored quad, the empty named
+graph, and a shared blank node across graphs after reopening. A truncated
+backup is rejected. A process-local file size limit (the kernel returns
+`EFBIG`) interrupts staging writes without publishing a destination or
+changing the source. This is a write-limit test, not a full-filesystem
+`ENOSPC` or power-loss drill.
+
+To run it with a locally installed CLI:
+
+```sh
+cmake --install build --prefix /tmp/triplebit-ops
+python3 tests/managed_recovery.py /tmp/triplebit-ops/bin/triplebit
+```
+
 ## Upgrade and roll back
 
 Quiesce writers, take a verified backup and retain the previous distribution.

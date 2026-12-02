@@ -9,6 +9,8 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
+from managed_recovery import exercise as exercise_managed_recovery
+
 LEGACY = bytes.fromhex(
     "545249504249540304000000010000000000000000073c75726e3a613e00"
     "073c75726e3a703e00073c75726e3a623e00073c75726e3a633e02000000"
@@ -76,6 +78,9 @@ def main(dist, work, revision):
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+    managed_work = work / "managed-drill"
+    managed_work.mkdir()
+    exercise_managed_recovery(binary, managed_work)
     print("Published-format CLI and SDK verified: deploy, query, update, error, metrics, upgrade, backup, restore")
 
 

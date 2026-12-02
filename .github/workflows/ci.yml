@@ -15,6 +15,10 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Rehearse managed backup and restore with an installed CLI
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
+          python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
