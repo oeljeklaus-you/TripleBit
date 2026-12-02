@@ -40,6 +40,23 @@ def engine_problem(message):
 
 
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_DATASET_PARAMETERS = {"default-graph-uri", "named-graph-uri", "using-graph-uri", "using-named-graph-uri"}
+
+
+def parse_protocol_parameters(text):
+    try:
+        if _BAD_PERCENT.search(text):
+            raise ValueError("malformed percent escape")
+        parameters = parse_qsl(text, keep_blank_values=True, strict_parsing=True, errors="strict",
+                               max_num_fields=128)
+    except UnicodeDecodeError:
+        raise Problem(400, "encoding", "expected UTF-8 in request parameters") from None
+    except ValueError:
+        raise Problem(400, "protocol_parameters", "invalid protocol parameters") from None
+    if any(name in _DATASET_PARAMETERS for name, _ in parameters):
+        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported")
+    return [(name, value) for name, value in parameters if name in ("query", "update")]
 
 
 class CancellableRead:
@@ -459,18 +476,14 @@ class Handler(BaseHTTPRequestHandler):
             started, status, admitted = time.monotonic(), 500, False
             try:
                 self.check_origin()
-                try:
-                    parameters = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
-                except ValueError:
-                    raise Problem(400, "protocol_parameters", "invalid query parameters") from None
-                queries = [value for name, value in parameters if name == "query"]
-                if len(queries) != 1 or not queries[0]:
-                    raise Problem(400, "protocol_parameters", "expected exactly one query parameter")
+                operations = parse_protocol_parameters(parsed.query)
+                if len(operations) != 1 or operations[0][0] != "query" or not operations[0][1]:
+                    raise Problem(400, "protocol_parameters", "expected exactly one query parameter for GET")
                 admitted = self.server.admission.acquire(blocking=False)
                 if not admitted:
                     self.server.metrics.reject_connection()
                     raise Problem(503, "busy", "service queue is full")
-                status = self.sparql_execute(False, queries[0].encode("utf-8"))
+                status = self.sparql_execute(False, operations[0][1].encode("utf-8"))
             except Problem as error:
                 status = error.status
                 self.problem(error)
@@ -513,7 +526,8 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(err)
 
     def do_POST(self):
-        if urlsplit(self.path).path == "/v1/data":
+        parsed = urlsplit(self.path)
+        if parsed.path == "/v1/data":
             self.graph_request("post")
             return
         started = time.monotonic()
@@ -521,12 +535,17 @@ class Handler(BaseHTTPRequestHandler):
         admitted = False
         try:
             self.check_origin()
-            if self.path != "/v1/sparql":
+            if parsed.path != "/v1/sparql":
                 raise Problem(404, "not_found", "unknown endpoint")
+            if parse_protocol_parameters(parsed.query):
+                raise Problem(400, "protocol_parameters", "POST operation must be in the request body")
             media = self.headers.get_content_type()
             form = media == "application/x-www-form-urlencoded"
             if media not in ("application/sparql-query", "application/sparql-update") and not form:
                 raise Problem(415, "content_type", "expected a SPARQL query or update media type")
+            charset = self.headers.get_content_charset()
+            if charset not in (None, "utf-8", "utf8"):
+                raise Problem(400, "encoding", "expected UTF-8")
             update = None if form else media == "application/sparql-update"
             if update and not self.server.updates:
                 raise Problem(403, "read_only", "updates are disabled")
@@ -540,11 +559,7 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
             if form:
-                try:
-                    parameters = parse_qsl(text, keep_blank_values=True, strict_parsing=True)
-                except ValueError:
-                    raise Problem(400, "protocol_parameters", "invalid form parameters") from None
-                operations = [(name, value) for name, value in parameters if name in ("query", "update")]
+                operations = parse_protocol_parameters(text)
                 if len(operations) != 1 or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
                 update = operations[0][0] == "update"

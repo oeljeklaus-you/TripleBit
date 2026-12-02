@@ -378,6 +378,31 @@ def sparql_protocol_forms(binary, directory):
         else:
             raise AssertionError("ambiguous SPARQL protocol form was accepted")
 
+        def reject(suffix, status, code, data=None, media=None):
+            headers = {"Content-Type": media} if media else {}
+            try:
+                urlopen(Request(url + "/v1/sparql" + suffix, data=data, headers=headers), timeout=5)
+            except HTTPError as error:
+                with error:
+                    assert error.code == status and json.load(error)["code"] == code, (suffix, code)
+            else:
+                raise AssertionError((suffix, "invalid request accepted"))
+
+        reject("?query=ASK+%7B%7D&query=ASK+%7B%7D", 400, "protocol_parameters")
+        reject("?query=ASK+%7B%7D&update=CLEAR+ALL", 400, "protocol_parameters")
+        reject("?update=CLEAR+ALL", 400, "protocol_parameters")
+        reject("?query=%ZZ", 400, "protocol_parameters")
+        reject("?query=%FF", 400, "encoding")
+        reject("?query=ASK+%7B%7D&default-graph-uri=urn%3Ag", 400, "unsupported_dataset")
+        reject("?named-graph-uri=urn%3Ag", 400, "unsupported_dataset", b"ASK {}", "application/sparql-query")
+        reject("", 400, "unsupported_dataset", b"update=CLEAR+ALL&using-graph-uri=urn%3Ag",
+               "application/x-www-form-urlencoded")
+        reject("?using-named-graph-uri=urn%3Ag", 400, "unsupported_dataset",
+               b"CLEAR ALL", "application/sparql-update")
+        reject("", 400, "encoding", b"query=%FF", "application/x-www-form-urlencoded")
+        reject("", 400, "encoding", b"ASK {}", "application/sparql-query; charset=iso-8859-1")
+        assert Client(url).query("ASK { <urn:c> <urn:p> <urn:d> }")
+
 
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table

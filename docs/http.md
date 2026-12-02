@@ -53,6 +53,14 @@ Use `application/sparql-query` or `application/sparql-update`.
 Standard GET requests with one `query` parameter and
 `application/x-www-form-urlencoded` POSTs with one `query` or `update`
 parameter are also accepted for SPARQL client interoperability.
+Duplicate or mixed operation parameters and malformed percent escapes
+return 400 `protocol_parameters`; invalid UTF-8 returns 400 `encoding`.
+Protocol-level `default-graph-uri`, `named-graph-uri` and the two
+`using-*-uri` parameters are not supported: the service returns 400
+`unsupported_dataset` without executing the request. For graph scoping,
+use supported SPARQL dataset clauses over locally registered graphs or
+Graph Store. Unknown client extensions, such as RDF4J's inference hint,
+do not enable extra behavior.
 CI runs the unmodified RDF4J 5.3.2 `SPARQLRepository` client against this
 endpoint, including two named-graph writes, a cross-graph join and replacement
 of one graph while checking that the other remains intact.
