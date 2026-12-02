@@ -125,6 +125,27 @@ cmake --install build --prefix /tmp/triplebit-ops
 python3 tests/managed_recovery.py /tmp/triplebit-ops/bin/triplebit
 ```
 
+### Managed checkpoint progress
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --memory-mib 64 --progress
+```
+
+The optional flag writes JSON lines to stderr and leaves the normal
+`checkpointed\tN graphs` summary on stdout. It reports
+`waiting_for_lock`, `started`, one `graph_staged` event per changed graph,
+`publishing`, and `complete`. Each event has `staged_graphs` and
+`total_graphs`; the total is not known during lock wait. A graph event's
+`graph` is null for the default graph and otherwise the lexical graph IRI.
+Staged does not mean visible: only one catalog is published, after every
+graph completes. A no-op reports zero graphs and skips publication.
+
+Run with stderr drained while the command is active. Use the exit code
+and the final `complete` event to distinguish success from incomplete
+progress; a failed command may append a non-JSON diagnostic and does not
+emit `complete`. The flag neither changes the lock scope nor reclaims old
+graph files. Vacuum reclaimed files are reported separately.
+
 ## Upgrade and roll back
 
 Quiesce writers, take a verified backup and retain the previous distribution.

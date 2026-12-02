@@ -87,10 +87,11 @@ does not change any licensing terms.
 
 ## Next engineering task
 
-S6a one-hop neighbors and bounded unweighted shortest paths have
-[CLI and C++ evidence](graph-exploration.md#s6a-acceptance-evidence).
-L3 now provides a [managed metadata health probe and backup preflight](operations.md#managed-datasets).
-Next finish the recovery drills, service readiness and maintenance progress.
+S6a one-hop neighbors and bounded unweighted shortest paths are
+[accepted for CLI and C++](graph-exploration.md#s6a-acceptance-evidence).
+L3 provides a managed metadata health probe, service readiness, backup
+preflight and [checkpoint progress](operations.md#managed-checkpoint-progress).
+Next finish vacuum observability and the recovery and concurrency drills.
 Measure and improve checkpoint read-tail and small-write performance on the
 original 1M/10M workloads without changing durability. See
 [L2 acceptance and exclusions](l2-acceptance.md).

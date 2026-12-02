@@ -1,5 +1,6 @@
 """Check the documented public CLI against help, dispatch and real operations."""
 import json
+import os
 import re
 import select
 import subprocess
@@ -178,6 +179,13 @@ def checked(binary, root):
     # Listing is catalog-only: a missing committed WAL must fail inspection
     # and verification, but must not hide graph names from the diagnostic list.
     segment = next(p for p in head.parent.glob("*.txn") if p.name.encode() in files["HEAD"])
+    def compact(*options, expected_code=0):
+        result = subprocess.run([binary, "dataset-checkpoint", "data", "--progress", *options],
+                                cwd=root, timeout=30, capture_output=True, text=True)
+        assert result.returncode == expected_code, (result.stdout, result.stderr)
+        events = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+        return result.stdout, events
+
     hidden = segment.with_suffix(".hidden")
     segment.rename(hidden)
     assert run("dataset-list", "data").splitlines()[0] == "DEFAULT"
@@ -185,6 +193,11 @@ def checked(binary, root):
         assert not run(command, "data", code=1, error="triplebit:")
     not_ready = {"status": "not_ready", "check": "metadata"}
     assert json.loads(run("dataset-health", "data", code=1, error="open WAL transaction")) == not_ready
+    failed_output, failed_events = compact(expected_code=1)
+    assert not failed_output
+    assert [event["phase"] for event in failed_events][:2] == ["waiting_for_lock", "started"]
+    assert not any(event["phase"] in ("publishing", "complete") for event in failed_events)
+    assert head.read_bytes() == files["HEAD"]
     hidden.rename(segment)
 
     original_segment = files[segment.name]
@@ -203,7 +216,32 @@ def checked(binary, root):
     assert json.loads(run("dataset-health", "data")) == expected_health
     assert {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file()} == files
     assert run("dataset-verify", "data") == "verified\t4 graphs\n"
-    run("dataset-checkpoint", "data")
+    graphs = [None if name == "DEFAULT" else name for name, row in rows.items() if row[1] > 0]
+    count = len(graphs)
+    stdout, events = compact("--memory-mib", "1")
+    assert stdout == f"checkpointed\t{count} graphs\n"
+    assert [event["phase"] for event in events] == [
+        "waiting_for_lock", "started", *(["graph_staged"] * count), "publishing", "complete"]
+    assert events[0] == {"phase": "waiting_for_lock", "staged_graphs": 0, "total_graphs": 0}
+    assert events[1] == {"phase": "started", "staged_graphs": 0, "total_graphs": count}
+    assert [event["graph"] for event in events[2:-2]] == graphs
+    assert [event["staged_graphs"] for event in events[2:-2]] == list(range(1, count + 1))
+    assert all(event["total_graphs"] == count for event in events[1:])
+    assert events[-1]["staged_graphs"] == count
+    noop, noop_events = compact()
+    assert noop == "checkpointed\t0 graphs\n"
+    assert [event["phase"] for event in noop_events] == ["waiting_for_lock", "started", "complete"]
+    assert all(event["total_graphs"] == 0 and event["staged_graphs"] == 0 for event in noop_events)
+    assert run("dataset-checkpoint", "data") == "checkpointed\t0 graphs\n"
+    assert not run("dataset-checkpoint", "data", "--progress", "--progress", code=1, error="triplebit:")
+    unused_reader, broken_stderr = os.pipe()
+    os.close(unused_reader)
+    try:
+        closed = subprocess.run([binary, "dataset-checkpoint", "data", "--progress"], cwd=root,
+                                stdout=subprocess.PIPE, stderr=broken_stderr, timeout=30, check=True)
+        assert closed.stdout == b"checkpointed\t0 graphs\n"
+    finally:
+        os.close(broken_stderr)
     assert all(line.endswith("\t0") for line in run("dataset-info", "data").splitlines()[1:])
     run("dataset-vacuum", "data")
     run("dataset-backup", "data", "backup-data")

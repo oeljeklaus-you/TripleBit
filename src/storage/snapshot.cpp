@@ -2711,16 +2711,36 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
 }
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    return checkpoint(directory, graph_workspace, {});
+}
+
+std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
+                                     const std::function<void(const CheckpointProgress&)>& observer) {
+    using Phase = CheckpointProgress::Phase;
+    bool reporting = static_cast<bool>(observer);
+    const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
+        if (!reporting) return;
+        try {
+            observer({phase, staged, total, graph});
+        } catch (...) {
+            reporting = false;  // Progress is advisory, not part of the transaction.
+        }
+    };
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset checkpoint graph workspace must be at least 65536 bytes");
     }
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
+    notify(Phase::WaitingForLock, 0, 0);
     const detail::SnapshotWriterLock lock(path);
     auto head = detail::read_dataset_head(path);
-    const auto changed = std::count_if(head.graphs.begin(), head.graphs.end(),
-        [](const auto& item) { return !item.second.segments.empty(); });
-    if (changed == 0) return 0;
+    const auto changed = static_cast<std::size_t>(std::count_if(head.graphs.begin(), head.graphs.end(),
+        [](const auto& item) { return !item.second.segments.empty(); }));
+    notify(Phase::Started, 0, changed);
+    if (changed == 0) {
+        notify(Phase::Complete, 0, 0);
+        return 0;
+    }
 
     head.id = detail::dataset_id();
     std::vector<std::filesystem::path> staged;
@@ -2741,6 +2761,7 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
             detail::Snapshot::publish(graph, destination, lock.parent_fd(), entry.identity, true, graph_workspace != 0);
             staged.push_back(std::move(destination));
             entry.segments.clear();
+            notify(Phase::GraphStaged, staged.size(), changed, name);
         }
     } catch (...) {
         // HEAD still refers to the previous generation throughout preparation.
@@ -2749,7 +2770,9 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
     }
     // After a rename, a directory sync error leaves the outcome uncertain.
     // Every replacement must remain available from here onwards.
+    notify(Phase::Publishing, staged.size(), changed);
     detail::publish_dataset_head(path, head, lock.parent_fd());
+    notify(Phase::Complete, staged.size(), changed);
     return staged.size();
 }
 

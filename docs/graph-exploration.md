@@ -58,8 +58,10 @@ and direction because no edge is taken. HTTP and workbench are S6b.
 
 - [Neighbor implementation](https://github.com/oeljeklaus-you/TripleBit/commit/4b0e9405048b73f0436cbb3e0ff1b7a6877472fa)
   and [shortest-path implementation](https://github.com/oeljeklaus-you/TripleBit/commit/f559c2eca69387e478ba5aae43ad8f1e019109cf).
-- The [feature-revision CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46854921493)
-  validates the command and engine checks independently of the local tests.
+- The [feature-revision Linux build and sanitizer checks](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46854921493)
+  passed. [macOS CTest](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46855805794)
+  passed on descendant `0d54f68`, including the same S6a traversal
+  implementation and cases. This accepts the CLI/C++ scope, not S6b.
 - [Command regressions](../tests/command_surface.py) cover default/named/all
   scope, direction and predicate filtering, lexical terms, loops, high
   degree, ties, cross-graph paths, unreachable nodes and both search limits.

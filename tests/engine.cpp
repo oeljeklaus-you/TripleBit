@@ -2540,9 +2540,17 @@ void managed_dataset_checkpoint() {
         std::istringstream addition("<urn:later> <urn:p> <urn:new> .");
         next.apply("", addition, Store::Edit::Insert);
         next.commit();
-        require(DatasetStore::checkpoint(root, budget) == 1 &&
+        std::vector<DatasetStore::CheckpointProgress::Phase> progress;
+        const auto count_with_progress = DatasetStore::checkpoint(root, budget, [&](const auto& event) {
+            progress.push_back(event.phase);
+            if (event.phase == DatasetStore::CheckpointProgress::Phase::GraphStaged)
+                throw std::runtime_error("observer stopped");
+        });
+        using Phase = DatasetStore::CheckpointProgress::Phase;
+        require(count_with_progress == 1 &&
+                progress == std::vector<Phase>{Phase::WaitingForLock, Phase::Started, Phase::GraphStaged} &&
                 DatasetStore::open(root).ask(parse("ASK { <urn:later> <urn:p> <urn:new> }")),
-                "fresh writer and checkpoint continue from the compacted base");
+                "an observer failure stops reporting without aborting checkpoint publication");
     }
 }
 
