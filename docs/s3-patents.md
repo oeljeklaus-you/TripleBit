@@ -123,6 +123,35 @@ comparison are excluded. Lazy initialization during a first request is
 included. TripleBit uses one service worker with its 64 MiB disk reader.
 `http-reads.json` uses the native report's sample layout and percentile rule.
 
+## L3 checkpoint with a concurrent writer
+
+Keep the S3 reader-only checkpoint comparison unchanged. For a separate
+standalone v5 mixed-workload run, reuse its verified directory and base
+snapshot with each binary. A separate CLI process commits distinct batches
+during the same interval as the HTTP point-read probe. The runner requires
+actual overlap, retains raw read and write start offsets/durations, counts
+commits acknowledged during the checkpoint, and records any optimistic
+retry in the checkpoint timing. It checks the full reopened RDF contents
+against an independent sorted digest of the input, seed deletions and every
+acknowledged new batch.
+
+```sh
+python3 tests/l3_checkpoint_concurrency.py /path/to/triplebit-before \
+    --dataset-dir "$work/scale-1000000" --output l3-before-1m.json
+python3 tests/l3_checkpoint_concurrency.py build/triplebit \
+    --dataset-dir "$work/scale-1000000" --output l3-after-1m.json
+```
+
+Run on Linux; this harness uses GNU sort. Repeat for 10M on the same
+host and report both scale results. The writer
+throughput is measured over this writer's acknowledged run; an overlapping
+attempt may acknowledge after publication. Wall time, per-phase timing and
+raw samples are separate. Use `--fixture-rows 50000` only as a smoke test.
+A sample with only a few overlapping reads is not a stable tail estimate.
+This runner does not characterize managed catalog checkpointing or claim
+parallel writer publication.
+See the [1M and 10M same-host L3 result and raw archive](benchmarks/l3-checkpoint-ab.md).
+
 ## Sustained updates, restart and checkpoint
 
 The mutation benchmark copies each verified store. One HTTP writer uses the
