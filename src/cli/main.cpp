@@ -33,6 +33,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
+        << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>]\n"
+        << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
@@ -675,18 +677,22 @@ int main(int argc, char** argv) {
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             });
-        } else if ((command == "query" || command == "dataset-query" || command == "explain" || command == "profile" || command == "protocol-query") &&
-                   argc >= 4) {
+        } else if (argc >= 4 && (command == "query" || command == "dataset-query" ||
+                   command == "explain" || command == "dataset-explain" || command == "profile" ||
+                   command == "dataset-profile" || command == "protocol-query")) {
+            const bool explaining = command == "explain" || command == "dataset-explain";
+            const bool profiling = command == "profile" || command == "dataset-profile";
+            const bool managed = command.starts_with("dataset-");
             const auto options = query_options(argc, argv, 4, true);
-            if (command == "explain" && options.timeout.count() != 0) {
+            if (explaining && options.timeout.count() != 0) {
                 throw std::invalid_argument("--timeout-ms applies to query and profile");
             }
             const auto threads = options.threads;
             if (options.join && (command != "profile" || threads != 1 || !options.named_graphs.empty()))
                 throw std::invalid_argument("--join requires a single-graph, single-worker profile");
-            const bool managed = command == "dataset-query";
             if (managed && (options.memory || !options.named_graphs.empty()))
-                throw std::invalid_argument("dataset-query opens the complete managed dataset in memory");
+                throw std::invalid_argument(std::string(command) +
+                    " opens the complete managed dataset in memory and does not accept snapshot overrides");
             auto graph = managed ? triplebit::Store{} : open_for_query(argv[2], options);
             auto store = managed ? triplebit::DatasetStore::open(argv[2]) : triplebit::Dataset(graph);
             for (const auto& [name, path] : options.named_graphs) {
@@ -694,8 +700,14 @@ int main(int argc, char** argv) {
             }
             with_input(argv[3], [&](std::istream& input) {
                 const auto query = triplebit::parse_query(input);
-                if (command == "explain") {
-                    print_plan(std::cout, query, store.explain(query, threads));
+                if (explaining) {
+                    const auto plan = store.explain(query, threads);
+                    if (managed) {
+                        std::cout << "scope=managed-dataset query_executed=false\n";
+                        if (plan.strategy == triplebit::QueryPlan::Strategy::Algebra)
+                            std::cout << "algebra_operator_estimates=unavailable\n";
+                    }
+                    print_plan(std::cout, query, plan);
                 } else {
                     with_deadline(options.timeout, [&](std::stop_token stop) {
                         if (command == "protocol-query") {
@@ -703,12 +715,17 @@ int main(int argc, char** argv) {
                                 [](std::string_view text) { std::cout << text; });
                             std::cerr << "workspace=" << result.workspace << " spill=" << result.spill << '\n'
                                       << "response_type=" << result.media << '\n';
-                        } else if (command == "profile") {
+                        } else if (profiling) {
                             const auto emit = query.returns_graph() ? print_triple : print_row;
                             const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
                                                               : store.profile(query, emit, threads, stop);
                             if (query.form == triplebit::Query::Form::Ask) {
                                 std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
+                            }
+                            if (managed) {
+                                std::cerr << "scope=managed-dataset query_executed=true operator_elapsed_ns=unavailable\n";
+                                if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra)
+                                    std::cerr << "algebra_operator_estimates=unavailable algebra_operator_rows=unavailable\n";
                             }
                             print_profile(std::cerr, query, profile);
                         } else if (query.form == triplebit::Query::Form::Ask) {

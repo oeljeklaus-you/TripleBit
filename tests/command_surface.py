@@ -9,12 +9,15 @@ from pathlib import Path
 def checked(binary, root):
     seen = set()
 
-    def run(*args, data=None, code=0, error=None):
+    def run(*args, data=None, code=0, error=None, diagnostics=None):
         p = subprocess.run([binary, *args], input=data, text=True, capture_output=True,
                            cwd=root, timeout=30)
         assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
         if error is not None:
             assert error in p.stderr, (args, p.stderr)
+        if diagnostics is not None:
+            for marker in diagnostics:
+                assert marker in p.stderr, (args, marker, p.stderr)
         if code == 0:
             seen.add(args[0])
         return p.stdout
@@ -87,6 +90,30 @@ def checked(binary, root):
     assert run("dataset-query", "data", "-", data=graph_list).splitlines() == [
         "<urn:added>", "<urn:empty>", "<urn:g>"]
     assert run("dataset-query", "data", "-", data="ASK { <urn:x> <urn:p> <urn:z> }") == "true\n"
+    cross_graph = """SELECT ?s ?value WHERE {
+        ?s <urn:p> ?value .
+        GRAPH <urn:g> { <urn:a> <urn:label> ?label }
+        GRAPH <urn:added> { <urn:a> <urn:label> ?label }
+    }"""
+    before_plan = (root / "data" / "HEAD").read_bytes()
+    plan = run("dataset-explain", "data", "-", data=cross_graph)
+    assert "scope=managed-dataset query_executed=false" in plan and "strategy=algebra" in plan
+    assert "algebra_operator_estimates=unavailable" in plan and plan.count("operator=named-graph\n") == 2
+    assert "output_rows=" not in plan and "query_elapsed_ns=" not in plan and "<urn:x>\t" not in plan
+    assert (root / "data" / "HEAD").read_bytes() == before_plan
+    assert run("dataset-profile", "data", "-", "--threads", "2", "--timeout-ms", "5000",
+               data=cross_graph, diagnostics=("scope=managed-dataset", "actual_strategy=algebra",
+                   "output_rows=1", "algebra_scan_rows=", "operator_elapsed_ns=unavailable",
+                   "algebra_operator_rows=unavailable", "query_elapsed_ns=")) == "<urn:x>\t<urn:z>\n"
+    assert run("dataset-profile", "data", "-", data="ASK { GRAPH <urn:empty> { ?s ?p ?o } }",
+               diagnostics=("output_rows=0",)) == "false\n"
+    assert run("dataset-profile", "data", "-", data=cross_graph.replace(
+        "SELECT ?s ?value WHERE", "CONSTRUCT { ?s <urn:p> ?value } WHERE")) == "<urn:x> <urn:p> <urn:z> .\n"
+    run("dataset-explain", "data", "-", "--timeout-ms", "1", code=1, error="applies to query and profile")
+    run("dataset-profile", "data", "-", "--named-graph", "<urn:override>", "graph.tb", code=1,
+        error="does not accept snapshot overrides")
+    run("dataset-profile", "data", "-", "--join", "indexed", code=1, error="requires a single-graph")
+    run("dataset-explain", "data", "-", code=1, error="triplebit:", data="INSERT DATA { <urn:x> <urn:p> <urn:y> }")
     quads = run("dataset-export", "data", "nquads")
     assert a.strip().replace(" .", " <urn:g> .") in quads
     assert "<urn:empty> {\n}\n" in run("dataset-export", "data", "trig")

@@ -681,6 +681,16 @@ Both commands accept `-` for standard input. A managed query opens its default
 and named graphs together in memory. It accepts `--threads` and `--timeout-ms`.
 Graph names, including empty named graphs, remain in the catalog until dropped.
 
+For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
+without executing the query, or `triplebit dataset-profile data join.rq`
+to execute it once. Each command opens the managed dataset in memory
+from one committed catalog. PROFILE preserves ordinary query output on
+stdout and writes diagnostics to stderr. Its execution deadline and timing
+do not include opening the dataset. An algebra plan lists operators; the
+profile reports measured phase timings and aggregate counters, not a
+per-operator row and timing breakdown. Unavailable fields are marked
+explicitly. Snapshot overrides and forced join strategies are not supported.
+
 Use `triplebit dataset-export data trig` to stream the captured dataset to
 standard output. TriG includes a block for each named graph, even an empty
 one. Choose `nquads` for statements with explicit graph names (empty graphs
