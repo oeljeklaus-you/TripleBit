@@ -46,6 +46,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
+        << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -432,6 +433,7 @@ using LocalSources = std::map<std::string, std::string, std::less<>>;
 struct ManagedWriteOptions {
     LocalSources documents;
     std::chrono::milliseconds timeout{};
+    std::size_t graph_workspace = 0;
 };
 
 ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
@@ -447,8 +449,13 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
             options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
             i += 2;
+        } else if (transaction && option == "--graph-memory-mib" && i + 1 < argc && options.graph_workspace == 0) {
+            constexpr auto mib_bytes = std::size_t{1024 * 1024};
+            options.graph_workspace = mib_bytes * number_option(argv[i + 1],
+                std::numeric_limits<std::size_t>::max() / mib_bytes, "expected a positive --graph-memory-mib value");
+            i += 2;
         } else {
-            throw std::invalid_argument(transaction ? "expected --load-source '<iri>' <triples.nt> or --timeout-ms <N>"
+            throw std::invalid_argument(transaction ? "expected --load-source '<iri>' <triples.nt>, --timeout-ms <N> or --graph-memory-mib <N>"
                                                     : "expected --load-source '<iri>' <triples.nt>");
         }
     }
@@ -800,7 +807,9 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
                 graph_edits = text == "BEGIN GRAPH EDITS";
                 if (text != "BEGIN" && !graph_edits)
                     throw std::invalid_argument("transaction script must start with BEGIN or BEGIN GRAPH EDITS");
-                active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path) :
+                if (options.graph_workspace && !graph_edits)
+                    throw std::invalid_argument("--graph-memory-mib requires BEGIN GRAPH EDITS");
+                active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path, options.graph_workspace) :
                                              triplebit::DatasetStore::begin(path));
                 continue;
             }

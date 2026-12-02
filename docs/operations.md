@@ -242,6 +242,16 @@ deletion are not allowed in this mode. In C++, call
 `DatasetStore::begin_graph_edits` and use `apply` with a separate transaction
 per writer. Use normal `BEGIN` for query-dependent and SPARQL transactions.
 
+For large graphs, pass `--graph-memory-mib 64` to `dataset-transaction` for
+this script form, or pass a nonzero byte budget to `begin_graph_edits`.
+Each touched graph uses its disk index rather than materializing the base.
+The configured workspace is **per touched graph**, not a process RSS cap.
+The graph catalog, scratch files and OS caches are separate. Large pending
+WAL overlays or oversized terms may exhaust the workspace and abort the
+whole transaction; checkpoint first or allocate more workspace. The default
+without this option and the HTTP/SPARQL update paths are unchanged.
+See the [1M and 10M checked edit examples](benchmarks/l3-managed-graph-edits.md).
+
 Disjoint writers can prepare at the same time. Under the dataset writer lock,
 each commit checks every touched graph, even if an edit matched nothing, then
 publishes one durable catalog while preserving unrelated commits. If a touched

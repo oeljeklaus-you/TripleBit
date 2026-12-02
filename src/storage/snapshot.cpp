@@ -823,7 +823,11 @@ struct Snapshot {
     static std::uint64_t apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
                                        std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode);
     static std::uint64_t apply_disk(Graph& graph, std::istream& input, Store::Edit edit,
-                                    std::vector<JournalBatch>& batches);
+                                    std::vector<JournalBatch>& batches) {
+        return apply_disk_encoded(graph, input, edit, batches, {});
+    }
+    static std::uint64_t apply_disk_encoded(Graph& graph, std::istream& input, Store::Edit edit,
+                                            std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode);
     static Id add_disk_term(Graph& graph, const std::string& term);
     static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
@@ -1925,8 +1929,8 @@ Graph Snapshot::open_disk_writer(const std::filesystem::path& path, std::size_t 
     return graph;
 }
 
-std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edit edit,
-                                   std::vector<JournalBatch>& batches) {
+std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, Store::Edit edit,
+                                           std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode) {
     const bool inserted = edit == Store::Edit::Insert;
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
     // Allow for lexer strings, canonicalization and temporary copies of one triple.
@@ -1942,7 +1946,10 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
         std::array<const std::string*, 3> terms{};
         Triple triple{};
         for (std::size_t i = 0; i < triple.size(); ++i) {
-            canonical[i] = canonical_term(lexical[i]);
+            if (encode && lexical[i].starts_with("_:"))
+                canonical[i] = encode(std::string_view(lexical[i]).substr(2));
+            else
+                canonical[i] = canonical_term(lexical[i]);
             terms[i] = canonical[i] ? &*canonical[i] : &lexical[i];
             triple[i] = graph.lookup(*terms[i]);
             if (!triple[i] && !inserted) return;
@@ -2565,6 +2572,7 @@ struct DatasetStore::Transaction::State {
     Store::UpdateResult result;
     detail::GraphOwners retired;
     bool graph_edits = false;
+    std::size_t graph_workspace = 0;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -2813,16 +2821,20 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
     return begin_with_mode(directory, false);
 }
 
-DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem::path& directory) {
-    return begin_with_mode(directory, true);
+DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem::path& directory,
+                                                            std::size_t graph_workspace) {
+    return begin_with_mode(directory, true, graph_workspace);
 }
 
-DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits) {
+DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
+                                                          std::size_t graph_workspace) {
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits}));
+        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits, graph_workspace}));
 }
 
 DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -2843,7 +2855,11 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
         if (entry == state_->head.graphs.end()) throw std::invalid_argument("unknown dataset graph: " + name);
         auto position = state_->changes.find(name);
         if (position == state_->changes.end()) {
-            auto base = detail::open_dataset_graph(state_->root, entry->second, detail::Snapshot::Access::Edit);
+            const auto workspace = state_->graph_workspace;
+            auto base = workspace ?
+                detail::Snapshot::open_disk_writer(detail::dataset_base(state_->root, entry->second), workspace,
+                                                   detail::dataset_journal(state_->root, entry->second, workspace)) :
+                detail::open_dataset_graph(state_->root, entry->second, detail::Snapshot::Access::Edit);
             position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}}).first;
         }
         auto& change = position->second;
@@ -2854,7 +2870,9 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
                 blanks.escape = detail::Snapshot::unused_blank_escape(change.graph);
             return blanks.storage(label);
         };
-        const auto count = detail::Snapshot::apply_encoded(change.graph, triples, edit, change.batches, encode);
+        const auto count = state_->graph_workspace ?
+            detail::Snapshot::apply_disk_encoded(change.graph, triples, edit, change.batches, encode) :
+            detail::Snapshot::apply_encoded(change.graph, triples, edit, change.batches, encode);
         auto& total = edit == Store::Edit::Insert ? state_->result.inserted : state_->result.deleted;
         if (count > std::numeric_limits<std::uint64_t>::max() - total) {
             throw std::length_error("dataset transaction change count overflow");

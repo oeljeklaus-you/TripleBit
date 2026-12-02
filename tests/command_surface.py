@@ -494,6 +494,24 @@ def checked(binary, root):
     assert run("dataset-query", "tx-data", "-", data=raw_both) == "false\n"
     assert run("dataset-query", "tx-data", "-", data="ASK { <urn:raw> <urn:p> <urn:o> }") == "true\n"
 
+    # The bounded path applies the same raw graph edits and stages nothing on error.
+    bounded = ("dataset-transaction", "tx-data", "-", "--graph-memory-mib", "1")
+    root.joinpath("bounded.nt").write_text("_:local <urn:label> \"bonjour\"@FR .\n", encoding="utf-8")
+    before = run("dataset-export", "tx-data", "nquads")
+    run(*bounded, data="BEGIN GRAPH EDITS\nINSERT DEFAULT bounded.nt\n"
+        "INSERT <urn:right> bounded.nt\nCOMMIT\n", diagnostics=("inserted 2 triples",))
+    after = run("dataset-export", "tx-data", "nquads")
+    assert after.count('"bonjour"@fr') == 2
+    run(*bounded, data="BEGIN GRAPH EDITS\nDELETE DEFAULT bounded.nt\n"
+        "DELETE <urn:right> bounded.nt\nCOMMIT\n", diagnostics=("deleted 2",))
+    assert run("dataset-export", "tx-data", "nquads") == before
+    head = tx_head.read_bytes()
+    run(*bounded, data="BEGIN\nCOMMIT\n", code=1, error="requires BEGIN GRAPH EDITS")
+    root.joinpath("large.nt").write_text('<urn:huge> <urn:p> "' + "a" * 30000 + '" .\n', encoding="utf-8")
+    run(*bounded, data="BEGIN GRAPH EDITS\nINSERT DEFAULT bounded.nt\n"
+        "INSERT <urn:right> large.nt\nCOMMIT\n", code=1, error="memory budget exceeded by input term")
+    assert tx_head.read_bytes() == head and run("dataset-export", "tx-data", "nquads") == before
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

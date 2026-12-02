@@ -1728,7 +1728,7 @@ void managed_parallel_graph_edits() {
                            "GRAPH <urn:b> { <urn:s> <urn:p> <urn:o> } }");
     const auto pinned = DatasetStore::open(path);
     auto prep_a = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path), "<urn:a>");
-    auto prep_b = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path), "<urn:b>");
+    auto prep_b = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path, 1024 * 1024), "<urn:b>");
     std::latch ready(2);
     const auto write = [&](auto tx) {
         ready.arrive_and_wait();
@@ -1741,11 +1741,11 @@ void managed_parallel_graph_edits() {
     require(!pinned.ask(ack) && DatasetStore::open(path).ask(ack) && DatasetStore::verify(path) == 3,
             "old reader unchanged; reopened catalog includes both acknowledged writes");
 
-    auto conflicted = DatasetStore::begin_graph_edits(path);
+    auto conflicted = DatasetStore::begin_graph_edits(path, 1024 * 1024);
     require(insert(conflicted, "<urn:a>", "<urn:s> <urn:p> <urn:o> .") == 0,
             "an edit that observes an existing row still establishes a graph dependency");
     insert(conflicted, "<urn:b>", "<urn:lost> <urn:p> <urn:o> .");
-    auto choice = DatasetStore::begin_graph_edits(path);
+    auto choice = DatasetStore::begin_graph_edits(path, 1024 * 1024);
     std::istringstream deletion("<urn:s> <urn:p> <urn:o> .");
     choice.apply("<urn:a>", deletion, Store::Edit::Delete);
     choice.commit();
@@ -1758,16 +1758,16 @@ void managed_parallel_graph_edits() {
     auto strict = DatasetStore::begin(path);
     require(!strict.view().ask(ack), "normal transactions may read across graphs");
     insert(strict, "<urn:a>", "<urn:strict> <urn:p> <urn:o> .");
-    auto unrelated = DatasetStore::begin_graph_edits(path);
+    auto unrelated = DatasetStore::begin_graph_edits(path, 1024 * 1024);
     require_error<std::logic_error>([&] { unrelated.view(); }, "graph edit mode cannot expose a read view");
     insert(unrelated, "<urn:b>", "<urn:other> <urn:p> <urn:o> .");
     unrelated.commit();
     require_error([&] { strict.commit(); }, "normal transactions still require the complete catalog to match");
 
-    auto bad = DatasetStore::begin_graph_edits(path);
+    auto bad = DatasetStore::begin_graph_edits(path, 1024 * 1024);
     std::istringstream forbidden("DELETE WHERE { ?s ?p ?o }");
     require_error<std::logic_error>([&] { bad.apply_sparql(forbidden); }, "graph edit mode cannot execute SPARQL");
-    auto replaced = DatasetStore::begin_graph_edits(path);
+    auto replaced = DatasetStore::begin_graph_edits(path, 1024 * 1024);
     insert(replaced, "<urn:a>", "<urn:stale> <urn:p> <urn:o> .");
     auto drop = DatasetStore::begin(path);
     std::istringstream replace("DROP GRAPH <urn:a>; CREATE GRAPH <urn:a>");
@@ -1780,9 +1780,9 @@ void managed_parallel_graph_edits() {
         crash_at(stage, [&] {
             auto hook = triplebit::detail::recovery_test_hook;
             triplebit::detail::recovery_test_hook = nullptr;
-            auto stale = DatasetStore::begin_graph_edits(path);
+            auto stale = DatasetStore::begin_graph_edits(path, 1024 * 1024);
             insert(stale, "<urn:a>", "<urn:after> <urn:p> <urn:o> .");
-            auto other = DatasetStore::begin_graph_edits(path);
+            auto other = DatasetStore::begin_graph_edits(path, 1024 * 1024);
             insert(other, "<urn:b>", stage == RecoveryStage::DatasetBeforePublish ?
                 "<urn:ack-before> <urn:p> <urn:o> ." : "<urn:ack-after> <urn:p> <urn:o> .");
             other.commit();
@@ -2069,7 +2069,7 @@ void managed_shared_blanks() {
         }
     }
     require(physical.starts_with("_:"), "imported subject is stored as a blank node");
-    auto raw = DatasetStore::begin(root);
+    auto raw = DatasetStore::begin_graph_edits(root, 1024 * 1024);
     std::istringstream collision(physical + " <original> <a> .");
     require(raw.apply("<b>", collision, Store::Edit::Insert) == 1 && raw.commit().inserted == 1,
             "a local raw label can spell the storage encoding of a different node");
@@ -2085,7 +2085,7 @@ void managed_shared_blanks() {
     require(update("DELETE { GRAPH <b> { ?s <original> <a> } } WHERE { GRAPH <a> { ?s <original> <a> } }").deleted == 1,
             "a blank bound by a different graph can delete exactly its own target triple");
     require(!DatasetStore::open(root).ask(connected), "the similarly spelled local node does not satisfy the join");
-    auto local = DatasetStore::begin(root);
+    auto local = DatasetStore::begin_graph_edits(root, 1024 * 1024);
     std::istringstream remove_collision(physical + " <original> <a> .");
     require(local.apply("<b>", remove_collision, Store::Edit::Delete) == 1 && local.commit().deleted == 1,
             "raw deletion resolves the escaped local label after reopening");

@@ -502,10 +502,13 @@ public:
     // Raw edits to existing graphs only: no view or SPARQL. Commit validates
     // every touched graph, including no-op edits, and preserves unrelated
     // commits. Each transaction belongs to one caller; allocate one per writer.
-    static Transaction begin_graph_edits(const std::filesystem::path& directory);
+    // A nonzero workspace opens each edited graph through its disk index
+    // under that per-graph workspace instead of loading the base into memory.
+    static Transaction begin_graph_edits(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
 
 private:
-    static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits);
+    static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
+                                       std::size_t graph_workspace = 0);
 };
 
 class DatasetStore::Transaction {
