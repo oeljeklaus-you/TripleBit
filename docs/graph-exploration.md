@@ -53,3 +53,20 @@ are not equivalent to unreachable. IRI and blank-node endpoints are
 allowed; literals are not traversed. An existing node for a zero-edge path
 is a subject or object in the chosen graph scope, regardless of predicate
 and direction because no edge is taken. HTTP and workbench are S6b.
+
+## S6a acceptance evidence
+
+- [Neighbor implementation](https://github.com/oeljeklaus-you/TripleBit/commit/4b0e9405048b73f0436cbb3e0ff1b7a6877472fa)
+  and [shortest-path implementation](https://github.com/oeljeklaus-you/TripleBit/commit/f559c2eca69387e478ba5aae43ad8f1e019109cf).
+- The [feature-revision CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46854921493)
+  validates the command and engine checks independently of the local tests.
+- [Command regressions](../tests/command_surface.py) cover default/named/all
+  scope, direction and predicate filtering, lexical terms, loops, high
+  degree, ties, cross-graph paths, unreachable nodes and both search limits.
+  The [engine test](../tests/engine.cpp) also keeps an old dataset open
+  across an atomic multi-graph write and checks that old and new reads
+  use their respective RDF edges.
+
+This gate covers read-only C++ and CLI on a single committed dataset.
+It does not claim a disk-bounded managed loader, path enumeration, weighted
+paths, HTTP/workbench integration or general graph analytics.

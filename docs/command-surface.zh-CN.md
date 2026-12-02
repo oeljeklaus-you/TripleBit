@@ -25,6 +25,7 @@
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | 从同一托管快照返回有界的一跳 RDF 边，可按图与谓词筛选。 |
+| `dataset-health` | `triplebit dataset-health data` | 只读检查同一提交目录、快照元数据及 WAL 头，输出 JSON 就绪状态。数据完整性用 dataset-verify。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数。一次打开一张图。 |
 | `dataset-analyze` | `triplebit dataset-analyze data` | 逐图生成优化器统计，输出各图谓词计数之和；不发布新目录代次。执行时需暂停同目录的写入。 |
 | `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL，成功时输出验证过的图数。不修改目录，不检查已废弃文件。 |

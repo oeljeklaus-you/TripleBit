@@ -80,6 +80,16 @@ path. A checkpoint merges committed WAL into the base snapshot; monitor
 
 ### Managed datasets
 
+Use `bin/triplebit dataset-health data/managed` for a read-only metadata
+probe. Success exits 0 and returns a single JSON `ready` record with the
+graph, named graph, and committed WAL segment counts. A failed probe
+returns `not_ready` on stdout, diagnostics on stderr, and exits 1.
+It pins one published catalog and checks graph file identity, index
+headers and footers, and committed WAL headers, without loading graph
+payloads or replaying transactions. A healthy probe is not an integrity
+or recovery guarantee: use `dataset-verify` to validate full contents.
+Cost grows with the number of referenced components, not triple count.
+
 ```sh
 bin/triplebit dataset-backup data/managed backup-001
 bin/triplebit dataset-backup-verify backup-001

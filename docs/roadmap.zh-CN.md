@@ -72,9 +72,9 @@ LICENSE。商用分发或宣称复用权利前，先核对原始实现来源、�
 
 ## 下一个研发任务
 
-S6a 已有[一跳邻居查询和有界无权最短路径](graph-exploration.md)，
-可区分不可达和因预算未查完。核对 S6a 验收证据后回到 L3 恢复与运维。已有[托管备份只读预检](operations.md#managed-datasets)，
-下一步是恢复演练、健康状态和维护进度。沿原百万/千万规模测量并优化检查点
+S6a 的[一跳邻居查询与有界最短路径](graph-exploration.md#s6a-acceptance-evidence)已有命令及引擎验收证据。
+L3 已有[托管元数据健康检查与备份预检](operations.md#managed-datasets)，
+下一步是完成恢复演练、服务就绪检查和维护进度。沿原百万/千万规模测量并优化检查点
 读长尾和小事务吞吐，不放宽持久性。详见 [L2 验收与未涵盖范围](l2-acceptance.md)。
 
 知识图谱以 RDF 存储和 SPARQL 为底座，补齐图探索、失败整笔回滚的 SHACL 校验，

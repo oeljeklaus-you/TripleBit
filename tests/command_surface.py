@@ -97,6 +97,8 @@ def checked(binary, root):
 
     run("dataset-create", "data")
     assert run("dataset-list", "data") == "DEFAULT\n"
+    assert json.loads(run("dataset-health", "data")) == {
+        "status": "ready", "check": "metadata", "graphs": 1, "named_graphs": 0, "wal_segments": 0}
     assert run("dataset-info", "data") == "graph\ttriples\twal_segments\nDEFAULT\t0\t0\n"
     assert run("dataset-verify", "data") == "verified\t1 graphs\n"
     root.joinpath("loaded.nt").write_text(a, encoding="utf-8")
@@ -167,6 +169,9 @@ def checked(binary, root):
     assert {n: row[0] for n, row in rows.items()} == {
         "DEFAULT": 1, "<urn:added>": 1, "<urn:empty>": 0, "<urn:g>": 1}
     assert rows["DEFAULT"][1] > 0
+    expected_health = {"status": "ready", "check": "metadata", "graphs": 4, "named_graphs": 3,
+                       "wal_segments": sum(row[1] for row in rows.values())}
+    assert json.loads(run("dataset-health", "data")) == expected_health
     assert run("dataset-verify", "data") == "verified\t4 graphs\n"
     assert {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file()} == files
 
@@ -178,7 +183,25 @@ def checked(binary, root):
     assert run("dataset-list", "data").splitlines()[0] == "DEFAULT"
     for command in ("dataset-info", "dataset-verify"):
         assert not run(command, "data", code=1, error="triplebit:")
+    not_ready = {"status": "not_ready", "check": "metadata"}
+    assert json.loads(run("dataset-health", "data", code=1, error="open WAL transaction")) == not_ready
     hidden.rename(segment)
+
+    original_segment = files[segment.name]
+    segment.write_bytes(original_segment[:8])
+    assert json.loads(run("dataset-health", "data", code=1, error="triplebit:")) == not_ready
+    segment.write_bytes(original_segment[:-1] + bytes([original_segment[-1] ^ 1]))
+    # Header checks are not payload verification; verify separately detects the damage.
+    assert json.loads(run("dataset-health", "data")) == expected_health
+    assert not run("dataset-verify", "data", code=1, error="triplebit:")
+    segment.write_bytes(original_segment)
+
+    base = next(p for p in head.parent.glob("*.tb") if p.name.encode() in files["HEAD"])
+    base.write_bytes(files[base.name][:-8])
+    assert json.loads(run("dataset-health", "data", code=1, error="disk index")) == not_ready
+    base.write_bytes(files[base.name])
+    assert json.loads(run("dataset-health", "data")) == expected_health
+    assert {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file()} == files
     assert run("dataset-verify", "data") == "verified\t4 graphs\n"
     run("dataset-checkpoint", "data")
     assert all(line.endswith("\t0") for line in run("dataset-info", "data").splitlines()[1:])

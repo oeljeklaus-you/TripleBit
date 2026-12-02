@@ -455,6 +455,11 @@ public:
     static std::vector<std::string> list_graphs(const std::filesystem::path& directory);
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
+    struct Health {
+        std::size_t graphs = 0, named_graphs = 0, wal_segments = 0;
+    };
+    // Check one pinned catalog and its component metadata, without reading RDF payloads.
+    static Health health(const std::filesystem::path& directory);
     // Update optional planner statistics for each committed graph. Returns
     // the sum of per-graph predicate counts; does not publish a new catalog.
     static std::size_t analyze(const std::filesystem::path& directory);

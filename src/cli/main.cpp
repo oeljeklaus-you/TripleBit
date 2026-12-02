@@ -30,6 +30,7 @@ void usage(std::ostream& out) {
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir>\n"
+        << "  triplebit dataset-health <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>]\n"
@@ -964,6 +965,16 @@ int main(int argc, char** argv) {
             triplebit::ShortestPathOptions options;
             options.traversal = neighbor_options(argc, argv, 5, &options.max_hops);
             print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));
+        } else if (command == "dataset-health" && argc == 3) {
+            triplebit::DatasetStore::Health health;
+            try {
+                health = triplebit::DatasetStore::health(argv[2]);
+            } catch (const std::exception&) {
+                std::cout << "{\"status\":\"not_ready\",\"check\":\"metadata\"}\n";
+                throw;
+            }
+            std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
+                      << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments << "}\n";
         } else if (command == "dataset-info" && argc == 3) {
             const auto graphs = triplebit::DatasetStore::info(argv[2]);
             std::cout << "graph\ttriples\twal_segments\n";

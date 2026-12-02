@@ -820,6 +820,7 @@ struct Snapshot {
                                     std::vector<JournalBatch>& batches);
     static Id add_disk_term(Graph& graph, const std::string& term);
     static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
+    static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
     static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
@@ -838,28 +839,42 @@ struct Snapshot {
                                     std::size_t memory_budget = 0);
 };
 
+struct WalHeader {
+    bool canonical;
+    std::uint64_t batches;
+};
+
+std::pair<File, std::uint64_t> open_wal_segment(const std::filesystem::path& segment) {
+    Descriptor fd(::open(segment.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                  "open WAL transaction");
+    struct stat info {};
+    if (::fstat(fd.get(), &info) != 0) io_error("stat WAL transaction");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular WAL transaction");
+    return {stream(fd, "rb"), static_cast<std::uint64_t>(info.st_size)};
+}
+
+WalHeader read_wal_header(Reader& input, std::uint64_t size, const Journal& journal, std::uint64_t sequence) {
+    std::array<char, wal_magic.size()> header{};
+    input.bytes(header.data(), header.size());
+    const std::string_view type(header.data(), header.size());
+    const bool canonical = type == wal_magic;
+    if ((journal.identity && !canonical) || (!canonical && type != legacy_wal_magic)) invalid("invalid WAL header");
+    if (canonical && (input.number<std::uint64_t>() != journal.generation.size() ||
+                      input.text(journal.generation.size()) != journal.generation)) {
+        invalid("WAL transaction belongs to a different snapshot");
+    }
+    if (input.number<std::uint64_t>() != sequence) invalid("invalid WAL sequence");
+    const auto batches = input.number<std::uint64_t>();
+    if (batches == 0 || batches > size / 10) invalid("invalid WAL batch count");
+    return {canonical, batches};
+}
+
 template<class Apply>
 void replay_journal(const Journal& journal, Apply apply) {
     for (const auto& [sequence, segment] : journal.segments) {
-        Descriptor fd(::open(segment.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
-                      "open WAL transaction");
-        struct stat info {};
-        if (::fstat(fd.get(), &info) != 0) io_error("stat WAL transaction");
-        if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular WAL transaction");
-        auto file = stream(fd, "rb");
-        Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
-        std::array<char, wal_magic.size()> header{};
-        input.bytes(header.data(), header.size());
-        const std::string_view type(header.data(), header.size());
-        const bool canonical = type == wal_magic;
-        if ((journal.identity && !canonical) || (!canonical && type != legacy_wal_magic)) invalid("invalid WAL header");
-        if (canonical && (input.number<std::uint64_t>() != journal.generation.size() ||
-                          input.text(journal.generation.size()) != journal.generation)) {
-            invalid("WAL transaction belongs to a different snapshot");
-        }
-        if (input.number<std::uint64_t>() != sequence) invalid("invalid WAL sequence");
-        const auto batches = input.number<std::uint64_t>();
-        if (batches == 0 || batches > static_cast<std::uint64_t>(info.st_size) / 10) invalid("invalid WAL batch count");
+        auto [file, bytes] = open_wal_segment(segment);
+        Reader input(file.get(), bytes);
+        const auto [canonical, batches] = read_wal_header(input, bytes, journal, sequence);
         for (std::uint64_t i = 0; i < batches; ++i) {
             const auto tag = input.number<std::uint8_t>();
             if (tag != 1 && tag != 2) invalid("unknown WAL operation");
@@ -1972,13 +1987,18 @@ std::uint64_t Snapshot::apply_disk(Graph& graph, std::istream& input, Store::Edi
     return changed;
 }
 
-Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal) {
+std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(const std::filesystem::path& path) {
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot");
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat snapshot");
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular file");
     auto disk = std::make_shared<Graph::Disk>(fd.get(), static_cast<std::uint64_t>(info.st_size));
     fd.release();
+    return disk;
+}
+
+Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal) {
+    auto disk = open_disk_layout(path);
     if (!journal.identity) {
         // A v4 dictionary may encode aliases as different IDs. Check it
         // without materializing the graph so compatible v4 files remain usable.
@@ -2594,6 +2614,29 @@ std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::p
         graphs.push_back({name, graph.size(), entry.segments.size()});
     }
     return graphs;
+}
+
+DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    Health result{head.graphs.size(), head.graphs.size() - 1, 0};
+    for (const auto& [name, entry] : head.graphs) {
+        if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
+        detail::Snapshot::open_disk_layout(detail::dataset_base(root, entry));
+        const detail::Journal journal{root, detail::identity_generation(entry.identity), entry.identity, {}};
+        std::uint64_t sequence = 0;
+        for (const auto& segment : entry.segments) {
+            auto [file, size] = detail::open_wal_segment(root / segment);
+            detail::Reader input(file.get(), size);
+            detail::read_wal_header(input, size, journal, ++sequence);
+        }
+        if (entry.segments.size() > std::numeric_limits<std::size_t>::max() - result.wal_segments) {
+            throw std::length_error("dataset WAL segment count overflow");
+        }
+        result.wal_segments += entry.segments.size();
+    }
+    return result;
 }
 
 std::size_t DatasetStore::analyze(const std::filesystem::path& directory) {
