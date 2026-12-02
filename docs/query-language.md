@@ -698,6 +698,32 @@ have no N-Quads statement), or `turtle` for the default graph alone. All
 three use full RDF term spellings and keep shared blank node identities
 across the managed graphs.
 
+### Run one explicit managed transaction
+
+Write one statement per line; blank lines and whole-line comments are allowed:
+
+```text
+BEGIN
+SPARQL edits.ru
+QUERY staged-check.rq
+COMMIT
+```
+
+Run `triplebit dataset-transaction data edits.txn --timeout-ms 5000`.
+Use `-` as the script path for stdin. The SPARQL and QUERY operands
+are local file paths relative to the current working directory, not stdin.
+Use `--load-source '<iri>' triples.nt` to supply each explicitly mapped
+LOAD source, as with `dataset-update`. The timeout is per QUERY evaluation
+and does not cover building the staged in-memory view, updates or commit.
+
+Queries see changes staged by earlier statements in default and named
+graphs. Preview results stream to stdout even if the script later rolls
+back or fails. Only a successful exit after COMMIT confirms publication;
+ROLLBACK discards staged writes. Any error before commit, including a
+trailing command after the terminal statement or an incomplete script,
+aborts without publication. A conflicting writer aborts the stale
+transaction; start a new transaction to retry.
+
 ### Import RDF documents
 
 Install the optional RDF parser with `python3 -m pip install './python[rdf]'`.

@@ -36,6 +36,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
+        << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir>\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -388,6 +389,112 @@ void transaction(const char* path, std::istream& script, const QueryOptions& opt
     }
 }
 
+using LocalSources = std::map<std::string, std::string, std::less<>>;
+
+struct ManagedWriteOptions {
+    LocalSources documents;
+    std::chrono::milliseconds timeout{};
+};
+
+ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
+    ManagedWriteOptions options;
+    for (int i = 4; i < argc;) {
+        const std::string_view option = argv[i];
+        if (option == "--load-source" && i + 2 < argc) {
+            if (!options.documents.emplace(argv[i + 1], argv[i + 2]).second)
+                throw std::invalid_argument("duplicate LOAD source");
+            i += 3;
+        } else if (transaction && option == "--timeout-ms" && i + 1 < argc && options.timeout.count() == 0) {
+            using namespace std::chrono;
+            constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
+            options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
+            i += 2;
+        } else {
+            throw std::invalid_argument(transaction ? "expected --load-source '<iri>' <triples.nt> or --timeout-ms <N>"
+                                                    : "expected --load-source '<iri>' <triples.nt>");
+        }
+    }
+    return options;
+}
+
+void apply_managed_update(triplebit::DatasetStore::Transaction& tx, std::istream& request,
+                          const LocalSources& documents) {
+    tx.apply_sparql(request, [&](std::string_view iri) {
+        const auto it = documents.find(iri);
+        if (it == documents.end()) throw std::runtime_error("unmapped LOAD source: " + std::string(iri));
+        std::ifstream input(it->second, std::ios::binary);
+        if (!input) throw std::runtime_error("cannot open LOAD source: " + it->second);
+        return triplebit::Store::build(input);
+    });
+}
+
+void print_query(const triplebit::Dataset& store, const triplebit::Query& query,
+                 std::size_t threads, std::stop_token stop) {
+    using Form = triplebit::Query::Form;
+    switch (query.form) {
+        case Form::Ask: std::cout << (store.ask(query, threads, stop) ? "true" : "false") << '\n'; break;
+        case Form::Construct: store.construct(query, print_triple, threads, stop); break;
+        case Form::Describe: store.describe(query, print_triple, threads, stop); break;
+        case Form::Select: store.select(query, print_row, threads, stop); break;
+    }
+}
+
+void dataset_transaction(const char* path, std::istream& script, const ManagedWriteOptions& options) {
+    std::optional<triplebit::DatasetStore::Transaction> active;
+    std::optional<bool> commit;
+    std::string line;
+    std::size_t line_number = 0;
+    while (std::getline(script, line)) {
+        ++line_number;
+        try {
+            std::string_view text(line);
+            constexpr std::string_view whitespace = " \t\r";
+            const auto first = text.find_first_not_of(whitespace);
+            if (first == text.npos || text[first] == '#') continue;
+            text = text.substr(first, text.find_last_not_of(whitespace) - first + 1);
+            if (commit) throw std::invalid_argument("unexpected statement after COMMIT or ROLLBACK");
+            if (!active) {
+                if (text != "BEGIN") throw std::invalid_argument("transaction script must start with BEGIN");
+                active.emplace(triplebit::DatasetStore::begin(path));
+                continue;
+            }
+            if (text == "COMMIT" || text == "ROLLBACK") {
+                commit = text == "COMMIT";
+                continue;
+            }
+            const auto separator = text.find_first_of(whitespace);
+            const auto command = text.substr(0, separator);
+            if (separator == text.npos || (command != "SPARQL" && command != "QUERY"))
+                throw std::invalid_argument("expected SPARQL <file>, QUERY <file>, COMMIT or ROLLBACK");
+            const auto file = text.substr(text.find_first_not_of(whitespace, separator));
+            if (file == "-") throw std::invalid_argument("transaction statements require a local file path");
+            with_input(file, [&](std::istream& input) {
+                if (command == "SPARQL") {
+                    apply_managed_update(*active, input, options.documents);
+                } else {
+                    const auto query = triplebit::parse_query(input);
+                    const auto view = active->view();
+                    with_deadline(options.timeout, [&](std::stop_token stop) { print_query(view, query, 1, stop); });
+                    std::cout.flush();
+                    if (!std::cout) throw std::runtime_error("output write failed");
+                }
+            });
+        } catch (const std::exception& error) {
+            throw std::runtime_error("transaction script line " + std::to_string(line_number) + ": " + error.what());
+        }
+    }
+    // Do not publish on COMMIT until all input has been validated.
+    if (!script.eof() || script.bad()) throw std::runtime_error("read transaction script failed");
+    if (!commit) throw std::invalid_argument("transaction script must end with COMMIT or ROLLBACK");
+    if (*commit) {
+        const auto result = active->commit();
+        std::cerr << "committed: deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+    } else {
+        active->rollback();
+        std::cerr << "rolled back\n";
+    }
+}
+
 struct ProtocolResult {
     const char* media;
     std::size_t workspace;
@@ -547,25 +654,16 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-export" && argc == 4) {
             export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
         } else if (command == "dataset-update" && argc >= 4) {
-            std::map<std::string, std::string, std::less<>> documents;
-            for (int i = 4; i < argc; i += 3) {
-                if (i + 2 >= argc || std::string_view(argv[i]) != "--load-source")
-                    throw std::invalid_argument("expected --load-source '<iri>' <triples.nt>");
-                if (!documents.emplace(argv[i + 1], argv[i + 2]).second)
-                    throw std::invalid_argument("duplicate LOAD source");
-            }
+            const auto options = managed_write_options(argc, argv, false);
             with_input(argv[3], [&](std::istream& request) {
                 auto tx = triplebit::DatasetStore::begin(argv[2]);
-                tx.apply_sparql(request, [&](std::string_view iri) {
-                    const auto it = documents.find(iri);
-                    if (it == documents.end()) throw std::runtime_error("unmapped LOAD source: " + std::string(iri));
-                    std::ifstream input(it->second, std::ios::binary);
-                    if (!input) throw std::runtime_error("cannot open LOAD source: " + it->second);
-                    return triplebit::Store::build(input);
-                });
+                apply_managed_update(tx, request, options.documents);
                 const auto result = tx.commit();
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });
+        } else if (command == "dataset-transaction" && argc >= 4) {
+            const auto options = managed_write_options(argc, argv, true);
+            with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto memory = query_options(argc, argv, 3, false).memory;
             const auto count = triplebit::DatasetStore::checkpoint(argv[2], memory);
@@ -728,14 +826,8 @@ int main(int argc, char** argv) {
                                     std::cerr << "algebra_operator_estimates=unavailable algebra_operator_rows=unavailable\n";
                             }
                             print_profile(std::cerr, query, profile);
-                        } else if (query.form == triplebit::Query::Form::Ask) {
-                            std::cout << (store.ask(query, threads, stop) ? "true" : "false") << '\n';
-                        } else if (query.form == triplebit::Query::Form::Construct) {
-                            store.construct(query, print_triple, threads, stop);
-                        } else if (query.form == triplebit::Query::Form::Describe) {
-                            store.describe(query, print_triple, threads, stop);
                         } else {
-                            store.select(query, print_row, threads, stop);
+                            print_query(store, query, threads, stop);
                         }
                     });
                 }

@@ -1,5 +1,6 @@
 """Check the documented public CLI against help, dispatch and real operations."""
 import re
+import select
 import subprocess
 import sys
 import tempfile
@@ -152,6 +153,72 @@ def checked(binary, root):
     assert run("dataset-verify", "restored-data") == "verified\t4 graphs\n"
     assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
         "dataset-query", "data", "-", data=graph_list)
+
+    run("dataset-create", "tx-data")
+    root.joinpath("staged changes.ru").write_text(
+        """CREATE GRAPH <urn:empty>; INSERT DATA {
+            <urn:s> <urn:p> <urn:o> . GRAPH <urn:left> { <urn:s> <urn:p> <urn:x> }
+        }; LOAD <urn:source> INTO GRAPH <urn:right>""", encoding="utf-8")
+    staged = """ASK {
+        <urn:s> <urn:p> <urn:o> .
+        GRAPH <urn:left> { <urn:s> <urn:p> <urn:x> }
+        GRAPH <urn:right> { <urn:a> <urn:label> "alpha" }
+    }"""
+    root.joinpath("staged.rq").write_text(staged, encoding="utf-8")
+    root.joinpath("invalid.ru").write_text("INVALID", encoding="utf-8")
+    steps = "BEGIN\nSPARQL staged changes.ru\nQUERY staged.rq\n"
+    tx_head = root / "tx-data" / "HEAD"
+    before = tx_head.read_bytes()
+
+    def txn(script, **kw):
+        return run("dataset-transaction", "tx-data", "-", "--load-source", "<urn:source>",
+                   "loaded.nt", data=script, **kw)
+
+    assert txn(steps + "ROLLBACK\n", diagnostics=("rolled back",)) == "true\n"
+    assert tx_head.read_bytes() == before
+    assert txn(steps + "SPARQL invalid.ru\nCOMMIT\n", code=1,
+               error="transaction script line 4:") == "true\n"
+    txn(steps + "COMMIT\nQUERY staged.rq\n", code=1, error="unexpected statement after COMMIT")
+    txn(steps, code=1, error="must end with COMMIT or ROLLBACK")
+    txn("BEGIN\nQUERY -\nCOMMIT\n", code=1, error="require a local file path")
+    assert tx_head.read_bytes() == before
+    assert run("dataset-query", "tx-data", "-", data=staged) == "false\n"
+
+    root.joinpath("many.ru").write_text("INSERT DATA { " + " ".join(
+        f"<urn:row:{n}> <urn:many> <urn:val> ." for n in range(512)) + " }", encoding="utf-8")
+    root.joinpath("slow.rq").write_text(
+        "SELECT (COUNT(*) AS ?count) { ?a <urn:many> ?x . ?b <urn:many> ?y . ?c <urn:many> ?z }",
+        encoding="utf-8")
+    run("dataset-transaction", "tx-data", "-", "--timeout-ms", "2", code=1,
+        error="query timed out", data="BEGIN\nSPARQL many.ru\nQUERY slow.rq\nCOMMIT\n")
+    assert tx_head.read_bytes() == before
+
+    # Synchronize competing processes with the flushed staged query result.
+    # No sleep or timing assumption is needed for reader isolation and conflicts.
+    with subprocess.Popen([binary, "dataset-transaction", "tx-data", "-", "--load-source",
+                           "<urn:source>", "loaded.nt"], cwd=root, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as writer:
+        try:
+            writer.stdin.write(steps)
+            writer.stdin.flush()
+            assert select.select([writer.stdout], [], [], 10)[0], "staged preview did not arrive"
+            assert writer.stdout.readline() == "true\n"
+            assert run("dataset-query", "tx-data", "-", data=staged) == "false\n"
+            run("dataset-update", "tx-data", "-", data="INSERT DATA { <urn:other> <urn:p> <urn:o> }")
+            competing = tx_head.read_bytes()
+            out, err = writer.communicate("COMMIT\n", timeout=10)
+            assert writer.returncode == 1 and "dataset" in err and "changed" in err, (out, err)
+            assert tx_head.read_bytes() == competing
+            assert run("dataset-query", "tx-data", "-", data=staged) == "false\n"
+        finally:
+            if writer.poll() is None:
+                writer.kill()
+                writer.wait(timeout=10)
+
+    assert txn(steps + "COMMIT\n# accepted trailing comment\n", diagnostics=("committed:",)) == "true\n"
+    assert run("dataset-query", "tx-data", "-", data=staged) == "true\n"
+    assert run("dataset-list", "tx-data") == "DEFAULT\n<urn:empty>\n<urn:left>\n<urn:right>\n"
+    assert run("dataset-verify", "tx-data") == "verified\t4 graphs\n"
 
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
