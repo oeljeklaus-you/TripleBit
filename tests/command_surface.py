@@ -100,6 +100,10 @@ def checked(binary, root):
     plan = run("dataset-explain", "data", "-", data=cross_graph)
     assert "scope=managed-dataset query_executed=false" in plan and "strategy=algebra" in plan
     assert run("dataset-query", "data", "-", "--format", "csv", data=cross_graph) == "s,value\nurn:x,urn:z\n"
+    xml = run("dataset-query", "data", "-", "--format", "xml", data=cross_graph)
+    assert '<binding name="value"><uri>urn:z</uri></binding>' in xml
+    run("dataset-query", "data", "-", "--format", "xml", code=1, error="requires SELECT or ASK",
+        data="CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }")
     run("dataset-query", "data", "-", "--format", "csv", data="ASK {}", code=1, error="requires SELECT")
     run("dataset-profile", "data", "-", "--format", "csv", data=cross_graph, code=1, error="unexpected")
     assert "algebra_operator_estimates=unavailable" in plan and plan.count("operator=named-graph\n") == 2

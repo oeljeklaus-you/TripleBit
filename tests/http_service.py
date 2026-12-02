@@ -294,6 +294,10 @@ def result_formats(binary, directory):
         ns = {"r": "http://www.w3.org/2005/sparql-results#"}
         xml = ElementTree.fromstring(body)
         assert selected == xml_media and xml.tag == "{" + ns["r"] + "}sparql"
+        for opts in ([], ["--memory-mib", "1"]):
+            command = [binary, "query", str(db), "-", "--format", "xml", *opts]
+            cli = subprocess.run(command, input=query.encode(), check=True, capture_output=True)
+            assert cli.stdout == body, (command, cli.stdout, body)
         assert [node.attrib["name"] for node in xml.findall("r:head/r:variable", ns)] == ["s", "label", "unbound"]
         xml_rows = [{entry.attrib["name"]: entry[0] for entry in node}
                     for node in xml.findall("r:results/r:result", ns)]
@@ -310,6 +314,9 @@ def result_formats(binary, directory):
             result = ElementTree.fromstring(payload)
             assert fmt == xml_media and result.find("r:boolean", ns).text == expected
             assert not result.findall("r:head/r:variable", ns)
+            cli = subprocess.run([binary, "query", str(db), "-", "--format", "xml"],
+                                 input=q.encode(), check=True, capture_output=True)
+            assert cli.stdout == payload
         empty = ElementTree.fromstring(ask("SELECT ?s { ?s <urn:absent> ?x }", xml_media)[1])
         assert empty.find("r:results", ns) is not None and not empty.findall("r:results/r:result", ns)
         try:

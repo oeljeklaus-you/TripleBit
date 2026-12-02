@@ -688,7 +688,11 @@ It matches the HTTP CSV encoding for the same result order. Use ORDER BY
 when comparing order. CSV omits datatypes and language tags and cannot
 distinguish an unbound cell from an empty literal; the existing default
 output is unchanged. ASK, graph results and diagnostics do not take this
-option.
+option. For SELECT and ASK, `--format xml` streams UTF-8
+[SPARQL Results XML](https://www.w3.org/TR/rdf-sparql-XMLres/) with the same
+bindings or boolean as HTTP XML. It preserves datatype and language tags.
+An XML 1.0 unrepresentable value aborts with a nonzero exit; as with a
+timeout, discard any partial CLI stream from a failed command.
 
 For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
 without executing the query, or `triplebit dataset-profile data join.rq`
