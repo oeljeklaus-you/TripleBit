@@ -16,7 +16,7 @@ graph execution. Their data models and query languages differ.
 
 Complete the native single-node RDF workflow before resuming S4 retrieval
 index and benchmark work. Implementation order: **L0 → L1 → L2 → L3 → S5 →
-S6 → L4 → S4**. Existing S1–S3, v0.2 and P0–P5 acceptance records remain
+S6 → L4 → S4 → A1**. Existing S1–S3, v0.2 and P0–P5 acceptance records remain
 valid. S5 and S6 keep their original requirements and run earlier; S4
 keeps its original requirements and existing work. Proposed command names
 below are not yet supported interfaces.
@@ -47,6 +47,40 @@ Document their tested support explicitly; remote `SERVICE` and unrestricted
 network `LOAD`, full SHACL Core, and broad RDFS/OWL reasoning are not implied by
 passing the core gate. Preserve explicit source mapping for local `LOAD`; keep
 the existing trusted-local HTTP deployment boundary.
+
+## AI integration: grounded evidence retrieval (after S4)
+
+**A1 · Local evidence retrieval for agents.** Expose one model-independent
+read-only `retrieve()` contract through Python and local HTTP, building on
+the validated standalone database and S4. Reuse the existing lexical,
+vector and hybrid retrieval with bounded graph expansion. Accept an
+optional caller-provided embedding; do not require an LLM or an external
+embedding service. Keep the current trusted-local deployment boundary.
+
+- **Scope before ranking:** Select an explicit dataset/graph scope and
+  apply structured eligibility conditions using supported query templates
+  before top-k truncation. Resolve index hits, edge evidence and source
+  metadata from one committed dataset generation. Unsupported filters and
+  scope mismatches return explicit errors, never an unfiltered fallback.
+- **Stable evidence contract:** Return ranked resource IRIs, matched text
+  or span when available, retrieval scores/ranks, graph identifiers,
+  original RDF edges and bounded paths, and the read generation. Return
+  persisted source identifiers/links, document version and passage
+  location when provided at ingest; mark missing provenance explicitly
+  and never invent citations. Return an empty result when no evidence
+  qualifies. Bound result size, traversal depth and execution time.
+- **Acceptance:** On a reproducible, domain-neutral fixture with labeled
+  sources, two named graphs and a document replacement/deletion, verify
+  Python/HTTP parity, scope before top-k, exact citation and path fidelity,
+  explicit missing provenance, empty results, invalid-filter rejection,
+  and generation consistency across updates and reopening. Publish the
+  tested commit, runnable commands, and raw results for vector-only,
+  lexical+vector, and lexical+vector+graph filtering/expansion on the same
+  queries; report eligibility errors, Recall@10, citation correctness
+  and end-to-end p95. Preserve S4's separate exact-scale acceptance.
+  A thin read-only MCP adapter can be evaluated after the API is stable;
+  arbitrary model-generated SPARQL writes and an agent framework are not
+  part of A1.
 
 ## Roadmap after v0.1.0
 
