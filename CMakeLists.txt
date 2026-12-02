@@ -46,6 +46,12 @@ if(BUILD_TESTING)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
     add_test(NAME engine COMMAND triplebit_tests)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME command_surface
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
+                         "$<TARGET_FILE:triplebit>")
+    endif()
 endif()
 
 include(GNUInstallDirs)

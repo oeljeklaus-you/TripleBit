@@ -11,7 +11,7 @@ TripleBit 是嵌入式 C++20 RDF 数据库。Apache Jena TDB2 用于对照 RDF�
 v0.2 和 P0–P5 已有验收。S5、S6 保持原标准并前移，S4 保留已有成果及原验收要求。
 下文所列的拟新增能力不代表已可使用。
 
-依据：[CLI 源码](../src/cli/main.cpp)、[查询与事务](query-language.md)、
+依据：[命令与能力清单](command-surface.zh-CN.md)、 [CLI 源码](../src/cli/main.cpp)、[查询与事务](query-language.md)、
 [HTTP 协议](http.md)、[运维](operations.md)和[一致性清单](sparql-conformance.md)。
 对照 [Jena TDB2/Fuseki 工具](https://jena.apache.org/documentation/tdb2/tdb2_cmds.html)、
 [Jena SHACL](https://jena.apache.org/documentation/shacl/) 和

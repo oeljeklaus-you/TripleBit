@@ -1,0 +1,112 @@
+"""Check the documented public CLI against help, dispatch and real operations."""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def checked(binary, root):
+    seen = set()
+
+    def run(*args, data=None, code=0, error=None):
+        p = subprocess.run([binary, *args], input=data, text=True, capture_output=True,
+                           cwd=root, timeout=30)
+        assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
+        if error is not None:
+            assert error in p.stderr, (args, p.stderr)
+        if code == 0:
+            seen.add(args[0])
+        return p.stdout
+
+    help_text = run("--help")
+    assert run("-h") == help_text
+    public = set(re.findall(r"^  triplebit ([a-z][a-z-]+) ", help_text, re.M))
+    assert public
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    for name in ("command-surface.md", "command-surface.zh-CN.md"):
+        rows = re.findall(r"^\| `([a-z][a-z-]+)` \|", (docs / name).read_text(encoding="utf-8"), re.M)
+        assert len(rows) == len(set(rows)), (name, "duplicate command")
+        assert public == set(rows), (name, public - set(rows), set(rows) - public)
+
+    a = '<urn:a> <urn:label> "alpha" .\n'
+    edge = '<urn:a> <urn:next> <urn:b> .\n'
+    vector = '<urn:a> <urn:vec> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .\n'
+    run("build", "-", "graph.tb", "--memory-mib", "1", data=a + edge + vector)
+    assert run("info", "graph.tb") == "triples\t3\n"
+    assert run("query", "graph.tb", "-", data="SELECT ?s { ?s <urn:label> ?o }") == "<urn:a>\n"
+    assert run("query", "graph.tb", "-", data="CONSTRUCT { ?s <urn:label> ?o } WHERE { ?s <urn:label> ?o }") == a
+    assert a in run("query", "graph.tb", "-", data="DESCRIBE <urn:a>")
+    assert run("explain", "graph.tb", "-", data="SELECT ?s { ?s <urn:label> ?o }")
+    assert run("profile", "graph.tb", "-", data="SELECT ?s { ?s <urn:label> ?o }") == "<urn:a>\n"
+    assert run("analyze", "graph.tb").startswith("analyzed\t")
+    assert run("text-search", "graph.tb", "alpha", "--predicate", "<urn:label>").startswith("<urn:a>\t")
+    assert run("vector-search", "graph.tb", "<urn:vec>", "[1,0]").startswith("<urn:a>\t")
+    assert "edge\t<urn:a>\t1\t<urn:a>\t<urn:next>\t<urn:b>" in run(
+        "hybrid-search", "graph.tb", "<urn:vec>", "[1,0]", "alpha",
+        "--text-predicate", "<urn:label>", "--expand", "<urn:next>")
+    extra = "<urn:x> <urn:p> <urn:y> .\n"
+    root.joinpath("extra.nt").write_text(extra, encoding="utf-8")
+    ask_extra = "ASK { <urn:x> <urn:p> <urn:y> }"
+    run("insert", "graph.tb", "-", data=extra)
+    assert run("query", "graph.tb", "-", data=ask_extra) == "true\n"
+    run("delete", "graph.tb", "-", data=extra)
+    assert run("query", "graph.tb", "-", data=ask_extra) == "false\n"
+    run("insert", "graph.tb", "-", data=extra)
+    run("update", "graph.tb", "extra.nt", "-", data="<urn:z> <urn:p> <urn:y> .\n")
+    assert run("query", "graph.tb", "-", data=ask_extra) == "false\n"
+    assert run("query", "graph.tb", "-", data="ASK { <urn:z> <urn:p> <urn:y> }") == "true\n"
+    run("transaction", "graph.tb", "-", data="BEGIN\nINSERT extra.nt\nROLLBACK\n")
+    assert run("query", "graph.tb", "-", data=ask_extra) == "false\n"
+    run("transaction", "graph.tb", "-", data="BEGIN\nINSERT extra.nt\nCOMMIT\n")
+    assert run("query", "graph.tb", "-", data=ask_extra) == "true\n"
+    run("sparql-update", "graph.tb", "-", data="DELETE DATA { " + extra + " }")
+    assert run("query", "graph.tb", "-", data=ask_extra) == "false\n"
+    run("checkpoint", "graph.tb")
+    run("pack", "graph.tb", "packed.tb")
+    assert run("verify", "packed.tb") == "verified\t4 triples\n"
+    run("backup", "graph.tb", "backup.tb")
+    run("restore", "backup.tb", "restored.tb")
+    assert run("verify", "restored.tb") == "verified\t4 triples\n"
+
+    run("dataset-create", "data")
+    root.joinpath("loaded.nt").write_text(a, encoding="utf-8")
+    run("dataset-update", "data", "-", "--load-source", "<urn:source>", "loaded.nt",
+        data="""CREATE GRAPH <urn:empty>; LOAD <urn:source> INTO GRAPH <urn:g>;
+                COPY GRAPH <urn:g> TO GRAPH <urn:copy>;
+                MOVE GRAPH <urn:copy> TO GRAPH <urn:moved>;
+                ADD GRAPH <urn:moved> TO GRAPH <urn:added>;
+                CLEAR GRAPH <urn:moved>; DROP GRAPH <urn:moved>;
+                INSERT DATA { <urn:x> <urn:p> <urn:y> };
+                DELETE { <urn:x> <urn:p> ?o } INSERT { <urn:x> <urn:p> <urn:z> }
+                WHERE { <urn:x> <urn:p> ?o }""")
+    graph_list = "SELECT ?g { GRAPH ?g {} } ORDER BY ?g"
+    assert run("dataset-query", "data", "-", data=graph_list).splitlines() == [
+        "<urn:added>", "<urn:empty>", "<urn:g>"]
+    assert run("dataset-query", "data", "-", data="ASK { <urn:x> <urn:p> <urn:z> }") == "true\n"
+    quads = run("dataset-export", "data", "nquads")
+    assert a.strip().replace(" .", " <urn:g> .") in quads
+    assert "<urn:empty> {\n}\n" in run("dataset-export", "data", "trig")
+    assert run("dataset-export", "data", "turtle") == "<urn:x> <urn:p> <urn:z> .\n"
+    run("dataset-checkpoint", "data")
+    run("dataset-vacuum", "data")
+    run("dataset-backup", "data", "backup-data")
+    run("dataset-restore", "backup-data", "restored-data")
+    assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
+    assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
+        "dataset-query", "data", "-", data=graph_list)
+
+    run("no-such-command", code=2, error="Usage:")
+    run("dataset-export", "data", "csv", code=1, error="triplebit:")
+    run("dataset-query", "data", "-", "--memory-mib", "1", code=1,
+        error="complete managed dataset in memory", data="ASK {}")
+    run("dataset-update", "data", "-", code=1, error="unmapped LOAD source",
+        data="INSERT DATA { <urn:lost> <urn:p> <urn:z> }; LOAD <urn:unmapped>")
+    assert run("dataset-query", "data", "-", data="ASK { <urn:lost> ?p ?o }") == "false\n"
+    assert public == seen - {"--help", "-h"}, (public - seen, seen - public)
+    print(f"{len(public)} public CLI commands, bilingual inventory and failure cases passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        checked(Path(sys.argv[1]).resolve(), Path(work))

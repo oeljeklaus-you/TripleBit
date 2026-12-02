@@ -1,0 +1,61 @@
+# 命令与能力清单
+
+[English](command-surface.md)
+
+区分单快照文件和托管数据集目录。仅列公开接口，不把内部协议工作进程当成命令。
+**已支持**指在所列模式可用，**部分支持**指仅有表中入口或格式，**计划**指当前不可用。
+
+## CLI 公开命令
+
+示例假设已安装 `triplebit`，输入为对应的本地 RDF、SPARQL 或事务文件。
+根据 `triplebit --help`，支持标准输入的参数可用 `-`。
+[自动化示例](../tests/command_surface.py)构造完整测试数据并执行下列全部命令。
+
+| 命令 | 示例 | 支持范围 |
+| --- | --- | --- |
+| `build` | `triplebit build graph.nt graph.tb --memory-mib 8` | 用 N-Triples 建单快照，可限制构建工作内存。 |
+| `pack` | `triplebit pack graph.tb packed.tb` | 把单快照重写到另一文件，使用当前格式。 |
+| `insert` | `triplebit insert graph.tb additions.nt` | 单快照原子插入 N-Triples。 |
+| `delete` | `triplebit delete graph.tb removals.nt` | 单快照原子删除匹配的 N-Triples。 |
+| `update` | `triplebit update graph.tb removals.nt additions.nt` | 原子提交增删；至多一个输入读标准输入。 |
+| `sparql-update` | `triplebit sparql-update graph.tb edit.ru` | 单个可写快照原子执行 SPARQL Update。 |
+| `transaction` | `triplebit transaction graph.tb changes.txn` | 单快照脚本支持 BEGIN、文件输入的 INSERT/DELETE/SPARQL、COMMIT/ROLLBACK，不支持脚本内 SELECT。 |
+| `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。 |
+| `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
+| `dataset-export` | `triplebit dataset-export data trig` | Turtle 只导出默认图，N-Quads 不表示空图，TriG 保留空图。 |
+| `dataset-query` | `triplebit dataset-query data query.rq` | 在内存打开完整托管数据集，不支持磁盘查询工作内存参数。 |
+| `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 |
+| `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区。 |
+| `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作。 |
+| `dataset-backup` | `triplebit dataset-backup data data.backup` | 将已提交目录备份到新路径。 |
+| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 |
+| `analyze` | `triplebit analyze graph.tb` | 为单快照生成谓词统计。 |
+| `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | 在单图视图上融合全文和向量排名，可过滤并限制扩展。 |
+| `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | 在单图视图对字面量运行 BM25。 |
+| `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | 在单图视图用精确余弦或候选预算检索。 |
+| `verify` | `triplebit verify graph.tb` | 校验单快照及已提交状态。 |
+| `backup` | `triplebit backup graph.tb graph.backup.tb` | 备份已提交单快照。 |
+| `restore` | `triplebit restore graph.backup.tb restored.tb` | 校验并恢复到新单快照路径。 |
+| `query` | `triplebit query graph.tb query.rq` | 运行 SELECT、ASK、CONSTRUCT 或出边 DESCRIBE，可显式指定命名快照。 |
+| `explain` | `triplebit explain graph.tb query.rq` | 查看单快照计划，不执行查询。 |
+| `profile` | `triplebit profile graph.tb query.rq` | 执行单快照查询并报告执行指标。 |
+| `info` | `triplebit info graph.tb` | 显示已提交三元组数，不是托管目录状态命令。 |
+
+退出码：成功为 0；缺少/未知命令或参数数量不匹配导致显示用法时为 2；操作或选项
+报错为 1，stderr 以 `triplebit:` 开头。通用 CLI 错误文本不作为机器接口。
+查询和导出结果写 stdout；写入摘要和 PROFILE 诊断可能写 stderr。
+
+## 各入口差异及缺口
+
+| 工作流 | 目前可用 | 部分支持、计划或不在范围 |
+| --- | --- | --- |
+| 图管理和增删改查 | CLI、C++ 和 HTTP/SDK 可执行 SELECT/ASK/CONSTRUCT/出边 DESCRIBE。托管图 CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD 及 INSERT/DELETE/MODIFY 用 `dataset-update` 或 C++ `DatasetStore::Transaction::apply_sparql()`。用 `SELECT ?g { GRAPH ?g {} } ORDER BY ?g` 列图。 | LOAD 通过解析器映射，CLI 须显式绑定本地来源，不任意下载远端内容；已测范围见 [SPARQL 一致性](sparql-conformance.md)。 |
+| 事务与运维 | C++ 的 `Store::begin()`、`DatasetStore::begin()` 可查看暂存数据并提交或回滚。HTTP/Python 一次更新请求对应一笔事务，例如 `client.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")`。 | 托管 CLI 暂无显式事务脚本及脚本内暂存 SELECT；HTTP/Python 暂无跨请求事务、备份恢复和健康接口。单快照诊断不等同托管目录诊断。 |
+| 导入导出 | 原生 N-Triples 建库；托管 CLI 导出 Turtle/N-Quads/TriG；安装 RDF 扩展后用 `triplebit-rdf-import data trig example.trig --binary build/triplebit` 导入。托管 Graph Store 提供 HTTP 图读写。 | SELECT 返回 TSV，或通过 Accept 请求标准 JSON；ASK 返回 JSON，图查询返回 N-Triples。Graph Store 上传支持 N-Triples 和若干扩展解析格式，不等同完整协议一致性或原生批量 RDF 导入。 |
+| 查询控制 | 快照 CLI 有 `explain`/`profile`，C++ 有 `Dataset::explain()`/`profile()`。本地 HTTP 有读取消、指标，Python 可用 `client.cancel("my_query")` 取消登记的读。 | 暂无托管 CLI 专用计划诊断、在途查询列表，不支持撤销已提交的写。HTTP 提供状态和稳定编码，如 403 `read_only`、415 `content_type`、409 `query_cancelled`。 |
+| 图质量与 AI | CLI 和 C++ 已有全文、向量、混合检索及 SPARQL 属性路径的端点匹配。 | 提交时 SHACL 校验、返回原始边的最短路径和工作台待 S5/S6；同代次持久化检索和 Python/HTTP 证据检索待 S4/A1。此关卡不做 Cypher、集群和通用 OWL 推理。 |
+
+运行 `python3 tests/command_surface.py build/triplebit`。有 Python 3 时 CTest
+也会注册它。现有 CI 另外运行引擎、HTTP/SDK 和 RDF 格式往返回归。
+参见[查询语言](query-language.md)、[HTTP/SDK](http.md)、[运维](operations.md)、
+[检索](retrieval.md)。

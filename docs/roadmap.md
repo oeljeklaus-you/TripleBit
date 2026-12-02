@@ -21,7 +21,7 @@ valid. S5 and S6 keep their original requirements and run earlier; S4
 keeps its original requirements and existing work. Proposed command names
 below are not yet supported interfaces.
 
-This gap review uses the [CLI implementation](../src/cli/main.cpp),
+This gap review uses the [bilingual command inventory](command-surface.md), [CLI implementation](../src/cli/main.cpp),
 [query and transaction documentation](query-language.md),
 [protocol guide](http.md), [operations guide](operations.md), and
 [conformance inventory](sparql-conformance.md).

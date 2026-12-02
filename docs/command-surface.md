@@ -1,0 +1,67 @@
+# Command and capability inventory
+
+[简体中文](command-surface.zh-CN.md)
+
+This inventory distinguishes the standalone snapshot file from the managed
+dataset directory. It records public interfaces, not the private protocol
+worker commands. **Supported** means an available interface in the stated
+mode; **partial** means a workflow or format is available only through the
+listed surface; **planned** is not supported today.
+
+## Public CLI
+
+Examples assume an installed `triplebit`. The inputs are local RDF, SPARQL or
+transaction files as named; pass `-` for stdin where shown by `triplebit --help`.
+Run the [automated example](../tests/command_surface.py) for a self-contained
+fixture that exercises all the commands below.
+
+| Command | Example | Supported scope |
+| --- | --- | --- |
+| `build` | `triplebit build graph.nt graph.tb --memory-mib 8` | Build a standalone snapshot from N-Triples. |
+| `pack` | `triplebit pack graph.tb packed.tb` | Rewrite a standalone snapshot to the current format; use another file. |
+| `insert` | `triplebit insert graph.tb additions.nt` | Commit N-Triples additions to a standalone snapshot. |
+| `delete` | `triplebit delete graph.tb removals.nt` | Commit matching N-Triples deletions from a standalone snapshot. |
+| `update` | `triplebit update graph.tb removals.nt additions.nt` | Commit deletes and inserts together; at most one input uses stdin. |
+| `sparql-update` | `triplebit sparql-update graph.tb edit.ru` | Run an atomic SPARQL Update against one writable snapshot. |
+| `transaction` | `triplebit transaction graph.tb changes.txn` | Standalone script: BEGIN, file-backed INSERT/DELETE/SPARQL, COMMIT or ROLLBACK; no SELECT command. |
+| `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. |
+| `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
+| `dataset-export` | `triplebit dataset-export data trig` | Turtle exports default graph; N-Quads cannot express empty graphs; TriG preserves them. |
+| `dataset-query` | `triplebit dataset-query data query.rq` | Open one managed catalog in memory; no disk-memory option. |
+| `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | Atomic multi-graph update. LOAD uses an explicit local N-Triples mapping. |
+| `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | Compact managed graphs; the limit is per-graph workspace. |
+| `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active reader or backup can keep it busy. |
+| `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed managed catalog to a new directory. |
+| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. |
+| `analyze` | `triplebit analyze graph.tb` | Write predicate statistics for a standalone snapshot. |
+| `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | Rank lexical and vector hits on a captured single graph, with optional filtering and bounded expansion. |
+| `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | BM25 over literal statements in a captured single graph. |
+| `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | Exact cosine or candidate-budget retrieval on a captured single graph. |
+| `verify` | `triplebit verify graph.tb` | Check a standalone snapshot and committed state. |
+| `backup` | `triplebit backup graph.tb graph.backup.tb` | Back up the committed standalone snapshot. |
+| `restore` | `triplebit restore graph.backup.tb restored.tb` | Verify and restore to a new standalone path. |
+| `query` | `triplebit query graph.tb query.rq` | Run SELECT, ASK, CONSTRUCT or outgoing DESCRIBE; supports explicit snapshot aliases. |
+| `explain` | `triplebit explain graph.tb query.rq` | Show the plan without running a standalone query. |
+| `profile` | `triplebit profile graph.tb query.rq` | Run a standalone query and report execution metrics. |
+| `info` | `triplebit info graph.tb` | Show committed triple count, not a catalog status command. |
+
+Exit codes: 0 on success; 2 for missing/unknown command or unmatched
+invocation printed as usage; 1 for an operation or option error prefixed
+with `triplebit:`. Human error messages are not general machine codes.
+Query results and exports go to stdout; ordinary write summaries and
+PROFILE diagnostics may use stderr.
+
+## Surface differences and gaps
+
+| Workflow | Available today | Partial, planned or out of scope |
+| --- | --- | --- |
+| Graph lifecycle and CRUD | SELECT/ASK/CONSTRUCT/outgoing DESCRIBE via CLI, C++ and HTTP/SDK. For managed CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD and INSERT/DELETE/MODIFY use `dataset-update` or `DatasetStore::Transaction::apply_sparql()`. List graphs using `SELECT ?g { GRAPH ?g {} } ORDER BY ?g`. | LOAD is resolver-based; the CLI maps local input explicitly, not arbitrary remote fetching. See [SPARQL coverage](sparql-conformance.md) for what is tested. |
+| Transactions and operations | C++ `Store::begin()` and `DatasetStore::begin()` expose staged views, commit and rollback. HTTP/Python submit one update request per transaction: `client.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")`. | Managed CLI has no explicit transaction script or staged SELECT. HTTP/Python have no multi-request write transaction, backup/restore or health API. Standalone-only diagnostics are not managed catalog operations. |
+| Formats | Native N-Triples build; managed CLI Turtle/N-Quads/TriG export and optional Python import: `triplebit-rdf-import data trig example.trig --binary build/triplebit` after installing the RDF extra. Managed Graph Store gives HTTP graph reads/writes. | HTTP SELECT offers TSV and standard JSON via Accept, ASK JSON, and graph queries N-Triples. Graph Store writes accept N-Triples and selected extra parser formats. Do not equate this with full result-format/protocol conformance or a native bulk RDF importer. |
+| Query control | Snapshot CLI `explain`/`profile`; C++ `Dataset::explain()`/`profile()`. Local HTTP read cancellation and metrics; Python `client.cancel("my_query")` cancels a registered read. | No dedicated managed CLI diagnostic commands, active-query listing or cancellation of a committed write. HTTP uses status and stable error codes, e.g. 403 `read_only`, 415 `content_type` and 409 `query_cancelled`. |
+| Graph quality and AI | CLI and C++ `TextIndex`, `VectorIndex`, `HybridIndex`; SPARQL property-path endpoint matching. | SHACL commit checks, user-facing shortest paths with edge evidence and workbench are planned (S5/S6). Same-generation persistent retrieval and Python/HTTP evidence retrieval are planned (S4/A1). Cypher, cluster operation and general OWL reasoning are out of this gate. |
+
+Run `python3 tests/command_surface.py build/triplebit`. CTest also registers it
+when a Python 3 interpreter is present. Existing CI runs engine, HTTP/SDK and
+RDF round-trip tests. See [query language](query-language.md),
+[HTTP/SDK](http.md), [operations](operations.md) and [retrieval](retrieval.md).
