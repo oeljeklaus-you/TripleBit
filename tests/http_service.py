@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from threading import Event, Thread
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
@@ -34,6 +35,51 @@ def expect_error(call, status, code):
         assert (error.status, error.code) == (status, code), (error.status, error.code)
     else:
         raise AssertionError("missing SDK error")
+
+
+def with_busy_retry(call, pause=time.sleep):
+    """Retry only the service's explicit refusal before execution."""
+    from triplebit_http import ServiceError
+    for retry in range(4):
+        try:
+            return call(), retry
+        except ServiceError as error:
+            if (error.status, error.code) != (503, "busy") or retry == 3:
+                raise
+            pause(1)
+
+
+def check_busy_retry_policy():
+    from triplebit_http import ServiceError
+    waits = []
+    busy = ServiceError(503, "busy", "queue full")
+
+    def series(*results):
+        it = iter(results)
+
+        def step():
+            result = next(it)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        return step
+
+    assert with_busy_retry(series(busy, busy, True), waits.append) == (True, 2)
+    assert waits == [1, 1]
+    for failures, expected_waits in (
+        ((busy,) * 4, 3),
+        ((ServiceError(503, "engine_unavailable", "other 503"),), 0),
+        ((ServiceError(409, "conflict", "write may need new input"),), 0),
+        ((TimeoutError(),), 0),
+    ):
+        waits.clear()
+        try:
+            with_busy_retry(series(*failures), waits.append)
+        except Exception as error:
+            assert error is failures[-1] and waits == [1] * expected_waits
+        else:
+            raise AssertionError("non-retryable or exhausted failure was swallowed")
 
 
 def exercise(binary, directory):
@@ -502,29 +548,35 @@ def managed_writer_isolation(binary, directory):
 
         def write_series(ids):
             assert gate.wait(5)
+            retries = 0
             for i in ids:
-                client.update(update(i))
+                _, busy = with_busy_retry(lambda: client.update(update(i)))
+                retries += busy
+            return retries
 
         def read_series():
             assert gate.wait(5)
             previous = set()
+            retries = 0
             for _ in range(24):
-                latest = snapshot(client)
+                latest, busy = with_busy_retry(lambda: snapshot(client))
+                retries += busy
                 assert previous <= latest, "a resident reader regressed to an older commit"
                 previous = latest
+            return retries
 
         with ThreadPoolExecutor(max_workers=4) as callers:
             jobs = [callers.submit(write_series, range(2, 42, 2)), callers.submit(write_series, range(3, 42, 2)),
                     callers.submit(read_series), callers.submit(read_series)]
             gate.set()
-            for job in jobs:
-                job.result(timeout=30)
+            retries = [job.result(timeout=30) for job in jobs]
 
     expected = {f"<urn:edit:{i}>" for i in range(42)}
     subprocess.run([binary, "dataset-verify", dataset], check=True)
     with serving(binary, dataset, False, dataset=True) as url:
         assert snapshot(Client(url)) == expected, "reopened service lost or duplicated a committed row"
-    print("Managed HTTP writers are bounded; readers progress and reopen sees all atomic writes")
+    print(f"Managed HTTP writers are bounded; readers progress and reopen sees all atomic writes "
+          f"(busy retries: {sum(retries[:2])} write, {sum(retries[2:])} read)")
 
 
 def managed_readiness(binary, directory):
@@ -786,6 +838,7 @@ if __name__ == "__main__":
     parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parents[1] / "python")
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
+    check_busy_retry_policy()
     with tempfile.TemporaryDirectory() as temp:
         exercise(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

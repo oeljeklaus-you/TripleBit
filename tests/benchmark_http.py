@@ -11,7 +11,7 @@ import tempfile
 from threading import Barrier, Event
 import time
 
-from http_service import serving
+from http_service import serving, with_busy_retry
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,40 +33,51 @@ def measure(binary, db, items, rounds):
         def read():
             client = Client(url)
             latencies = []
+            retries = 0
             start.wait()
             for _ in range(rounds):
                 t = time.monotonic()
-                result = client.query(query)
+                result, busy = with_busy_retry(lambda: client.query(query))
+                retries += busy
                 latencies.append(time.monotonic() - t)
                 versions = {(a, b) for _, a, b in result.rows}
                 assert len(versions) == 1 and all(a == b for a, b in versions), "mixed snapshot"
                 assert len(result.rows) == items and {s for s, _, _ in result.rows} == expected
-            return latencies
+            return latencies, retries
 
         def write():
             client = Client(url)
             commits = []
+            retries = visibility_retries = 0
             start.wait()
             begin = time.monotonic()
             while not done.is_set() or not commits:
                 prior = len(commits)
                 old, new = (f"<urn:v{i}>" for i in (prior, prior + 1))
                 t = time.monotonic()
-                client.update(f"DELETE DATA {{ <urn:left> <urn:v> {old} . <urn:right> <urn:v> {old} }}; "
-                              f"INSERT DATA {{ <urn:left> <urn:v> {new} . <urn:right> <urn:v> {new} }}")
+                _, busy = with_busy_retry(lambda: client.update(
+                    f"DELETE DATA {{ <urn:left> <urn:v> {old} . <urn:right> <urn:v> {old} }}; "
+                    f"INSERT DATA {{ <urn:left> <urn:v> {new} . <urn:right> <urn:v> {new} }}"))
+                retries += busy
                 commits.append(time.monotonic() - t)
-                assert client.query(f"ASK {{ <urn:left> <urn:v> {new} . <urn:right> <urn:v> {new} }}")
-            return commits, time.monotonic() - begin
+                visible, busy = with_busy_retry(lambda: client.query(
+                    f"ASK {{ <urn:left> <urn:v> {new} . <urn:right> <urn:v> {new} }}"))
+                visibility_retries += busy
+                assert visible
+            return commits, time.monotonic() - begin, retries, visibility_retries
 
         with ThreadPoolExecutor(max_workers=readers + 1) as callers:
             writer = callers.submit(write)
             tasks = [callers.submit(read) for _ in range(readers)]
             try:
-                times = [elapsed for task in tasks for elapsed in task.result()]
+                reads = [task.result() for task in tasks]
             finally:
                 done.set()
-            writes, duration = writer.result()
-    return {"clients": readers, "writers": 1, "workers": 8, "reads": len(times), "commits": len(writes),
+            writes, duration, write_retries, visibility_retries = writer.result()
+    times = [elapsed for latencies, _ in reads for elapsed in latencies]
+    return {"busy_retries": {"read": sum(retries for _, retries in reads), "write": write_retries,
+                             "visibility": visibility_retries},
+            "clients": readers, "writers": 1, "workers": 8, "reads": len(times), "commits": len(writes),
             "write_commits_per_second_including_visibility_check": round(len(writes) / duration, 3),
             "read": percentiles(times), "write": percentiles(writes), "rows_per_read": items,
             "platform": platform.platform(), "python": platform.python_version()}

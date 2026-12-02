@@ -398,7 +398,11 @@ each run 40 SELECTs while a writer replaces both markers in one transaction
 and checks visibility over HTTP after every commit. Each SELECT must return
 all 256 distinct subjects with the same marker value on both sides. Eight
 HTTP workers handle the seventeen clients. Measurements include socket I/O
-and SDK result decoding. CI also runs a ten-round version and the engine
+and SDK result decoding. The benchmark retries only explicit HTTP 503
+`busy` admission refusals, at most three times with one second between
+attempts. It reports retry counts by request type and includes retry delays
+in the measured latencies and write throughput. Timeouts, other errors, and
+repeated busy responses beyond the limit fail the benchmark. CI also runs a ten-round version and the engine
 test commits and checkpoints after the first emitted row of an active scan,
 refreshes its reader, then checks every remaining row of the original scan.
 
