@@ -1,0 +1,38 @@
+name: S4 judged retrieval corpus
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tests/s4_corpus.py
+      - .github/workflows/s4-retrieval.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s4-judged-retrieval
+  cancel-in-progress: false
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Select exactly 100K real texts and verify official judgments
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/webis-touche2020.zip"
+          curl -fLsS --retry 3 https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/webis-touche2020.zip -o "$archive"
+          python tests/s4_corpus.py "$archive" "$RUNNER_TEMP/s4-corpus"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s4-corpus-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/s4-corpus/manifest.json
+            ${{ runner.temp }}/s4-corpus/topics.json
+            ${{ runner.temp }}/s4-corpus/filter.json

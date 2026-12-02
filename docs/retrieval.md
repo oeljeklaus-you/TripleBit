@@ -107,3 +107,27 @@ source statements, the SPARQL intersection and two-hop provenance on every
 run. This Linux run measured nDCG@2 of 1.0, an 8.77 ms index build and
 16.96 µs end-to-end warm p95 over 160 requests. These are synthetic ranking
 fixtures with one judged relevant resource per topic.
+
+## S4 evaluation corpus
+
+The S4 workload uses 100,000 real texts from the BEIR version of Touché 2020
+and its official test relevance judgments. It retains every judged document
+and fills the remaining positions by increasing SHA-256 of the source ID.
+This deliberate oversampling of judged documents defines the evaluation
+population. Document order in the output follows the source archive.
+[BEIR dataset catalog](https://github.com/beir-cellar/beir#beir-datasets)
+and [original shared task](https://webis.de/events/touche-20/shared-task-1.html).
+
+```sh
+curl -fLsS --retry 3 https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/webis-touche2020.zip -o webis-touche2020.zip
+python3 tests/s4_corpus.py webis-touche2020.zip s4-corpus
+```
+
+Run with Python 3.11 or later and a new output directory. The manifest
+identifies the exact original and prepared bytes. The script also emits the
+text and judgments for each query and fixes one shared restrictive filter.
+Filter membership depends only on a token in the original document title.
+Among title tokens in the corresponding query, the script selects the
+smallest eligible set covering at least ten judged positives and at most
+5% of the corpus. Ties use query ID then token. This case measures filtered
+search separately from the complete judged query set.
