@@ -6,6 +6,10 @@ on:
     paths:
       - tests/s3_patents.py
       - tests/s3_imports.py
+      - tests/s3_read.cpp
+      - tests/s3_reads.py
+      - tests/s3_ox_read.py
+      - tests/S3Read.java
       - .github/workflows/s3-patents.yml
 
 permissions:
@@ -31,7 +35,7 @@ jobs:
       - name: Install engines and fetch the original citation graph
         run: |
           set -euxo pipefail
-          make -j2 build/triplebit
+          make -j2 build/triplebit build/s3_read
           python -m pip install pyoxigraph==0.5.4
           cd "$RUNNER_TEMP"
           curl -fLsS --retry 3 -O https://archive.apache.org/dist/jena/binaries/apache-jena-5.4.0.tar.gz
@@ -54,6 +58,15 @@ jobs:
             python tests/s3_imports.py "$dir" build/triplebit "$RUNNER_TEMP/apache-jena-5.4.0/bin"
             cat "$dir/imports.json"
           done
+      - name: Measure cold and warm native reads at both scales
+        run: |
+          set -euxo pipefail
+          cp_jena="$RUNNER_TEMP/apache-jena-5.4.0/lib/*"
+          javac -cp "$cp_jena" -d "$RUNNER_TEMP" tests/S3Read.java
+          for n in 1000000 10000000; do
+            python tests/s3_reads.py "$RUNNER_TEMP/scale-$n" build/s3_read "$RUNNER_TEMP:$cp_jena"
+            jq -c . "$RUNNER_TEMP/scale-$n/engine-reads.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -63,5 +76,6 @@ jobs:
             ${{ runner.temp }}/scale-*/manifest.json
             ${{ runner.temp }}/scale-*/correctness.json
             ${{ runner.temp }}/scale-*/imports.json
+            ${{ runner.temp }}/scale-*/engine-reads.json
             ${{ runner.temp }}/scale-*/load-*.stdout
             ${{ runner.temp }}/scale-*/load-*.stderr

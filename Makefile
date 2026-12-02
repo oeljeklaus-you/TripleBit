@@ -59,3 +59,8 @@ $(BUILD)/triplebit_retrieval_bench: $(OBJECTS) $(BUILD)/tests/benchmark_retrieva
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 -include $(BUILD)/tests/benchmark_retrieval.d
+
+$(BUILD)/s3_read: $(OBJECTS) $(BUILD)/tests/s3_read.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+-include $(BUILD)/tests/s3_read.d

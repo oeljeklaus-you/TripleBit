@@ -21,7 +21,7 @@ def measure_load(engine, command, database, log):
             "allocated_bytes": sum(p.stat().st_blocks * 512 for p in files)}
 
 
-def imports(scale_dir, cli, jena):
+def verified_manifest(scale_dir):
     manifest = json.loads((scale_dir / "manifest.json").read_text())
     correctness = json.loads((scale_dir / "correctness.json").read_text())
     engines = {"triplebit", "jena", "oxigraph"}
@@ -32,6 +32,12 @@ def imports(scale_dir, cli, jena):
         bag = manifest["cases"][name]["bag"]
         if not bag or correctness["queries"][name] != dict.fromkeys(engines, bag):
             raise ValueError(f"missing or differing verified results for {name}")
+    return manifest
+
+
+def imports(scale_dir, cli, jena):
+    manifest = verified_manifest(scale_dir)
+    scale = manifest["scale"]
     source = scale_dir / "graph.nt"
     observations = []
     for engine in ("triplebit", "jena", "oxigraph"):

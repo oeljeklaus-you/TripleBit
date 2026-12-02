@@ -56,3 +56,31 @@ The [raw import observations](benchmarks/s3/d8a50409-imports.json) include
 the reproduction commands, file sizes, maximum RSS and exact elapsed seconds.
 On the 10M prefix TripleBit took 27.07 s, Jena TDB2 84.54 s and Oxigraph
 26.02 s. These are individual wall-clock observations on the same runner.
+
+## Native query latency
+
+After preparing and verifying both scales on Linux, build the query drivers:
+
+```sh
+make -j2 build/s3_read
+jena_lib="/path/to/apache-jena-5.4.0/lib/*"
+javac -cp "$jena_lib" -d "$work" tests/S3Read.java
+for n in 1000000 10000000; do
+  bench-env/bin/python tests/s3_reads.py "$work/scale-$n" build/s3_read "$work:$jena_lib" || exit 1
+done
+```
+
+For each point, star and three-hop query, each engine runs 20 sessions.
+Every session starts a new process and opens the verified store. Before open,
+the driver flushes individual database files and asks Linux to evict their
+pages with POSIX_FADV_DONTNEED. “Cold” is the first query after open. Kernel
+eviction is advisory and opening the store can populate pages. Five immediate
+repeats on the same reader provide warm observations. The first Jena read
+also includes first-use JVM costs. TripleBit uses its v5 disk reader with a
+64 MiB workspace, Jena uses TDB2 and Oxigraph uses a read-only RocksDB store.
+
+Native timings include query parsing, execution and materializing projected
+IRIs. Process startup, database open, transport and result validation are
+outside the timer. Every sample must reproduce the full reference bag.
+`engine-reads.json` stores nanoseconds in session order (cold then five warm)
+and nearest-rank p50/p95 for all 20 cold and 100 warm observations per case.
