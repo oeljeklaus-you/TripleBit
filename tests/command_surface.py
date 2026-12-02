@@ -1,4 +1,5 @@
 """Check the documented public CLI against help, dispatch and real operations."""
+import json
 import re
 import select
 import subprocess
@@ -66,7 +67,27 @@ def checked(binary, root):
     assert run("query", "graph.tb", "-", data=ask_extra) == "true\n"
     run("sparql-update", "graph.tb", "-", data="DELETE DATA { " + extra + " }")
     assert run("query", "graph.tb", "-", data=ask_extra) == "false\n"
-    run("checkpoint", "graph.tb")
+    timing = json.loads(run("checkpoint", "graph.tb", "--timing"))
+    phases = ("lock_wait_ns", "journal_read_ns", "prepare_ns", "encode_ns",
+              "snapshot_sync_ns", "publish_ns", "wal_cleanup_ns")
+    assert set(timing) == {*phases, "wrote_snapshot", "wal_segments", "total_ns"}, timing
+    assert timing["wrote_snapshot"] is True and timing["wal_segments"] > 0, timing
+    assert all(type(timing[key]) is int and timing[key] >= 0 for key in phases)
+    assert 0 < sum(timing[key] for key in phases) <= timing["total_ns"], timing
+    assert run("checkpoint", "graph.tb") == ""
+    assert run("insert", "graph.tb", "-", data=extra) == ""
+    bounded = json.loads(run("checkpoint", "graph.tb", "--timing", "--memory-mib", "1"))
+    assert bounded["wrote_snapshot"] is True and bounded["wal_segments"] == 1, bounded
+    assert run("query", "graph.tb", "-", data=ask_extra) == "true\n"
+    run("delete", "graph.tb", "-", data=extra)
+    assert run("checkpoint", "graph.tb") == ""
+    baseline = (root / "graph.tb").read_bytes()
+    noop = json.loads(run("checkpoint", "graph.tb", "--memory-mib", "1", "--timing"))
+    assert noop["wrote_snapshot"] is False and noop["wal_segments"] == 0, noop
+    assert all(noop[key] == 0 for key in ("prepare_ns", "encode_ns", "snapshot_sync_ns", "publish_ns")), noop
+    assert sum(noop[key] for key in phases) <= noop["total_ns"], noop
+    assert (root / "graph.tb").read_bytes() == baseline
+    assert run("checkpoint", "graph.tb", "--timing", "--timing", code=1, error="triplebit:") == ""
     run("pack", "graph.tb", "packed.tb")
     assert run("verify", "packed.tb") == "verified\t4 triples\n"
     run("backup", "graph.tb", "backup.tb")

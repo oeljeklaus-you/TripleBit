@@ -20,7 +20,7 @@
 | `update` | `triplebit update graph.tb removals.nt additions.nt` | 原子提交增删；至多一个输入读标准输入。 |
 | `sparql-update` | `triplebit sparql-update graph.tb edit.ru` | 单个可写快照原子执行 SPARQL Update。 |
 | `transaction` | `triplebit transaction graph.tb changes.txn` | 单快照脚本支持 BEGIN、文件输入的 INSERT/DELETE/SPARQL、COMMIT/ROLLBACK，不支持脚本内 SELECT。 |
-| `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。 |
+| `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时。 |
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数。一次打开一张图。 |

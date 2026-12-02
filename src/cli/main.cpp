@@ -27,7 +27,7 @@ void usage(std::ostream& out) {
         << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|-> [--memory-mib <N>]\n"
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
-        << "  triplebit checkpoint <database.tb> [--memory-mib <N>]\n"
+        << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
@@ -253,6 +253,7 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0;
+    bool timing = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
@@ -260,12 +261,17 @@ struct QueryOptions {
     std::vector<std::pair<std::string, std::string>> named_graphs;
 };
 
-QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false, bool allow_format = false) {
+QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false,
+                           bool allow_format = false, bool allow_timing = false) {
     QueryOptions options;
     bool has_threads = false;
-    for (int i = first; i < argc; i += 2) {
-        if (i + 1 == argc) throw std::invalid_argument("missing query option value");
+    for (int i = first; i < argc; ++i) {
         const std::string_view option = argv[i];
+        if (allow_timing && option == "--timing" && !options.timing) {
+            options.timing = true;
+            continue;
+        }
+        if (i + 1 == argc) throw std::invalid_argument("missing query option value");
         if ((allow_threads || allow_update_sources) && option == "--named-graph") {
             if (i + 2 == argc) throw std::invalid_argument("expected --named-graph '<iri>' <snapshot.tb>");
             options.named_graphs.emplace_back(argv[i + 1], argv[i + 2]);
@@ -302,6 +308,7 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
         } else {
             throw std::invalid_argument("unexpected or duplicate query option " + std::string(option));
         }
+        ++i;
     }
     return options;
 }
@@ -846,7 +853,22 @@ int main(int argc, char** argv) {
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });
         } else if (command == "checkpoint" && argc >= 3) {
-            triplebit::Store::checkpoint(argv[2], query_options(argc, argv, 3, false).memory);
+            const auto options = query_options(argc, argv, 3, false, false, false, true);
+            if (options.timing) {
+                const auto t = triplebit::Store::checkpoint_with_timing(argv[2], options.memory);
+                std::cout << "{\"wrote_snapshot\":" << (t.wrote_snapshot ? "true" : "false")
+                          << ",\"wal_segments\":" << t.wal_segments
+                          << ",\"lock_wait_ns\":" << t.lock_wait_ns
+                          << ",\"journal_read_ns\":" << t.journal_read_ns
+                          << ",\"prepare_ns\":" << t.prepare_ns
+                          << ",\"encode_ns\":" << t.encode_ns
+                          << ",\"snapshot_sync_ns\":" << t.snapshot_sync_ns
+                          << ",\"publish_ns\":" << t.publish_ns
+                          << ",\"wal_cleanup_ns\":" << t.wal_cleanup_ns
+                          << ",\"total_ns\":" << t.total_ns << "}\n";
+            } else {
+                triplebit::Store::checkpoint(argv[2], options.memory);
+            }
         } else if (command == "dataset-create" && argc == 3) {
             triplebit::DatasetStore::create(argv[2], triplebit::Dataset(triplebit::Store{}));
         } else if (command == "dataset-list" && argc == 3) {

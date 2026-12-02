@@ -63,6 +63,7 @@ def overlapping_reads(operation, read):
         raise ValueError("no overlapping reads for p99")
     durations = sorted(row[1] for row in overlapping)
     return {"maintenance_ns": end - begin, "overlap_samples": len(durations),
+            "read_p95_ns": durations[math.ceil(.95 * len(durations)) - 1],
             "read_p99_ns": durations[math.ceil(.99 * len(durations)) - 1],
             "request_start_offset_and_duration_ns": overlapping}
 
@@ -77,15 +78,21 @@ def exercise(directory, cli, manifest, work, deletions=4096):
         raise AssertionError("checkpoint requires a live committed WAL")
     case = manifest["cases"]["point"]
     opener = build_opener(ProxyHandler({}))
+    timing = {}
+
+    def checkpoint():
+        timing.update(json.loads(subprocess.check_output([cli, "checkpoint", db, "--timing"], timeout=1200)))
+        if not timing["wrote_snapshot"] or not timing["wal_segments"]:
+            raise AssertionError("expected a WAL checkpoint")
+
     with server("triplebit", db, cli, opener) as url:
-        samples = overlapping_reads(lambda: subprocess.run([cli, "checkpoint", db], check=True, timeout=1200),
-                                    lambda: point_read(opener, url, case))
+        samples = overlapping_reads(checkpoint, lambda: point_read(opener, url, case))
     verified = int(subprocess.check_output([cli, "verify", db], text=True).split()[1])
     if verified != manifest["scale"] - deletions or any(wal.glob("*.txn")):
         raise AssertionError("checkpointed contents or WAL reclamation differ")
     return {"engine": "triplebit", "scale": manifest["scale"], "nt_sha256": manifest["nt_sha256"],
             "query": case["query"], "deleted": deletions, "verified_rows": verified, "transport": "HTTP",
-            "operation": "WAL checkpoint", **samples}
+            "operation": "WAL checkpoint", "checkpoint_timing": timing, **samples}
 
 
 if __name__ == "__main__":

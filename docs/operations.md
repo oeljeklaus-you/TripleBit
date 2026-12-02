@@ -37,6 +37,18 @@ for a read probe. Scrape `/v1/metrics` for request latency, volume, errors,
 memory, spill and WAL. Configure a scratch directory through `TMPDIR` and
 provision temporary disk capacity for large sorts and checkpoints.
 
+Run `bin/triplebit checkpoint data/graph.tb --timing` to diagnose a standalone
+snapshot checkpoint. On success, stdout contains one JSON record with
+monotonic nanosecond durations. `lock_wait_ns` includes opening and acquiring
+the directory lock; `journal_read_ns` is WAL discovery, not replay.
+`prepare_ns` includes graph or overlay preparation; log replay may also
+be part of bounded encoding. `snapshot_sync_ns` covers the staged file's
+flush/sync/close, and `publish_ns` covers rename and directory sync.
+`wal_cleanup_ns` also includes checks needed before recovery cleanup.
+No-op checkpoints report `wrote_snapshot: false` and zero encoding and
+publication time. The flag does not change the lock scope or durability.
+Without it a successful standalone checkpoint remains silent.
+
 ## Backup and restore
 
 ```sh

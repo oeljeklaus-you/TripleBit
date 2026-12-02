@@ -11,6 +11,7 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <fcntl.h>
 #include <limits>
@@ -92,6 +93,16 @@ private:
 
 std::filesystem::path parent_of(const std::filesystem::path& path) {
     return path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+}
+
+using CheckpointClock = std::chrono::steady_clock;
+
+CheckpointClock::time_point checkpoint_mark(const Store::CheckpointTiming* timing) {
+    return timing ? CheckpointClock::now() : CheckpointClock::time_point{};
+}
+
+std::uint64_t checkpoint_elapsed(CheckpointClock::time_point from, CheckpointClock::time_point to) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
 }
 
 class SnapshotWriterLock {
@@ -813,7 +824,7 @@ struct Snapshot {
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                         Identity identity = new_identity(), bool create_only = false,
-                        bool bounded_checkpoint = false);
+                        bool bounded_checkpoint = false, Store::CheckpointTiming* timing = nullptr);
     static void write_graph(const Graph& graph, Writer& out, Identity identity);
     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
     static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
@@ -1068,7 +1079,8 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
 }
 
 void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
-                       Identity identity, bool create_only, bool bounded_checkpoint) {
+                       Identity identity, bool create_only, bool bounded_checkpoint, Store::CheckpointTiming* timing) {
+    const auto begin = checkpoint_mark(timing);
     TemporaryPath temporary(parent_of(path), create_only ? identity_generation(identity) : std::string{});
     Descriptor fd(temporary.create(), "create temporary snapshot");
     auto file = stream(fd, "wb");
@@ -1098,11 +1110,19 @@ void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, in
             write_graph(graph, out, identity);
         }
     }
+    const auto encoded = checkpoint_mark(timing);
+    if (timing) timing->encode_ns = checkpoint_elapsed(begin, encoded);
     sync_and_close(file);
+    const auto synced = checkpoint_mark(timing);
+    if (timing) timing->snapshot_sync_ns = checkpoint_elapsed(encoded, synced);
     observe_recovery_stage(RecoveryStage::SnapshotBeforeReplace);
     if (create_only) temporary.publish_new(path);
     else temporary.replace(path);
     if (::fsync(parent_fd) != 0) io_error("sync snapshot directory after rename");
+    if (timing) {
+        timing->publish_ns = checkpoint_elapsed(synced, CheckpointClock::now());
+        timing->wrote_snapshot = true;
+    }
 }
 
 void Snapshot::write_graph(const Graph& graph, Writer& out, Identity identity) {
@@ -3114,14 +3134,25 @@ std::size_t Store::analyze(const std::filesystem::path& path) {
     return detail::Snapshot::analyze(path);
 }
 
-void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_budget) {
+namespace {
+
+void checkpoint_snapshot(const std::filesystem::path& path, std::size_t memory_budget,
+                         Store::CheckpointTiming* timing) {
     if (memory_budget != 0 && memory_budget < detail::minimum_disk_budget) {
         throw std::invalid_argument("disk checkpoint budget must be at least 65536 bytes");
     }
     const auto target = std::filesystem::canonical(path);
+    const auto waiting = detail::checkpoint_mark(timing);
     const detail::SnapshotWriterLock lock(target);
+    const auto locked = detail::checkpoint_mark(timing);
+    if (timing) timing->lock_wait_ns = detail::checkpoint_elapsed(waiting, locked);
     const auto journal = memory_budget == 0 ? detail::journal_for(target) :
         detail::journal_for(target, memory_budget - detail::minimum_disk_budget);
+    const auto discovered = detail::checkpoint_mark(timing);
+    if (timing) {
+        timing->journal_read_ns = detail::checkpoint_elapsed(locked, discovered);
+        timing->wal_segments = journal.segments.size();
+    }
     if (memory_budget != 0 && !journal.identity) {
         throw std::runtime_error("disk checkpoint requires an indexed v5 snapshot; use triplebit pack");
     }
@@ -3134,6 +3165,7 @@ void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_bud
                 if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync checkpoint parent before WAL cleanup");
             });
         }
+        if (timing) timing->wal_cleanup_ns = detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
         return;
     }
     auto graph = memory_budget == 0 ? detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit) :
@@ -3144,10 +3176,27 @@ void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_bud
         if (identity.version == detail::backup_flag - 1) throw std::length_error("snapshot generation exhausted");
         ++identity.version;
     }
-    detail::Snapshot::publish(graph, target, lock.parent_fd(), identity, false, memory_budget != 0);
+    if (timing) timing->prepare_ns = detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
+    detail::Snapshot::publish(graph, target, lock.parent_fd(), identity, false, memory_budget != 0, timing);
+    const auto cleanup = detail::checkpoint_mark(timing);
     detail::observe_recovery_stage(detail::RecoveryStage::CheckpointPublished);
     detail::remove_segments(journal);
     if (journal.identity) detail::prune_wal(journal.directory, identity, false, [] {});
+    if (timing) timing->wal_cleanup_ns = detail::checkpoint_elapsed(cleanup, detail::CheckpointClock::now());
+}
+
+}  // namespace
+
+void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_budget) {
+    checkpoint_snapshot(path, memory_budget, nullptr);
+}
+
+Store::CheckpointTiming Store::checkpoint_with_timing(const std::filesystem::path& path, std::size_t memory_budget) {
+    Store::CheckpointTiming timing;
+    const auto begin = detail::CheckpointClock::now();
+    checkpoint_snapshot(path, memory_budget, &timing);
+    timing.total_ns = detail::checkpoint_elapsed(begin, detail::CheckpointClock::now());
+    return timing;
 }
 
 std::uint64_t Store::verify(const std::filesystem::path& path) {

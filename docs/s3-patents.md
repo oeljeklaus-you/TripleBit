@@ -143,7 +143,12 @@ segment. One warmed loopback client issues sequential verified reads while a
 second process checkpoints the database. Record the start offset and latency
 for every request overlapping that command, plus nearest-rank p99, overlap
 count, checkpoint time, reopened count and WAL reclamation. This number
-describes TripleBit's WAL checkpoint. Other engines' maintenance operations
+describes TripleBit's WAL checkpoint. The current runner also records
+p95 and the raw `checkpoint --timing` phases: directory lock acquisition,
+journal discovery, graph/overlay preparation, encoding, snapshot file
+flush/sync, rename plus parent directory sync, and WAL cleanup. These
+times are monotonic nanoseconds and exclude HTTP read timing; the raw
+overlapping HTTP observations remain separate. Other engines' maintenance operations
 need their own measurement and description.
 
 ```sh
