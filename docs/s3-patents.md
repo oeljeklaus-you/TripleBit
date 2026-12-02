@@ -85,6 +85,24 @@ outside the timer. Every sample must reproduce the full reference bag.
 `engine-reads.json` stores nanoseconds in session order (cold then five warm)
 and nearest-rank p50/p95 for all 20 cold and 100 warm observations per case.
 
+The [original native-read archive](benchmarks/s3/190b8894-native.zip) from
+[190b8894](https://github.com/oeljeklaus-you/TripleBit/actions/runs/46785406342)
+includes both manifests, reference and observed bags, loader logs, runner
+metadata and all 2,160 native latency samples. Its SHA-256 is
+`851a371d8d1b6b45bc8bca7d458f16d7a39ad47f07a10f643f2b8c18b997f660`.
+The table shows warm native p95 in milliseconds. The two prefixes have
+different anchors and cardinalities. The 1M point, star and three-hop cases
+return 18, 306 and 4 rows respectively. The 10M cases return 4, 12 and 60.
+
+| Input | Engine | Point | Star | Three-hop |
+|---|---|---:|---:|---:|
+| 1M | TripleBit | 0.219 | 2.798 | 1.329 |
+| 1M | Jena TDB2 | 5.855 | 23.772 | 9.048 |
+| 1M | Oxigraph | 0.190 | 3.270 | 0.328 |
+| 10M | TripleBit | 0.236 | 0.803 | 1.843 |
+| 10M | Jena TDB2 | 4.756 | 6.120 | 9.308 |
+| 10M | Oxigraph | 0.082 | 0.228 | 0.474 |
+
 ## Loopback HTTP query latency
 
 On the same host, use the verified stores and the matching Fuseki 5.4.0 and
