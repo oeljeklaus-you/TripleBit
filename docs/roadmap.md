@@ -48,6 +48,15 @@ network `LOAD`, full SHACL Core, and broad RDFS/OWL reasoning are not implied by
 passing the core gate. Preserve explicit source mapping for local `LOAD`; keep
 the existing trusted-local HTTP deployment boundary.
 
+### Neo4j workflow benchmark: acceptance refinements
+
+Use [Neo4j query plans](https://neo4j.com/docs/cypher-manual/current/planning-and-tuning/execution-plans/), [transaction controls](https://neo4j.com/docs/operations-manual/current/database-internals/show-and-terminate-transactions/), [path queries](https://neo4j.com/docs/cypher-manual/current/patterns/shortest-paths/) and [index management](https://neo4j.com/docs/cypher-manual/current/indexes/) as workflow references. Use Jena or Oxigraph to verify RDF/SPARQL semantics. Keep the existing gate order and accepted milestones.
+
+- **L1 · Plan, profile and control.** EXPLAIN must not run the query. For managed datasets, PROFILE should identify operators and access paths, estimated and actual rows, and measured elapsed time. Mark unavailable metrics explicitly. Verify graph inspection, staged cross-graph reads and rollback, and inspection/cancellation of active HTTP reads by ID.
+- **L3 · Protect mixed-workload latency.** On the fixed 1M/10M workloads, separate reader queue and lock waits from execution, and measure WAL persistence and publication separately. Publish raw before/after samples, checkpoint read p95/p99 and sustained small-update throughput. Keep durability, snapshot isolation and crash recovery unchanged. Test multi-predicate JOINs and high-degree nodes before making broader performance claims.
+- **S5/S6 · Validate and explore.** Scoped SHACL validation rejects an entire invalid transaction. Expose neighbor expansion and unweighted shortest paths with direction, graph and predicate filters, hop and visit budgets, and original RDF edges and graph names. Test cycles, disconnected nodes and high-degree nodes. The workbench uses the same bounded operations.
+- **S4/A1 · Manage indexes and evidence.** Expose index status and a verifiable rebuild workflow. Test incremental changes, restart and old-reader consistency. Keep scope and filtering before Top-K and bind results, provenance and paths to the same committed generation.
+
 ## AI integration: grounded evidence retrieval (after S4)
 
 **A1 · Local evidence retrieval for agents.** Expose one model-independent
@@ -81,6 +90,18 @@ embedding service. Keep the current trusted-local deployment boundary.
   A thin read-only MCP adapter can be evaluated after the API is stable;
   arbitrary model-generated SPARQL writes and an agent framework are not
   part of A1.
+
+## Commercialization exploration (outside the standalone release gate)
+
+[Neo4j Community Edition and AuraDB](https://neo4j.com/product/community-edition/) illustrate how self-managed and hosted offerings can differ. Start narrower: a compact RDF knowledge graph deployed locally or on premises, with traceable evidence retrieval after S4/A1. Keep the open-source core; this roadmap does not change licensing, split editions or promise a cloud service.
+
+| Stage | Decision gate |
+| --- | --- |
+| C0 · Validate demand | Aim for conversations with three independent prospective teams and two willing to test representative workflows. Record their alternatives, pain points, deployment constraints and budget ownership. Discovery does not block standalone delivery. |
+| C1 · Pilot self-managed | After standalone acceptance, agree correctness, p95/p99, resource, upgrade and restore targets on representative data. Before production data or shared endpoints, agree the deployment boundary and meet applicable authentication, authorization, audit and security requirements. The trusted-local API is not a production multi-user service. |
+| C2 · Test willingness to pay | Test a paid pilot, integration, deployment or support before building a hosted offering. Require an actual paid commitment, repeatable onboarding, measured support costs and a viable upgrade path before expanding. Revisit an enterprise edition or managed service only if repeat demand and operating costs justify it. |
+
+Defer Cypher/Bolt compatibility, a broad graph algorithm suite, clustering and a hosted control plane until customer evidence warrants them. Keep repository examples domain-neutral.
 
 ## Roadmap after v0.1.0
 
