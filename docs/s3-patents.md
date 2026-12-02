@@ -84,3 +84,23 @@ IRIs. Process startup, database open, transport and result validation are
 outside the timer. Every sample must reproduce the full reference bag.
 `engine-reads.json` stores nanoseconds in session order (cold then five warm)
 and nearest-rank p50/p95 for all 20 cold and 100 warm observations per case.
+
+## Loopback HTTP query latency
+
+On the same host, use the verified stores and the matching Fuseki 5.4.0 and
+Oxigraph CLI 0.5.4 distributions. The workflow fetches the binaries.
+
+```sh
+for n in 1000000 10000000; do
+  bench-env/bin/python tests/s3_http_reads.py "$work/scale-$n" build/triplebit /path/to/fuseki-server.jar /path/to/oxigraph || exit 1
+done
+```
+
+Each session cold-advises the database files, starts a local service and
+waits for an HTTP readiness response without issuing a SPARQL query. The
+first POST and five warm POSTs use identical queries, fresh loopback
+connections and SPARQL Results JSON. Each duration includes the connection,
+request, full response and JSON decoding. Startup and the subsequent bag
+comparison are excluded. Lazy initialization during a first request is
+included. TripleBit uses one service worker with its 64 MiB disk reader.
+`http-reads.json` uses the native report's sample layout and percentile rule.

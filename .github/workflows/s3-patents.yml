@@ -9,6 +9,7 @@ on:
       - tests/s3_read.cpp
       - tests/s3_reads.py
       - tests/s3_ox_read.py
+      - tests/s3_http_reads.py
       - tests/S3Read.java
       - .github/workflows/s3-patents.yml
 
@@ -67,6 +68,20 @@ jobs:
             python tests/s3_reads.py "$RUNNER_TEMP/scale-$n" build/s3_read "$RUNNER_TEMP:$cp_jena"
             jq -c . "$RUNNER_TEMP/scale-$n/engine-reads.json"
           done
+      - name: Measure cold and warm HTTP reads on the same host
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 -O https://archive.apache.org/dist/jena/binaries/apache-jena-fuseki-5.4.0.tar.gz
+          tar xzf apache-jena-fuseki-5.4.0.tar.gz
+          curl -fLsS --retry 3 https://github.com/oxigraph/oxigraph/releases/download/v0.5.4/oxigraph_v0.5.4_x86_64_linux_gnu -o oxigraph-cli
+          echo '439261bc61c033e3c7621ce7d6071ac4679541eb8024fff0ae310cd72fb46fa2  oxigraph-cli' | sha256sum -c -
+          chmod +x oxigraph-cli
+          cd "$GITHUB_WORKSPACE"
+          for n in 1000000 10000000; do
+            python tests/s3_http_reads.py "$RUNNER_TEMP/scale-$n" build/triplebit "$RUNNER_TEMP/apache-jena-fuseki-5.4.0/fuseki-server.jar" "$RUNNER_TEMP/oxigraph-cli"
+            jq -c . "$RUNNER_TEMP/scale-$n/http-reads.json"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,5 +92,6 @@ jobs:
             ${{ runner.temp }}/scale-*/correctness.json
             ${{ runner.temp }}/scale-*/imports.json
             ${{ runner.temp }}/scale-*/engine-reads.json
+            ${{ runner.temp }}/scale-*/http-reads.json
             ${{ runner.temp }}/scale-*/load-*.stdout
             ${{ runner.temp }}/scale-*/load-*.stderr
