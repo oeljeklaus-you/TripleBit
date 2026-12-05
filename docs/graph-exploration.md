@@ -52,7 +52,7 @@ Revisiting a vertex is unnecessary and cycles cannot grow the frontier.
 are not equivalent to unreachable. IRI and blank-node endpoints are
 allowed; literals are not traversed. An existing node for a zero-edge path
 is a subject or object in the chosen graph scope, regardless of predicate
-and direction because no edge is taken. [Managed HTTP exploration](http.md#managed-graph-exploration) is available; the browser workbench remains S6b.
+and direction because no edge is taken. [Managed HTTP exploration and the local browser workbench](http.md#managed-graph-exploration) expose these operations.
 
 ### Continue exploration on one committed dataset
 

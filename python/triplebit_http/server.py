@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Lock, get_ident
 import argparse
+from importlib.resources import files
 from importlib.util import find_spec
 import json
 import os
@@ -67,6 +68,13 @@ def parse_protocol_parameters(text):
 
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
+WORKBENCH_ROUTES = {
+    "/workbench": ("workbench.html", "text/html"),
+    "/workbench/style.css": ("workbench.css", "text/css"),
+    "/workbench/explore.js": ("workbench.js", "text/javascript"),
+}
+WORKBENCH_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                 "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _BLANK = re.compile(r"_:[^\s<>\x00-\x1f\x7f]{1,2046}")
@@ -460,7 +468,7 @@ class Endpoint(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "TripleBit/0.1.0"
 
-    def reply(self, status, media, length, *, no_store=False, retry_after=None):
+    def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False):
         self.send_response(status)
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
@@ -469,6 +477,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
+        if workbench:
+            self.send_header("Content-Security-Policy", WORKBENCH_CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
         if status != 204:
             self.send_header("Content-Length", str(length))
         self.end_headers()
@@ -737,7 +749,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             self.check_origin()
-            if urlsplit(self.path).path == "/v1/data":
+            if parsed.path in WORKBENCH_ROUTES and self.server.dataset:
+                filename, media = WORKBENCH_ROUTES[parsed.path]
+                data = files("triplebit_http").joinpath("static", filename).read_bytes()
+                self.reply(200, media + "; charset=utf-8", len(data), no_store=True, workbench=True)
+                self.wfile.write(data)
+                return
+            if parsed.path == "/v1/data":
                 self.graph_request("get")
                 return
             if self.path == "/v1/live" or (self.path == "/v1/ready" and self.server.dataset):

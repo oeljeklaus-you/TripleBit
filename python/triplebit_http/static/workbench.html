@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TripleBit Graph Workbench</title>
+  <link rel="stylesheet" href="/workbench/style.css">
+  <script src="/workbench/explore.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">TRIPLEBIT <span>LOCAL • READ ONLY</span></p>
+    <h1>Graph Workbench</h1>
+    <p>Explore neighboring resources or trace the shortest path. Results show the original RDF terms and graph names.</p>
+  </header>
+  <form id="explore">
+    <div class="fields">
+      <label>Operation<select id="operation"><option value="neighbors">Neighbors</option><option value="shortest-path">Shortest path</option></select></label>
+      <label>Start resource<input id="source" placeholder="urn:example:start" required maxlength="2048"></label>
+      <label id="target-field" hidden>Target resource<input id="target" placeholder="urn:example:goal" maxlength="2048"></label>
+      <label>Graph scope<select id="scope"><option value="default">Default graph</option><option value="named">Named graph</option><option value="all">All graphs</option></select></label>
+      <label id="graph-field" hidden>Graph IRI<input id="graph" placeholder="urn:example:graph" maxlength="2048"></label>
+      <label>Predicate IRI <small>optional</small><input id="predicate" placeholder="urn:example:links" maxlength="2048"></label>
+      <label>Direction<select id="direction"><option value="out">Outgoing</option><option value="in">Incoming</option><option value="both">Both</option></select></label>
+      <label>Edge budget<input id="max_edges" type="number" min="1" max="1000" value="200" required></label>
+      <label id="hops-field" hidden>Hop limit<input id="max_hops" type="number" min="1" max="64" value="8"></label>
+    </div>
+    <div class="actions"><button type="submit">Run exploration</button><button type="button" id="refresh">Reset snapshot</button></div>
+  </form>
+  <section id="results" aria-label="Exploration results" aria-busy="false">
+    <div class="result-head"><h2>Results</h2><output id="version">No snapshot selected</output></div>
+    <p id="status" role="status" aria-live="polite">Enter an IRI to begin.</p>
+    <ol id="steps" hidden aria-label="Path in traversal order"></ol>
+    <div class="table" id="edge-table" hidden>
+      <table>
+        <caption>Original RDF edges</caption>
+        <thead><tr><th>Graph</th><th>Subject</th><th>Predicate</th><th>Object</th><th>Direction</th><th>Next resource</th></tr></thead>
+        <tbody id="edges"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

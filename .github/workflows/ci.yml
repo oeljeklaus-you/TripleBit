@@ -29,6 +29,14 @@ jobs:
           "$RUNNER_TEMP/triplebit-rdf/bin/python" -m pip install './python[rdf]'
           "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/rdf_formats.py build/triplebit
           PYTHONPATH=python "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/http_service.py build/triplebit
+      - name: Exercise the installed graph workbench in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          python="$RUNNER_TEMP/triplebit-rdf/bin/python"
+          "$python" -m pip install 'playwright==1.61.0'
+          chrome="$(command -v google-chrome)"
+          "$chrome" --version
+          "$python" tests/workbench_browser.py build/triplebit --chromium "$chrome"
       - run: python3 tests/benchmark_http.py build/triplebit --rounds 10
       - run: python3 tests/optimizer.py build/triplebit
       - run: python3 tests/benchmark_joins.py build/triplebit --repeats 2

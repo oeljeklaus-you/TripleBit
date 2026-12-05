@@ -697,6 +697,20 @@ def managed_exploration(binary, directory):
         return request(url, "/v1/shortest-path", query=urlencode({"source": source, "target": target, **params}))
 
     with serving(binary, dataset, False, endpoint=InspectableEndpoint, dataset=True, workers=1, queue_size=0) as url:
+        page = urlopen(url + "/workbench")
+        with page:
+            assert page.headers.get_content_type() == "text/html"
+            assert page.headers["Cache-Control"] == "no-store"
+            assert "connect-src 'self'" in page.headers["Content-Security-Policy"]
+            assert page.headers["X-Content-Type-Options"] == "nosniff"
+            assert b'id="edge-table"' in page.read()
+        for asset, media, marker in (("style.css", "text/css", b".fields"),
+                                     ("explore.js", "text/javascript", b"stale_dataset")):
+            with urlopen(url + "/workbench/" + asset) as res:
+                assert res.headers.get_content_type() == media
+                assert marker in res.read()
+        request(url, "/workbench", 403, "origin", headers={"Origin": "http://not-local.invalid"})
+        request(url, "/workbench/missing", 404, "not_found")
         default = neighbors(url, "urn:a")
         assert default["edges"] == [{"graph": None, "subject": "<urn:a>", "predicate": "<urn:label>",
                                     "object": '"alpha"@en', "neighbor": '"alpha"@en', "direction": "out"}]
@@ -757,6 +771,7 @@ def managed_exploration(binary, directory):
     subprocess.run([binary, "build", "-", snapshot], check=True, input=b"<urn:a> <urn:p> <urn:b> .\n")
     with serving(binary, snapshot, False) as url:
         request(url, "/v1/neighbors", 404, "not_found", "node=urn:a")
+        request(url, "/workbench", 404, "not_found")
     print("Managed HTTP traversal preserves RDF edges, graph scope, limits and committed versions")
 
 

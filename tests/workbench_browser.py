@@ -1,0 +1,106 @@
+"""Drive a real Chromium browser against the packaged local service.
+
+Test-only dependency: Playwright for Python and its Chromium, or pass
+--chromium /path/to/chrome to use an existing installation.
+"""
+import argparse
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+from http_service import serving
+
+
+def workbench(binary, database, chromium, screenshot):
+    from playwright.sync_api import expect, sync_playwright
+
+    def update(text):
+        subprocess.run([binary, "dataset-update", database, "-"], text=True, input=text, check=True)
+
+    subprocess.run([binary, "dataset-create", database], check=True)
+    update("""INSERT DATA {
+        <urn:start> <urn:label> "<strong>display me as text</strong>" .
+        GRAPH <urn:one> { <urn:start> <urn:p> _:bridge }
+        GRAPH <urn:two> { _:bridge <urn:p> <urn:goal> }
+    }""")
+    with serving(binary, database, False, dataset=True) as url, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chromium, headless=True)
+        page = browser.new_page(viewport={"width": 1100, "height": 920})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url + "/workbench", wait_until="networkidle")
+        expect(page.get_by_role("heading", name="Graph Workbench")).to_be_visible()
+        source, target, state = [page.locator("#" + name) for name in ("source", "target", "status")]
+        run = page.get_by_role("button", name="Run exploration")
+        version = page.locator("#version")
+        source.fill("urn:start")
+        run.click()
+        expect(state).to_have_text("1 matching edge.")
+        expect(page.locator("#edges")).to_contain_text("<strong>display me as text</strong>")
+        expect(page.locator("#edges strong")).to_have_count(0)
+        initial = version.inner_text()
+        assert initial.startswith("Snapshot ")
+        page.locator("#scope").select_option("named")
+        page.locator("#graph").fill("urn:one")
+        run.click()
+        expect(page.locator("#edges button")).to_have_count(1)
+        blank = page.locator("#edges button").inner_text()
+        assert blank.startswith("_:")
+        page.locator("#scope").select_option("all")
+        page.locator("#predicate").fill("urn:p")
+        page.locator("#edges button").click()
+        expect(source).to_have_value(blank)
+        expect(state).to_have_text("1 matching edge.")
+        expect(page.locator("#edges")).to_contain_text("<urn:two>")
+        expect(page.locator("#edges")).to_contain_text("<urn:goal>")
+        expect(version).to_have_text(initial)
+        source.fill("urn:start")
+        page.locator("#operation").select_option("shortest-path")
+        target.fill("urn:goal")
+        page.locator("#max_hops").fill("1")
+        run.click()
+        expect(state).to_have_text("Hop limit reached. A path may still exist.")
+        page.locator("#max_hops").fill("4")
+        run.click()
+        expect(state).to_have_text("Shortest path: 2 hops.")
+        expect(page.locator("#steps li")).to_have_count(2)
+        expect(page.locator("#steps li").first).to_contain_text("<urn:one>")
+        expect(page.locator("#steps li").last).to_contain_text("<urn:two>")
+        if screenshot:
+            page.screenshot(path=screenshot, full_page=True)
+        if errors:
+            raise AssertionError(errors)
+        # Concurrent publication must reject the former blank-node label,
+        # remove old edges and require a new start IRI.
+        update("INSERT DATA { <urn:start> <urn:p> <urn:goal> }")
+        source.fill(blank)
+        run.click()
+        expect(state).to_contain_text("The dataset changed.")
+        expect(source).to_have_value("")
+        expect(version).to_have_text("No snapshot selected")
+        expect(page.locator("#edges tr")).to_have_count(0)
+        source.fill("urn:start")
+        run.click()
+        expect(state).to_have_text("Shortest path: 1 hop.")
+        assert version.inner_text() != initial
+        page.get_by_role("button", name="Reset snapshot").click()
+        expect(version).to_have_text("No snapshot selected")
+        expect(page.locator("#edges tr")).to_have_count(0)
+        assert not errors, errors
+        browser.close()
+    print("Chromium workbench verified: RDF terms, same-version blank continuation, limits and stale reset")
+
+
+if __name__ == "__main__":
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--chromium")
+    parser.add_argument("--screenshot")
+    parser.add_argument("--python-root", type=Path, help="Optional source tree instead of installed package")
+    args = parser.parse_args()
+    if args.python_root:
+        sys.path.insert(0, str(args.python_root.resolve()))
+    with TemporaryDirectory() as work:
+        workbench(args.binary.resolve(), Path(work) / "dataset", args.chromium, args.screenshot)

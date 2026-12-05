@@ -1,0 +1,147 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const form = $("explore"), source = $("source"), target = $("target");
+const edges = $("edges"), steps = $("steps"), status = $("status");
+let version = "", pending = null, sequence = 0;
+
+function syncFields() {
+  const path = $("operation").value === "shortest-path";
+  const named = $("scope").value === "named";
+  $("target-field").hidden = $("hops-field").hidden = !path;
+  $("graph-field").hidden = !named;
+  target.required = path;
+  $("max_hops").disabled = !path;
+  $("graph").required = named;
+}
+
+function message(state, text) {
+  status.dataset.state = state;
+  status.textContent = text;
+}
+
+function empty() {
+  edges.replaceChildren();
+  steps.replaceChildren();
+  $("edge-table").hidden = steps.hidden = true;
+}
+
+function clearVersion() {
+  version = "";
+  $("version").textContent = "No snapshot selected";
+  for (const field of [source, target]) {
+    if (field.value.trim().startsWith("_:")) field.value = "";
+  }
+}
+
+function reset() {
+  ++sequence;
+  pending?.abort();
+  pending = null;
+  clearVersion();
+  empty();
+  $("results").setAttribute("aria-busy", "false");
+  message("idle", "Snapshot reset. Enter a start IRI and run exploration.");
+}
+
+function render(data, operation) {
+  for (const edge of data.edges) {
+    const graph = edge.graph ?? "Default graph";
+    const row = edges.insertRow();
+    for (const value of [graph, edge.subject, edge.predicate, edge.object, edge.direction]) {
+      row.insertCell().textContent = value;
+    }
+    const cell = row.insertCell();
+    if (edge.neighbor.startsWith("<") || edge.neighbor.startsWith("_:")) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = edge.neighbor;
+      button.title = "Explore neighbors of this resource on the same snapshot";
+      button.addEventListener("click", () => {
+        source.value = edge.neighbor;
+        $("operation").value = "neighbors";
+        syncFields();
+        form.requestSubmit();
+        source.focus();
+      });
+      cell.append(button);
+    } else {
+      cell.textContent = edge.neighbor;
+    }
+    if (operation === "shortest-path") {
+      const li = document.createElement("li");
+      const [from, to] = edge.direction === "in" ? [edge.object, edge.subject] : [edge.subject, edge.object];
+      const arrow = edge.direction === "in" ? "←" : "→";
+      li.textContent = [from, arrow, edge.predicate, arrow, to, "·", graph].join(" ");
+      steps.append(li);
+    }
+  }
+  $("edge-table").hidden = data.edges.length === 0;
+  steps.hidden = operation !== "shortest-path" || data.edges.length === 0;
+  if (operation === "neighbors") {
+    const count = data.edges.length;
+    message(data.truncated ? "limit" : "ready", data.truncated
+      ? `${count} matching edges shown; edge budget reached.`
+      : count ? `${count} matching ${count === 1 ? "edge" : "edges"}.` : "No matching neighbors.");
+    return;
+  }
+  const text = {
+    found: data.edges.length ? `Shortest path: ${data.edges.length} ${data.edges.length === 1 ? "hop" : "hops"}.` : "The existing endpoints are the same resource.",
+    unreachable: "No eligible path in the selected graph scope.",
+    hop_limit: "Hop limit reached. A path may still exist.",
+    edge_limit: "Edge budget reached. A path may still exist.",
+  };
+  message(data.status.endsWith("limit") ? "limit" : "ready", text[data.status]);
+}
+
+async function run(event) {
+  event.preventDefault();
+  pending?.abort();
+  const ticket = ++sequence;
+  const controller = new AbortController();
+  pending = controller;
+  empty();
+  $("results").setAttribute("aria-busy", "true");
+  message("loading", "Reading the committed dataset…");
+  const operation = $("operation").value;
+  const from = source.value.trim(), to = target.value.trim(), scope = $("scope").value;
+  const params = new URLSearchParams(operation === "neighbors" ? {node: from} : {source: from, target: to});
+  if (operation === "shortest-path") params.set("max_hops", $("max_hops").value);
+  if (scope === "named") params.set("graph", $("graph").value.trim());
+  else params.set("scope", scope);
+  for (const key of ["predicate", "direction", "max_edges"]) {
+    const value = $(key).value.trim();
+    if (value) params.set(key, value);
+  }
+  if (version) params.set("version", version);
+  try {
+    const response = await fetch(`/v1/${operation}?${params}`, {signal: controller.signal, cache: "no-store"});
+    const data = await response.json();
+    if (ticket !== sequence) return;
+    if (data.code === "stale_dataset" || (response.ok && version && data.version !== version)) {
+      clearVersion();
+      message("stale", "The dataset changed. Old results were cleared. Run again from a start IRI.");
+      return;
+    }
+    if (!response.ok) {
+      message("error", data.message ?? "Unable to read the dataset.");
+      return;
+    }
+    version = data.version;
+    $("version").textContent = `Snapshot ${version}`;
+    render(data, operation);
+  } catch (error) {
+    if (ticket === sequence && error.name !== "AbortError") message("error", "Unable to read the local service.");
+  } finally {
+    if (ticket === sequence) {
+      pending = null;
+      $("results").setAttribute("aria-busy", "false");
+    }
+  }
+}
+
+$("refresh").addEventListener("click", reset);
+$("operation").addEventListener("change", syncFields);
+$("scope").addEventListener("change", syncFields);
+form.addEventListener("submit", run);
+syncFields();

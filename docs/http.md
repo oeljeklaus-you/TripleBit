@@ -197,6 +197,20 @@ indexes with a separate 1 MiB workspace per graph. These are not hard
 whole-process memory limits. The endpoints are not available in snapshot
 mode and do not enable writes.
 
+### Local graph workbench
+
+Open `http://127.0.0.1:8080/workbench` while the loopback service is
+running in managed dataset mode. No browser build step or remote assets
+are required. Choose neighbors or shortest path, with an explicit scope
+and limits. The workbench shows original RDF edges and lets you expand
+a returned resource within the same snapshot. **Reset snapshot** drops
+the existing view. After a stale response the workbench clears old edges
+and blank-node inputs; start a fresh exploration from an IRI.
+
+An optional end-to-end smoke uses a real Chromium browser:
+`python3 tests/workbench_browser.py build/triplebit --chromium /path/to/chrome`.
+It needs Playwright for Python, which is not a runtime dependency.
+
 ## List and cancel reads
 
 Pass a unique identifier to the optional SDK argument `client.query(sparql, query_id="search_42")`.
