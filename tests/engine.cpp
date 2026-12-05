@@ -2777,6 +2777,45 @@ void managed_checkpoint_allows_concurrent_commits() {
     }
 }
 
+void managed_disk_replay_reuses_exact_term_ids() {
+    using namespace triplebit;
+    constexpr std::size_t budget = 256 * 1024;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    const std::string long_term = "<urn:" + std::string(120, 'x') + ">";
+    const auto row = [&](const std::string& object) { return "<urn:marker> <urn:p> " + object + " .\n"; };
+    DatasetStore::create(root, Dataset(build(row(long_term))));
+    const auto pinned = DatasetStore::open_disk(root, budget);
+    auto previous = long_term;
+    // More distinct spellings than cache slots; old/new terms alternate with
+    // reused endpoints and a spelling that does not fit in the cache.
+    for (unsigned i = 0; i < 75; ++i) {
+        const auto next = i == 74 ? long_term : "<urn:marker:" + std::to_string(i) + ">";
+        auto tx = DatasetStore::begin_graph_edits(root, budget);
+        std::istringstream deletion(row(previous)), insertion(row(next));
+        tx.apply("", deletion, Store::Edit::Delete);
+        tx.apply("", insertion, Store::Edit::Insert);
+        const auto delta = tx.commit();
+        require(delta.deleted == 1 && delta.inserted == 1, "WAL replay resolves exact terms");
+        previous = next;
+    }
+    const auto query = parse("ASK { <urn:marker> <urn:p> " + long_term + " }");
+    const auto old = parse("ASK { <urn:marker> <urn:p> <urn:marker:73> }");
+    require(pinned.ask(query) && DatasetStore::open_disk(root, budget).ask(query) &&
+            !DatasetStore::open_disk(root, budget).ask(old) && DatasetStore::verify(root) == 1,
+            "long terms, cache replacements and pinned readers preserve exact state");
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.path().extension() != ".txn") continue;
+        auto payload = read(entry.path());
+        require(!payload.empty(), "managed WAL fixture has bytes to corrupt");
+        payload.back() ^= 1;
+        write(entry.path(), payload);
+        require_error([&] { DatasetStore::open_disk(root, budget); }, "cached replay still validates every WAL checksum");
+        return;
+    }
+    require(false, "expected managed WAL segment");
+}
+
 void managed_checkpoint_rebound_tail_recovers() {
     using namespace triplebit;
     using detail::RecoveryStage;
@@ -4692,7 +4731,8 @@ int main(int argc, char** argv) {
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_checkpoint_allows_concurrent_commits();
-    managed_checkpoint_rebound_tail_recovers();
+        managed_checkpoint_rebound_tail_recovers();
+        managed_disk_replay_reuses_exact_term_ids();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();
         snapshot_versions();

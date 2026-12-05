@@ -2115,6 +2115,21 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
     };
     // Include the temporary segment catalogue while replay is in progress.
     for (const auto& entry : journal.segments) charge(catalogue_bytes(entry.second));
+    // A replay repeatedly resolves predicates and endpoint terms. IDs never
+    // change during one replay; only newly allocated IDs are appended. Keep
+    // a small, exact, replay-local cache of successful lookups. Cache misses
+    // and long terms use the original checked lookup path.
+    struct ResolvedTerm {
+        std::array<char, 96> key{};
+        std::size_t length = 0;
+        Id id = 0;
+    };
+    using ReplayTerms = std::array<ResolvedTerm, 32>;
+    // This fixed scratch fits inside the existing 64 KiB replay reserve; it
+    // must not consume any of the caller's dynamic overlay/lexer allowance.
+    static_assert(sizeof(ReplayTerms) <= 4096);
+    std::optional<ReplayTerms> resolved;
+    if (journal.segments.size() >= 2) resolved.emplace();
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t) {
         parse_triples(triples, [&](const LexicalTriple& lexical) {
             // Each token was bounded before allocation. Keep its workspace
@@ -2126,11 +2141,24 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                 const auto canonical = canonical_term(lexical[i]);
                 if (canonical && !canonical_batch) invalid("legacy WAL term aliases require triplebit pack before disk queries");
                 const auto& term = canonical ? *canonical : lexical[i];
+                ResolvedTerm* slot = nullptr;
+                if (resolved && term.size() <= resolved->front().key.size()) {
+                    slot = &(*resolved)[std::hash<std::string_view>{}(term) % resolved->size()];
+                    if (slot->id != 0 && std::string_view(slot->key.data(), slot->length) == term) {
+                        triple[i] = slot->id;
+                        continue;
+                    }
+                }
                 auto id = graph.lookup(term);
                 if (id == 0) {
                     if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
                     charge(graph.wal_terms_.append_workspace());
                     id = add_disk_term(graph, term);
+                }
+                if (slot) {
+                    std::copy(term.begin(), term.end(), slot->key.begin());
+                    slot->length = term.size();
+                    slot->id = id;
                 }
                 triple[i] = id;
             }
