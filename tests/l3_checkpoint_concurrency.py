@@ -52,9 +52,11 @@ def raw_overlap(cli, db, url, case, batch, max_commits, pin_inputs=False):
     def checkpoint():
         begin = clock()
         started.set()
-        flags = ["--pin-inputs"] if pin_inputs else []
-        raw = subprocess.check_output([cli, "checkpoint", db, "--timing", *flags], timeout=1200)
-        return begin, clock(), json.loads(raw)
+        command = [cli, "checkpoint", db, "--timing"]
+        if pin_inputs:
+            command.append("--pin-inputs")
+        raw = subprocess.check_output(command, timeout=1200)
+        return begin, clock(), json.loads(raw), command[4:]
 
     def writer():
         if not started.wait(10):
@@ -89,7 +91,7 @@ def raw_overlap(cli, db, url, case, batch, max_commits, pin_inputs=False):
                 reads.append((begin, clock()))
         finally:
             stop.set()
-        begin, end, timing = checkpoint_job.result()
+        begin, end, timing, checkpoint_flags = checkpoint_job.result()
         writes = write_job.result()
 
     clipped_reads = [(a, b) for a, b in reads if a < end and b > begin]
@@ -105,6 +107,7 @@ def raw_overlap(cli, db, url, case, batch, max_commits, pin_inputs=False):
         return [[a - begin, b - a] for a, b in samples]
 
     return {"checkpoint_wall_ns": end - begin, "checkpoint_timing": timing,
+            "checkpoint_flags": checkpoint_flags,
             "read_overlap_count": len(clipped_reads),
             "read_p95_ns": percentile(ordered, 95), "read_p99_ns": percentile(ordered, 99),
             "read_max_ns": ordered[-1], "reads_over_100ms": sum(delay > 100_000_000 for delay in ordered),
@@ -202,7 +205,9 @@ if __name__ == "__main__":
             manifest = fixture(base, args.fixture_rows, cli)
         work = root / "active"
         work.mkdir()
-        report = exercise(cli, base, manifest, work, args.write_batch, args.max_commits)
+        report = exercise(cli, base, manifest, work, args.write_batch, args.max_commits, args.pin_inputs)
+    if report["checkpoint_flags"] != (["--pin-inputs"] if args.pin_inputs else []):
+        raise RuntimeError("benchmark launch did not exercise requested checkpoint flags")
     report["input_kind"] = "synthetic_smoke" if args.fixture_rows is not None else "s3_pinned"
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(report, output)
