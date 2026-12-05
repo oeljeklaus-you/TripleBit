@@ -595,11 +595,11 @@ def checked(binary, root):
     """)
     assert json.loads(run(*shacl)) == {"conforms": True, "results": []}
     run("dataset-update", "quality", "-", data=prefix + """
-        INSERT DATA { GRAPH <urn:shapes> { <urn:people> sh:targetClass <urn:Person> } }
+        INSERT DATA { GRAPH <urn:shapes> { <urn:people> sh:targetSubjectsOf <urn:email> } }
     """)
-    assert not run(*shacl, code=1, error="targetClass")
+    assert not run(*shacl, code=1, error="targetSubjectsOf")
     run("dataset-update", "quality", "-", data=prefix + """
-        DELETE DATA { GRAPH <urn:shapes> { <urn:people> sh:targetClass <urn:Person> } } ;
+        DELETE DATA { GRAPH <urn:shapes> { <urn:people> sh:targetSubjectsOf <urn:email> } } ;
         INSERT DATA { GRAPH <urn:shapes> { <urn:email-check> sh:minCount 2 } }
     """)
     assert not run(*shacl, code=1, error="single values")
@@ -735,6 +735,48 @@ def checked(binary, root):
         INSERT DATA { GRAPH <urn:rules> { <urn:age-rule> sh:datatype xsd:anyURI } }
     """)
     assert not run(*types_validate, code=1, error="supported datatype IRI")
+
+    run("dataset-create", "class-target")
+    run("dataset-update", "class-target", "-", data=typing + """
+        INSERT DATA {
+          <urn:alice> a <urn:Person> ; <urn:name> "Alice" .
+          <urn:bob> a <urn:Manager>, <urn:Employee> .
+          [ a <urn:Person> ; <urn:name> "A blank focus" ] .
+          <urn:Manager> rdfs:subClassOf <urn:Employee> .
+          <urn:Employee> rdfs:subClassOf <urn:Person> .
+          <urn:Person> rdfs:subClassOf <urn:Manager> .
+          <urn:outsider> a <urn:ArchiveClass> .
+          GRAPH <urn:archive> {
+            <urn:bob> <urn:name> "Archived Bob" .
+            <urn:ghost> a <urn:Person> .
+            <urn:ArchiveClass> rdfs:subClassOf <urn:Person> .
+          }
+          GRAPH <urn:rules> {
+            <urn:people> a sh:NodeShape ; sh:targetClass <urn:Person>, <urn:Employee> ;
+              sh:targetNode <urn:bob> ; sh:property <urn:required-name> .
+            <urn:required-name> sh:path <urn:name> ; sh:minCount 1 .
+          }
+        }""")
+    class_targets = ("dataset-validate", "class-target", "DEFAULT", "<urn:rules>")
+    expected = {"conforms": False, "results": [
+        {"shape": "<urn:required-name>", "focus": "<urn:bob>", "path": "<urn:name>",
+         "constraint": "minCount", "count": 0, "bound": 1},
+    ]}
+    assert json.loads(run(*class_targets, code=3)) == expected
+    assert json.loads(run(*class_targets, "--graph-memory-mib", "1", code=3)) == expected
+    guard_targets = ("dataset-update", "class-target", "-", "--validate", "DEFAULT", "<urn:rules>")
+    run(*guard_targets, data='INSERT DATA { <urn:bob> <urn:name> "Current Bob" }')
+    assert json.loads(run(*class_targets)) == {"conforms": True, "results": []}
+    head = (root / "class-target" / "HEAD").read_bytes()
+    target_failure = subprocess.run([binary, *guard_targets], cwd=root, text=True,
+                                    input='DELETE DATA { <urn:bob> <urn:name> "Current Bob" }',
+                                    capture_output=True, timeout=30)
+    assert target_failure.returncode == 3 and json.loads(target_failure.stderr) == expected
+    assert (root / "class-target" / "HEAD").read_bytes() == head
+    run("dataset-update", "class-target", "-", data=prefix + """
+        INSERT DATA { GRAPH <urn:rules> { <urn:people> sh:targetClass "Person" } }
+    """)
+    assert not run(*class_targets, code=1, error="targetClass requires an IRI")
 
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")

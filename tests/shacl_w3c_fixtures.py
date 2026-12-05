@@ -1,4 +1,4 @@
-"""Run two pinned W3C manifest cases within our explicit data/shapes graph scope."""
+"""Run pinned W3C manifest cases within our explicit data/shapes graph scope."""
 import argparse
 import hashlib
 import json
@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 
 FIXTURES = {
     "class-001.ttl": "2b97bf823d10564f5d0ff042e269a47785b569d6",
+    "minCount-001.ttl": "680f9c4b871ea5e21909b009085feadc6dbd2ccc",
+    "maxCount-001.ttl": "52653dec96b92029345b45b61141d39737f0c579",
     "datatype-ill-formed.ttl": "08611e4989629ef246a73b1a56793969fa18c353",
     "datatype-ill-formed-data.ttl": "e5338afa8b6c130eff455926064f74d1dbee9fc1",
     "datatype-ill-formed-shapes.ttl": "20366326465026a2cd9bf683e600fe42e1a4e679",
@@ -45,8 +47,9 @@ def expected(manifest, prefixes):
     for result in re.findall(r"sh:result\s*\[(.*?)\]", manifest, re.S):
         terms = {key: expanded(term, prefixes) for key, term in FIELDS.findall(result)}
         kind = terms["sourceConstraintComponent"].split("#")[-1]
-        constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype"}[kind]
-        rules.append((terms["sourceShape"], terms["focusNode"], terms["resultPath"], constraint, terms["value"]))
+        constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype",
+                      "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
+        rules.append((terms["sourceShape"], terms["focusNode"], terms["resultPath"], constraint, terms.get("value")))
     assert rules
     return sorted(rules)
 
@@ -63,7 +66,7 @@ def run(binary, prefixes, data, shapes, manifest):
         assert result.returncode == 3, (result.returncode, result.stderr)
         report = json.loads(result.stdout)
         assert not report["conforms"]
-        actual = sorted((r["shape"], r["focus"], r["path"], r["constraint"], r["value"]) for r in report["results"])
+        actual = sorted((r["shape"], r["focus"], r["path"], r["constraint"], r.get("value")) for r in report["results"])
         assert actual == expected(manifest, prefixes), (actual, expected(manifest, prefixes))
 
 
@@ -73,21 +76,24 @@ def main():
     parser.add_argument("fixtures", type=Path, help="W3C data-shapes-test-suite/tests/core/property")
     args = parser.parse_args()
     d = args.fixtures
-    prefixes, text = source(d, "class-001.ttl")
-    data, manifest = text.split("\n<>\n", 1)
-    # The original uses one graph for both sides. In TripleBit copy just
-    # the two shape nodes to the explicit shapes graph; retain original data.
-    blocks = re.split(r"\n\.\n", data)
-    shapes = "\n".join(block.strip() + "\n." for block in blocks
-                       if block.strip().startswith(("ex:TestShape\n", "ex:TestShape-testProperty\n")))
-    assert shapes.count("sh:path") == 1 and shapes.count("sh:property") == 1
-    run(args.binary, prefixes, data, shapes, manifest)
+    for fixture, shape in (("class-001.ttl", "TestShape"),
+                           ("minCount-001.ttl", "PersonShape"),
+                           ("maxCount-001.ttl", "PersonShape")):
+        prefixes, text = source(d, fixture)
+        data, manifest = text.split("\n<>\n", 1)
+        # The original uses one graph for both sides. Copy just the
+        # two rule nodes to the shapes graph; retain the original data.
+        blocks = re.split(r"\n\.\n", data)
+        shapes = "\n".join(block.strip() + "\n." for block in blocks
+                           if block.strip().startswith((f"ex:{shape}\n", f"ex:{shape}-")))
+        assert shapes.count("sh:path") == 1 and shapes.count("sh:property") == 1
+        run(args.binary, prefixes, data, shapes, manifest)
 
     prefixes, manifest = source(d, "datatype-ill-formed.ttl")
     more, data = source(d, "datatype-ill-formed-data.ttl")
     shape_prefixes, shapes = source(d, "datatype-ill-formed-shapes.ttl")
     run(args.binary, prefixes | more | shape_prefixes, data, shapes, manifest)
-    print("Two pinned W3C SHACL cases agree on conformance, focus, source shape, path, kind and value")
+    print("Four pinned W3C SHACL cases agree on conformance, focus, source shape, path, kind and value")
 
 
 if __name__ == "__main__":

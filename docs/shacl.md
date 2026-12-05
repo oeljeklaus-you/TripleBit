@@ -11,8 +11,8 @@ triplebit dataset-validate data '<urn:current>' '<urn:shapes>' --graph-memory-mi
 
 The data and the named shapes graph are selected from one committed catalog.
 Neither archived graphs nor triples in the shapes graph can satisfy a data
-constraint. The supported subset is explicit IRI `sh:targetNode` targets,
-node-to-property `sh:property` links or directly targeted property shapes,
+constraint. The supported subset includes IRI `sh:targetNode` and
+`sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
 one IRI `sh:path`, and single `sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
 64-bit unsigned integers. Optional shape types and label/comment annotations
@@ -35,7 +35,13 @@ A value satisfies `sh:class` if it is a resource with a matching
 `rdf:type/rdfs:subClassOf*` path in the **selected data graph**. Multiple
 required classes are checked independently. The traversal is cycle-safe;
 neither another graph nor the shapes graph contributes class edges. This
-does not add the separate `sh:targetClass` mechanism or general inference.
+does not add general inference. Explicit `sh:targetClass` selects
+instances of the specified class or a subclass **in the data graph**,
+including blank-node instances; it does not read class hierarchies or
+instance memberships from other graphs. Class targets union with IRI
+`sh:targetNode` targets and overlapping shape/focus checks are deduplicated.
+Implicit class targets, literal `sh:targetNode` targets, and alternate
+target selectors are not supported.
 
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
@@ -43,7 +49,7 @@ exceeded validation budget. All results contain the source shape, focus,
 path (null for a node-level check) and constraint kind. Cardinality
 violations add the count and bound; datatype/class violations add the
 value and expected IRI. Limits include 4,096 subclass closure nodes
-counted across class rules, 200,000 value-type steps, and a 4 MiB logical
+counted across class rules, 200,000 class-target and value-type steps, and a 4 MiB logical
 report budget. Errors never yield a conforming report.
 
 The CLI regression checks ill-typed integers, exact datatype identity,
@@ -51,7 +57,9 @@ plain and language strings, cyclic subclass traversal, selected-graph
 isolation, unchanged state on rejection, and equality across eager and
 disk-backed execution. The [reference-case runner](../tests/shacl_w3c_fixtures.py)
 also checks the approved [W3C property/class-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/class-001.ttl)
-and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/datatype-ill-formed.ttl)
+and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/datatype-ill-formed.ttl),
+[minCount-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/minCount-001.ttl)
+and [maxCount-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/maxCount-001.ttl)
 manifests against the checked source blobs and expected report fields.
 Pass the local suite's `tests/core/property` directory as its second
 argument. Other targets, complex paths, the broader W3C suite and the Jena
@@ -85,4 +93,4 @@ changes to the rule graph after validation, and final-state repairs.
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
 本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
-类型检查；类目标、复杂路径及跨引擎对照仍未验收。
+类型检查，并支持按类及其子类选择校验对象。隐式目标、复杂路径及跨引擎对照仍未验收。

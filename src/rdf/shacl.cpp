@@ -30,7 +30,7 @@ enum class ShapeKind { Unknown, Node, Property };
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype;
-    std::set<std::string> targets, children, classes;
+    std::set<std::string> targets, target_classes, children, classes;
     std::optional<std::uint64_t> minimum, maximum;
 };
 
@@ -111,6 +111,9 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
         if (key == "targetNode>") {
             if (!iri(object)) shape_error("sh:targetNode must be an IRI in the supported subset");
             shape.targets.emplace(object);
+        } else if (value_types && key == "targetClass>") {
+            if (!iri(object)) shape_error("sh:targetClass requires an IRI");
+            shape.target_classes.emplace(object);
         } else if (key == "property>") {
             if (!shape_id(object)) shape_error("sh:property must refer to a property shape");
             shape.children.emplace(object);
@@ -160,29 +163,13 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     });
     if (!data || !shapes) throw std::invalid_argument("SHACL data or shapes graph does not exist");
     const auto schema = compile_shapes(*shapes, value_types);
-    // A property constraint has one result per shape and focus node, even
-    // when the same focus reaches that property shape through two targets.
-    std::set<std::pair<std::string, std::string>> work;
-    const auto enqueue = [&](const auto& property, const auto& node) {
-        work.emplace(property, node);
-        if (work.size() > checks_budget)
-            throw std::length_error("SHACL property checks exceed the supported budget");
-    };
-    for (const auto& [id, shape] : schema) {
-        for (const auto& node : shape.targets) {
-            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty()) enqueue(id, node);
-            for (const auto& child : shape.children) enqueue(child, node);
-        }
-    }
-
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, closure_nodes = 0, report_bytes = 0;
     const auto step = [&] {
-        if (++type_steps > type_budget) throw std::length_error("SHACL value-type checks exceed the supported budget");
+        if (++type_steps > type_budget) throw std::length_error("SHACL class and datatype checks exceed the supported budget");
     };
     std::map<std::string, std::set<std::string, std::less<>>> subclasses;
-    const auto matches_class = [&](std::string_view term, const std::string& expected) {
-        if (!shape_id(term)) return false;
+    const auto subclass_set = [&](const std::string& expected) -> const std::set<std::string, std::less<>>& {
         auto [it, fresh] = subclasses.try_emplace(expected);
         auto& descendants = it->second;
         if (fresh) {
@@ -206,6 +193,11 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 data->select(child_query, [&](const Store::Row& row) { step(); visit(row[0]); });
             }
         }
+        return descendants;
+    };
+    const auto matches_class = [&](std::string_view term, const std::string& expected) {
+        if (!shape_id(term)) return false;
+        const auto& descendants = subclass_set(expected);
         Query type_query;
         type_query.projection = {"type"};
         type_query.patterns.push_back({{false, std::string(term)}, {false, std::string(rdf_type)}, {true, "type"}});
@@ -213,6 +205,31 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         data->select(type_query, [&](const Store::Row& row) { step(); match |= descendants.contains(row[0]); });
         return match;
     };
+    // An explicit IRI target and any class targets form a union. A
+    // property shape shared by two node shapes still checks each focus once.
+    std::set<std::pair<std::string, std::string>> work;
+    const auto enqueue = [&](const std::string& id, std::string_view node) {
+        if (node.size() > term_budget) throw std::length_error("SHACL focus term exceeds the supported budget");
+        work.emplace(id, node);
+        if (work.size() > checks_budget)
+            throw std::length_error("SHACL property checks exceed the supported budget");
+    };
+    for (const auto& [id, shape] : schema) {
+        const auto add_focus = [&](std::string_view node) {
+            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty()) enqueue(id, node);
+            for (const auto& child : shape.children) enqueue(child, node);
+        };
+        for (const auto& node : shape.targets) add_focus(node);
+        for (const auto& target_class : shape.target_classes) {
+            for (const auto& type : subclass_set(target_class)) {
+                Query focus_query;
+                focus_query.projection = {"focus"};
+                focus_query.patterns.push_back({{true, "focus"}, {false, std::string(rdf_type)}, {false, type}});
+                data->select(focus_query, [&](const Store::Row& row) { step(); add_focus(row[0]); });
+            }
+        }
+    }
+
     std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
         const auto& shape = schema.at(id);
