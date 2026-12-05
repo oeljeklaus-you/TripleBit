@@ -485,6 +485,74 @@ def managed_dataset(binary, directory):
         assert client.query(query) == Table(("end",), (("<urn:e>",),))
 
 
+def standalone_writer_isolation(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    db = directory / "standalone-writer-isolation.tb"
+    subprocess.run([binary, "build", "-", db],
+                   input=b"<urn:seed> <urn:marker> <urn:done> .", check=True)
+    executing, admitted, release = Event(), Event(), Event()
+
+    class HeldWriter(Endpoint):
+        def execute(self, update, body, output, query_id=None):
+            if update and body.startswith(b"# queued"):
+                admitted.set()
+            return super().execute(update, body, output, query_id)
+
+        def _execute(self, update, body, output, control):
+            if update and body.startswith(b"# held"):
+                executing.set()
+                assert release.wait(10), "held update was never released"
+            return super()._execute(update, body, output, control)
+
+    def update(i):
+        return f"INSERT DATA {{ <urn:edit:{i}> <urn:marker> <urn:done> }}"
+
+    def snapshot(client):
+        return {row[0] for row in client.query("SELECT ?s { ?s <urn:marker> <urn:done> }").rows}
+
+    with serving(binary, db, True, HeldWriter, workers=2, queue_size=1) as url:
+        client = Client(url, timeout=10)
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(client.update, "# held\n" + update(0))
+            try:
+                assert executing.wait(4), "writer did not enter"
+                second = callers.submit(client.update, "# queued\n" + update(1))
+                assert admitted.wait(4), "second write did not reach the executor"
+                for body, media in (
+                    (update(2), "application/sparql-update"),
+                    (urlencode({"update": update(3)}), "application/x-www-form-urlencoded"),
+                ):
+                    request = Request(url + "/v1/sparql", data=body.encode(), headers={"Content-Type": media})
+                    try:
+                        with urlopen(request, timeout=2):
+                            raise AssertionError("write exceeded standalone admission limit")
+                    except HTTPError as error:
+                        with error:
+                            assert (error.code, error.headers["Retry-After"], json.load(error)["code"]) == (
+                                503, "1", "busy")
+                # Two active handlers hold the writer and its queue entry.
+                # The remaining read must complete against the old committed
+                # version, not wait for either update.
+                assert snapshot(Client(url, timeout=3)) == {"<urn:seed>"}
+                assert not first.done() and not second.done()
+            finally:
+                release.set()
+            first.result(timeout=5)
+            second.result(timeout=5)
+        assert snapshot(client) == {"<urn:seed>", "<urn:edit:0>", "<urn:edit:1>"}
+        with urlopen(url + "/v1/metrics", timeout=5) as response:
+            assert b"triplebit_rejected_connections_total 2\n" in response.read()
+        client.update(update(2))
+    subprocess.run([binary, "checkpoint", db], check=True)
+    subprocess.run([binary, "verify", db], check=True)
+    with serving(binary, db, False) as url:
+        assert snapshot(Client(url)) == {"<urn:seed>", "<urn:edit:0>", "<urn:edit:1>", "<urn:edit:2>"}
+    print("Standalone HTTP keeps a reader slot while its write queue is full; only acknowledged edits reopen")
+
+
+
 def managed_writer_isolation(binary, directory):
     from triplebit_http import Client
     from triplebit_http.server import Endpoint
@@ -885,6 +953,7 @@ if __name__ == "__main__":
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
+        standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))

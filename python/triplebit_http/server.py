@@ -132,9 +132,10 @@ class Endpoint(HTTPServer):
         self._children = {}
         self._child_lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers + queue_size + 2, thread_name_prefix="triplebit-http")
-        # Managed writes may block behind a checkpoint or an external writer.
-        # Never occupy a reader worker merely waiting for the service writer.
-        split = dataset and updates and workers > 1
+        # Both storage modes serialize updates and can wait behind file
+        # locks. Reserve reader execution capacity instead of filling the
+        # shared engine pool with updates waiting for the service writer.
+        split = updates and workers > 1
         self._write_slots = BoundedSemaphore(1 + queue_size) if split else None
         self._write_engine = ThreadPoolExecutor(max_workers=1, thread_name_prefix="triplebit-writer") if split else None
         self._engines = ThreadPoolExecutor(max_workers=workers - int(split), thread_name_prefix="triplebit-engine")
@@ -221,7 +222,7 @@ class Endpoint(HTTPServer):
             return False
         if not self._write_slots.acquire(blocking=False):
             self.metrics.reject_connection()
-            raise Problem(503, "busy", "managed write queue is full")
+            raise Problem(503, "busy", "write queue is full")
         return True
 
     def release_writer(self):

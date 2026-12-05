@@ -151,16 +151,15 @@ python3 tests/managed_recovery.py /tmp/triplebit-ops/bin/triplebit
 
 ### Standalone checkpoint preparation
 
-With optional `checkpoint --pin-inputs`, a v5 snapshot with a committed WAL opens the base and
-up to 64 immutable segments while holding a shared lock, then release it
-before loading and replaying them. Publication still checks the captured
-base and WAL head under the writer lock. A competing checkpoint can replace
-the base and unlink those segments without invalidating already open input
-files. Large catalogs or descriptor pressure retain the original locked
-preparation; a changed generation still takes the guarded retry.
-The default keeps its original lock scope. Use the option when earlier
-writer progress matters; a longer guarded retry or higher read p99 is still
-possible under load. There is no on-disk format or WAL publication change.
+With optional `checkpoint --pin-inputs`, a v5 snapshot with a committed WAL
+opens the base and up to 64 immutable segments under a shared lock, then
+releases the lock before replay. A competing checkpoint can replace the base
+and unlink those segments without invalidating the open inputs. At publication
+the writer lock still protects revalidation. A same-base append of at most
+256 segments and 1 MiB can be [handed off to the new WAL lineage](benchmarks/l3-standalone-checkpoint-handoff.md)
+without rebuilding the whole snapshot. An incompatible base, a larger tail,
+or unavailable pins keep the conservative retry behavior. The default command
+does not opt in and the v5 snapshot and WAL formats are unchanged.
 
 ### Read deadlines during managed disk recovery
 
@@ -173,6 +172,13 @@ the catalog or return a partial result. Later requests can reuse the worker.
 This is cooperative cancellation: it does not interrupt an individual
 filesystem call, and it does not count HTTP queue time or cap write or
 maintenance duration.
+
+### HTTP write backpressure
+
+Writable standalone and managed services with at least two engine workers
+reserve one writer worker and keep the rest for reads. See the
+[HTTP admission limits and retry contract](http.md) for the
+queue and storage-lock limits.
 
 ### Managed checkpoint progress
 
