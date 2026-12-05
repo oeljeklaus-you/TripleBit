@@ -1,0 +1,137 @@
+"""Probe the installed service outside the source tree, with and without its RDF extra."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+from importlib.util import find_spec
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+NTRIPLES = "application/n-triples"
+XML = "application/rdf+xml"
+JSON_LD = "application/ld+json"
+DOCS = (
+    ("urn:example:xml", XML, "xml", b'''<?xml version="1.0"?>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:e="urn:test:">
+      <rdf:Description rdf:about="urn:test:a"><e:label xml:lang="fr">bonjour</e:label>
+        <e:next rdf:nodeID="shared"/></rdf:Description>
+      <rdf:Description rdf:nodeID="shared">
+        <e:amount rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">42</e:amount>
+      </rdf:Description>
+    </rdf:RDF>'''),
+    ("urn:example:json", JSON_LD, "json-ld", b'''{
+      "@context":{"n":"urn:test:", "next":{"@id":"urn:test:next","@type":"@id"}},
+      "@id":"urn:test:j","n:label":{"@value":"hola","@language":"es"},
+      "next":{"@id":"_:join","n:amount":{"@value":"42","@type":"http://www.w3.org/2001/XMLSchema#integer"}}
+    }'''),
+)
+
+
+def cli(binary, *args):
+    return subprocess.run([binary, *args], capture_output=True, check=True, timeout=30).stdout
+
+
+@contextmanager
+def serve(binary, db, *, writes):
+    from triplebit_http.server import Endpoint
+
+    with Endpoint(binary, db, dataset=True, updates=writes, memory_mib=1) as endpoint:
+        thread = Thread(target=endpoint.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{endpoint.server_port}"
+        finally:
+            endpoint.shutdown()
+            thread.join()
+
+
+def graph_call(root, graph, *, method="GET", media=NTRIPLES, data=None):
+    key = "Accept" if method == "GET" else "Content-Type"
+    url = root + "/v1/data?" + urlencode({"graph": graph})
+    try:
+        response = urlopen(Request(url, data=data, method=method, headers={key: media}), timeout=8)
+    except HTTPError as error:
+        response = error
+    with response:
+        return response.status, response.headers.get_content_type(), response.read()
+
+
+def bare_profile(binary, db, old_python):
+    triple = b'<urn:test:a> <urn:test:label> "bonjour"@fr .\n'
+    graph = "urn:example:bare"
+    with serve(binary, db, writes=True) as root:
+        assert graph_call(root, graph, method="PUT", data=triple)[0] == 201
+        assert graph_call(root, graph) == (200, NTRIPLES, triple)
+        before = (db / "HEAD").read_bytes()
+        for _, media, _, document in DOCS:
+            for method, status, code, body in (("PUT", 415, "rdf_dependency", document),
+                                               ("GET", 406, "not_acceptable", None)):
+                actual, mtype, details = graph_call(root, graph, media=media, method=method, data=body)
+                assert (actual, mtype, json.loads(details)["code"]) == (status, "application/json", code)
+        assert (db / "HEAD").read_bytes() == before
+        if old_python is not None:
+            script = """
+from pathlib import Path
+import sys
+from triplebit_http import Client, __file__
+assert Path(__file__).is_relative_to(sys.prefix)
+table = Client(sys.argv[1]).query('SELECT ?s { GRAPH <urn:example:bare> { ?s <urn:test:label> "bonjour"@fr } }')
+assert table.columns == ("s",) and table.rows == (("<urn:test:a>",),), table
+print("Separately installed v0.1.0 SDK queries the candidate service")
+"""
+            subprocess.run([old_python, "-I", "-c", script, root], check=True, cwd=db.parent, timeout=20)
+    with serve(binary, db, writes=False) as root:
+        assert graph_call(root, graph) == (200, NTRIPLES, triple)
+    assert cli(binary, "dataset-list", db) == b"DEFAULT\n<urn:example:bare>\n"
+
+
+def extras_profile(binary, db):
+    from rdflib import Graph
+    from rdflib.compare import isomorphic
+
+    with serve(binary, db, writes=True) as root:
+        for graph, media, _, document in DOCS:
+            actual, _, reason = graph_call(root, graph, method="PUT", media=media, data=document)
+            assert actual == 201, (graph, media, actual, reason)
+    cli(binary, "dataset-checkpoint", db)
+    assert b"verified" in cli(binary, "dataset-verify", db)
+    assert cli(binary, "dataset-list", db) == b"DEFAULT\n<urn:example:json>\n<urn:example:xml>\n"
+    with serve(binary, db, writes=False) as root:
+        for graph, _, syntax, document in DOCS:
+            expected = Graph().parse(data=document, format=syntax)
+            assert len(expected) == 3
+            for media, wire_format in ((NTRIPLES, "nt"), (XML, "xml"), (JSON_LD, "json-ld")):
+                actual, mtype, result = graph_call(root, graph, media=media)
+                assert (actual, mtype) == (200, media), (graph, actual, mtype, result)
+                assert isomorphic(Graph().parse(data=result, format=wire_format), expected), (graph, media, result)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("wheel", type=Path)
+    parser.add_argument("--profile", choices=("bare", "rdf"), required=True)
+    parser.add_argument("--old-python", type=Path)
+    args = parser.parse_args()
+    from triplebit_http import server
+
+    assert Path(server.__file__).is_relative_to(sys.prefix), ("not an isolated wheel install", server.__file__)
+    extras = args.profile == "rdf"
+    assert bool(find_spec("rdflib")) == extras
+    revision = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
+    binary = args.binary.resolve()
+    with TemporaryDirectory() as tmp:
+        db = Path(tmp) / "data"
+        cli(binary, "dataset-create", db)
+        if extras:
+            extras_profile(binary, db)
+        else:
+            bare_profile(binary, db, args.old_python.absolute() if args.old_python else None)
+    print(f"Installed wheel {args.profile} profile verified against {binary.name}; wheel SHA256={revision}")

@@ -211,6 +211,26 @@ jobs:
           SUMS
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
             --baseline-source 7318cd2f3ab1e4804485cfa5b0ca052356bf860c --candidate-source "$GITHUB_SHA"
+      - name: Verify installed release wheel with and without the RDF extra
+        run: |
+          dist="$GITHUB_WORKSPACE/dist/first"
+          base="$RUNNER_TEMP/triplebit-install-profiles"
+          mkdir -p "$base"/{native,wheelhouse}
+          tar -xf "$dist"/TripleBit-*.tar.gz -C "$base/native"
+          wheel=$(realpath "$dist"/triplebit_http-*.whl)
+          old=$(realpath "$RUNNER_TEMP"/triplebit-v0.1.0/triplebit_http-*.whl)
+          python -m pip download --only-binary=:all: --dest "$base/wheelhouse" 'rdflib==7.1.4' 'pyparsing==3.2.3'
+          python -m venv "$base/bare"
+          python -m venv "$base/rdf"
+          python -m venv "$base/old"
+          "$base/bare/bin/python" -m pip install --no-index --no-deps "$wheel"
+          "$base/rdf/bin/python" -m pip install --no-index --find-links "$base/wheelhouse" "$wheel[rdf]"
+          "$base/old/bin/python" -m pip install --no-index --no-deps "$old"
+          cd "$base"
+          check="$GITHUB_WORKSPACE/tests/installed_rdf_profiles.py"
+          "$base/bare/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" \
+            --profile bare --old-python "$base/old/bin/python"
+          "$base/rdf/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" --profile rdf
       - uses: actions/upload-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}

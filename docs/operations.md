@@ -5,7 +5,13 @@ source revision and build dependency versions in `manifest.json`. The native
 CLI links the distribution's C++ runtime, OpenSSL libcrypto and PCRE2-8.
 Use a runtime compatible with the Ubuntu 24.04 build or rebuild the same
 revision on the target Linux distribution. Source builds for macOS remain
-covered by CI. The wheel requires Python 3.10 or newer.
+covered by CI. The wheel requires Python 3.10 or newer. The Ubuntu-built
+native candidate has been checked with a C++ runtime providing
+`GLIBCXX_3.4.32`; that symbol is not present in the standard Debian 12
+runtime. On older Linux distributions, use a compatible environment
+or rebuild the same revision with that distribution's toolchain.
+Changing or reinstalling the Python wheel does not change the CLI's
+native library requirements.
 
 ## Install and start
 
@@ -23,6 +29,25 @@ mkdir -p data
 printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
 ```
+
+The base wheel has no RDFLib dependency. It can serve native N-Triples
+over Graph Store without an index connection at install time. For
+RDF/XML and JSON-LD Graph Store support, install the same wheel with the
+`rdf` extra into a separate environment or enable it before deployment:
+
+```sh
+env/bin/python -m pip install './triplebit_http-0.1.0-py3-none-any.whl[rdf]'
+```
+
+Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`
+if the deployment is offline. With the bare wheel, these graph-format
+PUTs return `415 rdf_dependency` and strict GET negotiation returns
+`406 not_acceptable`; a rejected import does not modify the graph.
+RDF/XML here is a graph format, separate from SPARQL Results XML.
+Release CI exercises both installed profiles in clean environments
+outside the source tree, including named graph round trips after reopen.
+The release archive embeds a source SHA; different candidates may
+have the same wheel filename, so also compare the file SHA256.
 
 Use the service account that owns the data directory. Keep the executable
 and wheel in the versioned deployment directory. Keep snapshots, their WAL
