@@ -582,6 +582,23 @@ std::string snapshot_generation(const std::filesystem::path& path) {
         std::to_string(modified.tv_nsec);
 }
 
+// Prefix fingerprints are read under the same shared lock as the committed
+// head. Include ctime, not only mtime, so a rewritten segment whose mtime was
+// restored is not mistaken for the previously verified file.
+std::optional<std::array<std::uint64_t, 7>> wal_fingerprint(const std::filesystem::path& path) {
+    struct stat info {};
+    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) return std::nullopt;
+#ifdef __APPLE__
+    const auto modified = info.st_mtimespec, changed = info.st_ctimespec;
+#else
+    const auto modified = info.st_mtim, changed = info.st_ctim;
+#endif
+    return std::array<std::uint64_t, 7>{static_cast<std::uint64_t>(info.st_dev),
+        static_cast<std::uint64_t>(info.st_ino), static_cast<std::uint64_t>(info.st_size),
+        static_cast<std::uint64_t>(modified.tv_sec), static_cast<std::uint64_t>(modified.tv_nsec),
+        static_cast<std::uint64_t>(changed.tv_sec), static_cast<std::uint64_t>(changed.tv_nsec)};
+}
+
 std::uint64_t journal_head(const Journal& journal) {
     const auto path = journal.directory / (journal.generation + ".head");
     const int handle = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
@@ -855,6 +872,8 @@ struct Snapshot {
                            std::stop_token stop = {});
     static Graph open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
                            std::stop_token stop, PinnedWal* pins = nullptr);
+    static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
+                                   std::stop_token stop = {}, PinnedWal* pins = nullptr);
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void reserve_disk_write(Graph& graph, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
@@ -990,10 +1009,14 @@ void rebind_segments(const std::filesystem::path& root, const Journal& journal,
 }
 
 template<class Apply>
-void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {}, PinnedWal* pins = nullptr) {
+void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {},
+                    PinnedWal* pins = nullptr, std::size_t skip = 0) {
     if (pins && pins->size() != journal.segments.size()) invalid("pinned WAL catalog differs");
     std::size_t ordinal = 0;
-    for (const auto& [sequence, segment] : journal.segments) {
+    auto first = journal.segments.begin();
+    std::advance(first, skip);
+    for (; first != journal.segments.end(); ++first) {
+        const auto& [sequence, segment] = *first;
         check_read_stop(stop);
         auto [fd, bytes] = pins ? std::move((*pins)[ordinal++]) : pin_wal_segment(segment);
         auto file = stream(fd, "rb");
@@ -2303,15 +2326,25 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     graph.triple_count_ = disk->triples;
     graph.disk_ = std::move(disk);
     graph.memory_budget_ = budget;
-    auto remaining = budget - minimum_disk_budget;
+    replay_disk_suffix(graph, journal, 0, stop, pins);
+    return graph;
+}
+
+void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
+                                  std::stop_token stop, PinnedWal* pins) {
+    // A reused graph has already charged its verified prefix.
+    if (skip > journal.segments.size() || (skip != 0 && pins)) invalid("invalid disk replay range");
+    auto remaining = graph.memory_budget_ - minimum_disk_budget;
     const auto charge = [&](std::size_t bytes) {
         if (bytes > remaining) overlay_budget();
         remaining -= bytes;
     };
     // Include the temporary segment catalogue while replay is in progress.
-    for (const auto& entry : journal.segments) {
+    auto first = journal.segments.begin();
+    std::advance(first, skip);
+    for (; first != journal.segments.end(); ++first) {
         check_read_stop(stop);
-        charge(catalogue_bytes(entry.second));
+        charge(catalogue_bytes(first->second));
     }
     // A replay repeatedly resolves predicates and endpoint terms. IDs never
     // change during one replay; only newly allocated IDs are appended. Keep
@@ -2378,10 +2411,9 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
             check_read_stop(stop);
             return remaining / 4;
         });
-    }, stop, pins);
+    }, stop, pins, skip);
     check_read_stop(stop);
     graph.memory_budget_ = minimum_disk_budget + remaining;
-    return graph;
 }
 
 namespace {
@@ -3927,27 +3959,75 @@ Store Store::open(const std::filesystem::path& path) {
 }
 
 Store Store::open_disk(const std::filesystem::path& path, std::size_t memory_budget) {
-    return DiskReader(path, memory_budget).view();
+    return DiskReader(path, memory_budget).view_impl(false);
 }
 
 Store DiskReader::view() {
+    return view_impl(true);
+}
+
+Store DiskReader::view_impl(bool retain_prefix) {
     const auto target = std::filesystem::canonical(path_);
     const detail::SnapshotWriterLock lock(target, LOCK_SH);
     if (budget_ < detail::minimum_disk_budget)
         throw std::invalid_argument("disk query budget must be at least 65536 bytes");
     const auto journal = detail::journal_for(target, budget_ - detail::minimum_disk_budget);
     // Legacy WAL has no committed head. Open it afresh on every request.
-    auto generation = journal.identity
-        ? journal.generation + ":" + detail::snapshot_generation(target) + ":" + std::to_string(journal.segments.size())
-        : std::string{};
+    const auto base = journal.identity ? journal.generation + ":" + detail::snapshot_generation(target) : std::string{};
+    auto generation = base.empty() ? std::string{} : base + ":" + std::to_string(journal.segments.size());
     const auto stats_path = target.string() + ".stats";
-    if (!generation.empty() && std::filesystem::is_regular_file(std::filesystem::symlink_status(stats_path)))
+    const auto stats_status = generation.empty() ? std::filesystem::file_status{} :
+        std::filesystem::symlink_status(stats_path);
+    if (!generation.empty() && std::filesystem::is_regular_file(stats_status))
         generation += ":" + detail::snapshot_generation(stats_path);
     if (cached_ && !generation.empty() && generation_ == generation) return *cached_;
-    auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, budget_, journal));
-    detail::Snapshot::load_statistics(*graph, target, journal);
+
+    // During each open, each segment's catalogue has already reserved at
+    // least 256 bytes. The 56-byte fingerprints fit in that charge, including
+    // the temporary old/new overlap. The reader caps retained metadata at
+    // 64 entries and never reuses a version-scoped statistics sidecar.
+    constexpr std::size_t max_prefix_segments = 64;
+    std::vector<SegmentFingerprint> marks;
+    const auto fresh_base = retain_prefix && journal.identity && !journal.segments.empty() &&
+        journal.segments.size() <= max_prefix_segments && !std::filesystem::exists(stats_status)
+        ? detail::wal_fingerprint(target) : std::nullopt;
+    if (fresh_base) {
+        marks.reserve(journal.segments.size());
+        for (const auto& [sequence, segment] : journal.segments) {
+            if (auto m = detail::wal_fingerprint(segment)) marks.push_back(*m);
+            else {
+                marks.clear();
+                break;
+            }
+        }
+    }
+    const bool can_extend = cached_ && cached_->graph_.use_count() == 1 && !prefix_.empty() &&
+        fresh_base == cached_base_ && base == base_generation_ && marks.size() > prefix_.size() &&
+        std::equal(prefix_.begin(), prefix_.end(), marks.begin());
+    std::shared_ptr<detail::Graph> graph;
+    if (can_extend) {
+        // The cache is the only owner. Move it out before mutation so a failed
+        // replay cannot expose a half-updated overlay. Previously returned
+        // Store handles force a fresh graph instead.
+        graph = std::const_pointer_cast<detail::Graph>(std::move(cached_->graph_));
+        cached_.reset();
+        try {
+            detail::observe_recovery_stage(detail::RecoveryStage::DiskReaderReplaySuffix);
+            detail::Snapshot::replay_disk_suffix(*graph, journal, prefix_.size());
+        } catch (const std::runtime_error&) {
+            // Rebuild from the full verified generation on any replay error.
+            graph.reset();
+        }
+    }
+    if (!graph) {
+        graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(target, budget_, journal));
+        detail::Snapshot::load_statistics(*graph, target, journal);
+    }
     cached_ = Store(std::move(graph));
-    generation_ = generation;
+    generation_ = std::move(generation);
+    prefix_ = std::move(marks);
+    cached_base_ = fresh_base;
+    base_generation_ = base;
     return *cached_;
 }
 

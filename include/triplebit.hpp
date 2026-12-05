@@ -338,7 +338,7 @@ private:
     std::shared_ptr<const detail::Graph> graph_;
 };
 
-// A single reader reuses its immutable disk view until the snapshot or committed WAL changes.
+// A single reader caches immutable views and can extend an unshared v5 overlay on WAL append.
 class DiskReader {
 public:
     DiskReader(std::filesystem::path path, std::size_t budget) : path_(std::move(path)), budget_(budget) {}
@@ -346,8 +346,13 @@ public:
 private:
     std::filesystem::path path_;
     std::size_t budget_;
-    std::string generation_;
+    friend class Store;
+    Store view_impl(bool retain_prefix);
+    using SegmentFingerprint = std::array<std::uint64_t, 7>;
+    std::string generation_, base_generation_;
     std::optional<Store> cached_;
+    std::vector<SegmentFingerprint> prefix_;
+    std::optional<SegmentFingerprint> cached_base_;
 };
 
 enum class EdgeDirection { Out, In, Both };

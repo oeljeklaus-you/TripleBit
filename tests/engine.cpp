@@ -4975,6 +4975,91 @@ void standalone_checkpoint_rebase_is_bounded() {
             "too many suffix segments keep the guarded fallback without leaving a handoff");
 }
 
+void standalone_disk_reader_replays_only_verified_suffix() {
+    using triplebit::DiskReader;
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto db = temp.path / "active.tb";
+    const auto wal = std::filesystem::path(db.string() + ".wal");
+    constexpr std::size_t budget = 1024 * 1024;
+    build("<urn:seed> <urn:p> <urn:v> .").save(db);
+    const auto edit = [&](const char* row, Store::Edit action = Store::Edit::Insert) {
+        std::istringstream input(row);
+        require(Store::edit_snapshot(db, input, action, budget) == 1, "acknowledged disk-reader fixture edit");
+    };
+    static thread_local unsigned suffix_replays;
+    suffix_replays = 0;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DiskReaderReplaySuffix) ++suffix_replays;
+    };
+    edit("<urn:a> <urn:p> <urn:v> .");
+    DiskReader reader(db, budget);
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto matches = [&] { return run(reader.view(), all) == run(Store::open_disk(db, budget), all); };
+    require(matches() && suffix_replays == 0, "initial views use full replay");
+
+    edit("<urn:b> <urn:p> <urn:v> .");
+    edit("<urn:a> <urn:p> <urn:v> .", Store::Edit::Delete);
+    require(matches() && suffix_replays == 1, "sole-owned reader extends two appended WAL segments");
+    {
+        const auto pinned = reader.view();
+        const auto next = parse("ASK { <urn:c> <urn:p> <urn:v> }");
+        edit("<urn:c> <urn:p> <urn:v> .");
+        require(matches() && suffix_replays == 1 && !pinned.ask(next) && reader.view().ask(next),
+                "retained old reader forces full replay, preserving snapshot isolation");
+    }
+    const auto lookup_segment = [&](std::string_view sequence) {
+        for (const auto& entry : std::filesystem::directory_iterator(wal)) {
+            if (entry.path().filename().string().ends_with(sequence)) return entry.path();
+        }
+        throw std::runtime_error("missing WAL test fixture");
+    };
+    edit("<urn:d> <urn:p> <urn:v> .");
+    const auto prefix = lookup_segment(".1.txn");
+    const auto good_prefix = read(prefix);
+    const auto prior_mtime = std::filesystem::last_write_time(prefix);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    auto bad = good_prefix;
+    bad.back() ^= 1;
+    write(prefix, bad);
+    std::filesystem::last_write_time(prefix, prior_mtime);
+    require_error([&] { (void)reader.view(); }, "changed prefix is validated even with its old mtime");
+    require(suffix_replays == 1, "changed WAL prefix never reused");
+    write(prefix, good_prefix);
+    require(matches(), "repair reopens exact graph");
+
+    edit("<urn:e> <urn:p> <urn:v> .");
+    const auto suffix = lookup_segment(".6.txn");
+    const auto good_suffix = read(suffix);
+    bad = good_suffix;
+    bad.back() ^= 1;
+    write(suffix, bad);
+    require_error([&] { (void)reader.view(); }, "corrupt suffix rejected before any partial view can return");
+    require(suffix_replays == 2, "attempted only the corrupt suffix before full validation");
+    write(suffix, good_suffix);
+    require(matches() && suffix_replays == 2, "failed extension discards its partially replayed overlay");
+
+    Store::analyze(db);
+    require(matches(), "new version-scoped statistics reopen cleanly");
+    edit("<urn:f> <urn:p> <urn:v> .");
+    require(matches() && suffix_replays == 2, "statistics sidecar bypasses prefix reuse");
+    Store::checkpoint(db);
+    edit("<urn:g> <urn:p> <urn:v> .");
+    require(matches() && suffix_replays == 2, "checkpoint generation replacement forces full replay");
+    const auto long_chain = temp.path / "long.tb";
+    build("<urn:seed> <urn:p> <urn:v> .").save(long_chain);
+    DiskReader limited(long_chain, budget);
+    for (unsigned i = 1; i <= 65; ++i) {
+        std::istringstream input("<urn:item:" + std::to_string(i) + "> <urn:p> <urn:v> .");
+        require(Store::edit_snapshot(long_chain, input, Store::Edit::Insert, budget) == 1, "extend WAL fixture");
+        if (i == 64) require(limited.view().size() == 65, "cache populated at metadata cap");
+    }
+    require(limited.view().size() == 66 && suffix_replays == 2,
+            "above metadata cap uses the ordinary verified full replay");
+    triplebit::detail::recovery_test_hook = nullptr;
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5225,6 +5310,7 @@ int main(int argc, char** argv) {
         checkpoints_allow_reads_and_preserve_concurrent_writes();
         standalone_checkpoint_pins_before_prepare();
         standalone_disk_edit_revalidates_before_consuming_input();
+        standalone_disk_reader_replays_only_verified_suffix();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

@@ -8,6 +8,7 @@ enum class RecoveryStage {
     SnapshotBeforeReplace,
     CheckpointInputPinned,
     EditInputPinned,
+    DiskReaderReplaySuffix,
     CheckpointStaged,
     CheckpointGuarded,
     CheckpointPublished,
