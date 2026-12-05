@@ -34,7 +34,7 @@
 | `dataset-query` | `triplebit dataset-query data query.rq` | 默认在内存打开托管数据集；可用 `--graph-memory-mib <N>` 启用磁盘索引读取。SELECT 可用 `--format csv` 或 `tsv`；SELECT/ASK 可用 `json` 或 `xml`。 |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | 在同一已提交代次上生成计划，不执行 SPARQL 查询；计划写 stdout。 |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr。 |
-| `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 |
+| `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 可用 `--validate` 对提交做基数校验。 |
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | 单脚本内显式 BEGIN、文件式 SPARQL 更新和暂存查询、COMMIT 或 ROLLBACK；提交前校验脚本结束。 也支持[按图直接写入](operations.md#concurrent-managed-graph-edits)。 |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作；可选 `--progress` 显示验证和回收进度。 |

@@ -44,8 +44,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>]\n"
-        << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
@@ -446,10 +446,20 @@ void transaction(const char* path, std::istream& script, const QueryOptions& opt
 
 using LocalSources = std::map<std::string, std::string, std::less<>>;
 
+std::pair<std::string, std::string> shacl_scope(std::string_view data, std::string_view shapes) {
+    using triplebit::detail::RdfKind;
+    if ((data != "DEFAULT" && triplebit::detail::rdf_value(data).kind != RdfKind::Iri) ||
+        triplebit::detail::rdf_value(shapes).kind != RdfKind::Iri || data == shapes) {
+        throw std::invalid_argument("expected DEFAULT or a data IRI and a separate named shapes IRI");
+    }
+    return {data == "DEFAULT" ? std::string{} : std::string(data), std::string(shapes)};
+}
+
 struct ManagedWriteOptions {
     LocalSources documents;
     std::chrono::milliseconds timeout{};
     std::size_t graph_workspace = 0;
+    std::optional<std::pair<std::string, std::string>> validation;
 };
 
 ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
@@ -459,6 +469,9 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         if (option == "--load-source" && i + 2 < argc) {
             if (!options.documents.emplace(argv[i + 1], argv[i + 2]).second)
                 throw std::invalid_argument("duplicate LOAD source");
+            i += 3;
+        } else if (option == "--validate" && i + 2 < argc && !options.validation) {
+            options.validation = shacl_scope(argv[i + 1], argv[i + 2]);
             i += 3;
         } else if (transaction && option == "--timeout-ms" && i + 1 < argc && options.timeout.count() == 0) {
             using namespace std::chrono;
@@ -471,11 +484,19 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
                 std::numeric_limits<std::size_t>::max() / mib_bytes, "expected a positive --graph-memory-mib value");
             i += 2;
         } else {
-            throw std::invalid_argument(transaction ? "expected --load-source '<iri>' <triples.nt>, --timeout-ms <N> or --graph-memory-mib <N>"
-                                                    : "expected --load-source '<iri>' <triples.nt>");
+            throw std::invalid_argument(transaction ?
+                "expected --load-source, --timeout-ms, --graph-memory-mib or --validate DEFAULT|<data-iri> <shapes-iri>"
+                : "expected --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
     return options;
+}
+
+triplebit::Store::UpdateResult commit_managed(triplebit::DatasetStore::Transaction& tx,
+                                                const ManagedWriteOptions& options) {
+    if (!options.validation) return tx.commit();
+    const auto& [data, shapes] = *options.validation;
+    return tx.commit_validated(data, shapes);
 }
 
 void apply_managed_update(triplebit::DatasetStore::Transaction& tx, std::istream& request,
@@ -620,6 +641,25 @@ void json_string(std::ostream& out, std::string_view value) {
         }
     }
     out.put('"');
+}
+
+void print_shacl_report(std::ostream& out, const std::vector<triplebit::CardinalityViolation>& results) {
+    out << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
+    bool first = true;
+    for (const auto& result : results) {
+        if (!first) out.put(',');
+        first = false;
+        out << "{\"shape\":";
+        json_string(out, result.source_shape);
+        out << ",\"focus\":";
+        json_string(out, result.focus_node);
+        out << ",\"path\":";
+        json_string(out, result.path);
+        out << ",\"constraint\":\""
+            << (result.kind == triplebit::CardinalityViolation::Kind::MinCount ? "minCount" : "maxCount")
+            << "\",\"count\":" << result.count << ",\"bound\":" << result.bound << '}';
+    }
+    out << "]}\n";
 }
 
 triplebit::NeighborOptions neighbor_options(int argc, char** argv, int first, std::size_t* hops = nullptr) {
@@ -849,6 +889,8 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
                 graph_edits = text == "BEGIN GRAPH EDITS";
                 if (text != "BEGIN" && !graph_edits)
                     throw std::invalid_argument("transaction script must start with BEGIN or BEGIN GRAPH EDITS");
+                if (graph_edits && options.validation)
+                    throw std::invalid_argument("--validate requires BEGIN, not BEGIN GRAPH EDITS");
                 if (options.graph_workspace && !graph_edits)
                     throw std::invalid_argument("--graph-memory-mib requires BEGIN GRAPH EDITS");
                 active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path, options.graph_workspace) :
@@ -901,7 +943,7 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
     if (!script.eof() || script.bad()) throw std::runtime_error("read transaction script failed");
     if (!commit) throw std::invalid_argument("transaction script must end with COMMIT or ROLLBACK");
     if (*commit) {
-        const auto result = active->commit();
+        const auto result = commit_managed(*active, options);
         std::cerr << "committed: deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
     } else {
         active->rollback();
@@ -1119,14 +1161,7 @@ int main(int argc, char** argv) {
             const auto count = triplebit::DatasetStore::verify(argv[2]);
             std::cout << "verified\t" << count << " graphs\n";
         } else if (command == "dataset-validate" && (argc == 5 || argc == 7)) {
-            using triplebit::detail::RdfKind;
-            const std::string_view data_graph = std::string_view(argv[3]) == "DEFAULT" ? "" : argv[3];
-            const std::string_view shapes_graph = argv[4];
-            if ((data_graph.empty() && std::string_view(argv[3]) != "DEFAULT") ||
-                (!data_graph.empty() && triplebit::detail::rdf_value(data_graph).kind != RdfKind::Iri) ||
-                triplebit::detail::rdf_value(shapes_graph).kind != RdfKind::Iri) {
-                throw std::invalid_argument("expected DEFAULT or a data IRI and a separate named shapes IRI");
-            }
+            const auto [data_graph, shapes_graph] = shacl_scope(argv[3], argv[4]);
             if (argc == 7 && std::string_view(argv[5]) != "--graph-memory-mib")
                 throw std::invalid_argument("expected --graph-memory-mib");
             const auto options = query_options(argc, argv, 5, false, false, false,
@@ -1135,22 +1170,7 @@ int main(int argc, char** argv) {
                 ? triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace)
                 : triplebit::DatasetStore::open(argv[2]);
             const auto results = triplebit::validate_shacl_cardinality(dataset, data_graph, shapes_graph);
-            std::cout << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
-            bool first = true;
-            for (const auto& result : results) {
-                if (!first) std::cout.put(',');
-                first = false;
-                std::cout << "{\"shape\":";
-                json_string(std::cout, result.source_shape);
-                std::cout << ",\"focus\":";
-                json_string(std::cout, result.focus_node);
-                std::cout << ",\"path\":";
-                json_string(std::cout, result.path);
-                std::cout << ",\"constraint\":\""
-                    << (result.kind == triplebit::CardinalityViolation::Kind::MinCount ? "minCount" : "maxCount")
-                    << "\",\"count\":" << result.count << ",\"bound\":" << result.bound << '}';
-            }
-            std::cout << "]}\n";
+            print_shacl_report(std::cout, results);
             if (!results.empty()) return 3;
         } else if (command == "dataset-export" && argc == 4) {
             export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
@@ -1159,7 +1179,7 @@ int main(int argc, char** argv) {
             with_input(argv[3], [&](std::istream& request) {
                 auto tx = triplebit::DatasetStore::begin(argv[2]);
                 apply_managed_update(tx, request, options.documents);
-                const auto result = tx.commit();
+                const auto result = commit_managed(tx, options);
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });
         } else if (command == "dataset-transaction" && argc >= 4) {
@@ -1389,6 +1409,9 @@ int main(int argc, char** argv) {
         }
         std::cout.flush();
         if (!std::cout) throw std::runtime_error("output write failed");
+    } catch (const triplebit::ShaclViolation& error) {
+        print_shacl_report(std::cerr, error.violations());
+        return 3;
     } catch (const std::exception& error) {
         std::cerr << "triplebit: " << error.what() << '\n';
         return 1;

@@ -1,6 +1,6 @@
-# Read-only SHACL cardinality checks
+# SHACL cardinality checks
 
-The first S5 slice implements an explicit subset of
+The current S5 implementation supports an explicit subset of
 [SHACL Core](https://www.w3.org/TR/shacl/) without external runtime
 dependencies:
 
@@ -23,10 +23,8 @@ Output is JSON, not a general SHACL RDF report.
 Exit 0 means conforming, 3 means violations, and 1 means invalid input or
 unsupported shapes. Violations contain the source shape, focus node, path,
 constraint kind, actual count and bound. Other target types, property path
-expressions, datatype/class constraints and transaction enforcement are
-not silently accepted. Class and datatype support and an opt-in
-commit-time validation guard are separate S5 work. This command is read-only
-and does not enforce any rule on existing write commands.
+expressions and datatype/class constraints are not silently accepted.
+Class and datatype support are separate S5 work. This command is read-only.
 
 The CLI regression exercises conforming and non-conforming graphs,
 blank property shapes, duplicate target references, invalid cardinality
@@ -34,6 +32,29 @@ literals, unsupported targets, and exact retention of the catalog and
 data after validation. The broader W3C test suite and Jena cross-check
 remain S5 acceptance work.
 
-简体中文：本命令目前只检查指定图中的属性数量，不会使用其他图的数据抵消违规，
-也不会拦截或提交事务。结果为 JSON，退出码 0 通过、3 有违规、1 表示输入无效
-或形状规则超出支持范围。类型、类及整笔回滚是 S5 的后续交付。
+## Optional commit guard
+
+```sh
+triplebit dataset-update data changes.ru --validate DEFAULT '<urn:shapes>'
+triplebit dataset-transaction data batch.txt --validate '<urn:current>' '<urn:shapes>'
+```
+
+The guard validates the final staged view of the selected data graph, using
+an unchanged named shapes graph from the transaction's original catalog.
+Intermediate states in the batch may be invalid. A batch attempting to
+change its shapes graph or using `BEGIN GRAPH EDITS` is rejected.
+If validation passes, the original catalog must still be current under the
+writer lock; even an unrelated concurrent publication causes a conflict.
+Validation failures produce the same JSON report on stderr with exit 3,
+and publish **none** of the staged edits, including edits to other graphs.
+Invalid shape rules or input and catalog conflicts use exit 1.
+
+This is an explicit per-transaction opt-in, not a stored database policy.
+Ordinary CLI updates, HTTP and existing unguarded transactions do not opt in.
+The C++ equivalent is `DatasetStore::Transaction::commit_validated()`;
+`ShaclViolation` exposes the report. Tests cover archived data isolation,
+changes to the rule graph after validation, and final-state repairs.
+
+简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
+校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
+本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为；类型和类约束仍未支持。

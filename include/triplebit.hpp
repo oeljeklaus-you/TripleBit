@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <stop_token>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -438,6 +439,16 @@ struct CardinalityViolation {
 std::vector<CardinalityViolation> validate_shacl_cardinality(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
 
+// A rejected checked commit consumes the transaction and publishes nothing.
+class ShaclViolation final : public std::runtime_error {
+public:
+    explicit ShaclViolation(std::vector<CardinalityViolation> violations);
+    const std::vector<CardinalityViolation>& violations() const noexcept { return violations_; }
+
+private:
+    std::vector<CardinalityViolation> violations_;
+};
+
 class Store::Transaction {
 public:
     Transaction(Transaction&&) noexcept;
@@ -592,10 +603,15 @@ public:
     Store::UpdateResult apply_sparql(std::istream& request, const LoadSource& load);
     Dataset view() const;
     Store::UpdateResult commit();
+    // Validate one staged data graph against a separate, unchanged shapes
+    // graph and publish only if the captured catalog is still current.
+    // Empty data_graph denotes the default; only normal transactions apply.
+    Store::UpdateResult commit_validated(std::string_view data_graph, std::string_view shapes_graph);
     void rollback() noexcept;
 
 private:
     friend class DatasetStore;
+    Store::UpdateResult commit_impl(bool require_current_catalog);
     std::uint64_t apply_triples(std::string_view graph, std::istream& triples, Store::Edit edit, bool dataset_terms);
     Store graph_view(const std::string& name) const;
     struct State;

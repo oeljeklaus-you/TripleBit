@@ -632,6 +632,47 @@ def checked(binary, root):
     assert violation["focus"] == "<urn:alice>" and violation["path"] == "<urn:phone>"
     assert violation["constraint"] == "minCount" and violation["count"] == 0
 
+    run("dataset-create", "quality-tx")
+    run("dataset-update", "quality-tx", "-", data=prefix + """
+        INSERT DATA {
+          <urn:alice> <urn:email> <urn:current> .
+          GRAPH <urn:archive> { <urn:alice> <urn:email> <urn:old> . }
+          GRAPH <urn:rules> {
+            <urn:rule> sh:targetNode <urn:alice> ; sh:path <urn:email> ; sh:minCount 1 .
+          }
+        }""")
+    update_with_check = ("dataset-update", "quality-tx", "-", "--validate", "DEFAULT", "<urn:rules>")
+    before = run("dataset-export", "quality-tx", "nquads")
+    head = (root / "quality-tx" / "HEAD").read_bytes()
+    components = {p.name for p in (root / "quality-tx").iterdir()}
+    rejected = """DELETE DATA { <urn:alice> <urn:email> <urn:current> };
+        INSERT DATA { GRAPH <urn:archive> { <urn:invisible> <urn:p> <urn:staged> } }"""
+    failure = subprocess.run([binary, *update_with_check], input=rejected, text=True,
+                             capture_output=True, cwd=root, timeout=30)
+    assert (failure.returncode, failure.stdout) == (3, ""), failure
+    guard_report = json.loads(failure.stderr)
+    assert not guard_report["conforms"] and guard_report["results"][0]["count"] == 0
+    assert (root / "quality-tx" / "HEAD").read_bytes() == head
+    assert {p.name for p in (root / "quality-tx").iterdir()} == components
+    assert run("dataset-export", "quality-tx", "nquads") == before
+    run(*update_with_check, data="DROP GRAPH <urn:rules>", code=1, error="shapes graph does not exist")
+    run(*update_with_check, code=1, error="cannot change the shapes graph",
+        data=prefix + "DELETE DATA { GRAPH <urn:rules> { <urn:rule> sh:minCount 1 } }")
+    assert (root / "quality-tx" / "HEAD").read_bytes() == head
+    run(*update_with_check, data=rejected + "; INSERT DATA { <urn:alice> <urn:email> <urn:fixed> }")
+    checked_tx = ("dataset-transaction", "quality-tx", "-", "--validate", "DEFAULT", "<urn:rules>")
+    run(*checked_tx, data="BEGIN GRAPH EDITS\nCOMMIT\n", code=1, error="--validate requires BEGIN")
+    root.joinpath("guard-delete.ru").write_text("DELETE DATA { <urn:alice> <urn:email> <urn:fixed> }")
+    root.joinpath("guard-repair.ru").write_text("INSERT DATA { <urn:alice> <urn:email> <urn:later> }")
+    head = (root / "quality-tx" / "HEAD").read_bytes()
+    failure = subprocess.run([binary, *checked_tx], input="BEGIN\nSPARQL guard-delete.ru\nCOMMIT\n",
+                             text=True, capture_output=True, cwd=root, timeout=30)
+    assert failure.returncode == 3 and not json.loads(failure.stderr)["conforms"]
+    assert (root / "quality-tx" / "HEAD").read_bytes() == head
+    run(*checked_tx, data="BEGIN\nSPARQL guard-delete.ru\nSPARQL guard-repair.ru\nCOMMIT\n")
+    assert run("dataset-query", "quality-tx", "-", data="ASK { <urn:alice> <urn:email> <urn:later> }") == "true\n"
+    assert json.loads(run("dataset-validate", "quality-tx", "DEFAULT", "<urn:rules>"))["conforms"]
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

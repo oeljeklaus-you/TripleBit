@@ -3742,18 +3742,53 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
 }
 
 Store::UpdateResult DatasetStore::Transaction::commit() {
+    return commit_impl(false);
+}
+
+Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view data_graph,
+                                                               std::string_view shapes_graph) {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    try {
+        if (state_->graph_edits)
+            throw std::logic_error("SHACL validation requires a normal dataset transaction");
+        if (shapes_graph.empty() || data_graph == shapes_graph)
+            throw std::invalid_argument("SHACL requires a separate named shapes graph");
+        const std::string data(data_graph), shapes(shapes_graph);
+        if (!state_->head.graphs.contains(data) || !state_->head.graphs.contains(shapes))
+            throw std::invalid_argument("SHACL data or shapes graph does not exist");
+        if (state_->changes.contains(shapes))
+            throw std::invalid_argument("cannot change the shapes graph in a validated transaction");
+        // Read only the two selected graph views. The reader pin already
+        // protects their committed components from vacuum; staged edits are
+        // included, not confused with a new view of the live database.
+        auto violations = [&] {
+            Dataset scoped(graph_view(data));
+            scoped.add_graph(shapes, graph_view(shapes));
+            return validate_shacl_cardinality(scoped, "", shapes);
+        }();
+        if (!violations.empty()) throw ShaclViolation(std::move(violations));
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetValidated);
+        return commit_impl(true);
+    } catch (...) {
+        rollback();
+        throw;
+    }
+}
+
+Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_catalog) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     const auto state = std::move(state_);
     auto owners = std::move(state->retired);
     for (const auto& [name, entry] : state->head.graphs)
         if (entry.base.empty()) owners.emplace(entry.identity.high, entry.identity.low);
     const bool no_writes = state->result.deleted == 0 && state->result.inserted == 0 && owners.empty();
-    if (no_writes && (!state->graph_edits || state->changes.empty())) return state->result;
+    if (!require_current_catalog && no_writes && (!state->graph_edits || state->changes.empty()))
+        return state->result;
     const auto path = state->root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
     auto current = detail::read_pinned_dataset(state->root, state->reader);
     if (current.id != state->head.id) {
-        if (!state->graph_edits)
+        if (require_current_catalog || !state->graph_edits)
             throw std::runtime_error("dataset transaction conflict: head changed after begin");
         // Raw edits cannot observe other graphs. Compare the full committed
         // component chain, not just the segment count (checkpoint resets it).

@@ -113,6 +113,10 @@ std::map<std::string, Shape> compile_shapes(const Store& source) {
 
 }  // namespace
 
+ShaclViolation::ShaclViolation(std::vector<CardinalityViolation> violations)
+    : std::runtime_error("dataset transaction rejected by SHACL cardinality validation"),
+      violations_(std::move(violations)) {}
+
 std::vector<CardinalityViolation> validate_shacl_cardinality(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
     if (shapes_graph.empty() || data_graph == shapes_graph)

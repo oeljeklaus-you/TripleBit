@@ -5060,6 +5060,86 @@ void standalone_disk_reader_replays_only_verified_suffix() {
     triplebit::detail::recovery_test_hook = nullptr;
 }
 
+void checked_dataset_commit_is_atomic() {
+    using namespace triplebit;
+    using Stage = detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    Dataset initial(build("<urn:alice> <urn:email> <urn:current> ."));
+    initial.add_graph("<urn:archive>", build("<urn:alice> <urn:email> <urn:archived> ."));
+    initial.add_graph("<urn:shapes>", build(
+        "<urn:rule> <http://www.w3.org/ns/shacl#targetNode> <urn:alice> .\n"
+        "<urn:rule> <http://www.w3.org/ns/shacl#path> <urn:email> .\n"
+        "<urn:rule> <http://www.w3.org/ns/shacl#minCount> \"1\"^^<http://www.w3.org/2001/XMLSchema#integer> ."));
+    DatasetStore::create(db, initial);
+    const auto started = read(db / "HEAD");
+    const auto active = parse("ASK { <urn:alice> <urn:email> <urn:current> }");
+    const auto unrelated = parse("ASK { GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }");
+    const auto assert_closed = [](DatasetStore::Transaction& tx) {
+        bool closed = false;
+        try { (void)tx.commit(); }
+        catch (const std::logic_error& e) { closed = std::string_view(e.what()) == "dataset transaction is closed"; }
+        require(closed, "checked commit failure must consume the transaction");
+    };
+    {
+        auto tx = DatasetStore::begin(db);
+        std::istringstream commands(
+            "DELETE DATA { <urn:alice> <urn:email> <urn:current> }; "
+            "INSERT DATA { GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }");
+        tx.apply_sparql(commands);
+        bool failed = false;
+        try { tx.commit_validated("", "<urn:shapes>"); }
+        catch (const ShaclViolation& e) {
+            const auto& failures = e.violations();
+            failed = failures.size() == 1 && failures.front().count == 0 &&
+                failures.front().focus_node == "<urn:alice>";
+        }
+        require(failed, "an archived value cannot satisfy the selected graph; violation is structured");
+        assert_closed(tx);
+    }
+    require(read(db / "HEAD") == started && DatasetStore::open(db).ask(active) &&
+            !DatasetStore::open(db).ask(unrelated) && DatasetStore::verify(db) == 3,
+            "constraint failure publishes neither the invalid deletion nor another graph's staged write");
+
+    auto concurrent = DatasetStore::begin(db);
+    std::istringstream accepted("INSERT DATA { GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }");
+    concurrent.apply_sparql(accepted);
+    static const std::filesystem::path* root;
+    root = &db;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage != Stage::DatasetValidated) return;
+        auto replace_shape = DatasetStore::begin(*root);
+        std::istringstream stronger(
+            "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "DELETE DATA { GRAPH <urn:shapes> { <urn:rule> sh:minCount 1 } }; "
+            "INSERT DATA { GRAPH <urn:shapes> { <urn:rule> sh:minCount 2 } }");
+        replace_shape.apply_sparql(stronger);
+        replace_shape.commit();
+    };
+    bool stale = false;
+    try { concurrent.commit_validated("", "<urn:shapes>"); }
+    catch (const std::runtime_error& error) {
+        stale = std::string_view(error.what()).find("head changed after begin") != std::string_view::npos;
+    }
+    triplebit::detail::recovery_test_hook = nullptr;
+    auto now = DatasetStore::open(db);
+    require(stale && now.ask(active) && !now.ask(unrelated) &&
+            validate_shacl_cardinality(now, "", "<urn:shapes>").size() == 1,
+            "publication rechecks catalog after validation and rejects an intervening shapes change");
+    assert_closed(concurrent);
+
+    auto valid = DatasetStore::begin(db);
+    std::istringstream repair(
+        "INSERT DATA { <urn:alice> <urn:email> <urn:second> . "
+        "GRAPH <urn:archive> { <urn:never> <urn:status> <urn:staged> } }");
+    valid.apply_sparql(repair);
+    const auto committed = valid.commit_validated("", "<urn:shapes>");
+    const auto reopened = DatasetStore::open(db);
+    require(committed.inserted == 2 && reopened.ask(unrelated) &&
+            validate_shacl_cardinality(reopened, "", "<urn:shapes>").empty(),
+            "a valid final view commits all writes together and reopens cleanly");
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5311,6 +5391,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_pins_before_prepare();
         standalone_disk_edit_revalidates_before_consuming_input();
         standalone_disk_reader_replays_only_verified_suffix();
+        checked_dataset_commit_is_atomic();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";
