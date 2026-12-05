@@ -673,6 +673,69 @@ def checked(binary, root):
     assert run("dataset-query", "quality-tx", "-", data="ASK { <urn:alice> <urn:email> <urn:later> }") == "true\n"
     assert json.loads(run("dataset-validate", "quality-tx", "DEFAULT", "<urn:rules>"))["conforms"]
 
+    run("dataset-create", "typed-quality")
+    typing = prefix + ("PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+                       "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
+                       "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> ")
+    run("dataset-update", "typed-quality", "-", data=typing + """
+        INSERT DATA {
+          <urn:alice> a <urn:Employee> ; <urn:age> "127"^^xsd:byte ;
+            <urn:works> <urn:shop> ; <urn:name> "Alice" ; <urn:label> "Alice"@en .
+          <urn:Employee> rdfs:subClassOf <urn:Person> .
+          <urn:Person> rdfs:subClassOf <urn:Employee> .
+          <urn:shop> a <urn:Retailer> .
+          <urn:Retailer> rdfs:subClassOf <urn:Company>, <urn:Registered> .
+          <urn:badCompany> a <urn:ArchivedCompany> .
+          GRAPH <urn:archive> {
+            <urn:ArchivedCompany> rdfs:subClassOf <urn:Company>, <urn:Registered> .
+            <urn:badCompany> a <urn:Company>, <urn:Registered> .
+          }
+          GRAPH <urn:rules> {
+            <urn:age-rule> sh:targetNode <urn:alice> ; sh:path <urn:age> ; sh:datatype xsd:byte .
+            <urn:employment-rule> sh:targetNode <urn:alice> ; sh:path <urn:works> ;
+              sh:class <urn:Company>, <urn:Registered> .
+            <urn:person-rule> sh:targetNode <urn:alice> ; sh:class <urn:Person> .
+            <urn:name-rule> sh:targetNode <urn:alice> ; sh:path <urn:name> ; sh:datatype xsd:string .
+            <urn:label-rule> sh:targetNode <urn:alice> ; sh:path <urn:label> ; sh:datatype rdf:langString .
+          }
+        }
+    """)
+    types_validate = ("dataset-validate", "typed-quality", "DEFAULT", "<urn:rules>")
+    assert json.loads(run(*types_validate)) == {"conforms": True, "results": []}
+    assert json.loads(run(*types_validate, "--graph-memory-mib", "1")) == {"conforms": True, "results": []}
+    type_changes = typing + """
+        DELETE DATA { <urn:alice> a <urn:Employee> ; <urn:age> "127"^^xsd:byte .
+                      <urn:alice> <urn:label> "Alice"@en } ;
+        INSERT DATA {
+          <urn:alice> <urn:age> "128"^^xsd:byte, "1"^^xsd:integer ;
+            <urn:works> <urn:badCompany>, "Company" ; <urn:label> "Alice" .
+          GRAPH <urn:archive> { <urn:unpublished> <urn:p> <urn:staged> }
+        }
+    """
+    stable_head = (root / "typed-quality" / "HEAD").read_bytes()
+    stable_data = run("dataset-export", "typed-quality", "nquads")
+    checked_types = ("dataset-update", "typed-quality", "-", "--validate", "DEFAULT", "<urn:rules>")
+    attempt = subprocess.run([binary, *checked_types], input=type_changes, text=True,
+                             capture_output=True, cwd=root, timeout=30)
+    assert attempt.returncode == 3 and not attempt.stdout, attempt
+    report = json.loads(attempt.stderr)
+    assert not report["conforms"] and len(report["results"]) == 8, report
+    assert sum(x["constraint"] == "datatype" for x in report["results"]) == 3
+    assert sum(x["constraint"] == "class" for x in report["results"]) == 5
+    assert {"shape": "<urn:person-rule>", "focus": "<urn:alice>", "path": None,
+            "constraint": "class", "value": "<urn:alice>", "expected": "<urn:Person>"} in report["results"]
+    assert (root / "typed-quality" / "HEAD").read_bytes() == stable_head
+    assert run("dataset-export", "typed-quality", "nquads") == stable_data
+    run("dataset-update", "typed-quality", "-", data=type_changes)
+    assert json.loads(run(*types_validate, code=3)) == report
+    assert json.loads(run(*types_validate, "--graph-memory-mib", "1", code=3)) == report
+
+    run("dataset-update", "typed-quality", "-", data=typing + """
+        DELETE DATA { GRAPH <urn:rules> { <urn:age-rule> sh:datatype xsd:byte } };
+        INSERT DATA { GRAPH <urn:rules> { <urn:age-rule> sh:datatype xsd:anyURI } }
+    """)
+    assert not run(*types_validate, code=1, error="supported datatype IRI")
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

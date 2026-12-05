@@ -427,26 +427,32 @@ private:
     std::map<std::string, Store> named_;
 };
 
-struct CardinalityViolation {
-    enum class Kind { MinCount, MaxCount };
+struct ShaclResult {
+    enum class Kind { MinCount, MaxCount, Datatype, Class };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;
     Kind kind = Kind::MinCount;
+    std::string value, expected;  // Populated for datatype and class violations.
 };
+
+using CardinalityViolation = ShaclResult;
 
 // Read-only validation of one captured graph. Empty data_graph selects the
 // default; shapes_graph is a distinct named graph. Unsupported shapes throw.
+std::vector<ShaclResult> validate_shacl(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
+// Compatibility entry point: reject shapes outside the original cardinality subset.
 std::vector<CardinalityViolation> validate_shacl_cardinality(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
 
 // A rejected checked commit consumes the transaction and publishes nothing.
 class ShaclViolation final : public std::runtime_error {
 public:
-    explicit ShaclViolation(std::vector<CardinalityViolation> violations);
-    const std::vector<CardinalityViolation>& violations() const noexcept { return violations_; }
+    explicit ShaclViolation(std::vector<ShaclResult> violations);
+    const std::vector<ShaclResult>& violations() const noexcept { return violations_; }
 
 private:
-    std::vector<CardinalityViolation> violations_;
+    std::vector<ShaclResult> violations_;
 };
 
 class Store::Transaction {

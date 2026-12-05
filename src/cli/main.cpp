@@ -643,7 +643,7 @@ void json_string(std::ostream& out, std::string_view value) {
     out.put('"');
 }
 
-void print_shacl_report(std::ostream& out, const std::vector<triplebit::CardinalityViolation>& results) {
+void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclResult>& results) {
     out << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
     bool first = true;
     for (const auto& result : results) {
@@ -654,10 +654,19 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::Cardinal
         out << ",\"focus\":";
         json_string(out, result.focus_node);
         out << ",\"path\":";
-        json_string(out, result.path);
-        out << ",\"constraint\":\""
-            << (result.kind == triplebit::CardinalityViolation::Kind::MinCount ? "minCount" : "maxCount")
-            << "\",\"count\":" << result.count << ",\"bound\":" << result.bound << '}';
+        if (result.path.empty()) out << "null";
+        else json_string(out, result.path);
+        using Kind = triplebit::ShaclResult::Kind;
+        if (result.kind == Kind::MinCount || result.kind == Kind::MaxCount) {
+            out << ",\"constraint\":\"" << (result.kind == Kind::MinCount ? "minCount" : "maxCount")
+                << "\",\"count\":" << result.count << ",\"bound\":" << result.bound;
+        } else {
+            out << ",\"constraint\":\"" << (result.kind == Kind::Datatype ? "datatype" : "class") << "\",\"value\":";
+            json_string(out, result.value);
+            out << ",\"expected\":";
+            json_string(out, result.expected);
+        }
+        out.put('}');
     }
     out << "]}\n";
 }
@@ -1169,7 +1178,7 @@ int main(int argc, char** argv) {
             const auto dataset = options.graph_workspace
                 ? triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace)
                 : triplebit::DatasetStore::open(argv[2]);
-            const auto results = triplebit::validate_shacl_cardinality(dataset, data_graph, shapes_graph);
+            const auto results = triplebit::validate_shacl(dataset, data_graph, shapes_graph);
             print_shacl_report(std::cout, results);
             if (!results.empty()) return 3;
         } else if (command == "dataset-export" && argc == 4) {

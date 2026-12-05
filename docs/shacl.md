@@ -1,4 +1,4 @@
-# SHACL cardinality checks
+# SHACL value and cardinality checks
 
 The current S5 implementation supports an explicit subset of
 [SHACL Core](https://www.w3.org/TR/shacl/) without external runtime
@@ -19,18 +19,43 @@ Bounds are non-negative base-10 `xsd:integer` values representable as
 are also supported. At most 4,096 shape triples, 4,096 distinct
 (focus, property shape) checks and 1,024 bytes per shape term are allowed.
 
-Output is JSON, not a general SHACL RDF report.
-Exit 0 means conforming, 3 means violations, and 1 means invalid input or
-unsupported shapes. Violations contain the source shape, focus node, path,
-constraint kind, actual count and bound. Other target types, property path
-expressions and datatype/class constraints are not silently accepted.
-Class and datatype support are separate S5 work. This command is read-only.
+### Value types
 
-The CLI regression exercises conforming and non-conforming graphs,
-blank property shapes, duplicate target references, invalid cardinality
-literals, unsupported targets, and exact retention of the catalog and
-data after validation. The broader W3C test suite and Jena cross-check
-remain S5 acceptance work.
+`sh:datatype` and `sh:class` work on a property value or directly on a
+node shape's focus. The datatype check requires the exact RDF datatype and
+a well-formed literal in the engine's supported lexical range:
+`xsd:string`, `rdf:langString`, `xsd:boolean`, `xsd:decimal`, and
+`xsd:integer` plus its bounded and signed/unsigned integer derivatives.
+Plain strings are `xsd:string`, and language-tagged strings are
+`rdf:langString`. A literal carrying the right IRI but an invalid spelling
+or range is a violation. Other datatypes are rejected as unsupported,
+not silently passed.
+
+A value satisfies `sh:class` if it is a resource with a matching
+`rdf:type/rdfs:subClassOf*` path in the **selected data graph**. Multiple
+required classes are checked independently. The traversal is cycle-safe;
+neither another graph nor the shapes graph contributes class edges. This
+does not add the separate `sh:targetClass` mechanism or general inference.
+
+Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
+3 means violations, and 1 means invalid input, unsupported shapes, or an
+exceeded validation budget. All results contain the source shape, focus,
+path (null for a node-level check) and constraint kind. Cardinality
+violations add the count and bound; datatype/class violations add the
+value and expected IRI. Limits include 4,096 subclass closure nodes
+counted across class rules, 200,000 value-type steps, and a 4 MiB logical
+report budget. Errors never yield a conforming report.
+
+The CLI regression checks ill-typed integers, exact datatype identity,
+plain and language strings, cyclic subclass traversal, selected-graph
+isolation, unchanged state on rejection, and equality across eager and
+disk-backed execution. The [reference-case runner](../tests/shacl_w3c_fixtures.py)
+also checks the approved [W3C property/class-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/class-001.ttl)
+and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/datatype-ill-formed.ttl)
+manifests against the checked source blobs and expected report fields.
+Pass the local suite's `tests/core/property` directory as its second
+argument. Other targets, complex paths, the broader W3C suite and the Jena
+cross-check remain outside this slice.
 
 ## Optional commit guard
 
@@ -52,9 +77,12 @@ Invalid shape rules or input and catalog conflicts use exit 1.
 This is an explicit per-transaction opt-in, not a stored database policy.
 Ordinary CLI updates, HTTP and existing unguarded transactions do not opt in.
 The C++ equivalent is `DatasetStore::Transaction::commit_validated()`;
-`ShaclViolation` exposes the report. Tests cover archived data isolation,
+`ShaclViolation` exposes the report. Read-only C++ callers use
+`validate_shacl()`; the older `validate_shacl_cardinality()` still rejects
+rules outside the original cardinality subset. Tests cover archived data isolation,
 changes to the rule graph after validation, and final-state repairs.
 
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
-本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为；类型和类约束仍未支持。
+本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
+类型检查；类目标、复杂路径及跨引擎对照仍未验收。

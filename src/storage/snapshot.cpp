@@ -3764,7 +3764,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view
         auto violations = [&] {
             Dataset scoped(graph_view(data));
             scoped.add_graph(shapes, graph_view(shapes));
-            return validate_shacl_cardinality(scoped, "", shapes);
+            return validate_shacl(scoped, "", shapes);
         }();
         if (!violations.empty()) throw ShaclViolation(std::move(violations));
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetValidated);

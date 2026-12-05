@@ -1,28 +1,36 @@
 #include <triplebit.hpp>
 #include "rdf_value.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 
 namespace triplebit {
 namespace {
 
 constexpr std::string_view sh = "<http://www.w3.org/ns/shacl#";
 constexpr std::string_view rdf_type = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+constexpr std::string_view rdfs_subclass = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+constexpr std::string_view rdf_lang_string = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
+constexpr std::string_view xsd_string = "http://www.w3.org/2001/XMLSchema#string";
 constexpr std::string_view rdfs_label = "<http://www.w3.org/2000/01/rdf-schema#label>";
 constexpr std::string_view rdfs_comment = "<http://www.w3.org/2000/01/rdf-schema#comment>";
 constexpr std::string_view xsd_integer = "http://www.w3.org/2001/XMLSchema#integer";
 constexpr std::size_t shape_budget = 4096;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
+constexpr std::size_t closure_budget = 4096;
+constexpr std::size_t type_budget = 200000;
+constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path;
-    std::set<std::string> targets, children;
+    std::string path, datatype;
+    std::set<std::string> targets, children, classes;
     std::optional<std::uint64_t> minimum, maximum;
 };
 
@@ -54,7 +62,29 @@ std::uint64_t count_term(std::string_view term) {
     return count;
 }
 
-std::map<std::string, Shape> compile_shapes(const Store& source) {
+bool supported_datatype(std::string_view term) {
+    if (!iri(term)) return false;
+    const auto type = term.substr(1, term.size() - 2);
+    if (type == rdf_lang_string) return true;
+    if (!type.starts_with(detail::xsd)) return false;
+    const auto local = type.substr(detail::xsd.size());
+    constexpr std::string_view supported[] = {"string", "boolean", "decimal", "integer",
+        "nonPositiveInteger", "negativeInteger", "nonNegativeInteger", "positiveInteger",
+        "byte", "short", "int", "long", "unsignedByte", "unsignedShort", "unsignedInt", "unsignedLong"};
+    return std::find(std::begin(supported), std::end(supported), local) != std::end(supported);
+}
+
+bool matches_datatype(std::string_view term, std::string_view expected) {
+    using detail::RdfKind;
+    const auto rdf = detail::rdf_value(term);
+    if (rdf.kind != RdfKind::String && rdf.kind != RdfKind::Language &&
+        rdf.kind != RdfKind::Boolean && rdf.kind != RdfKind::Integer && rdf.kind != RdfKind::Decimal)
+        return false;  // Includes an ill-typed literal carrying the right datatype IRI.
+    const auto actual = rdf.kind == RdfKind::String && rdf.datatype.empty() ? xsd_string : rdf.datatype;
+    return actual == expected.substr(1, expected.size() - 2);
+}
+
+std::map<std::string, Shape> compile_shapes(const Store& source, bool value_types) {
     Query query;
     query.projection = {"s", "p", "o"};
     query.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
@@ -91,6 +121,13 @@ std::map<std::string, Shape> compile_shapes(const Store& source) {
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
             if (bound) shape_error("cardinality bounds must be single values");
             bound = count_term(object);
+        } else if (value_types && key == "datatype>") {
+            if (!shape.datatype.empty() || !supported_datatype(object))
+                shape_error("sh:datatype requires one supported datatype IRI");
+            shape.datatype = object;
+        } else if (value_types && key == "class>") {
+            if (!iri(object)) shape_error("sh:class requires an IRI");
+            shape.classes.emplace(object);
         } else {
             shape_error(p);
         }
@@ -111,14 +148,9 @@ std::map<std::string, Shape> compile_shapes(const Store& source) {
     return result;
 }
 
-}  // namespace
 
-ShaclViolation::ShaclViolation(std::vector<CardinalityViolation> violations)
-    : std::runtime_error("dataset transaction rejected by SHACL cardinality validation"),
-      violations_(std::move(violations)) {}
-
-std::vector<CardinalityViolation> validate_shacl_cardinality(
-    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
+std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_graph,
+                                  std::string_view shapes_graph, bool value_types) {
     if (shapes_graph.empty() || data_graph == shapes_graph)
         throw std::invalid_argument("SHACL requires a separate named shapes graph");
     std::optional<Store> data, shapes;
@@ -127,7 +159,7 @@ std::vector<CardinalityViolation> validate_shacl_cardinality(
         if (name == shapes_graph) shapes = graph;
     });
     if (!data || !shapes) throw std::invalid_argument("SHACL data or shapes graph does not exist");
-    const auto schema = compile_shapes(*shapes);
+    const auto schema = compile_shapes(*shapes, value_types);
     // A property constraint has one result per shape and focus node, even
     // when the same focus reaches that property shape through two targets.
     std::set<std::pair<std::string, std::string>> work;
@@ -138,26 +170,105 @@ std::vector<CardinalityViolation> validate_shacl_cardinality(
     };
     for (const auto& [id, shape] : schema) {
         for (const auto& node : shape.targets) {
-            if (!shape.path.empty()) enqueue(id, node);
-            else for (const auto& child : shape.children) enqueue(child, node);
+            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty()) enqueue(id, node);
+            for (const auto& child : shape.children) enqueue(child, node);
         }
     }
 
-    std::vector<CardinalityViolation> violations;
+    using Kind = ShaclResult::Kind;
+    std::size_t type_steps = 0, closure_nodes = 0, report_bytes = 0;
+    const auto step = [&] {
+        if (++type_steps > type_budget) throw std::length_error("SHACL value-type checks exceed the supported budget");
+    };
+    std::map<std::string, std::set<std::string, std::less<>>> subclasses;
+    const auto matches_class = [&](std::string_view term, const std::string& expected) {
+        if (!shape_id(term)) return false;
+        auto [it, fresh] = subclasses.try_emplace(expected);
+        auto& descendants = it->second;
+        if (fresh) {
+            std::vector<std::string> remaining;
+            const auto visit = [&](std::string_view id) {
+                if (id.size() > term_budget)
+                    throw std::length_error("SHACL subclass term exceeds the supported budget");
+                if (descendants.emplace(id).second) {
+                    if (++closure_nodes > closure_budget)
+                        throw std::length_error("SHACL subclass closure exceeds the supported budget");
+                    remaining.emplace_back(id);
+                }
+            };
+            visit(expected);
+            while (!remaining.empty()) {
+                auto current = std::move(remaining.back());
+                remaining.pop_back();
+                Query child_query;
+                child_query.projection = {"child"};
+                child_query.patterns.push_back({{true, "child"}, {false, std::string(rdfs_subclass)}, {false, current}});
+                data->select(child_query, [&](const Store::Row& row) { step(); visit(row[0]); });
+            }
+        }
+        Query type_query;
+        type_query.projection = {"type"};
+        type_query.patterns.push_back({{false, std::string(term)}, {false, std::string(rdf_type)}, {true, "type"}});
+        bool match = false;
+        data->select(type_query, [&](const Store::Row& row) { step(); match |= descendants.contains(row[0]); });
+        return match;
+    };
+    std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
         const auto& shape = schema.at(id);
-        if (!shape.minimum && !shape.maximum) continue;
+        if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty()) continue;
+        const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
+                                std::string_view value = {}, std::string_view expected = {}) {
+            // Check lengths before allocating copies of potentially large RDF values.
+            const std::size_t fixed = id.size() + node.size() + shape.path.size() + sizeof(ShaclResult);
+            if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
+                expected.size() > report_budget - report_bytes - fixed - value.size())
+                throw std::length_error("SHACL validation report exceeds the supported budget");
+            report_bytes += fixed + value.size() + expected.size();
+            violations.push_back({id, node, shape.path, count, bound, kind, std::string(value), std::string(expected)});
+        };
+        const auto type_check = [&](std::string_view value) {
+            if (!shape.datatype.empty()) {
+                step();
+                if (!matches_datatype(value, shape.datatype)) append(Kind::Datatype, 0, 0, value, shape.datatype);
+            }
+            for (const auto& required : shape.classes) {
+                step();
+                if (!matches_class(value, required)) append(Kind::Class, 0, 0, value, required);
+            }
+        };
+        if (shape.path.empty()) {
+            type_check(node);
+            continue;
+        }
         Query query;
         query.projection = {"value"};
         query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
         std::uint64_t count = 0;
-        data->select(query, [&](const Store::Row&) { ++count; });
-        if (shape.minimum && count < *shape.minimum)
-            violations.push_back({id, node, shape.path, count, *shape.minimum, CardinalityViolation::Kind::MinCount});
-        if (shape.maximum && count > *shape.maximum)
-            violations.push_back({id, node, shape.path, count, *shape.maximum, CardinalityViolation::Kind::MaxCount});
+        data->select(query, [&](const Store::Row& row) { ++count; type_check(row[0]); });
+        if (shape.minimum && count < *shape.minimum) append(Kind::MinCount, count, *shape.minimum);
+        if (shape.maximum && count > *shape.maximum) append(Kind::MaxCount, count, *shape.maximum);
     }
+    std::sort(violations.begin(), violations.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.source_shape, a.focus_node, a.path, a.kind, a.value, a.expected)
+             < std::tie(b.source_shape, b.focus_node, b.path, b.kind, b.value, b.expected);
+    });
     return violations;
+}
+
+}  // namespace
+
+ShaclViolation::ShaclViolation(std::vector<ShaclResult> violations)
+    : std::runtime_error("dataset transaction rejected by SHACL validation"), violations_(std::move(violations)) {}
+
+std::vector<ShaclResult> validate_shacl(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
+    return validate(dataset, data_graph, shapes_graph, true);
+}
+
+std::vector<CardinalityViolation> validate_shacl_cardinality(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
+    return validate(dataset, data_graph, shapes_graph, false);
 }
 
 }  // namespace triplebit

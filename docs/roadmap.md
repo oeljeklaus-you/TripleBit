@@ -92,8 +92,8 @@ S6a one-hop neighbors and bounded unweighted shortest paths are
 L3 is [accepted for the documented single-node scope](l3-acceptance.md),
 including verified backup/restore, bounded HTTP admission and pinned 1M/10M
 checkpoint/reopen evidence. Default-mode waits and broader concurrency
-limits are explicit. S5 now provides [read-only and opt-in commit-time cardinality validation](shacl.md).
-Class/datatype constraints and the full acceptance suite remain open.
+limits are explicit. S5 now provides [read-only and opt-in commit-time cardinality, class and datatype checks](shacl.md).
+Additional targets, datatype scope and cross-engine acceptance remain open.
 
 The knowledge-graph baseline is RDF storage and SPARQL. Delivery adds
 graph exploration, SHACL validation with whole-transaction rollback, and
