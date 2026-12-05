@@ -881,6 +881,49 @@ WalHeader read_wal_header(Reader& input, std::uint64_t size, const Journal& jour
     return {canonical, batches};
 }
 
+// Rebind a validated immutable suffix to the staged base without re-encoding
+// the graph. The batch payloads carry lexical RDF, not base dictionary IDs.
+void rebind_managed_segment(const std::filesystem::path& source, const Journal& journal,
+                            std::uint64_t old_sequence, const std::filesystem::path& destination,
+                            std::string_view generation, std::uint64_t sequence,
+                            std::uint64_t& remaining) {
+    auto [original, size] = open_wal_segment(source);
+    if (size > remaining) invalid("managed WAL tail changed during publication");
+    remaining -= size;
+    Reader input(original.get(), size);
+    const auto [canonical, batches] = read_wal_header(input, size, journal, old_sequence);
+    if (!canonical) invalid("managed WAL tail must be canonical");
+    TemporaryPath temporary(parent_of(destination), generation);
+    Descriptor fd(temporary.create(), "create rebased managed WAL transaction");
+    auto file = stream(fd, "wb");
+    Writer out(file.get());
+    out.bytes(wal_magic.data(), wal_magic.size());
+    out.number(static_cast<std::uint64_t>(generation.size()));
+    out.bytes(generation.data(), generation.size());
+    out.number(sequence);
+    out.number(batches);
+    std::array<char, 8192> buffer{};
+    for (std::uint64_t i = 0; i < batches; ++i) {
+        const auto tag = input.number<std::uint8_t>();
+        if (tag != 1 && tag != 2) invalid("unknown WAL operation");
+        auto length = input.number<std::uint64_t>();
+        if (length == 0) invalid("empty WAL batch");
+        input.require(length);
+        out.number(tag);
+        out.number(length);
+        while (length > 0) {
+            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(length, buffer.size()));
+            input.bytes(buffer.data(), count);
+            out.bytes(buffer.data(), count);
+            length -= count;
+        }
+    }
+    input.finish(false);
+    out.finish();
+    sync_and_close(file);
+    temporary.publish_new(destination);
+}
+
 template<class Apply>
 void replay_journal(const Journal& journal, Apply apply) {
     for (const auto& [sequence, segment] : journal.segments) {
@@ -2901,25 +2944,47 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         }
         const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader);
+        // Only bounded appends to the exact captured component chain can
+        // survive compaction. All other changes retain the locked fallback.
+        constexpr std::size_t max_tail_segments = 32;
+        constexpr std::uint64_t max_tail_bytes = 1024 * 1024;
+        std::size_t tail_segments = 0;
+        std::uint64_t tail_bytes = 0;
         const auto still_current = [&] {
             if (current.id == captured.id) return true;
             if (current.vacuumable != captured.vacuumable ||
                 detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
                 return false;
-            return std::all_of(staged.begin(), staged.end(), [&](const auto& replacement) {
+            for (const auto& replacement : staged) {
                 const auto found = current.graphs.find(*replacement.name);
-                return found != current.graphs.end() &&
-                       detail::same_dataset_graph(found->second, captured.graphs.at(*replacement.name));
-            });
+                if (found == current.graphs.end()) return false;
+                const auto& before = captured.graphs.at(*replacement.name);
+                const auto& after = found->second;
+                if (detail::same_dataset_graph(after, before)) continue;
+                if (after.identity != before.identity || after.base != before.base ||
+                    after.blanks.origin != before.blanks.origin || after.blanks.escape != before.blanks.escape ||
+                    after.segments.size() <= before.segments.size() ||
+                    !std::equal(before.segments.begin(), before.segments.end(), after.segments.begin()))
+                    return false;
+                const auto count = after.segments.size() - before.segments.size();
+                if (count > max_tail_segments - tail_segments) return false;
+                tail_segments += count;
+                for (std::size_t i = before.segments.size(); i < after.segments.size(); ++i) {
+                    const auto bytes = detail::open_wal_segment(root / after.segments[i]).second;
+                    if (bytes > max_tail_bytes - tail_bytes) return false;
+                    tail_bytes += bytes;
+                }
+            }
+            return true;
         }();
         if (stats) stats->revalidate_ns = elapsed(check_start);
         if (!still_current) return std::nullopt;
-        // A disjoint commit need not invalidate the encoded snapshots.
-        // Publish on top of the latest catalog, keeping unrelated WAL chains.
-
+        // Publish on top of the latest catalog, keeping unrelated graph changes
+        // and re-emitting any compatible, bounded tail with new WAL headers.
         current.id = detail::dataset_id();
         std::vector<std::filesystem::path> installed;
-        installed.reserve(staged.size());
+        installed.reserve(staged.size() + tail_segments);
+        auto tail_remaining = tail_bytes;
         const auto install_start = now();
         try {
             for (auto& replacement : staged) {
@@ -2930,8 +2995,24 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 detail::Snapshot::publish_staged(*replacement.temporary, destination, writer.lock->parent_fd(), true,
                                                 nullptr);
                 installed.push_back(std::move(destination));
+                const auto& before = captured.graphs.at(*replacement.name);
+                auto old_segments = std::move(entry.segments);
                 entry.segments.clear();
+                if (old_segments.size() == before.segments.size()) continue;
+                const detail::Journal source{root, detail::identity_generation(before.identity), before.identity, {}};
+                const auto generation = detail::identity_generation(entry.identity);
+                for (std::size_t i = before.segments.size(); i < old_segments.size(); ++i) {
+                    auto filename = "delta-" + current.component_stem(entry.identity, installed.size()) + ".txn";
+                    auto delta = root / filename;
+                    detail::rebind_managed_segment(root / old_segments[i], source, i + 1, delta,
+                                                  generation, entry.segments.size() + 1, tail_remaining);
+                    installed.push_back(std::move(delta));
+                    entry.segments.push_back(std::move(filename));
+                }
             }
+            // Bind the replacement files durably before the single HEAD switch.
+            if (tail_segments != 0 && ::fsync(writer.lock->parent_fd()) != 0)
+                detail::io_error("sync rebased managed WAL files");
         } catch (...) {
             // HEAD still points to the old catalog. A component that was
             // linked just before an I/O error may be left for vacuum.

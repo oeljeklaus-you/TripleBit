@@ -165,8 +165,14 @@ The first attempt holds a reader pin while it replays and writes snapshots,
 not the writer lock. Readers and transactions can proceed; vacuum refuses to
 run while the checkpoint pins its inputs. The writer lock is taken for
 validation and publication only. Unrelated committed graph changes stay in
-the new catalog. If a compacted graph changed, the stale output is discarded
-and a single retry under the writer lock guarantees progress. A `retrying`
+the new catalog. If the only changes to the compacted graphs are appends
+to their unchanged WAL chains, the checkpoint can retain up to 32 appended
+segments and 1 MiB of source WAL across those graphs. It installs the staged
+snapshots and rewrites that suffix for the new base generations, preserving
+operation order. The next checkpoint can compact these retained segments.
+When the suffix exceeds either limit or a graph's base, identity, or blank
+mapping changes, the stale output is discarded and a single retry under
+the writer lock guarantees progress. A `retrying`
 event precedes a fresh `waiting_for_lock`, `started` and staging sequence;
 that retry already has the writer lock and can still delay writers. Staged does not mean visible: publication
 is atomic across graphs. A no-op reports zero graphs and skips publication.
@@ -193,7 +199,7 @@ open snapshots and replay WAL (`graph_open_replay_ns`), encode the snapshots
 and indexes (`encode_ns`), flush/sync/close the snapshot files
 (`snapshot_sync_ns`), open/acquire the writer lock (`writer_wait_ns`),
 reread and validate the catalog (`revalidate_ns`), install the snapshot
-files and sync their directory (`install_ns`), and encode, sync and publish
+files and any rebound WAL, and sync their directory (`install_ns`), and encode, sync and publish
 the catalog (`catalog_publish_ns`). These are elapsed times, not pure CPU
 times. `writer_hold_ns` spans the period under the writer lock (including
 applicable phases and synchronous observers); do not add it to phase sums.

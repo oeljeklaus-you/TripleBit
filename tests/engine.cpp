@@ -2674,19 +2674,22 @@ void managed_checkpoint_allows_concurrent_commits() {
     using namespace triplebit;
     using Phase = DatasetStore::CheckpointProgress::Phase;
     using namespace std::chrono_literals;
-    for (const bool same_graph : {false, true}) {
+    for (const unsigned suffix : {0U, 3U, 33U}) {
+        const bool same_graph = suffix != 0;
+        const bool fallback = suffix > 32;
         const TempDirectory temp;
         const auto root = temp.path / "dataset";
         Dataset initial(Store{});
         initial.add_graph("<urn:other>", Store{});
         DatasetStore::create(root, initial);
-        const auto insert = [&](const char* graph, const char* triple) {
+        const auto edit = [&](const char* graph, const char* triple, Store::Edit op = Store::Edit::Insert) {
             auto tx = DatasetStore::begin_graph_edits(root, 1024 * 1024);
             std::istringstream input(triple);
-            tx.apply(graph, input, Store::Edit::Insert);
-            return tx.commit().inserted;
+            tx.apply(graph, input, op);
+            const auto result = tx.commit();
+            return op == Store::Edit::Insert ? result.inserted : result.deleted;
         };
-        require(insert("", "<urn:initial> <urn:p> <urn:value> .") == 1, "initial WAL for managed checkpoint");
+        require(edit("", "<urn:initial> <urn:p> <urn:value> .") == 1, "initial WAL for managed checkpoint");
         const auto query = parse(same_graph ? "ASK { <urn:new> <urn:p> <urn:value> }" :
                                               "ASK { GRAPH <urn:other> { <urn:new> <urn:p> <urn:value> } }");
         const auto pinned = DatasetStore::open_disk(root, 1024 * 1024);
@@ -2711,22 +2714,27 @@ void managed_checkpoint_allows_concurrent_commits() {
         }
         auto writer = std::async(std::launch::async, [&] {
             if (!vacuum_busy(root)) return false;
-            return insert(same_graph ? "" : "<urn:other>", "<urn:new> <urn:p> <urn:value> .") == 1 &&
-                   DatasetStore::open_disk(root, 1024 * 1024).ask(query);
+            constexpr auto marker = "<urn:new> <urn:p> <urn:value> .";
+            if (!same_graph && edit("<urn:other>", marker) != 1) return false;
+            for (unsigned i = 0; i < suffix; ++i) {
+                if (edit("", marker, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete) != 1)
+                    return false;
+            }
+            return DatasetStore::open_disk(root, 1024 * 1024).ask(query);
         });
         const bool completed_while_staged = writer.wait_for(5s) == std::future_status::ready;
         release.set_value();
         require(writer.get() && completed_while_staged,
                 "a managed writer and reader finish before checkpoint publication");
         const auto timing = checkpoint.get();
-        require(timing.compacted_graphs == 1 && retries == static_cast<unsigned>(same_graph) &&
+        require(timing.compacted_graphs == 1 && retries == static_cast<unsigned>(fallback) &&
                 timing.attempt_count == 1 + retries && !timing.attempts[0].locked_rebuild,
-                "retry only when a staged graph's generation changes");
+                "bounded same-graph suffix avoids rebuilding; over-limit suffix retries");
         const auto& first = timing.attempts[0];
         require(first.staged_graphs == 1 && first.encode_ns <= timing.total_ns &&
                 first.writer_wait_ns + first.writer_hold_ns <= timing.total_ns,
                 "first attempt records encoding and writer lock separately");
-        if (same_graph) {
+        if (fallback) {
             const auto& rebuild = timing.attempts[1];
             require(first.install_ns == 0 && first.catalog_publish_ns == 0 && rebuild.locked_rebuild &&
                     rebuild.staged_graphs == 1 && rebuild.encode_ns + rebuild.snapshot_sync_ns <= rebuild.writer_hold_ns,
@@ -2736,11 +2744,62 @@ void managed_checkpoint_allows_concurrent_commits() {
         require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
                 !pinned.ask(query), "checkpoint preserves the new commit and the old read snapshot");
         const auto info = DatasetStore::info(root);
-        require(info[0].wal_segments == 0 && info[1].wal_segments == static_cast<std::size_t>(!same_graph),
-                "checkpoint leaves unrelated WAL pending and compacts touched WAL");
+        require(info[0].wal_segments == (fallback ? 0U : suffix) &&
+                info[1].wal_segments == static_cast<std::size_t>(!same_graph),
+                "checkpoint compacts the prefix and retains only the rebound or unrelated tail");
+        require(DatasetStore::verify(root) == 2 &&
+                DatasetStore::open_disk(root, 1024 * 1024).ask(query),
+                "rebound WAL headers, checksums and ordered effects survive a fresh disk open");
         for (const auto& entry : std::filesystem::directory_iterator(root))
             require(!entry.path().filename().string().starts_with(".triplebit-"),
                     "retry and success both clean their temporary snapshots");
+    }
+}
+
+void managed_checkpoint_rebound_tail_recovers() {
+    using namespace triplebit;
+    using detail::RecoveryStage;
+    using Phase = DatasetStore::CheckpointProgress::Phase;
+    for (const auto stage : {RecoveryStage::DatasetBeforePublish, RecoveryStage::DatasetPublished}) {
+        const TempDirectory temp;
+        const auto root = temp.path / "dataset";
+        DatasetStore::create(root, Dataset(build("<urn:original> <urn:p> <urn:value> .")));
+        auto change = [&](Store::Edit op, const char* data) {
+            auto tx = DatasetStore::begin_graph_edits(root, 1024 * 1024);
+            std::istringstream triples(data);
+            tx.apply("", triples, op);
+            return tx.commit();
+        };
+        require(change(Store::Edit::Insert, "<urn:prefix> <urn:p> <urn:value> .").inserted == 1,
+                "crash fixture begins with a compactable prefix");
+        const auto pinned = DatasetStore::open_disk(root, 1024 * 1024);
+        crash_at(stage, [&] {
+            bool appended = false;
+            DatasetStore::checkpoint(root, 1024 * 1024, [&](const auto& event) {
+                if (event.phase != Phase::GraphStaged || appended) return;
+                const auto hook = detail::recovery_test_hook;
+                detail::recovery_test_hook = nullptr;
+                try {
+                    appended = change(Store::Edit::Delete, "<urn:original> <urn:p> <urn:value> .").deleted == 1;
+                } catch (...) {
+                    detail::recovery_test_hook = hook;
+                    throw;
+                }
+                detail::recovery_test_hook = hook;
+            });
+        });
+        const auto original = parse("ASK { <urn:original> <urn:p> <urn:value> }");
+        const auto prefix = parse("ASK { <urn:prefix> <urn:p> <urn:value> }");
+        const auto reopened = DatasetStore::open_disk(root, 1024 * 1024);
+        require(pinned.ask(original) && reopened.ask(prefix) && !reopened.ask(original),
+                "acknowledged deletion survives either checkpoint publication boundary");
+        require(DatasetStore::health(root).wal_segments ==
+                    (stage == RecoveryStage::DatasetBeforePublish ? 2U : 1U),
+                "HEAD selects the entire old WAL or the correctly rebound suffix");
+        DatasetStore::vacuum(root);
+        const auto after_vacuum = DatasetStore::open_disk(root, 1024 * 1024);
+        require(pinned.ask(original) && after_vacuum.ask(prefix) && !after_vacuum.ask(original),
+                "vacuum preserves both the live rebound WAL and the pinned reader");
     }
 }
 
@@ -4601,6 +4660,7 @@ int main(int argc, char** argv) {
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
         managed_checkpoint_allows_concurrent_commits();
+    managed_checkpoint_rebound_tail_recovers();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();
         snapshot_versions();
