@@ -4,7 +4,9 @@ from threading import BoundedSemaphore, Lock, get_ident
 import argparse
 from importlib.util import find_spec
 import json
+import os
 import re
+import selectors
 import shutil
 import subprocess
 import tempfile
@@ -61,6 +63,77 @@ def parse_protocol_parameters(text):
     if any(name in _DATASET_PARAMETERS for name, _ in parameters):
         raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported")
     return [(name, value) for name, value in parameters if name in ("query", "update")]
+
+
+EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/shortest-path": "dataset-shortest-path"}
+EXPLORATION_MAX_BYTES = 1024 * 1024
+_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
+_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+_BLANK = re.compile(r"_:[^\s<>\x00-\x1f\x7f]{1,2046}")
+
+
+def exploration_args(path, query):
+    shortest = path == "/v1/shortest-path"
+    positional = ("source", "target") if shortest else ("node",)
+    allowed = {*positional, "graph", "scope", "predicate", "direction", "max_edges", "version"}
+    if shortest:
+        allowed.add("max_hops")
+
+    def invalid(message):
+        raise Problem(400, "exploration_parameters", message)
+
+    try:
+        if len(query) > 8192 or _BAD_PERCENT.search(query):
+            raise ValueError
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=9)
+    except ValueError:
+        invalid("invalid exploration parameters")
+    options = dict(pairs)
+    if len(options) != len(pairs) or options.keys() - allowed or not all(options.values()):
+        invalid("unknown, repeated, or empty exploration parameter")
+    if not all(name in options for name in positional):
+        invalid("missing exploration endpoint")
+    version = options.get("version")
+    if version and not _VERSION.fullmatch(version):
+        invalid("invalid dataset version")
+
+    def term(value, *, resource=False):
+        if len(value.encode("utf-8")) > 2048:
+            invalid("RDF term exceeds 2048 bytes")
+        if resource and _BLANK.fullmatch(value):
+            if version is None:
+                invalid("blank nodes require a dataset version")
+            return value
+        if value.startswith("<") and value.endswith(">"):
+            value = value[1:-1]
+        if not _IRI_SCHEME.match(value) or any(
+                c.isspace() or ord(c) <= 0x20 or ord(c) == 0x7f or c in '<>"{}|^`\\' for c in value):
+            invalid("expected an absolute IRI")
+        return "<" + value + ">"
+
+    args = [term(options[name], resource=True) for name in positional]
+    scope = options.get("scope", "default")
+    if scope not in ("default", "all") or ("scope" in options and "graph" in options):
+        invalid("pass one of scope=default, scope=all or graph")
+    if scope == "all":
+        args.append("--all-graphs")
+    if "graph" in options:
+        args.extend(("--graph", term(options["graph"])))
+    if "predicate" in options:
+        args.extend(("--predicate", term(options["predicate"])))
+    direction = options.get("direction", "out")
+    if direction not in ("out", "in", "both"):
+        invalid("expected direction out, in or both")
+    args.extend(("--direction", direction))
+    for key, default, maximum in (("max_edges", "200", 1000), ("max_hops", "8", 64)):
+        if key == "max_hops" and not shortest:
+            continue
+        value = options.get(key, default)
+        if not re.fullmatch(r"[0-9]{1,4}", value) or not 1 <= int(value) <= maximum:
+            invalid(f"{key} must be in 1..{maximum}")
+        args.extend(("--" + key.replace("_", "-"), value))
+    args.extend(("--expect-version", version) if version else ("--with-version",))
+    return args
 
 
 class CancellableRead:
@@ -248,6 +321,53 @@ class Endpoint(HTTPServer):
                     if control.cancelled:
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
+    def explore(self, command, args, started):
+        deadline = started + self.timeout_ms / 1000
+        return self._engines.submit(self._explore, command, args, deadline).result()
+
+    def _explore(self, command, args, deadline):
+        def remaining():
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000)
+            return budget
+
+        try:
+            remaining()
+            with selectors.DefaultSelector() as selector, tempfile.TemporaryFile() as errors, subprocess.Popen(
+                [self.binary, command, self.snapshot, *args], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=errors
+            ) as child:
+                output = bytearray()
+                stream = child.stdout.fileno()
+                try:
+                    selector.register(stream, selectors.EVENT_READ)
+                    while True:
+                        if not selector.select(remaining()):
+                            raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000)
+                        chunk = os.read(stream, 65536)
+                        if not chunk:
+                            break
+                        if len(output) + len(chunk) > EXPLORATION_MAX_BYTES:
+                            raise Problem(413, "result_too_large", "exploration result exceeds 1 MiB")
+                        output.extend(chunk)
+                    code = child.wait(timeout=remaining())
+                    if code == 0:
+                        return output
+                    if code == 4:
+                        raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
+                    errors.seek(0)
+                    if code == 1 and errors.read(256).strip() == b"triplebit: unknown neighbor graph":
+                        raise Problem(404, "graph_not_found", "named graph does not exist")
+                    raise Problem(500, "engine_error", "graph exploration failed")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+        except subprocess.TimeoutExpired:
+            raise Problem(504, "timeout", "graph exploration exceeded its time budget") from None
+        except OSError:
+            raise Problem(500, "engine_error", "could not run graph exploration") from None
+
     def cancel(self, query_id):
         with self._query_lock:
             control = self._queries.get(query_id)
@@ -353,9 +473,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(length))
         self.end_headers()
 
-    def problem(self, err):
+    def problem(self, err, *, no_store=False):
         data = json.dumps({"code": err.code, "message": str(err)}).encode()
-        self.reply(err.status, "application/json", len(data), retry_after=1 if err.code == "busy" else None)
+        self.reply(err.status, "application/json", len(data), no_store=no_store,
+                   retry_after=1 if err.code == "busy" else None)
         if self.command != "HEAD":
             self.wfile.write(data)
 
@@ -566,8 +687,34 @@ class Handler(BaseHTTPRequestHandler):
             shutil.copyfileobj(output, self.wfile)
             return status
 
+    def exploration_request(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if not self.server.dataset:
+                raise Problem(404, "not_found", "unknown endpoint")
+            args = exploration_args(parsed.path, parsed.query)
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            output = self.server.explore(EXPLORATION_ROUTES[parsed.path], args, started)
+            status = 200
+            self.reply(status, "application/json", len(output), no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path in EXPLORATION_ROUTES:
+            self.exploration_request(parsed)
+            return
         if parsed.path == "/v1/sparql":
             started, status, admitted = time.monotonic(), 500, False
             try:

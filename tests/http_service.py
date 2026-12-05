@@ -657,6 +657,109 @@ def managed_writer_isolation(binary, directory):
           f"(busy retries: {sum(retries[:2])} write, {sum(retries[2:])} read)")
 
 
+def managed_exploration(binary, directory):
+    from unittest.mock import patch
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "managed-exploration"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], check=True, input=b"""
+        CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+            <urn:a> <urn:label> "alpha"@en .
+            GRAPH <urn:one> { <urn:a> <urn:p> _:x . }
+            GRAPH <urn:two> { _:x <urn:p> <urn:goal> . <urn:goal> <urn:p> <urn:a> }
+        }""")
+
+    class InspectableEndpoint(Endpoint):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.__class__.current = self
+
+    def request(url, path, status=200, code=None, query="", **kwargs):
+        try:
+            res = urlopen(Request(url + path + ("?" + query if query else ""), **kwargs), timeout=4)
+        except HTTPError as err:
+            res = err
+        with res:
+            assert res.status == status, (path, query, res.status, res.read())
+            result = json.load(res)
+            if code:
+                assert result["code"] == code and "edges" not in result, result
+            if status == 200 or code in ("stale_dataset", "graph_not_found"):
+                assert res.headers["Cache-Control"] == "no-store"
+            return result
+
+    def neighbors(url, node, **params):
+        return request(url, "/v1/neighbors", query=urlencode({"node": node, **params}))
+
+    def shortest(url, source, target, **params):
+        return request(url, "/v1/shortest-path", query=urlencode({"source": source, "target": target, **params}))
+
+    with serving(binary, dataset, False, endpoint=InspectableEndpoint, dataset=True, workers=1, queue_size=0) as url:
+        default = neighbors(url, "urn:a")
+        assert default["edges"] == [{"graph": None, "subject": "<urn:a>", "predicate": "<urn:label>",
+                                    "object": '"alpha"@en', "neighbor": '"alpha"@en', "direction": "out"}]
+        token = default["version"]
+        assert neighbors(url, "<urn:a>", graph="urn:empty", version=token)["edges"] == []
+        seed = neighbors(url, "<urn:a>", graph="urn:one", predicate="<urn:p>", version=token)
+        blank = seed["edges"][0]["neighbor"]
+        assert blank.startswith("_:") and seed["version"] == token
+        reached = shortest(url, blank, "urn:goal", graph="urn:two", version=token)
+        assert reached["status"] == "found" and reached["version"] == token
+        assert reached["edges"][0]["subject"] == blank
+        path = shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", direction="out", version=token)
+        assert path["status"] == "found" and [e["graph"] for e in path["edges"]] == ["<urn:one>", "<urn:two>"]
+        reverse = shortest(url, "urn:goal", "urn:a", scope="all", predicate="urn:p", direction="in")
+        assert reverse["status"] == "found" and [e["graph"] for e in reverse["edges"]] == ["<urn:two>", "<urn:one>"]
+        assert all(e["direction"] == "in" for e in reverse["edges"])
+        assert shortest(url, "urn:a", "urn:goal")["status"] == "unreachable"
+        assert shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", max_hops=1)["status"] == "hop_limit"
+        assert shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", max_edges=1)["status"] == "edge_limit"
+        assert neighbors(url, "urn:a", scope="all", direction="both", max_edges=1)["truncated"] is True
+        for query in ("node=urn:a&node=urn:b", "node=%FF", "node=urn:a&version=invalid", "node=urn:a&max_edges=1001",
+                      "node=urn:a&scope=all&graph=urn:one", "node=urn:a&max_hops=2", "node=relative",
+                      "node=urn:a&predicate=%", urlencode({"node": blank})):
+            request(url, "/v1/neighbors", 400, "exploration_parameters", query)
+        request(url, "/v1/neighbors", 404, "graph_not_found", "node=urn:a&graph=urn:unknown")
+        request(url, "/v1/neighbors", 403, "origin", "node=urn:a", headers={"Origin": "http://not-local.invalid"})
+        request(url, "/v1/neighbors", 404, "not_found", "node=urn:a", method="POST")
+        with patch("triplebit_http.server.EXPLORATION_MAX_BYTES", 64):
+            request(url, "/v1/neighbors", 413, "result_too_large", "node=urn:a")
+        endpoint = InspectableEndpoint.current
+        assert endpoint.admission.acquire(blocking=False)
+        try:
+            request(url, "/v1/neighbors", 503, "busy", "node=urn:a")
+        finally:
+            endpoint.admission.release()
+        subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
+                       input=b"INSERT DATA { <urn:a> <urn:p> <urn:new> }")
+        params = urlencode({"source": blank, "target": "urn:goal", "scope": "all", "version": token})
+        request(url, "/v1/shortest-path", 409, "stale_dataset", params)
+        after = neighbors(url, "urn:a")
+        assert after["version"] != token
+        # The catalog immediately before backup (not the already-stale
+        # pre-update catalog) must also be rejected by the restored service.
+        before_restore = urlencode({"node": "urn:a", "version": after["version"]})
+        request(url, "/v1/neighbors", query=before_restore)
+
+    backup, restored = directory / "explore-backup", directory / "explore-restored"
+    subprocess.run([binary, "dataset-backup", dataset, backup], check=True)
+    subprocess.run([binary, "dataset-restore", backup, restored], check=True)
+    with serving(binary, restored, False, dataset=True, timeout_ms=50) as url:
+        with (restored / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            request(url, "/v1/neighbors", 504, "timeout", "node=urn:a")
+    with serving(binary, restored, False, dataset=True) as url:
+        request(url, "/v1/neighbors", 409, "stale_dataset", before_restore)
+        assert neighbors(url, "urn:a")["edges"] == after["edges"]
+    snapshot = directory / "no-http-exploration.tb"
+    subprocess.run([binary, "build", "-", snapshot], check=True, input=b"<urn:a> <urn:p> <urn:b> .\n")
+    with serving(binary, snapshot, False) as url:
+        request(url, "/v1/neighbors", 404, "not_found", "node=urn:a")
+    print("Managed HTTP traversal preserves RDF edges, graph scope, limits and committed versions")
+
+
 def managed_disk_read_deadline(binary, directory):
     from triplebit_http import Client
 
@@ -956,6 +1059,7 @@ if __name__ == "__main__":
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
+        managed_exploration(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

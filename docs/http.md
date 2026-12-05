@@ -159,6 +159,44 @@ Service errors have a stable machine-readable `code` and displayable
 `conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
 may occur after an update commits; check its effect before retrying.
 
+## Managed graph exploration
+
+The loopback service with `--dataset` exposes two read-only JSON endpoints:
+
+```sh
+curl -G http://127.0.0.1:8080/v1/neighbors \
+  --data-urlencode 'node=urn:example:start' --data-urlencode 'direction=both'
+curl -G http://127.0.0.1:8080/v1/shortest-path \
+  --data-urlencode 'source=urn:example:start' --data-urlencode 'target=urn:example:goal' \
+  --data-urlencode 'scope=all' --data-urlencode 'predicate=urn:example:links' \
+  --data-urlencode 'max_hops=4'
+```
+
+Pass an absolute IRI (bare or in angle brackets), or a blank-node RDF
+term from a prior response. A blank-node request must include that
+response's `version` parameter. Pass the `version` for any continuation
+that must stay on the same committed view. A write, published checkpoint,
+or restored dataset can invalidate it. On HTTP 409 `stale_dataset`,
+discard the old view and start again from an IRI, not a stale blank label.
+
+By default the scope is the default graph; pass `scope=all` or
+`graph=<absolute IRI>` (not both). An existing empty graph is valid;
+an unknown graph returns HTTP 404 `graph_not_found`. Optional
+`direction` is `out` (default), `in` or `both`. Optional `predicate`
+uses one absolute IRI. `max_edges` is 1–1,000 (default 200);
+for paths `max_hops` is 1–64 (default 8).
+
+Responses contain `version` and original RDF `edges` (including graph,
+subject, predicate, object, neighbor and direction); they use
+`Cache-Control: no-store`. Neighbors report `truncated`. Shortest paths
+report `status` and `examined_edges`; `edge_limit` and `hop_limit` are
+inconclusive, not `unreachable`. Oversize responses return HTTP 413,
+timeouts HTTP 504 and admission refusal HTTP 503. The exploration command
+shares the read pool, has a 1 MiB HTTP response limit, and opens disk
+indexes with a separate 1 MiB workspace per graph. These are not hard
+whole-process memory limits. The endpoints are not available in snapshot
+mode and do not enable writes.
+
 ## List and cancel reads
 
 Pass a unique identifier to the optional SDK argument `client.query(sparql, query_id="search_42")`.
