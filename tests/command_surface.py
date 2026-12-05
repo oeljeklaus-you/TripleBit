@@ -195,7 +195,7 @@ def checked(binary, root):
         assert not run(command, "data", code=1, error="triplebit:")
     not_ready = {"status": "not_ready", "check": "metadata"}
     assert json.loads(run("dataset-health", "data", code=1, error="open WAL transaction")) == not_ready
-    failed_output, failed_events = compact(expected_code=1)
+    failed_output, failed_events = compact("--timing", expected_code=1)
     assert not failed_output
     assert [event["phase"] for event in failed_events][:2] == ["waiting_for_lock", "started"]
     assert not any(event["phase"] in ("publishing", "complete") for event in failed_events)
@@ -220,8 +220,13 @@ def checked(binary, root):
     assert run("dataset-verify", "data") == "verified\t4 graphs\n"
     graphs = [None if name == "DEFAULT" else name for name, row in rows.items() if row[1] > 0]
     count = len(graphs)
-    stdout, events = compact("--memory-mib", "1")
-    assert stdout == f"checkpointed\t{count} graphs\n"
+    stdout, events = compact("--memory-mib", "1", "--timing")
+    timed = json.loads(stdout)
+    assert timed["compacted_graphs"] == count
+    attempt, = timed["attempts"]
+    assert not attempt["locked_rebuild"] and attempt["staged_graphs"] == count
+    assert 0 <= attempt["writer_wait_ns"] + attempt["writer_hold_ns"] <= timed["total_ns"]
+    assert 0 <= attempt["install_ns"] + attempt["catalog_publish_ns"] <= attempt["writer_hold_ns"]
     assert [event["phase"] for event in events] == [
         "waiting_for_lock", "started", *(["graph_staged"] * count), "waiting_to_publish", "publishing", "complete"]
     assert events[0] == {"phase": "waiting_for_lock", "staged_graphs": 0, "total_graphs": 0}
@@ -236,6 +241,18 @@ def checked(binary, root):
     assert all(event["total_graphs"] == 0 and event["staged_graphs"] == 0 for event in noop_events)
     assert run("dataset-checkpoint", "data") == "checkpointed\t0 graphs\n"
     assert not run("dataset-checkpoint", "data", "--progress", "--progress", code=1, error="triplebit:")
+    assert not run("dataset-checkpoint", "data", "--timing", "--timing", code=1, error="triplebit:")
+    timed_output, timed_noop = compact("--timing")
+    timed = json.loads(timed_output)
+    assert timed["compacted_graphs"] == 0 and len(timed["attempts"]) == 1
+    attempt, = timed["attempts"]
+    assert not attempt["locked_rebuild"] and attempt["staged_graphs"] == 0
+    assert all(attempt[key] == 0 for key in ("writer_wait_ns", "writer_hold_ns", "graph_open_replay_ns",
+                                            "encode_ns", "snapshot_sync_ns", "revalidate_ns",
+                                            "install_ns", "catalog_publish_ns"))
+    assert 0 <= attempt["catalog_pin_ns"] <= timed["total_ns"]
+    assert timed_noop == noop_events
+    assert not run("dataset-checkpoint", "data", "--timing", "--memory-mib", "0", code=1, error="triplebit:")
     unused_reader, broken_stderr = os.pipe()
     os.close(unused_reader)
     try:

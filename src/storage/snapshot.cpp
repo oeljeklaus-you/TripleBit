@@ -2788,6 +2788,22 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
                                      const std::function<void(const CheckpointProgress&)>& observer) {
+    return checkpoint_impl(directory, graph_workspace, observer, nullptr);
+}
+
+DatasetStore::CheckpointTiming DatasetStore::checkpoint_with_timing(
+    const std::filesystem::path& directory, std::size_t graph_workspace,
+    const std::function<void(const CheckpointProgress&)>& observer) {
+    CheckpointTiming timing;
+    const auto start = detail::CheckpointClock::now();
+    timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &timing);
+    timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return timing;
+}
+
+std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
+                                          const std::function<void(const CheckpointProgress&)>& observer,
+                                          CheckpointTiming* timing) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -2804,15 +2820,42 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
-        std::optional<detail::SnapshotWriterLock> writer;
+        auto* stats = timing ? &timing->attempts[timing->attempt_count++] : nullptr;
+        if (stats) stats->locked_rebuild = exclusive;
+        Store::CheckpointTiming stage_timing;
+        auto* stage_stats = stats ? &stage_timing : nullptr;
+        const auto now = [&] { return detail::checkpoint_mark(stage_stats); };
+        const auto elapsed = [](auto mark) {
+            return detail::checkpoint_elapsed(mark, detail::CheckpointClock::now());
+        };
+        struct WriterUse {
+            CheckpointTiming::Attempt* stats;
+            std::optional<detail::SnapshotWriterLock> lock;
+            detail::CheckpointClock::time_point acquired{};
+            ~WriterUse() {
+                if (stats && lock) stats->writer_hold_ns =
+                    detail::checkpoint_elapsed(acquired, detail::CheckpointClock::now());
+            }
+        };
+        WriterUse writer{stats, std::nullopt};
+        const auto acquire = [&] {
+            const auto waiting = now();
+            writer.lock.emplace(path);
+            if (stats) {
+                writer.acquired = now();
+                stats->writer_wait_ns = detail::checkpoint_elapsed(waiting, writer.acquired);
+            }
+        };
         notify(Phase::WaitingForLock, 0, 0);
-        if (exclusive) writer.emplace(path);
+        if (exclusive) acquire();
         // Keep both the captured catalog's components and the staged files
         // safe from vacuum. Vacuum takes the writer lock first but *does not
         // wait* for reader pins; this attempt can acquire the writer lock
         // while holding its pin, just like a managed write transaction.
+        const auto pin_start = now();
         const detail::DatasetReaderLock reader(root);
         const auto captured = detail::read_pinned_dataset(root, reader);
+        if (stats) stats->catalog_pin_ns = elapsed(pin_start);
         const auto changed = static_cast<std::size_t>(std::count_if(captured.graphs.begin(), captured.graphs.end(),
             [](const auto& item) { return !item.second.segments.empty(); }));
         notify(Phase::Started, 0, changed);
@@ -2829,51 +2872,62 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
         std::vector<Replacement> staged;
         staged.reserve(changed);
         for (const auto& [name, entry] : captured.graphs) {
+            const auto open_start = now();
             if (entry.segments.empty()) {
                 detail::dataset_base(root, entry);
+                if (stats) stats->graph_open_replay_ns += elapsed(open_start);
                 continue;
             }
             auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace);
+            if (stats) stats->graph_open_replay_ns += elapsed(open_start);
             auto identity = entry.identity;
             if (identity.backup() || identity.version == detail::backup_flag - 1)
                 throw std::runtime_error("invalid dataset snapshot generation for checkpoint");
             ++identity.version;
             auto temporary = std::make_unique<detail::TemporaryPath>(root, detail::identity_generation(identity));
-            detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, nullptr);
+            detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, stage_stats);
             staged.push_back({&name, identity, std::move(temporary)});
+            if (stats) {
+                stats->staged_graphs = staged.size();
+                stats->encode_ns = stage_stats->encode_ns;
+                stats->snapshot_sync_ns = stage_stats->snapshot_sync_ns;
+            }
             notify(Phase::GraphStaged, staged.size(), changed, name);
         }
 
         if (!exclusive) {
             notify(Phase::WaitingToPublish, staged.size(), changed);
-            writer.emplace(path);
+            acquire();
         }
+        const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader);
-        if (current.id != captured.id) {
+        const auto still_current = [&] {
+            if (current.id == captured.id) return true;
             if (current.vacuumable != captured.vacuumable ||
                 detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
-                return std::nullopt;
-            for (const auto& replacement : staged) {
+                return false;
+            return std::all_of(staged.begin(), staged.end(), [&](const auto& replacement) {
                 const auto found = current.graphs.find(*replacement.name);
-                if (found == current.graphs.end() ||
-                    !detail::same_dataset_graph(found->second, captured.graphs.at(*replacement.name)))
-                    return std::nullopt;
-            }
-            // A disjoint commit need not invalidate the encoded snapshots.
-            // Publish on top of the latest catalog, keeping all unrelated
-            // graph changes and their WAL chains.
-        }
+                return found != current.graphs.end() &&
+                       detail::same_dataset_graph(found->second, captured.graphs.at(*replacement.name));
+            });
+        }();
+        if (stats) stats->revalidate_ns = elapsed(check_start);
+        if (!still_current) return std::nullopt;
+        // A disjoint commit need not invalidate the encoded snapshots.
+        // Publish on top of the latest catalog, keeping unrelated WAL chains.
 
         current.id = detail::dataset_id();
         std::vector<std::filesystem::path> installed;
         installed.reserve(staged.size());
+        const auto install_start = now();
         try {
             for (auto& replacement : staged) {
                 auto& entry = current.graphs.at(*replacement.name);
                 entry.identity = replacement.identity;
                 entry.base = "graph-" + current.component_stem(entry.identity, installed.size()) + ".tb";
                 auto destination = root / entry.base;
-                detail::Snapshot::publish_staged(*replacement.temporary, destination, writer->parent_fd(), true,
+                detail::Snapshot::publish_staged(*replacement.temporary, destination, writer.lock->parent_fd(), true,
                                                 nullptr);
                 installed.push_back(std::move(destination));
                 entry.segments.clear();
@@ -2884,10 +2938,13 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
             for (const auto& file : installed) ::unlink(file.c_str());
             throw;
         }
+        if (stats) stats->install_ns = elapsed(install_start);
         // A failure syncing a renamed HEAD leaves publication uncertain, so
         // no installed component is removed after entering this call.
         notify(Phase::Publishing, staged.size(), changed);
-        detail::publish_dataset_head(path, current, writer->parent_fd());
+        const auto publish_start = now();
+        detail::publish_dataset_head(path, current, writer.lock->parent_fd());
+        if (stats) stats->catalog_publish_ns = elapsed(publish_start);
         notify(Phase::Complete, staged.size(), changed);
         return staged.size();
     };

@@ -105,7 +105,8 @@ def measure(args, scale, mode):
         for event in ready:
             assert event.wait(30), "readers did not start"
         begin = clock() - epoch
-        with subprocess.Popen([args.cli, "dataset-checkpoint", db, "--memory-mib", "64", "--progress"],
+        timing_flag = ["--timing"] if args.checkpoint_timing else []
+        with subprocess.Popen([args.cli, "dataset-checkpoint", db, "--memory-mib", "64", "--progress", *timing_flag],
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as task:
             samples = []
             for line in task.stderr:
@@ -114,10 +115,18 @@ def measure(args, scale, mode):
                 if stage["phase"] == "started":
                     maintenance.set()
             output = task.stdout.read()
-            assert task.wait(timeout=5) == 0 and output == "checkpointed\t2 graphs\n", (samples, output)
+            assert task.wait(timeout=5) == 0, (samples, output)
         end = clock() - epoch
+        outcome = {"start_ns": begin, "end_ns": end, "stages": samples}
+        if args.checkpoint_timing:
+            report = json.loads(output)
+            assert report["compacted_graphs"] == 2
+            assert len(report["attempts"]) == 1 + sum(x["phase"] == "retrying" for x in samples)
+            outcome["timing"] = report
+        else:
+            assert output == "checkpointed\t2 graphs\n", (samples, output)
         checkpoint_finished.set()
-        return {"start_ns": begin, "end_ns": end, "stages": samples}
+        return outcome
 
     def write():
         try:
@@ -213,6 +222,7 @@ if __name__ == "__main__":
     parser.add_argument("--reads", type=int, default=8, help="minimum per client")
     parser.add_argument("--scales", type=int, nargs="+", default=[1000000, 10000000])
     parser.add_argument("--read-backend", choices=("eager", "disk"), default="disk")
+    parser.add_argument("--checkpoint-timing", action="store_true", help="collect phase timings on supported builds")
     parser.add_argument("--write-modes", choices=("eager", "bounded"), nargs="+", default=["bounded"])
     args = parser.parse_args()
     args.cli = (args.repo / "build/triplebit").resolve(strict=True)

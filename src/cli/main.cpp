@@ -47,7 +47,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-backup-verify <backup-dir>\n"
@@ -258,7 +258,7 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
     return number;
 }
 
-enum class MaintenanceDetail { None, Timing, Progress };
+enum class MaintenanceDetail { None, Timing, TimingAndProgress };
 
 struct QueryOptions {
     std::size_t threads = 1;
@@ -278,11 +278,11 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
     bool has_threads = false;
     for (int i = first; i < argc; ++i) {
         const std::string_view option = argv[i];
-        if (maintenance == MaintenanceDetail::Timing && option == "--timing" && !options.timing) {
+        if (maintenance != MaintenanceDetail::None && option == "--timing" && !options.timing) {
             options.timing = true;
             continue;
         }
-        if (maintenance == MaintenanceDetail::Progress && option == "--progress" && !options.progress) {
+        if (maintenance == MaintenanceDetail::TimingAndProgress && option == "--progress" && !options.progress) {
             options.progress = true;
             continue;
         }
@@ -669,6 +669,27 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     }
     line << "}\n";
     std::cerr << line.str();
+}
+
+void print_checkpoint_timing(const triplebit::DatasetStore::CheckpointTiming& t) {
+    std::cout << "{\"compacted_graphs\":" << t.compacted_graphs << ",\"total_ns\":" << t.total_ns
+              << ",\"attempts\":[";
+    for (std::size_t i = 0; i < t.attempt_count; ++i) {
+        const auto& a = t.attempts[i];
+        if (i) std::cout << ',';
+        std::cout << "{\"locked_rebuild\":" << (a.locked_rebuild ? "true" : "false")
+                  << ",\"staged_graphs\":" << a.staged_graphs
+                  << ",\"writer_wait_ns\":" << a.writer_wait_ns
+                  << ",\"writer_hold_ns\":" << a.writer_hold_ns
+                  << ",\"catalog_pin_ns\":" << a.catalog_pin_ns
+                  << ",\"graph_open_replay_ns\":" << a.graph_open_replay_ns
+                  << ",\"encode_ns\":" << a.encode_ns
+                  << ",\"snapshot_sync_ns\":" << a.snapshot_sync_ns
+                  << ",\"revalidate_ns\":" << a.revalidate_ns
+                  << ",\"install_ns\":" << a.install_ns
+                  << ",\"catalog_publish_ns\":" << a.catalog_publish_ns << '}';
+    }
+    std::cout << "]}\n";
 }
 
 void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
@@ -1092,13 +1113,18 @@ int main(int argc, char** argv) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 3) {
-            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::Progress);
+            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::TimingAndProgress);
             // A closed observer pipe must not terminate a maintenance write.
             if (options.progress) std::signal(SIGPIPE, SIG_IGN);
-            const auto count = options.progress ?
-                triplebit::DatasetStore::checkpoint(argv[2], options.memory, checkpoint_progress) :
-                triplebit::DatasetStore::checkpoint(argv[2], options.memory);
-            std::cout << "checkpointed\t" << count << " graphs\n";
+            const std::function<void(const triplebit::DatasetStore::CheckpointProgress&)> observer =
+                options.progress ? checkpoint_progress : nullptr;
+            if (options.timing) {
+                print_checkpoint_timing(triplebit::DatasetStore::checkpoint_with_timing(
+                    argv[2], options.memory, observer));
+            } else {
+                const auto count = triplebit::DatasetStore::checkpoint(argv[2], options.memory, observer);
+                std::cout << "checkpointed\t" << count << " graphs\n";
+            }
         } else if (command == "dataset-vacuum" && (argc == 3 || argc == 4)) {
             const bool progress = argc == 4;
             if (progress && std::string_view(argv[3]) != "--progress")

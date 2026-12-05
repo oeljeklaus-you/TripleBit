@@ -503,6 +503,23 @@ public:
     // call. If the observer throws, reporting stops without affecting compaction.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
                                   const std::function<void(const CheckpointProgress&)>& observer);
+    struct CheckpointTiming {
+        struct Attempt {
+            bool locked_rebuild = false;
+            std::size_t staged_graphs = 0;
+            std::uint64_t writer_wait_ns = 0, writer_hold_ns = 0;
+            std::uint64_t catalog_pin_ns = 0, graph_open_replay_ns = 0, encode_ns = 0;
+            std::uint64_t snapshot_sync_ns = 0, revalidate_ns = 0;
+            std::uint64_t install_ns = 0, catalog_publish_ns = 0;
+        };
+        std::size_t compacted_graphs = 0, attempt_count = 0;
+        std::array<Attempt, 2> attempts{};
+        std::uint64_t total_ns = 0;
+    };
+    // Reports both attempts separately, with no change to durability or locks.
+    static CheckpointTiming checkpoint_with_timing(
+        const std::filesystem::path& directory, std::size_t graph_workspace = 0,
+        const std::function<void(const CheckpointProgress&)>& observer = {});
     static Transaction begin(const std::filesystem::path& directory);
     // Raw edits to existing graphs only: no view or SPARQL. Commit validates
     // every touched graph, including no-op edits, and preserves unrelated
@@ -512,6 +529,9 @@ public:
     static Transaction begin_graph_edits(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
 
 private:
+    static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
+                                       const std::function<void(const CheckpointProgress&)>& observer,
+                                       CheckpointTiming* timing);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0);
 };

@@ -177,6 +177,30 @@ progress; a failed command may append a non-JSON diagnostic and does not
 emit `complete`. The flag neither changes the lock scope nor reclaims old
 graph files.
 
+### Managed checkpoint timing
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --memory-mib 64 --timing
+```
+
+With `--timing`, stdout is one JSON object instead of the plain graph
+count. It has `compacted_graphs`, `total_ns` and one or two `attempts`; the
+second attempt, if present, is marked `locked_rebuild`. `--progress` can
+still write separate JSON lines to stderr.
+
+Each attempt includes time to pin and read the catalog (`catalog_pin_ns`),
+open snapshots and replay WAL (`graph_open_replay_ns`), encode the snapshots
+and indexes (`encode_ns`), flush/sync/close the snapshot files
+(`snapshot_sync_ns`), open/acquire the writer lock (`writer_wait_ns`),
+reread and validate the catalog (`revalidate_ns`), install the snapshot
+files and sync their directory (`install_ns`), and encode, sync and publish
+the catalog (`catalog_publish_ns`). These are elapsed times, not pure CPU
+times. `writer_hold_ns` spans the period under the writer lock (including
+applicable phases and synchronous observers); do not add it to phase sums.
+`total_ns` also includes unclassified overhead. No-op checkpoints perform
+no staging or publication. A discarded attempt has zero install and
+catalog publication time; a failure emits no completed timing object.
+
 ### Managed vacuum progress
 
 ```sh

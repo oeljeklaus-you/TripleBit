@@ -2696,7 +2696,7 @@ void managed_checkpoint_allows_concurrent_commits() {
         bool paused = false;
         unsigned retries = 0;
         auto checkpoint = std::async(std::launch::async, [&] {
-            return DatasetStore::checkpoint(root, 1024 * 1024, [&](const auto& event) {
+            return DatasetStore::checkpoint_with_timing(root, 1024 * 1024, [&](const auto& event) {
                 if (event.phase == Phase::Retrying) ++retries;
                 if (event.phase != Phase::GraphStaged || paused) return;
                 paused = true;
@@ -2718,8 +2718,20 @@ void managed_checkpoint_allows_concurrent_commits() {
         release.set_value();
         require(writer.get() && completed_while_staged,
                 "a managed writer and reader finish before checkpoint publication");
-        require(checkpoint.get() == 1 && retries == static_cast<unsigned>(same_graph),
+        const auto timing = checkpoint.get();
+        require(timing.compacted_graphs == 1 && retries == static_cast<unsigned>(same_graph) &&
+                timing.attempt_count == 1 + retries && !timing.attempts[0].locked_rebuild,
                 "retry only when a staged graph's generation changes");
+        const auto& first = timing.attempts[0];
+        require(first.staged_graphs == 1 && first.encode_ns <= timing.total_ns &&
+                first.writer_wait_ns + first.writer_hold_ns <= timing.total_ns,
+                "first attempt records encoding and writer lock separately");
+        if (same_graph) {
+            const auto& rebuild = timing.attempts[1];
+            require(first.install_ns == 0 && first.catalog_publish_ns == 0 && rebuild.locked_rebuild &&
+                    rebuild.staged_graphs == 1 && rebuild.encode_ns + rebuild.snapshot_sync_ns <= rebuild.writer_hold_ns,
+                    "discarded attempt never installs or publishes; retry encodes under writer lock");
+        }
         const auto reopened = DatasetStore::open(root);
         require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
                 !pinned.ask(query), "checkpoint preserves the new commit and the old read snapshot");
