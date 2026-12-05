@@ -522,7 +522,7 @@ public:
         const std::filesystem::path& directory, std::size_t graph_workspace = 0,
         const std::function<void(const CheckpointProgress&)>& observer = {});
     // Atomically replace multi-segment managed WALs with their net edits.
-    // Leaves base snapshots intact; rejects a concurrent catalog change.
+    // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
     static std::size_t compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace);
     static Transaction begin(const std::filesystem::path& directory);

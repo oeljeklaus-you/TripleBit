@@ -202,13 +202,17 @@ in one catalog switch. It does not change the base snapshot or its indexes;
 use a full checkpoint to fold the surviving edits into the base. Superseded
 WAL files remain available until vacuum can reclaim them safely.
 
-It stages from a reader-pinned catalog outside the writer lock and rejects
-a catalog change before publication, with no changes published. Retry during
-a quieter window if concurrent writes prevent publication. The operator must
-select a full checkpoint if this mode exceeds 32 eligible graphs, 1 MiB of
-net serialized triples, or the selected workspace. The default workspace
-is 64 MiB per graph. This mode does not accept the full-checkpoint
-`--progress` or `--timing` options.
+It stages from a reader-pinned catalog outside the writer lock. At
+publication, it preserves unrelated graph changes and compatible appends
+to the exact staged WAL prefixes. Appends are grouped in order after the
+net edits. The graph identity, base, blank namespace, and captured WAL prefix
+must still match. A changed prefix or an over-limit append is rejected
+without publishing any replacement. Retry during a quieter window if writers
+prevent publication. Limits are 32 eligible graphs, up to 256 concurrent
+source segments, 1 MiB in aggregate for net payloads plus concurrent source
+bytes, and the selected workspace (64 MiB per graph by default). Use a full
+checkpoint to handle an oversized net result. This mode does not accept the
+full-checkpoint `--progress` or `--timing` options.
 
 ### Managed checkpoint timing
 

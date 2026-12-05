@@ -2849,7 +2849,9 @@ void managed_wal_only_compaction() {
             "net-zero WAL needs no replacement file");
 
     const auto conflict = temp.path / "conflict";
-    DatasetStore::create(conflict, Dataset(Store{}));
+    Dataset with_unrelated(Store{});
+    with_unrelated.add_graph("<urn:other>", Store{});
+    DatasetStore::create(conflict, with_unrelated);
     const auto append = [&](const char* value) {
         auto txn = DatasetStore::begin_graph_edits(conflict, budget);
         std::istringstream input(value);
@@ -2858,23 +2860,71 @@ void managed_wal_only_compaction() {
     };
     append("<urn:one> <urn:p> <urn:o> .");
     append("<urn:two> <urn:p> <urn:o> .");
-    const std::function<void()> concurrent = [&] { append("<urn:three> <urn:p> <urn:o> ."); };
-    static thread_local const std::function<void()>* staged_writer;
-    staged_writer = &concurrent;
-    detail::recovery_test_hook = [](RecoveryStage stage) {
-        if (stage == RecoveryStage::DatasetWalCompactionStaged) (*staged_writer)();
+    const auto while_staged = [&](const std::function<void()>& concurrent, const auto& compact) {
+        static thread_local const std::function<void()>* staged_writer;
+        staged_writer = &concurrent;
+        detail::recovery_test_hook = [](RecoveryStage stage) {
+            if (stage == RecoveryStage::DatasetWalCompactionStaged) (*staged_writer)();
+        };
+        const auto clear = [] {
+            detail::recovery_test_hook = nullptr;
+            staged_writer = nullptr;
+        };
+        try {
+            const auto result = compact();
+            clear();
+            return result;
+        } catch (...) {
+            clear();
+            throw;
+        }
     };
+    const auto before_append = DatasetStore::open_disk(conflict, budget);
+    require(while_staged([&] {
+        auto tx = DatasetStore::begin_graph_edits(conflict, budget);
+        std::istringstream old("<urn:one> <urn:p> <urn:o> .");
+        std::istringstream next("<urn:three> <urn:p> <urn:o> .");
+        std::istringstream unrelated("<urn:unrelated> <urn:p> <urn:o> .");
+        tx.apply("", old, Store::Edit::Delete);
+        tx.apply("", next, Store::Edit::Insert);
+        tx.apply("<urn:other>", unrelated, Store::Edit::Insert);
+        const auto delta = tx.commit();
+        require(delta.deleted == 1 && delta.inserted == 2, "concurrent append was acknowledged");
+    }, [&] { return DatasetStore::compact_wal(conflict, budget); }) == 1, "rebase a concurrent WAL append");
+    const auto reopened = DatasetStore::open_disk(conflict, budget);
+    const auto removed = parse("ASK { <urn:one> <urn:p> <urn:o> }");
+    require(DatasetStore::health(conflict).wal_segments == 3 && DatasetStore::verify(conflict) == 2 &&
+            before_append.ask(removed) && !reopened.ask(removed) &&
+            reopened.ask(parse("ASK { <urn:three> <urn:p> <urn:o> . GRAPH <urn:other> { <urn:unrelated> <urn:p> <urn:o> } }")),
+            "ordered suffix and unrelated named-graph append both survive reopen");
+
     bool rejected = false;
     try {
-        DatasetStore::compact_wal(conflict, budget);
+        while_staged([&] { DatasetStore::checkpoint(conflict, budget); },
+                     [&] { return DatasetStore::compact_wal(conflict, budget); });
     } catch (const std::runtime_error& error) {
-        rejected = std::string_view(error.what()).find("head changed after staging") != std::string_view::npos;
+        rejected = std::string_view(error.what()).find("staged graph chain changed") != std::string_view::npos;
     }
-    detail::recovery_test_hook = nullptr;
-    staged_writer = nullptr;
-    require(rejected && DatasetStore::health(conflict).wal_segments == 3 &&
+    require(rejected && DatasetStore::health(conflict).wal_segments == 0 &&
             DatasetStore::open_disk(conflict, budget).ask(parse("ASK { <urn:three> <urn:p> <urn:o> }")),
-            "WAL-only staging must not overwrite a concurrent commit");
+            "WAL-only staging rejects a structurally replaced base");
+
+    append("<urn:four> <urn:p> <urn:o> .");
+    append("<urn:five> <urn:p> <urn:o> .");
+    bool capped = false;
+    try {
+        while_staged([&] {
+            for (unsigned i = 0; i < 257; ++i) {
+                const auto row = "<urn:limit:" + std::to_string(i) + "> <urn:p> <urn:o> .";
+                append(row.c_str());
+            }
+        }, [&] { return DatasetStore::compact_wal(conflict, budget); });
+    } catch (const std::runtime_error& error) {
+        capped = std::string_view(error.what()).find("concurrent WAL tail exceeds bounds") != std::string_view::npos;
+    }
+    require(capped && DatasetStore::health(conflict).wal_segments == 259 &&
+            DatasetStore::open_disk(conflict, budget).ask(parse("ASK { <urn:limit:256> <urn:p> <urn:o> }")),
+            "append cap rejects the candidate without discarding acknowledged writes");
 
     const auto large = temp.path / "large";
     DatasetStore::create(large, Dataset(Store{}));

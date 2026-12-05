@@ -3189,7 +3189,7 @@ std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, st
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
     const detail::DatasetReaderLock pin(root);
-    auto captured = detail::read_pinned_dataset(root, pin);
+    const auto captured = detail::read_pinned_dataset(root, pin);
     struct Replacement {
         std::string name;
         std::vector<detail::JournalBatch> batches;
@@ -3209,22 +3209,66 @@ std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, st
 
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
     const detail::SnapshotWriterLock lock(path);
-    const auto current = detail::read_pinned_dataset(root, pin);
-    if (current.id != captured.id)
-        throw std::runtime_error("dataset WAL compaction conflict: head changed after staging; retry");
-    captured.id = detail::dataset_id();
+    auto current = detail::read_pinned_dataset(root, pin);
+    const auto conflict = [] {
+        throw std::runtime_error("dataset WAL compaction conflict: staged graph chain changed; retry");
+    };
+    const auto too_large = [] {
+        throw std::runtime_error("dataset WAL compaction conflict: concurrent WAL tail exceeds bounds; retry");
+    };
+    if (current.vacuumable != captured.vacuumable ||
+        detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
+        conflict();
+    // Preflight the whole replacement set before installing anything. Files
+    // are immutable under the writer lock and pinned against vacuum.
+    std::size_t tail_segments = 0;
+    std::uint64_t tail_remaining = 0;
+    for (const auto& replacement : staged) {
+        const auto& prior = captured.graphs.at(replacement.name);
+        const auto it = current.graphs.find(replacement.name);
+        if (it == current.graphs.end()) conflict();
+        const auto& graph = it->second;
+        if (graph.identity != prior.identity || graph.base != prior.base ||
+            graph.blanks.origin != prior.blanks.origin || graph.blanks.escape != prior.blanks.escape ||
+            graph.segments.size() < prior.segments.size() ||
+            !std::equal(prior.segments.begin(), prior.segments.end(), graph.segments.begin()))
+            conflict();
+        const auto count = graph.segments.size() - prior.segments.size();
+        if (count > 256 - tail_segments) too_large();
+        tail_segments += count;
+        for (auto i = prior.segments.size(); i < graph.segments.size(); ++i) {
+            const auto bytes = detail::open_wal_segment(root / graph.segments[i]).second;
+            if (bytes > bytes_left - tail_remaining) too_large();
+            tail_remaining += bytes;
+        }
+    }
+    current.id = detail::dataset_id();
     std::vector<std::filesystem::path> installed;
-    installed.reserve(staged.size());
+    installed.reserve(staged.size() * 2);
     try {
         for (const auto& replacement : staged) {
-            auto& graph = captured.graphs.at(replacement.name);
+            auto& graph = current.graphs.at(replacement.name);
+            const auto& prior = captured.graphs.at(replacement.name);
+            const auto old_segments = std::move(graph.segments);
             graph.segments.clear();
-            if (replacement.batches.empty()) continue;
-            auto filename = "delta-" + captured.component_stem(graph.identity, installed.size()) + ".txn";
-            auto dest = root / filename;
-            detail::publish_segment(dest, detail::identity_generation(graph.identity), 1, replacement.batches, true);
-            installed.push_back(std::move(dest));
-            graph.segments.push_back(std::move(filename));
+            const auto generation = detail::identity_generation(graph.identity);
+            if (!replacement.batches.empty()) {
+                auto filename = "delta-" + current.component_stem(graph.identity, installed.size()) + ".txn";
+                auto dest = root / filename;
+                detail::publish_segment(dest, generation, 1, replacement.batches, true);
+                installed.push_back(std::move(dest));
+                graph.segments.push_back(std::move(filename));
+            }
+            const auto suffix = std::span(old_segments).subspan(prior.segments.size());
+            if (!suffix.empty()) {
+                auto filename = "delta-" + current.component_stem(graph.identity, installed.size()) + ".txn";
+                auto dest = root / filename;
+                const detail::Journal source{root, generation, graph.identity, {}};
+                detail::rebind_managed_segments(root, source, suffix, prior.segments.size() + 1, dest,
+                                                generation, graph.segments.size() + 1, tail_remaining);
+                installed.push_back(std::move(dest));
+                graph.segments.push_back(std::move(filename));
+            }
         }
         if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync compacted dataset WAL");
     } catch (...) {
@@ -3233,7 +3277,7 @@ std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, st
     }
     // Once HEAD publication begins its result can be uncertain on fsync error.
     // Never discard files that the catalog may already reference.
-    detail::publish_dataset_head(path, captured, lock.parent_fd());
+    detail::publish_dataset_head(path, current, lock.parent_fd());
     return staged.size();
 }
 
