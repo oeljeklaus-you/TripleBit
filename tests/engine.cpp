@@ -2976,13 +2976,18 @@ void managed_disk_replay_reuses_exact_term_ids() {
     const auto root = temp.path / "dataset";
     const std::string long_term = "<urn:" + std::string(120, 'x') + ">";
     const auto row = [&](const std::string& object) { return "<urn:marker> <urn:p> " + object + " .\n"; };
-    DatasetStore::create(root, Dataset(build(row(long_term))));
+    std::string base = row(long_term);
+    for (unsigned i = 0; i < 128; ++i) {
+        base += "<urn:seed:" + std::to_string(i) + "> <urn:p> <urn:dict:" + std::to_string(i) + "> .\n";
+    }
+    DatasetStore::create(root, Dataset(build(base)));
     const auto pinned = DatasetStore::open_disk(root, budget);
     auto previous = long_term;
     // More distinct spellings than cache slots; old/new terms alternate with
     // reused endpoints and a spelling that does not fit in the cache.
     for (unsigned i = 0; i < 75; ++i) {
-        const auto next = i == 74 ? long_term : "<urn:marker:" + std::to_string(i) + ">";
+        const auto next = i == 74 ? long_term :
+            (i % 2 == 0 ? "<urn:dict:" : "<urn:marker:") + std::to_string(i) + ">";
         auto tx = DatasetStore::begin_graph_edits(root, budget);
         std::istringstream deletion(row(previous)), insertion(row(next));
         tx.apply("", deletion, Store::Edit::Delete);
@@ -2993,9 +2998,32 @@ void managed_disk_replay_reuses_exact_term_ids() {
     }
     const auto query = parse("ASK { <urn:marker> <urn:p> " + long_term + " }");
     const auto old = parse("ASK { <urn:marker> <urn:p> <urn:marker:73> }");
-    require(pinned.ask(query) && DatasetStore::open_disk(root, budget).ask(query) &&
-            !DatasetStore::open_disk(root, budget).ask(old) && DatasetStore::verify(root) == 1,
-            "long terms, cache replacements and pinned readers preserve exact state");
+    const auto reopened = DatasetStore::open_disk(root, budget);
+    require(pinned.ask(query) && reopened.ask(query) && !reopened.ask(old) &&
+            DatasetStore::verify(root) == 1 && dataset_contents(reopened) == dataset_contents(Dataset(build(base))),
+            "long terms, checked lexical hits and misses, and pinned readers preserve exact state");
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.path().extension() != ".tb") continue;
+        const auto snapshot = read(entry.path());
+        auto damaged = snapshot;
+        const auto footer = snapshot.size() - 124;
+        const auto field = [&](std::size_t at) {
+            std::uint64_t result = 0;
+            for (unsigned byte = 0; byte < 8; ++byte)
+                result |= std::uint64_t{static_cast<unsigned char>(snapshot.at(at + byte))} << (8 * byte);
+            return result;
+        };
+        const auto lexical = field(footer + 32);
+        const auto length = field(footer + 40);
+        require(length > 1, "managed snapshot has a lexical index to probe");
+        // Every lookup starts at this midpoint. Even if a prior request
+        // checked this probe, a fresh replay must recheck its record CRC.
+        damaged.at(lexical + (length / 2) * 12 + 11) ^= 1;
+        write(entry.path(), damaged);
+        require_error([&] { DatasetStore::open_disk(root, budget); },
+                      "lexical probe cache never bypasses a new view's record checksum");
+        write(entry.path(), snapshot);
+    }
     for (const auto& entry : std::filesystem::directory_iterator(root)) {
         if (entry.path().extension() != ".txn") continue;
         auto payload = read(entry.path());

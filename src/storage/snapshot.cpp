@@ -13,6 +13,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <fcntl.h>
 #include <limits>
 #include <memory>
@@ -2206,9 +2207,13 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
     using ReplayTerms = std::array<ResolvedTerm, 32>;
     // This fixed scratch fits inside the existing 64 KiB replay reserve; it
     // must not consume any of the caller's dynamic overlay/lexer allowance.
-    static_assert(sizeof(ReplayTerms) <= 4096);
+    static_assert(sizeof(ReplayTerms) + sizeof(Graph::Disk::LexicalProbes) <= 8192);
     std::optional<ReplayTerms> resolved;
-    if (journal.segments.size() >= 2) resolved.emplace();
+    std::optional<Graph::Disk::LexicalProbes> probes;
+    if (journal.segments.size() >= 2) {
+        resolved.emplace();
+        probes.emplace();
+    }
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t) {
         parse_triples(triples, [&](const LexicalTriple& lexical) {
             // Each token was bounded before allocation. Keep its workspace
@@ -2228,7 +2233,15 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
                         continue;
                     }
                 }
-                auto id = graph.lookup(term);
+                auto lookup = [&] {
+                    if (!probes) return graph.lookup(term);
+                    // WAL is replayed in physical ID space using canonical
+                    // lexical spellings, before exposing dataset blank labels.
+                    if (const auto local = graph.wal_terms_.find(term))
+                        return static_cast<Id>(graph.disk_->count(Graph::Disk::Terms) + local);
+                    return graph.disk_->lexical_position(term, &*probes).second;
+                };
+                auto id = lookup();
                 if (id == 0) {
                     if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
                     charge(graph.wal_terms_.append_workspace());
@@ -2383,8 +2396,23 @@ Id Graph::Disk::lookup(std::string_view term) const {
 }
 
 std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term) const {
-    const auto compare = [&](Id id) {
+    return lexical_position(term, nullptr);
+}
+
+std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term, LexicalProbes* cache) const {
+    const auto term_id = [&](std::uint64_t index) {
+        const auto id = record(Lexical, index)[0];
+        if (id == 0 || id > count(Terms)) invalid("invalid lexical index ID");
+        return static_cast<Id>(id);
+    };
+    const auto compare = [&](std::uint64_t index) -> std::pair<int, Id> {
+        auto* remembered = cache ? &cache->entries[index % cache->entries.size()] : nullptr;
+        if (remembered && remembered->index == index)
+            return {std::string_view(remembered->text.data(), remembered->length).compare(term), remembered->id};
+        const auto id = term_id(index);
         const auto entry = term_location(id);
+        const auto fits = remembered && entry[1] + entry[3] <= remembered->text.size();
+        if (fits) remembered->index = std::numeric_limits<std::uint64_t>::max();
         std::array<char, 512> bytes{};
         Checksum checksum;
         std::uint64_t compared = 0;
@@ -2395,28 +2423,29 @@ std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term
                     std::min<std::uint64_t>(bytes.size(), entry[part + 1] - i));
                 read(entry[part] + i, bytes.data(), count);
                 checksum.update(bytes.data(), count);
+                if (fits) std::memcpy(remembered->text.data() + compared, bytes.data(), count);
                 if (order == 0) order = std::string_view(bytes.data(), count).compare(term.substr(compared, count));
                 compared += count;
                 i += count;
             }
         }
         if (checksum.value() != entry[4]) invalid("disk term checksum mismatch");
-        return order == 0 && compared < term.size() ? -1 : order;
-    };
-    const auto term_id = [&](std::uint64_t index) {
-        const auto id = record(Lexical, index)[0];
-        if (id == 0 || id > count(Terms)) invalid("invalid lexical index ID");
-        return static_cast<Id>(id);
+        if (fits) {
+            remembered->index = index;
+            remembered->id = id;
+            remembered->length = static_cast<std::size_t>(compared);
+        }
+        return {order == 0 && compared < term.size() ? -1 : order, id};
     };
     std::uint64_t first = 0, last = count(Lexical);
     while (first < last) {
         const auto middle = first + (last - first) / 2;
-        if (compare(term_id(middle)) < 0) first = middle + 1;
+        if (compare(middle).first < 0) first = middle + 1;
         else last = middle;
     }
     if (first == count(Lexical)) return {first, 0};
-    const auto id = term_id(first);
-    return {first, compare(id) == 0 ? id : 0};
+    const auto [order, id] = compare(first);
+    return {first, order == 0 ? id : 0};
 }
 
 void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes) const {

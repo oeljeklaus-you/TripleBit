@@ -40,6 +40,17 @@ struct Graph::Disk {
 
 private:
     friend struct Snapshot;
+    // Only used while rebuilding a single immutable WAL overlay.
+    struct LexicalProbes {
+        struct Entry {
+            std::uint64_t index = std::numeric_limits<std::uint64_t>::max();
+            Id id = 0;
+            std::size_t length = 0;
+            std::array<char, 96> text{};
+        };
+        std::array<Entry, 31> entries{};
+    };
+    std::pair<std::uint64_t, Id> lexical_position(std::string_view term, LexicalProbes* cache) const;
     void read(std::uint64_t offset, void* buffer, std::size_t size) const;
     Record term_location(Id id) const;
     int fd_;
