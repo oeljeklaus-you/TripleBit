@@ -4812,6 +4812,77 @@ void standalone_checkpoint_pins_before_prepare() {
     }
 }
 
+void standalone_disk_edit_revalidates_before_consuming_input() {
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    using namespace std::chrono_literals;
+    constexpr std::size_t budget = 1024 * 1024;
+    for (const bool compact : {false, true}) {
+        const TempDirectory temp;
+        const auto path = temp.path / "active.tb";
+        build("<urn:base> <urn:p> <urn:v> .").save(path);
+        const auto insert = [&](const char* row) {
+            std::istringstream input(row);
+            return Store::edit_snapshot(path, input, Store::Edit::Insert, budget);
+        };
+        require(insert("<urn:seed> <urn:p> <urn:v> .") == 1, "seed standalone WAL for edit replay");
+        const auto before = Store::open_disk(path, budget);
+        std::promise<void> pinned, resume;
+        auto ready = pinned.get_future(), release = resume.get_future();
+        auto delayed_delete = std::async(std::launch::async, [&] {
+            static thread_local std::promise<void>* entered;
+            static thread_local std::future<void>* finish;
+            entered = &pinned;
+            finish = &release;
+            triplebit::detail::recovery_test_hook = [](Stage stage) {
+                if (stage == Stage::EditInputPinned) {
+                    entered->set_value();
+                    finish->wait();
+                }
+            };
+            // This deletion is a no-op in the old graph, but must delete the
+            // concurrently inserted row after revalidation, without rereading
+            // an input stream which may not support seeking.
+            struct Nonseekable : std::streambuf {
+                Nonseekable() { setg(row, row, row + sizeof(row) - 1); }
+                char row[sizeof("<urn:later> <urn:p> <urn:v> .")] = "<urn:later> <urn:p> <urn:v> .";
+            } input;
+            std::istream target(&input);
+            return Store::edit_snapshot(path, target, Store::Edit::Delete, budget);
+        });
+        if (ready.wait_for(5s) != std::future_status::ready) {
+            resume.set_value();
+            delayed_delete.get();
+            require(false, "edit did not pin the committed WAL");
+        }
+        auto other = std::async(std::launch::async, [&] {
+            const auto changed = insert("<urn:later> <urn:p> <urn:v> .");
+            if (compact) Store::checkpoint(path);
+            return changed == 1 && Store::open_disk(path, budget).size() == 3;
+        });
+        const bool concurrent = other.wait_for(5s) == std::future_status::ready;
+        resume.set_value();
+        require(other.get() && concurrent, "reader and writer finish before pinned replay starts");
+        require(delayed_delete.get() == 1, "stale edit uses fresh contents with the original input");
+        const auto later = parse("ASK { <urn:later> <urn:p> <urn:v> }");
+        require(before.size() == 2 && Store::verify(path) == 2 && !Store::open_disk(path, budget).ask(later),
+                "concurrent publish, checkpoint and read recover exact edit visibility");
+        std::istringstream malformed("<urn:no> <urn:p> <urn:v> . <urn:truncated>");
+        bool rejected = false;
+        try { Store::edit_snapshot(path, malformed, Store::Edit::Insert, budget); }
+        catch (const std::runtime_error&) { rejected = true; }
+        require(rejected && Store::verify(path) == 2, "malformed stream does not publish a partial edit");
+        const auto recovered = parse("ASK { <urn:recovered> <urn:p> <urn:v> }");
+        crash_at(Stage::WalSegmentSynced, [&] { insert("<urn:orphan> <urn:p> <urn:v> ."); });
+        require(Store::verify(path) == 2, "prepared edit is invisible without a durable WAL head");
+        crash_at(Stage::WalHeadSynced, [&] { insert("<urn:recovered> <urn:p> <urn:v> ."); });
+        const auto current = Store::open_disk(path, budget);
+        require(Store::verify(path) == 3 && current.ask(recovered) &&
+                !current.ask(parse("ASK { <urn:orphan> <urn:p> <urn:v> }")),
+                "published prepared edit recovers, without reviving an interrupted write");
+    }
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5061,6 +5132,7 @@ int main(int argc, char** argv) {
         neighbor_reads_pin_the_committed_dataset();
         checkpoints_allow_reads_and_preserve_concurrent_writes();
         standalone_checkpoint_pins_before_prepare();
+        standalone_disk_edit_revalidates_before_consuming_input();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

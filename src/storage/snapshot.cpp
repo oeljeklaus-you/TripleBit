@@ -850,6 +850,7 @@ struct Snapshot {
     static Graph open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
                            std::stop_token stop, PinnedWal* pins = nullptr);
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
+    static void reserve_disk_write(Graph& graph, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                         Identity identity = new_identity(), bool create_only = false,
                         bool bounded_checkpoint = false, Store::CheckpointTiming* timing = nullptr);
@@ -1198,21 +1199,86 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
                                    std::istream* deletions, std::istream* insertions,
                                    std::size_t memory_budget) {
     const auto target = std::filesystem::canonical(path);
-    const SnapshotWriterLock lock(target);
     if (memory_budget != 0 && memory_budget < minimum_disk_budget) {
         throw std::invalid_argument("disk write budget must be at least 65536 bytes");
     }
+    const auto apply_and_publish = [&](Graph& graph, const Journal& journal, const SnapshotWriterLock& lock) {
+        const auto apply_batch = memory_budget == 0 ? apply : apply_disk;
+        std::vector<JournalBatch> batches;
+        Store::UpdateResult result;
+        if (deletions != nullptr) result.deleted = apply_batch(graph, *deletions, Store::Edit::Delete, batches);
+        if (insertions != nullptr) result.inserted = apply_batch(graph, *insertions, Store::Edit::Insert, batches);
+        append_journal(journal, batches, lock.parent_fd());
+        return result;
+    };
+
+    // The replay inputs are immutable while pinned, even if a checkpoint
+    // replaces the base and unlinks its WAL. Keep caller streams untouched
+    // until validation so a racing writer does not require rewinding input.
+    constexpr std::size_t max_pins = 64;
+    constexpr std::size_t pin_workspace = 4 * 1024;
+    static_assert(max_pins * sizeof(PinnedWal::value_type) <= pin_workspace);
+    if (memory_budget >= 1024 * 1024) {
+        Journal captured;
+        std::string generation;
+        std::optional<Descriptor> base;
+        PinnedWal pins;
+        {
+            const SnapshotWriterLock lock(target, LOCK_SH);
+            const auto identity = snapshot_identity(target);
+            const auto directory = target.string() + ".wal";
+            if (identity && !identity->backup() &&
+                std::filesystem::is_directory(std::filesystem::symlink_status(directory))) {
+                const Journal expected{directory, identity_generation(*identity), identity, {}};
+                const auto sequence = journal_head(expected);
+                if (sequence != 0 && sequence <= max_pins) {
+                    captured = journal_for(target, memory_budget - minimum_disk_budget);
+                    try {
+                        generation = snapshot_generation(target);
+                        base.emplace(::open(target.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "pin edit snapshot");
+                        pins.reserve(captured.segments.size());
+                        for (const auto& entry : captured.segments) pins.push_back(pin_wal_segment(entry.second));
+                    } catch (const std::system_error& error) {
+                        if (error.code() != std::errc::too_many_files_open &&
+                            error.code() != std::errc::too_many_files_open_in_system) throw;
+                        base.reset();
+                    }
+                }
+            }
+        }
+        if (base) {
+            observe_recovery_stage(RecoveryStage::EditInputPinned);
+            std::optional<Graph> prepared;
+            try {
+                prepared.emplace(open_disk(open_disk_layout(*base), memory_budget - pin_workspace,
+                                           captured, {}, &pins));
+            } catch (const std::runtime_error&) {
+                // A reduced-workspace or stale-generation error is not a
+                // write result. Reopen the current view with the original
+                // budget. Genuine current corruption is still reported.
+            }
+            PinnedWal{}.swap(pins);
+            if (prepared) {
+                prepared->memory_budget_ += pin_workspace;
+                const SnapshotWriterLock lock(target);
+                if (snapshot_identity(target) == captured.identity &&
+                    snapshot_generation(target) == generation &&
+                    journal_head(captured) == captured.segments.rbegin()->first) {
+                    reserve_disk_write(*prepared, captured);
+                    return apply_and_publish(*prepared, captured, lock);
+                }
+            }
+        }
+    }
+
+    // One competing publication, too many pins, or a reduced-workspace
+    // miss retains the original serialized path and progress guarantee.
+    const SnapshotWriterLock lock(target);
     const auto journal = memory_budget == 0 ? journal_for(target) :
         journal_for(target, memory_budget - minimum_disk_budget);
     auto graph = memory_budget == 0 ? recover(target, journal, Access::Edit) :
         open_disk_writer(target, memory_budget, journal);
-    const auto apply_batch = memory_budget == 0 ? apply : apply_disk;
-    std::vector<JournalBatch> batches;
-    Store::UpdateResult result;
-    if (deletions != nullptr) result.deleted = apply_batch(graph, *deletions, Store::Edit::Delete, batches);
-    if (insertions != nullptr) result.inserted = apply_batch(graph, *insertions, Store::Edit::Insert, batches);
-    append_journal(journal, batches, lock.parent_fd());
-    return result;
+    return apply_and_publish(graph, journal, lock);
 }
 
 void Snapshot::publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
@@ -2110,13 +2176,17 @@ Graph Snapshot::open_disk_writer(const std::filesystem::path& path, std::size_t 
     if (!journal.identity) throw std::runtime_error("disk writes require an indexed v5 snapshot; use triplebit pack");
     if (journal.identity->backup()) throw std::runtime_error("restore the backup before writing");
     auto graph = open_disk(path, budget, journal);
+    reserve_disk_write(graph, journal);
+    return graph;
+}
+
+void Snapshot::reserve_disk_write(Graph& graph, const Journal& journal) {
     const auto previous = journal.segments.empty() ? 0 : journal.segments.rbegin()->first;
     if (previous == std::numeric_limits<std::uint64_t>::max()) throw std::length_error("WAL sequence exhausted");
     const auto segment = journal.directory / (journal.generation + "." + std::to_string(previous + 1) + ".txn");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
     charge_write(remaining, catalogue_bytes(segment));
     graph.memory_budget_ = minimum_disk_budget + remaining;
-    return graph;
 }
 
 std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, Store::Edit edit,
