@@ -1622,12 +1622,29 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
 
     // Validate the old sequential payload before using its dictionary and indexes.
     verify_base_checksum(graph);
-    std::array<char, 4096> bytes;
+    // One shared fixed-size buffer from the disk working reserve. Only
+    // sequential checkpoint scans use it; sparse probes retain record().
+    std::array<unsigned char, 4096> bytes;
+    auto buffered_table = Disk::TableCount;
+    std::uint64_t first_record = 0, end_record = 0;
+    const auto scan_record = [&](Disk::Table table, std::uint64_t index) {
+        if (index >= disk.count(table)) invalid("disk index record out of range");
+        const auto stride = Disk::record_size(table);
+        if (table != buffered_table || index < first_record || index >= end_record) {
+            buffered_table = table;
+            first_record = index;
+            end_record = index + std::min<std::uint64_t>(bytes.size() / stride, disk.count(table) - index);
+            disk.read(disk.sections[table].offset + index * stride, bytes.data(), (end_record - index) * stride);
+        }
+        Record entry{};
+        decode_record(bytes.data() + (index - first_record) * stride, Disk::widths[table], entry.data());
+        return entry;
+    };
     const auto read_range = [&](std::uint64_t first, std::uint64_t end, const auto& consume) {
         while (first < end) {
             const auto size = std::min<std::uint64_t>(bytes.size(), end - first);
             disk.read(first, bytes.data(), size);
-            consume(bytes.data(), size);
+            consume(reinterpret_cast<const char*>(bytes.data()), size);
             first += size;
         }
     };
@@ -1696,9 +1713,11 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     read_range(dictionary_start, dictionary_end, [&](const char* data, std::size_t size) { out.bytes(data, size); });
     IndexSpool terms(Disk::widths[Disk::Terms]), buckets(Disk::widths[Disk::Buckets]), chunks(Disk::widths[Disk::Chunks]);
     for (std::uint64_t i = 0; i < base_terms; ++i) {
-        const auto record = disk.term_location(static_cast<Id>(i + 1));
-        if (record[2] < dictionary_start || record[2] + record[3] > dictionary_end ||
-            (record[1] != 0 && (record[0] < dictionary_start || record[0] + record[1] > dictionary_end))) {
+        const auto record = scan_record(Disk::Terms, i);
+        if (record[2] < dictionary_start || record[2] >= dictionary_end ||
+            record[3] == 0 || record[3] > dictionary_end - record[2] ||
+            (record[1] != 0 && (record[0] < dictionary_start || record[0] > record[2] ||
+                                record[1] > record[2] - record[0]))) {
             invalid("checkpoint dictionary index range");
         }
         terms.append(record);  // v5 header size and base dictionary offsets have not changed.
@@ -1815,7 +1834,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         const auto copy_base = [&](std::uint64_t end) {
             if (end < next_base || end > base_terms) invalid("invalid checkpoint lexical merge order");
             while (next_base < end) {
-                const auto id = disk.record(Disk::Lexical, next_base++)[0];
+                const auto id = scan_record(Disk::Lexical, next_base++)[0];
                 if (id == 0 || id > base_terms) invalid("checkpoint lexical index ID");
                 out.record(&id, 1);
             }
@@ -1840,7 +1859,7 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
         const auto key = [&](const CheckpointChange& change) { return Pair{change.triple[endpoint], change.triple[1]}; };
         changes.sort(endpoint == 0 ? Triple{0, 1, 2} : Triple{2, 1, 0}, remaining);
         const Pair sentinel{0, 0};
-        auto read = [&](std::uint64_t i) { return i < disk.count(index) ? disk.record(index, i) : Record{}; };
+        auto read = [&](std::uint64_t i) { return i < disk.count(index) ? scan_record(index, i) : Record{}; };
         auto previous = sentinel;
         std::uint64_t records = 0, degrees = 0, i = 0;
         auto existing = read(i);

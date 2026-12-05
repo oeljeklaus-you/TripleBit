@@ -4773,14 +4773,33 @@ void bounded_checkpoints() {
     require(read(db) == original && run(Store::open_disk(db, budget), all) == expected,
             "failed bounded checkpoint has no visible side effects");
     auto damaged = original;
-    std::uint64_t base_end = 0;
-    for (unsigned i = 0; i < 8; ++i) {
-        base_end |= std::uint64_t{static_cast<unsigned char>(original[original.size() - 124 + i])} << (8 * i);
-    }
+    const auto footer = original.size() - 124;
+    const auto field = [&](std::size_t offset) {
+        std::uint64_t value = 0;
+        for (unsigned i = 0; i < 8; ++i) {
+            value |= std::uint64_t{static_cast<unsigned char>(original.at(offset + i))} << (8 * i);
+        }
+        return value;
+    };
+    const auto base_end = field(footer);
     damaged.at(base_end - 1) ^= 1;
     write(db, damaged);
     require_error([&] { Store::checkpoint(db, budget); }, "bounded checkpoint rejects a damaged base");
     require(read(db) == damaged && !std::filesystem::is_empty(wal), "corruption does not publish a replacement");
+    // Damage non-first records in each sequentially scanned index. The
+    // sequential payload CRC still passes; each record must be checked.
+    for (const auto& [table, stride] : std::array<std::pair<std::size_t, std::size_t>, 4>{
+             {{0, 44}, {1, 12}, {4, 28}, {5, 28}}}) {
+        const auto start = field(footer + 16 + table * 16);
+        const auto count = field(footer + 24 + table * 16);
+        require(count > 1, "checkpoint corruption fixture has more than one index record");
+        damaged = original;
+        damaged.at(start + (count > 514 ? 513 : 1) * stride + stride - 1) ^= 1;
+        write(db, damaged);
+        require_error([&] { Store::checkpoint(db, budget); }, "checkpoint verifies every index record checksum");
+        require(read(db) == damaged && !std::filesystem::is_empty(wal),
+                "bad index record does not publish a replacement");
+    }
     write(db, original);
     std::vector<std::pair<std::filesystem::path, std::string>> old_wal;
     for (const auto& entry : std::filesystem::directory_iterator(wal)) {
