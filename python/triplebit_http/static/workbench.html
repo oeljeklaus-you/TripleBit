@@ -40,6 +40,19 @@
       </table>
     </div>
   </section>
+  <section aria-labelledby="query-title">
+    <h2 id="query-title">SPARQL &amp; query plan</h2>
+    <p class="query-hint">Read-only. Each request opens its own committed view; it does not change the exploration snapshot above.</p>
+    <form id="query-form">
+      <label>SPARQL query<textarea id="sparql" rows="5" maxlength="131072" required spellcheck="false">SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25</textarea></label>
+      <div class="actions">
+        <button type="submit" value="sparql">Run SPARQL</button>
+        <button type="submit" value="explain">Explain query</button>
+      </div>
+    </form>
+    <p id="query-status" role="status" aria-live="polite"></p>
+    <pre id="query-result" aria-label="Query output" tabindex="0" hidden></pre>
+  </section>
 </main>
 </body>
 </html>

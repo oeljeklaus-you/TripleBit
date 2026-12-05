@@ -1,5 +1,6 @@
 """Optional loopback HTTP endpoint backed by the installed TripleBit CLI."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from threading import BoundedSemaphore, Lock, get_ident
 import argparse
 from importlib.resources import files
@@ -330,10 +331,18 @@ class Endpoint(HTTPServer):
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
     def explore(self, command, args, started):
-        deadline = started + self.timeout_ms / 1000
-        return self._engines.submit(self._explore, command, args, deadline).result()
+        return self._managed_read(command, args, started)
 
-    def _explore(self, command, args, deadline):
+    def explain_query(self, body, started):
+        return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started, body)
+
+    def _managed_read(self, command, args, started, body=None):
+        deadline = started + self.timeout_ms / 1000
+        return self._engines.submit(self._run_managed_read, command, args, deadline, body).result()
+
+    def _run_managed_read(self, command, args, deadline, body):
+        operation = "query plan" if command == "dataset-explain" else "graph exploration"
+
         def remaining():
             budget = deadline - time.monotonic()
             if budget <= 0:
@@ -342,39 +351,48 @@ class Endpoint(HTTPServer):
 
         try:
             remaining()
-            with selectors.DefaultSelector() as selector, tempfile.TemporaryFile() as errors, subprocess.Popen(
-                [self.binary, command, self.snapshot, *args], stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=errors
-            ) as child:
-                output = bytearray()
-                stream = child.stdout.fileno()
-                try:
-                    selector.register(stream, selectors.EVENT_READ)
-                    while True:
-                        if not selector.select(remaining()):
-                            raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000)
-                        chunk = os.read(stream, 65536)
-                        if not chunk:
-                            break
-                        if len(output) + len(chunk) > EXPLORATION_MAX_BYTES:
-                            raise Problem(413, "result_too_large", "exploration result exceeds 1 MiB")
-                        output.extend(chunk)
-                    code = child.wait(timeout=remaining())
-                    if code == 0:
-                        return output
-                    if code == 4:
-                        raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
-                    errors.seek(0)
-                    if code == 1 and errors.read(256).strip() == b"triplebit: unknown neighbor graph":
-                        raise Problem(404, "graph_not_found", "named graph does not exist")
-                    raise Problem(500, "engine_error", "graph exploration failed")
-                finally:
-                    if child.poll() is None:
-                        child.kill()
+            input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
+            with input_stream as query, tempfile.TemporaryFile() as errors:
+                if body is not None:
+                    query.write(body)
+                    query.seek(0)
+                with selectors.DefaultSelector() as selector, subprocess.Popen(
+                    [self.binary, command, self.snapshot, *args],
+                    stdin=query,
+                    stdout=subprocess.PIPE, stderr=errors
+                ) as child:
+                    output = bytearray()
+                    stream = child.stdout.fileno()
+                    try:
+                        selector.register(stream, selectors.EVENT_READ)
+                        while True:
+                            if not selector.select(remaining()):
+                                raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000)
+                            chunk = os.read(stream, 65536)
+                            if not chunk:
+                                break
+                            if len(output) + len(chunk) > EXPLORATION_MAX_BYTES:
+                                raise Problem(413, "result_too_large", f"{operation} result exceeds 1 MiB")
+                            output.extend(chunk)
+                        code = child.wait(timeout=remaining())
+                        if code == 0:
+                            return output
+                        if code == 4 and body is None:
+                            raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
+                        errors.seek(0)
+                        error = errors.read(1024).strip()
+                        if code == 1 and body is None and error == b"triplebit: unknown neighbor graph":
+                            raise Problem(404, "graph_not_found", "named graph does not exist")
+                        if code == 1 and body is not None and error.startswith(b"triplebit: line "):
+                            raise engine_problem(error.removeprefix(b"triplebit: ").decode("utf-8", "replace"))
+                        raise Problem(500, "engine_error", f"{operation} failed")
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
         except subprocess.TimeoutExpired:
-            raise Problem(504, "timeout", "graph exploration exceeded its time budget") from None
+            raise Problem(504, "timeout", f"{operation} exceeded its time budget") from None
         except OSError:
-            raise Problem(500, "engine_error", "could not run graph exploration") from None
+            raise Problem(500, "engine_error", f"could not run {operation}") from None
 
     def cancel(self, query_id):
         with self._query_lock:
@@ -798,8 +816,44 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as err:
             self.problem(err)
 
+    def explain_request(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if not self.server.dataset:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if parsed.query:
+                raise Problem(400, "protocol_parameters", "pass the query only in the request body")
+            if self.headers.get_content_type() != "application/sparql-query":
+                raise Problem(415, "content_type", "expected application/sparql-query")
+            if self.headers.get_content_charset() not in (None, "utf-8", "utf8"):
+                raise Problem(400, "encoding", "expected UTF-8")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body()
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            output = self.server.explain_query(body, started)
+            status = 200
+            self.reply(status, "text/plain; charset=utf-8", len(output), no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_POST(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/v1/explain":
+            self.explain_request(parsed)
+            return
         if parsed.path == "/v1/data":
             self.graph_request("post")
             return

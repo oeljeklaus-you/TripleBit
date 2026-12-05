@@ -696,7 +696,7 @@ def managed_exploration(binary, directory):
     def shortest(url, source, target, **params):
         return request(url, "/v1/shortest-path", query=urlencode({"source": source, "target": target, **params}))
 
-    with serving(binary, dataset, False, endpoint=InspectableEndpoint, dataset=True, workers=1, queue_size=0) as url:
+    with serving(binary, dataset, False, endpoint=InspectableEndpoint, dataset=True, workers=1, queue_size=2) as url:
         page = urlopen(url + "/workbench")
         with page:
             assert page.headers.get_content_type() == "text/html"
@@ -711,6 +711,24 @@ def managed_exploration(binary, directory):
                 assert marker in res.read()
         request(url, "/workbench", 403, "origin", headers={"Origin": "http://not-local.invalid"})
         request(url, "/workbench/missing", 404, "not_found")
+        plan_body = b"SELECT ?o WHERE { <urn:a> <urn:label> ?o }"
+        media = {"Content-Type": "application/sparql-query"}
+        with urlopen(Request(url + "/v1/explain", data=plan_body, headers=media), timeout=4) as plan:
+            assert plan.headers.get_content_type() == "text/plain" and plan.headers["Cache-Control"] == "no-store"
+            explanation = plan.read()
+            assert b"query_executed=false" in explanation and b"strategy=" in explanation
+            assert b"<urn:label>" in explanation and b"alpha" not in explanation
+        with urlopen(Request(url + "/v1/sparql", data=plan_body, headers=media), timeout=4) as result:
+            assert b"alpha" in result.read()
+        initial_head = (dataset / "HEAD").read_bytes()
+        request(url, "/v1/explain", 400, "invalid_sparql", data=b"INSERT DATA { <urn:x> <urn:p> <urn:y> }", headers=media)
+        request(url, "/v1/explain", 400, "invalid_sparql", data=b"SELECT nonsense", headers=media)
+        request(url, "/v1/explain", 400, "encoding", data=b"\xff", headers=media)
+        request(url, "/v1/explain", 415, "content_type", data=plan_body, headers={"Content-Type": "application/sparql-update"})
+        request(url, "/v1/explain", 403, "origin", data=plan_body, headers={**media, "Origin": "http://not-local.invalid"})
+        request(url, "/v1/explain", 404, "not_found")
+        assert (dataset / "HEAD").read_bytes() == initial_head
+
         default = neighbors(url, "urn:a")
         assert default["edges"] == [{"graph": None, "subject": "<urn:a>", "predicate": "<urn:label>",
                                     "object": '"alpha"@en', "neighbor": '"alpha"@en', "direction": "out"}]
@@ -741,11 +759,13 @@ def managed_exploration(binary, directory):
         with patch("triplebit_http.server.EXPLORATION_MAX_BYTES", 64):
             request(url, "/v1/neighbors", 413, "result_too_large", "node=urn:a")
         endpoint = InspectableEndpoint.current
-        assert endpoint.admission.acquire(blocking=False)
+        for _ in range(3):
+            assert endpoint.admission.acquire(timeout=2)
         try:
             request(url, "/v1/neighbors", 503, "busy", "node=urn:a")
         finally:
-            endpoint.admission.release()
+            for _ in range(3):
+                endpoint.admission.release()
         subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
                        input=b"INSERT DATA { <urn:a> <urn:p> <urn:new> }")
         params = urlencode({"source": blank, "target": "urn:goal", "scope": "all", "version": token})
@@ -764,6 +784,7 @@ def managed_exploration(binary, directory):
         with (restored / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
             request(url, "/v1/neighbors", 504, "timeout", "node=urn:a")
+            request(url, "/v1/explain", 504, "timeout", data=plan_body, headers=media)
     with serving(binary, restored, False, dataset=True) as url:
         request(url, "/v1/neighbors", 409, "stale_dataset", before_restore)
         assert neighbors(url, "urn:a")["edges"] == after["edges"]
@@ -772,6 +793,7 @@ def managed_exploration(binary, directory):
     with serving(binary, snapshot, False) as url:
         request(url, "/v1/neighbors", 404, "not_found", "node=urn:a")
         request(url, "/workbench", 404, "not_found")
+        request(url, "/v1/explain", 404, "not_found", data=plan_body, headers=media)
     print("Managed HTTP traversal preserves RDF edges, graph scope, limits and committed versions")
 
 

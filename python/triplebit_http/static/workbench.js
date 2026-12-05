@@ -145,3 +145,46 @@ $("operation").addEventListener("change", syncFields);
 $("scope").addEventListener("change", syncFields);
 form.addEventListener("submit", run);
 syncFields();
+
+const queryForm = $("query-form"), queryStatus = $("query-status"), queryResult = $("query-result");
+let queryRequest = null;
+queryForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const operation = event.submitter?.value === "explain" ? "explain" : "sparql";
+  queryRequest?.abort();
+  const controller = new AbortController();
+  queryRequest = controller;
+  queryResult.hidden = true;
+  queryResult.textContent = "";
+  queryStatus.textContent = operation === "explain" ? "Planning without executing…" : "Running a read-only query…";
+  try {
+    const response = await fetch(`/v1/${operation}`, {
+      method: "POST",
+      headers: {"Content-Type": "application/sparql-query"},
+      body: $("sparql").value,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (queryRequest !== controller) return;
+    if (!response.ok) {
+      const data = await response.json();
+      if (queryRequest === controller) queryStatus.textContent = data.message ?? "Request failed.";
+      return;
+    }
+    if (Number(response.headers.get("Content-Length")) > 1024 * 1024) {
+      queryStatus.textContent = "Result exceeds the workbench display limit. Use LIMIT or a narrower query.";
+      await response.body.cancel();
+      return;
+    }
+    let output = await response.text();
+    if (queryRequest !== controller) return;
+    if (response.headers.get("Content-Type")?.includes("json")) output = JSON.stringify(JSON.parse(output), null, 2);
+    queryResult.textContent = output;
+    queryResult.hidden = false;
+    queryStatus.textContent = operation === "explain" ? "Plan only. Query not executed." : "Query complete.";
+  } catch (error) {
+    if (queryRequest === controller && error.name !== "AbortError") queryStatus.textContent = "Unable to read the local service.";
+  } finally {
+    if (queryRequest === controller) queryRequest = null;
+  }
+});

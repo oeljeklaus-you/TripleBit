@@ -33,3 +33,10 @@ th { background: var(--paper); }
 td { max-width: 28ch; font-size: .88rem; font-family: ui-monospace, monospace; }
 td button { font-family: inherit; padding: .2rem .4rem; text-align: left; overflow-wrap: anywhere; }
 @media (max-width: 600px) { main { margin: 1.1rem auto; } td { min-width: 9ch; } }
+
+.query-hint { color: var(--muted); }
+#query-form { margin-bottom: .45rem; padding: 0; border: none; }
+textarea, pre { font: .88rem/1.55 ui-monospace, monospace; }
+textarea { width: 100%; color: var(--ink); background: #f9fbfd; border: 1px solid #9eb4c6; border-radius: .4rem; padding: .65rem; }
+textarea:focus-visible, pre:focus-visible { outline: 3px solid #b77517; outline-offset: 2px; }
+pre { max-height: 30rem; overflow: auto; background: var(--paper); border-radius: .5rem; padding: .75rem; tab-size: 2; }

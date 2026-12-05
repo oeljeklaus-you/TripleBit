@@ -66,6 +66,22 @@ def workbench(binary, database, chromium, screenshot):
         expect(page.locator("#steps li")).to_have_count(2)
         expect(page.locator("#steps li").first).to_contain_text("<urn:one>")
         expect(page.locator("#steps li").last).to_contain_text("<urn:two>")
+        query = page.locator("#sparql")
+        query.fill("SELECT ?value WHERE { <urn:start> <urn:label> ?value }")
+        page.get_by_role("button", name="Run SPARQL").click()
+        expect(page.locator("#query-status")).to_have_text("Query complete.")
+        expect(page.locator("#query-result")).to_contain_text("<strong>display me as text</strong>")
+        expect(page.locator("#query-result strong")).to_have_count(0)
+        page.get_by_role("button", name="Explain query").click()
+        expect(page.locator("#query-status")).to_have_text("Plan only. Query not executed.")
+        expect(page.locator("#query-result")).to_contain_text("query_executed=false")
+        expect(page.locator("#query-result")).not_to_contain_text("display me as text")
+        expect(version).to_have_text(initial)
+        query.fill("INSERT DATA { <urn:forbidden> <urn:p> <urn:write> }")
+        page.get_by_role("button", name="Explain query").click()
+        expect(page.locator("#query-result")).to_be_hidden()
+        expect(page.locator("#query-status")).to_contain_text("expected SELECT")
+        query.fill("SELECT ?value WHERE { <urn:start> <urn:label> ?value }")
         if screenshot:
             page.screenshot(path=screenshot, full_page=True)
         if errors:
@@ -88,7 +104,7 @@ def workbench(binary, database, chromium, screenshot):
         expect(page.locator("#edges tr")).to_have_count(0)
         assert not errors, errors
         browser.close()
-    print("Chromium workbench verified: RDF terms, same-version blank continuation, limits and stale reset")
+    print("Chromium workbench verified: RDF terms, same-version blank continuation, limits, stale reset, SPARQL and EXPLAIN")
 
 
 if __name__ == "__main__":

@@ -207,6 +207,13 @@ a returned resource within the same snapshot. **Reset snapshot** drops
 the existing view. After a stale response the workbench clears old edges
 and blank-node inputs; start a fresh exploration from an IRI.
 
+The **SPARQL & query plan** panel runs read-only SPARQL through
+`POST /v1/sparql` or shows the estimated plan through
+`POST /v1/explain` with a UTF-8 `application/sparql-query` body.
+EXPLAIN returns plain text and does not execute the query. Both request
+types use their own committed views and do not change the exploration
+snapshot above. The panel does not send SPARQL Update.
+
 An optional end-to-end smoke uses a real Chromium browser:
 `python3 tests/workbench_browser.py build/triplebit --chromium /path/to/chrome`.
 It needs Playwright for Python, which is not a runtime dependency.
