@@ -42,7 +42,7 @@ def insertion(batch, index):
     return f"<urn:l3:batch:{batch}:{index}> <urn:l3:write> <urn:l3:committed> .\n".encode()
 
 
-def raw_overlap(cli, db, url, case, batch, max_commits):
+def raw_overlap(cli, db, url, case, batch, max_commits, pin_inputs=False):
     started, stop = Event(), Event()
     clock = time.perf_counter_ns
     opener = build_opener(ProxyHandler({}))
@@ -52,7 +52,8 @@ def raw_overlap(cli, db, url, case, batch, max_commits):
     def checkpoint():
         begin = clock()
         started.set()
-        raw = subprocess.check_output([cli, "checkpoint", db, "--timing"], timeout=1200)
+        flags = ["--pin-inputs"] if pin_inputs else []
+        raw = subprocess.check_output([cli, "checkpoint", db, "--timing", *flags], timeout=1200)
         return begin, clock(), json.loads(raw)
 
     def writer():
@@ -144,7 +145,7 @@ def verify_reopen(cli, db, source, deleted, work, measurements):
     return {"expected": want, "observed": got}
 
 
-def exercise(cli, directory, manifest, work, batch=64, max_commits=128):
+def exercise(cli, directory, manifest, work, batch=64, max_commits=128, pin_inputs=False):
     source = directory / "graph.nt"
     digest = hash_file(source)
     if digest != manifest["nt_sha256"]:
@@ -157,7 +158,7 @@ def exercise(cli, directory, manifest, work, batch=64, max_commits=128):
         raise AssertionError("checkpoint requires an existing committed WAL")
     opener = build_opener(ProxyHandler({}))
     with server("triplebit", db, cli, opener) as url:
-        result = raw_overlap(cli, db, url, manifest["cases"]["point"], batch, max_commits)
+        result = raw_overlap(cli, db, url, manifest["cases"]["point"], batch, max_commits, pin_inputs)
         point_read(opener, url, manifest["cases"]["point"])
     evidence = verify_reopen(cli, db, source, deleted, work, result)
     return {**result, "mode": "standalone_v5", "read_transport": "HTTP",
@@ -181,6 +182,7 @@ if __name__ == "__main__":
     source.add_argument("--fixture-rows", type=int, metavar="10000..250000")
     parser.add_argument("--write-batch", type=int, default=64, metavar="1..1024")
     parser.add_argument("--max-commits", type=int, default=128, metavar="1..4096")
+    parser.add_argument("--pin-inputs", action="store_true", help="exercise the optional pin preparation path")
     args = parser.parse_args()
     for flag, value, minimum, maximum in (
         ("--fixture-rows", args.fixture_rows, 10000, 250000),

@@ -20,7 +20,7 @@
 | `update` | `triplebit update graph.tb removals.nt additions.nt` | 原子提交增删；至多一个输入读标准输入。 |
 | `sparql-update` | `triplebit sparql-update graph.tb edit.ru` | 单个可写快照原子执行 SPARQL Update。 |
 | `transaction` | `triplebit transaction graph.tb changes.txn` | 单快照脚本支持 BEGIN、文件输入的 INSERT/DELETE/SPARQL、COMMIT/ROLLBACK，不支持脚本内 SELECT。 |
-| `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时。 |
+| `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时；`--pin-inputs` 允许首次准备在固定最多 64 个 WAL 文件后释放共享锁。 |
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |

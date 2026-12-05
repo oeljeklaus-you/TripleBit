@@ -24,7 +24,7 @@ fixture that exercises all the commands below.
 | `update` | `triplebit update graph.tb removals.nt additions.nt` | Commit deletes and inserts together; at most one input uses stdin. |
 | `sparql-update` | `triplebit sparql-update graph.tb edit.ru` | Run an atomic SPARQL Update against one writable snapshot. |
 | `transaction` | `triplebit transaction graph.tb changes.txn` | Standalone script: BEGIN, file-backed INSERT/DELETE/SPARQL, COMMIT or ROLLBACK; no SELECT command. |
-| `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. Optional `--timing` emits a JSON phase breakdown. |
+| `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. Optional `--timing` emits a JSON phase breakdown. `--pin-inputs` lets the initial attempt prepare up to 64 WAL segments outside the shared lock. |
 | `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
 | `dataset-list` | `triplebit dataset-list data` | List graph names from the catalog only: DEFAULT first, then sorted named graphs, including empty graphs. |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | Unweighted resource path with original RDF edges; reports search limits separately from unreachable. |

@@ -149,6 +149,19 @@ cmake --install build --prefix /tmp/triplebit-ops
 python3 tests/managed_recovery.py /tmp/triplebit-ops/bin/triplebit
 ```
 
+### Standalone checkpoint preparation
+
+With optional `checkpoint --pin-inputs`, a v5 snapshot with a committed WAL opens the base and
+up to 64 immutable segments while holding a shared lock, then release it
+before loading and replaying them. Publication still checks the captured
+base and WAL head under the writer lock. A competing checkpoint can replace
+the base and unlink those segments without invalidating already open input
+files. Large catalogs or descriptor pressure retain the original locked
+preparation; a changed generation still takes the guarded retry.
+The default keeps its original lock scope. Use the option when earlier
+writer progress matters; a longer guarded retry or higher read p99 is still
+possible under load. There is no on-disk format or WAL publication change.
+
 ### Read deadlines during managed disk recovery
 
 For the managed HTTP server with `--dataset-disk-reads`, the existing

@@ -80,8 +80,10 @@ def checked(binary, root):
     assert 0 < sum(timing[key] for key in phases) <= timing["total_ns"], timing
     assert run("checkpoint", "graph.tb") == ""
     assert run("insert", "graph.tb", "-", data=extra) == ""
-    bounded = json.loads(run("checkpoint", "graph.tb", "--timing", "--memory-mib", "1"))
+    assert not run("checkpoint", "graph.tb", "--pin-inputs", "--pin-inputs", code=1, error="triplebit:")
+    bounded = json.loads(run("checkpoint", "graph.tb", "--timing", "--memory-mib", "1", "--pin-inputs"))
     assert bounded["wrote_snapshot"] is True and bounded["wal_segments"] == 1, bounded
+    assert run("checkpoint", "graph.tb", "--pin-inputs") == ""
     assert run("query", "graph.tb", "-", data=ask_extra) == "true\n"
     run("delete", "graph.tb", "-", data=extra)
     assert run("checkpoint", "graph.tb") == ""

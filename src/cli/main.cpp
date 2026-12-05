@@ -28,7 +28,7 @@ void usage(std::ostream& out) {
         << "  triplebit update <database.tb> <delete.nt|-> <insert.nt|-> [--memory-mib <N>]\n"
         << "  triplebit sparql-update <database.tb> <request.ru|-> [--memory-mib <N>] [--named-graph '<iri>' <snapshot.tb>]\n"
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
-        << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing]\n"
+        << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir>\n"
         << "  triplebit dataset-health <dataset-dir>\n"
@@ -259,12 +259,12 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
     return number;
 }
 
-enum class MaintenanceDetail { None, Timing, DatasetCheckpoint };
+enum class MaintenanceDetail { None, StandaloneCheckpoint, DatasetCheckpoint };
 
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0, graph_workspace = 0;
-    bool timing = false, progress = false, no_locked_rebuild = false;
+    bool timing = false, progress = false, no_locked_rebuild = false, pin_inputs = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
@@ -281,6 +281,10 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
         const std::string_view option = argv[i];
         if (maintenance != MaintenanceDetail::None && option == "--timing" && !options.timing) {
             options.timing = true;
+            continue;
+        }
+        if (maintenance == MaintenanceDetail::StandaloneCheckpoint && option == "--pin-inputs" && !options.pin_inputs) {
+            options.pin_inputs = true;
             continue;
         }
         if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--progress" && !options.progress) {
@@ -1059,10 +1063,12 @@ int main(int argc, char** argv) {
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
             });
         } else if (command == "checkpoint" && argc >= 3) {
-            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::Timing);
-            if (options.timing) {
-                const auto t = triplebit::Store::checkpoint_with_timing(argv[2], options.memory);
-                std::cout << "{\"wrote_snapshot\":" << (t.wrote_snapshot ? "true" : "false")
+            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::StandaloneCheckpoint);
+            if (options.timing || options.pin_inputs) {
+                using Preparation = triplebit::Store::CheckpointPreparation;
+                const auto t = triplebit::Store::checkpoint_with_timing(argv[2], options.memory,
+                    options.pin_inputs ? Preparation::PinnedInputs : Preparation::Default);
+                if (options.timing) std::cout << "{\"wrote_snapshot\":" << (t.wrote_snapshot ? "true" : "false")
                           << ",\"wal_segments\":" << t.wal_segments
                           << ",\"optimistic_retries\":" << t.optimistic_retries
                           << ",\"exclusive_retries\":" << t.exclusive_retries

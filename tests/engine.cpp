@@ -4760,6 +4760,58 @@ void checkpoints_allow_reads_and_preserve_concurrent_writes() {
     }
 }
 
+void standalone_checkpoint_pins_before_prepare() {
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    using namespace std::chrono_literals;
+    for (const std::size_t budget : {0U, 1024U * 1024U}) {
+        const TempDirectory temp;
+        const auto path = temp.path / "active.tb";
+        build("<urn:seed> <urn:p> <urn:before> .").save(path);
+        std::istringstream inserted("<urn:wal> <urn:p> <urn:captured> .");
+        require(Store::edit_snapshot(path, inserted, Store::Edit::Insert, 1024 * 1024) == 1,
+                "first checkpoint has a durable WAL segment");
+        const auto before = read(path);
+        const auto pinned_reader = Store::open_disk(path, 1024 * 1024);
+        std::promise<void> entered, leave;
+        auto ready = entered.get_future();
+        auto release = leave.get_future();
+        auto first = std::async(std::launch::async, [&] {
+            static thread_local std::promise<void>* entered_pin;
+            static thread_local std::future<void>* release_pin;
+            entered_pin = &entered;
+            release_pin = &release;
+            triplebit::detail::recovery_test_hook = [](Stage stage) {
+                if (stage == Stage::CheckpointInputPinned) {
+                    entered_pin->set_value();
+                    release_pin->wait();
+                }
+            };
+            return Store::checkpoint_with_timing(path, budget, Store::CheckpointPreparation::PinnedInputs);
+        });
+        if (ready.wait_for(5s) != std::future_status::ready) {
+            leave.set_value();
+            first.get();
+            require(false, "standalone checkpoint did not pin its inputs");
+        }
+        const auto later = parse("ASK { <urn:writer> <urn:p> <urn:later> }");
+        auto other = std::async(std::launch::async, [&] {
+            std::istringstream concurrent("<urn:writer> <urn:p> <urn:later> .");
+            const auto write = Store::edit_snapshot(path, concurrent, Store::Edit::Insert, 1024 * 1024);
+            Store::checkpoint(path, budget);
+            return write == 1 && read(path) != before && std::filesystem::is_empty(path.string() + ".wal");
+        });
+        const bool finished_while_pinned = other.wait_for(5s) == std::future_status::ready;
+        leave.set_value();
+        const auto timing = first.get();
+        require(other.get() && finished_while_pinned,
+                "writer and second checkpoint progress before the first starts replay");
+        require(!timing.wrote_snapshot && timing.optimistic_retries == 1 && timing.exclusive_retries == 0 &&
+                Store::verify(path) == 3 && Store::open_disk(path, 65536).ask(later) && !pinned_reader.ask(later),
+                "old descriptors outlive unlinks, and revalidation refuses to publish stale work");
+    }
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5008,6 +5060,7 @@ int main(int argc, char** argv) {
         bounded_checkpoints();
         neighbor_reads_pin_the_committed_dataset();
         checkpoints_allow_reads_and_preserve_concurrent_writes();
+        standalone_checkpoint_pins_before_prepare();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

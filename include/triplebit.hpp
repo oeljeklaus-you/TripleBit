@@ -283,6 +283,11 @@ public:
     // Identical publication and durability semantics as checkpoint().
     static CheckpointTiming checkpoint_with_timing(const std::filesystem::path& path,
                                                    std::size_t memory_budget = 0);
+    // PinnedInputs releases the initial shared lock after pinning immutable
+    // inputs. It keeps the same validation and locked fallbacks.
+    enum class CheckpointPreparation { Default, PinnedInputs };
+    static CheckpointTiming checkpoint_with_timing(const std::filesystem::path& path,
+                                                   std::size_t memory_budget, CheckpointPreparation preparation);
     static std::uint64_t verify(const std::filesystem::path& path);
     static void backup(const std::filesystem::path& source, const std::filesystem::path& destination);
     static void restore(const std::filesystem::path& source, const std::filesystem::path& destination);

@@ -87,6 +87,7 @@ public:
         if (fd_ < 0) io_error(operation);
     }
     ~Descriptor() { if (fd_ >= 0) ::close(fd_); }
+    Descriptor(Descriptor&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
     Descriptor(const Descriptor&) = delete;
     Descriptor& operator=(const Descriptor&) = delete;
     int get() const { return fd_; }
@@ -777,6 +778,10 @@ void append_journal(const Journal& journal, const std::vector<JournalBatch>& bat
 
 }  // namespace
 
+// Immutable inputs opened under the standalone snapshot lock. WAL
+// files may be unlinked and the base may be replaced while these FDs live.
+using PinnedWal = std::vector<std::pair<Descriptor, std::uint64_t>>;
+
 struct Snapshot {
     enum class Access { Query, Edit };
 
@@ -818,8 +823,9 @@ struct Snapshot {
                                        const Journal& journal, int parent_fd, std::string_view temporary_tag = {});
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access);
+    static Graph read(Descriptor& fd, Access access);
     static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
-    static Graph replay(Graph graph, const Journal& journal, Access access);
+    static Graph replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins = nullptr);
     static Graph verified(const std::filesystem::path& path, bool standalone);
     static void verify_index(const std::filesystem::path& path, const Graph& graph);
     static void verify_base_checksum(const Graph& graph);
@@ -838,8 +844,11 @@ struct Snapshot {
     static Id add_disk_term(Graph& graph, const std::string& term);
     static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
+    static std::shared_ptr<Graph::Disk> open_disk_layout(Descriptor& fd);
     static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
                            std::stop_token stop = {});
+    static Graph open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
+                           std::stop_token stop, PinnedWal* pins = nullptr);
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                         Identity identity = new_identity(), bool create_only = false,
@@ -863,13 +872,18 @@ struct WalHeader {
     std::uint64_t batches;
 };
 
-std::pair<File, std::uint64_t> open_wal_segment(const std::filesystem::path& segment) {
+std::pair<Descriptor, std::uint64_t> pin_wal_segment(const std::filesystem::path& segment) {
     Descriptor fd(::open(segment.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
                   "open WAL transaction");
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat WAL transaction");
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular WAL transaction");
-    return {stream(fd, "rb"), static_cast<std::uint64_t>(info.st_size)};
+    return {std::move(fd), static_cast<std::uint64_t>(info.st_size)};
+}
+
+std::pair<File, std::uint64_t> open_wal_segment(const std::filesystem::path& segment) {
+    auto [fd, size] = pin_wal_segment(segment);
+    return {stream(fd, "rb"), size};
 }
 
 WalHeader read_wal_header(Reader& input, std::uint64_t size, const Journal& journal, std::uint64_t sequence) {
@@ -969,10 +983,13 @@ void rebind_managed_segments(const std::filesystem::path& root, const Journal& j
 }
 
 template<class Apply>
-void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {}) {
+void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {}, PinnedWal* pins = nullptr) {
+    if (pins && pins->size() != journal.segments.size()) invalid("pinned WAL catalog differs");
+    std::size_t ordinal = 0;
     for (const auto& [sequence, segment] : journal.segments) {
         check_read_stop(stop);
-        auto [file, bytes] = open_wal_segment(segment);
+        auto [fd, bytes] = pins ? std::move((*pins)[ordinal++]) : pin_wal_segment(segment);
+        auto file = stream(fd, "rb");
         Reader input(file.get(), bytes);
         const auto [canonical, batches] = read_wal_header(input, bytes, journal, sequence);
         for (std::uint64_t i = 0; i < batches; ++i) {
@@ -1078,12 +1095,12 @@ Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journa
     return replay(read(path, Access::Edit), journal, access);
 }
 
-Graph Snapshot::replay(Graph graph, const Journal& journal, Access access) {
+Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins) {
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical, std::uint64_t) {
         if (canonical) graph.normalize_terms();
         else if (graph.canonical_terms_) invalid("legacy WAL transaction follows canonical transaction");
         graph.apply_changes(triples, edit);
-    });
+    }, {}, pins);
     graph.normalize_terms();
     if (access == Access::Query) graph.rebuild_postings();
     return graph;
@@ -1907,8 +1924,12 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
 }
 
 Graph Snapshot::read(const std::filesystem::path& path, Access access) {
-    const bool index = access == Access::Query;
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot");
+    return read(fd, access);
+}
+
+Graph Snapshot::read(Descriptor& fd, Access access) {
+    const bool index = access == Access::Query;
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat snapshot");
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular file");
@@ -2171,6 +2192,10 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
 
 std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(const std::filesystem::path& path) {
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot");
+    return open_disk_layout(fd);
+}
+
+std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(Descriptor& fd) {
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat snapshot");
     if (!S_ISREG(info.st_mode) || info.st_size < 0) invalid("expected a regular file");
@@ -2181,7 +2206,12 @@ std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(const std::filesystem::p
 
 Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal, std::stop_token stop) {
     check_read_stop(stop);
-    auto disk = open_disk_layout(path);
+    return open_disk(open_disk_layout(path), budget, journal, stop);
+}
+
+Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
+                          std::stop_token stop, PinnedWal* pins) {
+    check_read_stop(stop);
     if (!journal.identity) {
         // A v4 dictionary may encode aliases as different IDs. Check it
         // without materializing the graph so compatible v4 files remain usable.
@@ -2272,7 +2302,7 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
             check_read_stop(stop);
             return remaining / 4;
         });
-    }, stop);
+    }, stop, pins);
     check_read_stop(stop);
     graph.memory_budget_ = minimum_disk_budget + remaining;
     return graph;
@@ -3853,9 +3883,20 @@ namespace {
 
 enum class CheckpointMode { Optimistic, Guarded, Exclusive };
 
+struct PinnedCheckpointInput {
+    static constexpr std::size_t max_segments = 64;
+    explicit PinnedCheckpointInput(const std::filesystem::path& target, const detail::Journal& journal)
+        : base(::open(target.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "pin checkpoint snapshot") {
+        wal.reserve(journal.segments.size());
+        for (const auto& [sequence, path] : journal.segments) wal.push_back(detail::pin_wal_segment(path));
+    }
+    detail::Descriptor base;
+    detail::PinnedWal wal;
+};
+
 // Return false only if another writer changed the staged checkpoint's input.
 bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory_budget,
-                         Store::CheckpointTiming* timing, CheckpointMode mode) {
+                         Store::CheckpointTiming* timing, CheckpointMode mode, bool pin_inputs = false) {
     std::optional<detail::SnapshotWriterLock> lock;
     const auto acquire = [&](int mode) {
         const auto waiting = detail::checkpoint_mark(timing);
@@ -3901,15 +3942,39 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         if (timing) timing->wal_cleanup_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
         return true;
     }
-    auto graph = memory_budget == 0 ? detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit) :
-        detail::Snapshot::open_disk(target, memory_budget, journal);
+    const auto generation = mode != CheckpointMode::Exclusive ? detail::snapshot_generation(target) : std::string{};
+    std::optional<PinnedCheckpointInput> input;
+    if (pin_inputs && mode == CheckpointMode::Optimistic && journal.identity &&
+        journal.segments.size() <= PinnedCheckpointInput::max_segments) {
+        try {
+            input.emplace(target, journal);
+        } catch (const std::system_error& error) {
+            // A low descriptor limit retains the original lock-held preparation.
+            if (error.code() != std::errc::too_many_files_open &&
+                error.code() != std::errc::too_many_files_open_in_system) throw;
+        }
+        if (input) {
+            lock.reset();
+            detail::observe_recovery_stage(detail::RecoveryStage::CheckpointInputPinned);
+        }
+    }
+    auto graph = [&] {
+        if (!input) return memory_budget == 0 ?
+            detail::Snapshot::recover(target, journal, detail::Snapshot::Access::Edit) :
+            detail::Snapshot::open_disk(target, memory_budget, journal);
+        if (memory_budget != 0)
+            return detail::Snapshot::open_disk(detail::Snapshot::open_disk_layout(input->base),
+                                               memory_budget, journal, {}, &input->wal);
+        return detail::Snapshot::replay(detail::Snapshot::read(input->base, detail::Snapshot::Access::Edit),
+                                        journal, detail::Snapshot::Access::Edit, &input->wal);
+    }();
+    input.reset();
     auto identity = journal.identity ? *journal.identity : detail::new_identity();
     if (journal.identity) {
         if (identity.backup()) throw std::runtime_error("restore the backup before checkpointing");
         if (identity.version == detail::backup_flag - 1) throw std::length_error("snapshot generation exhausted");
         ++identity.version;
     }
-    const auto generation = mode != CheckpointMode::Exclusive ? detail::snapshot_generation(target) : std::string{};
     if (timing) timing->prepare_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
     if (mode != CheckpointMode::Exclusive) {
         // The graph owns its rows or a pinned base descriptor with its WAL
@@ -3949,12 +4014,13 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
     return true;
 }
 
-void checkpoint_current(const std::filesystem::path& path, std::size_t memory_budget, Store::CheckpointTiming* timing) {
+void checkpoint_current(const std::filesystem::path& path, std::size_t memory_budget, Store::CheckpointTiming* timing,
+                        bool pin_inputs = false) {
     if (memory_budget != 0 && memory_budget < detail::minimum_disk_budget) {
         throw std::invalid_argument("disk checkpoint budget must be at least 65536 bytes");
     }
     const auto target = std::filesystem::canonical(path);
-    if (checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Optimistic)) return;
+    if (checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Optimistic, pin_inputs)) return;
     if (timing) ++timing->optimistic_retries;
     if (checkpoint_snapshot(target, memory_budget, timing, CheckpointMode::Guarded)) return;
     // Lock conversion is not guaranteed atomic. Preserve the original
@@ -3970,9 +4036,14 @@ void Store::checkpoint(const std::filesystem::path& path, std::size_t memory_bud
 }
 
 Store::CheckpointTiming Store::checkpoint_with_timing(const std::filesystem::path& path, std::size_t memory_budget) {
+    return checkpoint_with_timing(path, memory_budget, CheckpointPreparation::Default);
+}
+
+Store::CheckpointTiming Store::checkpoint_with_timing(const std::filesystem::path& path, std::size_t memory_budget,
+                                                       CheckpointPreparation preparation) {
     Store::CheckpointTiming timing;
     const auto begin = detail::CheckpointClock::now();
-    checkpoint_current(path, memory_budget, &timing);
+    checkpoint_current(path, memory_budget, &timing, preparation == CheckpointPreparation::PinnedInputs);
     timing.total_ns = detail::checkpoint_elapsed(begin, detail::CheckpointClock::now());
     return timing;
 }
