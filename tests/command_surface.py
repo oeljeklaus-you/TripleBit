@@ -381,11 +381,37 @@ def checked(binary, root):
     assert not run(*center, "--max-edges", "0", code=1, error="--max-edges")
     assert not run("dataset-neighbors", "neighbors", '"bad"', code=1, error="neighbor resource")
     assert json.loads(run("dataset-neighbors", "neighbors", "<urn:unknown>"))["edges"] == []
+    versioned = nearest("--with-version", "--all-graphs", "--direction", "both", "--predicate", "<urn:p>")
+    token = versioned.pop("version")
+    pinned_blank = next(e["subject"] for e in versioned["edges"] if e["subject"].startswith("_:"))
+    version_cmd = ("dataset-neighbors", "neighbors", pinned_blank, "--graph", "<urn:blue>")
+    same_version = json.loads(run(*version_cmd, "--expect-version", token))
+    assert same_version["version"] == token
+    assert same_version["edges"][0]["neighbor"] == "<urn:a>"
+    pinned_path = json.loads(run("dataset-shortest-path", "neighbors", pinned_blank, "<urn:d>",
+                                 "--all-graphs", "--expect-version", token))
+    assert pinned_path["version"] == token and pinned_path["status"] == "found"
+    assert [edge["graph"] for edge in pinned_path["edges"]] == ["<urn:blue>", "<urn:red>"]
+    run("dataset-backup", "neighbors", "neighbors-copy")
+    run("dataset-restore", "neighbors-copy", "neighbors-restored")
+    assert not run("dataset-neighbors", "neighbors-restored", pinned_blank, "--expect-version", token,
+                   code=4, error="dataset version changed")
+    fresh = json.loads(run("dataset-neighbors", "neighbors-restored", "<urn:a>",
+                           "--with-version", "--all-graphs"))
+    assert fresh["version"] != token
+    assert any(edge["graph"] == "<urn:red>" and edge["object"] == "<urn:d>" for edge in fresh["edges"])
     spokes = " ".join(f"<urn:hub> <urn:p> <urn:n{i}> ." for i in range(512))
     run("dataset-update", "neighbors", "-", data="INSERT DATA { " + spokes + " }")
     hub = json.loads(run("dataset-neighbors", "neighbors", "<urn:hub>", "--max-edges", "5"))
     assert hub["truncated"] is True and len(hub["edges"]) == 5
     assert len({e["neighbor"] for e in hub["edges"]}) == 5
+    assert not run(*version_cmd, "--expect-version", token, code=4, error="dataset version changed")
+    assert not run("dataset-shortest-path", "neighbors", pinned_blank, "<urn:d>",
+                   "--all-graphs", "--expect-version", token, code=4, error="dataset version changed")
+    assert nearest("--with-version")["version"] != token
+    assert not run(*center, "--with-version", "--expect-version", token,
+                   code=1, error="duplicate neighbor option")
+
 
     run("dataset-create", "paths")
     run("dataset-update", "paths", "-", data='''CREATE GRAPH <urn:empty>;

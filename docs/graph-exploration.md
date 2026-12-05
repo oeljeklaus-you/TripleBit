@@ -54,6 +54,23 @@ allowed; literals are not traversed. An existing node for a zero-edge path
 is a subject or object in the chosen graph scope, regardless of predicate
 and direction because no edge is taken. HTTP and workbench are S6b.
 
+### Continue exploration on one committed dataset
+
+Both traversal commands accept optional `--with-version`, which adds a
+`version` token to the JSON response. For a continuation, replace that
+option with `--expect-version <token>`. Exit 4 means the token is stale;
+the command returns no traversal result and the caller should restart
+exploration, not retry with old blank-node labels. Existing CLI JSON is
+unchanged when neither option is supplied.
+
+The token and edges come from the same pinned catalog, and a mismatch
+is rejected before opening its graphs. A new catalog (including a restored
+dataset or a checkpoint that published a new catalog) invalidates old
+tokens; tokens are opaque and not historical query handles. This opt-in
+path uses disk indexes with a 1 MiB workspace per graph, not a 1 MiB
+whole-process or traversal-output bound. The C++ entry point is
+`DatasetStore::open_versioned_disk()`.
+
 ## S6a acceptance evidence
 
 - [Neighbor implementation](https://github.com/oeljeklaus-you/TripleBit/commit/4b0e9405048b73f0436cbb3e0ff1b7a6877472fa)

@@ -479,6 +479,11 @@ private:
 };
 
 // Managed datasets publish changes to all graphs through one durable head.
+// A versioned read expected a catalog other than the one it could capture.
+struct StaleDatasetVersion : std::runtime_error {
+    StaleDatasetVersion() : std::runtime_error("dataset version changed; restart exploration") {}
+};
+
 class DatasetStore {
 public:
     class Transaction;
@@ -491,6 +496,11 @@ public:
     // pin and WAL replay. Does not interrupt an in-flight filesystem call.
     static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace,
                              std::stop_token stop);
+    // The token identifies exactly the committed catalog used for this view.
+    // A stale expectation is rejected while pinned, before opening graph payloads.
+    static std::pair<Dataset, std::string> open_versioned_disk(
+        const std::filesystem::path& directory, std::size_t graph_workspace,
+        std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     struct GraphInfo {
         std::string name;  // Empty for the default graph.
         std::uint64_t triples = 0;

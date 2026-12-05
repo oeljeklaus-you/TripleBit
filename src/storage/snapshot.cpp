@@ -2998,12 +2998,20 @@ Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::siz
 
 Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::size_t graph_workspace,
                                 std::stop_token stop) {
+    return open_versioned_disk(directory, graph_workspace, {}, stop).first;
+}
+
+std::pair<Dataset, std::string> DatasetStore::open_versioned_disk(
+    const std::filesystem::path& directory, std::size_t graph_workspace,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
     if (graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
-    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion();
     const auto open_graph = [&](const detail::DatasetGraph& entry) {
         detail::check_read_stop(stop);
         const auto path = detail::dataset_base(root, entry);
@@ -3021,7 +3029,7 @@ Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::siz
     // The view owns open base index descriptors and all replayed WAL state.
     // Vacuum may safely reclaim an old generation after this short pin.
     detail::check_read_stop(stop);
-    return result;
+    return {std::move(result), std::move(head.id)};
 }
 
 std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {

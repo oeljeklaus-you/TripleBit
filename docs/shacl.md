@@ -62,8 +62,8 @@ and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-
 and [maxCount-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/maxCount-001.ttl)
 manifests against the checked source blobs and expected report fields.
 Pass the local suite's `tests/core/property` directory as its second
-argument. Other targets, complex paths, the broader W3C suite and the Jena
-cross-check remain outside this slice.
+argument. Other targets, complex paths and the broader W3C suite remain
+outside this slice. See the cross-engine acceptance below.
 
 ## Optional commit guard
 
@@ -93,4 +93,25 @@ changes to the rule graph after validation, and final-state repairs.
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
 本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
-类型检查，并支持按类及其子类选择校验对象。隐式目标、复杂路径及跨引擎对照仍未验收。
+类型检查，并支持按类及其子类选择校验对象。隐式目标及复杂路径仍不支持。
+
+## S5 acceptance evidence
+
+S5 is accepted for the explicit standalone profile above. The
+[Linux reference job](https://github.com/oeljeklaus-you/TripleBit/actions/runs/47569775111/job/145829682157#step:29:1)
+compared Apache Jena 5.4.0 and TripleBit against four pinned W3C cases.
+`class-001`, `minCount-001`, `maxCount-001` and `datatype-ill-formed`
+matched conformance and 2, 1, 1 and 3 violations respectively (focus node,
+source shape, path, constraint and applicable value). The same run passed
+macOS, sanitizer, Linux command tests and release artifact validation.
+
+The [command regressions](../tests/command_surface.py) verify that a rejected
+checked batch leaves HEAD and component files unchanged, including when a
+different graph was also staged, and that a valid final state commits.
+The [engine regressions](../tests/engine.cpp) exercise the race with a
+concurrent shapes change. A named archive is not silently merged into the
+data under validation. This is not full SHACL Core or an enforced default
+for HTTP/ordinary writes.
+
+简体中文：S5 按上文的单机范围验收。四个固定的 W3C 用例与 Jena 5.4.0 一致；
+回归覆盖整笔回滚、命名图隔离和规则并发变化。不宣称完整 SHACL，也不默认强制校验。

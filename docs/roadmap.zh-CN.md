@@ -75,7 +75,7 @@ LICENSE。商用分发或宣称复用权利前，先核对原始实现来源、�
 S6a 的[一跳邻居查询与有界最短路径](graph-exploration.md#s6a-acceptance-evidence)已通过 CLI 与 C++ 验收。
 L3 已按[明确的单机范围验收](l3-acceptance.md#验收结论)，覆盖备份恢复、HTTP
 并发限流及百万/千万规模的检查点和重开。默认模式的等待时间及并发限制已列明。
-S5 已支持[只读及显式提交时的基数、类和数据类型校验](shacl.md)：违规时整笔回滚。
+S5 已按[单机 SHACL 子集验收](shacl.md#s5-acceptance-evidence)：四个 W3C 用例与 Jena 一致，显式校验违规整笔回滚。
 已支持显式类目标并通过四个固定 W3C 用例；其他目标类型及跨引擎对照仍待完成。
 
 知识图谱以 RDF 存储和 SPARQL 为底座，补齐图探索、失败整笔回滚的 SHACL 校验，
