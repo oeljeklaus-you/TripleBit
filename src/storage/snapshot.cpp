@@ -846,6 +846,7 @@ struct Snapshot {
     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
     static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
     static void write_checkpoint(const Graph& graph, Writer& out, Identity identity);
+    static std::vector<JournalBatch> stage_net_wal(const Graph& graph, std::uint64_t& bytes_left);
     static Store::UpdateResult edit(const std::filesystem::path& path,
                                     std::istream* deletions, std::istream* insertions,
                                     std::size_t memory_budget = 0);
@@ -1542,6 +1543,65 @@ void Snapshot::verify_base_checksum(const Graph& graph) {
             invalid("checkpoint base checksum mismatch");
         }
     }
+}
+
+std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint64_t& bytes_left) {
+    // Retain physical blank-node spellings; dataset-visible aliases are a
+    // reader concern and are not present on this internal disk graph.
+    if (!graph.disk_ || graph.visible_blanks_) invalid("expected an internal disk graph for WAL compaction");
+    Graph base;
+    base.disk_ = graph.disk_;
+    base.triple_count_ = graph.disk_->triples;
+    Graph::Cursor cursor;
+    const auto spare = graph.memory_budget_ - minimum_disk_budget;
+    Budget scratch(spare, nullptr);
+    std::pmr::string term(&scratch);
+    std::shared_ptr<ScratchFile> spool;
+    std::vector<JournalBatch> batches;
+    std::uint64_t deleted = 0, inserted = 0;
+
+    const auto append = [&](const char* data, std::size_t count) {
+        if (count > bytes_left)
+            throw std::runtime_error("managed WAL compaction output exceeds 1 MiB; run a full checkpoint");
+        bytes_left -= count;
+        spool->write(data, count);
+    };
+    // Match each last operation against the unchanged base. A triple that
+    // returned to its base state needs no WAL entry.
+    for (const auto edit : {Store::Edit::Delete, Store::Edit::Insert}) {
+        auto changes = graph.disk_changes_.lower_bound({});
+        Triple triple{};
+        bool present;
+        off_t start = 0;
+        auto& count = edit == Store::Edit::Delete ? deleted : inserted;
+        while (changes.next(triple, present)) {
+            if (present != (edit == Store::Edit::Insert)) continue;
+            bool base_present = false;
+            if (std::all_of(triple.begin(), triple.end(), [&](Id id) { return id <= base.disk_->count(Graph::Disk::Terms); })) {
+                cursor.reset(base, triple);
+                Triple found{};
+                base_present = cursor.next(found);
+            }
+            if (present == base_present) continue;
+            if (count == 0) {
+                if (!spool) spool = std::make_shared<ScratchFile>();
+                start = spool->position();
+            }
+            for (std::size_t i = 0; i < triple.size(); ++i) {
+                if (i != 0) append(" ", 1);
+                graph.read_term(triple[i], term);
+                append(term.data(), term.size());
+            }
+            append(" .\n", 3);
+            ++count;
+        }
+        if (count != 0) batches.push_back({edit, {}, spool, start,
+            static_cast<std::uint64_t>(spool->position() - start)});
+    }
+    if (deleted > base.triple_count_ || graph.size() < inserted ||
+        base.triple_count_ - deleted != graph.size() - inserted)
+        invalid("managed WAL compaction did not reconcile graph cardinality");
+    return batches;
 }
 
 void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identity) {
@@ -3120,6 +3180,61 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     }
     notify(Phase::Retrying, 0, 0);
     return attempt(true).value();
+}
+
+std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    if (graph_workspace < detail::minimum_disk_budget) {
+        throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
+    }
+    const auto root = std::filesystem::canonical(directory);
+    const auto path = root / "HEAD";
+    const detail::DatasetReaderLock pin(root);
+    auto captured = detail::read_pinned_dataset(root, pin);
+    struct Replacement {
+        std::string name;
+        std::vector<detail::JournalBatch> batches;
+    };
+    std::vector<Replacement> staged;
+    std::uint64_t bytes_left = 1024 * 1024;
+    for (const auto& [name, entry] : captured.graphs) {
+        if (entry.segments.size() < 2) continue;
+        if (staged.size() == 32)
+            throw std::runtime_error("managed WAL compaction supports up to 32 graphs; run a full checkpoint");
+        const auto base = detail::dataset_base(root, entry);
+        const auto journal = detail::dataset_journal(root, entry, graph_workspace);
+        const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal);
+        staged.push_back({name, detail::Snapshot::stage_net_wal(graph, bytes_left)});
+    }
+    if (staged.empty()) return 0;
+
+    detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
+    const detail::SnapshotWriterLock lock(path);
+    const auto current = detail::read_pinned_dataset(root, pin);
+    if (current.id != captured.id)
+        throw std::runtime_error("dataset WAL compaction conflict: head changed after staging; retry");
+    captured.id = detail::dataset_id();
+    std::vector<std::filesystem::path> installed;
+    installed.reserve(staged.size());
+    try {
+        for (const auto& replacement : staged) {
+            auto& graph = captured.graphs.at(replacement.name);
+            graph.segments.clear();
+            if (replacement.batches.empty()) continue;
+            auto filename = "delta-" + captured.component_stem(graph.identity, installed.size()) + ".txn";
+            auto dest = root / filename;
+            detail::publish_segment(dest, detail::identity_generation(graph.identity), 1, replacement.batches, true);
+            installed.push_back(std::move(dest));
+            graph.segments.push_back(std::move(filename));
+        }
+        if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync compacted dataset WAL");
+    } catch (...) {
+        for (const auto& component : installed) ::unlink(component.c_str());
+        throw;
+    }
+    // Once HEAD publication begins its result can be uncertain on fsync error.
+    // Never discard files that the catalog may already reference.
+    detail::publish_dataset_head(path, captured, lock.parent_fd());
+    return staged.size();
 }
 
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory) {

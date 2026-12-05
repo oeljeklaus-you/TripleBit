@@ -48,6 +48,7 @@ void usage(std::ostream& out) {
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
         << "  triplebit dataset-backup-verify <backup-dir>\n"
@@ -1113,6 +1114,13 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-transaction" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
+        } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
+            if (argc != 4 && (argc != 6 || std::string_view(argv[4]) != "--memory-mib"))
+                throw std::invalid_argument("expected --wal-only [--memory-mib <N>]");
+            const auto options = query_options(argc, argv, 4, false);
+            const auto count = triplebit::DatasetStore::compact_wal(argv[2],
+                options.memory == 0 ? 64 * 1024 * 1024 : options.memory);
+            std::cout << "compacted WAL\t" << count << " graphs\n";
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::TimingAndProgress);
             // A closed observer pipe must not terminate a maintenance write.

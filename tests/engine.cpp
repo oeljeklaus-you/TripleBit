@@ -2777,6 +2777,123 @@ void managed_checkpoint_allows_concurrent_commits() {
     }
 }
 
+void managed_wal_only_compaction() {
+    using namespace triplebit;
+    using detail::RecoveryStage;
+    constexpr std::size_t budget = 4 * 1024 * 1024;
+    const auto original = parse("ASK { <urn:original> <urn:p> <urn:o> }");
+    const auto net = parse("ASK { <urn:net> <urn:p> <urn:o> }");
+    const auto cross = parse("ASK { ?b <urn:shared> <urn:o> . GRAPH <urn:other> { ?b <urn:shared> <urn:o> } }");
+    for (const auto stage : {RecoveryStage::DatasetBeforePublish, RecoveryStage::DatasetPublished}) {
+        const TempDirectory temp;
+        const auto root = temp.path / "dataset";
+        Dataset initial(build("<urn:original> <urn:p> <urn:o> ."));
+        initial.add_graph("<urn:other>", Store{});
+        DatasetStore::create(root, initial);
+        const auto original_view = DatasetStore::open_disk(root, budget);
+        const auto apply = [&](const char* update) {
+            auto txn = DatasetStore::begin(root);
+            std::istringstream text(update);
+            txn.apply_sparql(text);
+            txn.commit();
+        };
+        apply("INSERT DATA { <urn:transient> <urn:p> <urn:o> }");
+        apply("DELETE DATA { <urn:original> <urn:p> <urn:o> }; INSERT DATA { <urn:net> <urn:p> <urn:o> }");
+        apply("DELETE DATA { <urn:transient> <urn:p> <urn:o> }");
+        apply("INSERT DATA { _:b <urn:shared> <urn:o> . GRAPH <urn:other> { _:b <urn:shared> <urn:o> } }");
+        apply("INSERT DATA { GRAPH <urn:other> { <urn:transient> <urn:p> <urn:o> } }");
+        apply("DELETE DATA { GRAPH <urn:other> { <urn:transient> <urn:p> <urn:o> } }");
+        const auto committed = DatasetStore::open_disk(root, budget);
+        require(committed.ask(cross), "fixture shares a blank node across the two graphs");
+        auto stale = DatasetStore::begin_graph_edits(root, budget);
+        std::istringstream input("<urn:stale> <urn:p> <urn:o> .");
+        stale.apply("", input, Store::Edit::Insert);
+
+        std::map<std::filesystem::path, std::string> bases;
+        for (const auto& entry : std::filesystem::directory_iterator(root)) {
+            if (entry.path().extension() == ".tb") bases.emplace(entry.path(), read(entry.path()));
+        }
+        require(bases.size() == 2 && DatasetStore::health(root).wal_segments == 7,
+                "WAL-only fixture has two bases and seven source segments");
+        const auto before = read(root / "HEAD");
+        crash_at(stage, [&] { DatasetStore::compact_wal(root, budget); });
+        const bool visible = stage == RecoveryStage::DatasetPublished;
+        require((before != read(root / "HEAD")) == visible &&
+                DatasetStore::health(root).wal_segments == (visible ? 2U : 7U),
+                "crash observes either complete old or complete compact net WAL");
+        require(DatasetStore::compact_wal(root, budget) == (visible ? 0U : 2U),
+                "continue after a pre-publication crash and skip already compacted graphs");
+        const auto reopened = DatasetStore::open_disk(root, budget);
+        require(!reopened.ask(original) && reopened.ask(cross) && reopened.ask(net) &&
+                committed.ask(cross) && original_view.ask(original) && !original_view.ask(net),
+                "WAL-only compaction preserves joined blank nodes and snapshot isolation");
+        require(vacuum_busy(root), "old transaction pin prevents removal of old WALs");
+        require_error([&] { stale.commit(); }, "WAL-only compaction invalidates old edited chains");
+        require(DatasetStore::vacuum(root) >= 7 && DatasetStore::health(root).wal_segments == 2 &&
+                DatasetStore::verify(root) == 2 && committed.ask(cross) && original_view.ask(original),
+                "vacuum reclaims superseded WALs and previously opened views remain valid");
+        for (const auto& [path, bytes] : bases) require(read(path) == bytes, "WAL compaction leaves the bases unchanged");
+    }
+
+    const TempDirectory temp;
+    const auto root = temp.path / "empty-net";
+    DatasetStore::create(root, Dataset(Store{}));
+    for (const auto mode : {Store::Edit::Insert, Store::Edit::Delete}) {
+        auto txn = DatasetStore::begin_graph_edits(root, budget);
+        std::istringstream item("<urn:transient> <urn:p> <urn:o> .");
+        txn.apply("", item, mode);
+        txn.commit();
+    }
+    require(DatasetStore::compact_wal(root, budget) == 1 && DatasetStore::health(root).wal_segments == 0 &&
+            !DatasetStore::open_disk(root, budget).ask(parse("ASK { ?a ?b ?c }")),
+            "net-zero WAL needs no replacement file");
+
+    const auto conflict = temp.path / "conflict";
+    DatasetStore::create(conflict, Dataset(Store{}));
+    const auto append = [&](const char* value) {
+        auto txn = DatasetStore::begin_graph_edits(conflict, budget);
+        std::istringstream input(value);
+        txn.apply("", input, Store::Edit::Insert);
+        require(txn.commit().inserted == 1, "test writer commit acknowledged");
+    };
+    append("<urn:one> <urn:p> <urn:o> .");
+    append("<urn:two> <urn:p> <urn:o> .");
+    const std::function<void()> concurrent = [&] { append("<urn:three> <urn:p> <urn:o> ."); };
+    static thread_local const std::function<void()>* staged_writer;
+    staged_writer = &concurrent;
+    detail::recovery_test_hook = [](RecoveryStage stage) {
+        if (stage == RecoveryStage::DatasetWalCompactionStaged) (*staged_writer)();
+    };
+    bool rejected = false;
+    try {
+        DatasetStore::compact_wal(conflict, budget);
+    } catch (const std::runtime_error& error) {
+        rejected = std::string_view(error.what()).find("head changed after staging") != std::string_view::npos;
+    }
+    detail::recovery_test_hook = nullptr;
+    staged_writer = nullptr;
+    require(rejected && DatasetStore::health(conflict).wal_segments == 3 &&
+            DatasetStore::open_disk(conflict, budget).ask(parse("ASK { <urn:three> <urn:p> <urn:o> }")),
+            "WAL-only staging must not overwrite a concurrent commit");
+
+    const auto large = temp.path / "large";
+    DatasetStore::create(large, Dataset(Store{}));
+    for (unsigned pass : {0U, 1U}) {
+        auto txn = DatasetStore::begin_graph_edits(large, 64 * 1024 * 1024);
+        std::ostringstream rows;
+        for (unsigned i = 0; i < 55; ++i)
+            rows << "<urn:s:" << pass << ':' << i << "> <urn:p> \"" << std::string(12000, 'x') << "\" .\n";
+        std::istringstream input(rows.str());
+        txn.apply("", input, Store::Edit::Insert);
+        require(txn.commit().inserted == 55, "large net WAL fixture is durable");
+    }
+    const auto before_large = read(large / "HEAD");
+    require_error([&] { DatasetStore::compact_wal(large, 64 * 1024 * 1024); },
+                  "WAL-only mode rejects output beyond its lock-held write bound");
+    require(read(large / "HEAD") == before_large && DatasetStore::health(large).wal_segments == 2 &&
+            DatasetStore::verify(large) == 1, "large WAL refusal leaves original catalog intact");
+}
+
 void managed_disk_replay_reuses_exact_term_ids() {
     using namespace triplebit;
     constexpr std::size_t budget = 256 * 1024;
@@ -4733,6 +4850,7 @@ int main(int argc, char** argv) {
         managed_checkpoint_allows_concurrent_commits();
         managed_checkpoint_rebound_tail_recovers();
         managed_disk_replay_reuses_exact_term_ids();
+        managed_wal_only_compaction();
         managed_dataset_vacuum();
         managed_dataset_backup_restore();
         snapshot_versions();

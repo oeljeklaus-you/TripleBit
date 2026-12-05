@@ -240,6 +240,9 @@ def checked(binary, root):
     assert [event["phase"] for event in noop_events] == ["waiting_for_lock", "started", "complete"]
     assert all(event["total_graphs"] == 0 and event["staged_graphs"] == 0 for event in noop_events)
     assert run("dataset-checkpoint", "data") == "checkpointed\t0 graphs\n"
+    assert run("dataset-checkpoint", "data", "--wal-only") == "compacted WAL\t0 graphs\n"
+    assert not run("dataset-checkpoint", "data", "--wal-only", "--progress", code=1, error="expected --wal-only")
+    assert not run("dataset-checkpoint", "data", "--wal-only", "--memory-mib", "0", code=1, error="triplebit:")
     assert not run("dataset-checkpoint", "data", "--progress", "--progress", code=1, error="triplebit:")
     assert not run("dataset-checkpoint", "data", "--timing", "--timing", code=1, error="triplebit:")
     timed_output, timed_noop = compact("--timing")

@@ -189,6 +189,27 @@ progress; a failed command may append a non-JSON diagnostic and does not
 emit `complete`. The flag neither changes the lock scope nor reclaims old
 graph files.
 
+### Compact managed WAL without rewriting base snapshots
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --wal-only --memory-mib 64
+```
+
+This optional mode replaces the accumulated WAL of each graph with its net
+edits relative to the existing base. It skips graphs with fewer than two
+segments, drops changes that canceled out, and publishes all eligible graphs
+in one catalog switch. It does not change the base snapshot or its indexes;
+use a full checkpoint to fold the surviving edits into the base. Superseded
+WAL files remain available until vacuum can reclaim them safely.
+
+It stages from a reader-pinned catalog outside the writer lock and rejects
+a catalog change before publication, with no changes published. Retry during
+a quieter window if concurrent writes prevent publication. The operator must
+select a full checkpoint if this mode exceeds 32 eligible graphs, 1 MiB of
+net serialized triples, or the selected workspace. The default workspace
+is 64 MiB per graph. This mode does not accept the full-checkpoint
+`--progress` or `--timing` options.
+
 ### Managed checkpoint timing
 
 ```sh
