@@ -39,6 +39,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>]\n"
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
+        << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
@@ -1117,6 +1118,40 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-verify" && argc == 3) {
             const auto count = triplebit::DatasetStore::verify(argv[2]);
             std::cout << "verified\t" << count << " graphs\n";
+        } else if (command == "dataset-validate" && (argc == 5 || argc == 7)) {
+            using triplebit::detail::RdfKind;
+            const std::string_view data_graph = std::string_view(argv[3]) == "DEFAULT" ? "" : argv[3];
+            const std::string_view shapes_graph = argv[4];
+            if ((data_graph.empty() && std::string_view(argv[3]) != "DEFAULT") ||
+                (!data_graph.empty() && triplebit::detail::rdf_value(data_graph).kind != RdfKind::Iri) ||
+                triplebit::detail::rdf_value(shapes_graph).kind != RdfKind::Iri) {
+                throw std::invalid_argument("expected DEFAULT or a data IRI and a separate named shapes IRI");
+            }
+            if (argc == 7 && std::string_view(argv[5]) != "--graph-memory-mib")
+                throw std::invalid_argument("expected --graph-memory-mib");
+            const auto options = query_options(argc, argv, 5, false, false, false,
+                                               MaintenanceDetail::None, true);
+            const auto dataset = options.graph_workspace
+                ? triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace)
+                : triplebit::DatasetStore::open(argv[2]);
+            const auto results = triplebit::validate_shacl_cardinality(dataset, data_graph, shapes_graph);
+            std::cout << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
+            bool first = true;
+            for (const auto& result : results) {
+                if (!first) std::cout.put(',');
+                first = false;
+                std::cout << "{\"shape\":";
+                json_string(std::cout, result.source_shape);
+                std::cout << ",\"focus\":";
+                json_string(std::cout, result.focus_node);
+                std::cout << ",\"path\":";
+                json_string(std::cout, result.path);
+                std::cout << ",\"constraint\":\""
+                    << (result.kind == triplebit::CardinalityViolation::Kind::MinCount ? "minCount" : "maxCount")
+                    << "\",\"count\":" << result.count << ",\"bound\":" << result.bound << '}';
+            }
+            std::cout << "]}\n";
+            if (!results.empty()) return 3;
         } else if (command == "dataset-export" && argc == 4) {
             export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
         } else if (command == "dataset-update" && argc >= 4) {

@@ -10,6 +10,7 @@ add_library(triplebit_core
     src/rdf/regex.cpp
     src/rdf/digest.cpp
     src/rdf/rdf_value.cpp
+    src/rdf/shacl.cpp
     src/sparql/syntax.cpp
     src/sparql/sparql_update.cpp
     src/query/algebra.cpp

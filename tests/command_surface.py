@@ -551,6 +551,87 @@ def checked(binary, root):
     assert run("dataset-profile", "tx-data", "-", "--graph-memory-mib", "1", data=staged) == "true\n"
     run("query", "db.tb", "-", "--graph-memory-mib", "1", data="ASK {}", code=1, error="--graph-memory-mib")
 
+    # SHACL compares only the chosen data graph with the separate shapes
+    # graph from one captured catalog. These syntax- and mutation checks
+    # apply identically to memory and disk-indexed views.
+    run("dataset-create", "quality")
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+    run("dataset-update", "quality", "-", data=prefix + """
+        INSERT DATA {
+          <urn:alice> <urn:email> <urn:one> .
+          <urn:bob> <urn:email> <urn:one>, <urn:two> .
+          GRAPH <urn:archive> {
+            <urn:alice> <urn:email> <urn:other> .
+            <urn:missing> <urn:email> <urn:archived> .
+          }
+          GRAPH <urn:shapes> {
+            <urn:people> a sh:NodeShape ;
+              sh:targetNode <urn:alice>, <urn:bob>, <urn:missing> ; sh:property <urn:email-check> .
+            <urn:email-check> a sh:PropertyShape ; sh:path <urn:email> ;
+              sh:targetNode <urn:alice> ; sh:minCount 1 ; sh:maxCount 1 .
+          }
+        }""")
+    shacl = ("dataset-validate", "quality", "DEFAULT", "<urn:shapes>")
+    head = (root / "quality" / "HEAD").read_bytes()
+    before = run("dataset-export", "quality", "nquads")
+    report = json.loads(run(*shacl, code=3))
+    assert report == {"conforms": False, "results": [
+        {"shape": "<urn:email-check>", "focus": "<urn:bob>", "path": "<urn:email>",
+         "constraint": "maxCount", "count": 2, "bound": 1},
+        {"shape": "<urn:email-check>", "focus": "<urn:missing>", "path": "<urn:email>",
+         "constraint": "minCount", "count": 0, "bound": 1},
+    ]}
+    assert json.loads(run(*shacl, "--graph-memory-mib", "1", code=3)) == report
+    archive = json.loads(run("dataset-validate", "quality", "<urn:archive>", "<urn:shapes>", code=3))
+    assert [x["focus"] for x in archive["results"]] == ["<urn:bob>"]
+    assert (root / "quality" / "HEAD").read_bytes() == head
+    assert run("dataset-export", "quality", "nquads") == before
+    run("dataset-validate", "quality", "DEFAULT", "<urn:nonexistent>", code=1, error="does not exist")
+    run("dataset-validate", "quality", "<urn:shapes>", "<urn:shapes>", code=1, error="separate")
+    run(*shacl, "--memory-mib", "1", code=1, error="--graph-memory-mib")
+    run("dataset-update", "quality", "-", data="""
+        DELETE DATA { <urn:bob> <urn:email> <urn:two> } ;
+        INSERT DATA { <urn:missing> <urn:email> <urn:valid> }
+    """)
+    assert json.loads(run(*shacl)) == {"conforms": True, "results": []}
+    run("dataset-update", "quality", "-", data=prefix + """
+        INSERT DATA { GRAPH <urn:shapes> { <urn:people> sh:targetClass <urn:Person> } }
+    """)
+    assert not run(*shacl, code=1, error="targetClass")
+    run("dataset-update", "quality", "-", data=prefix + """
+        DELETE DATA { GRAPH <urn:shapes> { <urn:people> sh:targetClass <urn:Person> } } ;
+        INSERT DATA { GRAPH <urn:shapes> { <urn:email-check> sh:minCount 2 } }
+    """)
+    assert not run(*shacl, code=1, error="single values")
+    run("dataset-update", "quality", "-", data=prefix + """
+        DELETE DATA { GRAPH <urn:shapes> { <urn:email-check> sh:minCount 1, 2 } } ;
+        INSERT DATA { GRAPH <urn:shapes> {
+          <urn:email-check> sh:minCount "-0"^^<http://www.w3.org/2001/XMLSchema#integer>
+        } }
+    """)
+    assert json.loads(run(*shacl)) == {"conforms": True, "results": []}
+    run("dataset-update", "quality", "-", data=prefix + """
+        DELETE DATA { GRAPH <urn:shapes> {
+          <urn:email-check> sh:minCount "-0"^^<http://www.w3.org/2001/XMLSchema#integer>
+        } } ;
+        INSERT DATA { GRAPH <urn:shapes> { <urn:email-check> sh:minCount "1" } }
+    """)
+    assert not run(*shacl, code=1, error="xsd:integer")
+
+    run("dataset-update", "quality", "-", data=prefix + """
+        INSERT DATA {
+          GRAPH <urn:blank-shapes> {
+            <urn:person> sh:targetNode <urn:alice> ;
+              sh:property [ sh:path <urn:phone> ; sh:minCount 1 ] .
+          }
+        }
+    """)
+    blank_report = json.loads(run("dataset-validate", "quality", "DEFAULT", "<urn:blank-shapes>", code=3))
+    violation, = blank_report["results"]
+    assert not blank_report["conforms"] and violation["shape"].startswith("_:")
+    assert violation["focus"] == "<urn:alice>" and violation["path"] == "<urn:phone>"
+    assert violation["constraint"] == "minCount" and violation["count"] == 0
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

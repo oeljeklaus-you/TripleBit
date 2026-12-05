@@ -426,6 +426,18 @@ private:
     std::map<std::string, Store> named_;
 };
 
+struct CardinalityViolation {
+    enum class Kind { MinCount, MaxCount };
+    std::string source_shape, focus_node, path;
+    std::uint64_t count = 0, bound = 0;
+    Kind kind = Kind::MinCount;
+};
+
+// Read-only validation of one captured graph. Empty data_graph selects the
+// default; shapes_graph is a distinct named graph. Unsupported shapes throw.
+std::vector<CardinalityViolation> validate_shacl_cardinality(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
+
 class Store::Transaction {
 public:
     Transaction(Transaction&&) noexcept;

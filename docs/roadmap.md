@@ -89,12 +89,11 @@ does not change any licensing terms.
 
 S6a one-hop neighbors and bounded unweighted shortest paths are
 [accepted for CLI and C++](graph-exploration.md#s6a-acceptance-evidence).
-L3 provides a managed metadata health probe, service readiness, backup
-preflight and [checkpoint progress](operations.md#managed-checkpoint-progress).
-The Linux [full-volume drill](operations.md#full-volume-recovery-drill-linux) verifies kernel ENOSPC and exact reopening. Next finish concurrency drills. [Vacuum progress](operations.md#managed-vacuum-progress) reports verified live graphs and obsolete-file reclamation.
-Measure and improve checkpoint read-tail and small-write performance on the
-original 1M/10M workloads without changing durability. See
-[L2 acceptance and exclusions](l2-acceptance.md).
+L3 is [accepted for the documented single-node scope](l3-acceptance.md),
+including verified backup/restore, bounded HTTP admission and pinned 1M/10M
+checkpoint/reopen evidence. Default-mode waits and broader concurrency
+limits are explicit. S5 has started with [read-only cardinality validation](shacl.md);
+its commit rollback and remaining constraints are not accepted yet.
 
 The knowledge-graph baseline is RDF storage and SPARQL. Delivery adds
 graph exploration, SHACL validation with whole-transaction rollback, and
