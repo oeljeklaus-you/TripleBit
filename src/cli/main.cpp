@@ -658,6 +658,7 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     else if (event.phase == Phase::Publishing) phase = "publishing";
     else if (event.phase == Phase::Complete) phase = "complete";
     else if (event.phase == Phase::Retrying) phase = "retrying";
+    else if (event.phase == Phase::Restaging) phase = "restaging";
     else if (event.phase == Phase::WaitingToPublish) phase = "waiting_to_publish";
     std::ostringstream line;
     line << "{\"phase\":\"" << phase << "\",\"staged_graphs\":" << event.staged_graphs

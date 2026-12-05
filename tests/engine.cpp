@@ -2674,9 +2674,10 @@ void managed_checkpoint_allows_concurrent_commits() {
     using namespace triplebit;
     using Phase = DatasetStore::CheckpointProgress::Phase;
     using namespace std::chrono_literals;
-    for (const unsigned suffix : {0U, 3U, 33U, 129U, 257U}) {
+    for (const auto& [suffix, fallback] : std::array<std::pair<unsigned, bool>, 6>{
+             {{0U, false}, {3U, false}, {33U, false}, {129U, false}, {257U, false}, {257U, true}}}) {
         const bool same_graph = suffix != 0;
-        const bool fallback = suffix > 256;
+        const bool restage = suffix > 256;
         const TempDirectory temp;
         const auto root = temp.path / "dataset";
         Dataset initial(Store{});
@@ -2696,12 +2697,27 @@ void managed_checkpoint_allows_concurrent_commits() {
         std::promise<void> at_stage, release;
         auto staged = at_stage.get_future();
         auto resume = release.get_future();
-        bool paused = false;
-        unsigned retries = 0;
+        bool paused = false, second_wave = false;
+        unsigned retries = 0, restages = 0;
+        const auto append_wave = [&](const char* marker) {
+            for (unsigned i = 0; i < suffix; ++i) {
+                if (edit("", marker, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete) != 1)
+                    return false;
+            }
+            return true;
+        };
         auto checkpoint = std::async(std::launch::async, [&] {
             return DatasetStore::checkpoint_with_timing(root, 1024 * 1024, [&](const auto& event) {
                 if (event.phase == Phase::Retrying) ++retries;
-                if (event.phase != Phase::GraphStaged || paused) return;
+                if (event.phase == Phase::Restaging) ++restages;
+                if (event.phase != Phase::GraphStaged) return;
+                if (paused) {
+                    if (fallback && restages == 1 && retries == 0 && !second_wave)
+                        second_wave = std::async(std::launch::async, [&] {
+                            return append_wave("<urn:second> <urn:p> <urn:value> .");
+                        }).get();
+                    return;
+                }
                 paused = true;
                 at_stage.set_value();
                 resume.wait();
@@ -2716,10 +2732,7 @@ void managed_checkpoint_allows_concurrent_commits() {
             if (!vacuum_busy(root)) return false;
             constexpr auto marker = "<urn:new> <urn:p> <urn:value> .";
             if (!same_graph && edit("<urn:other>", marker) != 1) return false;
-            for (unsigned i = 0; i < suffix; ++i) {
-                if (edit("", marker, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete) != 1)
-                    return false;
-            }
+            if (!append_wave(marker)) return false;
             return DatasetStore::open_disk(root, 1024 * 1024).ask(query);
         });
         const bool completed_while_staged = writer.wait_for(5s) == std::future_status::ready;
@@ -2728,23 +2741,31 @@ void managed_checkpoint_allows_concurrent_commits() {
                 "a managed writer and reader finish before checkpoint publication");
         const auto timing = checkpoint.get();
         require(timing.compacted_graphs == 1 && retries == static_cast<unsigned>(fallback) &&
-                timing.attempt_count == 1 + retries && !timing.attempts[0].locked_rebuild,
-                "bounded same-graph suffix avoids rebuilding; over-limit suffix retries");
+                restages == static_cast<unsigned>(restage) && timing.attempt_count == 1 + restages + retries &&
+                !timing.attempts[0].locked_rebuild && second_wave == fallback,
+                "over-limit append restages once before any lock-held fallback");
         const auto& first = timing.attempts[0];
         require(first.staged_graphs == 1 && first.encode_ns <= timing.total_ns &&
                 first.writer_wait_ns + first.writer_hold_ns <= timing.total_ns,
                 "first attempt records encoding and writer lock separately");
-        if (fallback) {
-            const auto& rebuild = timing.attempts[1];
-            require(first.install_ns == 0 && first.catalog_publish_ns == 0 && rebuild.locked_rebuild &&
-                    rebuild.staged_graphs == 1 && rebuild.encode_ns + rebuild.snapshot_sync_ns <= rebuild.writer_hold_ns,
-                    "discarded attempt never installs or publishes; retry encodes under writer lock");
+        if (restage) {
+            const auto& second = timing.attempts[1];
+            require(first.install_ns == 0 && first.catalog_publish_ns == 0 && !second.locked_rebuild &&
+                    second.staged_graphs == 1, "restage stays outside writer lock and discards stale output");
+            if (fallback) {
+                const auto& rebuild = timing.attempts[2];
+                require(second.install_ns == 0 && second.catalog_publish_ns == 0 && rebuild.locked_rebuild &&
+                        rebuild.staged_graphs == 1 &&
+                        rebuild.encode_ns + rebuild.snapshot_sync_ns <= rebuild.writer_hold_ns,
+                        "only final attempt encodes under writer lock");
+            }
         }
         const auto reopened = DatasetStore::open(root);
         require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
-                !pinned.ask(query), "checkpoint preserves the new commit and the old read snapshot");
+                !pinned.ask(query) &&
+                reopened.ask(parse("ASK { <urn:second> <urn:p> <urn:value> }")) == fallback, "checkpoint preserves the new commit and the old read snapshot");
         const auto info = DatasetStore::info(root);
-        require(info[0].wal_segments == (fallback ? 0U : (suffix > 32 ? 1U : suffix)) &&
+        require(info[0].wal_segments == (restage ? 0U : (suffix > 32 ? 1U : suffix)) &&
                 info[1].wal_segments == static_cast<std::size_t>(!same_graph),
                 "checkpoint compacts the prefix and retains only the rebound or unrelated tail");
         require(DatasetStore::verify(root) == 2 &&

@@ -491,14 +491,15 @@ public:
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
     struct CheckpointProgress {
-        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete, Retrying, WaitingToPublish };
+        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete, Retrying, WaitingToPublish, Restaging };
         Phase phase;
         std::size_t staged_graphs, total_graphs;
         std::string_view graph; // Only for GraphStaged; empty means the default graph.
     };
     // Builds replacements under a reader pin, then takes the writer lock to
-    // validate and publish. If the same graph changed, retries once under the
-    // writer lock. Progress can repeat after Retrying. Do not re-enter the
+    // validate and publish. Over-limit append-only changes can trigger one
+    // unlocked restage. A remaining conflict retries once under the writer
+    // lock. Progress can repeat after Restaging or Retrying. Do not re-enter the
     // dataset from the observer. The graph view is valid only during its
     // call. If the observer throws, reporting stops without affecting compaction.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
@@ -513,10 +514,10 @@ public:
             std::uint64_t install_ns = 0, catalog_publish_ns = 0;
         };
         std::size_t compacted_graphs = 0, attempt_count = 0;
-        std::array<Attempt, 2> attempts{};
+        std::array<Attempt, 3> attempts{};
         std::uint64_t total_ns = 0;
     };
-    // Reports both attempts separately, with no change to durability or locks.
+    // Reports each attempt separately, with no change to durability or locks.
     static CheckpointTiming checkpoint_with_timing(
         const std::filesystem::path& directory, std::size_t graph_workspace = 0,
         const std::function<void(const CheckpointProgress&)>& observer = {});

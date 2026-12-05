@@ -2899,7 +2899,9 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     }
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
+    bool oversized_tail = false;
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
+        oversized_tail = false;
         auto* stats = timing ? &timing->attempts[timing->attempt_count++] : nullptr;
         if (stats) stats->locked_rebuild = exclusive;
         Store::CheckpointTiming stage_timing;
@@ -2989,6 +2991,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         std::size_t tail_segments = 0;
         std::uint64_t tail_bytes = 0;
         const auto still_current = [&] {
+            bool over_limit = false;
             if (current.id == captured.id) return true;
             if (current.vacuumable != captured.vacuumable ||
                 detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
@@ -3005,15 +3008,22 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                     !std::equal(before.segments.begin(), before.segments.end(), after.segments.begin()))
                     return false;
                 const auto count = after.segments.size() - before.segments.size();
-                if (count > max_tail_segments - tail_segments) return false;
+                if (over_limit || count > max_tail_segments - tail_segments) {
+                    over_limit = true;
+                    continue;
+                }
                 tail_segments += count;
                 for (std::size_t i = before.segments.size(); i < after.segments.size(); ++i) {
                     const auto bytes = detail::open_wal_segment(root / after.segments[i]).second;
-                    if (bytes > max_tail_bytes - tail_bytes) return false;
+                    if (bytes > max_tail_bytes - tail_bytes) {
+                        over_limit = true;
+                        break;
+                    }
                     tail_bytes += bytes;
                 }
             }
-            return true;
+            oversized_tail = over_limit;
+            return !over_limit;
         }();
         if (stats) stats->revalidate_ns = elapsed(check_start);
         if (!still_current) return std::nullopt;
@@ -3072,8 +3082,14 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         return staged.size();
     };
     if (const auto result = attempt(false)) return *result;
-    // A writer to a compacted graph beat us to publication. Refresh once
-    // under the exclusive lock to make progress even with steady writers.
+    // A large append to unchanged component chains can be staged again
+    // without blocking writers. Try this at most once. Structural conflicts,
+    // or a second unsuccessful optimistic attempt, still guarantee progress
+    // by rebuilding once under the exclusive lock.
+    if (oversized_tail) {
+        notify(Phase::Restaging, 0, 0);
+        if (const auto result = attempt(false)) return *result;
+    }
     notify(Phase::Retrying, 0, 0);
     return attempt(true).value();
 }

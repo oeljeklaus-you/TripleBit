@@ -172,12 +172,16 @@ snapshots and rewrites that suffix for the new base generations, preserving
 operation order. Above 32 input segments, it groups the retained batches into
 one WAL file per affected graph. The next checkpoint can compact these
 retained segments.
-When the suffix exceeds either limit or a graph's base, identity, or blank
-mapping changes, the stale output is discarded and a single retry under
-the writer lock guarantees progress. A `retrying`
-event precedes a fresh `waiting_for_lock`, `started` and staging sequence;
-that retry already has the writer lock and can still delay writers. Staged does not mean visible: publication
-is atomic across graphs. A no-op reports zero graphs and skips publication.
+If a compatible append-only suffix exceeds either limit, `restaging`
+starts one fresh attempt that again builds outside the writer lock. This keeps
+writers moving through a burst without raising the amount of WAL copied under
+the lock. If the second attempt cannot publish, or the initial attempt finds a
+structural conflict (such as a changed base, identity, or blank mapping),
+`retrying` starts one final rebuild under the writer lock. That final attempt
+guarantees progress but can still delay writers. Each restart emits its own
+`waiting_for_lock` and `started` events. Staged does not mean visible:
+publication is atomic across graphs. A no-op reports zero graphs and skips
+publication.
 
 Run with stderr drained while the command is active. Use the exit code
 and the final `complete` event to distinguish success from incomplete
@@ -192,9 +196,9 @@ bin/triplebit dataset-checkpoint data/managed --memory-mib 64 --timing
 ```
 
 With `--timing`, stdout is one JSON object instead of the plain graph
-count. It has `compacted_graphs`, `total_ns` and one or two `attempts`; the
-second attempt, if present, is marked `locked_rebuild`. `--progress` can
-still write separate JSON lines to stderr.
+count. It has `compacted_graphs`, `total_ns` and one to three `attempts`.
+Only the final attempt can have `locked_rebuild` set; an optimistic restage
+does not. `--progress` can still write separate JSON lines to stderr.
 
 Each attempt includes time to pin and read the catalog (`catalog_pin_ns`),
 open snapshots and replay WAL (`graph_open_replay_ns`), encode the snapshots

@@ -124,7 +124,7 @@ def measure(args, scale, mode):
         if args.checkpoint_timing:
             report = json.loads(output)
             assert report["compacted_graphs"] == 2
-            assert len(report["attempts"]) == 1 + sum(x["phase"] == "retrying" for x in samples)
+            assert len(report["attempts"]) == 1 + sum(x["phase"] in {"restaging", "retrying"} for x in samples)
             outcome["timing"] = report
         else:
             assert output == "checkpointed\t2 graphs\n", (samples, output)
@@ -183,6 +183,7 @@ def measure(args, scale, mode):
     initial_staging_end = next((x["offset_ns"] for x in obs["stages"] if x["phase"] == "waiting_to_publish"),
                                next(x["offset_ns"] for x in obs["stages"] if x["phase"] == "publishing"))
     result["first_stage_ns"] = initial_staging_end - mid
+    result["optimistic_restages"] = sum(x["phase"] == "restaging" for x in obs["stages"])
     result["checkpoint_retries"] = sum(x["phase"] == "retrying" for x in obs["stages"])
     result["commits_during_first_stage"] = sum(
         w["status"] == "committed" and mid <= w["start_ns"] + w["duration_ns"] <= initial_staging_end
