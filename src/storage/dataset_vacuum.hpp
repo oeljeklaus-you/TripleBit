@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -12,7 +13,8 @@ namespace triplebit::detail {
 class DatasetReaderLock {
 public:
     enum class Mode { Reader, Vacuum };
-    explicit DatasetReaderLock(const std::filesystem::path& directory, Mode mode = Mode::Reader);
+    explicit DatasetReaderLock(const std::filesystem::path& directory, Mode mode = Mode::Reader,
+                               std::stop_token stop = {});
     DatasetReaderLock(DatasetReaderLock&& other) noexcept;
     ~DatasetReaderLock();
     bool present() const { return fd_ >= 0; }

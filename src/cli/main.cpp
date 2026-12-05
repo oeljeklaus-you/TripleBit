@@ -985,10 +985,13 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 }
             } else {
                 const auto query = triplebit::parse_query(request);
-                const auto dataset = !managed ? triplebit::Dataset(reader->view()) : options.graph_workspace ?
-                    triplebit::DatasetStore::open_disk(path, options.graph_workspace) : triplebit::DatasetStore::open(path);
+                std::optional<triplebit::Dataset> dataset;
+                if (!managed) dataset.emplace(reader->view());
+                else if (!options.graph_workspace) dataset.emplace(triplebit::DatasetStore::open(path));
                 with_deadline(options.timeout, [&](std::stop_token stop) {
-                    result = protocol_query(dataset, query, options.threads, stop, [&](std::string_view part) {
+                    if (!dataset)
+                        dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
+                    result = protocol_query(*dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
                         output.append(part);
                     });

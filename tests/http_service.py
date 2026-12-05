@@ -1,5 +1,6 @@
 """Exercise the installed HTTP endpoint and public v1 client over loopback."""
 import argparse
+import fcntl
 from contextlib import contextmanager
 from pathlib import Path
 import subprocess
@@ -588,6 +589,33 @@ def managed_writer_isolation(binary, directory):
           f"(busy retries: {sum(retries[:2])} write, {sum(retries[2:])} read)")
 
 
+def managed_disk_read_deadline(binary, directory):
+    from triplebit_http import Client
+
+    dataset = directory / "managed-read-deadline"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"],
+                   input=b"INSERT DATA { <urn:a> <urn:p> <urn:one> }", check=True)
+    initial = (dataset / "HEAD").read_bytes()
+    query = "ASK { <urn:a> <urn:p> <urn:one> }"
+    with serving(binary, dataset, False, dataset=True, workers=1, timeout_ms=40,
+                 dataset_disk_reads=True) as url:
+        client = Client(url, timeout=2)
+        assert client.query(query) is True
+        # Hold exactly the exclusive lock vacuum uses. A missing deadline
+        # here leaves the worker blocked while the HTTP client times out.
+        with (dataset / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for _ in range(3):
+                expect_error(lambda: client.query(query), 504, "timeout")
+            assert (dataset / "HEAD").read_bytes() == initial
+        assert client.query(query) is True
+        subprocess.run([binary, "dataset-update", dataset, "-"],
+                       input=b"INSERT DATA { <urn:a> <urn:p> <urn:two> }", check=True)
+        assert client.query("ASK { <urn:a> <urn:p> <urn:two> }") is True
+    print("Managed disk HTTP deadline includes reader-pin acquisition; subsequent reads recover")
+
+
 def managed_readiness(binary, directory):
     from triplebit_http import Client
     from triplebit_http.server import Endpoint
@@ -858,6 +886,7 @@ if __name__ == "__main__":
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
+        managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

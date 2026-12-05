@@ -77,6 +77,10 @@ private:
     throw std::runtime_error(std::string("invalid TripleBit snapshot: ") + reason);
 }
 
+void check_read_stop(const std::stop_token& stop) {
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+}
+
 class Descriptor {
 public:
     Descriptor(int fd, const char* operation) : fd_(fd) {
@@ -834,7 +838,8 @@ struct Snapshot {
     static Id add_disk_term(Graph& graph, const std::string& term);
     static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
-    static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
+    static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
+                           std::stop_token stop = {});
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
                         Identity identity = new_identity(), bool create_only = false,
@@ -964,12 +969,14 @@ void rebind_managed_segments(const std::filesystem::path& root, const Journal& j
 }
 
 template<class Apply>
-void replay_journal(const Journal& journal, Apply apply) {
+void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {}) {
     for (const auto& [sequence, segment] : journal.segments) {
+        check_read_stop(stop);
         auto [file, bytes] = open_wal_segment(segment);
         Reader input(file.get(), bytes);
         const auto [canonical, batches] = read_wal_header(input, bytes, journal, sequence);
         for (std::uint64_t i = 0; i < batches; ++i) {
+            check_read_stop(stop);
             const auto tag = input.number<std::uint8_t>();
             if (tag != 1 && tag != 2) invalid("unknown WAL operation");
             const auto size = input.number<std::uint64_t>();
@@ -2172,7 +2179,8 @@ std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(const std::filesystem::p
     return disk;
 }
 
-Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal) {
+Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal, std::stop_token stop) {
+    check_read_stop(stop);
     auto disk = open_disk_layout(path);
     if (!journal.identity) {
         // A v4 dictionary may encode aliases as different IDs. Check it
@@ -2180,6 +2188,7 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
         std::pmr::string term;
         const auto max_term = budget / 16;
         for (std::uint64_t id = 1; id <= disk->count(Graph::Disk::Terms); ++id) {
+            check_read_stop(stop);
             disk->read_term(static_cast<Id>(id), term, max_term);
             if (canonical_term(term)) invalid("v4 term aliases require triplebit pack before disk queries");
         }
@@ -2194,7 +2203,10 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
         remaining -= bytes;
     };
     // Include the temporary segment catalogue while replay is in progress.
-    for (const auto& entry : journal.segments) charge(catalogue_bytes(entry.second));
+    for (const auto& entry : journal.segments) {
+        check_read_stop(stop);
+        charge(catalogue_bytes(entry.second));
+    }
     // A replay repeatedly resolves predicates and endpoint terms. IDs never
     // change during one replay; only newly allocated IDs are appended. Keep
     // a small, exact, replay-local cache of successful lookups. Cache misses
@@ -2256,8 +2268,12 @@ Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget,
             }
             apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
             remaining += lexical_workspace;
-        }, std::numeric_limits<std::size_t>::max(), [&] { return remaining / 4; });
-    });
+        }, std::numeric_limits<std::size_t>::max(), [&] {
+            check_read_stop(stop);
+            return remaining / 4;
+        });
+    }, stop);
+    check_read_stop(stop);
     graph.memory_budget_ = minimum_disk_budget + remaining;
     return graph;
 }
@@ -2603,7 +2619,9 @@ std::string checked_filename(Reader& input, std::string_view prefix, std::string
     return name;
 }
 
-DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_view magic = dataset_magic) {
+DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_view magic = dataset_magic,
+                              std::stop_token stop = {}) {
+    check_read_stop(stop);
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK), "open dataset head");
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat dataset head");
@@ -2620,6 +2638,7 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     DatasetHead head{input.text(input.varint()), {}, vacuumable != 0};
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
+        check_read_stop(stop);
         const auto size = input.varint();
         auto name = size == 0 ? std::string{} : input.text(size);
         if (graph_name(name) != name) invalid("noncanonical dataset graph name");
@@ -2643,6 +2662,7 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
         }
         const auto segments = input.varint();
         for (std::uint64_t j = 0; j < segments; ++j) {
+            check_read_stop(stop);
             graph.segments.push_back(checked_filename(input, "delta-", ".txn"));
         }
         if (!head.graphs.emplace(std::move(name), std::move(graph)).second) invalid("duplicate dataset graph");
@@ -2652,8 +2672,9 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     return head;
 }
 
-DatasetHead read_pinned_dataset(const std::filesystem::path& directory, const DatasetReaderLock& lock) {
-    auto head = read_dataset_head(directory / "HEAD");
+DatasetHead read_pinned_dataset(const std::filesystem::path& directory, const DatasetReaderLock& lock,
+                                std::stop_token stop = {}) {
+    auto head = read_dataset_head(directory / "HEAD", dataset_magic, stop);
     if (head.vacuumable && !lock.present()) invalid("missing dataset reader lock");
     return head;
 }
@@ -2700,11 +2721,13 @@ std::filesystem::path dataset_base(const std::filesystem::path& root, const Data
     return base;
 }
 
-Journal dataset_journal(const std::filesystem::path& root, const DatasetGraph& entry, std::size_t graph_workspace) {
+Journal dataset_journal(const std::filesystem::path& root, const DatasetGraph& entry, std::size_t graph_workspace,
+                        std::stop_token stop = {}) {
     const auto& id = entry.identity;
     Journal journal{root, identity_generation(id), id, {}};
     auto remaining = graph_workspace ? graph_workspace - minimum_disk_budget : std::numeric_limits<std::size_t>::max();
     for (std::size_t i = 0; i < entry.segments.size(); ++i) {
+        check_read_stop(stop);
         auto path = root / entry.segments[i];
         const auto bytes = catalogue_bytes(path);
         if (bytes > remaining) overlay_budget();
@@ -2832,15 +2855,22 @@ Dataset DatasetStore::open(const std::filesystem::path& directory) {
 }
 
 Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    return open_disk(directory, graph_workspace, {});
+}
+
+Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::size_t graph_workspace,
+                                std::stop_token stop) {
     if (graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
     const auto open_graph = [&](const detail::DatasetGraph& entry) {
+        detail::check_read_stop(stop);
         const auto path = detail::dataset_base(root, entry);
-        auto journal = detail::dataset_journal(root, entry, graph_workspace);
-        auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(path, graph_workspace, journal));
+        auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
+        auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(path, graph_workspace, journal, stop));
         detail::scope_dataset_statistics(journal, entry);
         detail::Snapshot::load_statistics(*graph, path, journal);
         detail::Snapshot::expose_dataset_blanks(*graph, entry.blanks);
@@ -2852,6 +2882,7 @@ Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::siz
     }
     // The view owns open base index descriptors and all replayed WAL state.
     // Vacuum may safely reclaim an old generation after this short pin.
+    detail::check_read_stop(stop);
     return result;
 }
 

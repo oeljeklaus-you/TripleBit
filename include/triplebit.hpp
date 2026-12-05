@@ -448,6 +448,10 @@ public:
     // Pin one catalog and open its graphs through their disk indexes.
     // The workspace is per graph; the catalog and OS cache are separate.
     static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace);
+    // Cooperatively cancels disk view acquisition, including a busy reader
+    // pin and WAL replay. Does not interrupt an in-flight filesystem call.
+    static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace,
+                             std::stop_token stop);
     struct GraphInfo {
         std::string name;  // Empty for the default graph.
         std::uint64_t triples = 0;

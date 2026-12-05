@@ -2998,6 +2998,15 @@ void managed_disk_replay_reuses_exact_term_ids() {
     }
     const auto query = parse("ASK { <urn:marker> <urn:p> " + long_term + " }");
     const auto old = parse("ASK { <urn:marker> <urn:p> <urn:marker:73> }");
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    bool stopped = false;
+    try {
+        DatasetStore::open_disk(root, budget, cancelled.get_token());
+    } catch (const std::runtime_error& error) {
+        stopped = std::string_view(error.what()) == "query cancelled";
+    }
+    require(stopped, "pre-cancelled managed read cannot open a committed view");
     const auto reopened = DatasetStore::open_disk(root, budget);
     require(pinned.ask(query) && reopened.ask(query) && !reopened.ask(old) &&
             DatasetStore::verify(root) == 1 && dataset_contents(reopened) == dataset_contents(Dataset(build(base))),

@@ -149,6 +149,18 @@ cmake --install build --prefix /tmp/triplebit-ops
 python3 tests/managed_recovery.py /tmp/triplebit-ops/bin/triplebit
 ```
 
+### Read deadlines during managed disk recovery
+
+For the managed HTTP server with `--dataset-disk-reads`, the existing
+`--timeout-ms` budget covers both opening the committed disk view and
+executing the query. Waiting for the reader pin (for example, during
+vacuum), traversing the catalog and replaying WAL check the deadline.
+A timed-out read returns HTTP 504 with code `timeout` and does not change
+the catalog or return a partial result. Later requests can reuse the worker.
+This is cooperative cancellation: it does not interrupt an individual
+filesystem call, and it does not count HTTP queue time or cap write or
+maintenance duration.
+
 ### Managed checkpoint progress
 
 ```sh

@@ -3,11 +3,14 @@
 
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <stdexcept>
 #include <system_error>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 
@@ -72,7 +75,8 @@ void DatasetReaderLock::create(const std::filesystem::path& directory) {
     if (error) fail(error, "sync dataset reader lock");
 }
 
-DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mode mode) {
+DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mode mode, std::stop_token stop) {
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     const int fd = ::open((directory / "READERS").c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0 && errno == ENOENT) return;
     if (fd < 0) fail(errno, "open dataset reader lock");
@@ -80,10 +84,24 @@ DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mod
     int error = ::fstat(fd, &info) != 0 ? errno : 0;
     if (!error && !S_ISREG(info.st_mode)) error = EINVAL;
     if (!error) {
-        const int flags = mode == Mode::Reader ? LOCK_SH : LOCK_EX | LOCK_NB;
-        while (::flock(fd, flags) != 0) {
-            if (errno == EINTR) continue;
+        const bool timed_reader = mode == Mode::Reader && stop.stop_possible();
+        const int flags = mode == Mode::Reader ? (timed_reader ? LOCK_SH | LOCK_NB : LOCK_SH) : LOCK_EX | LOCK_NB;
+        while (true) {
+            if (stop.stop_requested()) {
+                ::close(fd);
+                throw std::runtime_error("query cancelled");
+            }
+            if (::flock(fd, flags) == 0) break;
             error = errno;
+            if (error == EINTR) {
+                error = 0;
+                continue;
+            }
+            if (timed_reader && error == EWOULDBLOCK) {
+                error = 0;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                continue;
+            }
             break;
         }
     }
