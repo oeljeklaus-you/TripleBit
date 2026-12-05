@@ -89,3 +89,26 @@ whole-process or traversal-output bound. The C++ entry point is
 This gate covers read-only C++ and CLI on a single committed dataset.
 It does not claim a disk-bounded managed loader, path enumeration, weighted
 paths, HTTP/workbench integration or general graph analytics.
+
+## S6b acceptance evidence
+
+[Integrated installed-wheel Chrome test](https://github.com/oeljeklaus-you/TripleBit/actions/runs/47577410500/job/145853790736#step:12:1)
+exercises the original workbench sequence on the loopback service:
+run read-only SPARQL, inspect an EXPLAIN plan without execution, click a
+resource to expand on the captured version, and inspect the original
+statements and graph names on the ordered shortest path. A write makes
+old blank-node handles stale; the browser clears those handles and old
+edges before a user starts again. The browser also distinguishes a hop
+limit from absence and renders RDF terms as text.
+
+The [CLI regressions](../tests/command_surface.py) assert the length and
+original statements for equal-length ties, cycles, disconnected resources
+and a high-degree root; the [HTTP regressions](../tests/http_service.py)
+cover cross-graph directions, predicate/scope filtering, both budgets,
+timeout and stale responses. This accepts the local single-node S6 workflow.
+It does not imply weighted paths, arbitrary graph algorithms, remote
+multi-user serving or the same snapshot across independent SPARQL
+requests and the traversal pane.
+
+简体中文：S6 按单机范围验收。工作台可运行只读 SPARQL、查看不执行查询的计划、
+点开相邻资源和查看最短路径的原始 RDF 边。写入后旧版本图探索会清空，避免混用新旧数据。

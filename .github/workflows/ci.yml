@@ -197,6 +197,20 @@ jobs:
           diff -r dist/first dist/second
       - name: Verify deployment, migration, backup and restoration from the release
         run: python tests/release_operations.py dist/first "$GITHUB_SHA"
+      - name: Rehearse managed upgrade from the published v0.1.0 artifacts
+        run: |
+          baseline="$RUNNER_TEMP/triplebit-v0.1.0"
+          mkdir -p "$baseline"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.1.0"
+          for asset in TripleBit-0.1.0-linux-x86_64.tar.gz triplebit_http-0.1.0-py3-none-any.whl; do
+            curl -fsSL --retry 3 "$release/$asset" -o "$baseline/$asset"
+          done
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          928f5a87e4dcd7d7b95bdd8257a55ac603773ce7129e0246e1a7af98768dea4f  TripleBit-0.1.0-linux-x86_64.tar.gz
+          4fd8e115a99ffb5011fe93212adc2469e933b61951bc8670e06dfad78733c23a  triplebit_http-0.1.0-py3-none-any.whl
+          SUMS
+          python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
+            --baseline-source 7318cd2f3ab1e4804485cfa5b0ca052356bf860c --candidate-source "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}

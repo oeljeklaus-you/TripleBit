@@ -36,7 +36,7 @@ before implementation.
 
 Continue **L0 → L1 → L2 → S6a → finish L3 → S5 → S6b → L4 → S4 → A1**.
 S6a brings forward the read-only C++ and CLI graph exploration core;
-S6b adds HTTP/workbench integration and the original end-to-end evidence.
+S6b has [accepted HTTP/workbench integration and the original end-to-end workflow](graph-exploration.md#s6b-acceptance-evidence).
 This does not remove any L3, S5 or S6 acceptance condition. L0 is accepted;
 L1 is [accepted](capability-evidence.md), and L2 is [accepted within its documented scope](l2-acceptance.md). S5/S6 are the
 narrow SHACL and traversal/workbench subsets needed for the standalone release;

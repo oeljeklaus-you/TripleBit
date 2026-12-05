@@ -319,6 +319,41 @@ accepting new writes, restart the previous service on its original snapshot.
 After new writes, reconcile or replay them before switching the write target.
 See [snapshot compatibility](snapshot-format.md) and [SDK compatibility](http.md#protocol-v1).
 
+### Managed dataset upgrade
+
+Do not point a new writer at the old managed directory during the
+rehearsal. Quiesce writes, use the **previous** CLI to create a portable
+backup, and use the **new** CLI to verify and restore it to a separate
+directory:
+
+```sh
+old/bin/triplebit dataset-backup data/live data/upgrade-backup
+new/bin/triplebit dataset-backup-verify data/upgrade-backup
+new/bin/triplebit dataset-restore data/upgrade-backup data/upgraded
+new/bin/triplebit dataset-verify data/upgraded
+new/bin/triplebit dataset-list data/upgraded
+```
+
+Check representative queries, named graph identities and shared blank
+nodes before moving traffic. Keep the old directory and distribution
+unchanged. Before the new target accepts writes you can roll back to
+the original path; afterwards reconcile new writes first. This is a
+backup-and-restore upgrade, not an in-place downgrade guarantee.
+
+The cross-version rehearsal takes two verified release directories
+containing their archives, wheels and checksums, plus each expected
+source commit. Archive versions can be the same while source and wheel
+digests differ. The report records both packages' source/binary/wheel
+digests, preservation after restore and rollback, and reopen after a new
+write and checkpoint. The old v0.1.0 executable populates and backs up
+the managed fixture; a current executable only initializes the empty
+catalog because v0.1.0 did not ship a managed-dataset create command.
+
+```sh
+python3 tests/cross_version_managed_upgrade.py old-dist new-dist \
+  --baseline-source "$OLD_COMMIT" --candidate-source "$NEW_COMMIT"
+```
+
 ## Reproduce and validate
 
 Install a C++20 compiler, GNU Make, pkg-config, PCRE2 and OpenSSL development

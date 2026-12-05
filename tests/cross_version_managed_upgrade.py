@@ -1,0 +1,142 @@
+"""Rehearse managed backup/restore with two independently packaged revisions."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def package(dist, expected, target):
+    checks = dict((name, checksum) for checksum, name in
+                  (row.split() for row in (dist / "SHA256SUMS").read_text().splitlines()))
+    archive, = dist.glob("TripleBit-*-linux-*.tar.gz")
+    wheel, = dist.glob("triplebit_http-*-py3-none-any.whl")
+    assert {archive.name, wheel.name} == set(checks), "unexpected release asset inventory"
+    assert all(digest((dist / name).read_bytes()) == sha for name, sha in checks.items()), "asset checksum mismatch"
+    with tarfile.open(archive, "r:gz") as bundle:
+        manifest = json.load(bundle.extractfile("manifest.json"))
+        assert manifest["source"] == expected and manifest["api_major"] == 1, manifest
+        assert bundle.extractfile(wheel.name).read() == wheel.read_bytes(), "internal/external wheel mismatch"
+        executable = bundle.extractfile("bin/triplebit").read()
+    target.write_bytes(executable)
+    target.chmod(0o700)
+    return {
+        "source": manifest["source"], "version": manifest["version"], "target": manifest["target"],
+        "archive_sha256": checks[archive.name], "wheel_sha256": checks[wheel.name],
+        "binary_sha256": digest(executable),
+    }
+
+
+def cli(binary, *args, data=None):
+    result = subprocess.run([binary, *args], input=data, capture_output=True, timeout=30)
+    assert result.returncode == 0, (args, result.returncode, result.stderr.decode("utf-8", "replace"))
+    return result.stdout
+
+
+def tree(root):
+    return {str(p.relative_to(root)): digest(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+
+
+def quads(binary, root):
+    raw = cli(binary, "dataset-export", root, "nquads")
+    return b"\n".join(sorted(raw.splitlines())) + b"\n"
+
+
+def rehearsal(old_dist, new_dist, old_source, new_source, work):
+    old, new = work / "old-bin", work / "new-bin"
+    baseline = package(old_dist, old_source, old)
+    candidate = package(new_dist, new_source, new)
+    assert baseline["binary_sha256"] != candidate["binary_sha256"], "one executable is not a cross-version test"
+    assert baseline["target"] == candidate["target"]
+    live, backup, restored = work / "original", work / "original-backup", work / "restored"
+    # v0.1.0 can write/back up managed datasets but did not ship a create CLI.
+    # Bootstrap only the empty catalog. All test contents, WAL and the
+    # portable backup below must be produced by the older executable.
+    cli(new, "dataset-create", live)
+    cli(old, "dataset-update", live, "-", data=b"""CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+            <urn:order> <urn:part> _:shared .
+            <urn:old> <urn:phase> "keep-on-rollback" .
+            GRAPH <urn:links> { _:shared <urn:label> "bonjour"@fr }
+        }""")
+    cli(old, "dataset-update", live, "-", data=b"""INSERT DATA {
+        GRAPH <urn:links> { <urn:typed> <urn:quantity> 5 }
+    }""")
+    assert len(list(live.glob("delta-*.txn"))) >= 2, "fixture must include old committed WAL"
+    cli(old, "dataset-backup", live, backup)
+    original_tree, backup_tree = tree(live), tree(backup)
+    assert b"verified" in cli(new, "dataset-backup-verify", backup)
+    cli(new, "dataset-restore", backup, restored)
+    assert b"verified" in cli(new, "dataset-verify", restored)
+    names = b"DEFAULT\n<urn:empty>\n<urn:links>\n"
+    assert cli(new, "dataset-list", live) == cli(new, "dataset-list", restored) == names
+    before = quads(new, restored)
+    original = quads(new, live)
+    assert original == before
+    assert len(before.splitlines()) == 4, before
+    shared, = re.findall(rb"<urn:order> <urn:part> (_:[^ ]+) \.", before)
+    assert shared + b' <urn:label> "bonjour"@fr <urn:links> .' in before
+    assert b'<urn:typed> <urn:quantity> "5"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:links> .' in before
+    assert b'<urn:old> <urn:phase> "keep-on-rollback" .' in before
+    ask = b'ASK { <urn:order> <urn:part> ?joint GRAPH <urn:links> { ?joint <urn:label> "bonjour"@fr } }'
+    assert json.loads(cli(new, "dataset-query", restored, "-", "--format", "json", data=ask))["boolean"] is True
+
+    # New writes target only the migrated directory. A later process verifies
+    # durable state across checkpoint; the old release can still back up its
+    # unchanged original directory (the pre-cutover rollback target).
+    cli(new, "dataset-update", restored, "-", data=b"""DELETE DATA {
+        <urn:old> <urn:phase> "keep-on-rollback"
+    }; INSERT DATA { <urn:new> <urn:phase> "after-cutover" }""")
+    cli(new, "dataset-checkpoint", restored)
+    assert b"verified" in cli(new, "dataset-verify", restored)
+    after = quads(new, restored)
+    expected = before.replace(b'<urn:old> <urn:phase> "keep-on-rollback" .\n', b'')
+    expected = b"\n".join(sorted(expected.splitlines() + [b'<urn:new> <urn:phase> "after-cutover" .'])) + b"\n"
+    assert after == expected
+    rollback = work / "rollback-backup"
+    cli(old, "dataset-backup", live, rollback)
+    assert b"verified" in cli(new, "dataset-backup-verify", rollback)
+    rollback_check = work / "rollback-check"
+    cli(new, "dataset-restore", rollback, rollback_check)
+    assert quads(new, rollback_check) == before
+    assert quads(new, live) == before and tree(live) == original_tree and tree(backup) == backup_tree
+
+    def fixture_digest(raw):
+        # The one fixture blank has already been joined and compared across
+        # directories. Its generated lexical label differs between rehearsals.
+        stable = sorted(raw.replace(shared, b"_:fixtureShared").splitlines())
+        return digest(b"\n".join(stable) + b"\n")
+
+    return {
+        "baseline": baseline, "candidate": candidate, "graph_names": names.decode().splitlines(),
+        "original_fixture_quads_sha256": fixture_digest(original),
+        "restored_fixture_quads_sha256": fixture_digest(before),
+        "rollback_fixture_quads_sha256": fixture_digest(quads(new, rollback_check)),
+        "post_cutover_fixture_quads_sha256": fixture_digest(after), "original_directory_unchanged": True,
+        "backup_unchanged": True, "shared_blank_node_verified": True,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline_dist", type=Path)
+    parser.add_argument("candidate_dist", type=Path)
+    parser.add_argument("--baseline-source", required=True)
+    parser.add_argument("--candidate-source", required=True)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.baseline_source == args.candidate_source:
+        parser.error("the two source revisions must differ")
+    with TemporaryDirectory() as tmp:
+        result = rehearsal(args.baseline_dist, args.candidate_dist, args.baseline_source, args.candidate_source, Path(tmp))
+    report = json.dumps(result, indent=2, sort_keys=True)
+    if args.output:
+        args.output.write_text(report + "\n", encoding="utf-8")
+    print(report)
