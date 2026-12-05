@@ -742,6 +742,25 @@ void publish_segment(const std::filesystem::path& path, std::string_view generat
     else temporary.replace(path);
 }
 
+void publish_wal_head(const Journal& journal, int directory_fd, std::uint64_t sequence, bool create_only = false) {
+    TemporaryPath head(journal.directory);
+    Descriptor head_fd(head.create(), "create WAL head");
+    auto file = stream(head_fd, "wb");
+    Writer out(file.get());
+    out.bytes(head_magic.data(), head_magic.size());
+    const auto identity = *journal.identity;
+    out.number(identity.high);
+    out.number(identity.low);
+    out.number(identity.version);
+    out.number(sequence);
+    out.finish();
+    sync_and_close(file);
+    const auto target = journal.directory / (journal.generation + ".head");
+    if (create_only) head.publish_new(target);
+    else head.replace(target);
+    if (::fsync(directory_fd) != 0) io_error("sync committed WAL head");
+}
+
 void append_journal(const Journal& journal, const std::vector<JournalBatch>& batches, int parent_fd) {
     if (batches.empty()) return;
     if (journal.identity && journal.identity->backup()) throw std::runtime_error("restore the backup before writing");
@@ -758,20 +777,7 @@ void append_journal(const Journal& journal, const std::vector<JournalBatch>& bat
     if (::fsync(directory.get()) != 0) io_error("sync published WAL transaction");
     if (journal.identity) {
         observe_recovery_stage(RecoveryStage::WalSegmentSynced);
-        TemporaryPath head(journal.directory);
-        Descriptor head_fd(head.create(), "create WAL head");
-        auto file = stream(head_fd, "wb");
-        Writer out(file.get());
-        out.bytes(head_magic.data(), head_magic.size());
-        const auto identity = *journal.identity;
-        out.number(identity.high);
-        out.number(identity.low);
-        out.number(identity.version);
-        out.number(sequence);
-        out.finish();
-        sync_and_close(file);
-        head.replace(journal.directory / (journal.generation + ".head"));
-        if (::fsync(directory.get()) != 0) io_error("sync committed WAL head");
+        publish_wal_head(journal, directory.get(), sequence);
         observe_recovery_stage(RecoveryStage::WalHeadSynced);
     }
 }
@@ -905,7 +911,7 @@ WalHeader read_wal_header(Reader& input, std::uint64_t size, const Journal& jour
 
 // Rebind immutable suffixes to the staged base. Canonical WAL batches
 // contain lexical RDF only, so concatenating them preserves their edit order.
-void rebind_managed_segments(const std::filesystem::path& root, const Journal& journal,
+void rebind_segments(const std::filesystem::path& root, const Journal& journal,
                              std::span<const std::string> sources, std::uint64_t old_sequence,
                              const std::filesystem::path& destination, std::string_view generation,
                              std::uint64_t sequence, std::uint64_t& remaining) {
@@ -914,18 +920,18 @@ void rebind_managed_segments(const std::filesystem::path& root, const Journal& j
     // bounded header pass establishes the final batch count before writing.
     const auto checked = [&](Reader& input, std::uint64_t size, std::uint64_t seq) {
         const auto header = read_wal_header(input, size, journal, seq);
-        if (!header.canonical) invalid("managed WAL tail must be canonical");
+        if (!header.canonical) invalid("rebound WAL tail must be canonical");
         return header.batches;
     };
     const auto account = [&](std::uint64_t size) {
-        if (size > remaining) invalid("managed WAL tail changed during publication");
+        if (size > remaining) invalid("WAL tail changed during rebinding");
         remaining -= size;
     };
     if (sources.size() > 1) {
         auto allowance = remaining;
         for (std::size_t i = 0; i < sources.size(); ++i) {
             auto [file, size] = open_wal_segment(root / sources[i]);
-            if (size > allowance) invalid("managed WAL tail changed during publication");
+            if (size > allowance) invalid("WAL tail changed during rebinding");
             allowance -= size;
             Reader input(file.get(), size);
             batches += checked(input, size, old_sequence + i);
@@ -1333,7 +1339,7 @@ void Snapshot::publish_staged(TemporaryPath& temporary, const std::filesystem::p
     else temporary.replace(path);
     if (::fsync(parent_fd) != 0) io_error("sync snapshot directory after rename");
     if (timing) {
-        timing->publish_ns = checkpoint_elapsed(synced, CheckpointClock::now());
+        timing->publish_ns += checkpoint_elapsed(synced, CheckpointClock::now());
         timing->wrote_snapshot = true;
     }
 }
@@ -3328,7 +3334,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                     const auto count = tail_segments > group_after_segments ? suffix.size() : std::size_t{1};
                     auto filename = "delta-" + current.component_stem(entry.identity, installed.size()) + ".txn";
                     auto delta = root / filename;
-                    detail::rebind_managed_segments(root, source, suffix.subspan(i, count),
+                    detail::rebind_segments(root, source, suffix.subspan(i, count),
                                                     before.segments.size() + i + 1, delta, generation,
                                                     entry.segments.size() + 1, tail_remaining);
                     installed.push_back(std::move(delta));
@@ -3455,7 +3461,7 @@ std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, st
                 auto filename = "delta-" + current.component_stem(graph.identity, installed.size()) + ".txn";
                 auto dest = root / filename;
                 const detail::Journal source{root, generation, graph.identity, {}};
-                detail::rebind_managed_segments(root, source, suffix, prior.segments.size() + 1, dest,
+                detail::rebind_segments(root, source, suffix, prior.segments.size() + 1, dest,
                                                 generation, graph.segments.size() + 1, tail_remaining);
                 installed.push_back(std::move(dest));
                 graph.segments.push_back(std::move(filename));
@@ -3964,6 +3970,124 @@ struct PinnedCheckpointInput {
     detail::PinnedWal wal;
 };
 
+// The marker is only for reclaiming obsolete files. A reader, including
+// an older binary, chooses its WAL solely from the active snapshot identity.
+constexpr std::string_view handoff_file = ".triplebit-checkpoint-handoff";
+constexpr std::string_view handoff_magic = "TBHND001";
+struct CheckpointHandoff {
+    detail::Identity source;
+    detail::Identity replacement;
+};
+
+bool same_checkpoint_lineage(const detail::Identity& a, const detail::Identity& b) {
+    return a.high == b.high && a.low == b.low;
+}
+
+bool same_or_later_epoch(const detail::Identity& current, const detail::Identity& ancestor) {
+    return !current.backup() && same_checkpoint_lineage(current, ancestor) && current.version >= ancestor.version;
+}
+
+std::optional<CheckpointHandoff> read_checkpoint_handoff(const std::filesystem::path& directory) {
+    const auto path = directory / handoff_file;
+    const auto raw = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (raw < 0 && errno == ENOENT) return std::nullopt;
+    detail::Descriptor fd(raw, "open standalone checkpoint handoff");
+    struct stat info {};
+    if (::fstat(fd.get(), &info) != 0) detail::io_error("stat standalone checkpoint handoff");
+    if (!S_ISREG(info.st_mode) || info.st_size != 60) detail::invalid("invalid checkpoint handoff size");
+    auto file = detail::stream(fd, "rb");
+    detail::Reader in(file.get(), static_cast<std::uint64_t>(info.st_size));
+    if (in.text(handoff_magic.size()) != handoff_magic) detail::invalid("invalid checkpoint handoff");
+    const auto id = [&] {
+        return detail::Identity{in.number<std::uint64_t>(), in.number<std::uint64_t>(), in.number<std::uint64_t>()};
+    };
+    const CheckpointHandoff result{id(), id()};
+    in.finish(false);
+    if ((result.source.high == 0 && result.source.low == 0) ||
+        (result.replacement.high == 0 && result.replacement.low == 0) ||
+        result.source.version == 0 || result.source.version >= detail::backup_flag - 1 ||
+        result.replacement.version != 1 || same_checkpoint_lineage(result.source, result.replacement))
+        detail::invalid("invalid checkpoint handoff identities");
+    return result;
+}
+
+void publish_checkpoint_handoff(const std::filesystem::path& directory, int directory_fd,
+                                const CheckpointHandoff& handoff) {
+    detail::TemporaryPath staged(directory);
+    detail::Descriptor fd(staged.create(), "create standalone checkpoint handoff");
+    auto file = detail::stream(fd, "wb");
+    detail::Writer out(file.get());
+    out.bytes(handoff_magic.data(), handoff_magic.size());
+    for (const auto& id : {handoff.source, handoff.replacement}) {
+        out.number(id.high);
+        out.number(id.low);
+        out.number(id.version);
+    }
+    out.finish();
+    detail::sync_and_close(file);
+    staged.publish_new(directory / handoff_file);
+    if (::fsync(directory_fd) != 0) detail::io_error("sync standalone checkpoint handoff");
+    detail::observe_recovery_stage(detail::RecoveryStage::CheckpointHandoffSynced);
+}
+
+// Call under the exclusive snapshot lock with a verified active view.
+// Unrelated lineages (for example an out-of-band database replacement) do
+// not prove anything about which chain is obsolete, so leave them alone.
+bool resolve_checkpoint_handoff(const std::filesystem::path& directory, const detail::Identity& active,
+                                int parent_fd, const auto& verify_active) {
+    const auto handoff = read_checkpoint_handoff(directory);
+    if (!handoff) return true;
+    detail::Identity retired{};
+    if (same_or_later_epoch(active, handoff->replacement)) retired = handoff->source;
+    else if (same_or_later_epoch(active, handoff->source)) retired = handoff->replacement;
+    else return false;
+    verify_active();
+    // Recovery may find a rename that did not yet reach durable storage.
+    if (::fsync(parent_fd) != 0) detail::io_error("sync standalone base before retiring WAL");
+    ++retired.version; // prune_wal removes epochs strictly below this boundary.
+    detail::prune_wal(directory, retired, false, [] {});
+    const detail::Descriptor dir(::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC),
+                                 "open standalone WAL handoff directory");
+    if (::unlinkat(dir.get(), handoff_file.data(), 0) != 0) detail::io_error("remove resolved checkpoint handoff");
+    if (::fsync(dir.get()) != 0) detail::io_error("sync resolved checkpoint handoff");
+    return true;
+}
+
+bool stage_checkpoint_tail(const detail::Journal& captured, const detail::Identity& replacement,
+                           std::uint64_t last, int parent_fd) {
+    const auto first = captured.segments.rbegin()->first;
+    if (last < first || last - first > 256) return false;
+    std::vector<std::string> suffix;
+    suffix.reserve(static_cast<std::size_t>(last - first));
+    std::uint64_t allowance = 1024 * 1024;
+    for (std::uint64_t i = 1; i <= last - first; ++i) {
+        auto name = captured.generation + "." + std::to_string(first + i) + ".txn";
+        const auto bytes = detail::open_wal_segment(captured.directory / name).second;
+        if (bytes > allowance) return false;
+        allowance -= bytes;
+        suffix.push_back(std::move(name));
+    }
+    if (!resolve_checkpoint_handoff(captured.directory, *captured.identity, parent_fd, [] {})) return false;
+    if (same_checkpoint_lineage(*captured.identity, replacement)) return false;
+    const auto generation = detail::identity_generation(replacement);
+    const auto prefix = generation.substr(0, generation.rfind('-') + 1);
+    for (const auto& f : std::filesystem::directory_iterator(captured.directory)) {
+        if (f.path().filename().string().starts_with(prefix)) return false;
+    }
+    const detail::Descriptor dir(::open(captured.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW),
+                                 "open standalone journal for lineage handoff");
+    publish_checkpoint_handoff(captured.directory, dir.get(), {*captured.identity, replacement});
+    if (suffix.empty()) return true;
+    const detail::Journal rebased{captured.directory, generation, replacement, {}};
+    allowance = 1024 * 1024;
+    detail::rebind_segments(captured.directory, captured, suffix, first + 1,
+                            captured.directory / (generation + ".1.txn"), generation, 1, allowance);
+    if (::fsync(dir.get()) != 0) detail::io_error("sync rebased standalone WAL segment");
+    detail::publish_wal_head(rebased, dir.get(), 1, true);
+    detail::observe_recovery_stage(detail::RecoveryStage::CheckpointRebasedWalSynced);
+    return true;
+}
+
 // Return false only if another writer changed the staged checkpoint's input.
 bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory_budget,
                          Store::CheckpointTiming* timing, CheckpointMode mode, bool pin_inputs = false) {
@@ -3999,12 +4123,19 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         }
         mode = CheckpointMode::Exclusive;
     }
+    // A bad handoff is a maintenance error, not a reason to touch either
+    // lineage. Readers never consult this file.
+    if (journal.identity) (void)read_checkpoint_handoff(journal.directory);
     const auto discovered = detail::checkpoint_mark(timing);
     if (journal.segments.empty()) {
         if (journal.identity && !journal.identity->backup()) {
-            detail::prune_wal(journal.directory, *journal.identity, true, [&] {
+            const auto verify = [&] {
                 const auto base = detail::Snapshot::open_disk(target, detail::minimum_disk_budget, journal);
                 detail::Snapshot::verify_base_checksum(base);
+            };
+            resolve_checkpoint_handoff(journal.directory, *journal.identity, lock->parent_fd(), verify);
+            detail::prune_wal(journal.directory, *journal.identity, true, [&] {
+                verify();
                 // The previous process may have stopped just after rename.
                 if (::fsync(lock->parent_fd()) != 0) detail::io_error("sync checkpoint parent before WAL cleanup");
             });
@@ -4038,12 +4169,14 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         return detail::Snapshot::replay(detail::Snapshot::read(input->base, detail::Snapshot::Access::Edit),
                                         journal, detail::Snapshot::Access::Edit, &input->wal);
     }();
+    const bool fresh_lineage = input.has_value();
     input.reset();
     auto identity = journal.identity ? *journal.identity : detail::new_identity();
     if (journal.identity) {
         if (identity.backup()) throw std::runtime_error("restore the backup before checkpointing");
         if (identity.version == detail::backup_flag - 1) throw std::length_error("snapshot generation exhausted");
-        ++identity.version;
+        if (fresh_lineage) identity = detail::new_identity();
+        else ++identity.version;
     }
     if (timing) timing->prepare_ns += detail::checkpoint_elapsed(discovered, detail::CheckpointClock::now());
     if (mode != CheckpointMode::Exclusive) {
@@ -4056,6 +4189,9 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
         else lock.reset();
         detail::TemporaryPath temporary(detail::parent_of(target));
         detail::Snapshot::stage_snapshot(graph, temporary, identity, memory_budget != 0, timing);
+        // The input graph is no longer needed. Reclaim its workspace before
+        // taking the writer lock for the at-most-1 MiB tail.
+        if (fresh_lineage) graph = detail::Graph{};
         if (guarded) {
             const auto waiting = detail::checkpoint_mark(timing);
             lock->change_mode(LOCK_EX);
@@ -4065,10 +4201,16 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
             acquire(LOCK_EX);
         }
         const auto checking = detail::checkpoint_mark(timing);
-        const bool current = detail::snapshot_identity(target) == journal.identity &&
-            detail::snapshot_generation(target) == generation &&
-            detail::journal_head(journal) == journal.segments.rbegin()->first;
+        bool current = detail::snapshot_identity(target) == journal.identity &&
+            detail::snapshot_generation(target) == generation;
+        const auto last = current ? detail::journal_head(journal) : 0;
         if (timing) timing->journal_read_ns += detail::checkpoint_elapsed(checking, detail::CheckpointClock::now());
+        if (current && !fresh_lineage) current = last == journal.segments.rbegin()->first;
+        if (current && fresh_lineage) {
+            const auto handoff = detail::checkpoint_mark(timing);
+            current = stage_checkpoint_tail(journal, identity, last, lock->parent_fd());
+            if (timing) timing->publish_ns += detail::checkpoint_elapsed(handoff, detail::CheckpointClock::now());
+        }
         if (!current) {
             return false;  // RAII removes the unpublished file before retry.
         }
@@ -4078,8 +4220,11 @@ bool checkpoint_snapshot(const std::filesystem::path& target, std::size_t memory
     }
     const auto cleanup = detail::checkpoint_mark(timing);
     detail::observe_recovery_stage(detail::RecoveryStage::CheckpointPublished);
-    detail::remove_segments(journal);
-    if (journal.identity) detail::prune_wal(journal.directory, identity, false, [] {});
+    if (!fresh_lineage) detail::remove_segments(journal);
+    if (journal.identity) {
+        resolve_checkpoint_handoff(journal.directory, identity, lock->parent_fd(), [] {});
+        detail::prune_wal(journal.directory, identity, false, [] {});
+    }
     if (timing) timing->wal_cleanup_ns += detail::checkpoint_elapsed(cleanup, detail::CheckpointClock::now());
     return true;
 }

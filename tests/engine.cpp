@@ -4883,6 +4883,98 @@ void standalone_disk_edit_revalidates_before_consuming_input() {
     }
 }
 
+void standalone_checkpoint_handoff_recovers() {
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto marker_only = build("<urn:marker> <urn:p> <urn:value> .");
+    const auto after = build("<urn:a> <urn:p> <urn:new> .\n<urn:marker> <urn:p> <urn:value> .");
+    for (const auto target : {Stage::CheckpointHandoffSynced, Stage::CheckpointRebasedWalSynced,
+                              Stage::SnapshotBeforeReplace, Stage::CheckpointPublished}) {
+        const TempDirectory temp;
+        const auto path = temp.path / "snapshot.tb";
+        const auto wal = std::filesystem::path(path.string() + ".wal");
+        const auto handoff = wal / ".triplebit-checkpoint-handoff";
+        build("<urn:a> <urn:p> <urn:old> .").save(path);
+        const auto initial_base = read(path);
+        std::istringstream marker("<urn:marker> <urn:p> <urn:value> .");
+        require(Store::edit_snapshot(path, marker, Store::Edit::Insert) == 1, "seed committed WAL before handoff");
+        static const std::filesystem::path* database;
+        static Stage boundary;
+        database = &path;
+        boundary = target;
+        auto pid = ::fork();
+        require(pid >= 0, "fork standalone handoff fault probe");
+        if (pid == 0) {
+            triplebit::detail::recovery_test_hook = [](Stage phase) {
+                if (phase == Stage::CheckpointStaged) {
+                    std::istringstream old("<urn:a> <urn:p> <urn:old> .");
+                    std::istringstream now("<urn:a> <urn:p> <urn:new> .");
+                    auto result = Store::update_snapshot(*database, old, now, 1024 * 1024);
+                    if (result.deleted != 1 || result.inserted != 1) ::_exit(8);
+                }
+                if (phase == boundary) ::kill(::getpid(), SIGKILL);
+            };
+            try {
+                Store::checkpoint_with_timing(path, 1024 * 1024, Store::CheckpointPreparation::PinnedInputs);
+            } catch (...) {
+                ::_exit(9);
+            }
+            ::_exit(10);
+        }
+        int status = 0;
+        require(::waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL,
+                "standalone handoff reached the requested durability boundary");
+        require((read(path) != initial_base) == (target == Stage::CheckpointPublished) &&
+                run(Store::open_disk(path, 1024 * 1024), all) == run(after, all),
+                "either active lineage recovers the acknowledged lexical edits exactly");
+        const auto intact = read(handoff);
+        auto damaged = intact;
+        damaged.back() ^= 1;
+        write(handoff, damaged);
+        const auto active = read(path);
+        require_error([&] { Store::checkpoint(path, 1024 * 1024); }, "checkpoint rejects damaged handoff metadata");
+        require(read(path) == active && read(handoff) == damaged &&
+                run(Store::open_disk(path, 1024 * 1024), all) == run(after, all),
+                "malformed handoff cannot change the checkpoint and is irrelevant to readers");
+        write(handoff, intact);
+        std::istringstream discard("<urn:a> <urn:p> <urn:new> .");
+        require(Store::edit_snapshot(path, discard, Store::Edit::Delete, 1024 * 1024) == 1,
+                "delete the row acknowledged by the interrupted tail");
+        Store::checkpoint(path, 1024 * 1024);
+        require(!std::filesystem::exists(handoff) && std::filesystem::is_empty(wal) &&
+                run(Store::open_disk(path, 65536), all) == run(marker_only, all),
+                "recovery retires inactive lineages and does not resurrect the later deletion");
+    }
+}
+
+void standalone_checkpoint_rebase_is_bounded() {
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "bounded.tb";
+    const auto wal = std::filesystem::path(path.string() + ".wal");
+    build("<urn:base> <urn:p> <urn:value> .").save(path);
+    std::istringstream marker("<urn:prefix> <urn:p> <urn:value> .");
+    require(Store::edit_snapshot(path, marker, Store::Edit::Insert) == 1, "seed standalone checkpoint prefix");
+    static const std::filesystem::path* active;
+    active = &path;
+    triplebit::detail::recovery_test_hook = [](Stage phase) {
+        if (phase != Stage::CheckpointStaged) return;
+        for (unsigned i = 0; i < 257; ++i) {
+            std::istringstream row("<urn:append> <urn:p> <urn:value> .");
+            require(Store::edit_snapshot(*active, row, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete,
+                                         1024 * 1024) == 1, "acknowledge each edit in an oversized tail");
+        }
+    };
+    const auto result = Store::checkpoint_with_timing(path, 1024 * 1024, Store::CheckpointPreparation::PinnedInputs);
+    triplebit::detail::recovery_test_hook = nullptr;
+    require(result.wrote_snapshot && result.optimistic_retries == 1 && result.exclusive_retries == 0 &&
+            result.wal_segments == 258 && std::filesystem::is_empty(wal) &&
+            Store::open_disk(path, 65536).ask(parse("ASK { <urn:append> <urn:p> <urn:value> }")),
+            "too many suffix segments keep the guarded fallback without leaving a handoff");
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5133,6 +5225,8 @@ int main(int argc, char** argv) {
         checkpoints_allow_reads_and_preserve_concurrent_writes();
         standalone_checkpoint_pins_before_prepare();
         standalone_disk_edit_revalidates_before_consuming_input();
+        standalone_checkpoint_handoff_recovers();
+        standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
