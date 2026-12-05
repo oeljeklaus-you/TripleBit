@@ -881,18 +881,40 @@ WalHeader read_wal_header(Reader& input, std::uint64_t size, const Journal& jour
     return {canonical, batches};
 }
 
-// Rebind a validated immutable suffix to the staged base without re-encoding
-// the graph. The batch payloads carry lexical RDF, not base dictionary IDs.
-void rebind_managed_segment(const std::filesystem::path& source, const Journal& journal,
-                            std::uint64_t old_sequence, const std::filesystem::path& destination,
-                            std::string_view generation, std::uint64_t sequence,
-                            std::uint64_t& remaining) {
-    auto [original, size] = open_wal_segment(source);
-    if (size > remaining) invalid("managed WAL tail changed during publication");
-    remaining -= size;
-    Reader input(original.get(), size);
-    const auto [canonical, batches] = read_wal_header(input, size, journal, old_sequence);
-    if (!canonical) invalid("managed WAL tail must be canonical");
+// Rebind immutable suffixes to the staged base. Canonical WAL batches
+// contain lexical RDF only, so concatenating them preserves their edit order.
+void rebind_managed_segments(const std::filesystem::path& root, const Journal& journal,
+                             std::span<const std::string> sources, std::uint64_t old_sequence,
+                             const std::filesystem::path& destination, std::string_view generation,
+                             std::uint64_t sequence, std::uint64_t& remaining) {
+    std::uint64_t batches = 0;
+    // Keep the original fast path for one source. For a grouped suffix the
+    // bounded header pass establishes the final batch count before writing.
+    const auto checked = [&](Reader& input, std::uint64_t size, std::uint64_t seq) {
+        const auto header = read_wal_header(input, size, journal, seq);
+        if (!header.canonical) invalid("managed WAL tail must be canonical");
+        return header.batches;
+    };
+    const auto account = [&](std::uint64_t size) {
+        if (size > remaining) invalid("managed WAL tail changed during publication");
+        remaining -= size;
+    };
+    if (sources.size() > 1) {
+        auto allowance = remaining;
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            auto [file, size] = open_wal_segment(root / sources[i]);
+            if (size > allowance) invalid("managed WAL tail changed during publication");
+            allowance -= size;
+            Reader input(file.get(), size);
+            batches += checked(input, size, old_sequence + i);
+        }
+    }
+    auto [first, first_size] = open_wal_segment(root / sources.front());
+    account(first_size);
+    Reader first_input(first.get(), first_size);
+    const auto first_batches = checked(first_input, first_size, old_sequence);
+    if (sources.size() == 1) batches = first_batches;
+
     TemporaryPath temporary(parent_of(destination), generation);
     Descriptor fd(temporary.create(), "create rebased managed WAL transaction");
     auto file = stream(fd, "wb");
@@ -903,22 +925,37 @@ void rebind_managed_segment(const std::filesystem::path& source, const Journal& 
     out.number(sequence);
     out.number(batches);
     std::array<char, 8192> buffer{};
-    for (std::uint64_t i = 0; i < batches; ++i) {
-        const auto tag = input.number<std::uint8_t>();
-        if (tag != 1 && tag != 2) invalid("unknown WAL operation");
-        auto length = input.number<std::uint64_t>();
-        if (length == 0) invalid("empty WAL batch");
-        input.require(length);
-        out.number(tag);
-        out.number(length);
-        while (length > 0) {
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(length, buffer.size()));
-            input.bytes(buffer.data(), count);
-            out.bytes(buffer.data(), count);
-            length -= count;
+    const auto copy_batches = [&](Reader& input, std::uint64_t count) {
+        for (std::uint64_t i = 0; i < count; ++i) {
+            const auto tag = input.number<std::uint8_t>();
+            if (tag != 1 && tag != 2) invalid("unknown WAL operation");
+            auto length = input.number<std::uint64_t>();
+            if (length == 0) invalid("empty WAL batch");
+            input.require(length);
+            out.number(tag);
+            out.number(length);
+            while (length > 0) {
+                const auto part = static_cast<std::size_t>(std::min<std::uint64_t>(length, buffer.size()));
+                input.bytes(buffer.data(), part);
+                out.bytes(buffer.data(), part);
+                length -= part;
+            }
         }
+        input.finish(false);
+    };
+    if (first_batches > batches) invalid("managed WAL batch count changed during publication");
+    copy_batches(first_input, first_batches);
+    auto copied = first_batches;
+    for (std::size_t i = 1; i < sources.size(); ++i) {
+        auto [original, size] = open_wal_segment(root / sources[i]);
+        account(size);
+        Reader input(original.get(), size);
+        const auto count = checked(input, size, old_sequence + i);
+        if (count > batches - copied) invalid("managed WAL batch count changed during publication");
+        copy_batches(input, count);
+        copied += count;
     }
-    input.finish(false);
+    if (copied != batches) invalid("managed WAL batch count changed during publication");
     out.finish();
     sync_and_close(file);
     temporary.publish_new(destination);
@@ -2946,7 +2983,8 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         auto current = detail::read_pinned_dataset(root, reader);
         // Only bounded appends to the exact captured component chain can
         // survive compaction. All other changes retain the locked fallback.
-        constexpr std::size_t max_tail_segments = 32;
+        constexpr std::size_t group_after_segments = 32;
+        constexpr std::size_t max_tail_segments = 256;
         constexpr std::uint64_t max_tail_bytes = 1024 * 1024;
         std::size_t tail_segments = 0;
         std::uint64_t tail_bytes = 0;
@@ -3001,13 +3039,17 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 if (old_segments.size() == before.segments.size()) continue;
                 const detail::Journal source{root, detail::identity_generation(before.identity), before.identity, {}};
                 const auto generation = detail::identity_generation(entry.identity);
-                for (std::size_t i = before.segments.size(); i < old_segments.size(); ++i) {
+                const auto suffix = std::span(old_segments).subspan(before.segments.size());
+                for (std::size_t i = 0; i < suffix.size();) {
+                    const auto count = tail_segments > group_after_segments ? suffix.size() : std::size_t{1};
                     auto filename = "delta-" + current.component_stem(entry.identity, installed.size()) + ".txn";
                     auto delta = root / filename;
-                    detail::rebind_managed_segment(root / old_segments[i], source, i + 1, delta,
-                                                  generation, entry.segments.size() + 1, tail_remaining);
+                    detail::rebind_managed_segments(root, source, suffix.subspan(i, count),
+                                                    before.segments.size() + i + 1, delta, generation,
+                                                    entry.segments.size() + 1, tail_remaining);
                     installed.push_back(std::move(delta));
                     entry.segments.push_back(std::move(filename));
+                    i += count;
                 }
             }
             // Bind the replacement files durably before the single HEAD switch.

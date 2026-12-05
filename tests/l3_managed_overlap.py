@@ -70,6 +70,7 @@ def measure(args, scale, mode):
     query += f". {subject} {predicate} ?a . GRAPH {other} {{ {subject} {predicate} ?b }} }}"
     ready = [Event(), Event()]
     maintenance, checkpoint_finished, finished = Event(), Event(), Event()
+    publication_boundary = Event()
     epoch = clock()
 
     def read(url, idx):
@@ -114,6 +115,8 @@ def measure(args, scale, mode):
                 samples.append({"offset_ns": clock() - epoch, **stage})
                 if stage["phase"] == "started":
                     maintenance.set()
+                if stage["phase"] == "waiting_to_publish":
+                    publication_boundary.set()
             output = task.stdout.read()
             assert task.wait(timeout=5) == 0, (samples, output)
         end = clock() - epoch
@@ -133,6 +136,8 @@ def measure(args, scale, mode):
             assert maintenance.wait(60), "checkpoint never acquired the writer lock"
             samples = []
             for ordinal in range(1, args.commits + 1):
+                if ordinal == args.gate_ordinal:
+                    assert publication_boundary.wait(90), "checkpoint never finished staging"
                 old.write_text(row(ordinal - 1))
                 new.write_text(row(ordinal))
                 for attempt in range(1, 4):
@@ -182,6 +187,9 @@ def measure(args, scale, mode):
     result["commits_during_first_stage"] = sum(
         w["status"] == "committed" and mid <= w["start_ns"] + w["duration_ns"] <= initial_staging_end
         for w in writes)
+    if args.gate_ordinal:
+        assert result["commits_during_first_stage"] == args.gate_ordinal - 1, result
+        result["after_gate_attempts"] = [w for w in writes if w["version"] >= args.gate_ordinal]
     result_path = work / "samples.json"
     result_path.write_text(json.dumps(result, indent=2) + "\n")
     result["reopened_sha256"] = reopen(args.cli, work, db, data, args.commits)
@@ -219,12 +227,16 @@ if __name__ == "__main__":
     parser.add_argument("repo", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--commits", type=int, default=12)
+    parser.add_argument("--gate-ordinal", type=int, default=0,
+                        help="hold this transaction until the checkpoint reaches waiting_to_publish")
     parser.add_argument("--reads", type=int, default=8, help="minimum per client")
     parser.add_argument("--scales", type=int, nargs="+", default=[1000000, 10000000])
     parser.add_argument("--read-backend", choices=("eager", "disk"), default="disk")
     parser.add_argument("--checkpoint-timing", action="store_true", help="collect phase timings on supported builds")
     parser.add_argument("--write-modes", choices=("eager", "bounded"), nargs="+", default=["bounded"])
     args = parser.parse_args()
+    if args.gate_ordinal and not 2 <= args.gate_ordinal <= args.commits:
+        parser.error("--gate-ordinal must be between 2 and --commits")
     args.cli = (args.repo / "build/triplebit").resolve(strict=True)
     sys.path[:0] = [str(args.repo / "python"), str(args.repo / "tests")]
     args.output.mkdir()

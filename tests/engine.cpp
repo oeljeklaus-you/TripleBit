@@ -2674,9 +2674,9 @@ void managed_checkpoint_allows_concurrent_commits() {
     using namespace triplebit;
     using Phase = DatasetStore::CheckpointProgress::Phase;
     using namespace std::chrono_literals;
-    for (const unsigned suffix : {0U, 3U, 33U}) {
+    for (const unsigned suffix : {0U, 3U, 33U, 129U, 257U}) {
         const bool same_graph = suffix != 0;
-        const bool fallback = suffix > 32;
+        const bool fallback = suffix > 256;
         const TempDirectory temp;
         const auto root = temp.path / "dataset";
         Dataset initial(Store{});
@@ -2744,7 +2744,7 @@ void managed_checkpoint_allows_concurrent_commits() {
         require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
                 !pinned.ask(query), "checkpoint preserves the new commit and the old read snapshot");
         const auto info = DatasetStore::info(root);
-        require(info[0].wal_segments == (fallback ? 0U : suffix) &&
+        require(info[0].wal_segments == (fallback ? 0U : (suffix > 32 ? 1U : suffix)) &&
                 info[1].wal_segments == static_cast<std::size_t>(!same_graph),
                 "checkpoint compacts the prefix and retains only the rebound or unrelated tail");
         require(DatasetStore::verify(root) == 2 &&
@@ -2760,46 +2760,57 @@ void managed_checkpoint_rebound_tail_recovers() {
     using namespace triplebit;
     using detail::RecoveryStage;
     using Phase = DatasetStore::CheckpointProgress::Phase;
-    for (const auto stage : {RecoveryStage::DatasetBeforePublish, RecoveryStage::DatasetPublished}) {
-        const TempDirectory temp;
-        const auto root = temp.path / "dataset";
-        DatasetStore::create(root, Dataset(build("<urn:original> <urn:p> <urn:value> .")));
-        auto change = [&](Store::Edit op, const char* data) {
-            auto tx = DatasetStore::begin_graph_edits(root, 1024 * 1024);
-            std::istringstream triples(data);
-            tx.apply("", triples, op);
-            return tx.commit();
-        };
-        require(change(Store::Edit::Insert, "<urn:prefix> <urn:p> <urn:value> .").inserted == 1,
-                "crash fixture begins with a compactable prefix");
-        const auto pinned = DatasetStore::open_disk(root, 1024 * 1024);
-        crash_at(stage, [&] {
-            bool appended = false;
-            DatasetStore::checkpoint(root, 1024 * 1024, [&](const auto& event) {
-                if (event.phase != Phase::GraphStaged || appended) return;
-                const auto hook = detail::recovery_test_hook;
-                detail::recovery_test_hook = nullptr;
-                try {
-                    appended = change(Store::Edit::Delete, "<urn:original> <urn:p> <urn:value> .").deleted == 1;
-                } catch (...) {
+    for (const bool grouped : {false, true}) {
+        for (const auto stage : {RecoveryStage::DatasetBeforePublish, RecoveryStage::DatasetPublished}) {
+            const TempDirectory temp;
+            const auto root = temp.path / "dataset";
+            DatasetStore::create(root, Dataset(build("<urn:original> <urn:p> <urn:value> .")));
+            auto change = [&](Store::Edit op, const char* data) {
+                auto tx = DatasetStore::begin_graph_edits(root, 1024 * 1024);
+                std::istringstream triples(data);
+                tx.apply("", triples, op);
+                return tx.commit();
+            };
+            require(change(Store::Edit::Insert, "<urn:prefix> <urn:p> <urn:value> .").inserted == 1,
+                    "crash fixture begins with a compactable prefix");
+            const auto pinned = DatasetStore::open_disk(root, 1024 * 1024);
+            crash_at(stage, [&] {
+                bool appended = false;
+                DatasetStore::checkpoint(root, 1024 * 1024, [&](const auto& event) {
+                    if (event.phase != Phase::GraphStaged || appended) return;
+                    const auto hook = detail::recovery_test_hook;
+                    detail::recovery_test_hook = nullptr;
+                    try {
+                        if (grouped) {
+                            constexpr auto marker = "<urn:rebound-marker> <urn:p> <urn:value> .";
+                            for (unsigned i = 0; i < 16; ++i) {
+                                require(change(Store::Edit::Insert, marker).inserted == 1 &&
+                                        change(Store::Edit::Delete, marker).deleted == 1,
+                                        "grouped WAL fixture preserves alternating committed edits");
+                            }
+                        }
+                        appended = change(Store::Edit::Delete, "<urn:original> <urn:p> <urn:value> .").deleted == 1;
+                    } catch (...) {
+                        detail::recovery_test_hook = hook;
+                        throw;
+                    }
                     detail::recovery_test_hook = hook;
-                    throw;
-                }
-                detail::recovery_test_hook = hook;
+                });
             });
-        });
-        const auto original = parse("ASK { <urn:original> <urn:p> <urn:value> }");
-        const auto prefix = parse("ASK { <urn:prefix> <urn:p> <urn:value> }");
-        const auto reopened = DatasetStore::open_disk(root, 1024 * 1024);
-        require(pinned.ask(original) && reopened.ask(prefix) && !reopened.ask(original),
-                "acknowledged deletion survives either checkpoint publication boundary");
-        require(DatasetStore::health(root).wal_segments ==
-                    (stage == RecoveryStage::DatasetBeforePublish ? 2U : 1U),
-                "HEAD selects the entire old WAL or the correctly rebound suffix");
-        DatasetStore::vacuum(root);
-        const auto after_vacuum = DatasetStore::open_disk(root, 1024 * 1024);
-        require(pinned.ask(original) && after_vacuum.ask(prefix) && !after_vacuum.ask(original),
-                "vacuum preserves both the live rebound WAL and the pinned reader");
+            const auto original = parse("ASK { <urn:original> <urn:p> <urn:value> }");
+            const auto prefix = parse("ASK { <urn:prefix> <urn:p> <urn:value> }");
+            const auto reopened = DatasetStore::open_disk(root, 1024 * 1024);
+            const auto marker = parse("ASK { <urn:rebound-marker> <urn:p> <urn:value> }");
+            require(pinned.ask(original) && reopened.ask(prefix) && !reopened.ask(original) && !reopened.ask(marker),
+                    "acknowledged deletion survives either checkpoint publication boundary");
+            require(DatasetStore::health(root).wal_segments ==
+                        (stage == RecoveryStage::DatasetBeforePublish ? (grouped ? 34U : 2U) : 1U),
+                    "HEAD selects the entire old WAL or the correctly rebound suffix");
+            DatasetStore::vacuum(root);
+            const auto after_vacuum = DatasetStore::open_disk(root, 1024 * 1024);
+            require(pinned.ask(original) && after_vacuum.ask(prefix) && !after_vacuum.ask(original),
+                    "vacuum preserves both the live rebound WAL and the pinned reader");
+        }
     }
 }
 

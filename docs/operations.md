@@ -166,10 +166,12 @@ not the writer lock. Readers and transactions can proceed; vacuum refuses to
 run while the checkpoint pins its inputs. The writer lock is taken for
 validation and publication only. Unrelated committed graph changes stay in
 the new catalog. If the only changes to the compacted graphs are appends
-to their unchanged WAL chains, the checkpoint can retain up to 32 appended
+to their unchanged WAL chains, the checkpoint can retain up to 256 appended
 segments and 1 MiB of source WAL across those graphs. It installs the staged
 snapshots and rewrites that suffix for the new base generations, preserving
-operation order. The next checkpoint can compact these retained segments.
+operation order. Above 32 input segments, it groups the retained batches into
+one WAL file per affected graph. The next checkpoint can compact these
+retained segments.
 When the suffix exceeds either limit or a graph's base, identity, or blank
 mapping changes, the stale output is discarded and a single retry under
 the writer lock guarantees progress. A `retrying`
