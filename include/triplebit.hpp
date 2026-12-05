@@ -491,7 +491,7 @@ public:
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
     struct CheckpointProgress {
-        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete, Retrying, WaitingToPublish, Restaging };
+        enum class Phase { WaitingForLock, Started, GraphStaged, Publishing, Complete, Retrying, WaitingToPublish, Restaging, Deferred };
         Phase phase;
         std::size_t staged_graphs, total_graphs;
         std::string_view graph; // Only for GraphStaged; empty means the default graph.
@@ -521,6 +521,17 @@ public:
     static CheckpointTiming checkpoint_with_timing(
         const std::filesystem::path& directory, std::size_t graph_workspace = 0,
         const std::function<void(const CheckpointProgress&)>& observer = {});
+    // An opt-in deferred result keeps the committed catalog and WAL intact.
+    // The normal publication lock can still wait; this only skips rebuilding
+    // a snapshot under that lock. Retry later or run the default policy.
+    enum class CheckpointPolicy { EnsureProgress, NoLockedRebuild };
+    struct CheckpointResult {
+        CheckpointTiming timing;
+        bool deferred = false;
+    };
+    static CheckpointResult checkpoint_with_policy(
+        const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
+        const std::function<void(const CheckpointProgress&)>& observer = {});
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
@@ -536,7 +547,7 @@ public:
 private:
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
-                                       CheckpointTiming* timing);
+                                       CheckpointTiming* timing, bool* defer_on_conflict);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0);
 };

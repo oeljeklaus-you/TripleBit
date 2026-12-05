@@ -222,7 +222,7 @@ def checked(binary, root):
     count = len(graphs)
     stdout, events = compact("--memory-mib", "1", "--timing")
     timed = json.loads(stdout)
-    assert timed["compacted_graphs"] == count
+    assert timed["compacted_graphs"] == count and "deferred" not in timed
     attempt, = timed["attempts"]
     assert not attempt["locked_rebuild"] and attempt["staged_graphs"] == count
     assert 0 <= attempt["writer_wait_ns"] + attempt["writer_hold_ns"] <= timed["total_ns"]
@@ -245,6 +245,13 @@ def checked(binary, root):
     assert not run("dataset-checkpoint", "data", "--wal-only", "--memory-mib", "0", code=1, error="triplebit:")
     assert not run("dataset-checkpoint", "data", "--progress", "--progress", code=1, error="triplebit:")
     assert not run("dataset-checkpoint", "data", "--timing", "--timing", code=1, error="triplebit:")
+    assert not run("dataset-checkpoint", "data", "--wal-only", "--no-locked-rebuild",
+                   code=1, error="expected --wal-only")
+    assert not run("dataset-checkpoint", "data", "--no-locked-rebuild", "--no-locked-rebuild",
+                   code=1, error="triplebit:")
+    opted_in, opted_in_events = compact("--timing", "--no-locked-rebuild")
+    assert json.loads(opted_in)["deferred"] is False and opted_in_events == noop_events
+    assert run("dataset-checkpoint", "data", "--no-locked-rebuild") == "checkpointed\t0 graphs\n"
     timed_output, timed_noop = compact("--timing")
     timed = json.loads(timed_output)
     assert timed["compacted_graphs"] == 0 and len(timed["attempts"]) == 1

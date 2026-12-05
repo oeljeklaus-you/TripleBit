@@ -2975,22 +2975,29 @@ std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace,
                                      const std::function<void(const CheckpointProgress&)>& observer) {
-    return checkpoint_impl(directory, graph_workspace, observer, nullptr);
+    return checkpoint_impl(directory, graph_workspace, observer, nullptr, nullptr);
 }
 
 DatasetStore::CheckpointTiming DatasetStore::checkpoint_with_timing(
     const std::filesystem::path& directory, std::size_t graph_workspace,
     const std::function<void(const CheckpointProgress&)>& observer) {
-    CheckpointTiming timing;
+    return checkpoint_with_policy(directory, graph_workspace, CheckpointPolicy::EnsureProgress, observer).timing;
+}
+
+DatasetStore::CheckpointResult DatasetStore::checkpoint_with_policy(
+    const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
+    const std::function<void(const CheckpointProgress&)>& observer) {
+    CheckpointResult result;
     const auto start = detail::CheckpointClock::now();
-    timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &timing);
-    timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
-    return timing;
+    auto* defer = policy == CheckpointPolicy::NoLockedRebuild ? &result.deferred : nullptr;
+    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &result.timing, defer);
+    result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return result;
 }
 
 std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                           const std::function<void(const CheckpointProgress&)>& observer,
-                                          CheckpointTiming* timing) {
+                                          CheckpointTiming* timing, bool* defer_on_conflict) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -3196,6 +3203,11 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     if (oversized_tail) {
         notify(Phase::Restaging, 0, 0);
         if (const auto result = attempt(false)) return *result;
+    }
+    if (defer_on_conflict) {
+        *defer_on_conflict = true;
+        notify(Phase::Deferred, 0, 0);
+        return 0;
     }
     notify(Phase::Retrying, 0, 0);
     return attempt(true).value();

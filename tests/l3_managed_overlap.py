@@ -107,6 +107,8 @@ def measure(args, scale, mode):
             assert event.wait(30), "readers did not start"
         begin = clock() - epoch
         timing_flag = ["--timing"] if args.checkpoint_timing else []
+        if args.no_locked_rebuild:
+            timing_flag.append("--no-locked-rebuild")
         with subprocess.Popen([args.cli, "dataset-checkpoint", db, "--memory-mib", "64", "--progress", *timing_flag],
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as task:
             samples = []
@@ -118,12 +120,19 @@ def measure(args, scale, mode):
                 if stage["phase"] == "waiting_to_publish":
                     publication_boundary.set()
             output = task.stdout.read()
-            assert task.wait(timeout=5) == 0, (samples, output)
+            status = task.wait(timeout=5)
+            assert status == 0 or (args.no_locked_rebuild and status == 75), (status, samples, output)
         end = clock() - epoch
         outcome = {"start_ns": begin, "end_ns": end, "stages": samples}
         if args.checkpoint_timing:
             report = json.loads(output)
-            assert report["compacted_graphs"] == 2
+            deferred = status == 75
+            assert report["compacted_graphs"] == (0 if deferred else 2)
+            assert report.get("deferred", False) == deferred
+            if deferred:
+                assert samples[-1]["phase"] == "deferred"
+                assert all(not a["locked_rebuild"] and a["install_ns"] == a["catalog_publish_ns"] == 0
+                           for a in report["attempts"])
             assert len(report["attempts"]) == 1 + sum(x["phase"] in {"restaging", "retrying"} for x in samples)
             outcome["timing"] = report
         else:
@@ -180,8 +189,7 @@ def measure(args, scale, mode):
               "write": measures(writes), "write_overlap": measures([w for w in writes if overlap(w)]),
               "acknowledged_edits_per_sec": args.commits * 4e9 /
               (writes[-1]["start_ns"] + writes[-1]["duration_ns"] - writes[0]["start_ns"])}
-    initial_staging_end = next((x["offset_ns"] for x in obs["stages"] if x["phase"] == "waiting_to_publish"),
-                               next(x["offset_ns"] for x in obs["stages"] if x["phase"] == "publishing"))
+    initial_staging_end = next(x["offset_ns"] for x in obs["stages"] if x["phase"] == "waiting_to_publish")
     result["first_stage_ns"] = initial_staging_end - mid
     result["optimistic_restages"] = sum(x["phase"] == "restaging" for x in obs["stages"])
     result["checkpoint_retries"] = sum(x["phase"] == "retrying" for x in obs["stages"])
@@ -194,6 +202,13 @@ def measure(args, scale, mode):
     result_path = work / "samples.json"
     result_path.write_text(json.dumps(result, indent=2) + "\n")
     result["reopened_sha256"] = reopen(args.cli, work, db, data, args.commits)
+    if obs.get("timing", {}).get("deferred"):
+        retry = subprocess.run([args.cli, "dataset-checkpoint", db, "--memory-mib", "64", "--timing",
+                                "--no-locked-rebuild"], capture_output=True, text=True, check=True, timeout=120)
+        report = json.loads(retry.stdout)
+        assert not report["deferred"] and report["compacted_graphs"] == 2, report
+        assert reopen(args.cli, work, db, data, args.commits) == result["reopened_sha256"]
+        result["retry"] = report
     result_path.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: result[k] for k in ("mode", "read_backend", "input_edges", "read", "write",
                                             "acknowledged_edits_per_sec", "reopened_sha256")}), flush=True)
@@ -233,9 +248,13 @@ if __name__ == "__main__":
     parser.add_argument("--reads", type=int, default=8, help="minimum per client")
     parser.add_argument("--scales", type=int, nargs="+", default=[1000000, 10000000])
     parser.add_argument("--read-backend", choices=("eager", "disk"), default="disk")
+    parser.add_argument("--no-locked-rebuild", action="store_true",
+                        help="test deferral and quiet retry; implies --checkpoint-timing")
     parser.add_argument("--checkpoint-timing", action="store_true", help="collect phase timings on supported builds")
     parser.add_argument("--write-modes", choices=("eager", "bounded"), nargs="+", default=["bounded"])
     args = parser.parse_args()
+    if args.no_locked_rebuild:
+        args.checkpoint_timing = True
     if args.gate_ordinal and not 2 <= args.gate_ordinal <= args.commits:
         parser.error("--gate-ordinal must be between 2 and --commits")
     args.cli = (args.repo / "build/triplebit").resolve(strict=True)

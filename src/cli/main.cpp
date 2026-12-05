@@ -47,7 +47,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
@@ -259,12 +259,12 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
     return number;
 }
 
-enum class MaintenanceDetail { None, Timing, TimingAndProgress };
+enum class MaintenanceDetail { None, Timing, DatasetCheckpoint };
 
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0, graph_workspace = 0;
-    bool timing = false, progress = false;
+    bool timing = false, progress = false, no_locked_rebuild = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
@@ -283,8 +283,13 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             options.timing = true;
             continue;
         }
-        if (maintenance == MaintenanceDetail::TimingAndProgress && option == "--progress" && !options.progress) {
+        if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--progress" && !options.progress) {
             options.progress = true;
+            continue;
+        }
+        if (maintenance == MaintenanceDetail::DatasetCheckpoint &&
+            option == "--no-locked-rebuild" && !options.no_locked_rebuild) {
+            options.no_locked_rebuild = true;
             continue;
         }
         if (i + 1 == argc) throw std::invalid_argument("missing query option value");
@@ -661,6 +666,7 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     else if (event.phase == Phase::Retrying) phase = "retrying";
     else if (event.phase == Phase::Restaging) phase = "restaging";
     else if (event.phase == Phase::WaitingToPublish) phase = "waiting_to_publish";
+    else if (event.phase == Phase::Deferred) phase = "deferred";
     std::ostringstream line;
     line << "{\"phase\":\"" << phase << "\",\"staged_graphs\":" << event.staged_graphs
          << ",\"total_graphs\":" << event.total_graphs;
@@ -673,8 +679,9 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
     std::cerr << line.str();
 }
 
-void print_checkpoint_timing(const triplebit::DatasetStore::CheckpointTiming& t) {
+void print_checkpoint_timing(const triplebit::DatasetStore::CheckpointTiming& t, std::optional<bool> deferred) {
     std::cout << "{\"compacted_graphs\":" << t.compacted_graphs << ",\"total_ns\":" << t.total_ns
+              << (deferred ? (*deferred ? ",\"deferred\":true" : ",\"deferred\":false") : "")
               << ",\"attempts\":[";
     for (std::size_t i = 0; i < t.attempt_count; ++i) {
         const auto& a = t.attempts[i];
@@ -1122,14 +1129,24 @@ int main(int argc, char** argv) {
                 options.memory == 0 ? 64 * 1024 * 1024 : options.memory);
             std::cout << "compacted WAL\t" << count << " graphs\n";
         } else if (command == "dataset-checkpoint" && argc >= 3) {
-            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::TimingAndProgress);
+            const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
             // A closed observer pipe must not terminate a maintenance write.
             if (options.progress) std::signal(SIGPIPE, SIG_IGN);
             const std::function<void(const triplebit::DatasetStore::CheckpointProgress&)> observer =
                 options.progress ? checkpoint_progress : nullptr;
-            if (options.timing) {
-                print_checkpoint_timing(triplebit::DatasetStore::checkpoint_with_timing(
-                    argv[2], options.memory, observer));
+            if (options.timing || options.no_locked_rebuild) {
+                using Policy = triplebit::DatasetStore::CheckpointPolicy;
+                const auto result = triplebit::DatasetStore::checkpoint_with_policy(
+                    argv[2], options.memory,
+                    options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress, observer);
+                if (options.timing) print_checkpoint_timing(result.timing,
+                    options.no_locked_rebuild ? std::optional<bool>(result.deferred) : std::nullopt);
+                if (result.deferred) {
+                    if (!options.progress)
+                        std::cerr << "checkpoint deferred: dataset changed before publication; retry later\n";
+                    return 75; // Temporary failure; not an I/O error or an ordinary no-op.
+                }
+                if (!options.timing) std::cout << "checkpointed\t" << result.timing.compacted_graphs << " graphs\n";
             } else {
                 const auto count = triplebit::DatasetStore::checkpoint(argv[2], options.memory, observer);
                 std::cout << "checkpointed\t" << count << " graphs\n";

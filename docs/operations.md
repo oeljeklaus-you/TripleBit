@@ -189,6 +189,26 @@ progress; a failed command may append a non-JSON diagnostic and does not
 emit `complete`. The flag neither changes the lock scope nor reclaims old
 graph files.
 
+### Defer a full checkpoint rather than rebuild under the writer lock
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --memory-mib 64 --no-locked-rebuild --progress --timing
+```
+
+Use this opt-in mode when a maintenance job may wait for a quieter window.
+It still stages normally and may restage once for an oversized append-only
+suffix. If the checkpoint cannot publish without rebuilding under the
+writer lock, it discards the staged snapshots and exits with temporary
+failure status **75**. It does not publish a new catalog or remove committed
+WAL. With `--progress` the final phase is `deferred`, not `complete`. The
+opt-in timing JSON has a `deferred` boolean, including on a normal no-op.
+I/O and data errors are still hard failures.
+
+Retry after writes quiet down, or use the default command during a maintenance
+window if progress is required. Deferral can recur under sustained load.
+The mode does not set a deadline or make normal publication lock acquisition
+nonblocking, and it is not used together with `--wal-only`.
+
 ### Compact managed WAL without rewriting base snapshots
 
 ```sh

@@ -2674,8 +2674,11 @@ void managed_checkpoint_allows_concurrent_commits() {
     using namespace triplebit;
     using Phase = DatasetStore::CheckpointProgress::Phase;
     using namespace std::chrono_literals;
-    for (const auto& [suffix, fallback] : std::array<std::pair<unsigned, bool>, 6>{
-             {{0U, false}, {3U, false}, {33U, false}, {129U, false}, {257U, false}, {257U, true}}}) {
+    using Policy = DatasetStore::CheckpointPolicy;
+    struct Run { unsigned suffix; bool second_wave, no_locked_rebuild; };
+    for (const auto& [suffix, double_wave, no_locked_rebuild] : std::array<Run, 8>{
+             {{0U, false, false}, {3U, false, false}, {33U, false, false}, {129U, false, false},
+              {257U, false, false}, {257U, true, false}, {3U, false, true}, {257U, true, true}}}) {
         const bool same_graph = suffix != 0;
         const bool restage = suffix > 256;
         const TempDirectory temp;
@@ -2698,7 +2701,10 @@ void managed_checkpoint_allows_concurrent_commits() {
         auto staged = at_stage.get_future();
         auto resume = release.get_future();
         bool paused = false, second_wave = false;
-        unsigned retries = 0, restages = 0;
+        const bool deferred = double_wave && no_locked_rebuild;
+        const bool fallback = double_wave && !no_locked_rebuild;
+        unsigned retries = 0, restages = 0, deferrals = 0;
+        std::string last_writer_head;
         const auto append_wave = [&](const char* marker) {
             for (unsigned i = 0; i < suffix; ++i) {
                 if (edit("", marker, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete) != 1)
@@ -2707,14 +2713,18 @@ void managed_checkpoint_allows_concurrent_commits() {
             return true;
         };
         auto checkpoint = std::async(std::launch::async, [&] {
-            return DatasetStore::checkpoint_with_timing(root, 1024 * 1024, [&](const auto& event) {
+            return DatasetStore::checkpoint_with_policy(root, 1024 * 1024,
+                no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress, [&](const auto& event) {
                 if (event.phase == Phase::Retrying) ++retries;
                 if (event.phase == Phase::Restaging) ++restages;
+                if (event.phase == Phase::Deferred) ++deferrals;
                 if (event.phase != Phase::GraphStaged) return;
                 if (paused) {
-                    if (fallback && restages == 1 && retries == 0 && !second_wave)
+                    if (double_wave && restages == 1 && retries == 0 && !second_wave)
                         second_wave = std::async(std::launch::async, [&] {
-                            return append_wave("<urn:second> <urn:p> <urn:value> .");
+                            const auto success = append_wave("<urn:second> <urn:p> <urn:value> .");
+                            last_writer_head = read(root / "HEAD");
+                            return success;
                         }).get();
                     return;
                 }
@@ -2739,10 +2749,13 @@ void managed_checkpoint_allows_concurrent_commits() {
         release.set_value();
         require(writer.get() && completed_while_staged,
                 "a managed writer and reader finish before checkpoint publication");
-        const auto timing = checkpoint.get();
-        require(timing.compacted_graphs == 1 && retries == static_cast<unsigned>(fallback) &&
-                restages == static_cast<unsigned>(restage) && timing.attempt_count == 1 + restages + retries &&
-                !timing.attempts[0].locked_rebuild && second_wave == fallback,
+        const auto result = checkpoint.get();
+        const auto& timing = result.timing;
+        require(result.deferred == deferred && deferrals == static_cast<unsigned>(deferred) &&
+                timing.compacted_graphs == static_cast<unsigned>(!deferred) &&
+                retries == static_cast<unsigned>(fallback) && restages == static_cast<unsigned>(restage) &&
+                timing.attempt_count == 1 + restages + retries &&
+                !timing.attempts[0].locked_rebuild && second_wave == double_wave,
                 "over-limit append restages once before any lock-held fallback");
         const auto& first = timing.attempts[0];
         require(first.staged_graphs == 1 && first.encode_ns <= timing.total_ns &&
@@ -2752,6 +2765,11 @@ void managed_checkpoint_allows_concurrent_commits() {
             const auto& second = timing.attempts[1];
             require(first.install_ns == 0 && first.catalog_publish_ns == 0 && !second.locked_rebuild &&
                     second.staged_graphs == 1, "restage stays outside writer lock and discards stale output");
+            if (deferred) {
+                require(second.install_ns == 0 && second.catalog_publish_ns == 0 &&
+                        read(root / "HEAD") == last_writer_head,
+                        "opting out of the final locked rebuild preserves the exact committed HEAD");
+            }
             if (fallback) {
                 const auto& rebuild = timing.attempts[2];
                 require(second.install_ns == 0 && second.catalog_publish_ns == 0 && rebuild.locked_rebuild &&
@@ -2763,14 +2781,21 @@ void managed_checkpoint_allows_concurrent_commits() {
         const auto reopened = DatasetStore::open(root);
         require(reopened.ask(query) && reopened.ask(parse("ASK { <urn:initial> <urn:p> <urn:value> }")) &&
                 !pinned.ask(query) &&
-                reopened.ask(parse("ASK { <urn:second> <urn:p> <urn:value> }")) == fallback, "checkpoint preserves the new commit and the old read snapshot");
+                reopened.ask(parse("ASK { <urn:second> <urn:p> <urn:value> }")) == double_wave, "checkpoint preserves the new commit and the old read snapshot");
         const auto info = DatasetStore::info(root);
-        require(info[0].wal_segments == (restage ? 0U : (suffix > 32 ? 1U : suffix)) &&
+        require(info[0].wal_segments == (deferred ? 1U + 2 * suffix : restage ? 0U : (suffix > 32 ? 1U : suffix)) &&
                 info[1].wal_segments == static_cast<std::size_t>(!same_graph),
                 "checkpoint compacts the prefix and retains only the rebound or unrelated tail");
         require(DatasetStore::verify(root) == 2 &&
                 DatasetStore::open_disk(root, 1024 * 1024).ask(query),
                 "rebound WAL headers, checksums and ordered effects survive a fresh disk open");
+        if (deferred) {
+            const auto retry = DatasetStore::checkpoint_with_policy(root, 1024 * 1024, Policy::NoLockedRebuild);
+            require(!retry.deferred && retry.timing.compacted_graphs == 1 &&
+                    DatasetStore::info(root)[0].wal_segments == 0 &&
+                    dataset_contents(DatasetStore::open(root)) == dataset_contents(reopened),
+                    "the same policy can compact exact committed data after writers quiet down");
+        }
         for (const auto& entry : std::filesystem::directory_iterator(root))
             require(!entry.path().filename().string().starts_with(".triplebit-"),
                     "retry and success both clean their temporary snapshots");
