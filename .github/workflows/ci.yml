@@ -131,6 +131,17 @@ jobs:
           for group in subquery exists negation bind cast functions aggregates construct bindings project-expression grouping property-path; do
             python3 tests/w3c_query_results.py build/triplebit "$suite/../$group" --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           done
+      - name: Compare pinned W3C SHACL fixtures with Apache Jena
+        if: runner.os == 'Linux'
+        run: |
+          fixtures="$RUNNER_TEMP/shacl-w3c"
+          mkdir -p "$fixtures"
+          revision=bbd8296379a019802b014ccf8d8597089bf8354d
+          base="https://raw.githubusercontent.com/w3c/data-shapes/$revision/data-shapes-test-suite/tests/core/property"
+          for fixture in class-001 minCount-001 maxCount-001 datatype-ill-formed datatype-ill-formed-data datatype-ill-formed-shapes; do
+            curl -fsSL --retry 3 "$base/$fixture.ttl" -o "$fixtures/$fixture.ttl"
+          done
+          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures" --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
       - name: Compare managed CLI and HTTP formats with Jena TDB2
         if: runner.os == 'Linux'
         run: |

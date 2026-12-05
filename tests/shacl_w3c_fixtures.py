@@ -21,6 +21,39 @@ TERM = r'(?:<[^>]+>|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+)?)'
 FIELDS = re.compile(rf"sh:(focusNode|resultPath|sourceShape|sourceConstraintComponent|value)\s+({TERM})")
 
 
+SH = 'http://www.w3.org/ns/shacl#'
+XSD = 'http://www.w3.org/2001/XMLSchema#'
+TERM = r'(?:<[^>]+>|_:[^\s]+|"(?:[^"\\]|\\.)*"(?:\^\^<[^>]+>|@[a-zA-Z0-9-]+)?)'
+PROPERTIES = 'conforms|result|sourceShape|focusNode|resultPath|sourceConstraintComponent|value'
+REPORT_FIELD = re.compile(rf'^({TERM})\s+<{re.escape(SH)}({PROPERTIES})>\s+({TERM})\s+\.', re.M)
+
+
+def project_jena_report(nt):
+    subjects = {}
+    for subject, predicate, term in REPORT_FIELD.findall(nt):
+        if term.startswith('"'):
+            term = term.removesuffix(f'^^<{XSD}string>')
+        subjects.setdefault(subject, {}).setdefault(predicate, []).append(term)
+    root, = [fields for fields in subjects.values() if 'conforms' in fields]
+    status, = root['conforms']
+    assert status in {f'"true"^^<{XSD}boolean>', f'"false"^^<{XSD}boolean>'}
+    results = []
+    names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
+             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount')}
+    for result in root.get('result', ()):
+        r = subjects[result]
+        shape, = r['sourceShape']
+        focus, = r['focusNode']
+        path, = r['resultPath']
+        kind, = r['sourceConstraintComponent']
+        constraint = names[kind]
+        # Value is a required comparison field for the selected type
+        # cases, not a required field on cardinality report results.
+        value, = r['value'] if constraint in {'class', 'datatype'} else [None]
+        results.append((shape, focus, path, constraint, value))
+    return (status.startswith('"true"'), sorted(results))
+
+
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
@@ -67,13 +100,26 @@ def run(binary, prefixes, data, shapes, manifest):
         report = json.loads(result.stdout)
         assert not report["conforms"]
         actual = sorted((r["shape"], r["focus"], r["path"], r["constraint"], r.get("value")) for r in report["results"])
-        assert actual == expected(manifest, prefixes), (actual, expected(manifest, prefixes))
+        want = (False, expected(manifest, prefixes))
+    assert (report["conforms"], actual) == want, (actual, want)
+    return want
+
+
+def compare_jena(jena_home, shapes, data, want):
+    source = Path(__file__).with_name("ShaclReference.java")
+    run = subprocess.run(["java", "--class-path", str(jena_home / "lib" / "*"),
+                          source, shapes, data], capture_output=True, text=True, timeout=45)
+    assert run.returncode == 0, (run.returncode, run.stderr)
+    actual = project_jena_report(run.stdout)
+    assert actual == want, (data.name, actual, want)
+    print(f"{data.name}: Apache Jena agrees on conformance and {len(actual[1])} violations")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("fixtures", type=Path, help="W3C data-shapes-test-suite/tests/core/property")
+    parser.add_argument("--jena-home", type=Path, help="Extracted Apache Jena distribution")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -87,12 +133,16 @@ def main():
         shapes = "\n".join(block.strip() + "\n." for block in blocks
                            if block.strip().startswith((f"ex:{shape}\n", f"ex:{shape}-")))
         assert shapes.count("sh:path") == 1 and shapes.count("sh:property") == 1
-        run(args.binary, prefixes, data, shapes, manifest)
+        want = run(args.binary, prefixes, data, shapes, manifest)
+        if args.jena_home:
+            compare_jena(args.jena_home, d / fixture, d / fixture, want)
 
     prefixes, manifest = source(d, "datatype-ill-formed.ttl")
     more, data = source(d, "datatype-ill-formed-data.ttl")
     shape_prefixes, shapes = source(d, "datatype-ill-formed-shapes.ttl")
-    run(args.binary, prefixes | more | shape_prefixes, data, shapes, manifest)
+    want = run(args.binary, prefixes | more | shape_prefixes, data, shapes, manifest)
+    if args.jena_home:
+        compare_jena(args.jena_home, d / "datatype-ill-formed-shapes.ttl", d / "datatype-ill-formed-data.ttl", want)
     print("Four pinned W3C SHACL cases agree on conformance, focus, source shape, path, kind and value")
 
 
