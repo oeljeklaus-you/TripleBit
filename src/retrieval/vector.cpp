@@ -351,6 +351,13 @@ ManagedVectorIndex ManagedVectorIndex::open(const std::filesystem::path& dataset
     return open_at(path, DatasetStore::committed_version(dataset));
 }
 
+ManagedIndexStatus ManagedVectorIndex::status(const std::filesystem::path& dataset, const std::filesystem::path& path) {
+    auto version = DatasetStore::committed_version(dataset);
+    auto sidecar = open_at(path, {});
+    return {std::move(version), std::move(sidecar.version_), std::move(sidecar.graph_), std::move(sidecar.predicate_),
+            sidecar.index().size(), sidecar.index().dimensions(), !sidecar.coverage_.empty()};
+}
+
 ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path,
                                                std::optional<std::string_view> expected_version) {
     const auto data = read_verified(path, "TBVECT0", "vector");

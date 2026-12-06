@@ -248,6 +248,13 @@ ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, co
     return open_at(path, DatasetStore::committed_version(dataset));
 }
 
+ManagedIndexStatus ManagedTextIndex::status(const std::filesystem::path& dataset, const std::filesystem::path& path) {
+    auto version = DatasetStore::committed_version(dataset);
+    auto sidecar = open_at(path, {});
+    return {std::move(version), std::move(sidecar.version_), std::move(sidecar.graph_), std::move(sidecar.predicate_),
+            sidecar.index().size(), 0, !sidecar.coverage_.empty()};
+}
+
 ManagedTextIndex ManagedTextIndex::open_at(const std::filesystem::path& path,
                                            std::optional<std::string_view> expected_version) {
     const auto data = read_verified(path, "TBTEXT0", "text");

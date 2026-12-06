@@ -40,6 +40,15 @@ private:
     std::shared_ptr<const Impl> index_;
 };
 
+// Read-only validation against a captured committed catalog. A stale sidecar
+// can be inspected but cannot be used to search that catalog.
+struct ManagedIndexStatus {
+    std::string dataset_version, index_version, graph, predicate;
+    std::size_t entries, dimensions;
+    bool has_wal_coverage;
+    bool current() const { return dataset_version == index_version; }
+};
+
 // Verified persisted exact rows and approximate tree for one managed graph.
 class ManagedVectorIndex {
 public:
@@ -47,6 +56,7 @@ public:
                                     std::string predicate, std::string graph = {});
     static ManagedVectorIndex refresh(const std::filesystem::path& dataset, const std::filesystem::path& previous,
                                       const std::filesystem::path& output, std::size_t* changed_subjects = nullptr);
+    static ManagedIndexStatus status(const std::filesystem::path& dataset, const std::filesystem::path& index);
     static ManagedVectorIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
     const VectorIndex& index() const { return index_; }
     const std::string& version() const { return version_; }
@@ -104,6 +114,7 @@ class ManagedTextIndex {
 public:
     static ManagedTextIndex build(const std::filesystem::path& dataset, const std::filesystem::path& output,
                                   std::string graph = {}, std::string predicate = {});
+    static ManagedIndexStatus status(const std::filesystem::path& dataset, const std::filesystem::path& index);
     static ManagedTextIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
     // Refresh only subjects in a verified appended WAL suffix; the original
     // file is untouched. The output is a new sidecar for the pinned catalog.

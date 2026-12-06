@@ -410,6 +410,17 @@ def checked(binary, root):
     (root / "legacy.text").write_bytes(legacy + hashlib.sha256(legacy).hexdigest().encode())
     assert run("dataset-text-search", "refresh-text", "legacy.text", "turbine") == run(
         "dataset-text-search", "refresh-text", "v1.text", "turbine")
+    def index_status(dataset, kind, name):
+        return json.loads(run("dataset-index-status", dataset, kind, name))
+
+    text_current = index_status("refresh-text", "text", "v1.text")
+    assert text_current == {
+        "kind": "text", "state": "current", "dataset_version": text_current["index_version"],
+        "index_version": text_current["index_version"], "graph": "<urn:docs>", "predicate": "<urn:label>",
+        "entries": 3, "dimensions": None, "has_wal_coverage": True,
+    }
+    text_legacy = index_status("refresh-text", "text", "legacy.text")
+    assert text_legacy == {**text_current, "has_wal_coverage": False}
     assert not run("dataset-text-refresh", "refresh-text", "legacy.text", "not-created.text",
                    code=4, error="no WAL coverage")
     run("dataset-update", "refresh-text", "-", data='''DELETE DATA { GRAPH <urn:docs> {
@@ -423,6 +434,11 @@ def checked(binary, root):
        <urn:c> <urn:label> "new turbine final"@en .
     } }''')
     refreshed = json.loads(run("dataset-text-refresh", "refresh-text", "v1.text", "v2.text"))
+    assert index_status("refresh-text", "text", "v1.text") == {
+        **text_current, "state": "stale", "dataset_version": refreshed["version"],
+    }
+    text_rebuilt = index_status("refresh-text", "text", "v2.text")
+    assert text_rebuilt["state"] == "current" and text_rebuilt["entries"] == 3
     assert refreshed["changed_subjects"] == 3 and refreshed["documents"] == 3
     assert (root / "v1.text").read_bytes() == initial_bytes
     run("dataset-text-index", "refresh-text", "v2-rebuild.text", *args_text)
@@ -466,6 +482,12 @@ def checked(binary, root):
     assert original_vector["vectors"] == 33 and original_vector["dimensions"] == 3
     assert original_vector["graph"] == "<urn:vectors>"
     assert json.loads(run(*vector_build, "same.tbvec", *scope_vector)) == original_vector
+    vector_current = index_status("persisted-vector", "vector", "old.tbvec")
+    assert vector_current == {
+        "kind": "vector", "state": "current", "dataset_version": original_vector["version"],
+        "index_version": original_vector["version"], "graph": "<urn:vectors>", "predicate": "<urn:vec>",
+        "entries": 33, "dimensions": 3, "has_wal_coverage": True,
+    }
     raw_vector = (root / "old.tbvec").read_bytes()
     assert raw_vector == (root / "same.tbvec").read_bytes()
     assert not run(*vector_build, "old.tbvec", *scope_vector, code=1, error="publish new index")
@@ -500,8 +522,17 @@ def checked(binary, root):
     root_left = pos + 4 * n_vec + 4 + 8
     struct.pack_into("<I", tampered, root_left, 0xffff_ffff)
     (root / "bad-tree.tbvec").write_bytes(tampered + hashlib.sha256(tampered).hexdigest().encode())
+    assert not run("dataset-index-status", "persisted-vector", "vector", "bad-tree.tbvec",
+                   code=1, error="invalid persisted vector index")
+    assert not run("dataset-index-status", "persisted-vector", "text", "old.tbvec",
+                   code=1, error="invalid persisted text index")
+    assert not run("dataset-index-status", "persisted-vector", "unknown", "old.tbvec",
+                   code=1, error="index kind must be text or vector")
     assert not run(*vector_search, "bad-tree.tbvec", "[1,0,0]", code=1, error="invalid persisted vector index")
     assert json.loads(run(*vector_build, "empty.tbvec", "<urn:vec>"))["vectors"] == 0
+    assert index_status("persisted-vector", "vector", "empty.tbvec") == {
+        **vector_current, "graph": None, "entries": 0, "dimensions": 0,
+    }
     assert not run(*vector_search, "empty.tbvec", "[1,0,0]")
     run("dataset-update", "persisted-vector", "-", data=(
         f'INSERT DATA {{ GRAPH <urn:vectors> {{ <urn:new> <urn:vec> "[1,0,0]"^^{json_type} }} }}'))
@@ -518,6 +549,12 @@ def checked(binary, root):
         INSERT DATA {{ GRAPH <urn:vectors> {{ <urn:v01> <urn:vec> "[0,1,0]"^^{json_type} . }} }}
     """)
     refreshed_vector = json.loads(run(*vector_refresh, "old.tbvec", "updated.tbvec"))
+    assert index_status("persisted-vector", "vector", "old.tbvec") == {
+        **vector_current, "state": "stale", "dataset_version": refreshed_vector["version"],
+    }
+    assert index_status("persisted-vector", "vector", "updated.tbvec") == {
+        **vector_current, "dataset_version": refreshed_vector["version"], "index_version": refreshed_vector["version"],
+    }
     assert refreshed_vector["changed_subjects"] == 3 and refreshed_vector["vectors"] == 33
     assert refreshed_vector["dimensions"] == 3
     assert (root / "old.tbvec").read_bytes() == raw_vector

@@ -188,6 +188,27 @@ result row counts, dimension, and the published version.
 Until both sidecars have caught up, hybrid queries reject a mixed
 version. Automatic refresh and the judged 100K evaluation remain separate.
 
+## Inspecting and verifying sidecars
+
+```sh
+triplebit dataset-index-status data text labels.tbtext
+triplebit dataset-index-status data vector vectors.tbvec
+```
+
+The read-only command validates the entire sidecar checksum and format
+before emitting JSON. `current` means it matches the catalog captured at
+the start of inspection; `stale` is a valid file for a different catalog.
+A missing, corrupt or wrong-kind file fails rather than looking stale.
+The report shows both versions, graph, predicate, record count, optional
+vector dimension and whether the file contains WAL coverage metadata.
+That flag describes the format, not whether the present WAL still
+permits a refresh. Inspection does not change anything and is not a
+preflight authorization to search a stale file.
+
+After a refresh or full rebuild to a fresh filename, check that both
+sidecars are current for the same graph and compare a representative
+query. Keep old files for readers already holding the old committed view.
+
 ## Persisted managed hybrid retrieval
 
 ```sh

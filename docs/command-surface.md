@@ -49,6 +49,7 @@ fixture that exercises all the commands below.
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | Rank lexical and vector hits on a captured single graph, with optional filtering and bounded expansion. |
 | `dataset-hybrid-search` | `triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0]' alpha` | Reuse both sidecars, filter and return evidence from one managed catalog and graph. |
 | `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | BM25 over literal statements in a captured single graph. |
+| `dataset-index-status` | `triplebit dataset-index-status data text labels.tbtext` | Verify an index file and inspect its graph, shape and freshness without serving it. |
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | Build a new immutable text index for one committed managed graph. |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | Search the saved BM25 postings for the current dataset version. |
 | `dataset-text-refresh` | `triplebit dataset-text-refresh data old.tbtext new.tbtext` | Refresh changed text subjects from an append-only WAL suffix. |

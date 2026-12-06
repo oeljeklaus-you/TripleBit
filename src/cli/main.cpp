@@ -62,6 +62,7 @@ void usage(std::ostream& out) {
         << "    [--filter <query.rq>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
         << "    [--expand <iri>] [--depth N] [--edges N]\n"
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
+        << "  triplebit dataset-index-status <dataset-dir> <text|vector> <index-file>\n"
         << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
         << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
         << "  triplebit dataset-text-refresh <dataset-dir> <previous-index> <new-index-file>\n"
@@ -1334,6 +1335,31 @@ int main(int argc, char** argv) {
                     std::cout << "edge\t" << hit.resource << '\t' << edge.depth << '\t' << edge.subject
                               << '\t' << edge.predicate << '\t' << edge.object << '\n';
             }
+        } else if (command == "dataset-index-status" && argc == 5) {
+            const std::string_view kind = argv[3];
+            if (kind != "text" && kind != "vector") throw std::invalid_argument("index kind must be text or vector");
+            const auto status = kind == "text" ? triplebit::ManagedTextIndex::status(argv[2], argv[4])
+                                               : triplebit::ManagedVectorIndex::status(argv[2], argv[4]);
+            const auto nullable = [](std::string_view value) {
+                if (value.empty()) std::cout << "null";
+                else json_string(std::cout, value);
+            };
+            std::cout << "{\"kind\":";
+            json_string(std::cout, kind);
+            std::cout << ",\"state\":";
+            json_string(std::cout, status.current() ? "current" : "stale");
+            std::cout << ",\"dataset_version\":";
+            json_string(std::cout, status.dataset_version);
+            std::cout << ",\"index_version\":";
+            json_string(std::cout, status.index_version);
+            std::cout << ",\"graph\":";
+            nullable(status.graph);
+            std::cout << ",\"predicate\":";
+            nullable(status.predicate);
+            std::cout << ",\"entries\":" << status.entries << ",\"dimensions\":";
+            if (kind == "text") std::cout << "null";
+            else std::cout << status.dimensions;
+            std::cout << ",\"has_wal_coverage\":" << (status.has_wal_coverage ? "true" : "false") << "}\n";
         } else if (command == "dataset-text-index" && argc >= 4) {
             std::optional<std::string> graph, predicate;
             for (int i = 4; i < argc; i += 2) {
