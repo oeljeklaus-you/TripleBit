@@ -116,5 +116,7 @@ verified, and do not trade durability for throughput.
 [Graph-scoped raw edits](operations.md#concurrent-managed-graph-edits) allow
 writers to prepare disjoint existing graphs concurrently and commit without an
 unrelated-graph conflict. Overlapping graph versions still conflict; general
-read/write transactions require the original catalog. Durable publication
+read/write transactions require the original catalog. Raw edits encode and sync the staged WAL before taking the writer lock.
+The engine regression pauses one writer there while another graph commits,
+and checks recovery and vacuum after interruption. Durable publication
 remains serialized. Sustained throughput and admission remain separate gates.
