@@ -1,3 +1,4 @@
+#include <set>
 #include <triplebit.hpp>
 #include <triplebit_search.hpp>
 #include "../rdf/rdf_value.hpp"
@@ -62,6 +63,8 @@ void usage(std::ostream& out) {
         << "    [--filter <query.rq>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
         << "    [--expand <iri>] [--depth N] [--edges N]\n"
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
+        << "  triplebit dataset-retrieve <dataset-dir> <text-index> <vector-index> <graph-iri|-> <json-array|-> <text>\n"
+        << "      [--limit <N>] [--candidates <N>] [--vector-budget <N>] [--expand '<iri>'] [--edges <N>] [--depth <N>] [--filter <query-file>]\n"
         << "  triplebit dataset-index-status <dataset-dir> <text|vector> <index-file>\n"
         << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
         << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
@@ -1335,6 +1338,97 @@ int main(int argc, char** argv) {
                     std::cout << "edge\t" << hit.resource << '\t' << edge.depth << '\t' << edge.subject
                               << '\t' << edge.predicate << '\t' << edge.object << '\n';
             }
+        } else if (command == "dataset-retrieve" && argc >= 8) {
+            const auto graph = std::string_view(argv[5]) == "-" ? std::string_view{} : std::string_view(argv[5]);
+            const std::string_view vector_arg = argv[6], text = argv[7];
+            if (vector_arg.size() > 131072) throw std::invalid_argument("evidence vector input exceeds byte limit");
+            triplebit::HybridOptions opts;
+            std::optional<triplebit::Query> filter;
+            const std::string_view keys[] = {"--limit", "--candidates", "--vector-budget", "--edges", "--depth",
+                                             "--expand", "--filter"};
+            std::set<std::string_view> seen;
+            for (int i = 8; i < argc; i += 2) {
+                const std::string_view key = argv[i];
+                if (i + 1 == argc || !seen.insert(key).second || std::find(std::begin(keys), std::end(keys), key) == std::end(keys))
+                    throw std::invalid_argument("missing, duplicate or unknown evidence option");
+                const std::string_view value = argv[i + 1];
+                if (key == "--expand") opts.expand_predicate = value;
+                else if (key == "--filter") {
+                    with_input(value, [&](std::istream& input) { filter = triplebit::parse_query(input); });
+                    opts.filter = &*filter;
+                } else {
+                    const auto n = value == "0" ? 0 : number_option(value, 100000, "expected bounded evidence size");
+                    if (key == "--limit") opts.limit = n;
+                    else if (key == "--candidates") opts.candidates = n;
+                    else if (key == "--vector-budget") opts.vector_budget = n;
+                    else if (key == "--edges") opts.edges = n;
+                    else opts.depth = n;
+                }
+            }
+            const auto vector = vector_arg == "-" ? std::vector<float>{} : triplebit::parse_vector(vector_arg);
+            const auto index = triplebit::ManagedHybridIndex::open(argv[2], argv[3], argv[4]);
+            const auto result = index.retrieve(graph, text, vector, opts);
+            const auto put = [](std::string_view value) { json_string(std::cout, value); };
+            const auto maybe_string = [&](const std::optional<std::string>& value) {
+                if (value) put(*value); else std::cout << "null";
+            };
+            const auto maybe_offset = [](const std::optional<std::size_t>& value) {
+                if (value) std::cout << *value; else std::cout << "null";
+            };
+            const auto edge_json = [&](const triplebit::GraphEvidence& edge) {
+                std::cout << "{\"subject\":";
+                put(edge.subject);
+                std::cout << ",\"predicate\":";
+                put(edge.predicate);
+                std::cout << ",\"object\":";
+                put(edge.object);
+                std::cout << ",\"depth\":" << edge.depth << '}';
+            };
+            std::cout << std::setprecision(17) << "{\"version\":";
+            put(result.version);
+            std::cout << ",\"graph\":";
+            if (result.graph.empty()) std::cout << "null"; else put(result.graph);
+            std::cout << ",\"hits\":[";
+            bool comma = false;
+            for (const auto& item : result.hits) {
+                if (comma) std::cout << ',';
+                comma = true;
+                const auto& hit = item.ranked;
+                const auto& source = item.source;
+                std::cout << "{\"resource\":";
+                put(hit.resource);
+                std::cout << ",\"score\":" << hit.score << ",\"text_rank\":" << hit.text_rank
+                          << ",\"vector_rank\":" << hit.vector_rank << ",\"cosine\":";
+                if (hit.vector_rank) std::cout << hit.cosine; else std::cout << "null";
+                std::cout << ",\"text\":";
+                if (hit.text) edge_json({hit.resource, hit.text->predicate, hit.text->literal, 0});
+                else std::cout << "null";
+                std::cout << ",\"embedding\":";
+                if (hit.embedding) edge_json(*hit.embedding); else std::cout << "null";
+                std::cout << ",\"edges\":[";
+                for (std::size_t i = 0; i < hit.graph.size(); ++i) {
+                    if (i) std::cout << ',';
+                    edge_json(hit.graph[i]);
+                }
+                std::cout << "],\"source\":{\"state\":";
+                put(source.state);
+                std::cout << ",\"reason\":";
+                if (source.reason.empty()) std::cout << "null"; else put(source.reason);
+                std::cout << ",\"document\":";
+                maybe_string(source.document);
+                std::cout << ",\"revision\":";
+                maybe_string(source.revision);
+                std::cout << ",\"representation\":";
+                maybe_string(source.representation);
+                std::cout << ",\"start\":";
+                maybe_offset(source.start);
+                std::cout << ",\"end\":";
+                maybe_offset(source.end);
+                std::cout << ",\"quote\":";
+                maybe_string(source.quote);
+                std::cout << "}}";
+            }
+            std::cout << "]}\n";
         } else if (command == "dataset-index-status" && argc == 5) {
             const std::string_view kind = argv[3];
             if (kind != "text" && kind != "vector") throw std::invalid_argument("index kind must be text or vector");

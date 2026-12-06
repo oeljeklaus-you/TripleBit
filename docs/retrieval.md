@@ -344,3 +344,40 @@ A separate small controlled Linux process-interruption test killed each
 refresh before the final link: it left the prior file unchanged and the
 successor absent, then a retry produced a readable pair. A held older
 C++ reader retained its original evidence across refresh and checkpoint.
+
+## Versioned evidence retrieval (local C++ and CLI)
+
+```sh
+triplebit dataset-retrieve data text.tbtext vec.tbvec '<urn:docs>' '[1,0]' 'pump bearing' \
+  --limit 5 --filter eligible.rq --expand '<urn:related>' --depth 2
+```
+
+Use `-` as the graph argument for the default graph, or provide the
+exact named graph RDF IRI. Both sidecars must be for that graph and the
+same captured committed catalog, including lexical-only (`-` vector)
+or dense-only (empty text) calls. Empty or unmatched queries return no
+hits. Local eligibility is a read-only SELECT of `?resource` applied
+before ranking. Expansion is off without an explicit predicate; included
+triples are original RDF terms scoped to the result graph. Limits:
+32 results, 128 ranking candidates, 16 graph edges per result, depth 2,
+8,192 query text bytes, 4,096 vector dimensions and 100,000 nonzero
+approximate candidates. No query writes or third-party model calls.
+
+Each hit may declare one `urn:triplebit:evidence:representation` IRI
+and optional `...:start` and `...:end` nonnegative integer offsets.
+Treat the representation IRI as immutable: use a new IRI for a new
+document revision. Within the same graph, the representation declares
+one `...:document` IRI, `...:revision` nonempty string, and `...:content`
+string or language-tagged literal. Offsets count Unicode scalar values,
+zero-based and end-exclusive; they are not UTF-8 bytes, UTF-16 code units
+or grapheme clusters. The engine returns only the validated span as
+`source.quote`. Inputs are limited to a 1 MiB encoded content literal
+and 4,096 quoted scalars. No metadata is inferred from graph name,
+embedding, or neighboring graphs. `source.state` distinguishes
+`complete`, `partial`, `missing`, and `invalid`, with an explicit
+reason for missing, ambiguous or inconsistent provenance. An unchanged
+quote in a new representation still belongs to the new revision.
+
+This CLI/C++ evidence contract is local. The HTTP route, Python client,
+and associated service cancellation/response budget are separate A1
+delivery steps.

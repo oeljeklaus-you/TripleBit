@@ -690,6 +690,76 @@ def checked(binary, root):
     assert lexical.startswith("hit\t<urn:B>\t") and "vector\t" not in lexical
     assert dense_only.startswith("hit\t<urn:B>\t") and "text\t" not in dense_only
 
+    # A1: two graphs share IDs but must never lend one another source metadata.
+    run("dataset-create", "evidence")
+    ev = "urn:triplebit:evidence:"
+    run("dataset-update", "evidence", "-", data=f'''PREFIX e: <{ev}>
+      INSERT DATA {{
+        GRAPH <urn:scopeA> {{
+          <urn:hit> <urn:label> "pump bearing" ; <urn:vec> "[1,0]"^^{json_type} ;
+              <urn:eligible> <urn:yes> ; <urn:related> <urn:joint> ;
+              e:representation <urn:repA> ; e:start 3 ; e:end 5 .
+          <urn:missing> <urn:label> "pump bearing" ; <urn:vec> "[0,1]"^^{json_type} .
+          <urn:bad> <urn:label> "pump bearing" ; e:representation <urn:repA> ; e:start 3 ; e:end 999 .
+          <urn:partial> <urn:label> "pump bearing" ; e:representation <urn:repA> .
+          <urn:duplicate> <urn:label> "pump bearing" ; e:representation <urn:repA>, <urn:repB> .
+          <urn:repA> e:document <urn:doc> ; e:revision "r1" ; e:content "😀前缀泵轴后文"@zh .
+        }}
+        GRAPH <urn:scopeB> {{
+          <urn:hit> <urn:label> "pump bearing" ; <urn:vec> "[1,0]"^^{json_type} ;
+              e:representation <urn:repA> ; e:start 3 ; e:end 5 .
+          <urn:repA> e:document <urn:other> ; e:revision "private-other" ; e:content "😀前缀别的后文" .
+        }}
+      }}''')
+    run("dataset-text-index", "evidence", "source-a.text", "--graph", "<urn:scopeA>", "--predicate", "<urn:label>")
+    run("dataset-vector-index", "evidence", "source-a.vec", "<urn:vec>", "--graph", "<urn:scopeA>")
+    run("dataset-text-index", "evidence", "source-b.text", "--graph", "<urn:scopeB>", "--predicate", "<urn:label>")
+    run("dataset-vector-index", "evidence", "source-b.vec", "<urn:vec>", "--graph", "<urn:scopeB>")
+    (root / "evidence-filter.rq").write_text("SELECT ?resource { ?resource <urn:eligible> <urn:yes> }")
+    evidence_base = ("dataset-retrieve", "evidence", "source-a.text", "source-a.vec", "<urn:scopeA>")
+    ev_options = ("--filter", "evidence-filter.rq", "--expand", "<urn:related>", "--limit", "1",
+                  "--candidates", "1", "--vector-budget", "1", "--edges", "1")
+    old_ev = json.loads(run(*evidence_base, "[1,0]", "pump", *ev_options))
+    one, = old_ev["hits"]
+    assert old_ev["graph"] == "<urn:scopeA>" and one["resource"] == "<urn:hit>"
+    assert one["text"]["object"] == '"pump bearing"' and "^^" in one["embedding"]["object"]
+    assert one["edges"] == [{"subject": "<urn:hit>", "predicate": "<urn:related>", "object": "<urn:joint>", "depth": 1}]
+    expected = dict(state="complete", reason=None, document="<urn:doc>", revision="r1", representation="<urn:repA>",
+                    start=3, end=5, quote="泵轴")
+    assert one["source"] == expected
+    sources = {h["resource"]: h["source"] for h in json.loads(run(*evidence_base, "-", "pump"))["hits"]}
+    assert sources["<urn:missing>"]["state"] == "missing" and sources["<urn:missing>"]["quote"] is None
+    assert sources["<urn:bad>"]["state"] == "invalid" and sources["<urn:bad>"]["reason"] == "invalid_span"
+    assert sources["<urn:partial>"]["state"] == "partial" and sources["<urn:partial>"]["reason"] == "no_span"
+    assert sources["<urn:duplicate>"]["reason"] == "invalid_representation"
+    assert json.loads(run(*evidence_base, "-", "nonexistent"))["hits"] == []
+    assert not run("dataset-retrieve", "evidence", "source-a.text", "source-a.vec", "<urn:scopeB>", "-", "pump",
+                   code=1, error="requested evidence graph")
+    assert not run("dataset-retrieve", "evidence", "source-a.text", "source-b.vec", "<urn:scopeA>", "-", "pump",
+                   code=1, error="must index the same graph")
+    assert not run(*evidence_base, "-", "pump", "--limit", "33", code=1, error="retrieval limits")
+    other = json.loads(run("dataset-retrieve", "evidence", "source-b.text", "source-b.vec", "<urn:scopeB>", "-", "pump"))
+    assert other["hits"][0]["source"] == {**expected, "document": "<urn:other>", "revision": "private-other", "quote": "别的"}
+    # Same quote after a version change is still a distinct citation.
+    run("dataset-update", "evidence", "-", data=f'''PREFIX e: <{ev}>
+      DELETE DATA {{ GRAPH <urn:scopeA> {{
+        <urn:hit> e:representation <urn:repA> .
+        <urn:missing> <urn:label> "pump bearing" .
+      }} }};
+      INSERT DATA {{ GRAPH <urn:scopeA> {{
+        <urn:hit> e:representation <urn:repA2> .
+        <urn:repA2> e:document <urn:doc> ; e:revision "r2" ; e:content "😺新篇泵轴新文"@zh .
+      }} }}''')
+    assert not run(*evidence_base, "-", "pump", code=4, error="text index is stale")
+    run("dataset-text-refresh", "evidence", "source-a.text", "source-next.text")
+    assert not run("dataset-retrieve", "evidence", "source-next.text", "source-a.vec", "<urn:scopeA>", "-", "pump",
+                   code=4, error="vector index is stale")
+    run("dataset-vector-refresh", "evidence", "source-a.vec", "source-next.vec")
+    latest = json.loads(run("dataset-retrieve", "evidence", "source-next.text", "source-next.vec", "<urn:scopeA>",
+                            "-", "pump", *ev_options))
+    assert latest["version"] != old_ev["version"]
+    assert latest["hits"][0]["source"] == {**expected, "revision": "r2", "representation": "<urn:repA2>"}
+
     run("dataset-create", "neighbors")
     run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;
         INSERT DATA {

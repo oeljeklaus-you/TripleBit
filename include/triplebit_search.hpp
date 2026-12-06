@@ -172,12 +172,31 @@ private:
     TextIndex text_;
 };
 
+// Offsets are zero-based Unicode scalar indices, end exclusive.
+struct EvidenceSource {
+    std::string state, reason;
+    std::optional<std::string> representation, document, revision, quote;
+    std::optional<std::size_t> start, end;
+};
+
+struct EvidenceHit {
+    HybridHit ranked;
+    EvidenceSource source;
+};
+
+struct EvidenceResult {
+    std::string version, graph;
+    std::vector<EvidenceHit> hits;
+};
+
 // Pins one committed dataset catalog for both sidecars, the eligibility
 // query and original RDF evidence. A graph mismatch is an error.
 class ManagedHybridIndex {
 public:
     static ManagedHybridIndex open(const std::filesystem::path& dataset, const std::filesystem::path& text,
                                     const std::filesystem::path& vectors);
+    EvidenceResult retrieve(std::string_view graph, std::string_view text, std::span<const float> vector,
+                            const HybridOptions& options = {}) const;
     const HybridIndex& index() const { return index_; }
     const std::string& version() const { return version_; }
     const std::string& graph() const { return graph_; }

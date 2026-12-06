@@ -41,6 +41,98 @@ void expand(const Store& view, HybridHit& hit, const HybridOptions& opts) {
     }
 }
 
+constexpr std::string_view evidence_namespace = "urn:triplebit:evidence:";
+constexpr std::size_t max_representation_bytes = 1U << 20;
+constexpr std::size_t max_quote_scalars = 4096;
+
+struct Field {
+    std::string term;
+    bool found = false, invalid = false;
+};
+
+Field evidence_field(const Store& view, const std::string& node, std::string_view field, std::size_t limit = 4096) {
+    auto query = outgoing(node, "<" + std::string(evidence_namespace) + std::string(field) + ">");
+    query.limit = 2;
+    Field result;
+    view.select(query, [&](const auto& row) {
+        if (result.found || row[0].size() > limit) result.invalid = true;
+        else result.term = row[0];
+        result.found = true;
+    });
+    return result;
+}
+
+std::optional<std::size_t> evidence_offset(const Field& f) {
+    const auto value = detail::rdf_value(f.term);
+    if (!f.found || f.invalid || value.kind != detail::RdfKind::Integer || value.number < 0 ||
+        value.number > max_representation_bytes) return {};
+    return static_cast<std::size_t>(value.number);
+}
+
+std::optional<std::string> evidence_quote(std::string_view contents, std::size_t start, std::size_t end) {
+    const auto length = contents.size();
+    std::size_t index = 0, begin_byte = 0, end_byte = 0;
+    unsigned scalar;
+    auto pending = contents;
+    while (!pending.empty()) {
+        if (index == start) begin_byte = length - pending.size();
+        if (index == end) end_byte = length - pending.size();
+        if (!detail::next_scalar(pending, scalar)) return {};
+        ++index;
+    }
+    if (index < end) return {};
+    if (index == end) end_byte = length;
+    return std::string(contents.substr(begin_byte, end_byte - begin_byte));
+}
+
+EvidenceSource resolve_source(const Store& view, const std::string& resource) {
+    EvidenceSource result;
+    const auto representation = evidence_field(view, resource, "representation");
+    const auto start = evidence_field(view, resource, "start");
+    const auto end = evidence_field(view, resource, "end");
+    const auto fail = [&](std::string_view state, std::string_view reason) {
+        result.state = state;
+        result.reason = reason;
+        return result;
+    };
+    if (!representation.found)
+        return fail(start.found || end.found ? "invalid" : "missing", "no_representation");
+    if (representation.invalid || detail::rdf_value(representation.term).kind != detail::RdfKind::Iri)
+        return fail("invalid", "invalid_representation");
+    result.representation = representation.term;
+
+    const auto document = evidence_field(view, representation.term, "document");
+    const auto revision = evidence_field(view, representation.term, "revision");
+    const auto rev_value = detail::rdf_value(revision.term);
+    if (document.invalid || (document.found && detail::rdf_value(document.term).kind != detail::RdfKind::Iri) ||
+        revision.invalid || (revision.found && rev_value.kind != detail::RdfKind::String))
+        return fail("invalid", "invalid_document_revision");
+    if (document.found) result.document = document.term;
+    if (revision.found) {
+        auto decoded = detail::unescape(rev_value.lexical, std::pmr::get_default_resource());
+        if (decoded.empty()) return fail("invalid", "invalid_document_revision");
+        result.revision = std::string(decoded);
+    }
+    if (!result.document || !result.revision) return fail("partial", "no_document_revision");
+    if (!start.found && !end.found) return fail("partial", "no_span");
+    const auto first = evidence_offset(start), last = evidence_offset(end);
+    if (!first || !last || *first >= *last || *last - *first > max_quote_scalars)
+        return fail("invalid", "invalid_span");
+    const auto content = evidence_field(view, representation.term, "content", max_representation_bytes);
+    if (!content.found) return fail("partial", "no_content");
+    const auto value = detail::rdf_value(content.term);
+    if (content.invalid || (value.kind != detail::RdfKind::String && value.kind != detail::RdfKind::Language))
+        return fail("invalid", "invalid_content");
+    const auto decoded = detail::unescape(value.lexical, std::pmr::get_default_resource());
+    auto quote = evidence_quote(decoded, *first, *last);
+    if (!quote) return fail("invalid", "invalid_span");
+    result.start = first;
+    result.end = last;
+    result.quote = std::move(quote);
+    result.state = "complete";
+    return result;
+}
+
 }  // namespace
 
 HybridIndex::HybridIndex(const Store& view, std::string embedding, std::string_view literal)
@@ -120,6 +212,25 @@ ManagedHybridIndex ManagedHybridIndex::open(const std::filesystem::path& directo
     });
     if (!index) throw std::invalid_argument("persisted hybrid graph does not exist");
     return ManagedHybridIndex(std::move(*index), std::move(version), text.graph());
+}
+
+EvidenceResult ManagedHybridIndex::retrieve(std::string_view graph, std::string_view text,
+                                            std::span<const float> vector, const HybridOptions& options) const {
+    if (graph != graph_) throw std::invalid_argument("requested evidence graph does not match both indexes");
+    if (text.size() > 8192 || vector.size() > 4096 || options.limit > 32 || options.candidates > 128 ||
+        options.edges > 16 || options.depth > 2 || options.vector_budget > 100000)
+        throw std::invalid_argument("evidence request exceeds retrieval limits");
+    EvidenceResult result{version_, graph_, {}};
+    if (text.empty() && vector.empty()) return result;
+    auto bounded = options;
+    if (bounded.expand_predicate.empty()) bounded.edges = 0;
+    auto hits = index_.search(text, vector, bounded);
+    result.hits.reserve(hits.size());
+    for (auto& hit : hits) {
+        auto source = resolve_source(index_.view_, hit.resource);
+        result.hits.push_back({std::move(hit), std::move(source)});
+    }
+    return result;
 }
 
 }  // namespace triplebit
