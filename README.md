@@ -60,7 +60,7 @@ The ASK query prints `true`, and `info` reports two triples. Use
 `build/triplebit insert "$graph" additions.nt` or
 `build/triplebit delete "$graph" removals.nt` for a single-kind edit.
 
-[HTTP service and Python SDK](docs/http.md) · [Vector, text and hybrid retrieval](docs/retrieval.md)
+[HTTP service and Python SDK](docs/http.md) · [Java SDK](sdk/java/README.md) · [Vector, text and hybrid retrieval](docs/retrieval.md)
 
 ## Parallel scans and joins
 

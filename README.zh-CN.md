@@ -10,7 +10,7 @@ TripleBit 是一个现代 C++20 数据库项目，沿用论文的 Triple Matrix 
 
 ![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
 
-[HTTP 服务与 Python SDK](docs/http.md) · [向量、全文与混合检索](docs/retrieval.md)
+[HTTP 服务与 Python SDK](docs/http.md) · [Java SDK 接入示例](sdk/java/README.md) · [向量、全文与混合检索](docs/retrieval.md)
 
 ## 构建与快速开始
 

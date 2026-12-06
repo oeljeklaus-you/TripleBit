@@ -1,0 +1,29 @@
+name: Java SDK
+on:
+  push:
+    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml']
+  pull_request:
+    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml']
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: sdk/java/pom.xml
+      - name: Build the engine
+        run: make -j2 all
+      - name: Exercise the SDK against real managed datasets and package the client
+        run: python3 tests/java_sdk.py build/triplebit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triplebit-java-sdk
+          path: |
+            sdk/java/target/triplebit-client-*.jar
+            sdk/java/pom.xml
+          if-no-files-found: error
