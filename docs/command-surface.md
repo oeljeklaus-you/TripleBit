@@ -54,6 +54,7 @@ fixture that exercises all the commands below.
 | `dataset-text-refresh` | `triplebit dataset-text-refresh data old.tbtext new.tbtext` | Refresh changed text subjects from an append-only WAL suffix. |
 | `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | Exact cosine or candidate-budget retrieval on a captured single graph. |
 | `dataset-vector-index` | `triplebit dataset-vector-index data vectors.tbvec '<urn:vec>'` | Build a reusable exact matrix and approximate tree for a committed managed graph. |
+| `dataset-vector-refresh` | `triplebit dataset-vector-refresh data vectors.tbvec next.tbvec` | Refresh changed vectors from a verified WAL suffix; preserve the previous sidecar. |
 | `dataset-vector-search` | `triplebit dataset-vector-search data vectors.tbvec '[1,0]'` | Use a generation-checked persisted cosine index. |
 | `verify` | `triplebit verify graph.tb` | Check a standalone snapshot and committed state. |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | Back up the committed standalone snapshot. |

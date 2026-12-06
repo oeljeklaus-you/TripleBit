@@ -50,6 +50,7 @@
 | `dataset-text-refresh` | `triplebit dataset-text-refresh data old.tbtext new.tbtext` | 按已验证的 WAL 追加部分增量更新文本索引。 |
 | `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | 在单图视图用精确余弦或候选预算检索。 |
 | `dataset-vector-index` | `triplebit dataset-vector-index data vectors.tbvec '<urn:vec>'` | 为已提交的托管图持久化精确向量矩阵和近似搜索树。 |
+| `dataset-vector-refresh` | `triplebit dataset-vector-refresh data vectors.tbvec next.tbvec` | 从已验证的 WAL 后缀更新变更向量，保留原索引文件。 |
 | `dataset-vector-search` | `triplebit dataset-vector-search data vectors.tbvec '[1,0]'` | 用版本一致的持久化索引查询余弦相似度。 |
 | `verify` | `triplebit verify graph.tb` | 校验单快照及已提交状态。 |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | 备份已提交单快照。 |

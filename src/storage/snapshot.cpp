@@ -3046,7 +3046,7 @@ DatasetStore::RetrievalChanges DatasetStore::retrieval_changes(
     const auto head = detail::read_pinned_dataset(root, reader);
     if (version && *version != head.id) throw StaleDatasetVersion("dataset changed while preparing the index");
     const auto entry = head.graphs.find(detail::graph_name(graph));
-    if (entry == head.graphs.end()) throw std::invalid_argument("text index graph no longer exists; rebuild the index");
+    if (entry == head.graphs.end()) throw std::invalid_argument("index graph no longer exists; rebuild the index");
     const auto& source = entry->second;
     RetrievalChanges result{head.id, source.base + '\n' + detail::identity_generation(source.identity) + '\n' +
                                      source.blanks.origin + '\n' + source.blanks.escape + '\n', {}};

@@ -485,6 +485,14 @@ def checked(binary, root):
     pos = 8
     for _ in range(3):
         pos += 4 + struct.unpack_from("<I", tampered, pos)[0]
+    assert raw_vector[:8] == b"TBVECT02"
+    legacy_body = b"TBVECT01" + raw_vector[8:pos] + raw_vector[pos + 4 + struct.unpack_from("<I", raw_vector, pos)[0]:-64]
+    (root / "legacy.tbvec").write_bytes(legacy_body + hashlib.sha256(legacy_body).hexdigest().encode())
+    assert run(*vector_search, "legacy.tbvec", "[1,0,0]") == run(*vector_search, "old.tbvec", "[1,0,0]")
+    vector_refresh = ("dataset-vector-refresh", "persisted-vector")
+    assert not run(*vector_refresh, "legacy.tbvec", "legacy-fail.tbvec", code=4, error="no WAL coverage")
+    assert not (root / "legacy-fail.tbvec").exists()
+    pos += 4 + struct.unpack_from("<I", tampered, pos)[0]
     dims, n_vec = struct.unpack_from("<II", tampered, pos)
     pos += 8
     for _ in range(n_vec):
@@ -500,6 +508,52 @@ def checked(binary, root):
     assert not run(*vector_search, "old.tbvec", "[1,0,0]", code=4, error="vector index is stale")
     assert json.loads(run(*vector_build, "new.tbvec", *scope_vector))["version"] != original_vector["version"]
     assert run(*vector_search, "new.tbvec", "[1,0,0]", "--limit", "1") == "<urn:new>\t1\n"
+
+    # Cover an append, deletion, and replacement across separate committed WAL segments.
+    run("dataset-update", "persisted-vector", "-", data=f"""
+        DELETE DATA {{ GRAPH <urn:vectors> {{
+            <urn:v00> <urn:vec> "[1,1,0]"^^{json_type} .
+            <urn:v01> <urn:vec> "[2,1,0]"^^{json_type} .
+        }} }};
+        INSERT DATA {{ GRAPH <urn:vectors> {{ <urn:v01> <urn:vec> "[0,1,0]"^^{json_type} . }} }}
+    """)
+    refreshed_vector = json.loads(run(*vector_refresh, "old.tbvec", "updated.tbvec"))
+    assert refreshed_vector["changed_subjects"] == 3 and refreshed_vector["vectors"] == 33
+    assert refreshed_vector["dimensions"] == 3
+    assert (root / "old.tbvec").read_bytes() == raw_vector
+    assert not run(*vector_refresh, "old.tbvec", "updated.tbvec", code=1, error="publish new index")
+    updated_raw = (root / "updated.tbvec").read_bytes()
+    assert json.loads(run(*vector_build, "rebuilt.tbvec", *scope_vector))["version"] == refreshed_vector["version"]
+    for vector in ("[1,0,0]", "[0,1,0]", "[-1,0,0]"):
+        for budget in ((), ("--candidates", "6"), ("--candidates", "18")):
+            args = (vector, "--limit", "3", *budget)
+            assert run(*vector_search, "updated.tbvec", *args) == run(*vector_search, "rebuilt.tbvec", *args)
+    assert run(*vector_search, "updated.tbvec", "[0,1,0]", "--limit", "1") == "<urn:v01>\t1\n"
+    all_rows = run(*vector_search, "updated.tbvec", "[1,0,0]", "--limit", "40")
+    assert len(all_rows.splitlines()) == 33 and "<urn:v00>" not in all_rows
+    run("dataset-update", "persisted-vector", "-", data=f"""INSERT DATA {{
+        GRAPH <urn:vectors> {{ <urn:v01> <urn:unindexed> "ignore" }}
+        GRAPH <urn:other> {{ <urn:incompatible> <urn:vec> "[0,1]"^^{json_type} }}
+    }}""")
+    rebound_vector = json.loads(run(*vector_refresh, "updated.tbvec", "rebound.tbvec"))
+    assert rebound_vector["version"] != refreshed_vector["version"] and rebound_vector["changed_subjects"] == 0
+    assert all_rows == run(*vector_search, "rebound.tbvec", "[1,0,0]", "--limit", "40")
+    for update, error in (
+        (f'<urn:bad> <urn:vec> "[1,0]"^^{json_type} .', "embedding dimensions differ"),
+        (f'<urn:v01> <urn:vec> "[0,0,1]"^^{json_type} .', "multiple embeddings"),
+    ):
+        run("dataset-update", "persisted-vector", "-", data="INSERT DATA { GRAPH <urn:vectors> { " + update + " } }")
+        assert not run(*vector_refresh, "rebound.tbvec", "invalid-refresh.tbvec", code=1, error=error)
+        assert not (root / "invalid-refresh.tbvec").exists()
+        assert (root / "updated.tbvec").read_bytes() == updated_raw
+        run("dataset-update", "persisted-vector", "-", data="DELETE DATA { GRAPH <urn:vectors> { " + update + " } }")
+    run("dataset-update", "persisted-vector", "-", data="CLEAR GRAPH <urn:vectors>")
+    emptied = json.loads(run(*vector_refresh, "rebound.tbvec", "emptied.tbvec"))
+    assert emptied["vectors"] == emptied["dimensions"] == 0
+    assert not run(*vector_search, "emptied.tbvec", "[1,0,0]")
+    run("dataset-checkpoint", "persisted-vector")
+    assert not run(*vector_refresh, "emptied.tbvec", "checkpoint-fail.tbvec", code=4, error="WAL prefix changed")
+    assert not (root / "checkpoint-fail.tbvec").exists()
 
     # Eligibility, content, and embeddings are changed in one publication.
     # The higher-scoring decoy must never enter a filtered top-1 window.
@@ -568,6 +622,11 @@ def checked(binary, root):
     assert (root / "after.text").read_bytes() == (root / "rebuilt.text").read_bytes()
     assert (root / "after.vec").read_bytes() == (root / "rebuilt.vec").read_bytes()
     assert current == hybrid_read("rebuilt.text", "rebuilt.vec", version=version_b)
+    incremental_text = json.loads(run("dataset-text-refresh", "persisted-hybrid", "before.text", "paired.text"))
+    incremental_vector = json.loads(run("dataset-vector-refresh", "persisted-hybrid", "before.vec", "paired.vec"))
+    assert incremental_text["version"] == incremental_vector["version"] == version_b
+    assert incremental_vector["changed_subjects"] == 1 and incremental_vector["dimensions"] == 768
+    assert current == hybrid_read("paired.text", "paired.vec", version=version_b)
     lexical = hybrid_read("after.text", "after.vec", embedding="-")
     dense_only = hybrid_read("after.text", "after.vec", lexical="")
     assert lexical.startswith("hit\t<urn:B>\t") and "vector\t" not in lexical

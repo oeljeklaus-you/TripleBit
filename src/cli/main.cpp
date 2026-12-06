@@ -67,6 +67,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-text-refresh <dataset-dir> <previous-index> <new-index-file>\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit dataset-vector-index <dataset-dir> <new-index-file> '<embedding-iri>' [--graph '<iri>']\n"
+        << "  triplebit dataset-vector-refresh <dataset-dir> <previous-index> <new-index-file>\n"
         << "  triplebit dataset-vector-search <dataset-dir> <index-file> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
@@ -1403,6 +1404,13 @@ int main(int argc, char** argv) {
             else json_string(std::cout, index.graph());
             std::cout << ",\"vectors\":" << index.index().size()
                       << ",\"dimensions\":" << index.index().dimensions() << "}\n";
+        } else if (command == "dataset-vector-refresh" && argc == 5) {
+            std::size_t changed = 0;
+            const auto next = triplebit::ManagedVectorIndex::refresh(argv[2], argv[3], argv[4], &changed);
+            std::cout << "{\"version\":";
+            json_string(std::cout, next.version());
+            std::cout << ",\"changed_subjects\":" << changed << ",\"vectors\":" << next.index().size()
+                      << ",\"dimensions\":" << next.index().dimensions() << "}\n";
         } else if ((command == "vector-search" || command == "dataset-vector-search") && argc >= 5) {
             std::optional<std::size_t> limit, candidates;
             for (int i = 5; i < argc; i += 2) {

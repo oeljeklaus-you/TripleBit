@@ -84,6 +84,32 @@ struct VectorIndex::Impl {
     std::vector<float> matrix;
     std::vector<double> inverse_norms;
 
+    void append(std::string_view resource, std::span<const float> values, double norm) {
+        if (!width) width = values.size();
+        if (width != values.size()) throw std::invalid_argument("embedding dimensions differ");
+        resources.emplace_back(resource);
+        matrix.insert(matrix.end(), values.begin(), values.end());
+        inverse_norms.push_back(norm);
+    }
+
+    void read(const Store& view, std::string_view predicate, std::string_view subject = {}) {
+        Query query;
+        const bool all = subject.empty();
+        query.patterns.push_back({{all, all ? "resource" : std::string(subject)}, {false, std::string(predicate)},
+                                  {true, "embedding"}});
+        query.projection = all ? std::vector<std::string>{"resource", "embedding"} : std::vector<std::string>{"embedding"};
+        bool found = false;
+        view.select(query, [&](const auto& result) {
+            if (!all && found) throw std::invalid_argument("multiple embeddings for " + std::string(subject));
+            const auto literal = detail::rdf_value(result[all ? 1 : 0]);
+            if (literal.datatype != json_type) throw std::invalid_argument("embedding must be an rdf:JSON vector");
+            const auto json = detail::unescape(literal.lexical, std::pmr::get_default_resource());
+            const auto vector = parse_vector(json);
+            append(all ? std::string_view(result[0]) : subject, vector, inverse_norm(vector));
+            found = true;
+        });
+    }
+
     std::span<const float> row(std::size_t id) const {
         return std::span<const float>(matrix).subspan(id * width, width);
     }
@@ -107,7 +133,12 @@ struct VectorIndex::Impl {
         std::size_t build(const Impl& data, std::size_t first, std::size_t end) {
             const auto node = nodes.size();
             nodes.push_back({first, end});
-            if (end - first <= leaf_size) return node;
+            if (end - first <= leaf_size) {
+                // At a partial leaf budget, candidate order must not depend on RDF row order.
+                std::sort(ids.begin() + first, ids.begin() + end,
+                          [&](auto a, auto b) { return data.resources[a] < data.resources[b]; });
+                return node;
+            }
             std::size_t axis = 0;
             double widest = -1;
             for (std::size_t dim = 0; dim < data.width; ++dim) {
@@ -169,21 +200,7 @@ VectorIndex::VectorIndex(const Store& view, std::string_view predicate) {
     if (detail::rdf_value(predicate).kind != detail::RdfKind::Iri)
         throw std::invalid_argument("expected an embedding predicate IRI");
     auto index = std::make_shared<Impl>();
-    Query query;
-    query.patterns.push_back({{true, "resource"}, {false, std::string(predicate)}, {true, "embedding"}});
-    query.projection = {"resource", "embedding"};
-    view.select(query, [&](const auto& result) {
-        const auto literal = detail::rdf_value(result[1]);
-        if (literal.datatype != json_type) throw std::invalid_argument("embedding must be an rdf:JSON vector");
-        const auto json = detail::unescape(literal.lexical, std::pmr::get_default_resource());
-        const auto vector = parse_vector(json);
-        const auto norm = inverse_norm(vector);
-        if (!index->width) index->width = vector.size();
-        if (index->width != vector.size()) throw std::invalid_argument("embedding dimensions differ");
-        index->resources.emplace_back(result[0]);
-        index->matrix.insert(index->matrix.end(), vector.begin(), vector.end());
-        index->inverse_norms.push_back(norm);
-    });
+    index->read(view, predicate);
     std::vector<std::size_t> order(index->resources.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::sort(order.begin(), order.end(), [&](auto a, auto b) { return index->resources[a] < index->resources[b]; });
@@ -263,7 +280,8 @@ VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::si
 
 namespace {
 using namespace index_file;
-constexpr std::string_view vector_magic = "TBVECT01";
+constexpr std::string_view vector_magic = "TBVECT02";
+constexpr std::string_view legacy_vector_magic = "TBVECT01";
 constexpr std::size_t max_dimensions = 65536;
 static_assert(sizeof(float) == 4 && sizeof(double) == 8 &&
               std::numeric_limits<float>::is_iec559 && std::numeric_limits<double>::is_iec559);
@@ -292,12 +310,21 @@ ManagedVectorIndex ManagedVectorIndex::build(const std::filesystem::path& datase
     });
     if (!index) throw std::invalid_argument("unknown vector index graph");
 
-    const auto& impl = *index->index_;
+    auto changes = DatasetStore::retrieval_changes(dataset, graph, predicate, {}, version);
+    ManagedVectorIndex result(std::move(*index), std::move(version), std::move(graph), std::move(predicate),
+                              std::move(changes.coverage));
+    result.save(output);
+    return result;
+}
+
+void ManagedVectorIndex::save(const std::filesystem::path& output) const {
+    const auto& impl = *index_.index_;
     if (impl.width > max_dimensions) throw std::length_error("persisted vector dimension exceeds 65536");
     std::string data(vector_magic);
-    append_term(data, version);
-    append_term(data, graph);
-    append_term(data, predicate);
+    append_term(data, version_);
+    append_term(data, graph_);
+    append_term(data, predicate_);
+    append_term(data, coverage_);
     append_number(data, impl.width);
     append_number(data, impl.resources.size());
     for (std::size_t id = 0; id < impl.resources.size(); ++id) {
@@ -317,7 +344,6 @@ ManagedVectorIndex ManagedVectorIndex::build(const std::filesystem::path& datase
     }
     data.append(sha256(data));
     publish_index(output, data, "vector");
-    return ManagedVectorIndex(std::move(*index), std::move(version), std::move(graph), std::move(predicate));
 }
 
 ManagedVectorIndex ManagedVectorIndex::open(const std::filesystem::path& dataset, const std::filesystem::path& path) {
@@ -325,12 +351,17 @@ ManagedVectorIndex ManagedVectorIndex::open(const std::filesystem::path& dataset
     return open_at(path, DatasetStore::committed_version(dataset));
 }
 
-ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path, std::string_view expected_version) {
-    const auto data = read_verified(path, vector_magic, "vector");
+ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path,
+                                               std::optional<std::string_view> expected_version) {
+    const auto data = read_verified(path, "TBVECT0", "vector");
+    if (!data.starts_with(vector_magic) && !data.starts_with(legacy_vector_magic)) invalid_index("vector");
     IndexInput input{std::string_view(data).substr(vector_magic.size()), "vector"};
     auto version = input.term();
-    if (version != expected_version) throw StaleDatasetVersion("persisted vector index is stale; rebuild it");
+    if (expected_version && version != *expected_version)
+        throw StaleDatasetVersion("persisted vector index is stale; refresh or rebuild it");
     auto graph = input.term(), predicate = input.term();
+    auto coverage = data.starts_with(vector_magic) ? input.term() : std::string{};
+    if (data.starts_with(vector_magic) && coverage.empty()) invalid_index("vector");
     if (detail::rdf_value(predicate).kind != detail::RdfKind::Iri) invalid_index("vector");
     auto impl = std::make_shared<VectorIndex::Impl>();
     impl->width = input.number();
@@ -398,7 +429,39 @@ ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path
         std::call_once(impl->build_once, [&] { impl->tree = std::move(tree); });
     }
     if (!input.pending.empty()) invalid_index("vector");
-    return ManagedVectorIndex(VectorIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate));
+    return ManagedVectorIndex(VectorIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate),
+                              std::move(coverage));
+}
+
+ManagedVectorIndex ManagedVectorIndex::refresh(const std::filesystem::path& dataset, const std::filesystem::path& previous,
+                                               const std::filesystem::path& output, std::size_t* changed_subjects) {
+    auto old = open_at(previous, {});
+    if (old.coverage_.empty()) throw StaleDatasetVersion("previous vector index has no WAL coverage; rebuild the index");
+    auto changes = DatasetStore::retrieval_changes(dataset, old.graph(), old.predicate(), old.coverage_);
+    if (!changes.subjects.empty()) {
+        auto [view, version] = DatasetStore::open_versioned_disk(dataset, graph_workspace, changes.version);
+        const auto& source = *old.index_.index_;
+        auto updated = std::make_shared<VectorIndex::Impl>();
+        const std::unordered_set<std::string_view> changed(changes.subjects.begin(), changes.subjects.end());
+        updated->resources.reserve(source.resources.size());
+        updated->matrix.reserve(source.matrix.size());
+        updated->inverse_norms.reserve(source.resources.size());
+        for (std::size_t id = 0; id < source.resources.size(); ++id) {
+            const auto& resource = source.resources[id];
+            if (!changed.contains(resource)) updated->append(resource, source.row(id), source.inverse_norms[id]);
+        }
+        view.visit_graphs([&](std::string_view graph, const Store& store) {
+            if (graph != old.graph()) return;
+            for (const auto& subject : changes.subjects) updated->read(store, old.predicate(), subject);
+        });
+        old.index_ = VectorIndex(std::move(updated));
+    }
+    // An unrelated commit reuses the existing tree. Otherwise save builds a tree over the updated rows.
+    old.version_ = std::move(changes.version);
+    old.coverage_ = std::move(changes.coverage);
+    old.save(output);
+    if (changed_subjects) *changed_subjects = changes.subjects.size();
+    return old;
 }
 
 }  // namespace triplebit

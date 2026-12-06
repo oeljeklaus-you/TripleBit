@@ -152,8 +152,8 @@ uses the existing 1 MiB workspace per graph; checkpoint and rebuild if
 it cannot replay the current WAL within that budget. A writer racing the refresh can cause a stale
 result or explicit conflict; search never uses the wrong version.
 
-This is lexical maintenance only, not automatic refresh, vector
-maintenance, or the full 100K S4 acceptance.
+Text refresh is operator-invoked, not automatic. Vector refresh uses the
+same coverage rules and is described below; the 100K S4 acceptance is separate.
 
 ## Persisted managed vector index
 
@@ -161,6 +161,7 @@ maintenance, or the full 100K S4 acceptance.
 triplebit dataset-vector-index data vectors.tbvec '<urn:embedding>' --graph '<urn:docs>'
 triplebit dataset-vector-search data vectors.tbvec '[1,0,0]' --limit 5
 triplebit dataset-vector-search data vectors.tbvec '[1,0,0]' --limit 5 --candidates 64
+triplebit dataset-vector-refresh data vectors.tbvec next.tbvec
 ```
 
 The sidecar stores the float32 rows and the approximate k-d tree for one
@@ -170,8 +171,22 @@ without parsing RDF vectors or rebuilding that tree on open. The index
 uses the same create-only publication, SHA-256 and stale behavior as the
 text sidecar. It keeps the same 512 MiB serialized size bound and allows
 up to 65,536 dimensions, not a process memory bound. Already-open C++
-indexes own their rows. Automatic updates, incremental vector maintenance, and the judged
-100K evaluation are still separate work.
+indexes own their rows. `TBVECT01` sidecars remain readable at their
+exact version but need a full rebuild before incremental refresh.
+
+Vector refresh replays the verified WAL suffix to find changed IRI
+subjects for the original embedding predicate. It reuses unchanged
+float32 rows and reads only the affected embeddings from the new view.
+A subject that lost its embedding is removed; malformed, duplicate or
+inconsistent embeddings abort without publishing. With changes, it
+rebuilds the approximate tree over the resulting matrix, then writes a
+complete immutable `TBVECT02` sidecar. With no relevant changes, it
+keeps the previous tree and rebinds its coverage. This avoids RDF
+re-extraction for unchanged rows, but does not update the tree in place
+or bound memory by the change set. The CLI reports changed subject and
+result row counts, dimension, and the published version.
+Until both sidecars have caught up, hybrid queries reject a mixed
+version. Automatic refresh and the judged 100K evaluation remain separate.
 
 ## Persisted managed hybrid retrieval
 

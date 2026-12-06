@@ -45,6 +45,8 @@ class ManagedVectorIndex {
 public:
     static ManagedVectorIndex build(const std::filesystem::path& dataset, const std::filesystem::path& output,
                                     std::string predicate, std::string graph = {});
+    static ManagedVectorIndex refresh(const std::filesystem::path& dataset, const std::filesystem::path& previous,
+                                      const std::filesystem::path& output, std::size_t* changed_subjects = nullptr);
     static ManagedVectorIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
     const VectorIndex& index() const { return index_; }
     const std::string& version() const { return version_; }
@@ -53,11 +55,14 @@ public:
 
 private:
     friend class ManagedHybridIndex;
-    static ManagedVectorIndex open_at(const std::filesystem::path& index, std::string_view version);
-    ManagedVectorIndex(VectorIndex index, std::string version, std::string graph, std::string predicate)
-        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
+    static ManagedVectorIndex open_at(const std::filesystem::path& index, std::optional<std::string_view> version);
+    void save(const std::filesystem::path& output) const;
+    ManagedVectorIndex(VectorIndex index, std::string version, std::string graph, std::string predicate,
+                       std::string coverage)
+        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)),
+          predicate_(std::move(predicate)), coverage_(std::move(coverage)) {}
     VectorIndex index_;
-    std::string version_, graph_, predicate_;
+    std::string version_, graph_, predicate_, coverage_;
 };
 
 struct TextHit {
