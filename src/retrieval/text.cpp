@@ -87,28 +87,40 @@ TextIndex::TextIndex(const Store& view, std::string_view predicate) {
     if (!predicate.empty() && detail::rdf_value(predicate).kind != detail::RdfKind::Iri)
         throw std::invalid_argument("expected a text predicate IRI");
     auto index = std::make_shared<Impl>();
+    append(*index, view, predicate);
+    update_mean(*index);
+    index_ = std::move(index);
+}
+
+void TextIndex::append(Impl& index, const Store& view, std::string_view predicate, std::string_view subject) {
     Query query;
     const Query::Term property = predicate.empty() ? Query::Term{true, "property"} : Query::Term{false, std::string(predicate)};
-    query.patterns.push_back({{true, "resource"}, property, {true, "text"}});
-    query.projection = {"resource", "text"};
+    const Query::Term resource = subject.empty() ? Query::Term{true, "resource"} : Query::Term{false, std::string(subject)};
+    query.patterns.push_back({resource, property, {true, "text"}});
+    if (subject.empty()) query.projection.push_back("resource");
+    query.projection.push_back("text");
     if (predicate.empty()) query.projection.push_back("property");
-    double total_length = 0;
+    const auto value_column = subject.empty() ? std::size_t{1} : std::size_t{0};
     view.select(query, [&](const auto& row) {
-        const auto term = detail::rdf_value(row[1]);
+        const auto term = detail::rdf_value(row[value_column]);
         if (term.kind != detail::RdfKind::String && term.kind != detail::RdfKind::Language) return;
         const auto plain = detail::unescape(term.lexical, std::pmr::get_default_resource());
         std::unordered_map<std::string, std::size_t> counts;
         std::size_t length = 0;
         tokenize(plain, [&](std::string token) { ++length; ++counts[std::move(token)]; });
         if (!length) return;
-        const auto id = index->docs.size();
-        index->docs.push_back({std::string(row[0]), std::string(predicate.empty() ? row[2] : predicate),
-                               std::string(row[1]), language_range(term.language), length});
-        total_length += length;
-        for (const auto& [token, frequency] : counts) index->postings[token].push_back({id, frequency});
+        const auto id = index.docs.size();
+        index.docs.push_back({std::string(subject.empty() ? row[0] : subject),
+                              std::string(predicate.empty() ? row[value_column + 1] : predicate),
+                              std::string(row[value_column]), language_range(term.language), length});
+        for (const auto& [token, frequency] : counts) index.postings[token].push_back({id, frequency});
     });
-    if (!index->docs.empty()) index->mean_length = total_length / index->docs.size();
-    index_ = std::move(index);
+}
+
+void TextIndex::update_mean(Impl& index) {
+    double total_length = 0;
+    for (const auto& doc : index.docs) total_length += doc.length;
+    index.mean_length = index.docs.empty() ? 0 : total_length / index.docs.size();
 }
 
 std::size_t TextIndex::size() const { return index_->docs.size(); }
@@ -174,7 +186,8 @@ TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std:
 
 namespace {
 using namespace index_file;
-constexpr std::string_view index_magic = "TBTEXT01";
+constexpr std::string_view index_magic = "TBTEXT02";
+constexpr std::string_view legacy_index_magic = "TBTEXT01";
 }  // namespace
 
 ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, const std::filesystem::path& output,
@@ -188,11 +201,20 @@ ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, c
     });
     if (!index) throw std::invalid_argument("unknown text index graph");
 
-    const auto& impl = *index->index_;
+    auto changes = DatasetStore::retrieval_changes(dataset, graph, predicate, {}, version);
+    ManagedTextIndex result(std::move(*index), std::move(version), std::move(graph), std::move(predicate),
+                            std::move(changes.coverage));
+    result.save(output);
+    return result;
+}
+
+void ManagedTextIndex::save(const std::filesystem::path& output) const {
+    const auto& impl = *index_.index_;
     std::string data(index_magic);
-    append_term(data, version);
-    append_term(data, graph);
-    append_term(data, predicate);
+    append_term(data, version_);
+    append_term(data, graph_);
+    append_term(data, predicate_);
+    append_term(data, coverage_);
     append_number(data, impl.docs.size());
     for (const auto& doc : impl.docs) {
         append_term(data, doc.resource);
@@ -219,7 +241,6 @@ ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, c
     const auto hash = sha256(data);
     data.append(hash);
     publish_index(output, data, "text");
-    return ManagedTextIndex(std::move(*index), std::move(version), std::move(graph), std::move(predicate));
 }
 
 ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, const std::filesystem::path& path) {
@@ -227,12 +248,17 @@ ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, co
     return open_at(path, DatasetStore::committed_version(dataset));
 }
 
-ManagedTextIndex ManagedTextIndex::open_at(const std::filesystem::path& path, std::string_view expected_version) {
-    const auto data = read_verified(path, index_magic, "text");
+ManagedTextIndex ManagedTextIndex::open_at(const std::filesystem::path& path,
+                                           std::optional<std::string_view> expected_version) {
+    const auto data = read_verified(path, "TBTEXT0", "text");
+    if (!data.starts_with(index_magic) && !data.starts_with(legacy_index_magic)) invalid_index("text");
     IndexInput input{std::string_view(data).substr(index_magic.size()), "text"};
     auto version = input.term();
-    if (version != expected_version) throw StaleDatasetVersion("persisted text index is stale; rebuild it");
+    if (expected_version && version != *expected_version)
+        throw StaleDatasetVersion("persisted text index is stale; refresh or rebuild it");
     auto graph = input.term(), predicate = input.term();
+    auto coverage = data.starts_with(index_magic) ? input.term() : std::string{};
+    if (data.starts_with(index_magic) && coverage.empty()) invalid_index("text");
     auto impl = std::make_shared<TextIndex::Impl>();
     const auto doc_count = input.count(20);
     impl->docs.reserve(doc_count);
@@ -267,7 +293,53 @@ ManagedTextIndex ManagedTextIndex::open_at(const std::filesystem::path& path, st
     }
     if (!input.pending.empty() || std::any_of(remaining.begin(), remaining.end(), [](auto count) { return count != 0; }))
         invalid_index("text");
-    return ManagedTextIndex(TextIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate));
+    return ManagedTextIndex(TextIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate),
+                            std::move(coverage));
+}
+
+ManagedTextIndex ManagedTextIndex::refresh(const std::filesystem::path& dataset, const std::filesystem::path& previous,
+                                           const std::filesystem::path& output, std::size_t* changed_subjects) {
+    auto old = open_at(previous, {});
+    if (old.coverage_.empty()) throw StaleDatasetVersion("previous text index has no WAL coverage; rebuild the index");
+    auto changes = DatasetStore::retrieval_changes(dataset, old.graph(), old.predicate(), old.coverage_);
+    if (changes.subjects.empty()) {
+        // The verified prefix proves this graph's indexed statements did not change.
+        old.version_ = std::move(changes.version);
+        old.coverage_ = std::move(changes.coverage);
+        old.save(output);
+        if (changed_subjects) *changed_subjects = 0;
+        return old;
+    }
+
+    auto [view, version] = DatasetStore::open_versioned_disk(dataset, graph_workspace, changes.version);
+    const auto& source = *old.index_.index_;
+    auto updated = std::make_shared<TextIndex::Impl>();
+    const auto deleted = std::numeric_limits<std::size_t>::max();
+    std::vector<std::size_t> remap(source.docs.size(), deleted);
+    const std::unordered_set<std::string_view> changed(changes.subjects.begin(), changes.subjects.end());
+    for (std::size_t id = 0; id < source.docs.size(); ++id) {
+        const auto& record = source.docs[id];
+        if (changed.contains(record.resource)) continue;
+        remap[id] = updated->docs.size();
+        updated->docs.push_back(record);
+    }
+    for (const auto& [term, postings] : source.postings) {
+        std::vector<TextIndex::Impl::Posting> retained;
+        for (const auto& [id, count] : postings) {
+            if (remap[id] != deleted) retained.push_back({remap[id], count});
+        }
+        if (!retained.empty()) updated->postings.emplace(term, std::move(retained));
+    }
+    view.visit_graphs([&](std::string_view graph, const Store& store) {
+        if (graph != old.graph()) return;
+        for (const auto& subject : changes.subjects) TextIndex::append(*updated, store, old.predicate(), subject);
+    });
+    TextIndex::update_mean(*updated);
+    ManagedTextIndex result(TextIndex(std::move(updated)), std::move(version), std::move(old.graph_),
+                            std::move(old.predicate_), std::move(changes.coverage));
+    result.save(output);
+    if (changed_subjects) *changed_subjects = changes.subjects.size();
+    return result;
 }
 
 }  // namespace triplebit

@@ -87,6 +87,9 @@ private:
     friend class ManagedTextIndex;
     struct Impl;
     explicit TextIndex(std::shared_ptr<const Impl> index) : index_(std::move(index)) {}
+    static void append(Impl& index, const Store& view, std::string_view predicate,
+                       std::string_view subject = {});
+    static void update_mean(Impl& index);
     std::shared_ptr<const Impl> index_;
 };
 
@@ -97,6 +100,10 @@ public:
     static ManagedTextIndex build(const std::filesystem::path& dataset, const std::filesystem::path& output,
                                   std::string graph = {}, std::string predicate = {});
     static ManagedTextIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
+    // Refresh only subjects in a verified appended WAL suffix; the original
+    // file is untouched. The output is a new sidecar for the pinned catalog.
+    static ManagedTextIndex refresh(const std::filesystem::path& dataset, const std::filesystem::path& previous,
+                                    const std::filesystem::path& output, std::size_t* changed_subjects = nullptr);
     const TextIndex& index() const { return index_; }
     const std::string& version() const { return version_; }
     const std::string& graph() const { return graph_; }
@@ -104,11 +111,13 @@ public:
 
 private:
     friend class ManagedHybridIndex;
-    static ManagedTextIndex open_at(const std::filesystem::path& index, std::string_view version);
-    ManagedTextIndex(TextIndex index, std::string version, std::string graph, std::string predicate)
-        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
+    static ManagedTextIndex open_at(const std::filesystem::path& index, std::optional<std::string_view> version);
+    void save(const std::filesystem::path& output) const;
+    ManagedTextIndex(TextIndex index, std::string version, std::string graph, std::string predicate, std::string coverage)
+        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)),
+          predicate_(std::move(predicate)), coverage_(std::move(coverage)) {}
     TextIndex index_;
-    std::string version_, graph_, predicate_;
+    std::string version_, graph_, predicate_, coverage_;
 };
 
 struct GraphEvidence {

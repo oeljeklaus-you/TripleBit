@@ -509,6 +509,15 @@ public:
     };
     // Return the committed catalog token without opening graph payloads.
     static std::string committed_version(const std::filesystem::path& directory);
+    struct RetrievalChanges {
+        std::string version, coverage;  // Opaque base + WAL prefix identity.
+        std::vector<std::string> subjects;
+    };
+    // An empty prior coverage captures metadata only. Otherwise inspect the
+    // verified append-only suffix, returning distinct affected IRI subjects.
+    static RetrievalChanges retrieval_changes(const std::filesystem::path& directory, std::string_view graph,
+                                               std::string_view predicate, std::string_view prior = {},
+                                               std::optional<std::string_view> version = {});
     // Capture the committed HEAD. The default graph comes first, even when empty.
     // Listing reads only the catalog; it does not verify graph data.
     static std::vector<std::string> list_graphs(const std::filesystem::path& directory);

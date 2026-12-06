@@ -64,6 +64,7 @@ void usage(std::ostream& out) {
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
         << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
         << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
+        << "  triplebit dataset-text-refresh <dataset-dir> <previous-index> <new-index-file>\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit dataset-vector-index <dataset-dir> <new-index-file> '<embedding-iri>' [--graph '<iri>']\n"
         << "  triplebit dataset-vector-search <dataset-dir> <index-file> <json-array> [--limit <N>] [--candidates <N>]\n"
@@ -1348,6 +1349,12 @@ int main(int argc, char** argv) {
             if (index.graph().empty()) std::cout << "null";
             else json_string(std::cout, index.graph());
             std::cout << ",\"documents\":" << index.index().size() << "}\n";
+        } else if (command == "dataset-text-refresh" && argc == 5) {
+            std::size_t changed = 0;
+            const auto next = triplebit::ManagedTextIndex::refresh(argv[2], argv[3], argv[4], &changed);
+            std::cout << "{\"version\":";
+            json_string(std::cout, next.version());
+            std::cout << ",\"changed_subjects\":" << changed << ",\"documents\":" << next.index().size() << "}\n";
         } else if (command == "dataset-text-search" && argc >= 5) {
             std::optional<std::size_t> limit;
             std::optional<std::string_view> language;

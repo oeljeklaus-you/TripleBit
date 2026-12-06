@@ -51,6 +51,7 @@ fixture that exercises all the commands below.
 | `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | BM25 over literal statements in a captured single graph. |
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | Build a new immutable text index for one committed managed graph. |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | Search the saved BM25 postings for the current dataset version. |
+| `dataset-text-refresh` | `triplebit dataset-text-refresh data old.tbtext new.tbtext` | Refresh changed text subjects from an append-only WAL suffix. |
 | `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | Exact cosine or candidate-budget retrieval on a captured single graph. |
 | `dataset-vector-index` | `triplebit dataset-vector-index data vectors.tbvec '<urn:vec>'` | Build a reusable exact matrix and approximate tree for a committed managed graph. |
 | `dataset-vector-search` | `triplebit dataset-vector-search data vectors.tbvec '[1,0]'` | Use a generation-checked persisted cosine index. |

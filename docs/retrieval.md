@@ -126,14 +126,34 @@ file's checksum and committed catalog token without rebuilding from RDF.
 It emits the ordinary lexical RDF terms and BM25 scores. The matched
 file and catalog may still be used by an already-open C++ reader after
 a later write. A new open with an outdated token exits 4 and returns no
-hits. Rebuild to a new path and switch the caller's index path explicitly.
+hits. Publish a new sidecar and switch the caller's index path explicitly.
 
 The index is an external, derived file. Fresh catalogs, including a
 restore or checkpoint that replaced the catalog, conservatively require
 a rebuild. The initial format caps serialized files at 512 MiB and
 opens them in memory; it does not promise a fixed process memory budget.
-The sidecar does not implement incremental maintenance or the full
-100K S4 acceptance.
+### Incremental lexical refresh
+
+```sh
+triplebit dataset-text-refresh data labels.tbtext labels-next.tbtext
+```
+
+Refresh verifies the previous graph base and exact committed WAL prefix,
+then inspects only the appended WAL to find affected IRI subjects.
+It retokenizes those subjects in the new pinned view and reuses unchanged
+documents and postings. It writes a complete new sidecar atomically:
+no in-place changes, and no silent full rebuild. The output reports the
+number of refreshed subjects, which can be zero if the commit affected
+only a different graph or predicate. Legacy read-only indexes without
+coverage, a changed WAL prefix (checkpoint or restore), and edits to
+blank-node subjects in the indexed predicate scope require an explicit rebuild. The suffix
+budget is 8 MiB and 10,000 subjects. A refresh needing the data view still
+uses the existing 1 MiB workspace per graph; checkpoint and rebuild if
+it cannot replay the current WAL within that budget. A writer racing the refresh can cause a stale
+result or explicit conflict; search never uses the wrong version.
+
+This is lexical maintenance only, not automatic refresh, vector
+maintenance, or the full 100K S4 acceptance.
 
 ## Persisted managed vector index
 
@@ -150,7 +170,7 @@ without parsing RDF vectors or rebuilding that tree on open. The index
 uses the same create-only publication, SHA-256 and stale behavior as the
 text sidecar. It keeps the same 512 MiB serialized size bound and allows
 up to 65,536 dimensions, not a process memory bound. Already-open C++
-indexes own their rows. Automatic incremental updates and the judged
+indexes own their rows. Automatic updates, incremental vector maintenance, and the judged
 100K evaluation are still separate work.
 
 ## Persisted managed hybrid retrieval

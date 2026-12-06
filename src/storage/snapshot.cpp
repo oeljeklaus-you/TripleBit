@@ -3038,6 +3038,53 @@ std::string DatasetStore::committed_version(const std::filesystem::path& directo
     return detail::read_pinned_dataset(root, reader).id;
 }
 
+DatasetStore::RetrievalChanges DatasetStore::retrieval_changes(
+    const std::filesystem::path& directory, std::string_view graph, std::string_view predicate,
+    std::string_view prior, std::optional<std::string_view> version) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    if (version && *version != head.id) throw StaleDatasetVersion("dataset changed while preparing the index");
+    const auto entry = head.graphs.find(detail::graph_name(graph));
+    if (entry == head.graphs.end()) throw std::invalid_argument("text index graph no longer exists; rebuild the index");
+    const auto& source = entry->second;
+    RetrievalChanges result{head.id, source.base + '\n' + detail::identity_generation(source.identity) + '\n' +
+                                     source.blanks.origin + '\n' + source.blanks.escape + '\n', {}};
+    std::size_t covered = 0;
+    bool matching = prior.empty() || result.coverage == prior;
+    for (std::size_t i = 0; i < source.segments.size(); ++i) {
+        result.coverage += source.segments[i] + '\n';
+        if (!matching && result.coverage == prior) {
+            matching = true;
+            covered = i + 1;
+        }
+    }
+    if (prior.empty()) return result;
+    if (!matching) throw StaleDatasetVersion("committed index WAL prefix changed; rebuild the index");
+
+    detail::Journal tail{root, detail::identity_generation(source.identity), source.identity, {}};
+    std::size_t remaining_bytes = 8U << 20;
+    for (auto i = covered; i < source.segments.size(); ++i) {
+        const auto path = root / source.segments[i];
+        const auto size = detail::catalogue_bytes(path);
+        if (size > remaining_bytes) throw std::length_error("index refresh WAL suffix exceeds 8 MiB; rebuild the index");
+        remaining_bytes -= size;
+        tail.segments.emplace(i + 1, path);
+    }
+    std::set<std::string> dirty;
+    detail::replay_journal(tail, [&](std::istream& input, Store::Edit, bool, std::uint64_t) {
+        detail::parse_triples(input, [&](const detail::LexicalTriple& triple) {
+            if (!predicate.empty() && triple[1] != predicate) return;
+            if (triple[0].starts_with("_:"))
+                throw StaleDatasetVersion("changed blank-node subject requires an index rebuild");
+            dirty.insert(triple[0]);
+            if (dirty.size() > 10000) throw std::length_error("index refresh exceeds 10000 subjects; rebuild the index");
+        });
+    });
+    result.subjects.assign(dirty.begin(), dirty.end());
+    return result;
+}
+
 std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

@@ -389,6 +389,71 @@ def checked(binary, root):
     current = search_text("g-new.tbtext", "alpha")
     assert current.startswith("<urn:new>\t") and "<urn:left>" not in current
 
+    run("dataset-create", "refresh-text")
+    run("dataset-update", "refresh-text", "-", data='''INSERT DATA { GRAPH <urn:docs> {
+       <urn:a> <urn:label> "alpha turbine" .
+       <urn:b> <urn:label> "turbine deleted" .
+       <urn:keep> <urn:label> "turbine turbine stable"@en .
+    } }''')
+    args_text = ("--graph", "<urn:docs>", "--predicate", "<urn:label>")
+    run("dataset-text-index", "refresh-text", "v1.text", *args_text)
+    initial_bytes = (root / "v1.text").read_bytes()
+
+    # Previously published read-only sidecars remain searchable, but lack
+    # the source metadata required for a proven incremental refresh.
+    payload = initial_bytes[:-64]
+    pos = 8
+    for _ in range(3):
+        pos += 4 + struct.unpack_from("<I", payload, pos)[0]
+    end = pos + 4 + struct.unpack_from("<I", payload, pos)[0]
+    legacy = b"TBTEXT01" + payload[8:pos] + payload[end:]
+    (root / "legacy.text").write_bytes(legacy + hashlib.sha256(legacy).hexdigest().encode())
+    assert run("dataset-text-search", "refresh-text", "legacy.text", "turbine") == run(
+        "dataset-text-search", "refresh-text", "v1.text", "turbine")
+    assert not run("dataset-text-refresh", "refresh-text", "legacy.text", "not-created.text",
+                   code=4, error="no WAL coverage")
+    run("dataset-update", "refresh-text", "-", data='''DELETE DATA { GRAPH <urn:docs> {
+       <urn:a> <urn:label> "alpha turbine" . <urn:b> <urn:label> "turbine deleted" .
+    } }; INSERT DATA { GRAPH <urn:docs> {
+       <urn:a> <urn:label> "renamed generator" . <urn:c> <urn:label> "new turbine"@en .
+    } }''')
+    run("dataset-update", "refresh-text", "-", data='''DELETE DATA { GRAPH <urn:docs> {
+       <urn:c> <urn:label> "new turbine"@en .
+    } }; INSERT DATA { GRAPH <urn:docs> {
+       <urn:c> <urn:label> "new turbine final"@en .
+    } }''')
+    refreshed = json.loads(run("dataset-text-refresh", "refresh-text", "v1.text", "v2.text"))
+    assert refreshed["changed_subjects"] == 3 and refreshed["documents"] == 3
+    assert (root / "v1.text").read_bytes() == initial_bytes
+    run("dataset-text-index", "refresh-text", "v2-rebuild.text", *args_text)
+    for word in ("turbine", "generator", "deleted", "alpha", "stable"):
+        assert run("dataset-text-search", "refresh-text", "v2.text", word) == run(
+            "dataset-text-search", "refresh-text", "v2-rebuild.text", word)
+    current = run("dataset-text-search", "refresh-text", "v2.text", "turbine")
+    assert "new turbine final" in current and "turbine turbine stable" in current
+    assert "alpha" not in current and "deleted" not in current
+    run("dataset-update", "refresh-text", "-", data='''INSERT DATA {
+       GRAPH <urn:docs> { <urn:a> <urn:irrelevant> "turbine extra" }
+       GRAPH <urn:elsewhere> { <urn:z> <urn:label> "elsewhere turbine" }
+    }''')
+    untouched = json.loads(run("dataset-text-refresh", "refresh-text", "v2.text", "v3.text"))
+    assert untouched["changed_subjects"] == 0 and untouched["version"] != refreshed["version"]
+    assert run("dataset-text-search", "refresh-text", "v3.text", "turbine") == current
+    run("dataset-update", "refresh-text", "-", data='''INSERT DATA {
+       GRAPH <urn:docs> { _:new <urn:label> "blank turbine" }
+    }''')
+    assert not run("dataset-text-refresh", "refresh-text", "v3.text", "blank-fail.text",
+                   code=4, error="rebuild")
+    assert not (root / "blank-fail.text").exists()
+    run("dataset-checkpoint", "refresh-text")
+    assert not run("dataset-text-refresh", "refresh-text", "v3.text", "checkpoint-fail.text",
+                   code=4, error="WAL prefix changed")
+    assert not (root / "checkpoint-fail.text").exists()
+    run("dataset-backup", "refresh-text", "refresh-copy")
+    run("dataset-restore", "refresh-copy", "refresh-restored")
+    assert not run("dataset-text-refresh", "refresh-restored", "v3.text", "restore-fail.text",
+                   code=4, error="WAL prefix changed")
+
     run("dataset-create", "persisted-vector")
     json_type = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON>"
     vector_fixture = [f'<urn:v{i:02d}> <urn:vec> "[{i+1},1,0]"^^{json_type} .' for i in range(33)]
