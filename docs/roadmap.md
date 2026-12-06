@@ -34,7 +34,8 @@ before implementation.
 
 ## Delivery order and historical continuity
 
-Continue **L0 → L1 → L2 → S6a → finish L3 → S5 → S6b → L4 → S4 → A1**.
+Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.
+See the [v0.3 milestone and standalone acceptance record](v0.3-acceptance.md).
 S6a brings forward the read-only C++ and CLI graph exploration core;
 S6b has [accepted HTTP/workbench integration and the original end-to-end workflow](graph-exploration.md#s6b-acceptance-evidence).
 This does not remove any L3, S5 or S6 acceptance condition. L0 is accepted;
@@ -85,7 +86,7 @@ Review original implementation provenance, third-party terms and licensing
 choices before commercial distribution or asserting reuse rights. This edit
 does not change any licensing terms.
 
-## Next engineering task
+## Verified scope and future engineering
 
 S6a one-hop neighbors and bounded unweighted shortest paths are
 [accepted for CLI and C++](graph-exploration.md#s6a-acceptance-evidence).

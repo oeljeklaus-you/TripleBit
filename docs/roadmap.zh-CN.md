@@ -29,7 +29,7 @@ Cypher/Bolt 或第二套属性图模型作为当前发布要求。
 
 ## 交付顺序与历史连续性
 
-继续按 **L0 → L1 → L2 → S6a → 完成 L3 → S5 → S6b → L4 → S4 → A1** 推进。
+已按 **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1** 完成约定的单机范围。
 S6a 提前交付 C++ 和 CLI 的只读图探索核心；S6b 已通过 [HTTP、工作台与原端到端验收](graph-exploration.md#s6b-acceptance-evidence)。
 L3、S5 和 S6 的原验收条件不变。L0 已验收，
 L1 已通过[诊断与完整流程验收](capability-evidence.md)，L2 已按[明确范围验收](l2-acceptance.md)。S5/S6 前置的是单机发布需要的
@@ -59,7 +59,7 @@ SHACL 和遍历/工作台子集，不提前拉入整个 P4。生产多用户和 
 
 旧 P0–P5 编号是历史记录，不重新解释旧发布。[重整前的完整中文路线图](https://github.com/oeljeklaus-you/TripleBit/blob/90c5abf120e84bc4ec6c2841022c4f32bad2dc2d/docs/roadmap.zh-CN.md)
 保留各项原验收细则、Neo4j 工作流对标改进和 v0.1.0 记录；[v0.2 证据](v0.2-acceptance.md)
-继续有效。单机版和 v0.3 只在对应提交的测试、原始结果及已知限制可查后验收。
+继续有效。[v0.3 与单机验收记录](v0.3-acceptance.md#验收结论)汇总已验证的 L0–L4、S1–S6 和 A1；这是阶段验收，不是公开发布 v0.3。
 使用通用测试样例，不把行业专用 demo 当成发布要求。
 
 ## 社区与许可证
