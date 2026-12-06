@@ -816,6 +816,8 @@ def managed_evidence(binary, directory):
     """Drive the real versioned CLI over HTTP with no client-controlled files."""
     from triplebit_http import Client, EvidenceEdge, EvidencePath, EvidenceResult, EvidenceSource
     from dataclasses import FrozenInstanceError
+    from http.client import HTTPConnection
+    from urllib.parse import urlsplit
     from triplebit_http.server import EVIDENCE_MAX_RESULT_BYTES, EVIDENCE_REQUEST_BYTES, Endpoint
     import shlex
 
@@ -955,7 +957,21 @@ def managed_evidence(binary, directory):
         ask(url, request, header="not valid", expected=(400, "query_id"))
         ask(url, request, at="/v1/retrieve?graph=urn:other", expected=(400, "evidence_request"))
         ask(url, request, media="text/plain", expected=(415, "content_type"))
-        ask(url, b"x" * (EVIDENCE_REQUEST_BYTES+1), expected=(413, "request_too_large"))
+        # A 413 must be sent from the headers alone. Sending the entire
+        # refused body races the early close: macOS can reset the TCP
+        # connection while urllib is still writing before it reads 413.
+        address = urlsplit(url)
+        conn = HTTPConnection(address.hostname, address.port, timeout=3)
+        try:
+            conn.putrequest("POST", "/v1/retrieve")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(EVIDENCE_REQUEST_BYTES + 1))
+            conn.endheaders()
+            with conn.getresponse() as response:
+                assert response.status == 413
+                assert json.load(response)["code"] == "request_too_large"
+        finally:
+            conn.close()
         expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
         assert not Client(url).list_queries()
         assert (db / "HEAD").read_bytes() == original_head
@@ -988,8 +1004,6 @@ def managed_evidence(binary, directory):
             ask(url, request, expected=(504, "timeout"))
         assert ask(url, request) == good and not client.list_queries()
 
-    from http.client import HTTPConnection
-    from urllib.parse import urlsplit
     with serving(binary, db, False, **cfg, timeout_ms=350) as url:
         address = urlsplit(url)
         conn = HTTPConnection(address.hostname, address.port, timeout=2)
