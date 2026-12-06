@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [User guide](docs/wiki.md)
+[简体中文](README.zh-CN.md) · [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **High-performance, memory-efficient RDF database**
 
@@ -14,11 +14,11 @@ implementation's own, not an exact reproduction of the paper.
 - **Available:** Embedded C++ and CLI, RDF named graphs, documented SPARQL
   Query/Update coverage, WAL and crash recovery, checks and verified backup/restore.
 - **Available with limits:** Optional trusted-loopback HTTP, Python and Java SDKs,
-  selected RDF formats, bounded snapshot operations and snapshot-local
-  text/vector/hybrid retrieval. Queries default to one thread; some eligible
-  scans and joins can use more.
+  selected RDF formats, bounded snapshot operations, opt-in SHACL validation,
+  and persistent text/vector/hybrid retrieval for managed graphs. Queries default
+  to one thread. Eligible scans and joins can use more.
 - **Planned:** Broader standards conformance, production multi-user deployment,
-  SHACL enforcement, managed retrieval indexes and advanced graph operations.
+  and advanced graph operations.
   See the [capability evidence](docs/capability-evidence.md) for tests and gaps.
 
 ![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)

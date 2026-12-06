@@ -1,6 +1,6 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.3.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [使用手册](docs/wiki.md)
+[English](README.md) · [v0.3.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **高性能、低内存、高压缩率、可靠的 RDF 图数据库。**
 
