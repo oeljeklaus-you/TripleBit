@@ -150,8 +150,29 @@ without parsing RDF vectors or rebuilding that tree on open. The index
 uses the same create-only publication, SHA-256 and stale behavior as the
 text sidecar. It keeps the same 512 MiB serialized size bound and allows
 up to 65,536 dimensions, not a process memory bound. Already-open C++
-indexes own their rows. Managed hybrid, automatic incremental updates
-and the judged 100K evaluation are still separate work.
+indexes own their rows. Automatic incremental updates and the judged
+100K evaluation are still separate work.
+
+## Persisted managed hybrid retrieval
+
+```sh
+triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0,0]' 'turbine manual' \
+  --filter eligible.rq --limit 5 --candidates 16 --expand '<urn:source>'
+```
+
+Both sidecars must come from the same current catalog and the same
+selected graph. The C++ `ManagedHybridIndex::open` captures one view
+for loading both indexes, the optional SPARQL `?resource` filter,
+and ranking evidence and expansion. A commit racing this read cannot
+change the already-captured view; a new open with a stale file exits
+4, and cross-graph pairs are rejected. The CLI prints the selected
+catalog and graph on stderr; hit and original RDF evidence records
+are on stdout. The filter runs in the selected graph before either
+candidate window, not after top-k. Use `-` instead of a query vector
+for lexical-only ranking or an empty string for vector-only. Both
+files are checked in both modes. Build-time predicates are not
+overridden at search time. These are not cross-graph fusion, source
+document/version provenance or automatic index refresh.
 
 ## S4 evaluation corpus
 

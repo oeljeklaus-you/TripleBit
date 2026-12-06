@@ -43,6 +43,7 @@
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 |
 | `analyze` | `triplebit analyze graph.tb` | 为单快照生成谓词统计。 |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | 在单图视图上融合全文和向量排名，可过滤并限制扩展。 |
+| `dataset-hybrid-search` | `triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0]' alpha` | 用同一个托管版本和图的两个索引融合检索、过滤并返回原始证据。 |
 | `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | 在单图视图对字面量运行 BM25。 |
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | 为单个已提交的托管图建立不可变的文本索引。 |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | 为当前提交版本使用已持久化的 BM25 索引。 |

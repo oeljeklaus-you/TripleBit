@@ -47,6 +47,7 @@ fixture that exercises all the commands below.
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. |
 | `analyze` | `triplebit analyze graph.tb` | Write predicate statistics for a standalone snapshot. |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | Rank lexical and vector hits on a captured single graph, with optional filtering and bounded expansion. |
+| `dataset-hybrid-search` | `triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0]' alpha` | Reuse both sidecars, filter and return evidence from one managed catalog and graph. |
 | `text-search` | `triplebit text-search graph.tb alpha --predicate '<urn:label>'` | BM25 over literal statements in a captured single graph. |
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | Build a new immutable text index for one committed managed graph. |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | Search the saved BM25 postings for the current dataset version. |

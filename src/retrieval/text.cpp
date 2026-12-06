@@ -223,9 +223,11 @@ ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, c
 }
 
 ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, const std::filesystem::path& path) {
-    // Capturing only HEAD is sufficient: the verified immutable sidecar owns
-    // the terms and postings. A concurrent later commit cannot mutate it.
-    const auto expected_version = DatasetStore::committed_version(dataset);
+    // Only HEAD is needed for a standalone sidecar read.
+    return open_at(path, DatasetStore::committed_version(dataset));
+}
+
+ManagedTextIndex ManagedTextIndex::open_at(const std::filesystem::path& path, std::string_view expected_version) {
     const auto data = read_verified(path, index_magic, "text");
     IndexInput input{std::string_view(data).substr(index_magic.size()), "text"};
     auto version = input.term();

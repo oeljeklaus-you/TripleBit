@@ -58,6 +58,9 @@ void usage(std::ostream& out) {
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
         << "    [--expand <iri>] [--depth N] [--edges N]\n"
+        << "  triplebit dataset-hybrid-search <dataset-dir> <text-index> <vector-index> <json-array|-> <text>\n"
+        << "    [--filter <query.rq>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
+        << "    [--expand <iri>] [--depth N] [--edges N]\n"
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
         << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
         << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
@@ -1276,18 +1279,23 @@ int main(int argc, char** argv) {
             std::cout << "verified\t" << count << " graphs\n";
         } else if (command == "dataset-restore" && argc == 4) {
             triplebit::DatasetStore::restore(argv[2], argv[3]);
-        } else if (command == "hybrid-search" && argc >= 6) {
+        } else if ((command == "hybrid-search" && argc >= 6) || (command == "dataset-hybrid-search" && argc >= 7)) {
+            const bool managed = command == "dataset-hybrid-search";
+            const auto vector_arg = managed ? 5 : 4;
+            const auto text_arg = vector_arg + 1;
             triplebit::HybridOptions opts;
             std::optional<triplebit::Query> filter;
             std::string text_predicate;
             std::map<std::string_view, std::string_view> args;
-            for (int i = 6; i < argc; i += 2) {
+            for (int i = text_arg + 1; i < argc; i += 2) {
                 if (i + 1 == argc || !args.emplace(argv[i], argv[i+1]).second)
                     throw std::invalid_argument("missing or duplicate hybrid-search option");
             }
             for (const auto& [key, value] : args) {
-                if (key == "--text-predicate") text_predicate = value;
-                else if (key == "--lang") opts.language = value;
+                if (key == "--text-predicate") {
+                    if (managed) throw std::invalid_argument("text predicate is fixed by the persisted text index");
+                    text_predicate = value;
+                } else if (key == "--lang") opts.language = value;
                 else if (key == "--expand") opts.expand_predicate = value;
                 else if (key == "--filter") {
                     with_input(value, [&](std::istream& input) { filter = triplebit::parse_query(input); });
@@ -1303,9 +1311,18 @@ int main(int argc, char** argv) {
                     else throw std::invalid_argument("unknown hybrid-search option");
                 }
             }
-            const auto vector = std::string_view(argv[4]) == "-" ? std::vector<float>{} : triplebit::parse_vector(argv[4]);
-            const triplebit::HybridIndex index(triplebit::Store::open(argv[2]), argv[3], text_predicate);
-            for (const auto& hit : index.search(argv[5], vector, opts)) {
+            const auto vector = std::string_view(argv[vector_arg]) == "-" ? std::vector<float>{}
+                                : triplebit::parse_vector(argv[vector_arg]);
+            const auto index = [&] {
+                if (managed) {
+                    const auto saved = triplebit::ManagedHybridIndex::open(argv[2], argv[3], argv[4]);
+                    std::cerr << "version=" << saved.version() << " graph="
+                              << (saved.graph().empty() ? "DEFAULT" : saved.graph()) << '\n';
+                    return saved.index();
+                }
+                return triplebit::HybridIndex(triplebit::Store::open(argv[2]), argv[3], text_predicate);
+            }();
+            for (const auto& hit : index.search(argv[text_arg], vector, opts)) {
                 std::cout << "hit\t" << hit.resource << '\t' << std::setprecision(17) << hit.score << '\n';
                 if (hit.text) std::cout << "text\t" << hit.resource << '\t' << hit.text_rank << '\t' << hit.text->score
                     << '\t' << hit.text->predicate << '\t' << hit.text->literal << '\n';

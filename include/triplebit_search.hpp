@@ -52,6 +52,8 @@ public:
     const std::string& predicate() const { return predicate_; }
 
 private:
+    friend class ManagedHybridIndex;
+    static ManagedVectorIndex open_at(const std::filesystem::path& index, std::string_view version);
     ManagedVectorIndex(VectorIndex index, std::string version, std::string graph, std::string predicate)
         : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
     VectorIndex index_;
@@ -101,6 +103,8 @@ public:
     const std::string& predicate() const { return predicate_; }
 
 private:
+    friend class ManagedHybridIndex;
+    static ManagedTextIndex open_at(const std::filesystem::path& index, std::string_view version);
     ManagedTextIndex(TextIndex index, std::string version, std::string graph, std::string predicate)
         : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
     TextIndex index_;
@@ -134,10 +138,30 @@ public:
     std::vector<HybridHit> search(std::string_view text, std::span<const float> vector,
                                   const HybridOptions& options = {}) const;
 private:
+    friend class ManagedHybridIndex;
+    HybridIndex(const Store& view, std::string embedding, VectorIndex vectors, TextIndex text)
+        : view_(view), embedding_(std::move(embedding)), vectors_(std::move(vectors)), text_(std::move(text)) {}
     Store view_;
     std::string embedding_;
     VectorIndex vectors_;
     TextIndex text_;
+};
+
+// Pins one committed dataset catalog for both sidecars, the eligibility
+// query and original RDF evidence. A graph mismatch is an error.
+class ManagedHybridIndex {
+public:
+    static ManagedHybridIndex open(const std::filesystem::path& dataset, const std::filesystem::path& text,
+                                    const std::filesystem::path& vectors);
+    const HybridIndex& index() const { return index_; }
+    const std::string& version() const { return version_; }
+    const std::string& graph() const { return graph_; }
+
+private:
+    ManagedHybridIndex(HybridIndex index, std::string version, std::string graph)
+        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)) {}
+    HybridIndex index_;
+    std::string version_, graph_;
 };
 
 }  // namespace triplebit

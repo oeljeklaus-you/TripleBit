@@ -1,5 +1,6 @@
 #include <triplebit_search.hpp>
 #include "rdf/rdf_value.hpp"
+#include "retrieval/index_file.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -104,6 +105,21 @@ std::vector<HybridHit> HybridIndex::search(std::string_view query, std::span<con
         expand(view_, hit, opts);
     }
     return ranked;
+}
+
+ManagedHybridIndex ManagedHybridIndex::open(const std::filesystem::path& directory,
+                                                 const std::filesystem::path& lexical,
+                                                 const std::filesystem::path& dense) {
+    auto [dataset, version] = DatasetStore::open_versioned_disk(directory, index_file::graph_workspace);
+    const auto text = ManagedTextIndex::open_at(lexical, version);
+    const auto vectors = ManagedVectorIndex::open_at(dense, version);
+    if (text.graph() != vectors.graph()) throw std::invalid_argument("text and vector sidecars must index the same graph");
+    std::optional<HybridIndex> index;
+    dataset.visit_graphs([&](std::string_view graph, const Store& store) {
+        if (graph == text.graph()) index.emplace(HybridIndex(store, vectors.predicate(), vectors.index(), text.index()));
+    });
+    if (!index) throw std::invalid_argument("persisted hybrid graph does not exist");
+    return ManagedHybridIndex(std::move(*index), std::move(version), text.graph());
 }
 
 }  // namespace triplebit

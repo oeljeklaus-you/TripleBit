@@ -321,7 +321,11 @@ ManagedVectorIndex ManagedVectorIndex::build(const std::filesystem::path& datase
 }
 
 ManagedVectorIndex ManagedVectorIndex::open(const std::filesystem::path& dataset, const std::filesystem::path& path) {
-    const auto expected_version = DatasetStore::committed_version(dataset);
+    // Only HEAD is needed for a standalone sidecar read.
+    return open_at(path, DatasetStore::committed_version(dataset));
+}
+
+ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path, std::string_view expected_version) {
     const auto data = read_verified(path, vector_magic, "vector");
     IndexInput input{std::string_view(data).substr(vector_magic.size()), "vector"};
     auto version = input.term();

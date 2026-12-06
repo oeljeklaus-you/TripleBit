@@ -436,6 +436,78 @@ def checked(binary, root):
     assert json.loads(run(*vector_build, "new.tbvec", *scope_vector))["version"] != original_vector["version"]
     assert run(*vector_search, "new.tbvec", "[1,0,0]", "--limit", "1") == "<urn:new>\t1\n"
 
+    # Eligibility, content, and embeddings are changed in one publication.
+    # The higher-scoring decoy must never enter a filtered top-1 window.
+    run("dataset-create", "persisted-hybrid")
+    def dense(a, b):
+        return '"[' + ",".join([str(a), str(b)] + ["0"] * 766) + ']"^^' + json_type
+
+    a_vector, b_before, b_after, decoy = dense(0.8, 0.6), dense(0, 1), dense(0.6, 0.8), dense(1, 0)
+    run("dataset-update", "persisted-hybrid", "-", data=f'''INSERT DATA {{
+        <urn:B> <urn:eligible> <urn:yes> .
+        GRAPH <urn:docs> {{
+            <urn:A> <urn:eligible> <urn:yes> ; <urn:text> "alpha turbine" ;
+                <urn:vec> {a_vector} ; <urn:source> <urn:originA> .
+            <urn:B> <urn:text> "manual" ; <urn:vec> {b_before} ; <urn:source> <urn:originB-old> .
+            <urn:D> <urn:text> "turbine turbine" ; <urn:vec> {decoy} .
+        }}
+    }}''')
+    (root / "eligible.rq").write_text("SELECT ?resource WHERE { ?resource <urn:eligible> <urn:yes> }")
+    query_vector = "[" + ",".join(["1"] + ["0"] * 767) + "]"
+    def build_hybrid(tag):
+        text = json.loads(run("dataset-text-index", "persisted-hybrid", tag + ".text",
+                              "--graph", "<urn:docs>", "--predicate", "<urn:text>"))
+        vectors = json.loads(run("dataset-vector-index", "persisted-hybrid", tag + ".vec", "<urn:vec>",
+                                 "--graph", "<urn:docs>"))
+        assert text["version"] == vectors["version"] and vectors["dimensions"] == 768
+        return text["version"]
+
+    def hybrid_read(text, vector, lexical="turbine", embedding=query_vector, *, code=0, error=None, version=None):
+        diagnostics = ("version=" + version + " graph=<urn:docs>",) if version else None
+        return run("dataset-hybrid-search", "persisted-hybrid", text, vector, embedding, lexical,
+                   "--filter", "eligible.rq", "--limit", "1", "--candidates", "1", "--vector-budget", "1",
+                   "--expand", "<urn:source>", code=code, error=error, diagnostics=diagnostics)
+
+    version_a = build_hybrid("before")
+    first = hybrid_read("before.text", "before.vec", version=version_a)
+    assert first.startswith("hit\t<urn:A>\t") and "alpha turbine" in first
+    assert "edge\t<urn:A>\t1\t<urn:A>\t<urn:source>\t<urn:originA>\n" in first
+    assert "<urn:B>" not in first and "<urn:D>" not in first
+    assert first == hybrid_read("before.text", "before.vec", version=version_a)
+    run("dataset-text-index", "persisted-hybrid", "wrong-graph.text")
+    assert not hybrid_read("wrong-graph.text", "before.vec", code=1, error="must index the same graph")
+
+    run("dataset-update", "persisted-hybrid", "-", data=f'''DELETE DATA {{
+      GRAPH <urn:docs> {{
+        <urn:A> <urn:eligible> <urn:yes> .
+        <urn:B> <urn:text> "manual" ; <urn:vec> {b_before} ; <urn:source> <urn:originB-old> .
+      }}
+    }}; INSERT DATA {{
+      GRAPH <urn:docs> {{
+        <urn:B> <urn:eligible> <urn:yes> ; <urn:text> "new turbine" ;
+            <urn:vec> {b_after} ; <urn:source> <urn:originB-new> .
+      }}
+    }}''')
+    assert not hybrid_read("before.text", "before.vec", code=4, error="text index is stale")
+    version_b = build_hybrid("after")
+    assert version_b != version_a
+    assert not hybrid_read("after.text", "before.vec", code=4, error="vector index is stale")
+    assert not hybrid_read("before.text", "after.vec", code=4, error="text index is stale")
+    current = hybrid_read("after.text", "after.vec", version=version_b)
+    assert current.startswith("hit\t<urn:B>\t") and "new turbine" in current
+    assert "edge\t<urn:B>\t1\t<urn:B>\t<urn:source>\t<urn:originB-new>\n" in current
+    assert "<urn:A>" not in current and "<urn:D>" not in current and "originB-old" not in current
+    vector_line, = [line.split("\t") for line in current.splitlines() if line.startswith("vector\t")]
+    assert abs(float(vector_line[3]) - 0.6) < 1e-6 and vector_line[5] == b_after
+    assert build_hybrid("rebuilt") == version_b
+    assert (root / "after.text").read_bytes() == (root / "rebuilt.text").read_bytes()
+    assert (root / "after.vec").read_bytes() == (root / "rebuilt.vec").read_bytes()
+    assert current == hybrid_read("rebuilt.text", "rebuilt.vec", version=version_b)
+    lexical = hybrid_read("after.text", "after.vec", embedding="-")
+    dense_only = hybrid_read("after.text", "after.vec", lexical="")
+    assert lexical.startswith("hit\t<urn:B>\t") and "vector\t" not in lexical
+    assert dense_only.startswith("hit\t<urn:B>\t") and "text\t" not in dense_only
+
     run("dataset-create", "neighbors")
     run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;
         INSERT DATA {
