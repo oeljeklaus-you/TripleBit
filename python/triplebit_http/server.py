@@ -145,6 +145,114 @@ def exploration_args(path, query):
     return args
 
 
+EVIDENCE_REQUEST_BYTES = 128 * 1024
+EVIDENCE_MAX_RESULT_BYTES = 1024 * 1024
+_EVIDENCE_SIZES = {"limit": (32, "--limit"), "candidates": (128, "--candidates"),
+                   "vector_budget": (100000, "--vector-budget"), "depth": (2, "--depth"),
+                   "edges": (16, "--edges")}
+
+
+def bounded_evidence_string(value, maximum):
+    if type(value) is not str or "\x00" in value or len(value.encode("utf-8")) > maximum:
+        raise ValueError("invalid evidence string")
+    return value
+
+
+def evidence_iri(value):
+    value = bounded_evidence_string(value, 2048)
+    if not _IRI_SCHEME.match(value) or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c in '<>"{}|^`\\' for c in value):
+        raise ValueError("expected an absolute graph or predicate IRI")
+    return "<" + value + ">"
+
+
+def evidence_config(dataset, indexes, filters):
+    if (indexes or filters) and not dataset:
+        raise ValueError("evidence indexes require a managed dataset")
+    registered = {}
+    selections = {}
+
+    def graph_arg(name):
+        return "-" if name == "-" else evidence_iri(name)
+
+    def require_file(name):
+        path = Path(name).resolve(strict=True)
+        if not path.is_file():
+            raise ValueError("evidence inputs must be files")
+        return path
+
+    for graph, text, vector in indexes:
+        term = graph_arg(graph)
+        if term in registered:
+            raise ValueError("duplicate evidence graph")
+        registered[term] = (require_file(text), require_file(vector))
+    for graph, alias, query in filters:
+        term = graph_arg(graph)
+        if term not in registered or not QUERY_ID.fullmatch(alias) or (term, alias) in selections:
+            raise ValueError("invalid or duplicate evidence filter registration")
+        selections[term, alias] = require_file(query)
+    return registered, selections
+
+
+def evidence_args(body, indexes, filters):
+    def pairs(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError("duplicate key")
+        return result
+
+    def nonfinite(_value):
+        raise ValueError("nonfinite number")
+
+    def integer(token):
+        if len(token) > 64:
+            raise ValueError("oversized integer")
+        return int(token)
+
+    def real(token):
+        if len(token) > 128:
+            raise ValueError("oversized number")
+        return float(token)
+
+    try:
+        obj = json.loads(body.decode("utf-8"), object_pairs_hook=pairs, parse_constant=nonfinite,
+                         parse_int=integer, parse_float=real)
+        keys = {"graph", "text", "vector", "filter", "expand"} | _EVIDENCE_SIZES.keys()
+        if type(obj) is not dict or "graph" not in obj or obj.keys() - keys:
+            raise ValueError("unknown field or missing graph")
+        graph = "-" if obj["graph"] is None else evidence_iri(obj["graph"])
+        text = bounded_evidence_string(obj.get("text", ""), 8192)
+        vector = obj.get("vector")
+        if vector is not None:
+            if (type(vector) is not list or not 1 <= len(vector) <= 4096 or
+                    any(type(v) not in (int, float) or not -3.4028234663852886e38 <= v <= 3.4028234663852886e38
+                        for v in vector) or not any(vector)):
+                raise ValueError("invalid vector")
+        vector_arg = "-" if vector is None else json.dumps(vector, separators=(",", ":"), allow_nan=False)
+        if len(vector_arg) > 120 * 1024 or obj.get("limit", 10) > obj.get("candidates", 32):
+            raise ValueError("inconsistent sizes")
+        options = []
+        for name, (maximum, flag) in _EVIDENCE_SIZES.items():
+            if name in obj:
+                n = obj[name]
+                if type(n) is not int or not 0 <= n <= maximum:
+                    raise ValueError("invalid size")
+                options.extend((flag, str(n)))
+        if "expand" in obj:
+            options.extend(("--expand", evidence_iri(obj["expand"])))
+        alias = obj.get("filter")
+        if alias is not None and (type(alias) is not str or not QUERY_ID.fullmatch(alias)):
+            raise ValueError("invalid filter name")
+    except (ValueError, TypeError, RecursionError):
+        raise Problem(400, "evidence_request", "invalid evidence request shape or bounds") from None
+    if graph not in indexes:
+        raise Problem(404, "evidence_graph", "graph is not registered for evidence retrieval")
+    if alias is not None:
+        if (graph, alias) not in filters:
+            raise Problem(400, "evidence_filter", "filter is not registered for this graph")
+        options.extend(("--filter", filters[graph, alias]))
+    return [*indexes[graph], graph, vector_arg, text, *options]
+
+
 class CancellableRead:
     def __init__(self):
         self.lock = Lock()
@@ -187,11 +295,13 @@ class Endpoint(HTTPServer):
     request_queue_size = 64
 
     def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
-                 workers=4, queue_size=16, dataset=False, dataset_disk_reads=False):
+                 workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
+                 evidence_indexes=(), evidence_filters=()):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.dataset = dataset
+        self.evidence_indexes, self.evidence_filters = evidence_config(dataset, evidence_indexes, evidence_filters)
         if dataset_disk_reads and not dataset:
             raise ValueError("dataset disk reads require a managed dataset")
         self.dataset_disk_reads = dataset_disk_reads
@@ -336,12 +446,34 @@ class Endpoint(HTTPServer):
     def explain_query(self, body, started):
         return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started, body)
 
-    def _managed_read(self, command, args, started, body=None):
-        deadline = started + self.timeout_ms / 1000
-        return self._engines.submit(self._run_managed_read, command, args, deadline, body).result()
+    def retrieve(self, body, started, query_id):
+        args = evidence_args(body, self.evidence_indexes, self.evidence_filters)
+        return self._managed_read("dataset-retrieve", args, started, query_id=query_id)
 
-    def _run_managed_read(self, command, args, deadline, body):
-        operation = "query plan" if command == "dataset-explain" else "graph exploration"
+    def _managed_read(self, command, args, started, body=None, query_id=None):
+        deadline = started + self.timeout_ms / 1000
+        control = None
+        if query_id is not None:
+            if not QUERY_ID.fullmatch(query_id):
+                raise Problem(400, "query_id", "expected a valid query identifier")
+            control = CancellableRead()
+            with self._query_lock:
+                if query_id in self._queries:
+                    raise Problem(409, "duplicate_query", "query identifier is already active")
+                self._queries[query_id] = control
+        try:
+            return self._engines.submit(self._run_managed_read, command, args, deadline, body, control).result()
+        finally:
+            if control is not None:
+                with self._query_lock:
+                    del self._queries[query_id]
+                    if control.cancelled:
+                        raise Problem(409, "query_cancelled", "query was cancelled")
+
+    def _run_managed_read(self, command, args, deadline, body, control=None):
+        evidence = command == "dataset-retrieve"
+        operation = "evidence retrieval" if evidence else "query plan" if command == "dataset-explain" else "graph exploration"
+        maximum = EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES
 
         def remaining():
             budget = deadline - time.monotonic()
@@ -351,6 +483,8 @@ class Endpoint(HTTPServer):
 
         try:
             remaining()
+            if control is not None:
+                control.start()
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             with input_stream as query, tempfile.TemporaryFile() as errors:
                 if body is not None:
@@ -364,6 +498,8 @@ class Endpoint(HTTPServer):
                     output = bytearray()
                     stream = child.stdout.fileno()
                     try:
+                        if control is not None:
+                            control.attach(child)
                         selector.register(stream, selectors.EVENT_READ)
                         while True:
                             if not selector.select(remaining()):
@@ -371,16 +507,25 @@ class Endpoint(HTTPServer):
                             chunk = os.read(stream, 65536)
                             if not chunk:
                                 break
-                            if len(output) + len(chunk) > EXPLORATION_MAX_BYTES:
+                            if len(output) + len(chunk) > maximum:
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds 1 MiB")
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
                         if code == 0:
                             return output
+                        if code == 4 and evidence:
+                            raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
                         error = errors.read(1024).strip()
+                        if code == 1 and evidence and error in (
+                            b"triplebit: query vector dimension differs from index",
+                            b"triplebit: candidate budget is smaller than requested hits",
+                            b"triplebit: cosine search requires a nonzero vector",
+                            b"triplebit: vector component must be a finite float",
+                        ):
+                            raise Problem(400, "evidence_request", "vector or candidate budget does not match the index")
                         if code == 1 and body is None and error == b"triplebit: unknown neighbor graph":
                             raise Problem(404, "graph_not_found", "named graph does not exist")
                         if code == 1 and body is not None and error.startswith(b"triplebit: line "):
@@ -389,6 +534,9 @@ class Endpoint(HTTPServer):
                     finally:
                         if child.poll() is None:
                             child.kill()
+                        if control is not None:
+                            child.wait()
+                            control.detach()
         except subprocess.TimeoutExpired:
             raise Problem(504, "timeout", f"{operation} exceeded its time budget") from None
         except OSError:
@@ -535,14 +683,34 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
         return "<" + iri + ">"
 
-    def read_body(self):
+    def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None):
         if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
             raise Problem(411, "length_required", "a single Content-Length is required")
         value = self.headers["Content-Length"]
-        if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > MAX_REQUEST_BYTES:
-            raise Problem(413, "request_too_large", "request exceeds 1 MiB")
-        body = self.rfile.read(int(value))
-        if len(body) != int(value):
+        if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > limit:
+            message = "request exceeds 1 MiB" if limit == MAX_REQUEST_BYTES else "evidence request exceeds 128 KiB"
+            raise Problem(413, "request_too_large", message)
+        length = int(value)
+        if deadline is None:
+            body = self.rfile.read(length)
+        else:
+            previous = self.connection.gettimeout()
+            body = bytearray()
+            try:
+                while len(body) < length:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError
+                    self.connection.settimeout(remaining)
+                    chunk = self.rfile.read1(min(65536, length - len(body)))
+                    if not chunk:
+                        break
+                    body.extend(chunk)
+            except TimeoutError:
+                raise Problem(504, "timeout", "evidence request exceeded its time budget") from None
+            finally:
+                self.connection.settimeout(previous)
+        if len(body) != length:
             raise Problem(400, "truncated", "incomplete request")
         return body
 
@@ -849,8 +1017,41 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def evidence_request(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if not self.server.evidence_indexes:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if parsed.query:
+                raise Problem(400, "evidence_request", "pass evidence parameters only in the request body")
+            if self.headers.get_content_type() != "application/json":
+                raise Problem(415, "content_type", "expected application/json")
+            if self.headers.get_content_charset() not in (None, "utf-8", "utf8"):
+                raise Problem(400, "encoding", "expected UTF-8")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            deadline = started + self.server.timeout_ms / 1000
+            body = self.read_body(EVIDENCE_REQUEST_BYTES, deadline)
+            output = self.server.retrieve(body, started, self.headers.get("X-TripleBit-Query-ID"))
+            status = 200
+            self.reply(status, "application/json", len(output), no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_POST(self):
         parsed = urlsplit(self.path)
+        if parsed.path == "/v1/retrieve":
+            self.evidence_request(parsed)
+            return
         if parsed.path == "/v1/explain":
             self.explain_request(parsed)
             return
@@ -934,11 +1135,18 @@ def main():
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     parser.add_argument("--dataset-disk-reads", action="store_true",
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
+    parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
+                        metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
+                        help="register a graph (or - for default) for read-only evidence lookup")
+    parser.add_argument("--evidence-filter", action="append", nargs=3, default=[],
+                        metavar=("GRAPH", "NAME", "SELECT_FILE"),
+                        help="register a server-owned read-only filter alias for a configured graph")
     args = parser.parse_args()
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
-                  args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads) as server:
+                  args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
+                  args.evidence_index, args.evidence_filter) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

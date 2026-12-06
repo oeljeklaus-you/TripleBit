@@ -812,6 +812,174 @@ def managed_exploration(binary, directory):
     print("Managed HTTP traversal preserves RDF edges, graph scope, limits and committed versions")
 
 
+def managed_evidence(binary, directory):
+    """Drive the real versioned CLI over HTTP with no client-controlled files."""
+    from triplebit_http import Client
+    from triplebit_http.server import EVIDENCE_MAX_RESULT_BYTES, EVIDENCE_REQUEST_BYTES, Endpoint
+    import shlex
+
+    db = directory / "managed-evidence"
+    subprocess.run([binary, "dataset-create", db], check=True)
+
+    def update(text):
+        subprocess.run([binary, "dataset-update", db, "-"], input=text.encode(), check=True)
+
+    rdf_json = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON>"
+    update(f'''PREFIX e: <urn:triplebit:evidence:>
+      INSERT DATA {{
+        GRAPH <urn:public> {{
+          <urn:hit> <urn:label> "bearing" ; <urn:embedding> "[0.8,0.6]"^^{rdf_json} ;
+             <urn:eligible> <urn:yes> ; <urn:related> <urn:edge> ;
+             e:representation <urn:rep> ; e:start 1 ; e:end 3 .
+          <urn:decoy> <urn:label> "bearing bearing" ; <urn:embedding> "[1,0]"^^{rdf_json} .
+          <urn:rep> e:document <urn:doc> ; e:revision "one" ; e:content "😀泵轴旧" .
+        }}
+        GRAPH <urn:other> {{
+          <urn:hit> <urn:label> "bearing" ; <urn:embedding> "[1,0]"^^{rdf_json} ;
+             e:representation <urn:rep> ; e:start 1 ; e:end 3 .
+          <urn:rep> e:document <urn:other-doc> ; e:revision "private" ; e:content "😀不应展示" .
+        }}
+      }}''')
+
+    def indexes(graph, tag):
+        text, vector = directory / f"{tag}.text", directory / f"{tag}.vector"
+        scope = [] if graph == "-" else ["--graph", f"<{graph}>"]
+        subprocess.run([binary, "dataset-text-index", db, text, *scope, "--predicate", "<urn:label>"],
+                       check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([binary, "dataset-vector-index", db, vector, "<urn:embedding>", *scope],
+                       check=True, stdout=subprocess.DEVNULL)
+        return (graph, text, vector)
+
+    public = indexes("urn:public", "public-evidence")
+    other = indexes("urn:other", "other-evidence")
+    default = indexes("-", "default-evidence")
+    filters = directory / "eligible-evidence.rq"
+    filters.write_text("SELECT ?resource { ?resource <urn:eligible> <urn:yes> }")
+
+    def ask(url, request, *, expected=(200, None), header=None, at="/v1/retrieve", media="application/json"):
+        body = request if type(request) is bytes else json.dumps(request).encode()
+        h = {"Content-Type": media}
+        if header is not None:
+            h["X-TripleBit-Query-ID"] = header
+        try:
+            response = urlopen(Request(url+at, data=body, headers=h), timeout=4)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == expected[0], (response.status, response.read())
+            assert response.headers.get("X-TripleBit-API-Version") == "1"
+            assert response.headers.get("Cache-Control") == "no-store"
+            payload = json.load(response)
+            if expected[1]:
+                assert payload["code"] == expected[1], payload
+            return payload
+
+    request = dict(graph="urn:public", text="bearing", vector=[1, 0], limit=1, candidates=1, vector_budget=1,
+                   filter="eligible", expand="urn:related", edges=1)
+    original_head = (db / "HEAD").read_bytes()
+    with serving(binary, db, False, dataset=True) as url:
+        ask(url, request, expected=(404, "not_found"))
+    with serving(binary, db, False, dataset=True, evidence_indexes=[public],
+                 evidence_filters=[("urn:public", "eligible", filters)]) as url:
+        good = ask(url, request, header="lookup")
+        hit, = good["hits"]
+        assert good["graph"] == "<urn:public>" and hit["resource"] == "<urn:hit>"
+        assert hit["source"] == {"state": "complete", "reason": None, "document": "<urn:doc>",
+                                 "revision": "one", "representation": "<urn:rep>", "start": 1, "end": 3, "quote": "泵轴"}
+        assert hit["edges"] == [{"subject": "<urn:hit>", "predicate": "<urn:related>", "object": "<urn:edge>", "depth": 1}]
+        assert ask(url, {"graph": "urn:public", "text": "doesnotoccur"})["hits"] == []
+        missing = ask(url, dict(graph="urn:public", vector=[1, 0], limit=1, candidates=1))
+        assert missing["hits"][0]["resource"] == "<urn:decoy>" and missing["hits"][0]["source"]["state"] == "missing"
+        ask(url, dict(request, graph="urn:other"), expected=(404, "evidence_graph"))
+        ask(url, dict(request, filter="unknown"), expected=(400, "evidence_filter"))
+        for invalid in (dict(request, text_index="/tmp/access"), dict(request, filter="/tmp/access"),
+                        dict(request, vector=[True, 0]), dict(request, vector=[1]), dict(request, edges=17),
+                        dict(request, text="😀" * 2049), {"text": "bearing"}, b'{"graph":"urn:public","graph":"urn:other"}',
+                        b'{"graph":"urn:public","vector":[Infinity,0]}', b'{"graph":"urn:public","text":"\ud800"}',
+                        b'{"graph":"urn:public","vector":[' + b'9' * 10000 + b']}'):
+            ask(url, invalid, expected=(400, "evidence_request"))
+        ask(url, request, header="not valid", expected=(400, "query_id"))
+        ask(url, request, at="/v1/retrieve?graph=urn:other", expected=(400, "evidence_request"))
+        ask(url, request, media="text/plain", expected=(415, "content_type"))
+        ask(url, b"x" * (EVIDENCE_REQUEST_BYTES+1), expected=(413, "request_too_large"))
+        expect_error(lambda: Client(url).update("CLEAR ALL"), 403, "read_only")
+        assert not Client(url).list_queries()
+        assert (db / "HEAD").read_bytes() == original_head
+
+    with serving(binary, db, False, dataset=True, evidence_indexes=[public, other, default],
+                 evidence_filters=[("urn:public", "eligible", filters)]) as url:
+        private = ask(url, {"graph": "urn:other", "text": "bearing"})
+        assert private["hits"][0]["source"]["revision"] == "private"
+        default_result = ask(url, {"graph": None, "text": "bearing"})
+        assert default_result == {"version": good["version"], "graph": None, "hits": []}
+        ask(url, dict(request, graph="urn:other"), expected=(400, "evidence_filter"))
+
+    # A real reader pin blocks the native process until cancelled or timed out.
+    cfg = dict(dataset=True, evidence_indexes=[public], evidence_filters=[("urn:public", "eligible", filters)])
+    with serving(binary, db, False, **cfg, workers=1, timeout_ms=1000) as url:
+        client = Client(url, timeout=2)
+        with (db / "READERS").open("rb") as pin, ThreadPoolExecutor(max_workers=1) as pool:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            running = pool.submit(ask, url, request, expected=(409, "query_cancelled"), header="controlled-evidence")
+            deadline = time.monotonic() + 0.8
+            while not any(q.id == "controlled-evidence" and q.state == "running" for q in client.list_queries()):
+                assert time.monotonic() < deadline, "native evidence child was not admitted"
+                time.sleep(0.005)
+            ask(url, request, expected=(409, "duplicate_query"), header="controlled-evidence")
+            client.cancel("controlled-evidence")
+            running.result(timeout=2)
+            ask(url, request, expected=(504, "timeout"))
+        assert ask(url, request) == good and not client.list_queries()
+
+    from http.client import HTTPConnection
+    from urllib.parse import urlsplit
+    with serving(binary, db, False, **cfg, timeout_ms=350) as url:
+        address = urlsplit(url)
+        conn = HTTPConnection(address.hostname, address.port, timeout=2)
+        try:
+            conn.putrequest("POST", "/v1/retrieve")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", "100")
+            conn.endheaders()
+            conn.send(b"{")
+            with conn.getresponse() as result:
+                assert result.status == 504 and json.load(result)["code"] == "timeout"
+        finally:
+            conn.close()
+        assert ask(url, request) == good
+
+    limit_worker = directory / "evidence-infinite-response"
+    limit_worker.write_text("#!/bin/sh\nexec "+shlex.quote(sys.executable)+" -c "+
+                            shlex.quote(f"import sys; sys.stdout.buffer.write(b'x' * {2 * EVIDENCE_MAX_RESULT_BYTES})")+"\n")
+    limit_worker.chmod(0o700)
+    with serving(limit_worker, db, False, **cfg) as url:
+        ask(url, request, expected=(413, "result_too_large"))
+
+    update('''PREFIX e: <urn:triplebit:evidence:>
+      DELETE DATA { GRAPH <urn:public> { <urn:hit> e:representation <urn:rep> } };
+      INSERT DATA { GRAPH <urn:public> {
+        <urn:hit> e:representation <urn:rep2> .
+        <urn:rep2> e:document <urn:doc> ; e:revision "two" ; e:content "😺泵轴新" . } }''')
+    with serving(binary, db, False, **cfg) as url:
+        ask(url, request, expected=(409, "stale_evidence"))
+    new = indexes("urn:public", "public-evidence-next")
+    with serving(binary, db, False, dataset=True, evidence_indexes=[new],
+                 evidence_filters=[("urn:public", "eligible", filters)]) as url:
+        newer = ask(url, request)
+        assert newer["version"] != good["version"] and newer["hits"][0]["source"]["revision"] == "two"
+        assert newer["hits"][0]["source"]["quote"] == good["hits"][0]["source"]["quote"]
+    standalone = directory / "standalone-no-evidence.tb"
+    subprocess.run([binary, "build", "-", standalone], input=b"<urn:a> <urn:p> <urn:o> .", check=True,
+                   stdout=subprocess.DEVNULL)
+    try:
+        Endpoint(binary, standalone, evidence_indexes=[public])
+    except ValueError as exc:
+        assert "managed dataset" in str(exc)
+    else:
+        raise AssertionError("standalone accepted evidence configuration")
+    print("Managed evidence HTTP passed graph allowance, aliases, revisions, bounded output and cancellation")
+
+
 def managed_disk_read_deadline(binary, directory):
     from triplebit_http import Client
 
@@ -1112,6 +1280,7 @@ if __name__ == "__main__":
         managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))
+        managed_evidence(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

@@ -262,3 +262,69 @@ for end-to-end p95 in seconds.
 The service test sorts 20,000 results under a 1 MiB budget, checks positive
 spill and workspace measurements, induces a syntax error, then compares the
 physical WAL gauges before and after checkpoint.
+
+### Read-only evidence retrieval
+
+Evidence retrieval is disabled unless a managed endpoint opts in:
+
+```sh
+PYTHONPATH=python python3 -m triplebit_http.server data --binary build/triplebit --dataset \
+  --evidence-index urn:docs labels.tbtext vectors.tbvec \
+  --evidence-filter urn:docs published eligible.rq
+```
+
+Repeat registration for each allowed graph. Use `-` as the
+configuration's graph for the default graph. Sidecar paths and optional
+filter files are chosen by the operator at startup. Each registered
+filter must be a trusted, read-only SELECT that projects `?resource`;
+it runs in its own graph before either ranking window. No path, raw
+SPARQL or template text may be submitted on the evidence endpoint.
+
+Send UTF-8 JSON to `POST /v1/retrieve`. The required `graph` is the
+absolute IRI without angle brackets, or JSON `null` for the default
+graph. Use `text`, `vector` (an array of finite numbers), or both. No
+matching evidence returns an empty `hits` array. Optional fields are
+`filter` (registered alias), `expand` (one predicate IRI), `limit`
+(0–32), `candidates` (0–128), `vector_budget` (0–100,000), `edges`
+(0–16) and `depth` (0–2). Zero vector budget is exact. The default
+limit is 10 and candidate window 32. Unknown or duplicate fields fail.
+
+```sh
+curl -sS -H 'Content-Type: application/json' \
+  -d '{"graph":"urn:docs","text":"pump bearing","filter":"published","limit":5}' \
+  http://127.0.0.1:7878/v1/retrieve
+```
+
+Success returns the captured `version`, RDF `graph` term or null,
+and ranked `hits` (including original RDF and
+[structured provenance](retrieval.md#versioned-evidence-retrieval-local-c-and-cli)).
+For example, `source.state` is `missing` rather than substituting a
+citation when none is stored. A stale pair returns 409 `stale_evidence`;
+rebuild or refresh both indexes from the same committed dataset before
+retrying. Unregistered graphs return 404 `evidence_graph` and
+unregistered filter aliases return 400 `evidence_filter`.
+
+The route has a 128 KiB request cap and a 1 MiB response cap
+(enforced while draining child output), uses the existing reader
+admission, and applies `--timeout-ms` to body reading, queueing, and
+the engine child. A valid `X-TripleBit-Query-ID` header enables listing
+and cancellation through `/v1/queries`. Unregistered, duplicate, busy,
+timeout and oversized cases never execute a write. The endpoint is
+loopback-only and answers with `Cache-Control: no-store`. Evidence
+uses a fresh process per request; the general query workspace budget
+does not bound decoded memory for its managed sidecars.
+
+On the same 100K × 768 S4 fixture, the one strict judged topic selected
+38 eligible resources. Six serial non-warm-up loopback requests per
+mode returned 10 eligible hits with the expected lexical/vector/hybrid
+judgment counts (7/13, 5/13, and 7/13). Exact vector and hybrid returned
+the same raw resources as the managed ranking benchmark. Median waits
+were 1.52, 1.48, and 1.48 seconds; the respective observed maxima were
+1.69, 1.74, and 1.80 seconds. This includes reopening both sidecars per
+request, not just ranking. Six samples from one topic are not a
+service-wide tail guarantee. The corpus contains no citation metadata,
+so sources are correctly reported as missing; the HTTP fixture checks
+known revisions and spans separately.
+[Raw HTTP observations](benchmarks/s4/evidence-http-100k.json) ·
+[Runner](../tests/evidence_http_bench.py) (use from the prepared
+S4 `local-bench` directory with the source checkout as its argument).

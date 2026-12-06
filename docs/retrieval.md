@@ -378,6 +378,6 @@ embedding, or neighboring graphs. `source.state` distinguishes
 reason for missing, ambiguous or inconsistent provenance. An unchanged
 quote in a new representation still belongs to the new revision.
 
-This CLI/C++ evidence contract is local. The HTTP route, Python client,
-and associated service cancellation/response budget are separate A1
-delivery steps.
+The [optional HTTP route](http.md#read-only-evidence-retrieval) uses this
+same contract with server-owned graph and filter registration. A typed
+Python SDK method is a separate A1 delivery step.
