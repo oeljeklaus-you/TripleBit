@@ -150,8 +150,8 @@ The SDK preserves RDF term spellings and represents unbound values as
 CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.
 
-Responses include `X-TripleBit-API-Version: 1`. SDK 0.1.x targets API v1
-and checks the major version on successful responses. Future compatible
+Responses include `X-TripleBit-API-Version: 1`. The Python and Java SDKs in
+v0.3.0 target API v1 and check it on successful responses. Future compatible
 versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable

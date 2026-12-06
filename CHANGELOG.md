@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+### Release highlights
+
+- Added a durable managed RDF dataset with named graphs, multi-graph updates,
+  verified backup and restore, checkpoint and vacuum. Graph-scoped edits can
+  prepare and sync WAL files concurrently while catalog publication is serialized.
+- Added the optional loopback SPARQL service with query cancellation, metrics,
+  managed graph exploration and the local workbench. The API remains v1.
+- Published the Python wheel and Java 17+ SDK with the Linux x86-64 CLI.
+  Java supports typed SELECT results, ASK, graph queries, updates and EXPLAIN.
+- Added scoped SHACL validation and persistent lexical and vector indexes with
+  versioned evidence retrieval. See the [single-node acceptance record](docs/v0.3-acceptance.md)
+  for the tested scope.
+
+## Changes since 0.1.0
 
 ### Database behavior
 

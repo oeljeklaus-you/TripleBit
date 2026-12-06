@@ -19,12 +19,12 @@ Download the archive, wheel and SHA256SUMS from the same GitHub release.
 From their directory run:
 
 ```sh
-sha256sum -c SHA256SUMS
-mkdir triplebit-0.1.0
-tar xzf TripleBit-0.1.0-linux-x86_64.tar.gz -C triplebit-0.1.0
-cd triplebit-0.1.0
+sha256sum --ignore-missing -c SHA256SUMS
+mkdir triplebit-0.3.0
+tar xzf TripleBit-0.3.0-linux-x86_64.tar.gz -C triplebit-0.3.0
+cd triplebit-0.3.0
 python3 -m venv env
-env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.1.0-py3-none-any.whl
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.3.0-py3-none-any.whl
 mkdir -p data
 printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
@@ -36,7 +36,7 @@ RDF/XML and JSON-LD Graph Store support, install the same wheel with the
 `rdf` extra into a separate environment or enable it before deployment:
 
 ```sh
-env/bin/python -m pip install './triplebit_http-0.1.0-py3-none-any.whl[rdf]'
+env/bin/python -m pip install './triplebit_http-0.3.0-py3-none-any.whl[rdf]'
 ```
 
 Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`

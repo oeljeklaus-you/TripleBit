@@ -248,6 +248,35 @@ jobs:
           "$base/rdf/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" --profile rdf
           "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: sdk/java/pom.xml
+      - name: Test and package the Java SDK from the release revision
+        if: steps.version.outputs.publish == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          dest="$GITHUB_WORKSPACE/dist/first"
+          native="$RUNNER_TEMP/triplebit-java-release"
+          mkdir -p "$native"
+          tar -xf "$dest"/TripleBit-*.tar.gz -C "$native"
+          export JDK_JAVA_OPTIONS="-Dfile.encoding=UTF-8"
+          export MAVEN_ARGS="-Dproject.build.outputTimestamp=$(git show -s --format=%ct HEAD)"
+          python tests/java_sdk.py "$native/bin/triplebit"
+          jar="triplebit-client-$RELEASE_VERSION.jar"
+          pom="triplebit-client-$RELEASE_VERSION.pom"
+          cp "sdk/java/target/$jar" "$dest/$jar"
+          cp sdk/java/pom.xml "$dest/$pom"
+          rm "sdk/java/target/$jar"
+          mvn -B -f sdk/java/pom.xml -DskipTests package
+          cmp "$dest/$jar" "sdk/java/target/$jar"
+          cd "$dest"
+          sha256sum "$jar" "$pom" >> SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}
@@ -273,5 +302,6 @@ jobs:
           cd dist
           sha256sum -c SHA256SUMS
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "TripleBit $RELEASE_VERSION" --notes "Linux CLI and Python SDK from commit $GITHUB_SHA. Verify with SHA256SUMS." \
-            *.tar.gz *.whl SHA256SUMS
+            --title "TripleBit $RELEASE_VERSION" \
+            --notes "Linux x86-64 CLI, Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)." \
+            *.tar.gz *.whl *.jar *.pom SHA256SUMS

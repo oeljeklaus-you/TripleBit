@@ -1,12 +1,12 @@
 # TripleBit 中文文档
 
-[English](README.md)
+[English](README.md) · [v0.3.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [使用手册](docs/wiki.md)
 
 **高性能、低内存、高压缩率、可靠的 RDF 图数据库。**
 
-TripleBit 是一个现代 C++20 数据库项目，沿用论文的 Triple Matrix 核心思想，重点是压缩存储、有界查询工作区、高效 SPARQL 和事务可靠性。当前可用嵌入式 C++、CLI、命名图、已测试的 SPARQL Query/Update、WAL 恢复、校验和备份恢复。可选 HTTP/Python SDK 仅供可信本地使用；单快照支持有界路径，托管查询仍打开整个数据集。执行默认单线程，符合条件的扫描和 JOIN 可以并行。
+TripleBit 是一个现代 C++20 数据库项目，沿用论文的 Triple Matrix 核心思想，重点是压缩存储、有界查询工作区、高效 SPARQL 和事务可靠性。当前可用嵌入式 C++、CLI、命名图、已测试的 SPARQL Query/Update、WAL 恢复、校验和备份恢复。可选 HTTP 服务和 Python、Java SDK 面向可信本地部署。托管查询默认打开整个数据集，也可显式启用磁盘索引读取。执行默认单线程，符合条件的扫描和 JOIN 可以并行。
 
-生产多用户部署、SHACL 提交约束和托管持久化检索仍是计划项。见[中文路线图](docs/roadmap.zh-CN.md)、[功能验收证据](docs/capability-evidence.md)和[竞品对标](docs/competitors.md)。性能只引用[有环境、数据和版本的实测](docs/v0.2-acceptance.md)，不把原论文结果当作本实现的成绩。
+已支持限定范围的 SHACL 校验和托管持久化检索。生产多用户部署仍在路线图中。见[中文路线图](docs/roadmap.zh-CN.md)、[功能验收证据](docs/capability-evidence.md)和[竞品对标](docs/competitors.md)。性能只引用[有环境、数据和版本的实测](docs/v0.2-acceptance.md)，不把原论文结果当作本实现的成绩。
 
 ![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
 

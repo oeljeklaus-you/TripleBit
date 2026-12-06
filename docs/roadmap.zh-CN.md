@@ -59,7 +59,7 @@ SHACL 和遍历/工作台子集，不提前拉入整个 P4。生产多用户和 
 
 旧 P0–P5 编号是历史记录，不重新解释旧发布。[重整前的完整中文路线图](https://github.com/oeljeklaus-you/TripleBit/blob/90c5abf120e84bc4ec6c2841022c4f32bad2dc2d/docs/roadmap.zh-CN.md)
 保留各项原验收细则、Neo4j 工作流对标改进和 v0.1.0 记录；[v0.2 证据](v0.2-acceptance.md)
-继续有效。[v0.3 与单机验收记录](v0.3-acceptance.md#验收结论)汇总已验证的 L0–L4、S1–S6 和 A1；这是阶段验收，不是公开发布 v0.3。
+继续有效。[v0.3 与单机验收记录](v0.3-acceptance.md#验收结论)汇总已验证的 L0–L4、S1–S6 和 A1。[v0.3.0 发布页](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0)提供安装制品。
 使用通用测试样例，不把行业专用 demo 当成发布要求。
 
 ## 社区与许可证

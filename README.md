@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [User guide](docs/wiki.md)
 
 **High-performance, memory-efficient RDF database**
 
@@ -13,7 +13,7 @@ implementation's own, not an exact reproduction of the paper.
 
 - **Available:** Embedded C++ and CLI, RDF named graphs, documented SPARQL
   Query/Update coverage, WAL and crash recovery, checks and verified backup/restore.
-- **Available with limits:** Optional trusted-loopback HTTP and Python SDK,
+- **Available with limits:** Optional trusted-loopback HTTP, Python and Java SDKs,
   selected RDF formats, bounded snapshot operations and snapshot-local
   text/vector/hybrid retrieval. Queries default to one thread; some eligible
   scans and joins can use more.

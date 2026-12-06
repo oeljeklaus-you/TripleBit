@@ -17,6 +17,7 @@ from io import BytesIO, StringIO
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
+from . import __version__
 from .metrics import Metrics
 from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
@@ -632,7 +633,7 @@ class Endpoint(HTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "TripleBit/0.1.0"
+    server_version = f"TripleBit/{__version__}"
 
     def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False):
         self.send_response(status)
