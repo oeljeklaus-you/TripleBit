@@ -84,6 +84,28 @@ struct VectorIndex::Impl {
     std::vector<float> matrix;
     std::vector<double> inverse_norms;
 
+    // IDs sorted by RDF resource, not physical vector order. The layout
+    // is derived on open and is never stored in the sidecar.
+    std::vector<std::size_t> by_resource;
+
+    std::optional<std::size_t> prepare_lookup() {
+        by_resource.resize(resources.size());
+        std::iota(by_resource.begin(), by_resource.end(), std::size_t{0});
+        std::sort(by_resource.begin(), by_resource.end(),
+                  [&](auto a, auto b) { return resources[a] < resources[b]; });
+        const auto duplicate = std::adjacent_find(by_resource.begin(), by_resource.end(),
+                                                  [&](auto a, auto b) { return resources[a] == resources[b]; });
+        if (duplicate != by_resource.end()) return *duplicate;
+        return {};
+    }
+
+    std::optional<std::size_t> find(std::string_view resource) const {
+        const auto it = std::lower_bound(by_resource.begin(), by_resource.end(), resource,
+            [&](auto id, std::string_view key) { return resources[id] < key; });
+        if (it == by_resource.end() || resources[*it] != resource) return {};
+        return *it;
+    }
+
     void append(std::string_view resource, std::span<const float> values, double norm) {
         if (!width) width = values.size();
         if (width != values.size()) throw std::invalid_argument("embedding dimensions differ");
@@ -201,13 +223,8 @@ VectorIndex::VectorIndex(const Store& view, std::string_view predicate) {
         throw std::invalid_argument("expected an embedding predicate IRI");
     auto index = std::make_shared<Impl>();
     index->read(view, predicate);
-    std::vector<std::size_t> order(index->resources.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::sort(order.begin(), order.end(), [&](auto a, auto b) { return index->resources[a] < index->resources[b]; });
-    for (std::size_t i = 1; i < order.size(); ++i) {
-        if (index->resources[order[i]] == index->resources[order[i - 1]])
-            throw std::invalid_argument("multiple embeddings for " + index->resources[order[i]]);
-    }
+    if (const auto duplicate = index->prepare_lookup())
+        throw std::invalid_argument("multiple embeddings for " + index->resources[*duplicate]);
     index_ = std::move(index);
 }
 
@@ -231,11 +248,20 @@ VectorSearchResult VectorIndex::search_candidates(std::span<const float> query, 
 VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::size_t limit,
                                           std::optional<std::size_t> budget,
                                           const std::unordered_set<std::string>* eligible) const {
-    const auto upper_bound = eligible ? std::min(eligible->size(), resources.size()) : resources.size();
+    // Do not walk every vector for sparse graph filters. Broad filters keep
+    // the linear scan, since there are too many names to probe individually.
+    const bool selective = eligible && eligible->size() <= std::min<std::size_t>(1024, resources.size() / 8);
+    std::vector<std::size_t> selected;
+    if (selective) {
+        selected.reserve(eligible->size());
+        for (const auto& name : *eligible) if (const auto id = find(name)) selected.push_back(*id);
+    }
+    const auto upper_bound = selective ? selected.size() :
+                             eligible ? std::min(eligible->size(), resources.size()) : resources.size();
     if (budget && *budget < std::min(limit, upper_bound)) {
         // A SPARQL filter may also select resources without an embedding.
-        const auto available = eligible ? static_cast<std::size_t>(std::count_if(resources.begin(), resources.end(),
-            [&](const auto& name) { return eligible->contains(name); })) : resources.size();
+        const auto available = eligible && !selective ? static_cast<std::size_t>(std::count_if(resources.begin(), resources.end(),
+            [&](const auto& name) { return eligible->contains(name); })) : upper_bound;
         if (*budget < std::min(limit, available))
             throw std::invalid_argument("candidate budget is smaller than requested hits");
     }
@@ -251,7 +277,6 @@ VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::si
         return resources[a.id] < resources[b.id];
     };
     const auto score = [&](std::size_t id) {
-        if (eligible && !eligible->contains(resources[id])) return false;
         const auto vector = row(id);
         double dot = 0;
         for (std::size_t j = 0; j < query.size(); ++j) dot += static_cast<double>(vector[j]) * query[j];
@@ -268,9 +293,14 @@ VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::si
     };
     if (budget && (!eligible || *budget < upper_bound)) {
         std::call_once(build_once, [&] { tree = std::make_unique<Tree>(*this); });
-        tree->search(query, scale, *budget, score);
+        tree->search(query, scale, *budget, [&](auto id) {
+            return (!eligible || eligible->contains(resources[id])) && score(id);
+        });
+    } else if (selective) {
+        for (const auto id : selected) score(id);
     } else {
-        for (std::size_t id = 0; id < resources.size(); ++id) score(id);
+        for (std::size_t id = 0; id < resources.size(); ++id)
+            if (!eligible || eligible->contains(resources[id])) score(id);
     }
     std::sort(heap.begin(), heap.end(), better);
     result.hits.reserve(heap.size());
@@ -378,12 +408,10 @@ ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path
     impl->resources.reserve(rows);
     impl->matrix.reserve(rows * impl->width);
     impl->inverse_norms.reserve(rows);
-    std::unordered_set<std::string_view> names;
     for (std::size_t i = 0; i < rows; ++i) {
         auto& resource = impl->resources.emplace_back(input.term());
         const auto kind = detail::rdf_value(resource).kind;
-        if ((kind != detail::RdfKind::Iri && kind != detail::RdfKind::Blank) || !names.insert(resource).second)
-            invalid_index("vector");
+        if (kind != detail::RdfKind::Iri && kind != detail::RdfKind::Blank) invalid_index("vector");
         for (std::size_t j = 0; j < impl->width; ++j)
             impl->matrix.push_back(std::bit_cast<float>(static_cast<std::uint32_t>(input.number())));
         try {
@@ -435,7 +463,7 @@ ManagedVectorIndex ManagedVectorIndex::open_at(const std::filesystem::path& path
         }
         std::call_once(impl->build_once, [&] { impl->tree = std::move(tree); });
     }
-    if (!input.pending.empty()) invalid_index("vector");
+    if (!input.pending.empty() || impl->prepare_lookup()) invalid_index("vector");
     return ManagedVectorIndex(VectorIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate),
                               std::move(coverage));
 }
@@ -461,6 +489,8 @@ ManagedVectorIndex ManagedVectorIndex::refresh(const std::filesystem::path& data
             if (graph != old.graph()) return;
             for (const auto& subject : changes.subjects) updated->read(store, old.predicate(), subject);
         });
+        if (const auto duplicate = updated->prepare_lookup())
+            throw std::invalid_argument("multiple embeddings for " + updated->resources[*duplicate]);
         old.index_ = VectorIndex(std::move(updated));
     }
     // An unrelated commit reuses the existing tree. Otherwise save builds a tree over the updated rows.

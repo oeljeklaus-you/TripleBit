@@ -592,6 +592,27 @@ def checked(binary, root):
     assert not run(*vector_refresh, "emptied.tbvec", "checkpoint-fail.tbvec", code=4, error="WAL prefix changed")
     assert not (root / "checkpoint-fail.tbvec").exists()
 
+    # Sparse eligible subjects include an absent embedding and exclude a perfect match.
+    # Test both the direct eligible-row path and the tighter candidate-budget tree path.
+    run("dataset-create", "selective-vector")
+    vec = [f'<urn:r{i:02d}> <urn:vec> "[1,{i},0]"^^{json_type} .' for i in range(64)]
+    tags = [f'<urn:r{i:02d}> <urn:eligible> <urn:yes> .' for i in (3, 7, 20, 30)]
+    tags.append('<urn:missing> <urn:eligible> <urn:yes> .')
+    run("dataset-update", "selective-vector", "-", data="INSERT DATA { " + "\n".join(vec + tags) + " }")
+    run("dataset-text-index", "selective-vector", "sparse.text", "--predicate", "<urn:text>")
+    run("dataset-vector-index", "selective-vector", "sparse.vec", "<urn:vec>")
+    (root / "selective.rq").write_text("SELECT ?resource { ?resource <urn:eligible> <urn:yes> }")
+    (root / "none-eligible.rq").write_text("SELECT ?resource { ?resource <urn:eligible> <urn:absent> }")
+    def selective_read(path, *options):
+        out = run("dataset-hybrid-search", "selective-vector", "sparse.text", "sparse.vec", "[1,0,0]", "",
+                  "--filter", path, "--limit", "2", "--candidates", "2", *options)
+        return [line.split("\t")[1] for line in out.splitlines() if line.startswith("hit\t")]
+    assert selective_read("selective.rq") == ["<urn:r03>", "<urn:r07>"]
+    assert selective_read("selective.rq", "--vector-budget", "4") == ["<urn:r03>", "<urn:r07>"]
+    tight = selective_read("selective.rq", "--vector-budget", "2")
+    assert len(set(tight)) == 2 and set(tight) <= {"<urn:r03>", "<urn:r07>", "<urn:r20>", "<urn:r30>"}
+    assert selective_read("none-eligible.rq", "--vector-budget", "2") == []
+
     # Eligibility, content, and embeddings are changed in one publication.
     # The higher-scoring decoy must never enter a filtered top-1 window.
     run("dataset-create", "persisted-hybrid")

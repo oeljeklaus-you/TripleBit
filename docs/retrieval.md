@@ -224,7 +224,17 @@ change the already-captured view; a new open with a stale file exits
 4, and cross-graph pairs are rejected. The CLI prints the selected
 catalog and graph on stderr; hit and original RDF evidence records
 are on stdout. The filter runs in the selected graph before either
-candidate window, not after top-k. Use `-` instead of a query vector
+candidate window, not after top-k.
+
+Sparse vector filters resolve eligible RDF names directly to vector rows
+(up to 1,024 names and no more than one eighth of the vector index).
+A filter may select resources with no embedding. If all eligible
+vectors fit the candidate budget, score only those rows exactly. A tighter
+budget still uses the persisted approximate tree with the same eligibility
+predicate. Broad filters retain the full row scan for exact cosine. The
+row lookup is reconstructed on open, not a change to the file format.
+
+Use `-` instead of a query vector
 for lexical-only ranking or an empty string for vector-only. Both
 files are checked in both modes. Build-time predicates are not
 overridden at search time. These are not cross-graph fusion, source
@@ -275,3 +285,62 @@ query uses the same tokenizer and encoder. Attention-masked mean pooling
 and L2 normalization produce 768 float32 components per text. The lexical
 input retains the full title and body. The manifest binds both matrices
 to the corpus and query bytes, row ordering, model revision and SHA-256.
+
+### Managed 100K results
+
+The [reproducer, raw timings, and rankings](benchmarks/s4/managed-100k-evidence.zip)
+use the 49 judged topics above, a single committed 100,000-row dataset,
+768 float32 dimensions, an exact cosine oracle independent of TripleBit,
+and the same verified sidecars on both binaries. Warm full-set p95
+uses 147 observations per mode (49 topics × 3) from the selective
+candidate, excluding one warm-up. Retrieval includes graph eligibility
+when applicable and original embedding evidence for dense hits. This
+is a host-specific result, not a latency guarantee.
+
+| Mode | Human Recall@10 | nDCG@10 | Warm p95 | Exact vector top-10 overlap |
+| --- | ---: | ---: | ---: | ---: |
+| BM25 | 31.50% | 0.520 | 37.55 ms | — |
+| Exact vector | 20.53% | 0.289 | 94.17 ms | 100% |
+| Vector, 2,048 candidates | 12.24% | 0.208 | 10.25 ms | 41.63% |
+| Vector, 8,192 candidates | 16.70% | 0.256 | 15.36 ms | 63.67% |
+| Hybrid, exact dense | 28.40% | 0.437 | 134.61 ms | — |
+| Hybrid, 8,192 dense candidates | 25.48% | 0.407 | 60.23 ms | — |
+
+Hybrid did not beat BM25 on this corpus. The exact vector rankings
+matched independent float64 cosine for all 49 full topics and the strict
+filtered topic. All 1,068 ranked lists from the same baseline and candidate
+inputs matched, including warm-ups and filtered repeats. Full-set
+latencies were measured in separate runs and are not compared as speedups.
+
+For query 43, the title filter admits 38 of 100,000 documents, 13 judged
+relevant. Every tested mode returned 10 eligible hits, so the highest
+possible human Recall@10 is 10/13. The same-host strict test alternates
+baseline, candidate, candidate, baseline (120 warm samples per variant
+and mode). No text results were modified by this vector change; lexical
+tail variation is shown as a negative control.
+
+| Strict mode | Human Recall@10 | Baseline p95 | Selective p95 |
+| --- | ---: | ---: | ---: |
+| BM25 | 7/13 | 13.40 ms | 8.66 ms |
+| Exact vector | 5/13 | 4.50 ms | 2.26 ms |
+| Hybrid, exact dense | 7/13 | 15.77 ms | 10.05 ms |
+| Vector, 16 candidates | 5/13 | 2.63 ms | 2.37 ms |
+
+The 16-candidate row uses a candidate window of 10 and still traverses
+the tree; the larger budgets in the full-set report can score all 38
+eligible rows exactly. Low budgets are distinct from allowing fewer than
+10 eligible results.
+
+The text and vector sidecars are 293,563,710 and 310,247,955 bytes.
+Independent full rebuilds at the same generation produced identical
+bytes and passed read-only validation. A real add/remove transaction on
+a separate copy of that dataset kept 100,000 indexed rows, rejected the
+stale pair, and returned the new row with both refreshed indexes in a new
+process. One local measurement took 15.15 s for the data commit (with
+DELETE WHERE), 2.24 s for text refresh, 5.75 s for vector refresh, and
+10.85 s post-commit to confirmed visibility including a stale-read check
+and a fresh CLI process. These are one-operation timings, not percentiles.
+A separate small controlled Linux process-interruption test killed each
+refresh before the final link: it left the prior file unchanged and the
+successor absent, then a retry produced a readable pair. A held older
+C++ reader retained its original evidence across refresh and checkpoint.
