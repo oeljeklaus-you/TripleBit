@@ -387,5 +387,5 @@ reason for missing, ambiguous or inconsistent provenance. An unchanged
 quote in a new representation still belongs to the new revision.
 
 The [optional HTTP route](http.md#read-only-evidence-retrieval) uses this
-same contract with server-owned graph and filter registration. A typed
-Python SDK method is a separate A1 delivery step.
+same contract with server-owned graph and filter registration.
+The [Python SDK](http.md#retrieve-with-python) exposes typed evidence.

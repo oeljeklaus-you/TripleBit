@@ -328,3 +328,32 @@ known revisions and spans separately.
 [Raw HTTP observations](benchmarks/s4/evidence-http-100k.json) ·
 [Runner](../tests/evidence_http_bench.py) (use from the prepared
 S4 `local-bench` directory with the source checkout as its argument).
+
+#### Retrieve with Python
+
+```python
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:7878")
+result = client.retrieve(graph="urn:docs", text="pump bearing",
+                         filter_name="published", expand="urn:related",
+                         depth=2, limit=5)
+for hit in result.hits:
+    source = hit.source
+    if source.state == "complete":
+        print(result.version, source.document, source.revision, source.quote)
+    else:
+        print(hit.resource, source.state, source.reason)
+    for path in hit.paths:
+        print(path.target, [(s.subject, s.predicate, s.object) for s in path.edges])
+```
+
+Pass `graph=None` explicitly for the configured default graph. Pass
+`vector=[...]` for dense or hybrid retrieval. `EvidenceResult`,
+`EvidenceHit`, `EvidenceSource`, `EvidencePath` and `EvidenceEdge`
+are immutable, with tuples for ranked hits and ordered path edges.
+The client checks the returned graph, path links and citation structure;
+malformed responses raise `ServiceError` rather than returning no hits.
+Known HTTP errors (including `stale_evidence` and `query_cancelled`)
+surface unchanged. This uses the same optional `query_id` and
+`Client.cancel()` facilities as regular read requests.

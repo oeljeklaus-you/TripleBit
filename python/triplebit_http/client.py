@@ -1,10 +1,14 @@
 """Synchronous client for direct SPARQL POST requests."""
+from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import islice
 import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from urllib.parse import quote
 
+
+from .evidence import EvidenceResult, decode_evidence
 
 class ServiceError(RuntimeError):
     def __init__(self, status: int, code: str, message: str):
@@ -48,7 +52,45 @@ class Client:
         url = self.endpoint.removesuffix("/sparql") + "/queries/" + quote(query_id, safe="")
         self._request(Request(url, method="DELETE"))
 
-    def _request(self, request):
+    def retrieve(self, *, graph: str | None, text: str = "", vector: Sequence[float] | None = None,
+                 filter_name: str | None = None, expand: str | None = None, limit: int = 10,
+                 candidates: int = 32, vector_budget: int = 0, edges: int = 16, depth: int = 1,
+                 query_id: str | None = None) -> EvidenceResult:
+        """Request same-generation evidence from an explicitly configured graph.
+
+        Use graph=None for the default graph and filter_name for a server
+        registered alias, never a SPARQL query or a local file path.
+        """
+        if graph is not None and not isinstance(graph, str):
+            raise TypeError("graph must be an absolute IRI or None")
+        payload = {"graph": graph, "text": text, "limit": limit, "candidates": candidates,
+                   "vector_budget": vector_budget, "edges": edges, "depth": depth}
+        if vector is not None:
+            values = list(islice(vector, 4097))
+            if len(values) > 4096:
+                raise ValueError("evidence vector exceeds 4096 dimensions")
+            payload["vector"] = values
+        if filter_name is not None:
+            payload["filter"] = filter_name
+        if expand is not None:
+            payload["expand"] = expand
+        h = {"Content-Type": "application/json"}
+        if query_id is not None:
+            h["X-TripleBit-Query-ID"] = query_id
+        url = self.endpoint.removesuffix("/sparql") + "/retrieve"
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if len(body) > 128 * 1024:
+            raise ValueError("evidence request exceeds 128 KiB")
+        request = Request(url, data=body, headers=h)
+        try:
+            media, content = self._request(request, maximum=1024 * 1024)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_evidence(json.loads(content), None if graph is None else f"<{graph}>")
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid evidence response") from cause
+
+    def _request(self, request, *, maximum=None):
         try:
             response = urlopen(request, timeout=self.timeout)
         except HTTPError as exc:
@@ -62,7 +104,10 @@ class Client:
         with response:
             if response.headers.get("X-TripleBit-API-Version") != "1":
                 raise ServiceError(response.status, "version_mismatch", "expected TripleBit HTTP API v1")
-            return response.headers.get_content_type(), response.read().decode("utf-8")
+            content = response.read() if maximum is None else response.read(maximum + 1)
+            if maximum is not None and len(content) > maximum:
+                raise ServiceError(response.status, "response_too_large", "evidence response exceeds 1 MiB")
+            return response.headers.get_content_type(), content.decode("utf-8")
 
     def query(self, sparql: str, *, query_id: str | None = None) -> Table | bool | str:
         media, text = self._post("query", sparql, query_id)

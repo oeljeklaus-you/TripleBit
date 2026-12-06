@@ -814,7 +814,8 @@ def managed_exploration(binary, directory):
 
 def managed_evidence(binary, directory):
     """Drive the real versioned CLI over HTTP with no client-controlled files."""
-    from triplebit_http import Client
+    from triplebit_http import Client, EvidenceEdge, EvidencePath, EvidenceResult, EvidenceSource
+    from dataclasses import FrozenInstanceError
     from triplebit_http.server import EVIDENCE_MAX_RESULT_BYTES, EVIDENCE_REQUEST_BYTES, Endpoint
     import shlex
 
@@ -899,6 +900,47 @@ def managed_evidence(binary, directory):
             ("<urn:hit>", "<urn:related>", "<urn:edge>"),
             ("<urn:edge>", "<urn:related>", "<urn:child>")]
         assert {p["target"] for p in linked["paths"]} == {"<urn:edge>", "<urn:child>"}
+        client = Client(url)
+        typed = client.retrieve(graph="urn:public", text="bearing", vector=(1.0, 0.0), filter_name="eligible",
+                                expand="urn:related", limit=1, candidates=1, depth=2, edges=4, query_id="sdk-evidence")
+        assert isinstance(typed, EvidenceResult) and typed.graph == "<urn:public>" and typed.version == good["version"]
+        top, = typed.hits
+        assert top.resource == "<urn:hit>" and top.text_rank == top.vector_rank == 1
+        assert top.source == EvidenceSource("complete", None, "<urn:doc>", "one", "<urn:rep>", 1, 3, "泵轴")
+        path, = [p for p in top.paths if p.target == "<urn:child>"]
+        assert isinstance(path, EvidencePath)
+        assert path.edges == (EvidenceEdge("<urn:hit>", "<urn:related>", "<urn:edge>", 1),
+                              EvidenceEdge("<urn:edge>", "<urn:related>", "<urn:child>", 2))
+        assert path.edges == tuple(top.edges[i] for i in path.edge_indices)
+        try:
+            top.source.revision = "other"
+        except FrozenInstanceError:
+            pass
+        else:
+            raise AssertionError("evidence source is mutable")
+        assert client.retrieve(graph="urn:public", text="doesnotoccur").hits == ()
+        assert client.retrieve(graph="urn:public", vector=(1, 0), limit=1, candidates=1).hits[0].source.state == "missing"
+        expect_error(lambda: client.retrieve(graph="urn:other", text="bearing"), 404, "evidence_graph")
+        expect_error(lambda: client.retrieve(graph="urn:public", text="bearing", filter_name="unknown"), 400, "evidence_filter")
+
+        # Failure to decode evidence is never presented as an empty result.
+        class Malformed(Client):
+            def _request(self, request, *, maximum=None):
+                assert request.full_url.endswith("/v1/retrieve") and maximum == EVIDENCE_MAX_RESULT_BYTES
+                return "application/json", json.dumps(self.bad)
+
+        probe = Malformed(url)
+        for invalid in ("scope", "edge-index", "span", "nonfinite"):
+            probe.bad = json.loads(json.dumps(good))
+            if invalid == "scope":
+                probe.bad["graph"] = "<urn:other>"
+            elif invalid == "edge-index":
+                probe.bad["hits"][0]["paths"][0]["edge_indices"] = [1]
+            elif invalid == "span":
+                probe.bad["hits"][0]["source"]["end"] = 100
+            else:
+                probe.bad["hits"][0]["score"] = float("nan")
+            expect_error(lambda: probe.retrieve(graph="urn:public", text="bearing"), 200, "response_format")
         assert ask(url, {"graph": "urn:public", "text": "doesnotoccur"})["hits"] == []
         missing = ask(url, dict(graph="urn:public", vector=[1, 0], limit=1, candidates=1))
         assert missing["hits"][0]["resource"] == "<urn:decoy>" and missing["hits"][0]["source"]["state"] == "missing"
@@ -924,6 +966,9 @@ def managed_evidence(binary, directory):
         assert private["hits"][0]["source"]["revision"] == "private"
         default_result = ask(url, {"graph": None, "text": "bearing"})
         assert default_result == {"version": good["version"], "graph": None, "hits": []}
+        assert Client(url).retrieve(graph=None, text="bearing").hits == ()
+        named = Client(url).retrieve(graph="urn:other", text="bearing")
+        assert named.hits[0].source.document == "<urn:other-doc>" and named.hits[0].source.revision == "private"
         ask(url, dict(request, graph="urn:other"), expected=(400, "evidence_filter"))
 
     # A real reader pin blocks the native process until cancelled or timed out.
@@ -974,12 +1019,16 @@ def managed_evidence(binary, directory):
         <urn:rep2> e:document <urn:doc> ; e:revision "two" ; e:content "😺泵轴新" . } }''')
     with serving(binary, db, False, **cfg) as url:
         ask(url, request, expected=(409, "stale_evidence"))
+        expect_error(lambda: Client(url).retrieve(graph="urn:public", text="bearing"), 409, "stale_evidence")
     new = indexes("urn:public", "public-evidence-next")
     with serving(binary, db, False, dataset=True, evidence_indexes=[new],
                  evidence_filters=[("urn:public", "eligible", filters)]) as url:
         newer = ask(url, request)
         assert newer["version"] != good["version"] and newer["hits"][0]["source"]["revision"] == "two"
         assert newer["hits"][0]["source"]["quote"] == good["hits"][0]["source"]["quote"]
+        sdk = Client(url).retrieve(graph="urn:public", text="bearing", filter_name="eligible", limit=1)
+        assert sdk.version == newer["version"] and sdk.hits[0].source.revision == "two"
+        assert sdk.hits[0].source.quote == top.source.quote and top.source.revision == "one"
     standalone = directory / "standalone-no-evidence.tb"
     subprocess.run([binary, "build", "-", standalone], input=b"<urn:a> <urn:p> <urn:o> .", check=True,
                    stdout=subprocess.DEVNULL)
@@ -990,6 +1039,32 @@ def managed_evidence(binary, directory):
     else:
         raise AssertionError("standalone accepted evidence configuration")
     print("Managed evidence HTTP passed graph allowance, aliases, revisions, bounded output and cancellation")
+
+
+def sdk_evidence_response_bound():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from triplebit_http import Client
+
+    class OversizedResponse(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("X-TripleBit-API-Version", "1")
+            self.send_header("Content-Type", "application/json")
+            data = b" " * (1024 * 1024 + 1)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with HTTPServer(("127.0.0.1", 0), OversizedResponse) as server:
+        thread = Thread(target=server.handle_request)
+        thread.start()
+        client = Client(f"http://127.0.0.1:{server.server_port}", timeout=3)
+        try:
+            expect_error(lambda: client.retrieve(graph=None, text="bearing"), 200, "response_too_large")
+        finally:
+            thread.join(timeout=3)
+            assert not thread.is_alive()
 
 
 def managed_disk_read_deadline(binary, directory):
@@ -1293,6 +1368,7 @@ if __name__ == "__main__":
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))
+        sdk_evidence_response_bound()
         managed_readiness(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")
