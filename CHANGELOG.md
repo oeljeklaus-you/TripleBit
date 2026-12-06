@@ -15,7 +15,7 @@
   versioned evidence retrieval. See the [single-node acceptance record](docs/v0.3-acceptance.md)
   for the tested scope.
 
-## Changes since 0.1.0
+## Earlier development history
 
 ### Database behavior
 
