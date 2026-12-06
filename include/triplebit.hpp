@@ -481,7 +481,8 @@ private:
 // Managed datasets publish changes to all graphs through one durable head.
 // A versioned read expected a catalog other than the one it could capture.
 struct StaleDatasetVersion : std::runtime_error {
-    StaleDatasetVersion() : std::runtime_error("dataset version changed; restart exploration") {}
+    explicit StaleDatasetVersion(const char* message = "dataset version changed; restart exploration")
+        : std::runtime_error(message) {}
 };
 
 class DatasetStore {
@@ -506,6 +507,8 @@ public:
         std::uint64_t triples = 0;
         std::size_t wal_segments = 0;
     };
+    // Return the committed catalog token without opening graph payloads.
+    static std::string committed_version(const std::filesystem::path& directory);
     // Capture the committed HEAD. The default graph comes first, even when empty.
     // Listing reads only the catalog; it does not verify graph data.
     static std::vector<std::string> list_graphs(const std::filesystem::path& directory);

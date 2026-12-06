@@ -62,8 +62,29 @@ public:
                                       std::string_view language = {}) const;
 
 private:
+    friend class ManagedTextIndex;
     struct Impl;
+    explicit TextIndex(std::shared_ptr<const Impl> index) : index_(std::move(index)) {}
     std::shared_ptr<const Impl> index_;
+};
+
+// An immutable external text sidecar tied to one managed catalog and graph.
+// A stale file is never used for a newer catalog; rebuild to a new path.
+class ManagedTextIndex {
+public:
+    static ManagedTextIndex build(const std::filesystem::path& dataset, const std::filesystem::path& output,
+                                  std::string graph = {}, std::string predicate = {});
+    static ManagedTextIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
+    const TextIndex& index() const { return index_; }
+    const std::string& version() const { return version_; }
+    const std::string& graph() const { return graph_; }
+    const std::string& predicate() const { return predicate_; }
+
+private:
+    ManagedTextIndex(TextIndex index, std::string version, std::string graph, std::string predicate)
+        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
+    TextIndex index_;
+    std::string version_, graph_, predicate_;
 };
 
 struct GraphEvidence {

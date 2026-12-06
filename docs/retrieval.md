@@ -108,6 +108,33 @@ run. This Linux run measured nDCG@2 of 1.0, an 8.77 ms index build and
 16.96 µs end-to-end warm p95 over 160 requests. These are synthetic ranking
 fixtures with one judged relevant resource per topic.
 
+## Persisted managed text index
+
+Build a reusable, immutable BM25 sidecar from one committed dataset
+catalog and one graph, then search its stored terms and postings:
+
+```sh
+triplebit dataset-text-index data labels.tbtext --graph '<urn:docs>' --predicate '<urn:label>'
+triplebit dataset-text-search data labels.tbtext 'turbine manual' --lang en --limit 10
+```
+
+Omit `--graph` for the default graph and `--predicate` for all indexed
+literal statements in that graph. The build emits a catalog token, graph
+and number of indexed documents, stages beside the target, and publishes
+a new file without replacing one already present. Search checks the
+file's checksum and committed catalog token without rebuilding from RDF.
+It emits the ordinary lexical RDF terms and BM25 scores. The matched
+file and catalog may still be used by an already-open C++ reader after
+a later write. A new open with an outdated token exits 4 and returns no
+hits. Rebuild to a new path and switch the caller's index path explicitly.
+
+The index is an external, derived file. Fresh catalogs, including a
+restore or checkpoint that replaced the catalog, conservatively require
+a rebuild. The initial format caps serialized files at 512 MiB and
+opens them in memory; it does not promise a fixed process memory budget.
+This slice does not implement incremental maintenance, persisted vector
+or hybrid indexes, or the full 100K S4 acceptance.
+
 ## S4 evaluation corpus
 
 The S4 workload uses 100,000 real texts from the BEIR version of Touché 2020

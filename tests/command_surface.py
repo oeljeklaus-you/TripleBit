@@ -341,6 +341,52 @@ def checked(binary, root):
     assert run("dataset-query", "restored-data", "-", data=graph_list) == run(
         "dataset-query", "data", "-", data=graph_list)
 
+    run("dataset-create", "persisted-text")
+    run("dataset-update", "persisted-text", "-", data='''INSERT DATA {
+        <urn:local> <urn:label> "alpha"@fr .
+        GRAPH <urn:g> { <urn:left> <urn:label> "alpha alpha"@en .
+                        <urn:right> <urn:label> "alpha beta"@en .
+                        <urn:excluded> <urn:other> "alpha"@en }
+    }''')
+    def build_text(file, *options, code=0, error=None):
+        return run("dataset-text-index", "persisted-text", file, *options, code=code, error=error)
+
+    def search_text(file, query, *options, code=0, error=None):
+        return run("dataset-text-search", "persisted-text", file, query, *options, code=code, error=error)
+
+    options = ("--graph", "<urn:g>", "--predicate", "<urn:label>")
+    index_info = json.loads(build_text("g.tbtext", *options))
+    assert index_info["graph"] == "<urn:g>" and index_info["documents"] == 2
+    assert json.loads(build_text("g-again.tbtext", *options)) == index_info
+    original_index = (root / "g.tbtext").read_bytes()
+    assert (root / "g-again.tbtext").read_bytes() == original_index
+    assert not build_text("g.tbtext", *options, code=1, error="publish new text index")
+    assert (root / "g.tbtext").read_bytes() == original_index
+    assert not list(root.glob(".triplebit-text-*"))
+    run("build", "-", "text-reference.tb", data='<urn:left> <urn:label> "alpha alpha"@en .\n'
+        '<urn:right> <urn:label> "alpha beta"@en .\n')
+    expected = run("text-search", "text-reference.tb", "alpha", "--lang", "en")
+    assert search_text("g.tbtext", "alpha", "--lang", "en") == expected
+    assert not search_text("g.tbtext", "alpha", "--lang", "fr")
+    assert search_text("g.tbtext", "alpha", "--limit", "1") == expected.splitlines(keepends=True)[0]
+    assert json.loads(build_text("default.tbtext"))["graph"] is None
+    assert search_text("default.tbtext", "alpha").startswith("<urn:local>\t")
+    (root / "invalid.tbtext").write_bytes(original_index[:-1])
+    assert not search_text("invalid.tbtext", "alpha", code=1, error="invalid persisted text index")
+    run("dataset-backup", "persisted-text", "text-backup")
+    run("dataset-restore", "text-backup", "text-restored")
+    assert not run("dataset-text-search", "text-restored", "g.tbtext", "alpha", code=4, error="text index is stale")
+    run("dataset-update", "persisted-text", "-", data='''DELETE DATA {
+        GRAPH <urn:g> { <urn:left> <urn:label> "alpha alpha"@en }
+    }; INSERT DATA {
+        GRAPH <urn:g> { <urn:new> <urn:label> "alpha alpha alpha"@en }
+    }''')
+    assert not search_text("g.tbtext", "alpha", code=4, error="text index is stale")
+    latest = json.loads(build_text("g-new.tbtext", *options))
+    assert latest["version"] != index_info["version"]
+    current = search_text("g-new.tbtext", "alpha")
+    assert current.startswith("<urn:new>\t") and "<urn:left>" not in current
+
     run("dataset-create", "neighbors")
     run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;
         INSERT DATA {

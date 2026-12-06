@@ -404,6 +404,24 @@ on macOS source installations. Mac CI tests a separate CLI prefix and
 an offline wheel install, not a downloadable macOS native archive. The
 Linux release job runs the same operator workflow using the built archive.
 
+## L4 acceptance evidence
+
+[Exact standalone installation and upgrade CI](https://github.com/oeljeklaus-you/TripleBit/actions/runs/47586503736)
+passed on commit `398de05080494512de5fffe023e899c2e7b8807a`.
+The [Ubuntu 24.04 x86-64 package job](https://github.com/oeljeklaus-you/TripleBit/actions/runs/47586503736/job/145882653968)
+tested the native archive with an independently installed wheel, both
+bare and with optional RDF, and the published v0.1.0 SDK against the
+candidate. It demonstrated an old-executable managed backup, a new
+restore and pre-cutover rollback, unchanged old data and backup, and a
+new commit surviving checkpoint and reopen. The [macOS arm64 job](https://github.com/oeljeklaus-you/TripleBit/actions/runs/47586503736/job/145882653933#step:7:1)
+installed the CLI from source and a separate wheel, exercising the same
+operator workflow: load, query, diagnose, roll back, export, restore
+and use a read-only service.
+
+This accepts the documented single-node install and upgrade paths, not
+a new publication, native artifacts for macOS or Debian 12, or
+production remote service support.
+
 ## Reproduce and validate
 
 Install a C++20 compiler, GNU Make, pkg-config, PCRE2 and OpenSSL development

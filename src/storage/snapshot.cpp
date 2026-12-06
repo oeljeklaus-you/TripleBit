@@ -3032,6 +3032,12 @@ std::pair<Dataset, std::string> DatasetStore::open_versioned_disk(
     return {std::move(result), std::move(head.id)};
 }
 
+std::string DatasetStore::committed_version(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    return detail::read_pinned_dataset(root, reader).id;
+}
+
 std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

@@ -59,6 +59,8 @@ void usage(std::ostream& out) {
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
         << "    [--expand <iri>] [--depth N] [--edges N]\n"
         << "  triplebit text-search <database.tb> <text> [--predicate <iri>] [--lang <range>] [--limit <N>]\n"
+        << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
+        << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
@@ -1311,6 +1313,38 @@ int main(int argc, char** argv) {
                     std::cout << "edge\t" << hit.resource << '\t' << edge.depth << '\t' << edge.subject
                               << '\t' << edge.predicate << '\t' << edge.object << '\n';
             }
+        } else if (command == "dataset-text-index" && argc >= 4) {
+            std::optional<std::string> graph, predicate;
+            for (int i = 4; i < argc; i += 2) {
+                if (i + 1 == argc || !*argv[i + 1]) throw std::invalid_argument("missing text index option value");
+                const std::string_view option = argv[i];
+                if (option == "--graph" && !graph) graph = argv[i + 1];
+                else if (option == "--predicate" && !predicate) predicate = argv[i + 1];
+                else throw std::invalid_argument("unexpected or duplicate text index option");
+            }
+            const auto index = triplebit::ManagedTextIndex::build(argv[2], argv[3], graph.value_or(""), predicate.value_or(""));
+            std::cout << "{\"version\":";
+            json_string(std::cout, index.version());
+            std::cout << ",\"graph\":";
+            if (index.graph().empty()) std::cout << "null";
+            else json_string(std::cout, index.graph());
+            std::cout << ",\"documents\":" << index.index().size() << "}\n";
+        } else if (command == "dataset-text-search" && argc >= 5) {
+            std::optional<std::size_t> limit;
+            std::optional<std::string_view> language;
+            for (int i = 5; i < argc; i += 2) {
+                if (i + 1 == argc) throw std::invalid_argument("missing text-search option value");
+                const std::string_view option = argv[i];
+                if (option == "--limit" && !limit)
+                    limit = number_option(argv[i + 1], std::numeric_limits<std::size_t>::max(), "expected a positive limit");
+                else if (option == "--lang" && !language) language = argv[i + 1];
+                else throw std::invalid_argument("unexpected or duplicate text-search option");
+            }
+            const auto index = triplebit::ManagedTextIndex::open(argv[2], argv[3]);
+            const auto result = index.index().search(argv[4], limit.value_or(10), language.value_or(""));
+            for (const auto& hit : result.hits)
+                std::cout << hit.resource << '\t' << std::setprecision(17) << hit.score
+                          << '\t' << hit.predicate << '\t' << hit.literal << '\n';
         } else if (command == "text-search" && argc >= 4) {
             std::optional<std::size_t> limit;
             std::optional<std::string_view> language, predicate;

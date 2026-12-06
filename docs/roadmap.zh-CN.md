@@ -33,7 +33,7 @@ Cypher/Bolt 或第二套属性图模型作为当前发布要求。
 S6a 提前交付 C++ 和 CLI 的只读图探索核心；S6b 已通过 [HTTP、工作台与原端到端验收](graph-exploration.md#s6b-acceptance-evidence)。
 L3、S5 和 S6 的原验收条件不变。L0 已验收，
 L1 已通过[诊断与完整流程验收](capability-evidence.md)，L2 已按[明确范围验收](l2-acceptance.md)。S5/S6 前置的是单机发布需要的
-SHACL 和遍历/工作台子集，不提前拉入整个 P4。生产多用户和 P5 不阻塞单机发布。
+SHACL 和遍历/工作台子集，不提前拉入整个 P4。生产多用户和 P5 不阻塞单机发布。 L4 已按[有记录的安装和升级路径](operations.md#l4-acceptance-evidence)验收。
 正确性和可靠性优先于跑分和宣传。每次提交一个通过测试、可独立审查的功能。
 
 | 既有编号 | 新阶段 | 如何承接 |

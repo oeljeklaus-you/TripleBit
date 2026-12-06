@@ -41,7 +41,7 @@ This does not remove any L3, S5 or S6 acceptance condition. L0 is accepted;
 L1 is [accepted](capability-evidence.md), and L2 is [accepted within its documented scope](l2-acceptance.md). S5/S6 are the
 narrow SHACL and traversal/workbench subsets needed for the standalone release;
 this does not pull in all of P4. Production multi-user development and P5
-do not block standalone completion. Correctness and reliability take priority
+do not block standalone completion. L4 is [accepted for the documented installation and upgrade paths](operations.md#l4-acceptance-evidence). Correctness and reliability take priority
 over benchmark or product claims. Ship one tested, reviewable feature per commit.
 
 | Existing ID | New phase | Continuity |
