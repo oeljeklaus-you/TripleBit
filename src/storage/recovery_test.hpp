@@ -15,6 +15,7 @@ enum class RecoveryStage {
     CheckpointHandoffSynced,
     CheckpointRebasedWalSynced,
     DatasetValidated,
+    DatasetGraphEditsStaged,
     DatasetBeforePublish,
     DatasetPublished,
     DatasetCopyBeforePublish,

@@ -495,9 +495,13 @@ whole transaction; checkpoint first or allocate more workspace. The default
 without this option and the HTTP/SPARQL update paths are unchanged.
 See the [1M and 10M checked edit examples](benchmarks/l3-managed-graph-edits.md).
 
-Disjoint writers can prepare at the same time. Under the dataset writer lock,
-each commit checks every touched graph, even if an edit matched nothing, then
-publishes one durable catalog while preserving unrelated commits. If a touched
+Disjoint writers can prepare and sync their WAL files at the same time. The
+transaction keeps its reader pin, so vacuum cannot remove a staged file.
+Under the dataset writer lock, each commit revalidates every touched graph,
+even if an edit matched nothing, then installs its already-synced WAL files
+and publishes one durable catalog while preserving unrelated commits. A process
+interrupted before catalog publication leaves unreferenced files that
+vacuum can reclaim. If a touched
 graph was updated, replaced, dropped, or compacted, the complete transaction
 fails with a conflict; restart it with fresh input. Readers keep their pinned
 snapshot. It is not a same-graph merge, parallel durability barrier, or a

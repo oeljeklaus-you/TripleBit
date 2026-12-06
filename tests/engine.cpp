@@ -1726,18 +1726,39 @@ void managed_parallel_graph_edits() {
     };
     const auto ack = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:o> } "
                            "GRAPH <urn:b> { <urn:s> <urn:p> <urn:o> } }");
+    const auto initial_head = read(path / "HEAD");
+    crash_at(RecoveryStage::DatasetGraphEditsStaged, [&] {
+        attach_edits(DatasetStore::begin_graph_edits(path, 1024 * 1024), "<urn:a>").commit();
+    });
+    require(read(path / "HEAD") == initial_head &&
+            !DatasetStore::open(path).ask(parse("ASK { GRAPH <urn:a> { ?s ?p ?o } }")) &&
+            DatasetStore::vacuum(path) == 1, "interrupted staging leaves one reclaimable WAL file");
+
     const auto pinned = DatasetStore::open(path);
     auto prep_a = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path), "<urn:a>");
     auto prep_b = std::async(std::launch::async, attach_edits, DatasetStore::begin_graph_edits(path, 1024 * 1024), "<urn:b>");
-    std::latch ready(2);
-    const auto write = [&](auto tx) {
-        ready.arrive_and_wait();
-        return tx.commit().inserted;
-    };
     auto a = prep_a.get(), b = prep_b.get();
-    auto wa = std::async(std::launch::async, write, std::move(a));
-    auto wb = std::async(std::launch::async, write, std::move(b));
-    require(wa.get() == 1 && wb.get() == 1, "disjoint writers commit against the same original catalog");
+    std::promise<void> staged, resume;
+    auto staged_done = staged.get_future();
+    auto resume_commit = resume.get_future();
+    auto wa = std::async(std::launch::async, [&] {
+        static thread_local std::function<void()> after_stage;
+        after_stage = [&] {
+            staged.set_value();
+            resume_commit.wait();
+        };
+        triplebit::detail::recovery_test_hook = [](RecoveryStage stage) {
+            if (stage == RecoveryStage::DatasetGraphEditsStaged) after_stage();
+        };
+        return a.commit().inserted;
+    });
+    const auto stage_status = staged_done.wait_for(std::chrono::seconds(10));
+    auto wb = std::async(std::launch::async, [&] { return b.commit().inserted; });
+    const auto second_status = wb.wait_for(std::chrono::seconds(10));
+    resume.set_value();
+    require(stage_status == std::future_status::ready && second_status == std::future_status::ready &&
+            wa.get() == 1 && wb.get() == 1,
+            "another graph commits while a fully synced WAL still awaits publication");
     require(!pinned.ask(ack) && DatasetStore::open(path).ask(ack) && DatasetStore::verify(path) == 3,
             "old reader unchanged; reopened catalog includes both acknowledged writes");
 
@@ -1751,7 +1772,7 @@ void managed_parallel_graph_edits() {
     choice.commit();
     const auto head = read(path / "HEAD");
     require_error([&] { conflicted.commit(); }, "same-graph change aborts an entire multi-graph transaction");
-    require(read(path / "HEAD") == head &&
+    require(read(path / "HEAD") == head && DatasetStore::vacuum(path) == 0 &&
             !DatasetStore::open(path).ask(parse("ASK { GRAPH <urn:b> { <urn:lost> <urn:p> <urn:o> } }")),
             "the invalidated transaction publishes no unrelated graph writes");
 

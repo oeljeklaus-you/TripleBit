@@ -738,9 +738,8 @@ void sync_and_close(File& file) {
     if (std::fclose(file.release()) != 0) io_error("close database file");
 }
 
-void publish_segment(const std::filesystem::path& path, std::string_view generation,
-                     std::uint64_t sequence, const std::vector<JournalBatch>& batches, bool create_only = false) {
-    TemporaryPath temporary(parent_of(path), create_only ? generation : std::string_view{});
+void stage_segment(TemporaryPath& temporary, std::string_view generation,
+                   std::uint64_t sequence, const std::vector<JournalBatch>& batches) {
     Descriptor fd(temporary.create(), "create WAL transaction");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -755,6 +754,12 @@ void publish_segment(const std::filesystem::path& path, std::string_view generat
     }
     out.finish();
     sync_and_close(file);
+}
+
+void publish_segment(const std::filesystem::path& path, std::string_view generation,
+                     std::uint64_t sequence, const std::vector<JournalBatch>& batches, bool create_only = false) {
+    TemporaryPath temporary(parent_of(path), create_only ? generation : std::string_view{});
+    stage_segment(temporary, generation, sequence, batches);
     if (create_only) temporary.publish_new(path);
     else temporary.replace(path);
 }
@@ -2947,6 +2952,7 @@ struct DatasetStore::Transaction::State {
     struct GraphChange {
         detail::Graph graph;
         std::vector<detail::JournalBatch> batches;
+        std::unique_ptr<detail::TemporaryPath> staged_segment;
     };
 
     std::filesystem::path root;
@@ -3614,7 +3620,7 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
                 detail::Snapshot::open_disk_writer(detail::dataset_base(state_->root, entry->second), workspace,
                                                    detail::dataset_journal(state_->root, entry->second, workspace)) :
                 detail::open_dataset_graph(state_->root, entry->second, detail::Snapshot::Access::Edit);
-            position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}}).first;
+            position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}, {}}).first;
         }
         auto& change = position->second;
         auto& blanks = entry->second.blanks;
@@ -3845,6 +3851,19 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     const bool no_writes = state->result.deleted == 0 && state->result.inserted == 0 && owners.empty();
     if (!require_current_catalog && no_writes && (!state->graph_edits || state->changes.empty()))
         return state->result;
+    if (state->graph_edits && !no_writes) {
+        // Raw edits have a fixed graph identity and WAL sequence. The reader
+        // pin protects staged files from vacuum until commit or cleanup.
+        for (auto& [name, change] : state->changes) {
+            if (change.batches.empty()) continue;
+            const auto& graph = state->head.graphs.at(name);
+            const auto generation = detail::identity_generation(graph.identity);
+            auto temporary = std::make_unique<detail::TemporaryPath>(state->root, generation);
+            detail::stage_segment(*temporary, generation, graph.segments.size() + 1, change.batches);
+            change.staged_segment = std::move(temporary);
+        }
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetGraphEditsStaged);
+    }
     const auto path = state->root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
     auto current = detail::read_pinned_dataset(state->root, state->reader);
@@ -3881,8 +3900,12 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         }
         if (change.batches.empty()) continue;
         auto filename = "delta-" + state->head.component_stem(graph.identity, ordinal++) + ".txn";
-        detail::publish_segment(state->root / filename, detail::identity_generation(graph.identity),
-                                graph.segments.size() + 1, change.batches, true);
+        if (change.staged_segment) {
+            change.staged_segment->publish_new(state->root / filename);
+        } else {
+            detail::publish_segment(state->root / filename, detail::identity_generation(graph.identity),
+                                    graph.segments.size() + 1, change.batches, true);
+        }
         graph.segments.push_back(std::move(filename));
     }
     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync dataset delta files");
