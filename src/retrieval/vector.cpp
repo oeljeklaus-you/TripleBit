@@ -1,7 +1,9 @@
 #include <triplebit_search.hpp>
 #include "rdf/rdf_value.hpp"
+#include "retrieval/index_file.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <functional>
@@ -96,6 +98,7 @@ struct VectorIndex::Impl {
         std::vector<Node> nodes;
         std::vector<std::size_t> ids;
 
+        Tree() = default;
         explicit Tree(const Impl& data) : ids(data.resources.size()) {
             std::iota(ids.begin(), ids.end(), std::size_t{0});
             build(data, 0, ids.size());
@@ -256,6 +259,142 @@ VectorSearchResult VectorIndex::Impl::rank(std::span<const float> query, std::si
     result.hits.reserve(heap.size());
     for (const auto& hit : heap) result.hits.push_back({resources[hit.id], hit.score});
     return result;
+}
+
+namespace {
+using namespace index_file;
+constexpr std::string_view vector_magic = "TBVECT01";
+constexpr std::size_t max_dimensions = 65536;
+static_assert(sizeof(float) == 4 && sizeof(double) == 8 &&
+              std::numeric_limits<float>::is_iec559 && std::numeric_limits<double>::is_iec559);
+
+void append_double(std::string& data, double number) {
+    const auto bits = std::bit_cast<std::uint64_t>(number);
+    append_number(data, static_cast<std::uint32_t>(bits));
+    append_number(data, static_cast<std::uint32_t>(bits >> 32));
+}
+
+double read_double(IndexInput& input) {
+    const auto low = std::uint64_t(input.number());
+    return std::bit_cast<double>(low | (std::uint64_t(input.number()) << 32));
+}
+}  // namespace
+
+ManagedVectorIndex ManagedVectorIndex::build(const std::filesystem::path& dataset, const std::filesystem::path& output,
+                                             std::string predicate, std::string graph) {
+    predicate = canonical_iri(std::move(predicate));
+    graph = canonical_iri(std::move(graph));
+    if (predicate.empty()) throw std::invalid_argument("an embedding predicate IRI is required");
+    auto [view, version] = DatasetStore::open_versioned_disk(dataset, graph_workspace);
+    std::optional<VectorIndex> index;
+    view.visit_graphs([&](std::string_view name, const Store& store) {
+        if (name == graph) index.emplace(store, predicate);
+    });
+    if (!index) throw std::invalid_argument("unknown vector index graph");
+
+    const auto& impl = *index->index_;
+    if (impl.width > max_dimensions) throw std::length_error("persisted vector dimension exceeds 65536");
+    std::string data(vector_magic);
+    append_term(data, version);
+    append_term(data, graph);
+    append_term(data, predicate);
+    append_number(data, impl.width);
+    append_number(data, impl.resources.size());
+    for (std::size_t id = 0; id < impl.resources.size(); ++id) {
+        append_term(data, impl.resources[id]);
+        for (const auto number : impl.row(id)) append_number(data, std::bit_cast<std::uint32_t>(number));
+    }
+    if (impl.resources.empty()) {
+        append_number(data, 0);
+    } else {
+        std::call_once(impl.build_once, [&] { impl.tree = std::make_unique<VectorIndex::Impl::Tree>(impl); });
+        for (const auto id : impl.tree->ids) append_number(data, id);
+        append_number(data, impl.tree->nodes.size());
+        for (const auto& node : impl.tree->nodes) {
+            for (const auto value : {node.first, node.end, node.left, node.right, node.axis}) append_number(data, value);
+            append_double(data, node.split);
+        }
+    }
+    data.append(sha256(data));
+    publish_index(output, data, "vector");
+    return ManagedVectorIndex(std::move(*index), std::move(version), std::move(graph), std::move(predicate));
+}
+
+ManagedVectorIndex ManagedVectorIndex::open(const std::filesystem::path& dataset, const std::filesystem::path& path) {
+    const auto expected_version = DatasetStore::committed_version(dataset);
+    const auto data = read_verified(path, vector_magic, "vector");
+    IndexInput input{std::string_view(data).substr(vector_magic.size()), "vector"};
+    auto version = input.term();
+    if (version != expected_version) throw StaleDatasetVersion("persisted vector index is stale; rebuild it");
+    auto graph = input.term(), predicate = input.term();
+    if (detail::rdf_value(predicate).kind != detail::RdfKind::Iri) invalid_index("vector");
+    auto impl = std::make_shared<VectorIndex::Impl>();
+    impl->width = input.number();
+    if (impl->width > max_dimensions) invalid_index("vector");
+    const auto rows = input.count(4 + 4 * impl->width);
+    if (bool(rows) != bool(impl->width)) invalid_index("vector");
+    impl->resources.reserve(rows);
+    impl->matrix.reserve(rows * impl->width);
+    impl->inverse_norms.reserve(rows);
+    std::unordered_set<std::string_view> names;
+    for (std::size_t i = 0; i < rows; ++i) {
+        auto& resource = impl->resources.emplace_back(input.term());
+        const auto kind = detail::rdf_value(resource).kind;
+        if ((kind != detail::RdfKind::Iri && kind != detail::RdfKind::Blank) || !names.insert(resource).second)
+            invalid_index("vector");
+        for (std::size_t j = 0; j < impl->width; ++j)
+            impl->matrix.push_back(std::bit_cast<float>(static_cast<std::uint32_t>(input.number())));
+        try {
+            impl->inverse_norms.push_back(inverse_norm(impl->row(i)));
+        } catch (const std::invalid_argument&) {
+            invalid_index("vector");
+        }
+    }
+    if (rows == 0) {
+        if (input.number() != 0) invalid_index("vector");
+    } else {
+        using Tree = VectorIndex::Impl::Tree;
+        auto tree = std::make_unique<Tree>();
+        std::vector<bool> permuted(rows);
+        tree->ids.reserve(rows);
+        for (std::size_t i = 0; i < rows; ++i) {
+            const auto id = input.number();
+            if (id >= rows || permuted[id]) invalid_index("vector");
+            permuted[id] = true;
+            tree->ids.push_back(id);
+        }
+        const auto n = input.count(28);
+        if (n == 0 || n > 2 * rows - 1) invalid_index("vector");
+        tree->nodes.reserve(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            tree->nodes.push_back({input.number(), input.number(), input.number(),
+                                   input.number(), input.number(), read_double(input)});
+        }
+        if (tree->nodes[0].first != 0 || tree->nodes[0].end != rows) invalid_index("vector");
+        std::vector<bool> referenced(n);
+        referenced[0] = true;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& node = tree->nodes[i];
+            if (!referenced[i] || node.first >= node.end || node.end > rows || !std::isfinite(node.split))
+                invalid_index("vector");
+            if (node.end - node.first <= Tree::leaf_size) {
+                if (node.left || node.right) invalid_index("vector");
+                continue;
+            }
+            if (node.left <= i || node.right <= i || node.left == node.right ||
+                node.left >= n || node.right >= n || node.axis >= impl->width ||
+                referenced[node.left] || referenced[node.right]) invalid_index("vector");
+            referenced[node.left] = referenced[node.right] = true;
+            const auto mid = node.first + (node.end - node.first) / 2;
+            const auto& left = tree->nodes[node.left];
+            const auto& right = tree->nodes[node.right];
+            if (left.first != node.first || left.end != mid || right.first != mid || right.end != node.end)
+                invalid_index("vector");
+        }
+        std::call_once(impl->build_once, [&] { impl->tree = std::move(tree); });
+    }
+    if (!input.pending.empty()) invalid_index("vector");
+    return ManagedVectorIndex(VectorIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate));
 }
 
 }  // namespace triplebit

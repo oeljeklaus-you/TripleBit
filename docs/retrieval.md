@@ -132,8 +132,26 @@ The index is an external, derived file. Fresh catalogs, including a
 restore or checkpoint that replaced the catalog, conservatively require
 a rebuild. The initial format caps serialized files at 512 MiB and
 opens them in memory; it does not promise a fixed process memory budget.
-This slice does not implement incremental maintenance, persisted vector
-or hybrid indexes, or the full 100K S4 acceptance.
+The sidecar does not implement incremental maintenance or the full
+100K S4 acceptance.
+
+## Persisted managed vector index
+
+```sh
+triplebit dataset-vector-index data vectors.tbvec '<urn:embedding>' --graph '<urn:docs>'
+triplebit dataset-vector-search data vectors.tbvec '[1,0,0]' --limit 5
+triplebit dataset-vector-search data vectors.tbvec '[1,0,0]' --limit 5 --candidates 64
+```
+
+The sidecar stores the float32 rows and the approximate k-d tree for one
+graph, embedding predicate and exact committed catalog. The default is
+exact cosine; an explicit candidate budget reuses the stored tree
+without parsing RDF vectors or rebuilding that tree on open. The index
+uses the same create-only publication, SHA-256 and stale behavior as the
+text sidecar. It keeps the same 512 MiB serialized size bound and allows
+up to 65,536 dimensions, not a process memory bound. Already-open C++
+indexes own their rows. Managed hybrid, automatic incremental updates
+and the judged 100K evaluation are still separate work.
 
 ## S4 evaluation corpus
 

@@ -51,6 +51,8 @@ fixture that exercises all the commands below.
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | Build a new immutable text index for one committed managed graph. |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | Search the saved BM25 postings for the current dataset version. |
 | `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | Exact cosine or candidate-budget retrieval on a captured single graph. |
+| `dataset-vector-index` | `triplebit dataset-vector-index data vectors.tbvec '<urn:vec>'` | Build a reusable exact matrix and approximate tree for a committed managed graph. |
+| `dataset-vector-search` | `triplebit dataset-vector-search data vectors.tbvec '[1,0]'` | Use a generation-checked persisted cosine index. |
 | `verify` | `triplebit verify graph.tb` | Check a standalone snapshot and committed state. |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | Back up the committed standalone snapshot. |
 | `restore` | `triplebit restore graph.backup.tb restored.tb` | Verify and restore to a new standalone path. |

@@ -47,6 +47,8 @@
 | `dataset-text-index` | `triplebit dataset-text-index data index.tbtext --graph '<urn:g>'` | 为单个已提交的托管图建立不可变的文本索引。 |
 | `dataset-text-search` | `triplebit dataset-text-search data index.tbtext alpha` | 为当前提交版本使用已持久化的 BM25 索引。 |
 | `vector-search` | `triplebit vector-search graph.tb '<urn:vec>' '[1,0]'` | 在单图视图用精确余弦或候选预算检索。 |
+| `dataset-vector-index` | `triplebit dataset-vector-index data vectors.tbvec '<urn:vec>'` | 为已提交的托管图持久化精确向量矩阵和近似搜索树。 |
+| `dataset-vector-search` | `triplebit dataset-vector-search data vectors.tbvec '[1,0]'` | 用版本一致的持久化索引查询余弦相似度。 |
 | `verify` | `triplebit verify graph.tb` | 校验单快照及已提交状态。 |
 | `backup` | `triplebit backup graph.tb graph.backup.tb` | 备份已提交单快照。 |
 | `restore` | `triplebit restore graph.backup.tb restored.tb` | 校验并恢复到新单快照路径。 |

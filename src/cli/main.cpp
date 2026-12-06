@@ -62,6 +62,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-text-index <dataset-dir> <new-index-file> [--graph '<iri>'] [--predicate '<iri>']\n"
         << "  triplebit dataset-text-search <dataset-dir> <index-file> <text> [--lang <range>] [--limit <N>]\n"
         << "  triplebit vector-search <database.tb> <predicate-iri> <json-array> [--limit <N>] [--candidates <N>]\n"
+        << "  triplebit dataset-vector-index <dataset-dir> <new-index-file> '<embedding-iri>' [--graph '<iri>']\n"
+        << "  triplebit dataset-vector-search <dataset-dir> <index-file> <json-array> [--limit <N>] [--candidates <N>]\n"
         << "  triplebit verify <database.tb>\n"
         << "  triplebit backup <database.tb> <backup.tb>\n"
         << "  triplebit restore <backup.tb> <new-database.tb>\n"
@@ -1362,7 +1364,22 @@ int main(int argc, char** argv) {
             for (const auto& hit : result.hits)
                 std::cout << hit.resource << '\t' << std::setprecision(17) << hit.score
                           << '\t' << hit.predicate << '\t' << hit.literal << '\n';
-        } else if (command == "vector-search" && argc >= 5) {
+        } else if (command == "dataset-vector-index" && (argc == 5 || argc == 7)) {
+            std::string graph;
+            if (argc == 7) {
+                if (std::string_view(argv[5]) != "--graph" || !*argv[6])
+                    throw std::invalid_argument("expected --graph '<iri>'");
+                graph = argv[6];
+            }
+            const auto index = triplebit::ManagedVectorIndex::build(argv[2], argv[3], argv[4], std::move(graph));
+            std::cout << "{\"version\":";
+            json_string(std::cout, index.version());
+            std::cout << ",\"graph\":";
+            if (index.graph().empty()) std::cout << "null";
+            else json_string(std::cout, index.graph());
+            std::cout << ",\"vectors\":" << index.index().size()
+                      << ",\"dimensions\":" << index.index().dimensions() << "}\n";
+        } else if ((command == "vector-search" || command == "dataset-vector-search") && argc >= 5) {
             std::optional<std::size_t> limit, candidates;
             for (int i = 5; i < argc; i += 2) {
                 if (i + 1 == argc) throw std::invalid_argument("missing vector-search option value");
@@ -1373,7 +1390,11 @@ int main(int argc, char** argv) {
                 else throw std::invalid_argument("unknown or duplicate vector-search option");
             }
             const auto query = triplebit::parse_vector(argv[4]);
-            const triplebit::VectorIndex index(triplebit::Store::open(argv[2]), argv[3]);
+            const auto index = [&] {
+                if (command == "dataset-vector-search")
+                    return triplebit::ManagedVectorIndex::open(argv[2], argv[3]).index();
+                return triplebit::VectorIndex(triplebit::Store::open(argv[2]), argv[3]);
+            }();
             const auto result = candidates ? index.nearest_approximate(query, limit.value_or(10), *candidates)
                                            : index.nearest(query, limit.value_or(10));
             for (const auto& hit : result.hits)

@@ -32,10 +32,30 @@ public:
 
 private:
     friend class HybridIndex;
+    friend class ManagedVectorIndex;
     VectorSearchResult search_candidates(std::span<const float> query, std::size_t limit, std::size_t budget,
                                          const std::unordered_set<std::string>* eligible) const;
     struct Impl;
+    explicit VectorIndex(std::shared_ptr<const Impl> index) : index_(std::move(index)) {}
     std::shared_ptr<const Impl> index_;
+};
+
+// Verified persisted exact rows and approximate tree for one managed graph.
+class ManagedVectorIndex {
+public:
+    static ManagedVectorIndex build(const std::filesystem::path& dataset, const std::filesystem::path& output,
+                                    std::string predicate, std::string graph = {});
+    static ManagedVectorIndex open(const std::filesystem::path& dataset, const std::filesystem::path& index);
+    const VectorIndex& index() const { return index_; }
+    const std::string& version() const { return version_; }
+    const std::string& graph() const { return graph_; }
+    const std::string& predicate() const { return predicate_; }
+
+private:
+    ManagedVectorIndex(VectorIndex index, std::string version, std::string graph, std::string predicate)
+        : index_(std::move(index)), version_(std::move(version)), graph_(std::move(graph)), predicate_(std::move(predicate)) {}
+    VectorIndex index_;
+    std::string version_, graph_, predicate_;
 };
 
 struct TextHit {

@@ -1,9 +1,11 @@
 """Check the documented public CLI against help, dispatch and real operations."""
 import fcntl
+import hashlib
 import json
 import os
 import re
 import select
+import struct
 import subprocess
 import sys
 import tempfile
@@ -360,7 +362,7 @@ def checked(binary, root):
     assert json.loads(build_text("g-again.tbtext", *options)) == index_info
     original_index = (root / "g.tbtext").read_bytes()
     assert (root / "g-again.tbtext").read_bytes() == original_index
-    assert not build_text("g.tbtext", *options, code=1, error="publish new text index")
+    assert not build_text("g.tbtext", *options, code=1, error="publish new index")
     assert (root / "g.tbtext").read_bytes() == original_index
     assert not list(root.glob(".triplebit-text-*"))
     run("build", "-", "text-reference.tb", data='<urn:left> <urn:label> "alpha alpha"@en .\n'
@@ -386,6 +388,53 @@ def checked(binary, root):
     assert latest["version"] != index_info["version"]
     current = search_text("g-new.tbtext", "alpha")
     assert current.startswith("<urn:new>\t") and "<urn:left>" not in current
+
+    run("dataset-create", "persisted-vector")
+    json_type = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON>"
+    vector_fixture = [f'<urn:v{i:02d}> <urn:vec> "[{i+1},1,0]"^^{json_type} .' for i in range(33)]
+    run("dataset-update", "persisted-vector", "-", data=(
+        "INSERT DATA { GRAPH <urn:vectors> { " + "\n".join(vector_fixture) + " } }"))
+    vector_build = ("dataset-vector-index", "persisted-vector")
+    vector_search = ("dataset-vector-search", "persisted-vector")
+    scope_vector = ("<urn:vec>", "--graph", "<urn:vectors>")
+    original_vector = json.loads(run(*vector_build, "old.tbvec", *scope_vector))
+    assert original_vector["vectors"] == 33 and original_vector["dimensions"] == 3
+    assert original_vector["graph"] == "<urn:vectors>"
+    assert json.loads(run(*vector_build, "same.tbvec", *scope_vector)) == original_vector
+    raw_vector = (root / "old.tbvec").read_bytes()
+    assert raw_vector == (root / "same.tbvec").read_bytes()
+    assert not run(*vector_build, "old.tbvec", *scope_vector, code=1, error="publish new index")
+    assert (root / "old.tbvec").read_bytes() == raw_vector
+    run("build", "-", "vector-reference.tb", data="\n".join(vector_fixture) + "\n")
+    for budget in ((), ("--candidates", "6")):
+        observed = run(*vector_search, "old.tbvec", "[1,0,0]", "--limit", "3", *budget)
+        reference = run("vector-search", "vector-reference.tb", "<urn:vec>", "[1,0,0]", "--limit", "3", *budget)
+        assert observed == reference, (budget, observed, reference)
+    assert not run(*vector_search, "old.tbvec", "[1,0]", code=1, error="dimension differs")
+    assert not run(*vector_search, "old.tbvec", "[1,0,0]", "--limit", "3", "--candidates", "2",
+                   code=1, error="candidate budget is smaller")
+    (root / "bad.tbvec").write_bytes(raw_vector[:-1])
+    assert not run(*vector_search, "bad.tbvec", "[1,0,0]", code=1, error="invalid persisted vector index")
+    # A structurally invalid tree must be refused even with a valid checksum.
+    tampered = bytearray(raw_vector[:-64])
+    pos = 8
+    for _ in range(3):
+        pos += 4 + struct.unpack_from("<I", tampered, pos)[0]
+    dims, n_vec = struct.unpack_from("<II", tampered, pos)
+    pos += 8
+    for _ in range(n_vec):
+        pos += 4 + struct.unpack_from("<I", tampered, pos)[0] + 4 * dims
+    root_left = pos + 4 * n_vec + 4 + 8
+    struct.pack_into("<I", tampered, root_left, 0xffff_ffff)
+    (root / "bad-tree.tbvec").write_bytes(tampered + hashlib.sha256(tampered).hexdigest().encode())
+    assert not run(*vector_search, "bad-tree.tbvec", "[1,0,0]", code=1, error="invalid persisted vector index")
+    assert json.loads(run(*vector_build, "empty.tbvec", "<urn:vec>"))["vectors"] == 0
+    assert not run(*vector_search, "empty.tbvec", "[1,0,0]")
+    run("dataset-update", "persisted-vector", "-", data=(
+        f'INSERT DATA {{ GRAPH <urn:vectors> {{ <urn:new> <urn:vec> "[1,0,0]"^^{json_type} }} }}'))
+    assert not run(*vector_search, "old.tbvec", "[1,0,0]", code=4, error="vector index is stale")
+    assert json.loads(run(*vector_build, "new.tbvec", *scope_vector))["version"] != original_vector["version"]
+    assert run(*vector_search, "new.tbvec", "[1,0,0]", "--limit", "1") == "<urn:new>\t1\n"
 
     run("dataset-create", "neighbors")
     run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;

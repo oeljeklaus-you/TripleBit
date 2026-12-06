@@ -1,17 +1,12 @@
 #include <triplebit_search.hpp>
 #include "rdf/rdf_value.hpp"
+#include "retrieval/index_file.hpp"
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cerrno>
-#include <fcntl.h>
-#include <fstream>
-#include <limits>
-#include <system_error>
-#include <unistd.h>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -178,114 +173,9 @@ TextSearchResult TextIndex::rank(std::string_view query, std::size_t limit, std:
 }
 
 namespace {
+using namespace index_file;
 constexpr std::string_view index_magic = "TBTEXT01";
-constexpr std::size_t checksum_size = 64;
-constexpr std::size_t file_limit = 512 * 1024 * 1024;
-constexpr std::size_t graph_workspace = 1U << 20;
-
-std::string sha256(std::string_view bytes) {
-    const auto value = detail::digest("SHA256", bytes, std::pmr::get_default_resource());
-    if (!value || value->size() != checksum_size + 2) throw std::runtime_error("could not hash text index");
-    return std::string(value->data() + 1, checksum_size);
-}
-
-[[noreturn]] void invalid_index() {
-    throw std::runtime_error("invalid persisted text index; rebuild it");
-}
-
-void append_bytes(std::string& data, std::string_view value) {
-    if (value.size() > file_limit - checksum_size - data.size())
-        throw std::length_error("persisted text index exceeds 512 MiB");
-    data.append(value);
-}
-
-void append_number(std::string& data, std::size_t value) {
-    if (value > std::numeric_limits<std::uint32_t>::max())
-        throw std::length_error("persisted text index integer exceeds 32 bits");
-    std::array<char, 4> raw{};
-    for (unsigned i = 0; i < raw.size(); ++i) raw[i] = static_cast<char>((value >> (i * 8)) & 0xff);
-    append_bytes(data, std::string_view(raw.data(), raw.size()));
-}
-
-void append_term(std::string& data, std::string_view term) {
-    append_number(data, term.size());
-    append_bytes(data, term);
-}
-
-struct IndexInput {
-    std::string_view pending;
-
-    std::size_t number() {
-        if (pending.size() < 4) invalid_index();
-        std::uint32_t value = 0;
-        for (unsigned i = 0; i < 4; ++i) value |= std::uint32_t(static_cast<unsigned char>(pending[i])) << (i * 8);
-        pending.remove_prefix(4);
-        return value;
-    }
-
-    std::string term() {
-        const auto size = number();
-        if (size > pending.size()) invalid_index();
-        std::string result(pending.substr(0, size));
-        pending.remove_prefix(size);
-        return result;
-    }
-
-    std::size_t count(std::size_t minimum_record_size) {
-        const auto n = number();
-        if (n > pending.size() / minimum_record_size) invalid_index();
-        return n;
-    }
-};
-
-std::string canonical_iri(std::string term) {
-    if (term.empty()) return term;
-    if (detail::rdf_value(term).kind != detail::RdfKind::Iri)
-        throw std::invalid_argument("expected a text index graph or predicate IRI");
-    auto canonical = detail::canonical_term(term);
-    return canonical ? std::move(*canonical) : std::move(term);
-}
-
-[[noreturn]] void index_io(const char* what) {
-    throw std::system_error(errno, std::generic_category(), what);
-}
-
-// Stage next to the destination, then atomically create a new name without
-// changing an existing file. The directory and file are synced separately.
-void publish_index(const std::filesystem::path& path, std::string_view bytes) {
-    const auto destination = std::filesystem::absolute(path);
-    const auto parent = destination.parent_path();
-    auto temp = (parent / ".triplebit-text-XXXXXX").string();
-    const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (directory < 0) index_io("open text index parent");
-    int output = -1;
-    bool staged = false;
-    try {
-        output = ::mkstemp(temp.data());
-        if (output < 0) index_io("stage text index");
-        staged = true;
-        while (!bytes.empty()) {
-            const auto count = ::write(output, bytes.data(), bytes.size());
-            if (count < 0 && errno == EINTR) continue;
-            if (count < 0) index_io("write text index");
-            if (count == 0) throw std::runtime_error("short write to text index");
-            bytes.remove_prefix(static_cast<std::size_t>(count));
-        }
-        if (::fsync(output) != 0) index_io("sync text index");
-        if (::close(std::exchange(output, -1)) != 0) index_io("close text index");
-        if (::link(temp.c_str(), destination.c_str()) != 0) index_io("publish new text index");
-        if (::unlink(temp.c_str()) != 0) index_io("remove staged text index");
-        staged = false;
-        if (::fsync(directory) != 0) index_io("sync text index directory");
-    } catch (...) {
-        if (output >= 0) ::close(output);
-        if (staged) ::unlink(temp.c_str());
-        ::close(directory);
-        throw;
-    }
-    ::close(directory);
-}
-} // namespace
+}  // namespace
 
 ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, const std::filesystem::path& output,
                                          std::string graph, std::string predicate) {
@@ -328,7 +218,7 @@ ManagedTextIndex ManagedTextIndex::build(const std::filesystem::path& dataset, c
     }
     const auto hash = sha256(data);
     data.append(hash);
-    publish_index(output, data);
+    publish_index(output, data, "text");
     return ManagedTextIndex(std::move(*index), std::move(version), std::move(graph), std::move(predicate));
 }
 
@@ -336,17 +226,8 @@ ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, co
     // Capturing only HEAD is sufficient: the verified immutable sidecar owns
     // the terms and postings. A concurrent later commit cannot mutate it.
     const auto expected_version = DatasetStore::committed_version(dataset);
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) throw std::runtime_error("could not open persisted text index");
-    const auto size = file.tellg();
-    if (size < static_cast<std::streamoff>(index_magic.size() + checksum_size) ||
-        size > static_cast<std::streamoff>(file_limit)) invalid_index();
-    std::string data(static_cast<std::size_t>(size), '\0');
-    file.seekg(0);
-    if (!file.read(data.data(), static_cast<std::streamsize>(size))) invalid_index();
-    auto content = std::string_view(data).substr(0, data.size() - checksum_size);
-    if (!content.starts_with(index_magic) || sha256(content) != std::string_view(data).substr(content.size())) invalid_index();
-    IndexInput input{content.substr(index_magic.size())};
+    const auto data = read_verified(path, index_magic, "text");
+    IndexInput input{std::string_view(data).substr(index_magic.size()), "text"};
     auto version = input.term();
     if (version != expected_version) throw StaleDatasetVersion("persisted text index is stale; rebuild it");
     auto graph = input.term(), predicate = input.term();
@@ -357,7 +238,7 @@ ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, co
     for (std::size_t i = 0; i < doc_count; ++i) {
         auto resource = input.term(), property = input.term(), literal = input.term(), lang = input.term();
         const auto length = input.number();
-        if (!length || (!predicate.empty() && property != predicate)) invalid_index();
+        if (!length || (!predicate.empty() && property != predicate)) invalid_index("text");
         total_length += length;
         impl->docs.push_back({std::move(resource), std::move(property), std::move(literal), std::move(lang), length});
     }
@@ -369,21 +250,21 @@ ManagedTextIndex ManagedTextIndex::open(const std::filesystem::path& dataset, co
     for (std::size_t i = 0; i < word_count; ++i) {
         auto word = input.term();
         auto [it, added] = impl->postings.try_emplace(std::move(word));
-        if (!added || it->first.empty()) invalid_index();
+        if (!added || it->first.empty()) invalid_index("text");
         const auto post_count = input.count(8);
-        if (!post_count || post_count > doc_count) invalid_index();
+        if (!post_count || post_count > doc_count) invalid_index("text");
         auto& postings = it->second;
         postings.reserve(post_count);
         for (std::size_t j = 0; j < post_count; ++j) {
             const auto id = input.number(), frequency = input.number();
             if (id >= doc_count || !frequency || frequency > remaining[id] ||
-                (!postings.empty() && id <= postings.back().id)) invalid_index();
+                (!postings.empty() && id <= postings.back().id)) invalid_index("text");
             remaining[id] -= frequency;
             postings.push_back({id, frequency});
         }
     }
     if (!input.pending.empty() || std::any_of(remaining.begin(), remaining.end(), [](auto count) { return count != 0; }))
-        invalid_index();
+        invalid_index("text");
     return ManagedTextIndex(TextIndex(std::move(impl)), std::move(version), std::move(graph), std::move(predicate));
 }
 
