@@ -379,6 +379,31 @@ python3 tests/cross_version_managed_upgrade.py old-dist new-dist \
   --baseline-source "$OLD_COMMIT" --candidate-source "$NEW_COMMIT"
 ```
 
+## macOS source installation
+
+The published native archive targets Linux x86-64. On macOS, use a
+C++20 toolchain (Xcode Command Line Tools), CMake, PCRE2 and Python 3.10+
+with pip. From the intended checkout, build and install the native CLI in
+a separate prefix, then build a wheel for that checkout:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+cmake --install build --prefix "$PWD/build/native"
+python3 -m pip wheel --no-deps --wheel-dir build/wheels ./python
+python3 -m venv build/service
+build/service/bin/python -m pip install --no-index --no-deps build/wheels/triplebit_http-*.whl
+build/native/bin/triplebit dataset-create build/local-data
+build/service/bin/triplebit-serve build/local-data --binary build/native/bin/triplebit --dataset --port 7878
+```
+
+The default is a read-only loopback service. Open
+`http://127.0.0.1:7878/workbench` to explore a managed dataset. Use
+the same [upgrade and rollback procedures](#upgrade-and-roll-back)
+on macOS source installations. Mac CI tests a separate CLI prefix and
+an offline wheel install, not a downloadable macOS native archive. The
+Linux release job runs the same operator workflow using the built archive.
+
 ## Reproduce and validate
 
 Install a C++20 compiler, GNU Make, pkg-config, PCRE2 and OpenSSL development

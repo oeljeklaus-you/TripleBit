@@ -1,0 +1,95 @@
+"""Exercise a clean native CLI and offline Python-wheel install as an operator."""
+import argparse
+import hashlib
+from pathlib import Path
+import platform
+import selectors
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+
+def workflow(binary, launcher, root):
+    from triplebit_http import Client, ServiceError, Table, __file__ as module_path
+
+    assert Path(module_path).is_relative_to(sys.prefix), ("not installed into isolated interpreter", module_path)
+    assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve(), launcher
+
+    def run(*args, text=None):
+        result = subprocess.run([binary, *args], input=text, text=True, capture_output=True,
+                                cwd=root, timeout=30)
+        assert result.returncode == 0, (args, result.returncode, result.stderr)
+        return result.stdout, result.stderr
+
+    dataset, backup, restored = [root / name for name in ("live", "backup", "restored")]
+    run("dataset-create", dataset)
+    seed = '''CREATE GRAPH <urn:empty>;
+    INSERT DATA {
+      <urn:start> <urn:p> <urn:node> .
+      GRAPH <urn:links> { <urn:node> <urn:label> "ready"@en }
+    }'''
+    run("dataset-update", dataset, "-", text=seed)
+    query = 'SELECT ?s ?v WHERE { ?s <urn:p> ?n . GRAPH <urn:links> { ?n <urn:label> ?v } }'
+    rows = run("dataset-query", dataset, "-", text=query)[0]
+    assert rows == '<urn:start>\t"ready"@en\n', rows
+    plan = run("dataset-explain", dataset, "-", text=query)[0]
+    assert "query_executed=false" in plan and "strategy=" in plan, plan
+    profiled, diagnostic = run("dataset-profile", dataset, "-", text=query)
+    assert profiled == rows and "query_executed=true" in diagnostic
+    before = (dataset / "HEAD").read_bytes()
+    # Use a file for the update, and run the transaction from outside checkout.
+    (root / "change.ru").write_text('DELETE WHERE { <urn:start> <urn:p> ?o }', encoding="utf-8")
+    script = "BEGIN\nSPARQL change.ru\nROLLBACK\n"
+    _, diagnostic = run("dataset-transaction", dataset, "-", text=script)
+    assert "rolled back" in diagnostic and (dataset / "HEAD").read_bytes() == before
+    original = run("dataset-export", dataset, "nquads")[0]
+    assert "urn:links" in original and "urn:start" in original
+    run("dataset-backup", dataset, backup)
+    assert "verified" in run("dataset-backup-verify", backup)[0]
+    run("dataset-restore", backup, restored)
+    assert "verified" in run("dataset-verify", restored)[0]
+    assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
+    assert run("dataset-export", restored, "nquads")[0] == original
+
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--port", "0", "--dataset"],
+                          stdout=subprocess.PIPE, text=True, cwd=root) as service:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(service.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed service did not publish a local address"
+            url = service.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:"), url
+            with urlopen(url + "/v1/ready", timeout=5) as ready:
+                assert ready.status == 200 and b'"ready"' in ready.read()
+            with urlopen(url + "/workbench", timeout=5) as page:
+                assert page.status == 200 and b"Graph Workbench" in page.read()
+            client = Client(url, timeout=5)
+            assert client.query(query) == Table(("s", "v"), (("<urn:start>", '"ready"@en'),))
+            try:
+                client.update("INSERT DATA { <urn:bad> <urn:p> <urn:bad> }")
+            except ServiceError as error:
+                assert (error.status, error.code) == (403, "read_only"), repr(error)
+            else:
+                raise AssertionError("the default service allowed a write")
+        finally:
+            service.terminate()
+            try:
+                service.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                service.kill()
+                service.wait(timeout=5)
+    assert run("dataset-export", restored, "nquads")[0] == original
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("wheel", type=Path)
+    parser.add_argument("source")
+    args = parser.parse_args()
+    with TemporaryDirectory() as temp:
+        workflow(args.binary.resolve(), args.launcher.absolute(), Path(temp))
+    digest = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
+    print(f"Clean operator workflow passed: {platform.system()} {platform.machine()} source={args.source} wheel SHA256={digest}")

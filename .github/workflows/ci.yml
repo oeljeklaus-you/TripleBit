@@ -19,6 +19,21 @@ jobs:
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+      - name: Verify the clean macOS operator install from source
+        if: runner.os == 'macOS'
+        run: |
+          base="$RUNNER_TEMP/triplebit-macos-install"
+          mkdir -p "$base/wheels"
+          python3 -m venv "$base/build-tools"
+          "$base/build-tools/bin/python" -m pip install setuptools==75.8.0 wheel==0.45.1
+          "$base/build-tools/bin/python" -m pip wheel --no-deps --no-build-isolation --no-index \
+            --wheel-dir "$base/wheels" "$GITHUB_WORKSPACE/python"
+          python3 -m venv "$base/service"
+          wheel=$(printf '%s\n' "$base"/wheels/triplebit_http-*.whl)
+          "$base/service/bin/python" -m pip install --no-index --no-deps "$wheel"
+          cd "$base"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
@@ -231,6 +246,8 @@ jobs:
           "$base/bare/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" \
             --profile bare --old-python "$base/old/bin/python"
           "$base/rdf/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" --profile rdf
+          "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
+            "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}
