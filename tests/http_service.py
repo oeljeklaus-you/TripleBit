@@ -487,14 +487,27 @@ def managed_dataset(binary, directory):
 
 def standalone_writer_isolation(binary, directory):
     from triplebit_http import Client
-    from triplebit_http.server import Endpoint
+    from triplebit_http.server import Endpoint, Handler
 
     db = directory / "standalone-writer-isolation.tb"
     subprocess.run([binary, "build", "-", db],
                    input=b"<urn:seed> <urn:marker> <urn:done> .", check=True)
     executing, admitted, release = Event(), Event(), Event()
+    refused, finish_response = Event(), Event()
+
+    class DelayedBusyResponse(Handler):
+        def problem(self, err, **options):
+            super().problem(err, **options)
+            if err.code == "busy" and self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                refused.set()
+                assert finish_response.wait(10), "refused form response was not released"
 
     class HeldWriter(Endpoint):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.RequestHandlerClass = DelayedBusyResponse
+
+
         def execute(self, update, body, output, query_id=None):
             if update and body.startswith(b"# queued"):
                 admitted.set()
@@ -532,12 +545,14 @@ def standalone_writer_isolation(binary, directory):
                         with error:
                             assert (error.code, error.headers["Retry-After"], json.load(error)["code"]) == (
                                 503, "1", "busy")
-                # Two active handlers hold the writer and its queue entry.
-                # The remaining read must complete against the old committed
-                # version, not wait for either update.
+                assert refused.wait(4), "refused form response did not reach the socket"
+                # Keep the refused form handler suspended after sending its
+                # error. It must not consume the remaining read slot.
+                # The two admitted writes must still be stalled.
                 assert snapshot(Client(url, timeout=3)) == {"<urn:seed>"}
                 assert not first.done() and not second.done()
             finally:
+                finish_response.set()
                 release.set()
             first.result(timeout=5)
             second.result(timeout=5)

@@ -900,6 +900,15 @@ class Handler(BaseHTTPRequestHandler):
             status = self.sparql_execute(update, body)
         except Problem as err:
             status = err.status
+            # A refused form update may have reserved a general slot
+            # before parsing revealed that the write queue is full.
+            # Release completed/rejected work before the response becomes visible.
+            if admitted:
+                self.server.admission.release()
+                admitted = False
+            if writer:
+                self.server.release_writer()
+                writer = False
             self.problem(err)
         finally:
             if admitted:
