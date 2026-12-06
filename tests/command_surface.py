@@ -704,8 +704,10 @@ def checked(binary, root):
           <urn:partial> <urn:label> "pump bearing" ; e:representation <urn:repA> .
           <urn:duplicate> <urn:label> "pump bearing" ; e:representation <urn:repA>, <urn:repB> .
           <urn:repA> e:document <urn:doc> ; e:revision "r1" ; e:content "😀前缀泵轴后文"@zh .
+          <urn:joint> <urn:related> <urn:hit>, <urn:leaf>, <urn:second>, "not a graph node" .
         }}
         GRAPH <urn:scopeB> {{
+          <urn:joint> <urn:related> <urn:private-leaf> .
           <urn:hit> <urn:label> "pump bearing" ; <urn:vec> "[1,0]"^^{json_type} ;
               e:representation <urn:repA> ; e:start 3 ; e:end 5 .
           <urn:repA> e:document <urn:other> ; e:revision "private-other" ; e:content "😀前缀别的后文" .
@@ -724,6 +726,29 @@ def checked(binary, root):
     assert old_ev["graph"] == "<urn:scopeA>" and one["resource"] == "<urn:hit>"
     assert one["text"]["object"] == '"pump bearing"' and "^^" in one["embedding"]["object"]
     assert one["edges"] == [{"subject": "<urn:hit>", "predicate": "<urn:related>", "object": "<urn:joint>", "depth": 1}]
+    assert one["paths"] == [{"target": "<urn:joint>", "edge_indices": [0]}]
+    path_opts = ("--filter", "evidence-filter.rq", "--expand", "<urn:related>", "--limit", "1")
+    def path_hit(*opts):
+        return json.loads(run(*evidence_base, "-", "pump", *path_opts, *opts))["hits"][0]
+    expanded = path_hit("--depth", "2", "--edges", "8")
+    assert len(expanded["edges"]) == 5
+    paths = {p["target"]: p["edge_indices"] for p in expanded["paths"]}
+    assert set(paths) == {"<urn:joint>", "<urn:leaf>", "<urn:second>"}
+    for target, indices in paths.items():
+        chain = [expanded["edges"][i] for i in indices]
+        assert len(chain) == (1 if target == "<urn:joint>" else 2)
+        current = expanded["resource"]
+        for depth, edge in enumerate(chain, 1):
+            assert edge["subject"] == current and edge["predicate"] == "<urn:related>" and edge["depth"] == depth
+            current = edge["object"]
+        assert current == target
+    assert expanded == path_hit("--depth", "2", "--edges", "8")
+    depth_one = path_hit("--depth", "1", "--edges", "8")
+    assert depth_one["paths"] == one["paths"] and len(depth_one["edges"]) == 1
+    tiny = path_hit("--depth", "2", "--edges", "1")
+    assert tiny["paths"] == one["paths"] and len(tiny["edges"]) == 1
+    no_edges = path_hit("--depth", "2", "--edges", "0")
+    assert no_edges["paths"] == no_edges["edges"] == []
     expected = dict(state="complete", reason=None, document="<urn:doc>", revision="r1", representation="<urn:repA>",
                     start=3, end=5, quote="泵轴")
     assert one["source"] == expected
@@ -747,7 +772,8 @@ def checked(binary, root):
         <urn:missing> <urn:label> "pump bearing" .
       }} }};
       INSERT DATA {{ GRAPH <urn:scopeA> {{
-        <urn:hit> e:representation <urn:repA2> .
+        <urn:hit> e:representation <urn:repA2> ; <urn:related> <urn:spoke> .
+        <urn:spoke> <urn:related> <urn:leaf> .
         <urn:repA2> e:document <urn:doc> ; e:revision "r2" ; e:content "😺新篇泵轴新文"@zh .
       }} }}''')
     assert not run(*evidence_base, "-", "pump", code=4, error="text index is stale")
@@ -759,6 +785,13 @@ def checked(binary, root):
                             "-", "pump", *ev_options))
     assert latest["version"] != old_ev["version"]
     assert latest["hits"][0]["source"] == {**expected, "revision": "r2", "representation": "<urn:repA2>"}
+
+    tied = json.loads(run("dataset-retrieve", "evidence", "source-next.text", "source-next.vec", "<urn:scopeA>",
+                          "-", "pump", *path_opts, "--depth", "2", "--edges", "8"))["hits"][0]
+    assert sum(e["object"] == "<urn:leaf>" for e in tied["edges"]) == 2
+    witness, = [p for p in tied["paths"] if p["target"] == "<urn:leaf>"]
+    first, last = (tied["edges"][i] for i in witness["edge_indices"])
+    assert first["subject"] == "<urn:hit>" and first["object"] == last["subject"] and last["object"] == "<urn:leaf>"
 
     run("dataset-create", "neighbors")
     run("dataset-update", "neighbors", "-", data='''CREATE GRAPH <urn:empty>;

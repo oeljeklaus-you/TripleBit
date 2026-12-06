@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -133,6 +134,28 @@ EvidenceSource resolve_source(const Store& view, const std::string& resource) {
     return result;
 }
 
+std::vector<EvidencePath> witness_paths(const HybridHit& hit) {
+    std::vector<EvidencePath> paths;
+    paths.reserve(hit.graph.size());
+    // The bounded BFS already emitted these statements from the pinned
+    // graph. Do not reopen the graph or synthesize extra edges.
+    std::unordered_map<std::string_view, std::size_t> found;
+    constexpr auto root = std::numeric_limits<std::size_t>::max();
+    found.emplace(hit.resource, root);
+    for (std::size_t i = 0; i < hit.graph.size(); ++i) {
+        const auto& edge = hit.graph[i];
+        const auto kind = detail::rdf_value(edge.object).kind;
+        if (kind != detail::RdfKind::Iri && kind != detail::RdfKind::Blank) continue;
+        const auto parent = found.find(edge.subject);
+        if (parent == found.end() || found.contains(edge.object)) continue;
+        auto prefix = parent->second == root ? std::vector<std::size_t>{} : paths[parent->second].edge_indices;
+        prefix.push_back(i);
+        found.emplace(edge.object, paths.size());
+        paths.push_back({edge.object, std::move(prefix)});
+    }
+    return paths;
+}
+
 }  // namespace
 
 HybridIndex::HybridIndex(const Store& view, std::string embedding, std::string_view literal)
@@ -228,7 +251,8 @@ EvidenceResult ManagedHybridIndex::retrieve(std::string_view graph, std::string_
     result.hits.reserve(hits.size());
     for (auto& hit : hits) {
         auto source = resolve_source(index_.view_, hit.resource);
-        result.hits.push_back({std::move(hit), std::move(source)});
+        auto paths = witness_paths(hit);
+        result.hits.push_back({std::move(hit), std::move(source), std::move(paths)});
     }
     return result;
 }

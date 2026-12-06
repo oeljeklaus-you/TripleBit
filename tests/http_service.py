@@ -833,6 +833,7 @@ def managed_evidence(binary, directory):
              e:representation <urn:rep> ; e:start 1 ; e:end 3 .
           <urn:decoy> <urn:label> "bearing bearing" ; <urn:embedding> "[1,0]"^^{rdf_json} .
           <urn:rep> e:document <urn:doc> ; e:revision "one" ; e:content "😀泵轴旧" .
+          <urn:edge> <urn:related> <urn:child>, <urn:hit> .
         }}
         GRAPH <urn:other> {{
           <urn:hit> <urn:label> "bearing" ; <urn:embedding> "[1,0]"^^{rdf_json} ;
@@ -874,6 +875,11 @@ def managed_evidence(binary, directory):
                 assert payload["code"] == expected[1], payload
             return payload
 
+    def reassemble(hit, target):
+        witness, = [p for p in hit["paths"] if p["target"] == target]
+        return [tuple(hit["edges"][i][name] for name in ("subject", "predicate", "object"))
+                for i in witness["edge_indices"]]
+
     request = dict(graph="urn:public", text="bearing", vector=[1, 0], limit=1, candidates=1, vector_budget=1,
                    filter="eligible", expand="urn:related", edges=1)
     original_head = (db / "HEAD").read_bytes()
@@ -887,6 +893,12 @@ def managed_evidence(binary, directory):
         assert hit["source"] == {"state": "complete", "reason": None, "document": "<urn:doc>",
                                  "revision": "one", "representation": "<urn:rep>", "start": 1, "end": 3, "quote": "泵轴"}
         assert hit["edges"] == [{"subject": "<urn:hit>", "predicate": "<urn:related>", "object": "<urn:edge>", "depth": 1}]
+        assert hit["paths"] == [{"target": "<urn:edge>", "edge_indices": [0]}]
+        linked = ask(url, dict(request, depth=2, edges=4))["hits"][0]
+        assert reassemble(linked, "<urn:child>") == [
+            ("<urn:hit>", "<urn:related>", "<urn:edge>"),
+            ("<urn:edge>", "<urn:related>", "<urn:child>")]
+        assert {p["target"] for p in linked["paths"]} == {"<urn:edge>", "<urn:child>"}
         assert ask(url, {"graph": "urn:public", "text": "doesnotoccur"})["hits"] == []
         missing = ask(url, dict(graph="urn:public", vector=[1, 0], limit=1, candidates=1))
         assert missing["hits"][0]["resource"] == "<urn:decoy>" and missing["hits"][0]["source"]["state"] == "missing"

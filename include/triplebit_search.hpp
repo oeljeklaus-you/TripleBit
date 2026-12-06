@@ -179,9 +179,17 @@ struct EvidenceSource {
     std::optional<std::size_t> start, end;
 };
 
+// One rooted outgoing witness per discovered RDF resource. Indices refer
+// to the original statements in the associated hit's graph evidence.
+struct EvidencePath {
+    std::string target;
+    std::vector<std::size_t> edge_indices;
+};
+
 struct EvidenceHit {
     HybridHit ranked;
     EvidenceSource source;
+    std::vector<EvidencePath> paths;
 };
 
 struct EvidenceResult {

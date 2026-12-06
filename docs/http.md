@@ -296,7 +296,7 @@ curl -sS -H 'Content-Type: application/json' \
 ```
 
 Success returns the captured `version`, RDF `graph` term or null,
-and ranked `hits` (including original RDF and
+and ranked `hits` (including original RDF, bounded path witnesses and
 [structured provenance](retrieval.md#versioned-evidence-retrieval-local-c-and-cli)).
 For example, `source.state` is `missing` rather than substituting a
 citation when none is stored. A stale pair returns 409 `stale_evidence`;

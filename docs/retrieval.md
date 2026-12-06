@@ -358,7 +358,15 @@ same captured committed catalog, including lexical-only (`-` vector)
 or dense-only (empty text) calls. Empty or unmatched queries return no
 hits. Local eligibility is a read-only SELECT of `?resource` applied
 before ranking. Expansion is off without an explicit predicate; included
-triples are original RDF terms scoped to the result graph. Limits:
+triples are original RDF terms scoped to the result graph. Each
+`paths` entry gives a discovered RDF resource `target` and
+`edge_indices`, zero-based offsets into this hit's `edges` array.
+The ordered edges form a continuous outgoing witness rooted at the hit.
+Witnesses use the first discovery within the bounded scan, with at
+most one per target. Cycles and literal edges may appear in the raw
+edge array but do not create witnesses to an already visited node or
+literal. The output is not an enumeration of all graph paths or an
+unbounded reachability guarantee. Limits:
 32 results, 128 ranking candidates, 16 graph edges per result, depth 2,
 8,192 query text bytes, 4,096 vector dimensions and 100,000 nonzero
 approximate candidates. No query writes or third-party model calls.

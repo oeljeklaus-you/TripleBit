@@ -1410,6 +1410,19 @@ int main(int argc, char** argv) {
                     if (i) std::cout << ',';
                     edge_json(hit.graph[i]);
                 }
+                std::cout << "],\"paths\":[";
+                for (std::size_t i = 0; i < item.paths.size(); ++i) {
+                    if (i) std::cout << ',';
+                    const auto& path = item.paths[i];
+                    std::cout << "{\"target\":";
+                    put(path.target);
+                    std::cout << ",\"edge_indices\":[";
+                    for (std::size_t j = 0; j < path.edge_indices.size(); ++j) {
+                        if (j) std::cout << ',';
+                        std::cout << path.edge_indices[j];
+                    }
+                    std::cout << "]}";
+                }
                 std::cout << "],\"source\":{\"state\":";
                 put(source.state);
                 std::cout << ",\"reason\":";
