@@ -1,0 +1,153 @@
+#include "memory_adjacency.hpp"
+#include "rdf/rdf_value.hpp"
+#include "storage/graph.hpp"
+
+#include <algorithm>
+#include <deque>
+#include <limits>
+#include <memory_resource>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace triplebit::experimental {
+namespace {
+bool resource_token(std::string_view t) {
+    return (t.size()>=3 && t.starts_with('<') && t.ends_with('>') &&
+            t.find_first_of(" <>\t\r\n",1)==t.size()-1) ||
+           (t.size()>2 && t.starts_with("_:") && t.find_first_of(" \t\r\n<>")==std::string_view::npos);
+}
+std::string lexical(const detail::Graph& g, Id id) {
+    if (!g.on_disk()) return std::string(g.term(id));
+    std::pmr::string value;
+    g.read_term(id,value);
+    return std::string(value);
+}
+} // namespace
+
+MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string predicate,std::size_t budget)
+    :pinned_(std::move(pinned)),version_(std::move(version)),predicate_(std::move(predicate)) {
+    const auto& g=*pinned_.default_.graph_;
+    if (version_.empty() || !g.on_disk() || !g.has_exact_degrees())
+        throw std::invalid_argument("adjacency prototype requires a clean pinned disk view");
+    if (!resource_token(predicate_) || !predicate_.starts_with('<'))
+        throw std::invalid_argument("adjacency prototype requires an explicit IRI predicate");
+    const auto p=g.lookup(predicate_);
+    if (!p) throw std::invalid_argument("predicate absent from pinned graph");
+    edge_predicate_=lexical(g,p);
+    Id max_id=0;
+    std::uint64_t edges=0;
+    detail::Triple row{};
+    detail::Graph::Cursor cur;
+    cur.reset(g,{0,p,0});
+    while(cur.next(row)) {
+        max_id=std::max({max_id,row[0],row[2]});
+        ++edges;
+    }
+    const auto slots=std::uint64_t(max_id)+2;
+    // Two offset arrays, two edge arrays, and resource mask. Check before allocating.
+    const auto needed=2*sizeof(Id)*(slots+edges)+slots-1;
+    if(edges>std::numeric_limits<Id>::max() || needed>budget || slots>std::numeric_limits<std::size_t>::max())
+        throw std::length_error("memory adjacency index budget exceeded");
+    const auto fill=[&](Csr& csr,bool reversed){
+        csr.offset.resize(slots);
+        csr.neighbor.reserve(edges);
+        detail::Graph::Cursor scan;
+        scan.reset(g,{0,p,0},reversed);
+        std::uint64_t next_key=0;
+        Id last=0;
+        while(scan.next(row)){
+            const auto key=row[reversed?2:0];
+            if(key<last)throw std::logic_error("pinned index is not grouped by endpoint");
+            while(next_key<=key)csr.offset[next_key++]=static_cast<Id>(csr.neighbor.size());
+            csr.neighbor.push_back(row[reversed?0:2]);
+            last=key;
+        }
+        while(next_key<slots)csr.offset[next_key++]=static_cast<Id>(csr.neighbor.size());
+        if(csr.neighbor.size()!=edges)throw std::logic_error("edge count changed in pinned index");
+    };
+    fill(out_,false);fill(in_,true);
+    resource_.resize(slots-1);
+    // RDF subjects are resources. Only terminal objects need a dictionary read to exclude literals.
+    for(std::size_t i=1;i<resource_.size();++i) {
+        if(out_.offset[i]!=out_.offset[i+1])resource_[i]=1;
+        else if(in_.offset[i]!=in_.offset[i+1])resource_[i]=resource_token(lexical(g,static_cast<Id>(i)));
+    }
+}
+std::size_t MemoryAdjacency::bytes() const {
+    return sizeof(Id)*(out_.offset.capacity()+out_.neighbor.capacity()+in_.offset.capacity()+in_.neighbor.capacity())+
+           resource_.capacity();
+}
+
+ShortestPathResult MemoryAdjacency::shortest_path(std::string_view source,std::string_view target,
+        const ShortestPathOptions& options) const {
+    const auto& scan=options.traversal;
+    const auto fallback=[&]{return pinned_.shortest_path(source,target,options);};
+    // Route unsupported scopes to the authoritative implementation, rather than broadening them.
+    if(!scan.graph||*scan.graph!=""||scan.predicate!=predicate_||
+       !resource_token(source)||!resource_token(target)||
+       scan.max_edges==0||scan.max_edges>NeighborOptions::max_allowed_edges||
+       options.max_hops==0||options.max_hops>ShortestPathOptions::max_allowed_hops||
+       (scan.direction!=EdgeDirection::Out&&scan.direction!=EdgeDirection::In&&scan.direction!=EdgeDirection::Both))
+        return fallback();
+    const auto canon=[](std::string_view term){
+        auto normalized=detail::canonical_term(term);
+        return normalized ? std::move(*normalized) : std::string(term);
+    };
+    const auto start_term=canon(source),goal_term=canon(target);
+    if(start_term==goal_term)return fallback(); // zero-hop uses all predicates as an existence witness
+    const auto& graph=*pinned_.default_.graph_;
+    const auto start=graph.lookup(start_term),goal=graph.lookup(goal_term);
+    using Status=ShortestPathResult::Status;
+    ShortestPathResult result;
+    struct Step { Id previous=0; EdgeDirection direction=EdgeDirection::Out; };
+    std::unordered_map<Id,Step> predecessor;
+    predecessor.try_emplace(start);
+    std::deque<std::pair<Id,std::size_t>> queue{{start,0}};
+    bool depth_limited=false;
+    while(!queue.empty()){
+        const auto [node,depth]=queue.front();
+        queue.pop_front();
+        if(depth==options.max_hops){depth_limited=true;continue;}
+        const auto remaining=scan.max_edges-result.examined_edges;
+        if(!remaining){result.status=Status::EdgeLimit;return result;}
+        if(!node||node>=resource_.size())continue;
+        std::size_t seen=0;
+        bool clipped=false;
+        Id found=0;
+        const auto scan_csr=[&](const Csr& csr,EdgeDirection dir){
+            for(auto i=std::uint64_t(csr.offset[node]);i<csr.offset[std::size_t(node)+1];++i){
+                const auto dest=csr.neighbor[i];
+                if(dir==EdgeDirection::In&&scan.direction==EdgeDirection::Both&&dest==node)continue;
+                if(seen==remaining){clipped=true;break;}
+                ++seen;
+                // Keep counting the entire scanned prefix, even if the first discovery is the goal.
+                if(found||!resource_[dest]||!predecessor.try_emplace(dest,Step{node,dir}).second)continue;
+                if(dest==goal)found=dest;
+                else queue.emplace_back(dest,depth+1);
+            }
+        };
+        if(scan.direction!=EdgeDirection::In)scan_csr(out_,EdgeDirection::Out);
+        if(!clipped&&scan.direction!=EdgeDirection::Out)scan_csr(in_,EdgeDirection::In);
+        result.examined_edges+=seen;
+        if(found){
+            // Resolve each vertex's RDF spelling once on the returned path, not while expanding the frontier.
+            auto next_term=lexical(graph,goal);
+            for(auto dest=goal;dest!=start;){
+                const auto step=predecessor.at(dest);
+                auto prev_term=lexical(graph,step.previous);
+                const bool incoming=step.direction==EdgeDirection::In;
+                result.edges.push_back({{},incoming?next_term:prev_term,edge_predicate_,
+                    incoming?prev_term:next_term,next_term,step.direction});
+                dest=step.previous;
+                next_term=std::move(prev_term);
+            }
+            std::reverse(result.edges.begin(),result.edges.end());
+            result.status=Status::Found;
+            return result;
+        }
+        if(clipped){result.status=Status::EdgeLimit;return result;}
+    }
+    result.status=depth_limited?Status::HopLimit:Status::Unreachable;
+    return result;
+}
+} // namespace triplebit::experimental

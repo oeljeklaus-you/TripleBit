@@ -258,6 +258,8 @@ struct QueryProfile {
 };
 
 // Immutable after construction. The ordinary read API runs on the calling thread.
+namespace experimental { class MemoryAdjacency; }
+
 class Store {
 public:
     class Transaction;
@@ -333,6 +335,7 @@ public:
 private:
     friend class DiskReader;
     friend class Dataset;
+    friend class experimental::MemoryAdjacency;
     friend class DatasetStore;
     explicit Store(std::shared_ptr<const detail::Graph> graph);
 
@@ -419,6 +422,7 @@ public:
 private:
     friend class Store::Transaction;
     friend class DatasetStore;
+    friend class experimental::MemoryAdjacency;
     bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
              QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0,
