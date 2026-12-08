@@ -2,18 +2,37 @@
 
 [简体中文](roadmap.zh-CN.md)
 
-Build a high-performance, memory-efficient RDF database in modern C++.
-TripleBit's four engineering goals are **low memory, high compression,
-fast SPARQL, and reliable storage**. The native model is RDF triples and
-named graphs, with RDF/SPARQL standards as the interoperability contract.
-The engine is [inspired by the 2013 TripleBit paper](architecture.md#relationship-to-the-paper),
-not a file-format-compatible port or a reproduction of its performance claims.
+Build a durable, single-node RDF database for local knowledge graphs and
+source-backed agent retrieval. Use **memory first for repeated graph reads,
+disk first for durability**. Memory-first means a bounded, derived index for
+selected workloads, not an in-memory-only database. RDF triples, named
+graphs and SPARQL remain the interoperability contract. TripleBit is
+[inspired by the 2013 paper](architecture.md#relationship-to-the-paper), not a
+file-format-compatible port or a reproduction of its performance claims.
 
 **Serial, single-node correctness is the release baseline.** Eligible scans,
 joins and aggregates already have some multicore paths; treat them as optional
 and validate results against serial execution. Improve parallel coverage only
 when measured workloads warrant it. Multi-node execution, Cypher/Bolt, and a
 second property-graph model are not current release requirements.
+
+## Memory-first delivery track
+
+The next delivery sequence is **M0 → M1 → M2 → M3 → M4**. It builds on
+v0.3.0; it does not reopen the accepted L/S/A milestones below.
+
+| Milestone | State | Scope and acceptance |
+| --- | --- | --- |
+| M0 · Pin and measure the prototype | Measured, not released | One explicit predicate in the default graph of a clean committed snapshot. On 10M patent edges, 2–4-hop native p95 was 0.288 → 0.105 ms and ordered paths, statuses and examined-edge counts matched on 144 queries. See the [benchmark](benchmarks/memory-traversal.md). |
+| M1 · Resident read-only worker | Next | Let repeated loopback HTTP/workbench requests reuse one bounded index. Pin the catalog version for every request. Compare old versus new end-to-end p50/p95/p99 separately from startup, and preserve cancellation, admission and disk fallback. No release claim until there is a reproducible end-to-end win. |
+| M2 · Version-safe updates and rebuilds | Planned | Keep writes, WAL and recovery unchanged. Rebuild an index from a committed version, then swap it atomically. During a rebuild, use the existing disk path for current-version reads; never serve old paths as current. Test concurrent reads and writes, stale tokens, rollback, crashes during rebuild, and peak RSS with both versions alive. |
+| M3 · Expand RDF scope and workloads | Planned | Support selected named graphs and multiple predicates without changing RDF terms, path tie order, direction or traversal bounds. Add skewed hubs, no-path cases and multi-predicate fixtures. Report time to first query, steady-state latency and memory by graph shape. Unsupported plans must use the existing path. |
+| M4 · Release and pilot | Planned | Ship as an opt-in mode with memory and fallback controls, observable build/eviction state, and documented compatibility. Verify clean install, upgrades, version handling, and deterministic fallback on Linux and macOS. Start with local graph exploration and source-backed agent queries; no multi-user, distributed or paid-tier promise. |
+
+There is no replacement for the durable store on this track. The adjacency
+index is disposable, may cover only a portion of a dataset, and is never
+used for recovery. SPARQL conformance, write throughput and checkpoint tails
+remain independent workstreams.
 
 ## Product phases
 
@@ -27,7 +46,7 @@ before implementation.
 | --- | --- | --- |
 | P0 · Database foundations and correctness | Compact triple storage, dictionaries, ordered compressed indexes, bounded import and workspaces, WAL, checkpoint, transaction isolation, durability, crash recovery and validation. Improve incremental maintenance and measure memory under load. | Serial correctness and ASan/UBSan; crash before/after publication, disk-full or interrupted maintenance, rollback, repeated recovery and checkpoint/reopen. Verify whole RDF dataset contents, graph names and index integrity. |
 | P1 · Complete RDF database workflow | RDF 1.1 term and named-graph semantics, N-Triples/Turtle/N-Quads/TriG interchange, graph RDF/XML and JSON-LD where feasible, SPARQL 1.1 Query/Update/Protocol and Graph Store. Complete applicable result formats and document unsupported cases. Keep LOAD explicitly mapped to local sources; unrestricted network LOAD and SERVICE are not implied. | Pinned W3C manifests plus Jena/Oxigraph comparisons on bags, datasets, result media types, errors, typed/language terms, shared blanks and graph lifecycle; document exclusions. Large exports must respect a measured workspace. |
-| P2 · Query optimization and measured performance | Cardinality and join order, statistics, access paths, JOIN algorithms, streamed/column-batched execution, spill and memory accounting. Measure packed layout and decode cost; evaluate generation-aware caching or memory mapping only when measurements justify them. | Reproducible LUBM and BSBM with serial results verified first. Publish p50/p95/p99, throughput, peak RSS, bytes per triple and import time by scale and cache state. Add skewed joins and bound/unbound-predicate tests. Measure optional multicore gains separately. |
+| P2 · Query optimization and measured performance | Cardinality and join order, statistics, access paths, JOIN algorithms, streamed/column-batched execution, spill and memory accounting. Measure packed layout and decode cost; validate the M0–M4 memory traversal path separately from SPARQL and JOIN improvements. | Reproducible LUBM and BSBM with serial results verified first. Publish p50/p95/p99, throughput, peak RSS, bytes per triple and import time by scale and cache state. Add skewed joins and bound/unbound-predicate tests. Measure optional multicore gains separately. |
 | P3 · Production database product | Embedded C++ and CLI, optional service mode, SPARQL HTTP/API, Python SDK, Java integration and a documented SDK path. Finish health, logs, metrics, verified backup/restore and upgrades. Add reproducible container deployment; authentication, authorization, audit and secure defaults precede shared production access. | On a clean Linux/macOS install, a new developer loads, queries, diagnoses, commits/rolls back, exports, backs up and restores using only docs. Test released artifacts, standard clients and a representative deployment; test access denial and audit before claiming a multi-user server. |
 | P4 · Advanced knowledge graphs | Scoped SHACL with atomic enforcement, bounded traversal and workbench; persisted lexical/vector/hybrid indexes and read-only evidence retrieval. Evaluate RDFS, OWL profiles, RDF-star and incremental materialization/query only with clear semantics and demand. | Pin supported constraint/inference profiles and conformance tests; prove atomic rejection and exact path/evidence. Compare 100K real texts with 768-dimensional embeddings and judgments against exact baselines. Report filtered Recall@10, p95, size and update visibility; verify same-generation scope before Top-K, source provenance and crash/reopen correctness. |
 | P5 · Commercialization and enterprise ecosystem | Target **Open Source Core + Enterprise Edition + Commercial Support**. Validate self-managed pilots and paid support first. Consider advanced access control, tenancy, migrations, enterprise observability/console, SLA, HA, advanced multicore and later distribution or Kubernetes only after evidenced demand and measured need. | Explicit license/provenance review, a real paid commitment and repeatable deployment, upgrades and support costs before product expansion. HA/cluster claims require reproducible failure, recovery and capacity tests. No hosted service or enterprise version is promised today. |

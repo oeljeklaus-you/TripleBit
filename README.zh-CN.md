@@ -2,11 +2,15 @@
 
 [English](README.md) · [v0.3.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
-**高性能、低内存、高压缩率、可靠的 RDF 图数据库。**
+**面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
-TripleBit 是一个现代 C++20 数据库项目，沿用论文的 Triple Matrix 核心思想，重点是压缩存储、有界查询工作区、高效 SPARQL 和事务可靠性。当前可用嵌入式 C++、CLI、命名图、已测试的 SPARQL Query/Update、WAL 恢复、校验和备份恢复。可选 HTTP 服务和 Python、Java SDK 面向可信本地部署。托管查询默认打开整个数据集，也可显式启用磁盘索引读取。执行默认单线程，符合条件的扫描和 JOIN 可以并行。
+TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，也能探索路径和检索带来源、版本的证据。压缩存储、写前日志（WAL）和快照仍是权威数据。内存优先针对反复访问的图查询，不把 TripleBit 改成易失缓存或 KV 库，也不要求整库装进内存。
 
-已支持限定范围的 SHACL 校验和托管持久化检索。生产多用户部署仍在路线图中。见[中文路线图](docs/roadmap.zh-CN.md)、[功能验收证据](docs/capability-evidence.md)和[竞品对标](docs/competitors.md)。性能只引用[有环境、数据和版本的实测](docs/v0.2-acceptance.md)，不把原论文结果当作本实现的成绩。
+- **v0.3.0 已发布：** 嵌入式 C++、CLI、RDF 命名图、已记录范围的 SPARQL Query/Update、WAL 恢复，以及经过校验的备份与恢复。可信本机 HTTP 工作台、Python/Java SDK、部分 SHACL 和持久化全文/向量/混合检索各有[已验收范围与限制](docs/capability-evidence.md)。
+- **原型已实测，尚未发布：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
+- **下一步：** 让常驻查询进程复用锁定已提交版本的索引；重建期间或不支持的范围继续走磁盘遍历。见[中文路线图](docs/roadmap.zh-CN.md)。
+
+项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。
 
 ![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
 

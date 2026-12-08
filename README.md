@@ -2,24 +2,31 @@
 
 [简体中文](README.zh-CN.md) · [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
-**High-performance, memory-efficient RDF database**
+**A durable RDF graph database, moving toward memory-first graph exploration.**
 
-TripleBit is a modern C++20 RDF database project built around compressed
-triple storage, bounded query workspaces, efficient SPARQL and reliable
-transactional storage. It follows the Triple Matrix ideas from the
-[2013 TripleBit paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf).
-Its file formats, execution strategies and performance are this
-implementation's own, not an exact reproduction of the paper.
+TripleBit is a single-node C++20 database for local knowledge graphs: store
+RDF, query it with SPARQL, explore paths, and retrieve evidence with its source
+and version. Compressed storage, write-ahead logging (WAL) and snapshots
+remain the authoritative record. The memory-first direction accelerates
+repeated graph reads; it does not turn TripleBit into a volatile cache,
+replace RDF with a key-value model, or require the whole graph to fit in RAM.
 
-- **Available:** Embedded C++ and CLI, RDF named graphs, documented SPARQL
-  Query/Update coverage, WAL and crash recovery, checks and verified backup/restore.
-- **Available with limits:** Optional trusted-loopback HTTP, Python and Java SDKs,
-  selected RDF formats, bounded snapshot operations, opt-in SHACL validation,
-  and persistent text/vector/hybrid retrieval for managed graphs. Queries default
-  to one thread. Eligible scans and joins can use more.
-- **Planned:** Broader standards conformance, production multi-user deployment,
-  and advanced graph operations.
-  See the [capability evidence](docs/capability-evidence.md) for tests and gaps.
+- **Available in v0.3.0:** Embedded C++ and CLI, RDF named graphs, documented
+  SPARQL Query/Update coverage, WAL recovery, and verified backup/restore.
+  The optional trusted-loopback HTTP workbench, Python and Java SDKs,
+  scoped SHACL, and persistent text/vector/hybrid retrieval have
+  [documented limits](docs/capability-evidence.md).
+- **Measured prototype, not released:** On 10M patent citation edges, the
+  read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
+  **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
+  This is an engine result, not HTTP speed. See [workload and results](docs/benchmarks/memory-traversal.md).
+- **Next:** Keep the index in a long-lived query worker, pinned to a committed
+  version; retain disk traversal during rebuilds or on unsupported scopes.
+  See the [memory-first roadmap](docs/roadmap.md#memory-first-delivery-track).
+
+TripleBit follows the Triple Matrix idea from the
+[2013 paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf); the storage
+format, execution and measurements are this implementation's own.
 
 ![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
 
