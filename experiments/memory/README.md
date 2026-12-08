@@ -42,3 +42,48 @@ single-predicate workload, not a generic SPARQL performance claim. Each native
 run warms the same captured snapshot once, then takes seven passes; first-pass
 signatures compare statuses, ordered edges, hops and examined-edge counts.
 HTTP measures only the released wrapper, with a 1,000-edge limit.
+
+## M1: opt-in resident HTTP traversal
+
+The experimental worker is a separate, read-only process. The loopback
+service can keep one worker and one index alive without changing the CLI's
+default storage path. The feature is off unless both worker and predicate
+are configured:
+
+~~~sh
+make -j4 -f Makefile -f experiments/memory/Makefile \
+  build/triplebit build/memory_probe build/memory_worker
+PYTHONPATH=python python3 -m triplebit_http.server "$work/patents" \
+  --dataset --binary build/triplebit --port 0 \
+  --memory-explorer build/memory_worker \
+  --memory-explorer-predicate urn:snap:patent:cites --memory-explorer-mib 256
+~~~
+
+Open the printed loopback URL at /workbench. Choose Shortest path, Default
+graph, and the explicit configured predicate. The response identifies the
+route via X-TripleBit-Exploration-Backend. The index budget caps the index
+allocation, not all process memory. The existing HTTP admission, versioning,
+result size and query time budgets still apply.
+
+The helper serves only the pinned version. During initial warming, when the
+helper is busy or unavailable, for other predicates/scopes, or after a commit,
+shortest path requests use the existing disk engine. Requests specifying an old
+version still receive the usual 409. Neighbors, SPARQL and writes do not use this
+helper. An active cancellation or deadline stops the helper; subsequent reads
+use disk. There is no automatic rebuild or restart in M1: restart with a clean
+committed snapshot to rewarm the worker. Automatic version-safe replacement is
+M2, not an M1 production guarantee.
+
+~~~sh
+PYTHONPATH=python python3 experiments/memory/http_worker_test.py \
+  build/triplebit build/memory_probe build/memory_worker
+node experiments/memory/http_worker_browser.mjs \
+  build/triplebit build/memory_probe build/memory_worker
+PYTHONPATH=python python3 experiments/memory/http_probe.py \
+  build/triplebit "$work/patents" "$work/disk-1000.tsv" build/memory_worker
+~~~
+
+The browser check expects Node 22 and Chrome; set TRIPLEBIT_CHROME to use a
+different Chrome executable. The benchmark runs with the original versioned
+HTTP path unless a fourth argument names the worker, and checks every full path
+against the same pinned native signatures.

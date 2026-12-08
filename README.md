@@ -20,9 +20,11 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
   This is an engine result, not HTTP speed. See [workload and results](docs/benchmarks/memory-traversal.md).
-- **Next:** Keep the index in a long-lived query worker, pinned to a committed
-  version; retain disk traversal during rebuilds or on unsupported scopes.
-  See the [memory-first roadmap](docs/roadmap.md#memory-first-delivery-track).
+- **Experimental HTTP integration, not released:** Repeated workbench queries
+  can reuse a version-pinned worker on the supported scope.
+  See [end-to-end evidence](docs/benchmarks/m1-resident-http.md).
+- **Next:** Build and swap a fresh index safely after commits, retaining
+  disk fallback meanwhile. See the [roadmap](docs/roadmap.md#memory-first-delivery-track).
 
 TripleBit follows the Triple Matrix idea from the
 [2013 paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf); the storage

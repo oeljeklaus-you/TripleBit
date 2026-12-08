@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from . import __version__
 from .metrics import Metrics
+from .memory_explorer import MemoryExplorer
 from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -297,7 +298,8 @@ class Endpoint(HTTPServer):
 
     def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
-                 evidence_indexes=(), evidence_filters=()):
+                 evidence_indexes=(), evidence_filters=(),
+                 memory_explorer=None, memory_predicate=None, memory_index_mib=256):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -306,6 +308,13 @@ class Endpoint(HTTPServer):
         if dataset_disk_reads and not dataset:
             raise ValueError("dataset disk reads require a managed dataset")
         self.dataset_disk_reads = dataset_disk_reads
+        self.memory_explorer = None
+        if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
+            raise ValueError("memory explorer requires a managed dataset, worker binary and one predicate")
+        if memory_explorer:
+            if not 1 <= memory_index_mib <= 4096:
+                raise ValueError("memory explorer budget must be in 1..4096 MiB")
+            memory_predicate = evidence_iri(memory_predicate)
         self.metrics = Metrics()
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
@@ -333,6 +342,13 @@ class Endpoint(HTTPServer):
         self._write_engine = ThreadPoolExecutor(max_workers=1, thread_name_prefix="triplebit-writer") if split else None
         self._engines = ThreadPoolExecutor(max_workers=workers - int(split), thread_name_prefix="triplebit-engine")
         super().__init__(("127.0.0.1", port), Handler)
+        if memory_explorer:
+            try:
+                self.memory_explorer = MemoryExplorer(memory_explorer, self.snapshot, memory_predicate,
+                                                      memory_index_mib)
+            except Exception:
+                self.server_close()
+                raise
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
@@ -371,6 +387,8 @@ class Endpoint(HTTPServer):
         for child in self._children.values():
             self._close_child(child)
         self._children.clear()
+        if self.memory_explorer is not None:
+            self.memory_explorer.close()
 
     def get_request(self):
         connection, address = super().get_request()
@@ -441,8 +459,8 @@ class Endpoint(HTTPServer):
                     if control.cancelled:
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
-    def explore(self, command, args, started):
-        return self._managed_read(command, args, started)
+    def explore(self, command, args, started, query_id=None):
+        return self._managed_read(command, args, started, query_id=query_id, report_backend=True)
 
     def explain_query(self, body, started):
         return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started, body)
@@ -451,7 +469,7 @@ class Endpoint(HTTPServer):
         args = evidence_args(body, self.evidence_indexes, self.evidence_filters)
         return self._managed_read("dataset-retrieve", args, started, query_id=query_id)
 
-    def _managed_read(self, command, args, started, body=None, query_id=None):
+    def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False):
         deadline = started + self.timeout_ms / 1000
         control = None
         if query_id is not None:
@@ -463,7 +481,7 @@ class Endpoint(HTTPServer):
                     raise Problem(409, "duplicate_query", "query identifier is already active")
                 self._queries[query_id] = control
         try:
-            return self._engines.submit(self._run_managed_read, command, args, deadline, body, control).result()
+            return self._engines.submit(self._run_managed_read, command, args, deadline, body, control, report_backend).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -471,7 +489,7 @@ class Endpoint(HTTPServer):
                     if control.cancelled:
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
-    def _run_managed_read(self, command, args, deadline, body, control=None):
+    def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False):
         evidence = command == "dataset-retrieve"
         operation = "evidence retrieval" if evidence else "query plan" if command == "dataset-explain" else "graph exploration"
         maximum = EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES
@@ -486,6 +504,13 @@ class Endpoint(HTTPServer):
             remaining()
             if control is not None:
                 control.start()
+            if command == "dataset-shortest-path" and self.memory_explorer is not None:
+                try:
+                    fast = self.memory_explorer.query(args, deadline, control)
+                except TimeoutError:
+                    raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000) from None
+                if fast is not None:
+                    return (fast, "memory") if report_backend else fast
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             with input_stream as query, tempfile.TemporaryFile() as errors:
                 if body is not None:
@@ -513,7 +538,7 @@ class Endpoint(HTTPServer):
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
                         if code == 0:
-                            return output
+                            return (output, "disk") if report_backend else output
                         if code == 4 and evidence:
                             raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
                         if code == 4 and body is None:
@@ -635,7 +660,7 @@ class Endpoint(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
-    def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False):
+    def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None):
         self.send_response(status)
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
@@ -644,6 +669,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
+        if backend is not None:
+            self.send_header("X-TripleBit-Exploration-Backend", backend)
         if workbench:
             self.send_header("Content-Security-Policy", WORKBENCH_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -897,9 +924,10 @@ class Handler(BaseHTTPRequestHandler):
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            output = self.server.explore(EXPLORATION_ROUTES[parsed.path], args, started)
+            output, backend = self.server.explore(EXPLORATION_ROUTES[parsed.path], args, started,
+                                                  self.headers.get("X-TripleBit-Query-ID"))
             status = 200
-            self.reply(status, "application/json", len(output), no_store=True)
+            self.reply(status, "application/json", len(output), no_store=True, backend=backend)
             self.wfile.write(output)
         except Problem as err:
             status = err.status
@@ -1142,12 +1170,18 @@ def main():
     parser.add_argument("--evidence-filter", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "NAME", "SELECT_FILE"),
                         help="register a server-owned read-only filter alias for a configured graph")
+    parser.add_argument("--memory-explorer", help="optional path to the experimental resident helper")
+    parser.add_argument("--memory-explorer-predicate", metavar="IRI",
+                        help="only shortest paths with this predicate in the default graph use memory")
+    parser.add_argument("--memory-explorer-mib", type=int, default=256,
+                        help="index allocation budget; total helper RSS can exceed this")
     args = parser.parse_args()
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
                   args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
-                  args.evidence_index, args.evidence_filter) as server:
+                  args.evidence_index, args.evidence_filter, args.memory_explorer,
+                  args.memory_explorer_predicate, args.memory_explorer_mib) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 
