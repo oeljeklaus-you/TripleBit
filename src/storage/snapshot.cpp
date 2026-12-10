@@ -2998,6 +2998,23 @@ Dataset DatasetStore::open(const std::filesystem::path& directory) {
     return begin(directory).view();
 }
 
+Store DatasetStore::open_graph(const std::filesystem::path& directory, std::string_view graph,
+                               std::size_t graph_workspace) {
+    const auto name = detail::graph_name(graph);
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    const auto entry = head.graphs.find(name);
+    if (entry == head.graphs.end()) throw std::invalid_argument("unknown dataset graph: " + name);
+    // Keep the reader pin until this graph owns its base and replayed WAL.
+    auto view = std::make_shared<detail::Graph>(
+        detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query, graph_workspace));
+    detail::Snapshot::expose_dataset_blanks(*view, entry->second.blanks);
+    return Store(std::move(view));
+}
+
 Dataset DatasetStore::open_disk(const std::filesystem::path& directory, std::size_t graph_workspace) {
     return open_disk(directory, graph_workspace, {});
 }

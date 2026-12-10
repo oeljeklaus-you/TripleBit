@@ -96,6 +96,67 @@ def exercise(binary, directory):
         assert set(source.splitlines()).issubset(out.splitlines()), fmt
         assert isomorphic(Graph().parse(data=original_out, format="nt"), Graph().parse(data=out, format="nt")), fmt
         assert cli("dataset-list", roundtrip) == "DEFAULT\n"
+    # Compare against an independent single-graph fixture, not just the native
+    # export output. One graph has checkpointed triples plus a committed WAL.
+    scoped = directory / "scoped"
+    cli("dataset-create", scoped)
+    iri = "https://example.test/报价?v=2&unit=usd#revision"
+    base = ('<urn:first> <urn:test:next> _:label .\n'
+            '<urn:second> <urn:test:next> _:label .\n'
+            '_:label <urn:test:amount> "001"^^<http://www.w3.org/2001/XMLSchema#integer> .\n')
+    tail = '<urn:later> <urn:test:label> "北京"@zh .\n'
+    load(scoped, "trig", f"<{iri}> {{ {base} }} <urn:empty> {{}} "
+         '<urn:default-only> <urn:test:label> "default" . '
+         '<urn:other> { <urn:other-only> <urn:test:label> "other" . }')
+    cli("dataset-checkpoint", scoped)
+    cli("dataset-update", scoped, "-", data=f"INSERT DATA {{ GRAPH <{iri}> {{ {tail} }} }}")
+    scoped_head = (scoped / "HEAD").read_bytes()
+
+    import rdflib
+    from rdflib.compare import isomorphic
+    rdflib.NORMALIZE_LITERALS = False
+    wanted = rdflib.Graph().parse(data=base + tail, format="nt")
+    for flags in (("--graph", iri), ("--graph-memory-mib", "1", "--graph", iri)):
+        actual = cli("dataset-export", scoped, "turtle", *flags)
+        assert isomorphic(rdflib.Graph().parse(data=actual, format="nt"), wanted)
+    for fmt, syntax in (("rdfxml", "xml"), ("jsonld", "json-ld")):
+        def fetch(*args):
+            return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", scoped, fmt,
+                                   "--binary", binary, *args], env=env, text=True, capture_output=True, timeout=20)
+
+        named = fetch("--graph", iri)
+        assert named.returncode == 0, named.stderr
+        assert isomorphic(rdflib.Graph().parse(data=named.stdout, format=syntax), wanted), fmt
+        restored = directory / f"named-restore-{fmt}"
+        cli("dataset-create", restored)
+        load(restored, fmt, named.stdout)
+        restored_graph = cli("dataset-export", restored, "turtle")
+        assert isomorphic(rdflib.Graph().parse(data=restored_graph, format="nt"), wanted), fmt
+        empty = fetch("--graph", "urn:empty")
+        assert empty.returncode == 0 and len(rdflib.Graph().parse(data=empty.stdout, format=syntax)) == 0
+        missing = fetch("--graph", "https://example.invalid/missing")
+        assert missing.returncode == 1 and not missing.stdout and "unknown dataset graph" in missing.stderr
+        bad = fetch("--graph", "relative/path")
+        assert bad.returncode == 1 and not bad.stdout and "absolute-IRI" in bad.stderr
+    for args in (("nquads", "--graph", iri), ("turtle", "--graph"),
+                 ("turtle", "--graph", iri, "--graph", "urn:other"), ("turtle", "--graph", ""),
+                 ("turtle", "--graph", "<urn:empty>")):
+        rejected = subprocess.run([binary, "dataset-export", scoped, *args], text=True, capture_output=True)
+        assert rejected.returncode != 0 and not rejected.stdout, args
+    assert (scoped / "HEAD").read_bytes() == scoped_head
+
+    # Moving the unrelated default component of a separate test database
+    # proves the scoped read does not open it, rather than filtering its rows.
+    isolated = directory / "isolated"
+    cli("dataset-create", isolated)
+    default, = isolated.glob("graph-*.tb")
+    cli("dataset-update", isolated, "-", data=f"INSERT DATA {{ GRAPH <{iri}> {{ {tail} }} }}")
+    default.rename(default.with_suffix(".hidden"))
+    for flags in ((), ("--graph-memory-mib", "1")):
+        assert cli("dataset-export", isolated, "turtle", "--graph", iri, *flags) == tail
+    unrelated_control = subprocess.run([binary, "dataset-export", isolated, "trig"], capture_output=True)
+    assert unrelated_control.returncode != 0
+
     before = (original / "HEAD").read_bytes()
     for fmt, malformed, note in (
         ("rdfxml", "<!DOCTYPE rdf:RDF>" + xml, "DTDs are not allowed"),
@@ -107,7 +168,7 @@ def exercise(binary, directory):
         result = load(original, fmt, malformed, check=False)
         assert result.returncode == 1 and note in result.stderr, (fmt, result.stderr)
         assert (original / "HEAD").read_bytes() == before
-    print("RDF graph and dataset format imports, shared blanks, empty graphs and atomic failure passed")
+    print("RDF graph and dataset format imports, scoped exports, shared blanks, empty graphs and atomic failure passed")
 
 
 if __name__ == "__main__":

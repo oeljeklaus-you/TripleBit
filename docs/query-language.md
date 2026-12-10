@@ -747,9 +747,22 @@ remove the HTTP response cap or change Python RDF/XML/JSON-LD exporters.
 
 With the RDF extra installed, `triplebit-rdf-export data rdfxml` and
 `triplebit-rdf-export data jsonld` serialize the default graph to stdout.
-They materialize that graph to encode it and do not export named graphs.
-Use native TriG/N-Quads output for a dataset. Managed HTTP Graph Store
-can negotiate RDF/XML or JSON-LD for a selected default or named graph.
+Add `--graph` with an absolute IRI (without angle brackets) to export one
+existing named graph without starting HTTP:
+
+```sh
+triplebit-rdf-export data rdfxml --graph 'urn:example:quotes' > quotes.rdf
+triplebit-rdf-export data jsonld --graph 'urn:example:quotes' > quotes.jsonld
+triplebit dataset-export data turtle --graph 'urn:example:quotes' --graph-memory-mib 1 > quotes.ttl
+```
+
+Each scoped command reads only that graph's committed base and WAL. The IRI
+is a local catalog key, not a URL to fetch. An existing empty graph gets a
+valid empty document; a missing graph exits with an error. These are graph
+documents: they do not carry a graph name or cross-graph blank-node identity.
+The Python adapter materializes the selected graph to serialize it and needs a
+matching native CLI for `--graph`. Use native TriG/N-Quads for a dataset.
+Managed HTTP Graph Store can still negotiate formats for one graph.
 
 ### Run one explicit managed transaction
 

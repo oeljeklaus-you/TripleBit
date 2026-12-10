@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Export one existing named graph from a local managed dataset with
+  `dataset-export … turtle --graph IRI` or `triplebit-rdf-export … --graph IRI`
+  for optional RDF/XML or JSON-LD. No service is required; existing
+  default-graph and whole-dataset exports are unchanged.
+
 - Add optional disk-indexed reads to managed Turtle, N-Quads and TriG
   export. The disk reader uses one captured catalog and a per-graph
   workspace. The eager default and HTTP response limits are unchanged.

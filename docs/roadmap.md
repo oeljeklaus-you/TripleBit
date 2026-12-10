@@ -64,7 +64,9 @@ concurrent storage pressure need separate evidence.
 
 P1 now has [bounded managed RDF export](sparql-conformance.md#bounded-managed-rdf-export):
 the optional disk reader streams one captured dataset to Turtle, N-Quads or
-TriG. The legacy default and HTTP limits are unchanged.
+TriG. Local [single named-graph export](query-language.md#query-a-managed-dataset)
+also covers Turtle and optional RDF/XML or JSON-LD. The legacy default and
+HTTP limits are unchanged.
 
 ## Delivery order and historical continuity
 

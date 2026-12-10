@@ -34,7 +34,7 @@ fixture that exercises all the commands below.
 | `dataset-analyze` | `triplebit dataset-analyze data` | Refresh planner statistics per committed graph and report the sum of predicate counts. Does not publish a new catalog; waits for and blocks writers while analyzing. |
 | `dataset-verify` | `triplebit dataset-verify data` | Verify committed snapshots, indexes and WAL one graph at a time; report the number checked. Does not mutate the dataset or check obsolete files. |
 | `dataset-validate` | `triplebit dataset-validate data DEFAULT '<urn:shapes>'` | Read-only SHACL Core subset on a selected graph. JSON violations; does not enforce writes. |
-| `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | Optional disk-backed reads with a per-graph workspace. Turtle exports the default graph; only TriG preserves empty named graphs. |
+| `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | Optional disk-backed reads with a per-graph workspace. Turtle selects the default or one named graph via `--graph <absolute-IRI>`; only TriG preserves empty named graphs in a dataset export. |
 | `dataset-query` | `triplebit dataset-query data query.rq` | Open one managed catalog in memory, or use `--graph-memory-mib <N>` for disk-indexed reads. SELECT accepts `--format csv` or `tsv`; SELECT/ASK accept `json` or `xml`. |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | Plan against one committed catalog without running the SPARQL query; plan on stdout. |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | Run once; results on stdout and measured diagnostics on stderr. |

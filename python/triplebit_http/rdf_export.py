@@ -1,4 +1,4 @@
-"""Export the default graph of a local managed dataset as RDF/XML or JSON-LD."""
+"""Export one graph of a local managed dataset as RDF/XML or JSON-LD."""
 import argparse
 from io import BytesIO
 import json
@@ -51,6 +51,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("format", choices=("rdfxml", "jsonld"))
+    parser.add_argument("--graph", metavar="ABSOLUTE-IRI",
+                        help="export this existing named graph instead of the default graph")
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     args = parser.parse_args()
     try:
@@ -59,8 +61,11 @@ def main():
         parser.exit(2, "install triplebit-http[rdf] to use RDF export\n")
     try:
         # Native Turtle export emits an N-Triples-compatible subset from
-        # one committed default graph, including its blank node scope.
-        triples = subprocess.check_output([args.binary, "dataset-export", args.dataset, "turtle"])
+        # one committed graph. Pass the selector as data, not SPARQL.
+        command = [args.binary, "dataset-export", args.dataset, "turtle"]
+        if args.graph is not None:
+            command.extend(("--graph", args.graph))
+        triples = subprocess.check_output(command)
         document = encode_graph(triples, "xml" if args.format == "rdfxml" else "json-ld")
         sys.stdout.buffer.write(document)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

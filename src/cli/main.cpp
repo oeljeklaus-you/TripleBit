@@ -2,7 +2,9 @@
 #include <triplebit.hpp>
 #include <triplebit_search.hpp>
 #include "../rdf/rdf_value.hpp"
+#include "../sparql/iri_reference.hpp"
 
+#include <algorithm>
 #include <iomanip>
 
 #include <charconv>
@@ -41,7 +43,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph <absolute-IRI> (turtle only)] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
@@ -1030,14 +1032,17 @@ ProtocolResult protocol_query(const triplebit::Dataset& store, const triplebit::
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
 }
 
-void export_dataset(const triplebit::Dataset& dataset, std::string_view format) {
-    if (format != "turtle" && format != "nquads" && format != "trig")
-        throw std::invalid_argument("expected turtle, nquads or trig");
-    // N-Triples statement spelling is also valid Turtle. Use a single captured
-    // Dataset for graph discovery and scans so every block has one generation.
+triplebit::Query export_triples() {
     triplebit::Query triples;
     triples.projection = {"s", "p", "o"};
     triples.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
+    return triples;
+}
+
+void export_dataset(const triplebit::Dataset& dataset, std::string_view format) {
+    // N-Triples statement spelling is also valid Turtle. Use a single captured
+    // Dataset for graph discovery and scans so every block has one generation.
+    const auto triples = export_triples();
     dataset.visit_graphs([&](std::string_view name, const triplebit::Store& graph) {
         if (format == "turtle" && !name.empty()) return;
         const bool block = format == "trig" && !name.empty();
@@ -1049,6 +1054,41 @@ void export_dataset(const triplebit::Dataset& dataset, std::string_view format) 
         });
         if (block) std::cout << "}\n";
     });
+}
+
+void dataset_export(int argc, char** argv) {
+    const std::string_view format = argv[3];
+    if (format != "turtle" && format != "nquads" && format != "trig")
+        throw std::invalid_argument("expected turtle, nquads or trig");
+    std::string graph;
+    std::size_t workspace = 0;
+    for (int i = 4; i < argc; i += 2) {
+        const std::string_view option = argv[i];
+        if (i + 1 == argc) throw std::invalid_argument("missing dataset export option value");
+        const std::string_view value = argv[i + 1];
+        if (option == "--graph" && graph.empty() && format == "turtle") {
+            if (triplebit::detail::iri_scheme(value).empty() ||
+                value.find_first_of("<>\"{}|^`\\") != value.npos ||
+                std::any_of(value.begin(), value.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }))
+                throw std::invalid_argument("expected --graph <absolute-IRI> without angle brackets");
+            graph = "<" + std::string(value) + ">";
+        } else if (option == "--graph-memory-mib" && workspace == 0) {
+            constexpr std::size_t mib = 1024 * 1024;
+            workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
+                "expected a positive --graph-memory-mib value");
+        } else {
+            throw std::invalid_argument("unexpected or duplicate dataset export option " + std::string(option));
+        }
+    }
+    if (!graph.empty()) {
+        // A scoped export must not load or include unrelated graph payloads.
+        triplebit::DatasetStore::open_graph(argv[2], graph, workspace).select(export_triples(), print_triple);
+    } else {
+        export_dataset(workspace ? triplebit::DatasetStore::open_disk(argv[2], workspace)
+                                 : triplebit::DatasetStore::open(argv[2]), format);
+    }
+    std::cout.flush();
+    if (!std::cout) throw std::runtime_error("output write failed");
 }
 
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false) {
@@ -1229,17 +1269,8 @@ int main(int argc, char** argv) {
             const auto results = triplebit::validate_shacl(dataset, data_graph, shapes_graph);
             print_shacl_report(std::cout, results);
             if (!results.empty()) return 3;
-        } else if (command == "dataset-export" && (argc == 4 || argc == 6)) {
-            if (argc == 4) {
-                export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
-            } else {
-                if (std::string_view(argv[4]) != "--graph-memory-mib")
-                    throw std::invalid_argument("expected --graph-memory-mib");
-                const auto options = query_options(argc, argv, 4, false, false, false, MaintenanceDetail::None, true);
-                // The disk view captures all graph bases and WALs before writing stdout.
-                // Do not reopen newer catalog versions between output graph blocks.
-                export_dataset(triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace), argv[3]);
-            }
+        } else if (command == "dataset-export" && argc >= 4) {
+            dataset_export(argc, argv);
         } else if (command == "dataset-update" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, false);
             with_input(argv[3], [&](std::istream& request) {

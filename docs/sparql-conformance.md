@@ -130,3 +130,15 @@ disk reader on this specific Linux case. Reproduce the comparison with
 `python3 tests/bounded_dataset_export.py build/triplebit --compare-eager`.
 The workspace is not an RSS hard cap and the sample does not bound other
 graphs, retained WAL histories or datasets.
+
+## Local named-graph export
+
+The [format round trip](../tests/rdf_formats.py) checks a selected local named
+graph in Turtle, RDF/XML and JSON-LD against an independent RDF fixture. It
+covers a Unicode IRI with a query and fragment, typed lexical values, language
+tags, shared blanks, and WAL visibility. The CLI distinguishes an empty graph
+from an absent graph and does not open unrelated graph payloads. A separate
+[installed wheel check](../tests/installed_rdf_profiles.py) pairs the adapter
+entry point with the packaged native CLI. RDF/XML and JSON-LD remain optional
+single-graph formats and materialize that graph. No network access, dataset
+serialization or HTTP protocol coverage is added by this selector.
