@@ -19,6 +19,32 @@ Bounds are non-negative base-10 `xsd:integer` values representable as
 are also supported. At most 4,096 shape triples, 4,096 distinct
 (focus, property shape) checks and 1,024 bytes per shape term are allowed.
 
+### Relationship targets
+
+Use `sh:targetSubjectsOf` to validate the sources of a predicate and
+`sh:targetObjectsOf` to validate its destinations. Each predicate selector
+must be an IRI. The validator reads matching triples only from the selected
+data graph and unions matching targets with the explicit node and class
+targets, without checking the same property shape/focus twice.
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:OrderShape> sh:targetSubjectsOf <urn:hasSupplier> ;
+    sh:property <urn:OrderDate> .
+<urn:OrderDate> sh:path <urn:date> ; sh:minCount 1 .
+<urn:SupplierTaxId> sh:targetObjectsOf <urn:hasSupplier> ;
+    sh:path <urn:taxId> ; sh:minCount 1 .
+```
+
+Targets can include blank nodes. Objects can also be literals: node-level
+value constraints apply to the literal itself, and its outgoing IRI paths
+have zero values. These targets are available in read-only validation and
+in the optional final-state commit guard, not as a default write policy.
+At most 200,000 matched relationship edges are visited across selectors,
+including repeat hits before deduplication; an exceeded limit is an error.
+The original cardinality-only C++ entry point is unchanged.
+
 ### Value types
 
 `sh:datatype` and `sh:class` work on a property value or directly on a
@@ -40,8 +66,8 @@ instances of the specified class or a subclass **in the data graph**,
 including blank-node instances; it does not read class hierarchies or
 instance memberships from other graphs. Class targets union with IRI
 `sh:targetNode` targets and overlapping shape/focus checks are deduplicated.
-Implicit class targets, literal `sh:targetNode` targets, and alternate
-target selectors are not supported.
+Implicit class targets, literal `sh:targetNode` targets, and custom targets
+are not supported.
 
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
@@ -62,8 +88,11 @@ and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-
 and [maxCount-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/maxCount-001.ttl)
 manifests against the checked source blobs and expected report fields.
 Pass the local suite's `tests/core/property` directory as its second
-argument. Other targets, complex paths and the broader W3C suite remain
-outside this slice. See the cross-engine acceptance below.
+argument. To additionally check the three approved `targetSubjectsOf` and
+`targetObjectsOf` cases, pass `--targets` with `tests/core/targets` from the
+same pinned revision (`bbd8296379a019802b014ccf8d8597089bf8354d`).
+Custom targets, complex paths and the broader W3C suite remain outside this
+slice. See the original cross-engine acceptance below.
 
 ## Optional commit guard
 
@@ -93,7 +122,7 @@ changes to the rule graph after validation, and final-state repairs.
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
 本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
-类型检查，并支持按类及其子类选择校验对象。隐式目标及复杂路径仍不支持。
+类型检查，并支持按类、子类和指定关系的起点或终点选择校验对象。隐式目标及复杂路径仍不支持。
 
 ## S5 acceptance evidence
 

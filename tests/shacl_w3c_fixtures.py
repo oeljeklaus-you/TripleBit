@@ -16,6 +16,11 @@ FIXTURES = {
     "datatype-ill-formed-data.ttl": "e5338afa8b6c130eff455926064f74d1dbee9fc1",
     "datatype-ill-formed-shapes.ttl": "20366326465026a2cd9bf683e600fe42e1a4e679",
 }
+TARGET_FIXTURES = {
+    "targetSubjectsOf-001.ttl": "9069f17b009f70ba570109b0cec49f01587a2c80",
+    "targetSubjectsOf-002.ttl": "e4adacdc27dcedc5d7f95be4ed4b2a77d1f3cac8",
+    "targetObjectsOf-001.ttl": "09eeea6550e38654a449def0373d7dd0c7847373",
+}
 PREFIX = re.compile(r"^@prefix ([\w-]+):\s*<([^>]+)>\s*\.\s*$", re.M)
 TERM = r'(?:<[^>]+>|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+)?)'
 FIELDS = re.compile(rf"sh:(focusNode|resultPath|sourceShape|sourceConstraintComponent|value)\s+({TERM})")
@@ -44,7 +49,7 @@ def project_jena_report(nt):
         r = subjects[result]
         shape, = r['sourceShape']
         focus, = r['focusNode']
-        path, = r['resultPath']
+        path, = r.get('resultPath', [None])
         kind, = r['sourceConstraintComponent']
         constraint = names[kind]
         # Value is a required comparison field for the selected type
@@ -57,7 +62,7 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    assert blob_id == FIXTURES[name], (name, blob_id)
+    assert blob_id == (FIXTURES | TARGET_FIXTURES)[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
 
@@ -82,7 +87,7 @@ def expected(manifest, prefixes):
         kind = terms["sourceConstraintComponent"].split("#")[-1]
         constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
-        rules.append((terms["sourceShape"], terms["focusNode"], terms["resultPath"], constraint, terms.get("value")))
+        rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
     assert rules
     return sorted(rules)
 
@@ -120,6 +125,7 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("fixtures", type=Path, help="W3C data-shapes-test-suite/tests/core/property")
     parser.add_argument("--jena-home", type=Path, help="Extracted Apache Jena distribution")
+    parser.add_argument("--targets", type=Path, help="Also run pinned tests/core/targets from the same revision")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -144,6 +150,17 @@ def main():
     if args.jena_home:
         compare_jena(args.jena_home, d / "datatype-ill-formed-shapes.ttl", d / "datatype-ill-formed-data.ttl", want)
     print("Four pinned W3C SHACL cases agree on conformance, focus, source shape, path, kind and value")
+    if args.targets:
+        for fixture in TARGET_FIXTURES:
+            prefixes, text = source(args.targets, fixture)
+            data, manifest = text.split("\n<>\n", 1)
+            shapes = "\n".join(block.strip() + "\n." for block in re.split(r"\n\.\n", data)
+                               if block.strip().startswith(("ex:TestShape\n", "ex:TestShape-")))
+            assert "sh:targetSubjectsOf" in shapes or "sh:targetObjectsOf" in shapes
+            want = run(args.binary, prefixes, data, shapes, manifest)
+            if args.jena_home:
+                compare_jena(args.jena_home, args.targets / fixture, args.targets / fixture, want)
+        print("Three pinned W3C SHACL relationship-target cases match the expected reports")
 
 
 if __name__ == "__main__":

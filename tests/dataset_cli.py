@@ -211,9 +211,122 @@ def analyze_one_graph(binary, root):
     print("Single-graph analyze refreshes only the pinned graph's planner statistics")
 
 
+def shacl_relationship_targets(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def files():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    call("dataset-create")
+    call("dataset-update", "-", sparql=prefix + """
+      INSERT DATA {
+        <urn:defaultOrder> <urn:supplier> <urn:defaultVendor> .
+        GRAPH <urn:live> {
+          <urn:order> a <urn:Order> ; <urn:supplier> <urn:vendor1>, <urn:vendor2> ;
+            <urn:altSupplier> <urn:vendor2> ; <urn:amount> 12, "bad"@en .
+          <urn:good> <urn:date> "today" ; <urn:altSupplier> [ <urn:taxId> "valid" ] .
+          [ <urn:date> "today" ; <urn:supplier> <urn:vendor2> ] .
+          <urn:vendor1> <urn:taxId> "valid" .
+        }
+        GRAPH <urn:archive> {
+          <urn:order> <urn:date> "old" .
+          <urn:vendor2> <urn:taxId> "archived" .
+          <urn:archivedOrder> <urn:supplier> <urn:archivedVendor> ; <urn:amount> "archived" .
+        }
+        GRAPH <urn:rules> {
+          <urn:orderShape> sh:targetClass <urn:Order> ; sh:targetNode <urn:order> ;
+            sh:targetSubjectsOf <urn:supplier>, <urn:altSupplier> ; sh:property <urn:date-rule> .
+          <urn:date-rule> sh:path <urn:date> ; sh:minCount 1 .
+          <urn:vendor-rule> sh:targetObjectsOf <urn:supplier>, <urn:altSupplier> ;
+            sh:path <urn:taxId> ; sh:minCount 1 .
+          <urn:amount-rule> sh:targetObjectsOf <urn:amount> ; sh:datatype xsd:integer .
+        }
+        GRAPH <urn:literal-rules> {
+          <urn:literal-rule> sh:targetObjectsOf <urn:amount> ; sh:path <urn:taxId> ; sh:minCount 1 .
+        }
+      }""")
+    scope = ("<urn:live>", "<urn:rules>")
+    validation = ("dataset-validate", *scope)
+    before = files()
+    report = {"conforms": False, "results": [
+        {"shape": "<urn:amount-rule>", "focus": '"bad"@en', "path": None,
+         "constraint": "datatype", "value": '"bad"@en',
+         "expected": "<http://www.w3.org/2001/XMLSchema#integer>"},
+        {"shape": "<urn:date-rule>", "focus": "<urn:order>", "path": "<urn:date>",
+         "constraint": "minCount", "count": 0, "bound": 1},
+        {"shape": "<urn:vendor-rule>", "focus": "<urn:vendor2>", "path": "<urn:taxId>",
+         "constraint": "minCount", "count": 0, "bound": 1},
+    ]}
+    assert json.loads(call(*validation, code=3).stdout) == report
+    assert json.loads(call(*validation, "--graph-memory-mib", "1", code=3).stdout) == report
+    literal = json.loads(call("dataset-validate", "<urn:live>", "<urn:literal-rules>", code=3).stdout)
+    assert len(literal["results"]) == 2 and not literal["conforms"]
+    assert all(r["constraint"] == "minCount" and r["count"] == 0 for r in literal["results"])
+    assert any(r["focus"] == '"bad"@en' for r in literal["results"])
+    assert files() == before
+
+    guarded = ("dataset-update", "-", "--validate", *scope)
+    call(*guarded, sparql="""DELETE DATA { GRAPH <urn:live> { <urn:order> <urn:amount> "bad"@en } };
+        INSERT DATA { GRAPH <urn:live> { <urn:order> <urn:date> "current" .
+          <urn:vendor2> <urn:taxId> "current" } }""")
+    assert json.loads(call(*validation).stdout) == {"conforms": True, "results": []}
+
+    pinned = files()
+    new_target = """INSERT DATA {
+      GRAPH <urn:live> { <urn:new> <urn:supplier> <urn:newVendor> ; <urn:date> "today" }
+      GRAPH <urn:archive> { <urn:unpublished> <urn:p> <urn:q> }
+    }"""
+    result = call(*guarded, sparql=new_target, code=3)
+    assert not result.stdout
+    violation, = json.loads(result.stderr)["results"]
+    assert violation["focus"] == "<urn:newVendor>" and violation["constraint"] == "minCount"
+    assert files() == pinned
+    call(*guarded, sparql=new_target + """; INSERT DATA {
+      GRAPH <urn:live> { <urn:newVendor> <urn:taxId> "fixed" }
+    }""")
+    assert json.loads(call(*validation).stdout) == {"conforms": True, "results": []}
+
+    for selector in ("targetSubjectsOf", "targetObjectsOf"):
+        call("dataset-update", "-", sparql=prefix + f"""
+          INSERT DATA {{ GRAPH <urn:invalid> {{
+            <urn:invalid> sh:{selector} "not a predicate" ; sh:path <urn:p> ; sh:minCount 1
+          }} }}
+        """)
+        failure = call("dataset-validate", "<urn:live>", "<urn:invalid>", code=1)
+        assert not failure.stdout and f"sh:{selector} requires an IRI" in failure.stderr
+        call("dataset-update", "-", sparql="DROP GRAPH <urn:invalid>")
+    # Two hundred thousand distinct edges all point at one focus. The next
+    # edge must still hit the scan limit, not hide behind focus deduplication.
+    budget_source = root.parent / "relationship-budget.nt"
+    with budget_source.open("w") as stream:
+        for i in range(200_000):
+            stream.write(f"<urn:row:{i}> <urn:budgetEdge> <urn:oneFocus> .\n")
+    call("dataset-update", "-", "--load-source", "<urn:local:budget>", budget_source,
+         sparql=prefix + """LOAD <urn:local:budget>;
+         INSERT DATA {
+           <urn:oneFocus> <urn:tag> "valid" .
+           GRAPH <urn:budget-rules> {
+             <urn:bounded> sh:targetObjectsOf <urn:budgetEdge> ; sh:path <urn:tag> ; sh:minCount 1 .
+           }
+         }""")
+    budget_validation = ("dataset-validate", "DEFAULT", "<urn:budget-rules>")
+    assert json.loads(call(*budget_validation).stdout) == {"conforms": True, "results": []}
+    call("dataset-update", "-", sparql="INSERT DATA { <urn:overflow> <urn:budgetEdge> <urn:oneFocus> }")
+    failure = call(*budget_validation, code=1)
+    assert not failure.stdout and "relationship targets exceed" in failure.stderr
+    print("SHACL relationship targets preserve RDF focus, graph scope and atomic guarded updates")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")
+        shacl_relationship_targets(binary, Path(temp) / "relationships")

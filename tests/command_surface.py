@@ -1075,7 +1075,7 @@ def checked(binary, root):
     run("dataset-update", "quality", "-", data=prefix + """
         INSERT DATA { GRAPH <urn:shapes> { <urn:people> sh:targetSubjectsOf <urn:email> } }
     """)
-    assert not run(*shacl, code=1, error="targetSubjectsOf")
+    assert json.loads(run(*shacl)) == {"conforms": True, "results": []}
     run("dataset-update", "quality", "-", data=prefix + """
         DELETE DATA { GRAPH <urn:shapes> { <urn:people> sh:targetSubjectsOf <urn:email> } } ;
         INSERT DATA { GRAPH <urn:shapes> { <urn:email-check> sh:minCount 2 } }

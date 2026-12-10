@@ -24,13 +24,14 @@ constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t closure_budget = 4096;
 constexpr std::size_t type_budget = 200000;
+constexpr std::size_t relationship_budget = 200000;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype;
-    std::set<std::string> targets, target_classes, children, classes;
+    std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     std::optional<std::uint64_t> minimum, maximum;
 };
 
@@ -114,6 +115,12 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
         } else if (value_types && key == "targetClass>") {
             if (!iri(object)) shape_error("sh:targetClass requires an IRI");
             shape.target_classes.emplace(object);
+        } else if (value_types && (key == "targetSubjectsOf>" || key == "targetObjectsOf>")) {
+            const bool subject = key == "targetSubjectsOf>";
+            if (!iri(object))
+                shape_error(subject ? "sh:targetSubjectsOf requires an IRI" : "sh:targetObjectsOf requires an IRI");
+            auto& predicates = subject ? shape.target_subjects_of : shape.target_objects_of;
+            predicates.emplace(object);
         } else if (key == "property>") {
             if (!shape_id(object)) shape_error("sh:property must refer to a property shape");
             shape.children.emplace(object);
@@ -164,7 +171,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     if (!data || !shapes) throw std::invalid_argument("SHACL data or shapes graph does not exist");
     const auto schema = compile_shapes(*shapes, value_types);
     using Kind = ShaclResult::Kind;
-    std::size_t type_steps = 0, closure_nodes = 0, report_bytes = 0;
+    std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and datatype checks exceed the supported budget");
     };
@@ -205,8 +212,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         data->select(type_query, [&](const Store::Row& row) { step(); match |= descendants.contains(row[0]); });
         return match;
     };
-    // An explicit IRI target and any class targets form a union. A
-    // property shape shared by two node shapes still checks each focus once.
+    // All explicit target selectors form a union. A property shape shared
+    // by multiple node shapes still checks each focus once.
     std::set<std::pair<std::string, std::string>> work;
     const auto enqueue = [&](const std::string& id, std::string_view node) {
         if (node.size() > term_budget) throw std::length_error("SHACL focus term exceeds the supported budget");
@@ -228,6 +235,21 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 data->select(focus_query, [&](const Store::Row& row) { step(); add_focus(row[0]); });
             }
         }
+        const auto select_relationship = [&](const std::string& predicate, bool subject) {
+            const Query::Term focus{true, "focus"}, other{true, "other"};
+            Query query;
+            query.projection = {"focus"};
+            query.patterns.push_back({subject ? focus : other, {false, predicate}, subject ? other : focus});
+            // Charge matched edges before deduplicating the work. Thousands
+            // of links to the same focus must not bypass the traversal cap.
+            data->select(query, [&](const Store::Row& row) {
+                if (++relationship_steps > relationship_budget)
+                    throw std::length_error("SHACL relationship targets exceed the supported budget");
+                add_focus(row[0]);
+            });
+        };
+        for (const auto& predicate : shape.target_subjects_of) select_relationship(predicate, true);
+        for (const auto& predicate : shape.target_objects_of) select_relationship(predicate, false);
     }
 
     std::vector<ShaclResult> violations;
@@ -258,11 +280,15 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             type_check(node);
             continue;
         }
-        Query query;
-        query.projection = {"value"};
-        query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
         std::uint64_t count = 0;
-        data->select(query, [&](const Store::Row& row) { ++count; type_check(row[0]); });
+        // A literal is a legal objects-of focus but cannot have outgoing RDF
+        // edges. This subset supports only forward single-predicate paths.
+        if (shape_id(node)) {
+            Query query;
+            query.projection = {"value"};
+            query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
+            data->select(query, [&](const Store::Row& row) { ++count; type_check(row[0]); });
+        }
         if (shape.minimum && count < *shape.minimum) append(Kind::MinCount, count, *shape.minimum);
         if (shape.maximum && count > *shape.maximum) append(Kind::MaxCount, count, *shape.maximum);
     }

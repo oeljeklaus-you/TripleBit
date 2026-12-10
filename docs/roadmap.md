@@ -106,6 +106,10 @@ It counts queue wait in end-to-end logical write latency at matching WAL
 depth and offered read rate. The bounded, cancellable queue remains opt-in
 for cooperating embedded callers; default storage and HTTP policy are unchanged.
 
+P4 [SHACL relationship targets](shacl.md#relationship-targets) now choose
+focus nodes by predicate from the selected data graph for read-only checks
+and opt-in guarded writes. This does not enable general SHACL or inference.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select SHACL focus nodes by a relationship's subject or object in the
+  selected data graph. The selectors also work in opt-in guarded transactions.
+
 - Refresh one managed graph's planner statistics with `dataset-analyze --graph`,
   optionally pinning the catalog version. This replaces only an advisory
   statistics sidecar and does not publish a new catalog.
