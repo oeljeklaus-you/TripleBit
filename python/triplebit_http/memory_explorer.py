@@ -123,14 +123,15 @@ class MemoryExplorer:
     WARMUP_SECONDS = 120
     MAX_WORKERS = 2
 
-    def __init__(self, executable, dataset, predicate, index_mib, graph=None):
+    def __init__(self, executable, dataset, predicates, index_mib, graph=None):
         binary = str(Path(executable).resolve(strict=True))
-        self.predicate = predicate
+        self.predicates = tuple(sorted(predicates))
         self.graph = graph
         self.head = dataset / "HEAD"
-        self.command = [binary, str(dataset), predicate, str(index_mib)]
-        if graph is not None:
-            self.command.append(graph)  # Default mode stays compatible with previous helpers.
+        self.command = [binary, str(dataset), self.predicates[0], str(index_mib)]
+        if graph is not None or len(self.predicates) > 1:
+            self.command.append(graph or "")  # Existing singleton worker argv stays unchanged.
+        self.command.extend(self.predicates[1:])
         self._lock = Lock()
         self._stop = Event()
         self._active = None
@@ -147,16 +148,23 @@ class MemoryExplorer:
         if len(args) < 3 or args[0] == args[1]:
             return None
         opts = {}
+        predicates = []
         it = iter(args[2:])
         for flag in it:
             if flag == "--with-version":
                 continue
             if flag not in ("--graph", "--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
                 return None  # Never reinterpret an all-graph or unsupported request.
+            value = next(it, None)
+            if value is None:
+                return None
+            if flag == "--predicate":
+                predicates.append(value)
+                continue
             if flag in opts:
-                return None  # A true predicate subset must go to disk until indexed together.
-            opts[flag] = next(it, None)
-        if opts.get("--graph") != self.graph or opts.get("--predicate") != self.predicate:
+                return None
+            opts[flag] = value
+        if opts.get("--graph") != self.graph or tuple(sorted(predicates)) != self.predicates:
             return None
         fields = [*args[:2], opts["--direction"], opts["--max-edges"], opts["--max-hops"],
                   opts.get("--expect-version", "-")]

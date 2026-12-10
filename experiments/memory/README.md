@@ -44,7 +44,7 @@ HTTP measures only the released wrapper, with a 1,000-edge limit.
 
 The experimental worker is a separate, read-only process. The loopback service
 keeps an index warm without changing the CLI's default storage path. The
-feature is off unless both worker and predicate are configured. Build the
+feature is off unless both worker and at least one predicate are configured. Build the
 worker from the same source tree as the Python service and start it on a small
 sample dataset. The release archive and SDK do not install the worker.
 
@@ -86,7 +86,7 @@ This option is not a total RSS cap. A hung warm-up is abandoned after 120 second
 failed helpers retry with backoff. Cancelled or timed-out queries cannot feed
 their reply to the next request. Neighbors, SPARQL and writes do not use this
 helper. This remains opt-in and limited to shortest paths for the configured
-predicate in one selected graph.
+predicate set in one selected graph.
 
 ### Select a named graph
 
@@ -132,3 +132,21 @@ are excluded. A Linux x86-64, GCC `-O2` run on the 1,000,000-edge synthetic
 fixture observed 20.6 MiB warm helper RSS and 41.4 MiB peak combined RSS at
 10 ms sampling, with exactly two simultaneous helpers. This is not a general
 resource bound or a latency benchmark.
+
+
+### Select an exact predicate set (unreleased)
+
+Repeat `--memory-explorer-predicate` (up to eight distinct absolute IRIs) to
+index a set, for example `--memory-explorer-predicate urn:knows
+--memory-explorer-predicate urn:works-with`. The HTTP request must repeat
+`predicate` for that same set; ordering does not matter. Traversal can use
+different selected predicates on successive hops and returns the RDF predicate
+for each edge. The configured graph and the entire set share one
+`--memory-explorer-mib` index-array cap per helper. If it cannot all fit, the
+worker does not go ready; all queries continue on disk. Wildcard predicates,
+different subsets and other graph scopes also use disk. This is a source-only
+behavior; v0.4.0 remains single-predicate/default-graph.
+
+简体中文：源码版可重复传入 `--memory-explorer-predicate`，为一个图预热最多 8 个
+指定谓词。请求的谓词集合必须与配置完全一致，顺序无关。每条返回边保留原谓词。
+全部谓词的索引共享单个进程的预算；不足时整个查询回退磁盘，不返回部分结果。

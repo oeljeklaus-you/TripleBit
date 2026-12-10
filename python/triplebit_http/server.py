@@ -321,7 +321,7 @@ class Endpoint(HTTPServer):
         self.dataset_disk_reads = dataset_disk_reads
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
-            raise ValueError("memory explorer requires a managed dataset, worker binary and one predicate")
+            raise ValueError("memory explorer requires a managed dataset, worker binary and explicit predicates")
         if memory_graph is not None:
             if not memory_explorer:
                 raise ValueError("memory explorer graph requires a worker and predicate")
@@ -329,7 +329,12 @@ class Endpoint(HTTPServer):
         if memory_explorer:
             if not 1 <= memory_index_mib <= 4096:
                 raise ValueError("memory explorer budget must be in 1..4096 MiB")
-            memory_predicate = evidence_iri(memory_predicate)
+            selected = (memory_predicate,) if isinstance(memory_predicate, str) else memory_predicate
+            if not isinstance(selected, (list, tuple)) or not 1 <= len(selected) <= _MAX_TRAVERSAL_PREDICATES:
+                raise ValueError("expected one to eight explicit memory explorer predicates")
+            memory_predicate = tuple(evidence_iri(p) for p in selected)
+            if len(set(memory_predicate)) != len(memory_predicate):
+                raise ValueError("duplicate memory explorer predicates")
         self.metrics = Metrics()
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
@@ -1192,8 +1197,8 @@ def main():
                         metavar=("GRAPH", "NAME", "SELECT_FILE"),
                         help="register a server-owned read-only filter alias for a configured graph")
     parser.add_argument("--memory-explorer", help="optional path to the experimental resident helper")
-    parser.add_argument("--memory-explorer-predicate", metavar="IRI",
-                        help="only shortest paths with this explicit predicate use memory")
+    parser.add_argument("--memory-explorer-predicate", metavar="IRI", action="append",
+                        help="repeat for an exact set of 1 to 8 predicates for resident shortest paths")
     parser.add_argument("--memory-explorer-graph", metavar="IRI",
                         help="index this named graph instead of the default graph")
     parser.add_argument("--memory-explorer-mib", type=int, default=256,

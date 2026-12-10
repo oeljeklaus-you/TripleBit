@@ -1,4 +1,4 @@
-"""Validate explicit multi-predicate traversal and its exact disk fallback."""
+"""Validate explicit multi-predicate traversal and exact resident/disk parity."""
 
 from pathlib import Path
 import json
@@ -34,6 +34,30 @@ def cli_path(cli, db, predicates, **limits):
     return subprocess.run(args, capture_output=True)
 
 
+def check_budget(cli, db, worker):
+    subprocess.run([cli, "dataset-create", db], check=True, capture_output=True)
+    # The dictionary IDs are shared, but every predicate's CSR arrays
+    # count toward this single cap. Each of these two fits alone.
+    rows = "\n".join(f"<urn:item{i}> <{P if i % 2 else Q}> <urn:goal> ." for i in range(64000))
+    update(cli, db, f"INSERT DATA {{ {rows} }}")
+    subprocess.run([cli, "dataset-checkpoint", db], check=True, capture_output=True)
+    for predicate in (P, Q):
+        single = subprocess.run([worker, db, f"<{predicate}>", "1"], input=b"", capture_output=True)
+        assert single.returncode == 0 and single.stdout.startswith(b"READY"), single
+    combined = subprocess.run([worker, db, f"<{P}>", "1", "", f"<{Q}>"],
+                              input=b"", capture_output=True)
+    assert combined.returncode != 0 and b"READY" not in combined.stdout, combined
+    assert b"index budget exceeded" in combined.stderr, combined
+    with serving(cli, db, False, dataset=True, memory_explorer=worker,
+                 memory_predicate=[P, Q], memory_index_mib=1) as base:
+        hit = query(base, "shortest-path", source="urn:item0", target="urn:goal", predicate=[P, Q])
+        assert hit[:2] == (200, "disk") and hit[2]["status"] == "found", hit
+    with serving(cli, db, False, dataset=True, memory_explorer=worker,
+                 memory_predicate=[P, Q], memory_index_mib=2) as base:
+        wait_for(lambda: query(base, "shortest-path", source="urn:item0", target="urn:goal",
+                               predicate=[Q, P]) == (200, "memory", hit[2]))
+
+
 def main():
     cli, _, worker = (Path(p).resolve() for p in sys.argv[1:4])
     with TemporaryDirectory() as tmp:
@@ -46,6 +70,7 @@ def main():
                 <urn:a> <{P}> <urn:c> .
                 <urn:b> <{P}> <urn:goal> .
                 <urn:c> <{Q}> <urn:goal> .
+                <urn:goal> <{P}> _:junction . _:junction <{Q}> <urn:tail> .
             }}
             GRAPH <{SECOND}> {{ <urn:a> <{P}> <urn:goal> . }}
         }}""")
@@ -93,7 +118,43 @@ def main():
             fresh = query(base, "shortest-path", **path_args, predicate=[P, Q])
             assert [e["neighbor"] for e in fresh[2]["edges"]] == ["<urn:b>", "<urn:goal>"], fresh
             assert json.loads(cli_path(cli, db, [P, Q]).stdout) == fresh[2]
-    print("PASS: exact multi-predicate traversal through CLI and HTTP, stable order, limits, WAL, disk fallback")
+
+        with serving(cli, db, False, dataset=True) as baseline, serving(
+                cli, db, False, dataset=True, memory_explorer=worker,
+                memory_predicate=[Q, P], memory_graph=GRAPH) as fast:
+            def parity(**params):
+                status, _, expected = query(baseline, "shortest-path", **params)
+                assert status == 200, expected
+
+                def memory_hit():
+                    status, route, actual = query(fast, "shortest-path", **params)
+                    assert status == 200 and actual == expected, (params, actual, expected)
+                    return route == "memory"
+
+                wait_for(memory_hit)
+                return expected
+
+            args = dict(source="urn:a", target="urn:goal", graph=GRAPH, predicate=[Q, P])
+            via_blank = parity(**(args | dict(source="urn:goal", target="urn:tail")))
+            blank = via_blank["edges"][0]["neighbor"]
+            assert blank.startswith("_:"), via_blank
+            parity(**(args | dict(source=blank, target="urn:tail", version=via_blank["version"])))
+            fresh_path = parity(**args)
+            assert [e["predicate"] for e in fresh_path["edges"]] == [f"<{Q}>", f"<{P}>"]
+            for overrides in (dict(direction="both"), dict(direction="in", source="urn:goal", target="urn:a"),
+                              dict(max_edges=1), dict(max_hops=1), dict(target="urn:unknown")):
+                parity(**(args | overrides))
+            for overrides in (dict(predicate=[P]), dict(predicate=[]), dict(predicate=[Q, P, OTHER]),
+                              dict(graph=SECOND)):
+                assert query(fast, "shortest-path", **(args | overrides))[:2] == (200, "disk")
+            assert query(fast, "shortest-path", source="urn:a", target="urn:goal",
+                         scope="all", predicate=[P, Q])[:2] == (200, "disk")
+            update(cli, db, f"INSERT DATA {{ GRAPH <{GRAPH}> {{ <urn:c> <{Q}> <urn:goal> }} }}")
+            stale = query(fast, "shortest-path", **args, version=fresh_path["version"])
+            assert stale[0] == 409 and stale[2]["code"] == "stale_dataset", stale
+            assert parity(**args)["edges"][0]["predicate"] == f"<{P}>"
+        check_budget(cli, Path(tmp) / "budget", worker)
+    print("PASS: exact multi-predicate traversal through CLI and HTTP, resident parity, stable order, limits, WAL, total budget and disk fallback")
 
 
 if __name__ == "__main__":

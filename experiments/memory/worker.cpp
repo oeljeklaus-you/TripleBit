@@ -1,5 +1,6 @@
 #include "memory_adjacency.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <iostream>
@@ -70,21 +71,24 @@ void reply(const ShortestPathResult& r,std::string_view version) {
 } // namespace
 
 int main(int argc,char** argv) try {
-    if (argc!=4&&argc!=5) throw std::invalid_argument("usage: memory_worker <dataset> <predicate> <index-MiB> [graph]");
+    if (argc<4||argc>4+static_cast<int>(NeighborOptions::max_allowed_predicates)) throw std::invalid_argument("usage: memory_worker <dataset> <predicate> <index-MiB> [graph [predicate ...]]");
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     const std::filesystem::path dataset=argv[1];
-    const std::string predicate=argv[2];
+    std::vector<std::string> predicates{argv[2]};
+    for(int i=5;i<argc;++i)predicates.emplace_back(argv[i]);
+    std::sort(predicates.begin(),predicates.end());
     const auto cap=number(argv[3],4096)*(std::size_t{1}<<20);
-    const std::string graph=argc==5?argv[4]:"";
+    const std::string graph=argc>=5?argv[4]:"";
     auto [view,version]=DatasetStore::open_versioned_disk(dataset,1U<<20,{});
-    experimental::MemoryAdjacency adjacency(std::move(view),version,predicate,cap,graph);
+    experimental::MemoryAdjacency adjacency(std::move(view),version,predicates,cap,graph);
     std::cout<<"READY\t"<<version<<'\n'<<std::flush;
     std::string frame;
     while (line(frame)) {
         const auto [source,target,direction,max_edges,max_hops,expected]=fields(frame);
         ShortestPathOptions options;
-        options.traversal.predicate=predicate;
+        if(predicates.size()==1)options.traversal.predicate=predicates.front();
+        else options.traversal.predicates=predicates;
         options.traversal.graph=graph;
         options.traversal.max_edges=number(max_edges,1000);
         options.max_hops=number(max_hops,64);
