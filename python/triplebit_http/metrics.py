@@ -84,7 +84,7 @@ class Metrics:
         lines.extend([f'{prefix}_bucket{{le="+Inf"}} {self.requests}', f"{prefix}_sum {self.duration}",
                       f"{prefix}_count {self.requests}"])
         # Fixed label values only; never attach paths, terms, graph names or version tokens.
-        memory = memory or {"state": "disabled", "budget": 0, "helpers": {}, "builds": {}}
+        memory = memory or {"state": "disabled", "budget": 0, "helpers": {}, "builds": {}, "retirements": {}}
         mem = "triplebit_memory_explorer"
         lines.extend([f"# TYPE {mem}_state gauge",
                       *[f'{mem}_state{{state="{state}"}} {int(memory["state"] == state)}'
@@ -96,6 +96,9 @@ class Metrics:
                       f"# TYPE {mem}_builds_total counter",
                       *[f'{mem}_builds_total{{result="{outcome}"}} {memory["builds"].get(outcome, 0)}'
                         for outcome in ("ready", "budget_rejected", "failed", "timeout", "superseded")],
+                      f"# TYPE {mem}_retirements_total counter",
+                      *[f'{mem}_retirements_total{{reason="{reason}"}} {memory["retirements"].get(reason, 0)}'
+                        for reason in ("version_changed", "helper_exited")],
                       f"# TYPE {mem}_requests_total counter",
                       *[f'{mem}_requests_total{{result="{outcome}"}} {self.memory_requests[outcome]}'
                         for outcome in ("disabled", "memory", "request_ineligible", "helper_busy", "not_ready",

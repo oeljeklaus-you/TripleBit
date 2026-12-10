@@ -149,6 +149,7 @@ class MemoryExplorer:
         self._retry_delay = 1
         self._index_budget = index_mib * 1024 * 1024
         self._builds = Counter()
+        self._retirements = Counter()
         self._supervisor = Thread(target=self._supervise, name="triplebit-memory", daemon=True)
         self._supervisor.start()
 
@@ -196,13 +197,19 @@ class MemoryExplorer:
         self._retry_at = now + self._retry_delay
         self._retry_delay = min(30, self._retry_delay * 2)
 
+    def _retire_active(self, reason):
+        # Count removal from admission once, even if no scrape observes this
+        # helper draining. An already-admitted read still owns its lease.
+        self._retired.append(self._active)
+        self._active = None
+        self._retirements[reason] += 1
+
     def _tick(self, now):
         generation = self._fingerprint()
         if generation != self._generation:
             self._generation = generation
             if self._active is not None:
-                self._retired.append(self._active)
-                self._active = None
+                self._retire_active("version_changed")
             if self._building is not None:
                 self._builds["superseded"] += 1
                 self._building.close()
@@ -211,8 +218,7 @@ class MemoryExplorer:
             self._retry_delay = 1
 
         if self._active is not None and self._active.child.poll() is not None:
-            self._retired.append(self._active)
-            self._active = None
+            self._retire_active("helper_exited")
             self._back_off(now)
 
         draining = []
@@ -274,6 +280,7 @@ class MemoryExplorer:
             state = ("ready" if live else "building" if self._building is not None else
                      "backoff" if time.monotonic() < self._retry_at else "waiting")
             return {"state": state, "budget": self._index_budget, "builds": dict(self._builds),
+                    "retirements": dict(self._retirements),
                     "helpers": {"active": int(live), "building": int(self._building is not None),
                                 "retired": len(self._retired)}}
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Count resident helper retirement when the catalog version changes or the
+  active helper exits. Report draining leases separately and document how to
+  read the counters without changing the catalog.
+
 - Add a v0.4.0 backup-and-restore rehearsal for the optional resident install,
   including named paths, WAL refresh, disk-only restart and pre-cutover
   rollback to the untouched original catalog.

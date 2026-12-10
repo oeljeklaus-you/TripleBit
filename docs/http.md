@@ -267,10 +267,10 @@ for end-to-end p95 in seconds.
 
 ### Experimental resident explorer metrics (unreleased)
 
-These series describe **admitted managed shortest-path** routing. SPARQL,
-ordinary neighbors, HTTP errors before admission, and scrapes do not increment
-them. A fallback label counts the decision to use disk, not the eventual HTTP
-status of the disk query.
+The request series counts **admitted managed shortest-path** routing only.
+SPARQL, neighbors, errors before admission and scrapes do not increment it.
+A fallback label counts the decision to use disk, not the eventual disk HTTP
+status. Lifecycle series reflect the supervisor, independently of traffic.
 
 | Metric | Meaning |
 | --- | --- |
@@ -278,9 +278,10 @@ status of the disk query.
 | `triplebit_memory_explorer_index_budget_bytes` | Index-array cap per configured helper, not helper or process RSS. Zero when disabled. |
 | `triplebit_memory_explorer_helpers{phase=…}` | Assigned active, building or retired helpers. Retired helpers can still serve already admitted reads until drained. |
 | `triplebit_memory_explorer_builds_total{result=…}` | `ready`, typed `budget_rejected`, other `failed`, `timeout` or `superseded` builds since start. |
+| `triplebit_memory_explorer_retirements_total{reason=…}` | An active helper removed from admission after `version_changed` or `helper_exited`. A version change wins if both observations coincide. Counts the admission change once, not the later process close or a failed builder. The retired gauge shows leases still draining. |
 | `triplebit_memory_explorer_requests_total{result=…}` | `memory` hits or `disabled`, `request_ineligible`, `not_ready`, `helper_busy`, `helper_declined`, `helper_error` routes to disk. `helper_timeout` still returns the existing deadline error, without disk retry. |
 
-Only fixed result and phase labels are used. No graph names, predicates, file
+Only fixed state, result, phase and reason labels are used. No graph names, predicates, file
 paths or version tokens are attached. For example, a rising `budget_rejected`
 counter plus zero active helpers indicates that the configured index did not
 fit; do not confuse a `not_ready` fallback by itself with a budget rejection.

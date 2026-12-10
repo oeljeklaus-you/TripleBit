@@ -33,6 +33,8 @@ def main():
             assert expected[:2] == (200, "disk")
             assert metric(disk, "state", '{state="disabled"}') == 1
             assert metric(disk, "index_budget_bytes") == 0
+            assert metric(disk, "retirements_total", '{reason="version_changed"}') == 0
+            assert metric(disk, "retirements_total", '{reason="helper_exited"}') == 0
             assert metric(disk, "requests_total", '{result="disabled"}') == 1
             # Scraping does not count as exploration traffic.
             assert metric(disk, "requests_total", '{result="disabled"}') == 1

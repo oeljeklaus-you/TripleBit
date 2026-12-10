@@ -10,6 +10,7 @@ import time
 from unittest.mock import patch
 
 from http_worker_test import PRED, ask, expect_warm_payload, serving, wait_for
+from metrics_test import metric
 from triplebit_http import memory_explorer
 
 
@@ -83,6 +84,8 @@ def main():
                 assert ask(fast) == (200, "disk", expected_b)
                 assert ask(fast, version=expected_a["version"])[0] == 409
                 assert a.child.poll() is None, "old admitted read was killed"
+                assert metric(fast, "helpers", '{phase="retired"}') == 1
+                assert metric(fast, "retirements_total", '{reason="version_changed"}') == 1
                 # Supersede a paused builder without waiting for another query.
                 update(cli, graph,
                        f"DELETE DATA {{ <urn:a> <{PRED}> <urn:d> . <urn:b> <{PRED}> <urn:d> . }};"
@@ -111,6 +114,8 @@ def main():
             assert pending.result(timeout=2) == (200, "memory", expected_a)
             # No HTTP traffic is needed to drop the old snapshot descriptors.
             wait_for(lambda: a.child.poll() is not None)
+            assert metric(fast, "helpers", '{phase="retired"}') == 0
+            assert metric(fast, "retirements_total", '{reason="version_changed"}') == 1
             assert not pending.cancelled()
             c = workers[-1]
             rolled_back = update(cli, graph,
@@ -122,8 +127,21 @@ def main():
             expect_warm_payload(fast, expected_c)
             assert workers[-1] is c and c.child.poll() is None
             checked = compare(disk, fast)
+
+            # Exit an already-published worker (separate from the failed
+            # builder above) and observe disk parity while its successor warms.
+            allow_publish.clear()
+            c.child.kill()
+            c.child.wait(timeout=3)
+            wait_for(lambda: metric(fast, "retirements_total", '{reason="helper_exited"}') == 1)
+            assert metric(fast, "retirements_total", '{reason="version_changed"}') == 1
+            assert ask(fast) == (200, "disk", expected_c)
+            assert metric(fast, "helpers", '{phase="active"}') == 0
+            allow_publish.set()
+            expect_warm_payload(fast, expected_c)
+            assert workers[-1] is not c and workers[-1].child.poll() is None
         assert all(w.child.poll() is not None for w in workers)
-    print(f"PASS: A/B/C snapshots, crashed builder, rollback, quiet retirement, {checked} WAL path comparisons")
+    print(f"PASS: A/B/C snapshots, builder and active exits, rollback, quiet retirement, {checked} WAL path comparisons")
 
 
 if __name__ == "__main__":

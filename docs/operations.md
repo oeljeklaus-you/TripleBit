@@ -123,6 +123,23 @@ catalog files to disable or reinstall the helper. For a binary-version
 upgrade, retain the old source install and a verified backup separately;
 this source-install check is not cross-version rollback acceptance.
 
+#### Diagnose resident fallback without touching the catalog
+
+Inspect `curl -fsS http://127.0.0.1:7878/v1/metrics` and the
+`X-TripleBit-Exploration-Backend` response header for a known, eligible
+shortest-path query. The [metric names](http.md#experimental-resident-explorer-metrics-unreleased)
+distinguish events from current state:
+
+| Observation | Operator action |
+| --- | --- |
+| `building` after a version change; `version_changed` increases | Expect disk while the new helper warms. A nonzero retired gauge means an earlier query may still hold a lease. Check that it drops after the admitted query finishes; do not kill that process merely to reclaim the index. |
+| `budget_rejected` increases | The index arrays exceed the configured cap. Use a smaller predicate set or graph, or measure memory headroom before raising the cap. The cap is per helper and is not a total RSS budget. |
+| `helper_exited` or failed build increases | The supervisor retries with backoff. Compare eligible disk results through recovery. If failures persist, check executable compatibility and restart without the optional flags; keep the catalog and WAL. |
+| Requests stay on disk while `ready` | Check graph and exact predicate set, then engine busy or decline counters. A helper timeout still returns the deadline error; it does not start a second query on disk. |
+
+No private catalog, predicate or version identifiers appear in the series.
+New process starts reset counters; a single nonzero counter is not a live fault.
+
 ## Backup and restore
 
 ```sh
