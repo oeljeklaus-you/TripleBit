@@ -323,6 +323,109 @@ def shacl_relationship_targets(binary, root):
     print("SHACL relationship targets preserve RDF focus, graph scope and atomic guarded updates")
 
 
+
+def shacl_node_kinds(binary, root):
+    prefixes = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, query=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]],
+                                input=prefixes + query if query else None,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""
+        INSERT DATA {
+          <urn:default> <urn:value> <urn:resource> .
+          GRAPH <urn:live> {
+            <urn:focus> <urn:value> <urn:resource>, [], "word"@en,
+              "not-a-number"^^xsd:integer, "custom"^^<urn:type> .
+          }
+          GRAPH <urn:archive> { <urn:focus> <urn:value> "archived" . }
+        }
+    """)
+    expected = {
+        "BlankNode": {"iri", "lang", "illTyped", "custom"},
+        "IRI": {"blank", "lang", "illTyped", "custom"},
+        "Literal": {"iri", "blank"},
+        "BlankNodeOrIRI": {"lang", "illTyped", "custom"},
+        "BlankNodeOrLiteral": {"iri"},
+        "IRIOrLiteral": {"blank"},
+    }
+    direct_values = {"<urn:resource>": "iri", '"word"@en': "lang",
+                     '"not-a-number"^^<http://www.w3.org/2001/XMLSchema#integer>': "illTyped",
+                     '"custom"^^<urn:type>': "custom"}
+
+    for kind in expected:
+        call("dataset-update", "-", query=f"""
+          INSERT DATA {{ GRAPH <urn:rules:{kind}> {{
+            <urn:node> sh:targetObjectsOf <urn:value> ; sh:nodeKind sh:{kind} .
+            <urn:property> sh:targetSubjectsOf <urn:value> ; sh:path <urn:value> ; sh:nodeKind sh:{kind} .
+            <urn:empty> sh:targetNode <urn:absent> ; sh:path <urn:value> ; sh:nodeKind sh:{kind} .
+          }} }}
+        """)
+    before = snapshot()
+    for kind, wanted in expected.items():
+        scope = ("dataset-validate", "<urn:live>", f"<urn:rules:{kind}>")
+        report = json.loads(call(*scope, code=3).stdout)
+        assert json.loads(call(*scope, "--graph-memory-mib", "1", code=3).stdout) == report
+        assert not report["conforms"] and len(report["results"]) == 2 * len(wanted)
+        seen = {"<urn:node>": set(), "<urn:property>": set()}
+        for row in report["results"]:
+            assert row["constraint"] == "nodeKind"
+            assert row["expected"] == f"<http://www.w3.org/ns/shacl#{kind}>"
+            if row["shape"] == "<urn:node>":
+                assert row["focus"] == row["value"] and row["path"] is None
+            else:
+                assert row["focus"] == "<urn:focus>" and row["path"] == "<urn:value>"
+            value = row["value"]
+            seen[row["shape"]].add("blank" if value.startswith("_:") else direct_values[value])
+        assert all(results == wanted for results in seen.values()), seen
+    assert snapshot() == before
+    assert json.loads(call("dataset-validate", "DEFAULT", "<urn:rules:IRI>").stdout)["conforms"]
+    assert json.loads(call("dataset-validate", "<urn:archive>", "<urn:rules:Literal>").stdout)["conforms"]
+
+    guard_scope = ("<urn:live>", "<urn:guard>")
+    call("dataset-update", "-", query="""
+      INSERT DATA { GRAPH <urn:guard> {
+        <urn:rule> sh:targetNode <urn:new> ; sh:path <urn:value> ;
+          sh:nodeKind sh:Literal ; sh:datatype xsd:integer ; sh:minCount 1 .
+      } }
+    """)
+    guard = ("dataset-update", "-", "--validate", *guard_scope)
+    pending = """INSERT DATA {
+        GRAPH <urn:live> { <urn:new> <urn:value> <urn:incorrect> }
+        GRAPH <urn:archive> { <urn:pending> <urn:value> "same transaction" }
+    }"""
+    before = snapshot()
+    failure = call(*guard, query=pending, code=3)
+    assert not failure.stdout
+    report = json.loads(failure.stderr)
+    assert not report["conforms"] and {r["constraint"] for r in report["results"]} == {"datatype", "nodeKind"}
+    assert all(r["value"] == "<urn:incorrect>" for r in report["results"])
+    assert snapshot() == before
+    call(*guard, query=pending + """;
+      DELETE DATA { GRAPH <urn:live> { <urn:new> <urn:value> <urn:incorrect> } };
+      INSERT DATA { GRAPH <urn:live> { <urn:new> <urn:value> 42 } }
+    """)
+    assert json.loads(call("dataset-validate", *guard_scope).stdout) == {"conforms": True, "results": []}
+
+    for index, invalid in enumerate(('sh:IRI, sh:Literal', '<urn:IRI>', '"IRI"', '[]')):
+        name = f"<urn:malformed:{index}>"
+        call("dataset-update", "-", query=f"""INSERT DATA {{ GRAPH {name} {{
+          <urn:bad> sh:targetNode <urn:new> ; sh:nodeKind {invalid} .
+        }} }}""")
+        before = snapshot()
+        failure = call("dataset-validate", "<urn:live>", name, code=1)
+        assert not failure.stdout and "sh:nodeKind requires one" in failure.stderr
+        assert snapshot() == before
+    print("SHACL node kinds distinguish all six variants and preserve atomic guarded writes")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -330,3 +433,4 @@ if __name__ == "__main__":
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")
         shacl_relationship_targets(binary, Path(temp) / "relationships")
+        shacl_node_kinds(binary, Path(temp) / "node-kinds")

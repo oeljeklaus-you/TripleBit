@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate all six SHACL node kinds on a focus node or property values,
+  in read-only checks and opt-in guarded transactions.
+
 - Select SHACL focus nodes by a relationship's subject or object in the
   selected data graph. The selectors also work in opt-in guarded transactions.
 

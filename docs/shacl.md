@@ -69,11 +69,34 @@ instance memberships from other graphs. Class targets union with IRI
 Implicit class targets, literal `sh:targetNode` targets, and custom targets
 are not supported.
 
+### Node kinds
+
+Use [`sh:nodeKind`](https://www.w3.org/TR/shacl/#NodeKindConstraintComponent)
+to require a node-level focus or each value on an IRI property path to be
+an IRI, a blank node, a literal, or one of the three pairwise combinations.
+A shape may specify at most one of `sh:IRI`, `sh:BlankNode`, `sh:Literal`,
+`sh:BlankNodeOrIRI`, `sh:BlankNodeOrLiteral` and `sh:IRIOrLiteral`.
+For example, a text-only supplier reference fails the rule below:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:SupplierReference> sh:targetSubjectsOf <urn:hasSupplier> ;
+    sh:path <urn:hasSupplier> ; sh:nodeKind sh:IRI .
+```
+
+The check does not require a valid datatype value: language-tagged and
+custom-typed literals, and even ill-typed literals, are still RDF literals.
+Use `sh:datatype` separately to check an exact datatype and its spelling
+within the supported datatype range. A property with no values passes its
+node-kind check; add `sh:minCount` when a value is required. It is available
+through the read-only CLI and the optional commit guard.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
 exceeded validation budget. All results contain the source shape, focus,
 path (null for a node-level check) and constraint kind. Cardinality
-violations add the count and bound; datatype/class violations add the
+violations add the count and bound; datatype, class and node-kind violations add the
 value and expected IRI. Limits include 4,096 subclass closure nodes
 counted across class rules, 200,000 class-target and value-type steps, and a 4 MiB logical
 report budget. Errors never yield a conforming report.
@@ -91,7 +114,10 @@ Pass the local suite's `tests/core/property` directory as its second
 argument. To additionally check the three approved `targetSubjectsOf` and
 `targetObjectsOf` cases, pass `--targets` with `tests/core/targets` from the
 same pinned revision (`bbd8296379a019802b014ccf8d8597089bf8354d`).
-Custom targets, complex paths and the broader W3C suite remain outside this
+Pass `--node-kinds` to compare the pinned [property node-kind fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/nodeKind-001.ttl);
+all 27 violations agree with Apache Jena 5.4.0. The comparison names the
+anonymous rule shapes consistently across engines but leaves blank data
+values as blank nodes. Custom targets, complex paths and the broader W3C suite remain outside this
 slice. See the original cross-engine acceptance below.
 
 ## Optional commit guard
@@ -122,7 +148,7 @@ changes to the rule graph after validation, and final-state repairs.
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，
 本次提交会报冲突。此选项不会改变普通写入或 HTTP 的行为。已支持选定图内的子类关系和限定范围的数据
-类型检查，并支持按类、子类和指定关系的起点或终点选择校验对象。隐式目标及复杂路径仍不支持。
+类型检查及 RDF 节点种类校验，并支持按类、子类和指定关系的起点或终点选择校验对象。隐式目标及复杂路径仍不支持。
 
 ## S5 acceptance evidence
 

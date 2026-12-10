@@ -28,9 +28,34 @@ constexpr std::size_t relationship_budget = 200000;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
+enum NodeKindMask : unsigned { BlankNode = 1, Iri = 2, Literal = 4 };
+
+unsigned node_kind_mask(std::string_view term) {
+    // Match full RDF terms; a lookalike label from another namespace is not a rule.
+    if (term == "<http://www.w3.org/ns/shacl#BlankNode>") return BlankNode;
+    if (term == "<http://www.w3.org/ns/shacl#IRI>") return Iri;
+    if (term == "<http://www.w3.org/ns/shacl#Literal>") return Literal;
+    if (term == "<http://www.w3.org/ns/shacl#BlankNodeOrIRI>") return BlankNode | Iri;
+    if (term == "<http://www.w3.org/ns/shacl#BlankNodeOrLiteral>") return BlankNode | Literal;
+    if (term == "<http://www.w3.org/ns/shacl#IRIOrLiteral>") return Iri | Literal;
+    return 0;
+}
+
+unsigned value_node_kind(std::string_view term) {
+    using detail::RdfKind;
+    switch (detail::rdf_value(term).kind) {
+        case RdfKind::Blank: return BlankNode;
+        case RdfKind::Iri: return Iri;
+        case RdfKind::Invalid: return 0;
+        // Unknown or ill-typed datatype values are still RDF literals.
+        default: return Literal;
+    }
+}
+
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, datatype;
+    std::string path, datatype, node_kind;
+    unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     std::optional<std::uint64_t> minimum, maximum;
 };
@@ -135,6 +160,12 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
             if (!shape.datatype.empty() || !supported_datatype(object))
                 shape_error("sh:datatype requires one supported datatype IRI");
             shape.datatype = object;
+        } else if (value_types && key == "nodeKind>") {
+            const auto mask = node_kind_mask(object);
+            if (shape.allowed_node_kinds || !mask)
+                shape_error("sh:nodeKind requires one of the six standard node kind IRIs");
+            shape.allowed_node_kinds = mask;
+            shape.node_kind = object;
         } else if (value_types && key == "class>") {
             if (!iri(object)) shape_error("sh:class requires an IRI");
             shape.classes.emplace(object);
@@ -173,7 +204,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     const auto step = [&] {
-        if (++type_steps > type_budget) throw std::length_error("SHACL class and datatype checks exceed the supported budget");
+        if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
     std::map<std::string, std::set<std::string, std::less<>>> subclasses;
     const auto subclass_set = [&](const std::string& expected) -> const std::set<std::string, std::less<>>& {
@@ -223,7 +254,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     };
     for (const auto& [id, shape] : schema) {
         const auto add_focus = [&](std::string_view node) {
-            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty()) enqueue(id, node);
+            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty() ||
+                shape.allowed_node_kinds) enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);
         };
         for (const auto& node : shape.targets) add_focus(node);
@@ -255,7 +287,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
         const auto& shape = schema.at(id);
-        if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty()) continue;
+        if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty() &&
+            !shape.allowed_node_kinds) continue;
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {}) {
             // Check lengths before allocating copies of potentially large RDF values.
@@ -274,6 +307,11 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             for (const auto& required : shape.classes) {
                 step();
                 if (!matches_class(value, required)) append(Kind::Class, 0, 0, value, required);
+            }
+            if (shape.allowed_node_kinds) {
+                step();
+                if (!(shape.allowed_node_kinds & value_node_kind(value)))
+                    append(Kind::NodeKind, 0, 0, value, shape.node_kind);
             }
         };
         if (shape.path.empty()) {

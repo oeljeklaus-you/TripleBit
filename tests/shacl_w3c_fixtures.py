@@ -16,13 +16,14 @@ FIXTURES = {
     "datatype-ill-formed-data.ttl": "e5338afa8b6c130eff455926064f74d1dbee9fc1",
     "datatype-ill-formed-shapes.ttl": "20366326465026a2cd9bf683e600fe42e1a4e679",
 }
+NODE_KIND_FIXTURE = {"nodeKind-001.ttl": "d40515d0ee082c75b8f448315cebaf555ea63f6f"}
 TARGET_FIXTURES = {
     "targetSubjectsOf-001.ttl": "9069f17b009f70ba570109b0cec49f01587a2c80",
     "targetSubjectsOf-002.ttl": "e4adacdc27dcedc5d7f95be4ed4b2a77d1f3cac8",
     "targetObjectsOf-001.ttl": "09eeea6550e38654a449def0373d7dd0c7847373",
 }
 PREFIX = re.compile(r"^@prefix ([\w-]+):\s*<([^>]+)>\s*\.\s*$", re.M)
-TERM = r'(?:<[^>]+>|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+)?)'
+TERM = r'(?:<[^>]+>|_:[\w-]+|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+)?)'
 FIELDS = re.compile(rf"sh:(focusNode|resultPath|sourceShape|sourceConstraintComponent|value)\s+({TERM})")
 
 
@@ -44,7 +45,7 @@ def project_jena_report(nt):
     assert status in {f'"true"^^<{XSD}boolean>', f'"false"^^<{XSD}boolean>'}
     results = []
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
-             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount')}
+             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -54,7 +55,7 @@ def project_jena_report(nt):
         constraint = names[kind]
         # Value is a required comparison field for the selected type
         # cases, not a required field on cardinality report results.
-        value, = r['value'] if constraint in {'class', 'datatype'} else [None]
+        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind'} else [None]
         results.append((shape, focus, path, constraint, value))
     return (status.startswith('"true"'), sorted(results))
 
@@ -62,13 +63,13 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    assert blob_id == (FIXTURES | TARGET_FIXTURES)[name], (name, blob_id)
+    assert blob_id == (FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE)[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
 
 
 def expanded(term, prefixes):
-    if term.startswith("<"):
+    if term.startswith(("<", "_:")):
         return term
     if term.startswith('"'):
         if "^^" not in term:
@@ -86,13 +87,21 @@ def expected(manifest, prefixes):
         terms = {key: expanded(term, prefixes) for key, term in FIELDS.findall(result)}
         kind = terms["sourceConstraintComponent"].split("#")[-1]
         constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype",
+                      "NodeKindConstraintComponent>": "nodeKind",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
     assert rules
     return sorted(rules)
 
 
-def run(binary, prefixes, data, shapes, manifest):
+def blank_kind_fixture_rows(rows):
+    # This pinned fixture has only one blank graph value per focus.
+    # Its identifier differs across engines; keep every result and compare its kind.
+    return sorted((shape, focus, path, kind, "_:value" if value and value.startswith("_:") else value)
+                  for shape, focus, path, kind, value in rows)
+
+
+def run(binary, prefixes, data, shapes, manifest, *, normalize=lambda rows: rows):
     definitions = " ".join(f"PREFIX {name}: <{iri}>" for name, iri in prefixes.items())
     with TemporaryDirectory() as work:
         db = Path(work) / "fixture"
@@ -106,16 +115,19 @@ def run(binary, prefixes, data, shapes, manifest):
         assert not report["conforms"]
         actual = sorted((r["shape"], r["focus"], r["path"], r["constraint"], r.get("value")) for r in report["results"])
         want = (False, expected(manifest, prefixes))
+    actual = normalize(actual)
+    want = (want[0], normalize(want[1]))
     assert (report["conforms"], actual) == want, (actual, want)
     return want
 
 
-def compare_jena(jena_home, shapes, data, want):
+def compare_jena(jena_home, shapes, data, want, *, normalize=lambda rows: rows):
     source = Path(__file__).with_name("ShaclReference.java")
     run = subprocess.run(["java", "--class-path", str(jena_home / "lib" / "*"),
                           source, shapes, data], capture_output=True, text=True, timeout=45)
     assert run.returncode == 0, (run.returncode, run.stderr)
-    actual = project_jena_report(run.stdout)
+    status, rows = project_jena_report(run.stdout)
+    actual = (status, normalize(rows))
     assert actual == want, (data.name, actual, want)
     print(f"{data.name}: Apache Jena agrees on conformance and {len(actual[1])} violations")
 
@@ -126,6 +138,7 @@ def main():
     parser.add_argument("fixtures", type=Path, help="W3C data-shapes-test-suite/tests/core/property")
     parser.add_argument("--jena-home", type=Path, help="Extracted Apache Jena distribution")
     parser.add_argument("--targets", type=Path, help="Also run pinned tests/core/targets from the same revision")
+    parser.add_argument("--node-kinds", action="store_true", help="Also run pinned property/nodeKind-001.ttl")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -161,6 +174,37 @@ def main():
             if args.jena_home:
                 compare_jena(args.jena_home, args.targets / fixture, args.targets / fixture, want)
         print("Three pinned W3C SHACL relationship-target cases match the expected reports")
+
+    if args.node_kinds:
+        fixture, = NODE_KIND_FIXTURE
+        prefixes, text = source(d, fixture)
+        data, rest = text.split("\n<>\n", 1)
+        manifest, tail = rest.split("  mf:status sht:approved ;\n.\n", 1)
+        data += "\n" + tail
+        ids = dict(re.findall(r"(?m)^(_:[\w-]+)\n  sh:path ex:myProperty ;\n  sh:nodeKind sh:([A-Za-z]+) ;", tail))
+        assert len(ids) == len(set(ids.values())) == 6
+        # Give anonymous rule nodes stable names in both engines and the
+        # expected report; the anonymous data values remain blank.
+        pattern = re.compile(r"_:[\w-]+")
+
+        def stable_ids(text):
+            return pattern.sub(lambda m: f"ex:Rule{ids[m[0]]}" if m[0] in ids else m[0], text)
+
+        data, manifest = stable_ids(data), stable_ids(manifest)
+        for block in re.split(r"\n\.\n", data):
+            assert len(set(pattern.findall(block))) <= 1
+        shapes = "\n".join(block.strip() + "\n." for block in re.split(r"\n\.\n", data)
+                           if block.strip().startswith(("ex:ShapeWith", "ex:Rule")))
+        assert shapes.count("sh:nodeKind") == 6 and shapes.count("sh:property") == 6
+        want = run(args.binary, prefixes, data, shapes, manifest, normalize=blank_kind_fixture_rows)
+        if args.jena_home:
+            definitions = "".join(f"@prefix {name}: <{iri}> .\n" for name, iri in prefixes.items())
+            with TemporaryDirectory() as work:
+                shape_file, data_file = (Path(work) / name for name in ("shapes.ttl", fixture))
+                shape_file.write_text(definitions + shapes)
+                data_file.write_text(definitions + data)
+                compare_jena(args.jena_home, shape_file, data_file, want, normalize=blank_kind_fixture_rows)
+        print("Pinned W3C property node-kind case matches the expected report")
 
 
 if __name__ == "__main__":

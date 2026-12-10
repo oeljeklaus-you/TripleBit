@@ -108,7 +108,8 @@ for cooperating embedded callers; default storage and HTTP policy are unchanged.
 
 P4 [SHACL relationship targets](shacl.md#relationship-targets) now choose
 focus nodes by predicate from the selected data graph for read-only checks
-and opt-in guarded writes. This does not enable general SHACL or inference.
+and opt-in guarded writes. [Node-kind constraints](shacl.md#node-kinds)
+validate RDF term kinds in both paths. This does not enable general SHACL or inference.
 
 ## Delivery order and historical continuity
 

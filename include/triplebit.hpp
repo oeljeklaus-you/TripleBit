@@ -438,11 +438,11 @@ private:
 };
 
 struct ShaclResult {
-    enum class Kind { MinCount, MaxCount, Datatype, Class };
+    enum class Kind { MinCount, MaxCount, Datatype, Class, NodeKind };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;
     Kind kind = Kind::MinCount;
-    std::string value, expected;  // Populated for datatype and class violations.
+    std::string value, expected;  // Populated for value constraints (datatype, class and node kind).
 };
 
 using CardinalityViolation = ShaclResult;
