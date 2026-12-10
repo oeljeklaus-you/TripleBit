@@ -44,7 +44,11 @@ WAL-only additionally checks that every base file is byte-for-byte unchanged.
   least 5 ms apart and can miss short spikes. This reports file allocation,
   not block-device write volume, cache usage or whole-process scratch memory.
   Retired files stay on disk until a separate vacuum; raw data includes the
-  post-vacuum allocation.
+  post-vacuum allocation. Some CI workers deny child descriptors or process
+  status. The result then labels the unavailable sources in
+  `procfs_permission_limited`, still measures named files and wait4 RSS, and
+  still checks all reopened RDF. Restricted descriptor sampling can miss
+  open unlinked files; a missing CLI VmHWM is reported as `null`, not zero.
 - The fixed net edit set is intentionally small. Larger net edits may exceed
   the WAL compaction staging limit. Full checkpoints have a different capacity
   envelope and remove the live WAL; this probe neither establishes a universal
@@ -56,6 +60,8 @@ Three successive trials per scale, same Linux VM (AMD EPYC 9V74, 9 visible
 vCPUs), GCC 14.2 release build from `a803ffa`. Measurements used tmpfs; disk
 latency and power-loss behavior are not represented. Time is median;
 the memory and allocation columns are maxima of the recorded trials.
+The recorded trials predate the permission flags, so their file samples
+should not be read as complete coverage of open unlinked files.
 
 | Total triples | Mode | Wall (ms) | wait4 RSS (MiB) | Sampled CLI VmHWM (MiB) | Extra allocated files | Live WAL after |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |

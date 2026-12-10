@@ -17,7 +17,9 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - name: Smoke-test managed maintenance resource probe
         if: runner.os == 'Linux'
-        run: python3 tests/p0_managed_maintenance_resources.py build/triplebit --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+        run: |
+          python3 tests/p0_managed_maintenance_resources.py build/triplebit --edges-per-graph 2000 --commits 3 --edits-per-graph 16
+          python3 tests/p0_maintenance_restricted_procfs.py build/triplebit
       - name: Rehearse managed backup and restore with an installed CLI
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"

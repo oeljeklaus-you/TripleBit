@@ -39,7 +39,7 @@ def call(cli, *args, stdin=None, stdout=None, env=None):
     return result.stdout
 
 
-def footprint(paths, child=None):
+def footprint(paths, child=None, limited=None):
     """Sample allocated regular-file blocks, including in-scope unlinked child fds."""
     seen = {}
 
@@ -56,25 +56,35 @@ def footprint(paths, child=None):
             for name in files:
                 count(Path(directory) / name)
     if child is not None:
-        for fd in Path(f"/proc/{child}/fd").glob("*"):
-            try:
-                target = Path(os.readlink(fd).removesuffix(" (deleted)"))
-            except FileNotFoundError:
-                continue
-            if target.is_absolute() and any(target.is_relative_to(root) for root in paths):
-                count(fd)
+        try:
+            with os.scandir(f"/proc/{child}/fd") as descriptors:
+                for fd in descriptors:
+                    try:
+                        target = Path(os.readlink(fd.path).removesuffix(" (deleted)"))
+                        if target.is_absolute() and any(target.is_relative_to(root) for root in paths):
+                            count(Path(fd.path))
+                    except (FileNotFoundError, ProcessLookupError):
+                        continue
+                    except PermissionError:
+                        limited.add("open_file_descriptors")
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        except PermissionError:
+            limited.add("open_file_descriptors")
     return sum(seen.values())
 
 
-def cli_rss_high_water(pid, cli):
+def cli_rss_high_water(pid, cli, limited):
     # A short-lived child can exit between the exe check and the status read.
     try:
         if Path(f"/proc/{pid}/exe").readlink() == cli:
             for line in Path(f"/proc/{pid}/status").read_text().splitlines():
                 if line.startswith("VmHWM:"):
                     return int(line.split()[1])
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         pass
+    except PermissionError:
+        limited.add("vmhwm")
     return 0
 
 
@@ -88,13 +98,14 @@ def measure(cli, db, scratch, variant, workspace, env):
     peak = initial
     cli_rss = 0
     samples = 0
+    limited = set()
     with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
         start = time.monotonic_ns()
         with subprocess.Popen(args, stdout=out, stderr=err, env=env) as process:
             try:
                 while True:
-                    peak = max(peak, footprint(paths, process.pid))
-                    cli_rss = max(cli_rss, cli_rss_high_water(process.pid, cli))
+                    peak = max(peak, footprint(paths, process.pid, limited))
+                    cli_rss = max(cli_rss, cli_rss_high_water(process.pid, cli, limited))
                     samples += 1
                     pid, status, usage = os.wait4(process.pid, os.WNOHANG)
                     if pid:
@@ -121,6 +132,8 @@ def measure(cli, db, scratch, variant, workspace, env):
         "wall_ns": wall_ns,
         "wait4_peak_rss_kib": usage.ru_maxrss,
         "sampled_cli_vmhwm_kib": cli_rss or None,
+        # Restrictions weaken the sample, not the independent reopen checks.
+        "procfs_permission_limited": sorted(limited),
         "allocated_bytes_before": initial,
         "allocated_bytes_sampled_peak": peak,
         "additional_allocated_bytes_sampled": peak - initial,
