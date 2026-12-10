@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- List registered graphs through managed `GET /v1/graphs` or
+  `dataset-list --json`. Pages bind to one catalog version and include empty
+  named graphs without opening RDF data. Legacy text listing is unchanged.
+
 - Add Java SDK `ReadDataset` overloads for SELECT, ASK, CONSTRUCT and DESCRIBE in
   managed reads. Explicit empty scopes fail before the request rather than falling
   back to an unscoped read. Existing methods are unchanged.

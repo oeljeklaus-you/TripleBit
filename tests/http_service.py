@@ -1385,6 +1385,94 @@ def managed_readiness(binary, directory):
         assert get(url, "/v1/ready", 503)["reason"] == "probe_failed"
 
 
+def managed_graph_catalog(binary, directory):
+    from triplebit_http import Client
+    dataset = directory / "graph-catalog"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    path = "/v1/graphs"
+    escaped = "https://example.test/catalog%2F+&name#part"
+    unicode = "urn:z:北京"
+    empty_names = [f"urn:empty:{i:03}" for i in range(104)]
+
+    def request(url, path=path, *, status=200, headers=None):
+        try:
+            response = urlopen(Request(url + path, headers=headers or {}), timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.code == status, (path, response.code, status)
+            if status != 404:
+                assert response.headers["Cache-Control"] == "no-store"
+            assert response.headers["X-TripleBit-API-Version"] == "1"
+            return json.load(response)
+
+    def page(url, **parameters):
+        return request(url, path + "?" + urlencode(parameters))
+
+    with serving(binary, dataset, False, dataset=True) as reader:
+        empty = request(reader)
+        assert empty["graphs"] == [None] and empty["next_offset"] is None
+        # The catalog remains listable without the default graph's payload.
+        payload, = dataset.glob("graph-*.tb")
+        held = dataset / "held-graph-payload"
+        payload.rename(held)
+        try:
+            assert request(reader) == empty
+        finally:
+            held.rename(payload)
+        names = sorted([escaped, unicode, *empty_names])
+        subprocess.run([binary, "dataset-update", dataset, "-"], check=True, input=(
+            "; ".join(f"CREATE GRAPH <{name}>" for name in empty_names + [unicode])
+            + f"; INSERT DATA {{ GRAPH <{escaped}> {{ <urn:s> <urn:p> <urn:o> }} }}"
+        ).encode())
+        before = (dataset / "HEAD").read_bytes()
+        expected = [None, *names]
+        first = request(reader)
+        assert first["version"] != empty["version"]
+        assert first["graphs"] == expected[:50] and first["next_offset"] == 50
+        maximum = page(reader, limit=100)
+        assert maximum["graphs"] == expected[:100] and maximum["next_offset"] == 100
+        end = page(reader, offset=100, version=maximum["version"], limit=100)
+        assert end == {"version": maximum["version"], "graphs": expected[100:], "next_offset": None}
+        assert page(reader, offset=len(expected), version=first["version"])["graphs"] == []
+
+        # CLI output and HTTP share the same pinned slice. The legacy output is untouched.
+        cli = subprocess.check_output([binary, "dataset-list", dataset, "--json", "--limit", "100"])
+        assert json.loads(cli) == maximum
+        old = subprocess.check_output([binary, "dataset-list", dataset], text=True).splitlines()
+        assert old == ["DEFAULT", *(f"<{name}>" for name in names)]
+        # A listed URI is directly usable in graph selectors; no URL re-decoding or fetch.
+        assert Client(reader).query("ASK { <urn:s> <urn:p> <urn:o> }",
+                                    default_graph_uris=[maximum["graphs"][1]]) is True
+        assert Client(reader).query(f"ASK {{ GRAPH <{empty_names[0]}> {{}} }}",
+                                    named_graph_uris=[empty_names[0]]) is True
+        assert (dataset / "HEAD").read_bytes() == before
+
+        for bad in ("limit=0", "limit=101", "limit=", "limit=2&limit=3", "offset=1",
+                    "offset=-1", "offset=10000000000000000000", "version=%FF", "version=%GG",
+                    "version=foo", "unknown=1"):
+            assert request(reader, path + "?" + bad, status=400)["code"] == "graph_catalog_parameters", bad
+        assert request(reader, headers={"Origin": "https://example.test"}, status=403)["code"] == "origin"
+        assert request(reader, headers={"Host": "example.test"}, status=403)["code"] == "host"
+        subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
+                       input=f"DROP GRAPH <{empty_names[0]}>".encode())
+        stale = path + "?" + urlencode({"offset": first["next_offset"], "version": first["version"]})
+        assert request(reader, stale, status=409)["code"] == "stale_dataset"
+        stale_cli = subprocess.run(
+            [binary, "dataset-list", dataset, "--json", "--offset", "50", "--expect-version", first["version"]],
+            capture_output=True,
+        )
+        assert stale_cli.returncode == 4 and not stale_cli.stdout
+        fresh = request(reader)
+        assert fresh["version"] != first["version"] and empty_names[0] not in fresh["graphs"]
+
+    snapshot = directory / "catalog-snapshot.tb"
+    subprocess.run([binary, "build", "-", snapshot], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
+    with serving(binary, snapshot, False) as reader:
+        assert request(reader, status=404)["code"] == "not_found"
+    print("Version-pinned graph catalog pagination passed")
+
+
 def graph_store(binary, directory):
     dataset = directory / "graph-store"
     subprocess.run([binary, "dataset-create", dataset], check=True)
@@ -1571,5 +1659,6 @@ if __name__ == "__main__":
         managed_evidence(args.binary.resolve(), Path(temp))
         sdk_evidence_response_bound()
         managed_readiness(args.binary.resolve(), Path(temp))
+        managed_graph_catalog(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

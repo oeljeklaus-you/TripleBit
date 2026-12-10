@@ -77,6 +77,9 @@ separate source documents does not conflate their blank nodes.
 The [Python SDK](http.md#protocol-v1) and [Java SDK](../sdk/java/README.md#query-with-an-explicit-graph-scope)
 accept scoped read options without requiring callers to construct an HTTP URL.
 Java's explicit `ReadDataset` rejects an empty scope before making a request.
+The [managed graph catalog](http.md#managed-graph-catalog) supplies the graph names
+for those selectors, including registered empty graphs. Its HTTP and CLI pages
+never silently mix catalog versions.
 
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.

@@ -33,7 +33,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
-        << "  triplebit dataset-list <dataset-dir>\n"
+        << "  triplebit dataset-list <dataset-dir> [--json [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
@@ -658,6 +658,50 @@ void json_string(std::ostream& out, std::string_view value) {
     out.put('"');
 }
 
+void print_graph_page(int argc, char* argv[]) {
+    std::size_t offset = 0, limit = 50;
+    bool offset_set = false, limit_set = false;
+    std::optional<std::string_view> expected_version;
+    for (int i = 4; i < argc; ++i) {
+        const std::string_view key(argv[i]);
+        if (++i == argc) throw std::invalid_argument("missing graph page option value");
+        const std::string_view value(argv[i]);
+        if (key == "--offset" && !offset_set) {
+            const auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, offset);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+                throw std::invalid_argument("graph offset must be a nonnegative integer");
+            offset_set = true;
+        } else if (key == "--limit" && !limit_set) {
+            limit = number_option(value, triplebit::DatasetStore::max_graph_page, "graph page limit must be 1..100");
+            limit_set = true;
+        } else if (key == "--expect-version" && !expected_version && !value.empty()) {
+            expected_version = value;
+        } else {
+            throw std::invalid_argument("unknown, repeated, or empty graph page option");
+        }
+    }
+    const auto page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+    std::cout << "{\"version\":";
+    json_string(std::cout, page.version);
+    std::cout << ",\"graphs\":[";
+    for (std::size_t i = 0; i < page.names.size(); ++i) {
+        if (i) std::cout.put(',');
+        if (page.names[i].empty()) std::cout << "null";
+        else {
+            // Return the raw RDF IRI, not a SPARQL token or a URL-encoded value.
+            const auto value = triplebit::detail::rdf_value(page.names[i]);
+            if (value.kind != triplebit::detail::RdfKind::Iri)
+                throw std::runtime_error("invalid named graph in catalog");
+            json_string(std::cout, triplebit::detail::unescape(value.lexical, std::pmr::get_default_resource()));
+        }
+    }
+    std::cout << "],\"next_offset\":";
+    if (page.next_offset) std::cout << *page.next_offset;
+    else std::cout << "null";
+    std::cout << "}\n";
+}
+
 void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclResult>& results) {
     out << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
     bool first = true;
@@ -1265,6 +1309,8 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-list" && argc == 3) {
             for (const auto& name : triplebit::DatasetStore::list_graphs(argv[2]))
                 std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
+        } else if (command == "dataset-list" && argc >= 4 && std::string_view(argv[3]) == "--json") {
+            print_graph_page(argc, argv);
         } else if (command == "dataset-neighbors" && argc >= 4) {
             ExplorationVersion version;
             const auto options = neighbor_options(argc, argv, 4, version);

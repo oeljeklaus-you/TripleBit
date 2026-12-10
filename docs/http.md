@@ -199,6 +199,33 @@ Service errors have a stable machine-readable `code` and displayable
 `conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
 may occur after an update commits; check its effect before retrying.
 
+## Managed graph catalog
+
+`GET /v1/graphs?limit=2` lists registered graphs from the committed catalog
+of a managed dataset. It works on read-only endpoints and never opens the
+graph's data or replays its WAL. The response is JSON with the dataset
+`version`, an ordered `graphs` array, and `next_offset` (`null` at the end):
+
+```json
+{"version":"1700000000-1234","graphs":[null,"urn:catalog"],"next_offset":2}
+```
+
+The default graph is `null` and appears first. Named graphs, including empty
+ones, follow in catalog order. A named entry is a raw IRI string suitable
+for an SDK graph selector. To continue pass the returned offset together with
+the same version, for example `/v1/graphs?limit=2&offset=2&version=1700000000-1234`.
+If the committed version changes, the server returns 409 `stale_dataset`:
+restart at the first page instead of combining pages from different versions.
+The default page size is 50 and the limit is 100 entries; normal request
+admission, deadline and 1 MiB response cap apply. Invalid parameters return
+400 `graph_catalog_parameters`; a standalone snapshot returns 404.
+This is a catalog listing, not a graph integrity check or an RDF export.
+
+The equivalent local command is
+`triplebit dataset-list data --json --limit 2`; use `--offset` and
+`--expect-version` for the next page. The original text command still lists all
+graph names as before.
+
 ## Managed graph exploration
 
 The loopback service with `--dataset` exposes two read-only JSON endpoints:

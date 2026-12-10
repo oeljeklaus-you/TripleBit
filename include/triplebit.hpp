@@ -536,6 +536,17 @@ public:
     // Capture the committed HEAD. The default graph comes first, even when empty.
     // Listing reads only the catalog; it does not verify graph data.
     static std::vector<std::string> list_graphs(const std::filesystem::path& directory);
+    struct GraphPage {
+        std::string version;
+        std::vector<std::string> names;  // RDF terms, or empty for the default graph.
+        std::optional<std::size_t> next_offset;
+    };
+    static constexpr std::size_t max_graph_page = 100;
+    // Limit results from one committed catalog without opening RDF graph payloads.
+    // Subsequent pages must use the first page's version or fail as stale.
+    static GraphPage list_graph_page(const std::filesystem::path& directory,
+                                     std::size_t offset, std::size_t limit,
+                                     std::optional<std::string_view> expected_version = {});
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
     struct Health {

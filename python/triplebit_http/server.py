@@ -95,6 +95,7 @@ def scoped_query_frame(selectors, body):
     return frame
 
 
+GRAPH_CATALOG_ROUTE = "/v1/graphs"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
 WORKBENCH_ROUTES = {
@@ -107,6 +108,35 @@ WORKBENCH_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; conne
 _VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _BLANK = re.compile(r"_:[^\s<>\x00-\x1f\x7f]{1,2046}")
 _MAX_TRAVERSAL_PREDICATES = 8
+
+
+def graph_catalog_args(query):
+    def invalid(message):
+        raise Problem(400, "graph_catalog_parameters", message)
+
+    try:
+        if len(query) > 256 or _BAD_PERCENT.search(query):
+            raise ValueError
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=3)
+    except ValueError:
+        invalid("invalid graph catalog parameters")
+    options = dict(pairs)
+    if (len(options) != len(pairs) or options.keys() - {"limit", "offset", "version"}
+            or not all(options.values())):
+        invalid("unknown, repeated, or empty graph catalog parameter")
+    limit, offset, version = options.get("limit", "50"), options.get("offset", "0"), options.get("version")
+    if not re.fullmatch(r"[0-9]{1,3}", limit) or not 1 <= int(limit) <= 100:
+        invalid("limit must be in 1..100")
+    if not re.fullmatch(r"[0-9]{1,19}", offset):
+        invalid("offset must be a nonnegative integer with at most 19 digits")
+    if version is not None and not _VERSION.fullmatch(version):
+        invalid("invalid dataset version")
+    if int(offset) and version is None:
+        invalid("offset requires a dataset version")
+    args = ["--json", "--limit", limit, "--offset", offset]
+    if version is not None:
+        args.extend(("--expect-version", version))
+    return args
 
 
 def exploration_args(path, query):
@@ -512,6 +542,9 @@ class Endpoint(HTTPServer):
     def explore(self, command, args, started, query_id=None):
         return self._managed_read(command, args, started, query_id=query_id, report_backend=True)
 
+    def graph_catalog(self, args, started, query_id=None):
+        return self._managed_read("dataset-list", args, started, query_id=query_id)
+
     def explain_query(self, body, started):
         return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started, body)
 
@@ -541,7 +574,9 @@ class Endpoint(HTTPServer):
 
     def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False):
         evidence = command == "dataset-retrieve"
-        operation = "evidence retrieval" if evidence else "query plan" if command == "dataset-explain" else "graph exploration"
+        catalog = command == "dataset-list"
+        operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
+                     "dataset-list": "graph catalog"}.get(command, "graph exploration")
         maximum = EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES
 
         def remaining():
@@ -596,6 +631,8 @@ class Endpoint(HTTPServer):
                             return (output, "disk") if report_backend else output
                         if code == 4 and evidence:
                             raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
+                        if code == 4 and catalog:
+                            raise Problem(409, "stale_dataset", "dataset changed; restart graph listing")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
@@ -978,19 +1015,24 @@ class Handler(BaseHTTPRequestHandler):
             shutil.copyfileobj(output, self.wfile)
             return status
 
-    def exploration_request(self, parsed):
+    def managed_graph_get(self, parsed):
         started, status, admitted = time.monotonic(), 500, False
         try:
             self.check_origin()
             if not self.server.dataset:
                 raise Problem(404, "not_found", "unknown endpoint")
-            args = exploration_args(parsed.path, parsed.query)
+            catalog = parsed.path == GRAPH_CATALOG_ROUTE
+            args = graph_catalog_args(parsed.query) if catalog else exploration_args(parsed.path, parsed.query)
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            output, backend = self.server.explore(EXPLORATION_ROUTES[parsed.path], args, started,
-                                                  self.headers.get("X-TripleBit-Query-ID"))
+            query_id = self.headers.get("X-TripleBit-Query-ID")
+            if catalog:
+                output = self.server.graph_catalog(args, started, query_id)
+                backend = None
+            else:
+                output, backend = self.server.explore(EXPLORATION_ROUTES[parsed.path], args, started, query_id)
             status = 200
             self.reply(status, "application/json", len(output), no_store=True, backend=backend)
             self.wfile.write(output)
@@ -1004,8 +1046,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
-        if parsed.path in EXPLORATION_ROUTES:
-            self.exploration_request(parsed)
+        if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
+            self.managed_graph_get(parsed)
             return
         if parsed.path == "/v1/sparql":
             started, status, admitted = time.monotonic(), 500, False

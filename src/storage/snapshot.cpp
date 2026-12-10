@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -3117,6 +3118,29 @@ std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& 
     names.reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) names.push_back(name);
     return names;
+}
+
+DatasetStore::GraphPage DatasetStore::list_graph_page(const std::filesystem::path& directory,
+                                                        std::size_t offset, std::size_t limit,
+                                                        std::optional<std::string_view> expected_version) {
+    if (limit == 0 || limit > max_graph_page)
+        throw std::invalid_argument("graph page limit must be 1..100");
+    if (offset != 0 && !expected_version)
+        throw std::invalid_argument("graph page offset requires a dataset version");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; restart graph listing");
+    GraphPage page{std::move(head.id), {}, {}};
+    if (offset >= head.graphs.size()) return page;
+    const auto count = std::min(limit, head.graphs.size() - offset);
+    auto it = head.graphs.begin();
+    std::advance(it, offset);
+    page.names.reserve(count);
+    for (std::size_t n = 0; n < count; ++n, ++it) page.names.push_back(it->first);
+    if (it != head.graphs.end()) page.next_offset = offset + count;
+    return page;
 }
 
 std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::path& directory) {
