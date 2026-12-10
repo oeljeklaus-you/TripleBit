@@ -6,12 +6,14 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <future>
 #include <iostream>
 #include <latch>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -196,7 +198,7 @@ struct ProbeScope {
 
 struct Writes {
     std::size_t committed = 0, retried = 0;
-    Samples logical, accepted_calls, conflict_calls;
+    Samples logical, accepted_calls, conflict_calls, admission_wait;
     std::vector<PhaseSample> accepted_phases, conflict_phases;
 };
 
@@ -267,23 +269,67 @@ void same_base_check(const fs::path& path, bool separate, bool profile) {
     verify(latest, expected);
 }
 
+// Benchmark-only FIFO with at most one outstanding ticket per writer. It
+// admits before begin_graph_edits captures HEAD, not at the publication lock.
+class WriterGate {
+public:
+    void lock() {
+        std::unique_lock lock(mutex_);
+        const auto ticket = next_++;
+        available_.wait(lock, [&] { return ticket == serving_; });
+    }
+    void unlock() noexcept {
+        {
+            std::lock_guard lock(mutex_);
+            ++serving_;
+        }
+        available_.notify_all();
+    }
+private:
+    std::mutex mutex_;
+    std::condition_variable available_;
+    std::size_t next_ = 0, serving_ = 0;
+};
+
+enum class Admission { Baseline, Optimistic, BeforeSnapshot };
+struct ReadRun {
+    Samples sampled;
+    std::size_t missed = 0;
+};
+
 void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::size_t writers,
-           bool separate, bool profile) {
+           bool separate, bool profile, Admission admission = Admission::Baseline,
+           std::size_t starting_wal = 0) {
     const std::size_t slots = ops + 512;
     seed(path, slots);
+    check(starting_wal <= slots - ops && !(separate && admission != Admission::Baseline),
+          "unexpected admission experiment fixture");
+    for (std::size_t n = 0; n < starting_wal; ++n) {
+        auto tx = DatasetStore::begin_graph_edits(path, workspace);
+        replace(tx, graph_id(0), ops + n);
+        check(commit(tx), "uncontended WAL preparation conflicted");
+    }
+    check(DatasetStore::health(path).wal_segments == starting_wal, "wrong starting WAL depth");
     const auto pinned = DatasetStore::open_disk(path, workspace);
     std::vector<Triples> initial(graph_count);
-    for (auto& g : initial)
-        for (std::size_t slot = 0; slot < slots; ++slot)
-            g.insert({row_id(slot), std::string(predicate), std::string(before)});
+    for (std::size_t g = 0; g < graph_count; ++g)
+        for (std::size_t slot = 0; slot < slots; ++slot) {
+            const auto seeded = g == 0 && slot >= ops && slot < ops + starting_wal;
+            initial[g].insert({row_id(slot), std::string(predicate), std::string(seeded ? after : before)});
+        }
     std::vector<Query> probes;
     for (std::size_t slot = 0; slot < ops; ++slot)
         probes.push_back(parse("SELECT ?state { " + row_id(slot) + " <urn:status> ?state }"));
 
     std::latch ready(writers + readers), go(1), finished(writers);
     std::atomic<bool> stop = false;
+    Clock::time_point start;
+    WriterGate gate;
+    const bool paced = admission != Admission::Baseline;
+    // Each reader gets a slot every 2 ms, staggered by 1 ms: 1,000 offered reads/s.
+    const auto period = std::chrono::milliseconds(2);
     std::vector<std::future<Writes>> tasks;
-    std::vector<std::future<Samples>> scans;
+    std::vector<std::future<ReadRun>> scans;
     tasks.reserve(writers);
     scans.reserve(readers);
     try {
@@ -297,6 +343,11 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                 Writes out;
                 for (std::size_t slot = worker; slot < ops && !stop.load(); slot += writers) {
                     const auto begin = Clock::now();
+                    std::unique_lock writer_turn(gate, std::defer_lock);
+                    if (admission == Admission::BeforeSnapshot) {
+                        writer_turn.lock();
+                        out.admission_wait.push_back(ms(Clock::now() - begin));
+                    }
                     bool published = false, retried = false;
                     // The harness retries from a fresh base; the engine itself does not.
                     for (std::size_t retry = 0; !published && retry <= ops; ++retry) {
@@ -318,9 +369,11 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                         }
                     }
                     check(published, "edit did not commit within retry bound");
+                    const auto acknowledged = Clock::now();
+                    if (writer_turn.owns_lock()) writer_turn.unlock();
                     ++out.committed;
                     if (retried) ++out.retried;
-                    out.logical.push_back(ms(Clock::now() - begin));
+                    out.logical.push_back(ms(acknowledged - begin));
                 }
                 return out;
             }));
@@ -329,8 +382,21 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
             scans.push_back(std::async(std::launch::async, [&, reader] {
                 ready.count_down();
                 go.wait();
-                Samples out;
+                ReadRun out;
+                auto deadline = start + std::chrono::milliseconds(reader);
                 for (std::size_t sample = reader; !stop.load(); sample += readers) {
+                    if (paced) {
+                        std::this_thread::sleep_until(deadline);
+                        if (stop.load()) break;
+                        // Drop elapsed slots; don't turn a late reader into a burst.
+                        const auto slots = (Clock::now() - deadline) / period;
+                        if (slots > 0) {
+                            out.missed += static_cast<std::size_t>(slots);
+                            sample += static_cast<std::size_t>(slots) * readers;
+                            deadline += period * slots;
+                        }
+                        deadline += period;
+                    }
                     const auto graph = graph_id(sample % graph_count);
                     const auto begin = Clock::now();
                     const auto g = DatasetStore::open_graph(path, graph, workspace);
@@ -341,7 +407,7 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                     });
                     check(found == 1, "reader saw a partial replacement");
                     // Exclude reads completing after the measured write window.
-                    if (!stop.load()) out.push_back(ms(Clock::now() - begin));
+                    if (!stop.load()) out.sampled.push_back(ms(Clock::now() - begin));
                 }
                 return out;
             }));
@@ -352,7 +418,7 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
         throw;
     }
     ready.wait();
-    const auto start = Clock::now();
+    start = Clock::now();
     go.count_down();
     finished.wait();
     stop = true;
@@ -367,6 +433,7 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
             all.logical.insert(all.logical.end(), w.logical.begin(), w.logical.end());
             all.accepted_calls.insert(all.accepted_calls.end(), w.accepted_calls.begin(), w.accepted_calls.end());
             all.conflict_calls.insert(all.conflict_calls.end(), w.conflict_calls.begin(), w.conflict_calls.end());
+            all.admission_wait.insert(all.admission_wait.end(), w.admission_wait.begin(), w.admission_wait.end());
             all.accepted_phases.insert(all.accepted_phases.end(), w.accepted_phases.begin(), w.accepted_phases.end());
             all.conflict_phases.insert(all.conflict_phases.end(), w.conflict_phases.begin(), w.conflict_phases.end());
         } catch (...) {
@@ -374,16 +441,22 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
         }
     }
     Samples reads;
+    std::size_t missed_read_slots = 0;
     for (auto& task : scans) {
         auto values = task.get();
-        reads.insert(reads.end(), values.begin(), values.end());
+        missed_read_slots += values.missed;
+        reads.insert(reads.end(), values.sampled.begin(), values.sampled.end());
     }
     if (failure) std::rethrow_exception(failure);
     const auto conflicts = all.conflict_calls.size();
     const auto attempts = all.accepted_calls.size() + conflicts;
     check(all.committed == ops && all.logical.size() == ops && all.accepted_calls.size() == ops &&
           all.retried <= conflicts && (all.retried != 0) == (conflicts != 0), "commit accounting failed");
-    check((writers != 1 && !separate) || conflicts == 0, "unexpected conflict without a shared graph");
+    check((writers != 1 && !separate && admission != Admission::BeforeSnapshot) || conflicts == 0,
+          "unexpected conflict in an uncontended write");
+    check(all.admission_wait.size() == (admission == Admission::BeforeSnapshot ? ops : 0),
+          "missing admission wait samples");
+    check(DatasetStore::health(path).wal_segments == starting_wal + ops, "wrong committed WAL depth");
     verify(pinned, initial);
     for (std::size_t slot = 0; slot < ops; ++slot) {
         auto& g = initial[separate ? slot % writers : 0];
@@ -404,6 +477,11 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
     percentiles("accepted_commit_call", all.accepted_calls);
     percentiles("conflict_commit_call", all.conflict_calls);
     percentiles("point_read", reads);
+    if (paced) {
+        std::cout << ",\"starting_wal_segments\":" << starting_wal << ",\"reader_rate_hz\":1000"
+                  << ",\"missed_read_slots\":" << missed_read_slots;
+        percentiles("admission_wait", all.admission_wait);
+    }
     if (profile) {
         check(all.accepted_phases.size() == ops && all.conflict_phases.size() == conflicts,
               "missing committed or conflicted phase samples");
@@ -420,20 +498,33 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
 
 int main(int argc, char** argv) {
     try {
-        bool smoke = false, profile = false;
+        bool smoke = false, profile = false, admission = false;
         for (int i = 1; i < argc; ++i) {
             const std::string_view flag = argv[i];
             if (flag == "--smoke" && !smoke) smoke = true;
             else if (flag == "--phases" && !profile) profile = true;
-            else throw std::invalid_argument("usage: triplebit_contention [--smoke] [--phases]");
+            else if (flag == "--admission" && !admission) admission = true;
+            else throw std::invalid_argument("usage: triplebit_contention [--smoke] [--phases] [--admission]");
         }
-        const std::size_t ops = smoke ? 24 : 256;
+        const std::size_t ops = smoke ? 24 : 256, deep = smoke ? 8 : 64;
         const Fixture temp;
         same_base_check(temp.root / "same-base-hot", false, profile);
         same_base_check(temp.root / "same-base-split", true, profile);
-        trial(temp.root / "serial", "single-writer", ops, 1, false, profile);
-        trial(temp.root / "hot", "shared-graph", ops, graph_count, false, profile);
-        trial(temp.root / "split", "separate-graphs", ops, graph_count, true, profile);
+        if (admission) {
+            trial(temp.root / "shallow-control", "optimistic", ops, graph_count, false, profile,
+                  Admission::Optimistic);
+            trial(temp.root / "shallow-queued", "early-admission", ops, graph_count, false, profile,
+                  Admission::BeforeSnapshot);
+            // Reverse execution order at the second depth to avoid using one fixed policy order.
+            trial(temp.root / "deep-queued", "early-admission", ops, graph_count, false, profile,
+                  Admission::BeforeSnapshot, deep);
+            trial(temp.root / "deep-control", "optimistic", ops, graph_count, false, profile,
+                  Admission::Optimistic, deep);
+        } else {
+            trial(temp.root / "serial", "single-writer", ops, 1, false, profile);
+            trial(temp.root / "hot", "shared-graph", ops, graph_count, false, profile);
+            trial(temp.root / "split", "separate-graphs", ops, graph_count, true, profile);
+        }
     } catch (const std::exception& error) {
         std::cerr << "managed contention: " << error.what() << '\n';
         return 1;

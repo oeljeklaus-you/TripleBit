@@ -74,6 +74,9 @@ It measures rather than changes the existing durable publication path. HTTP
 queues, checkpoint pressure and large steady-state workloads need separate tests.
 An [opt-in phase breakdown](benchmarks/p2-managed-write-phases.md) compares
 committed and conflicted graph edits with overlapping WAL-depth ranges.
+A [matched admission experiment](benchmarks/p2-managed-admission.md) tests
+queueing before graph preparation and includes that wait in logical write
+latency; it does not change the storage or HTTP policy.
 
 ## Delivery order and historical continuity
 

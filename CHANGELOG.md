@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compare optimistic retries with pre-snapshot FIFO admission in the
+  contention benchmark at matching initial WAL depths and paced reads.
+  The benchmark accounts for queue wait; no engine or service policy changes.
+
 - Profile managed graph edits in the opt-in contention benchmark, separating
   replay, WAL staging, lock acquisition, validation and publication for
   committed and conflicting attempts. No change to transaction policy.

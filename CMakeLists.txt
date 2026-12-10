@@ -74,7 +74,8 @@ if(BUILD_TESTING)
     target_include_directories(triplebit_contention PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_contention PRIVATE triplebit_core)
     add_test(NAME managed_contention COMMAND triplebit_contention --smoke --phases)
-    set_tests_properties(managed_contention PROPERTIES TIMEOUT 90)
+    add_test(NAME managed_write_admission COMMAND triplebit_contention --smoke --admission)
+    set_tests_properties(managed_contention managed_write_admission PROPERTIES TIMEOUT 90)
     if(Python3_Interpreter_FOUND)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"

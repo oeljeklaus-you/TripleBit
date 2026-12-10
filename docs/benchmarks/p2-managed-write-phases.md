@@ -67,4 +67,5 @@ These are synthetic, short embedded tests. Filesystem, background load and
 scheduling change the numbers. The data suggests which cost to examine
 next; it does not establish that a cheaper early check, a different lock, or
 a batching policy would preserve isolation, nor that it would improve
-steady-state throughput.
+steady-state throughput. The next [paired admission experiment](p2-managed-admission.md)
+compares that policy at matched starting WAL depth and offered read rate.

@@ -50,6 +50,7 @@ test: $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/tripl
 	$(BUILD)/triplebit_tests
 	$(BUILD)/triplebit_recovery_rounds
 	$(BUILD)/triplebit_contention --smoke --phases
+	$(BUILD)/triplebit_contention --smoke --admission
 
 clean:
 	rm -rf $(BUILD)
