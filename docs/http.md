@@ -244,6 +244,9 @@ and start again without a cursor. The SDK never silently retries on a new
 version. The cursor pins the listing, not a later SPARQL request; later queries
 read the then-current version of the selected graph.
 
+The source-tree [Java SDK](../sdk/java/README.md#discover-registered-graphs)
+also exposes version-pinned pages through `TripleBitClient.listGraphs()`.
+
 The equivalent local command is
 `triplebit dataset-list data --json --limit 2`; use `--offset` and
 `--expect-version` for the next page. The original text command still lists all

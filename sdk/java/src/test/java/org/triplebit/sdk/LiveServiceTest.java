@@ -1,12 +1,14 @@
 package org.triplebit.sdk;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** tests/java_sdk.py supplies two real services backed by one disposable managed dataset. */
+/** tests/java_sdk.py supplies real services backed by one disposable managed dataset. */
 @EnabledIfSystemProperty(named = "triplebit.writable", matches = ".+")
 class LiveServiceTest {
     @Test void roundTripAcrossClients() throws Exception {
@@ -94,6 +96,58 @@ class LiveServiceTest {
             assertEquals("invalid_sparql", badQuery.code(), endpoint);
             assertEquals(List.of("urn:default"), subjects(reader.select(select)), endpoint);
         }
+    }
+
+    @Test void listsManagedGraphsAndScopesAQuery() throws Exception {
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        var readers = List.of("triplebit.readonly", "triplebit.diskReadonly").stream()
+                .map(property -> new TripleBitClient(URI.create(System.getProperty(property)))).toList();
+        String named = "https://example.test/java-catalog%2F+&name#part";
+        String empty = "urn:java-catalog:北京";
+        writer.update("""
+                CREATE GRAPH <%s>; CREATE GRAPH <urn:java-catalog:a>; CREATE GRAPH <urn:java-catalog:b>;
+                CREATE GRAPH <urn:java-catalog:c>; CREATE GRAPH <urn:java-catalog:d>;
+                INSERT DATA { GRAPH <%s> { <urn:java-catalog:s> <urn:p> <urn:o> } }
+                """.formatted(empty, named));
+        List<GraphCatalogCursor> previous = new ArrayList<>();
+        for (var reader : readers) {
+            var page = reader.listGraphs(2);
+            assertNull(page.graphs().get(0));
+            assertNotNull(page.nextCursor());
+            previous.add(page.nextCursor());
+            var names = new ArrayList<>(page.graphs());
+            int pageCount = 1;
+            while (page.nextCursor() != null) {
+                var cursor = page.nextCursor();
+                assertEquals((long) names.size(), cursor.offset());
+                assertTrue(pageCount < 20, "catalog cursor did not terminate");
+                page = reader.listGraphs(3, cursor);
+                assertEquals(cursor.version(), page.version());
+                names.addAll(page.graphs());
+                pageCount++;
+            }
+            assertTrue(pageCount >= 3);
+            assertEquals(names.size(), new HashSet<>(names).size());
+            assertEquals(names, reader.listGraphs().graphs());
+            assertTrue(names.containsAll(List.of(empty, named, "urn:java-catalog:d")));
+            String listed = names.stream().filter(named::equals).findFirst().orElseThrow();
+            assertTrue(reader.ask("ASK { <urn:java-catalog:s> <urn:p> <urn:o> }",
+                    new ReadDataset(List.of(listed), List.of())));
+            assertTrue(reader.ask("ASK { GRAPH <%s> {} }".formatted(empty),
+                    new ReadDataset(List.of(), List.of(empty))));
+        }
+        writer.update("DROP GRAPH <%s>".formatted(empty));
+        for (int i = 0; i < readers.size(); i++) {
+            var reader = readers.get(i);
+            var old = previous.get(i);
+            var stale = assertThrows(ServiceException.class, () -> reader.listGraphs(2, old));
+            assertEquals(409, stale.status());
+            assertEquals("stale_dataset", stale.code());
+            var latest = reader.listGraphs();
+            assertNotEquals(old.version(), latest.version());
+            assertFalse(latest.graphs().contains(empty));
+        }
+        System.out.println("Java SDK version-pinned graph catalog paging and scoped query passed");
     }
 
     private static List<String> subjects(SelectResult table) {

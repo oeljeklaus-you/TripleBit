@@ -96,6 +96,27 @@ normal request without an explicit scope. A scope with two empty lists is
 rejected; a scope selecting a registered graph with no triples is valid.
 Updates and explain plans continue to use their existing methods.
 
+## Discover registered graphs
+
+From the current sources, `listGraphs()` lists up to 50 entries from a managed
+service without reading graph data. Pass 1 to 100 for a different page size.
+The returned names are raw IRIs suitable for `ReadDataset`, including empty
+registered graphs. The default graph is represented by `null` and appears first.
+Each page is immutable.
+
+```java
+var page = client.listGraphs(25);
+if (page.nextCursor() != null) {
+    var next = client.listGraphs(25, page.nextCursor());
+    // Both pages describe the same committed catalog version.
+}
+```
+
+If `ServiceException` returns status 409 and code `stale_dataset`, discard old
+pages and start again without a cursor. The SDK does not silently restart the
+listing. The cursor pins the catalog only; a later SPARQL call uses the version
+current at the time of that call.
+
 ## Integration test
 
 Run `python3 tests/java_sdk.py build/triplebit` with the CLI built, JDK 17+ and

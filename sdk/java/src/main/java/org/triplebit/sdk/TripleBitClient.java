@@ -74,6 +74,42 @@ public final class TripleBitClient {
         return new String(post("explain", QUERY, sparql, "text/plain"), StandardCharsets.UTF_8);
     }
 
+    /** List the first page of a managed graph catalog, up to 50 entries. */
+    public GraphCatalogPage listGraphs() throws IOException, InterruptedException {
+        return listGraphs(50);
+    }
+
+    /** List the first page with an explicit limit from 1 to 100. */
+    public GraphCatalogPage listGraphs(int limit) throws IOException, InterruptedException {
+        return listGraphs(limit, null);
+    }
+
+    /**
+     * Continue a managed graph listing on the same version, or start with a null cursor.
+     * A stale cursor raises ServiceException with status 409 and code stale_dataset.
+     * It does not pin the version of a separate SPARQL request.
+     */
+    public GraphCatalogPage listGraphs(int limit, GraphCatalogCursor cursor) throws IOException, InterruptedException {
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("Graph catalog limit must be in 1..100");
+        }
+        String route = "graphs?limit=" + limit;
+        if (cursor != null) route += "&offset=" + cursor.offset() + "&version=" + cursor.version();
+        var request = HttpRequest.newBuilder(base.resolve(route)).timeout(timeout)
+                .header("Accept", "application/json").GET().build();
+        HttpResponse<byte[]> response;
+        try {
+            response = http.send(request, info -> new CatalogBody(info.statusCode()));
+        } catch (IOException failure) {
+            // HttpClient can wrap an exception raised by the body subscriber.
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException serviceFailure) throw serviceFailure;
+            }
+            throw failure;
+        }
+        return Results.graphCatalog(checkedBody(response, "application/json"), limit, cursor);
+    }
+
     private static String scopedQuery(ReadDataset dataset) {
         Objects.requireNonNull(dataset, "dataset");
         // Encode each raw IRI once. Keep the SPARQL text unchanged in the POST body.
@@ -93,7 +129,10 @@ public final class TripleBitClient {
                 .header("Content-Type", contentType)
                 .POST(HttpRequest.BodyPublishers.ofString(sparql, StandardCharsets.UTF_8));
         if (accept != null) request.header("Accept", accept);
-        var response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+        return checkedBody(http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray()), accept);
+    }
+
+    private static byte[] checkedBody(HttpResponse<byte[]> response, String accept) throws ServiceException {
         int status = response.statusCode();
         if (status < 200 || status >= 300) throw Results.httpError(status, response.body());
         if (!"1".equals(response.headers().firstValue("X-TripleBit-API-Version").orElse(""))) {

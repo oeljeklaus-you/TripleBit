@@ -78,7 +78,7 @@ The [Python SDK](http.md#protocol-v1) and [Java SDK](../sdk/java/README.md#query
 accept scoped read options without requiring callers to construct an HTTP URL.
 Java's explicit `ReadDataset` rejects an empty scope before making a request.
 The [managed graph catalog](http.md#managed-graph-catalog) supplies the graph names
-for those selectors, including registered empty graphs. The HTTP, CLI and Python SDK
+for those selectors, including registered empty graphs. The HTTP, CLI, Python SDK and Java SDK
 page through one catalog version and reject stale pages. Managed reads with explicit protocol
 selectors open just the selected sources in both eager and disk modes. The [local workbench](http.md#local-graph-workbench)
 can also fill the named-graph IRI from that paginated directory.

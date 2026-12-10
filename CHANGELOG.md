@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page through the managed graph catalog from the Java SDK using
+  `TripleBitClient.listGraphs()`. Immutable pages keep the version and offset
+  together and bound response bodies to 1 MiB.
+
 - Page through the managed graph catalog in the Python SDK with
   `Client.list_graphs()`. Its cursor carries the catalog version across pages,
   and returned names can be used directly as scoped query selectors.
