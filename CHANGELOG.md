@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added a reproducible Linux loopback benchmark for mixed-predicate paths,
+  unreachable targets and edge caps on binary-tree and high-degree graphs.
+  Reports startup, readiness, per-route p50/p95/p99 and helper RSS separately.
+  See the [M3 measurements](docs/benchmarks/m3-resident-shapes.md).
+
 - Managed neighbors and shortest paths accept up to eight explicit predicates
   through repeated CLI flags or HTTP parameters. One path can traverse edges
   with different selected predicates. The experimental resident worker can

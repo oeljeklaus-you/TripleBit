@@ -150,3 +150,10 @@ behavior; v0.4.0 remains single-predicate/default-graph.
 简体中文：源码版可重复传入 `--memory-explorer-predicate`，为一个图预热最多 8 个
 指定谓词。请求的谓词集合必须与配置完全一致，顺序无关。每条返回边保留原谓词。
 全部谓词的索引共享单个进程的预算；不足时整个查询回退磁盘，不返回部分结果。
+
+### Compare graph shapes on Linux
+
+Run `python3 experiments/memory/shape_bench.py build/triplebit build/memory_worker`
+after building the binaries above. It makes both fixtures in a temporary
+directory, checks full response equality, and separates actual memory hits
+from disk fallback. [M3 measurements and method](../../docs/benchmarks/m3-resident-shapes.md).
