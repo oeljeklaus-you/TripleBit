@@ -74,6 +74,8 @@ does not fetch IRIs; update-side selectors and standalone mode remain excluded.
 Six [pinned W3C examples](sparql-conformance.md#sparql-http-protocol-l2) now
 exercise this selection. The HTTP regression also checks that merging
 separate source documents does not conflate their blank nodes.
+The [Python SDK](http.md#protocol-v1) accepts scoped read options without
+requiring callers to construct an HTTP URL.
 
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.

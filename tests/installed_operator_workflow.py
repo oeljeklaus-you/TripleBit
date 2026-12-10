@@ -66,6 +66,9 @@ def workflow(binary, launcher, root):
                 assert page.status == 200 and b"Graph Workbench" in page.read()
             client = Client(url, timeout=5)
             assert client.query(query) == Table(("s", "v"), (("<urn:start>", '"ready"@en'),))
+            assert client.query('ASK { <urn:node> <urn:label> "ready"@en }',
+                                default_graph_uris=["urn:links"]) is True
+            assert client.query(query, named_graph_uris=["urn:links"]) == Table(("s", "v"), ())
             try:
                 client.update("INSERT DATA { <urn:bad> <urn:p> <urn:bad> }")
             except ServiceError as error:

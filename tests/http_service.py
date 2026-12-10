@@ -462,7 +462,8 @@ def sparql_protocol_forms(binary, directory):
 
 
 def sparql_protocol_datasets(binary, directory):
-    from triplebit_http import Client
+    from triplebit_http import Client, Table
+    from triplebit_http.server import Endpoint
     db = directory / "protocol-dataset"
     subprocess.run([binary, "dataset-create", db], check=True)
     subprocess.run([binary, "dataset-update", db, "-"], check=True, input=b"""
@@ -581,12 +582,58 @@ def sparql_protocol_datasets(binary, directory):
                 "urn:empty", "urn:encoded%2Fname", "urn:one", "urn:two"]
             # Ordinary writes still work and do not change the selection policy.
             client = Client(url)
+            table = client.query(select, default_graph_uris=["urn:one", "urn:two", "urn:one"])
+            assert table == Table(("s",), (("<urn:a>",), ("<urn:b>",), ("<urn:shared>",)))
+            assert client.query(conflicting, default_graph_uris=["urn:one"],
+                                named_graph_uris=["urn:two"], query_id="scoped") is True
+            assert client.query(hidden, default_graph_uris=["urn:one"]) is False
+            assert client.query(select, default_graph_uris=["urn:encoded%2Fname"]).rows == (
+                ("<urn:encoded>",),)
+            assert client.query("DESCRIBE <urn:b>", default_graph_uris=["urn:two"]) == (
+                "<urn:b> <urn:p> <urn:o> .\n")
+            expect_error(lambda: client.query(select, named_graph_uris=["urn:missing"]),
+                         400, "unregistered_dataset_graph")
+            for argument, error in (("urn:one", TypeError), ([None], TypeError),
+                                    (["urn:one"] * 17, ValueError)):
+                try:
+                    client.query(select, default_graph_uris=argument)
+                except error:
+                    pass
+                else:
+                    raise AssertionError("invalid SDK argument was accepted")
+            assert client.query(select, named_graph_uris=(), default_graph_uris=[]).rows == (
+                ("<urn:default>",),)
             client.update("INSERT DATA { <urn:writer> <urn:changed> <urn:yes> }")
             assert client.query("ASK { <urn:writer> <urn:changed> <urn:yes> }") is True
     with serving(binary, db, False, dataset=True) as url:
         assert run(url, "ASK { <urn:b> <urn:p> <urn:o> }", [(default, "urn:two")])["boolean"] is True
+
+    running, release = Event(), Event()
+
+    class HeldScopedQuery(Endpoint):
+        def _execute(self, update, body, output, control, *, scoped=False):
+            if scoped:
+                running.set()
+                assert release.wait(5), "test did not release the scoped read"
+            return super()._execute(update, body, output, control, scoped=scoped)
+
+    with serving(binary, db, False, HeldScopedQuery, dataset=True, workers=1, queue_size=1) as url:
+        client = Client(url)
+        with ThreadPoolExecutor(max_workers=1) as calls:
+            pending = calls.submit(client.query, "ASK {}", query_id="scoped_cancel",
+                                   default_graph_uris=["urn:one"])
+            try:
+                assert running.wait(5), "scoped query did not reach the worker"
+                assert [(q.id, q.state) for q in client.list_queries()] == [("scoped_cancel", "running")]
+                client.cancel("scoped_cancel")
+            finally:
+                release.set()
+            expect_error(lambda: pending.result(timeout=5), 409, "query_cancelled")
+        assert not client.list_queries()
+        assert client.query("ASK {}", query_id="scoped_cancel") is True
     print("SPARQL protocol dataset selection passed in eager and disk reads")
     print("Protocol RDF merge preserves blank nodes from independent documents")
+    print("Python SDK scoped queries and cancellation passed")
 
 
 def managed_dataset(binary, directory):

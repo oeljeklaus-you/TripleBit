@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Python SDK options for selecting locally registered default sources and
+  named graphs in a managed read without building a URL by hand.
+
 - Verify six more pinned SPARQL Protocol sequences with local fixtures and
   ensure HTTP default-graph merging keeps independently loaded blank nodes distinct.
 

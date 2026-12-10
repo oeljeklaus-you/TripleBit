@@ -134,6 +134,28 @@ A standalone snapshot or update cannot use these protocol selectors, and
 `using-graph-uri`/`using-named-graph-uri` still return 400
 `unsupported_dataset` without executing an update. Unknown extensions
 such as RDF4J's inference hint do not enable extra behavior.
+
+The current source Python SDK takes these selectors as keyword arguments
+when talking to a managed endpoint with dataset selection support. Use a
+list or tuple of full IRI strings, without angle brackets:
+
+```python
+table = client.query(
+    "SELECT ?s ?o { ?s <urn:label> ?o } ORDER BY ?s",
+    default_graph_uris=["urn:catalog", "urn:archive"],
+)
+exists = client.query(
+    "ASK { GRAPH <urn:catalog> { ?s <urn:label> ?o } }",
+    named_graph_uris=["urn:catalog"],
+    query_id="catalog_lookup",
+)
+```
+
+The SDK sends the selectors as URL parameters and the original query text
+as the POST body. Omitting both arguments keeps the previous request and
+result behavior. The arguments are read-only and do not apply to
+`client.update()`.
+
 CI runs the unmodified RDF4J 5.3.2 `SPARQLRepository` client against this
 endpoint, including two named-graph writes, a cross-graph join and replacement
 of one graph while checking that the other remains intact.

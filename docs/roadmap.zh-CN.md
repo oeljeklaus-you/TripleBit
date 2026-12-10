@@ -50,6 +50,7 @@ P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可�
 
 托管库的 [SPARQL HTTP 查询](http.md#protocol-v1)可通过协议参数指定已有的默认图来源和命名图范围，不会对图 IRI 发起网络请求；更新与单快照模式的协议选图仍不支持。
 新增六项 [W3C 固定用例](sparql-conformance.md#sparql-http-protocol-l2)，两种读取模式均覆盖；另验证默认图合并时，不会把不同文档中同名的空白节点误认成同一个节点。
+[Python SDK](http.md#protocol-v1)可直接指定只读图范围，无需手动拼接 URL。
 
 P2 新增[并发读写基线](benchmarks/p2-managed-contention.md)，对比单写者、多个写者同图和分图时的提交吞吐、冲突重试和点查长尾。这里只测嵌入式事务，未改持久发布；HTTP 排队、检查点压力和持续大负载另行验收。可选的[提交分阶段测量](benchmarks/p2-managed-write-phases.md)按 WAL 段数区间对照成功和冲突尝试的重放、同步、锁获取和发布开销。[同图准入对照](benchmarks/p2-managed-admission.md)直接测试实际的 [C++ 源码实验入口](../experiments/write_admission/README.md)，固定起始 WAL 段数和读到达率，把排队算入逻辑写延迟。队列支持同进程单图限额和等待取消，不默认安装，不改引擎和 HTTP 的默认行为。
 

@@ -5,7 +5,7 @@ from itertools import islice
 import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 
 from .evidence import EvidenceResult, decode_evidence
@@ -35,11 +35,13 @@ class Client:
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
         self.timeout = timeout
 
-    def _post(self, command: str, sparql: str, query_id: str | None = None):
+    def _post(self, command: str, sparql: str, query_id: str | None = None, *,
+              parameters: Sequence[tuple[str, str]] = ()):
         headers = {"Content-Type": "application/sparql-" + command}
         if query_id is not None:
             headers["X-TripleBit-Query-ID"] = query_id
-        return self._request(Request(self.endpoint, data=sparql.encode("utf-8"), headers=headers))
+        url = self.endpoint + ("?" + urlencode(parameters) if parameters else "")
+        return self._request(Request(url, data=sparql.encode("utf-8"), headers=headers))
 
     def list_queries(self) -> tuple[ActiveQuery, ...]:
         url = self.endpoint.removesuffix("/sparql") + "/queries"
@@ -109,8 +111,30 @@ class Client:
                 raise ServiceError(response.status, "response_too_large", "evidence response exceeds 1 MiB")
             return response.headers.get_content_type(), content.decode("utf-8")
 
-    def query(self, sparql: str, *, query_id: str | None = None) -> Table | bool | str:
-        media, text = self._post("query", sparql, query_id)
+    def query(self, sparql: str, *, query_id: str | None = None,
+              default_graph_uris: Sequence[str] = (),
+              named_graph_uris: Sequence[str] = ()) -> Table | bool | str:
+        """Run a read, optionally scoped to registered graph IRIs on a managed service.
+
+        Nonempty selectors replace any FROM or FROM NAMED clauses in sparql.
+        They are graph names, not URLs to fetch. With no selectors the full
+        existing query behavior and result types are unchanged.
+        """
+        parameters = []
+        for key, graph_uris in (("default-graph-uri", default_graph_uris),
+                                ("named-graph-uri", named_graph_uris)):
+            if isinstance(graph_uris, (str, bytes, bytearray)):
+                raise TypeError("pass a sequence of graph IRI strings, not a single string")
+            for uri in graph_uris:
+                if not isinstance(uri, str):
+                    raise TypeError("graph selectors must be IRI strings")
+                if len(parameters) == 16:
+                    raise ValueError("expected at most 16 graph selectors")
+                parameters.append((key, uri))
+        if parameters:
+            media, text = self._post("query", sparql, query_id, parameters=parameters)
+        else:
+            media, text = self._post("query", sparql, query_id)
         if media == "application/sparql-results+json":
             return json.loads(text)["boolean"]
         if media == "application/n-triples":
