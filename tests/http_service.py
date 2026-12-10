@@ -461,6 +461,115 @@ def sparql_protocol_forms(binary, directory):
         assert Client(url).query("ASK { <urn:c> <urn:p> <urn:d> }")
 
 
+def sparql_protocol_datasets(binary, directory):
+    from triplebit_http import Client
+    db = directory / "protocol-dataset"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    subprocess.run([binary, "dataset-update", db, "-"], check=True, input=b"""
+        CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+          <urn:default> <urn:p> <urn:o> .
+          GRAPH <urn:one> {
+            <urn:a> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o>
+          }
+          GRAPH <urn:two> {
+            <urn:b> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o>
+          }
+          GRAPH <https://example.test/local> { <urn:local> <urn:p> <urn:o> }
+          GRAPH <urn:encoded%2Fname> { <urn:encoded> <urn:p> <urn:o> }
+        }
+    """)
+    default = "default-graph-uri"
+    named = "named-graph-uri"
+    form = "application/x-www-form-urlencoded"
+    query_media = "application/sparql-query"
+    update_media = "application/sparql-update"
+    select = "SELECT ?s WHERE { ?s <urn:p> <urn:o> } ORDER BY ?s"
+    names = "SELECT ?g WHERE { GRAPH ?g {} } ORDER BY ?g"
+
+    def run(url, query, selectors=(), mode="get", error=None, *, content=None, in_url=(),
+            accept="application/sparql-results+json"):
+        api = url + "/v1/sparql"
+        headers = {"Accept": accept}
+        data = None
+        if mode == "get":
+            api += "?" + urlencode([("query", query), *selectors])
+        elif mode == "form":
+            if in_url:
+                api += "?" + urlencode(in_url)
+            data = urlencode([(content or "query", query), *selectors]).encode()
+            headers["Content-Type"] = form
+        elif mode == "direct":
+            if selectors:
+                api += "?" + urlencode(selectors)
+            data = query.encode()
+            headers["Content-Type"] = content or query_media
+        try:
+            with urlopen(Request(api, data=data, headers=headers), timeout=10) as response:
+                assert error is None, error
+                return response.read() if accept == "application/n-triples" else json.load(response)
+        except HTTPError as exc:
+            with exc:
+                detail = json.load(exc)
+                assert (exc.code, detail["code"]) == error, (exc.code, detail, error)
+
+    def values(result, variable):
+        return [binding[variable]["value"] for binding in result["results"]["bindings"]]
+
+    for disk in (False, True):
+        # One reader process is reused across scopes, ordinary queries and errors.
+        with serving(binary, db, True, dataset=True, dataset_disk_reads=disk, workers=1) as url:
+            for mode in ("get", "form", "direct"):
+                assert values(run(url, select, [(default, "urn:one"), (default, "urn:two"),
+                                                (default, "urn:one")], mode), "s") == [
+                    "urn:a", "urn:b", "urn:shared"]
+                assert values(run(url, names, [(named, "urn:two"), (named, "urn:two"),
+                                               (named, "urn:empty")], mode), "g") == ["urn:empty", "urn:two"]
+            assert values(run(url, select, [(named, "urn:two")]), "s") == []
+            assert values(run(url, names, [(default, "urn:two")]), "g") == []
+            assert values(run(url, select, [(default, "urn:empty")]), "s") == []
+            assert values(run(url, select, [(default, "https://example.test/local")]), "s") == ["urn:local"]
+            assert values(run(url, select, [(default, "urn:encoded%2Fname")]), "s") == ["urn:encoded"]
+            mixed = ("ASK { <urn:a> <urn:p> <urn:o> . GRAPH <urn:two> { <urn:b> <urn:p> <urn:o> } }")
+            assert run(url, mixed, [(default, "urn:one"), (named, "urn:two")])["boolean"] is True
+            conflicting = ("ASK FROM <urn:missing> FROM NAMED <urn:one> "
+                           "{ <urn:a> <urn:p> <urn:o> . GRAPH <urn:two> { <urn:b> <urn:p> <urn:o> } }")
+            assert run(url, conflicting, [(default, "urn:one"), (named, "urn:two")])["boolean"] is True
+            hidden = "ASK FROM <urn:one> FROM NAMED <urn:two> { GRAPH <urn:two> {} }"
+            assert run(url, hidden, [(default, "urn:one")])["boolean"] is False
+            construct = "CONSTRUCT { ?s <urn:p> <urn:o> } WHERE { ?s <urn:p> <urn:o> }"
+            asserting = run(url, construct, [(default, "urn:one")], accept="application/n-triples")
+            assert set(asserting.splitlines()) == {
+                b"<urn:a> <urn:p> <urn:o> .", b"<urn:shared> <urn:p> <urn:o> ."}
+            assert run(url, "DESCRIBE <urn:b>", [(default, "urn:two")],
+                       accept="application/n-triples") == b"<urn:b> <urn:p> <urn:o> .\n"
+            for bad in ("", "<urn:one>", "relative", "urn:one\n", "urn:" + "a" * 2049):
+                run(url, select, [(default, bad)], error=(400, "dataset_parameters"))
+            run(url, select, [(named, "urn:two")] * 17, error=(400, "dataset_parameters"))
+            run(url, select, [(named, "https://example.test/unregistered")],
+                error=(400, "unregistered_dataset_graph"))
+            run(url, select, [(default, "urn:two"), (default, "urn:missing")],
+                error=(400, "unregistered_dataset_graph"))
+            run(url, " " * (1024 * 1024), [(default, "urn:one")], "direct", (413, "request_too_large"))
+            run(url, select, mode="form", in_url=[(default, "urn:one")],
+                error=(400, "protocol_parameters"))
+            run(url, "CLEAR ALL", [(named, "urn:one")], "direct", (400, "unsupported_dataset"),
+                content=update_media)
+            run(url, "CLEAR ALL", [(default, "urn:one")], "form", (400, "unsupported_dataset"),
+                content="update")
+            run(url, "SELECT {", [(default, "urn:one")], error=(400, "invalid_sparql"))
+            assert values(run(url, select), "s") == ["urn:default"]
+            assert values(run(url, names), "g") == [
+                "https://example.test/local", "urn:empty", "urn:encoded%2Fname", "urn:one", "urn:two"]
+            # Ordinary writes still work and do not change the selection policy.
+            client = Client(url)
+            client.update("INSERT DATA { <urn:writer> <urn:changed> <urn:yes> }")
+            assert client.query("ASK { <urn:writer> <urn:changed> <urn:yes> }") is True
+    with serving(binary, db, False, dataset=True) as url:
+        assert run(url, "ASK { <urn:b> <urn:p> <urn:o> }", [(default, "urn:two")])["boolean"] is True
+    print("SPARQL protocol dataset selection passed in eager and disk reads")
+
+
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table
     dataset = directory / "dataset"
@@ -1387,6 +1496,7 @@ if __name__ == "__main__":
         client_cancellation(args.binary.resolve(), Path(temp))
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
+        sparql_protocol_datasets(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))

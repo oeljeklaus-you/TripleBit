@@ -17,15 +17,18 @@ from w3c_graph_store import CNT, HT, MF, headers
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 STATUS_CLASSES = {"StatusCode2xx": 2, "StatusCode3xx": 3, "StatusCode4xx": 4}
-DATASET_SELECTION = "successful requests with protocol-selected datasets are not supported"
 EXCLUDED = {
+    "query_post_form": "this form POST puts the graph selector in the URL, not in the form body",
     **dict.fromkeys((
-        "query_post_form", "query_dataset_default_graphs_get", "query_dataset_default_graphs_post",
+        "query_dataset_default_graphs_get", "query_dataset_default_graphs_post",
         "query_dataset_named_graphs_post", "query_dataset_named_graphs_get", "query_dataset_full",
         "query_multiple_dataset", "query_get", "query_content_type_select", "query_content_type_ask",
-        "query_content_type_describe", "query_content_type_construct", "update_dataset_default_graph",
+        "query_content_type_describe", "query_content_type_construct",
+    ), "requires provisioning the manifest's graph fixtures as locally registered IRIs"),
+    **dict.fromkeys((
+        "update_dataset_default_graph",
         "update_dataset_default_graphs", "update_dataset_named_graphs", "update_dataset_full",
-    ), DATASET_SELECTION),
+    ), "protocol dataset selectors are not supported for updates"),
     "update_base_uri": "the service does not supply an implicit base for relative IRIs",
     "bad_update_dataset_conflict": "the dataset parameter is rejected before conflict validation",
 }

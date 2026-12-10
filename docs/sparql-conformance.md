@@ -91,13 +91,16 @@ expected ASK result. Covered cases include direct POST queries, form and
 direct POST updates, and rejection of invalid methods, duplicate
 operations, missing or incorrect media types, non-UTF-8 bodies and bad
 syntax. The separate [HTTP regressions](../tests/http_service.py) exercise
-successful GET and form queries without protocol dataset parameters.
+local dataset selection using GET, direct POST and form POST, with eager and
+disk managed reads. They check repeated selectors, default-graph merge,
+named-graph scope, and protocol precedence over textual dataset clauses.
 
-The 18 exclusions are explicit: 16 require successful dataset selection
-via protocol URI parameters, one requires an implicit service base IRI,
-and one specifically tests conflicts with a dataset parameter that this
-endpoint rejects outright. None is counted as passing. The local endpoint
-does not fetch RDF from protocol dataset URIs.
+The 18 pinned sequences still excluded are not counted as passing. Twelve
+query sequences need a separate fixture mapping for their dataset URIs and
+formats or use selectors in the URL of a form POST. Four sequences use
+update dataset selectors, one requires an implicit service base IRI, and
+one tests conflicts with an update dataset selector refused by this endpoint.
+The local endpoint does not fetch RDF from dataset parameter IRIs.
 
 ## Cross-engine format checks (L2)
 

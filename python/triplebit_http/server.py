@@ -41,6 +41,8 @@ def engine_problem(message):
         return Problem(409, "conflict", "snapshot changed during update")
     if message in ("query cancelled", "query timed out"):
         return Problem(504, "timeout", "query exceeded its time budget")
+    if message == "unregistered protocol dataset graph":
+        return Problem(400, "unregistered_dataset_graph", "dataset selection requires locally registered graphs")
     if message == "HTTP result exceeds 16 MiB":
         return Problem(413, "result_too_large", "result exceeds 16 MiB")
     if "budget exceeded" in message or "exceeds its parser workspace" in message:
@@ -52,7 +54,11 @@ MAX_REQUEST_BYTES = 1024 * 1024
 READINESS_TIMEOUT_SECONDS = 2
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
-_DATASET_PARAMETERS = {"default-graph-uri", "named-graph-uri", "using-graph-uri", "using-named-graph-uri"}
+_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+_IRI_FORBIDDEN = '<>"{}|^`\\'
+_QUERY_DATASET_PARAMETERS = ("default-graph-uri", "named-graph-uri")
+_UPDATE_DATASET_PARAMETERS = ("using-graph-uri", "using-named-graph-uri")
+_MAX_QUERY_GRAPHS = 16
 
 
 def parse_protocol_parameters(text):
@@ -65,9 +71,28 @@ def parse_protocol_parameters(text):
         raise Problem(400, "encoding", "expected UTF-8 in request parameters") from None
     except ValueError:
         raise Problem(400, "protocol_parameters", "invalid protocol parameters") from None
-    if any(name in _DATASET_PARAMETERS for name, _ in parameters):
-        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported")
-    return [(name, value) for name, value in parameters if name in ("query", "update")]
+    if any(name in _UPDATE_DATASET_PARAMETERS for name, _ in parameters):
+        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
+    return ([(name, value) for name, value in parameters if name in ("query", "update")],
+            [(name, value) for name, value in parameters if name in _QUERY_DATASET_PARAMETERS])
+
+
+def scoped_query_frame(selectors, body):
+    if len(selectors) > _MAX_QUERY_GRAPHS:
+        raise Problem(400, "dataset_parameters", "expected at most 16 graph selectors")
+    defaults, named = {}, {}
+    for key, value in selectors:
+        # URI values are RDF names, never paths, fetch targets or SPARQL text.
+        encoded = value.encode("utf-8")
+        if (len(encoded) > 2048 or not _IRI_SCHEME.match(value)
+                or any(c.isspace() or ord(c) <= 32 or ord(c) == 127 or c in _IRI_FORBIDDEN for c in value)):
+            raise Problem(400, "dataset_parameters", "expected an absolute graph IRI up to 2048 bytes")
+        (defaults if key == "default-graph-uri" else named)[encoded] = None
+    frame = (f"{len(defaults)} {len(named)}\n".encode("ascii")
+             + b"".join(iri + b"\n" for iri in (*defaults, *named)) + body)
+    if len(frame) > MAX_REQUEST_BYTES:
+        raise Problem(413, "request_too_large", "request and dataset selection exceed 1 MiB")
+    return frame
 
 
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/shortest-path": "dataset-shortest-path"}
@@ -80,7 +105,6 @@ WORKBENCH_ROUTES = {
 WORKBENCH_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
-_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _BLANK = re.compile(r"_:[^\s<>\x00-\x1f\x7f]{1,2046}")
 _MAX_TRAVERSAL_PREDICATES = 8
 
@@ -465,7 +489,7 @@ class Endpoint(HTTPServer):
     def release_writer(self):
         self._write_slots.release()
 
-    def execute(self, update, body, output, query_id=None):
+    def execute(self, update, body, output, query_id=None, *, scoped=False):
         control = None
         if query_id is not None:
             if update or not QUERY_ID.fullmatch(query_id):
@@ -477,7 +501,7 @@ class Endpoint(HTTPServer):
                 self._queries[query_id] = control
         try:
             pool = self._write_engine if update and self._write_engine is not None else self._engines
-            return pool.submit(self._dispatch, update, body, output, control).result()
+            return pool.submit(self._dispatch, update, body, output, control, scoped).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -615,15 +639,17 @@ class Endpoint(HTTPServer):
                 queries.append({"id": query_id, "state": state, "elapsed_ms": elapsed_ms})
             return queries
 
-    def _dispatch(self, update, body, output, control):
+    def _dispatch(self, update, body, output, control, scoped):
         if update:
             with self._writers:
                 return self._execute(update, body, output, None)
         if control is not None:
             control.start()
+        if scoped:
+            return self._execute(False, body, output, control, scoped=True)
         return self._execute(update, body, output, control)
 
-    def _execute(self, update, body, output, control):
+    def _execute(self, update, body, output, control, *, scoped=False):
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.
         owner = get_ident()
         with self._child_lock:
@@ -641,7 +667,8 @@ class Endpoint(HTTPServer):
         if control is not None:
             control.attach(child)
         try:
-            child.stdin.write((b"U " if update else b"Q ") + str(len(body)).encode() + b"\n")
+            opcode = b"U" if update else (b"D" if scoped else b"Q")
+            child.stdin.write(opcode + b" " + str(len(body)).encode() + b"\n")
             child.stdin.write(body)
             child.stdin.flush()
             header = child.stdout.readline(192)
@@ -910,12 +937,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.release_writer()
             self.server.metrics.record(time.monotonic() - started, status)
 
-    def sparql_execute(self, update, body):
+    def sparql_execute(self, update, body, selectors=()):
+        if selectors:
+            if update or not self.server.dataset:
+                raise Problem(400, "unsupported_dataset", "protocol selection is only supported for managed reads")
+            body = scoped_query_frame(selectors, body)
         query_id = self.headers.get("X-TripleBit-Query-ID")
         if not update and query_id is None:
             query_id = uuid4().hex
         with tempfile.TemporaryFile() as output:
-            media = self.server.execute(update, body, output, query_id)
+            if selectors:
+                media = self.server.execute(False, body, output, query_id, scoped=True)
+            else:
+                media = self.server.execute(update, body, output, query_id)
             status = 204 if update else 200
             if media:
                 selected = preferred_type(",".join(self.headers.get_all("Accept") or []), media)
@@ -977,14 +1011,14 @@ class Handler(BaseHTTPRequestHandler):
             started, status, admitted = time.monotonic(), 500, False
             try:
                 self.check_origin()
-                operations = parse_protocol_parameters(parsed.query)
+                operations, selectors = parse_protocol_parameters(parsed.query)
                 if len(operations) != 1 or operations[0][0] != "query" or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query parameter for GET")
                 admitted = self.server.admission.acquire(blocking=False)
                 if not admitted:
                     self.server.metrics.reject_connection()
                     raise Problem(503, "busy", "service queue is full")
-                status = self.sparql_execute(False, operations[0][1].encode("utf-8"))
+                status = self.sparql_execute(False, operations[0][1].encode("utf-8"), selectors)
             except Problem as error:
                 status = error.status
                 self.problem(error)
@@ -1126,7 +1160,8 @@ class Handler(BaseHTTPRequestHandler):
             self.check_origin()
             if parsed.path != "/v1/sparql":
                 raise Problem(404, "not_found", "unknown endpoint")
-            if parse_protocol_parameters(parsed.query):
+            operations, selectors = parse_protocol_parameters(parsed.query)
+            if operations:
                 raise Problem(400, "protocol_parameters", "POST operation must be in the request body")
             media = self.headers.get_content_type()
             form = media == "application/x-www-form-urlencoded"
@@ -1136,7 +1171,11 @@ class Handler(BaseHTTPRequestHandler):
             if charset not in (None, "utf-8", "utf8"):
                 raise Problem(400, "encoding", "expected UTF-8")
             update = None if form else media == "application/sparql-update"
+            if form and selectors:
+                raise Problem(400, "protocol_parameters", "form dataset selection must be in the request body")
             if update:
+                if selectors:
+                    raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
                 if not self.server.updates:
                     raise Problem(403, "read_only", "updates are disabled")
                 writer = self.server.admit_writer()
@@ -1150,16 +1189,18 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
             if form:
-                operations = parse_protocol_parameters(text)
+                operations, selectors = parse_protocol_parameters(text)
                 if len(operations) != 1 or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
                 update = operations[0][0] == "update"
                 if update:
+                    if selectors:
+                        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
                     if not self.server.updates:
                         raise Problem(403, "read_only", "updates are disabled")
                     writer = self.server.admit_writer()
                 body = operations[0][1].encode("utf-8")
-            status = self.sparql_execute(update, body)
+            status = self.sparql_execute(update, body, selectors)
         except Problem as err:
             status = err.status
             # A refused form update may have reserved a general slot

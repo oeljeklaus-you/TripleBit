@@ -118,12 +118,22 @@ Standard GET requests with one `query` parameter and
 parameter are also accepted for SPARQL client interoperability.
 Duplicate or mixed operation parameters and malformed percent escapes
 return 400 `protocol_parameters`; invalid UTF-8 returns 400 `encoding`.
-Protocol-level `default-graph-uri`, `named-graph-uri` and the two
-`using-*-uri` parameters are not supported: the service returns 400
-`unsupported_dataset` without executing the request. For graph scoping,
-use supported SPARQL dataset clauses over locally registered graphs or
-Graph Store. Unknown client extensions, such as RDF4J's inference hint,
-do not enable extra behavior.
+On a managed endpoint, a read may use repeatable `default-graph-uri` and
+`named-graph-uri` parameters. Put them in the URL for GET or direct POST,
+or in the form body for URL-encoded POST. Names must be absolute IRIs already
+registered in the same managed dataset; they are never fetched or read as
+files. The request accepts up to 16 selectors of up to 2048 bytes each.
+When supplied, these parameters replace the query's `FROM`/`FROM NAMED`
+selection, in accordance with [SPARQL 1.1 Protocol §2.1.4](https://www.w3.org/TR/sparql11-protocol/#query-dataset).
+The selected default graphs are merged without duplicate triples. If only
+named graphs are supplied, the default graph is empty; if only default
+sources are supplied, no named graphs are visible. Without selectors the
+query behaves as before. Malformed selectors return 400 `dataset_parameters`;
+an unregistered name returns 400 `unregistered_dataset_graph`.
+A standalone snapshot or update cannot use these protocol selectors, and
+`using-graph-uri`/`using-named-graph-uri` still return 400
+`unsupported_dataset` without executing an update. Unknown extensions
+such as RDF4J's inference hint do not enable extra behavior.
 CI runs the unmodified RDF4J 5.3.2 `SPARQLRepository` client against this
 endpoint, including two named-graph writes, a cross-graph join and replacement
 of one graph while checking that the other remains intact.

@@ -68,6 +68,10 @@ TriG. Local [single named-graph export](query-language.md#query-a-managed-datase
 also covers Turtle and optional RDF/XML or JSON-LD. The legacy default and
 HTTP limits are unchanged.
 
+Managed [SPARQL HTTP queries](http.md#protocol-v1) can now select registered
+default and named graphs through protocol parameters. The local read path
+does not fetch IRIs; update-side selectors and standalone mode remain excluded.
+
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.
 It measures rather than changes the existing durable publication path. HTTP

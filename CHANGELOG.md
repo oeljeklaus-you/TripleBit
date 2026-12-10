@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let managed SPARQL HTTP reads select locally registered default and named
+  graphs using protocol URI parameters over GET, direct POST or form POST.
+  The endpoint still never fetches RDF from those IRIs.
+
 - Exercise the actual source-only C++ write admission wrapper in the matched
   contention benchmark. Report end-to-end write latency, admission wait and
   native commit duration separately. The wrapper remains opt-in.

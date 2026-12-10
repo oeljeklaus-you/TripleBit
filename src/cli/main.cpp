@@ -1091,13 +1091,56 @@ void dataset_export(int argc, char** argv) {
     if (!std::cout) throw std::runtime_error("output write failed");
 }
 
+struct ProtocolDataset {
+    std::vector<std::string> defaults, named;
+
+    explicit ProtocolDataset(std::istream& input) {
+        constexpr std::size_t max_graphs = 16, max_iri_bytes = 2048;
+        const auto malformed = [] { return std::invalid_argument("invalid protocol dataset frame"); };
+        std::string line;
+        if (!std::getline(input, line) || line.size() > 8) throw malformed();
+        std::istringstream counts(line);
+        std::size_t n_default, n_named;
+        char extra;
+        if (!(counts >> n_default >> n_named) || counts >> extra ||
+            n_default > max_graphs || n_named > max_graphs ||
+            n_default + n_named == 0 || n_default + n_named > max_graphs)
+            throw malformed();
+        const auto read_names = [&](std::size_t n, std::vector<std::string>& names) {
+            for (std::size_t i = 0; i < n; ++i) {
+                if (!std::getline(input, line) || line.size() > max_iri_bytes ||
+                    triplebit::detail::iri_scheme(line).empty() ||
+                    line.find_first_of("<>\"{}|^\x60\\") != std::string::npos ||
+                    std::any_of(line.begin(), line.end(), [](unsigned char c) { return c <= 32 || c == 127; }))
+                    throw malformed();
+                const auto name = "<" + line + ">";
+                if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+            }
+        };
+        read_names(n_default, defaults);
+        read_names(n_named, named);
+    }
+
+    void select(const triplebit::Dataset& snapshot, triplebit::Query& query) && {
+        // Match locally registered names against this same pinned snapshot.
+        // Protocol IRIs are never resolved as files or network locations.
+        std::set<std::string_view> missing(defaults.begin(), defaults.end());
+        missing.insert(named.begin(), named.end());
+        snapshot.visit_graphs([&](std::string_view name, const triplebit::Store&) { missing.erase(name); });
+        if (!missing.empty()) throw std::invalid_argument("unregistered protocol dataset graph");
+        // SPARQL 1.1 Protocol 2.1.4: both textual clauses are replaced.
+        query.from_graphs = std::move(defaults);
+        query.from_named = std::move(named);
+    }
+};
+
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
-        if (header.size() < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U'))
+        if (header.size() < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U' && header[0] != 'D'))
             throw std::runtime_error("invalid worker frame");
         const auto length = std::string_view(header).substr(2);
         const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024, "invalid worker request size");
@@ -1116,13 +1159,19 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     triplebit::Store::sparql_update(path, request, options.memory);
                 }
             } else {
-                const auto query = triplebit::parse_query(request);
+                std::optional<ProtocolDataset> selection;
+                if (header[0] == 'D') {
+                    if (!managed) throw std::invalid_argument("protocol dataset selection requires managed reads");
+                    selection.emplace(request);
+                }
+                auto query = triplebit::parse_query(request);
                 std::optional<triplebit::Dataset> dataset;
                 if (!managed) dataset.emplace(reader->view());
                 else if (!options.graph_workspace) dataset.emplace(triplebit::DatasetStore::open(path));
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     if (!dataset)
                         dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
+                    if (selection) std::move(*selection).select(*dataset, query);
                     result = protocol_query(*dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
                         output.append(part);
