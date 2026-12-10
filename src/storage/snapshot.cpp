@@ -2914,6 +2914,17 @@ Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& 
     return graph;
 }
 
+std::size_t save_dataset_graph_statistics(const std::filesystem::path& root, const DatasetGraph& entry,
+                                          bool vacuumable, int parent_fd) {
+    const auto base = dataset_base(root, entry);
+    auto journal = dataset_journal(root, entry, 0);
+    const auto graph = Snapshot::recover(base, journal, Snapshot::Access::Query);
+    scope_dataset_statistics(journal, entry);
+    return Snapshot::save_statistics(
+        base, graph, journal, parent_fd,
+        vacuumable ? identity_generation(entry.identity) : std::string{});
+}
+
 Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry) {
     const auto base = dataset_base(root, entry);
     auto graph = Snapshot::read(base, Snapshot::Access::Query);
@@ -3254,18 +3265,29 @@ std::size_t DatasetStore::analyze(const std::filesystem::path& directory) {
     const auto head = detail::read_pinned_dataset(root, reader);
     std::size_t total = 0;
     for (const auto& [name, entry] : head.graphs) {
-        const auto base = detail::dataset_base(root, entry);
-        auto journal = detail::dataset_journal(root, entry, 0);
-        const auto graph = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query);
-        detail::scope_dataset_statistics(journal, entry);
-        const auto count = detail::Snapshot::save_statistics(
-            base, graph, journal, lock.parent_fd(),
-            head.vacuumable ? detail::identity_generation(entry.identity) : std::string{});
+        const auto count = detail::save_dataset_graph_statistics(root, entry, head.vacuumable, lock.parent_fd());
         if (count > std::numeric_limits<std::size_t>::max() - total)
             throw std::length_error("dataset predicate statistics count overflow");
         total += count;
     }
     return total;
+}
+
+DatasetStore::AnalyzeGraphResult DatasetStore::analyze_graph(const std::filesystem::path& directory,
+                                                                 std::string_view graph,
+                                                                 std::optional<std::string_view> expected_version) {
+    const auto root = std::filesystem::canonical(directory);
+    // Keep the same lock order as whole-dataset analyze: the catalog cannot
+    // change between computing the statistics and publishing the sidecar.
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for analysis");
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    const auto count = detail::save_dataset_graph_statistics(root, found->second, head.vacuumable, lock.parent_fd());
+    return {std::move(head.id), count};
 }
 
 std::size_t DatasetStore::verify(const std::filesystem::path& directory) {

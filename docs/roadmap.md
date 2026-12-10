@@ -86,7 +86,8 @@ can also fill the named-graph IRI from that paginated directory.
 For P3 diagnosis, [single-graph verification](operations.md#managed-datasets)
 checks a selected snapshot, index and WAL without opening unrelated graph
 payloads. It can require a specific catalog version; restore still requires
-whole-dataset verification.
+whole-dataset verification. [Scoped planner statistics refresh](operations.md#managed-datasets)
+updates just one graph's estimates without changing the catalog version.
 
 P2's [versioned single-graph exploration](graph-exploration.md#continue-exploration-on-one-committed-dataset)
 avoids opening other graphs' indexes and WAL without relaxing the

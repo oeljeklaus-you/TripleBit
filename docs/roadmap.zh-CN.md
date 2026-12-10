@@ -53,7 +53,7 @@ P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可�
 [Python SDK](http.md#protocol-v1)和 [Java SDK](../sdk/java/README.md#query-with-an-explicit-graph-scope)可直接指定只读图范围，无需手动拼接 URL。显式创建 Java `ReadDataset` 时至少要选一张图，否则不会发起查询。
 [托管库图目录](http.md#managed-graph-catalog)通过 HTTP、CLI、Python SDK 和 Java SDK 返回已登记的图名，也列出已登记的空图。翻页绑定同一目录版本，变更后提示从第一页重查。[本机工作台](http.md#local-graph-workbench)可直接从目录选择命名图，也可继续手输 IRI。显式按协议选图时，eager 和 disk 都只打开选中的图；不传选图参数时保持原读法。
 
-P3 补了[单图完整性检查](operations.md#managed-datasets)：核验所选图的快照、索引和 WAL，不打开其他图的数据；可指定目录版本。恢复验收仍须查整库。
+P3 补了[单图完整性检查](operations.md#managed-datasets)：核验所选图的快照、索引和 WAL，不打开其他图的数据；可指定目录版本。恢复验收仍须查整库。也可[只刷新单图的优化器统计](operations.md#managed-datasets)，不更新目录或 RDF 数据。
 
 P2 的[单图探索](graph-exploration.md#continue-exploration-on-one-committed-dataset)仅打开所选图的索引和 WAL，仍校验整个提交版本。[回环对照样本](benchmarks/p2-single-graph-exploration.md)逐条比较了结果并测量了耗时。
 

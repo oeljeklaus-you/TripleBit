@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Refresh one managed graph's planner statistics with `dataset-analyze --graph`,
+  optionally pinning the catalog version. This replaces only an advisory
+  statistics sidecar and does not publish a new catalog.
+
 - Verify one managed graph's committed snapshot, index and WAL with
   `dataset-verify --graph`. Scoped checks can require a catalog version and
   do not open unrelated graph payloads. The whole-dataset command is unchanged.

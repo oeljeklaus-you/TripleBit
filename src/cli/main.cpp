@@ -40,7 +40,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-analyze <dataset-dir>\n"
+        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-verify <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph <absolute-IRI> (turtle only)] [--graph-memory-mib <N>]\n"
@@ -668,6 +668,23 @@ void json_graph_name(std::ostream& out, std::string_view name) {
     if (value.kind != triplebit::detail::RdfKind::Iri)
         throw std::runtime_error("invalid named graph in catalog");
     json_string(out, triplebit::detail::unescape(value.lexical, std::pmr::get_default_resource()));
+}
+
+// Local graph maintenance accepts the same scope and optional pinned version.
+std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_scope(int argc, char* argv[]) {
+    if ((argc != 5 && argc != 7) || std::string_view(argv[3]) != "--graph")
+        throw std::invalid_argument("expected --graph DEFAULT or a named IRI, optionally with --expect-version");
+    std::string_view name(argv[4]);
+    if (name == "DEFAULT") name = {};
+    else if (triplebit::detail::rdf_value(name).kind != triplebit::detail::RdfKind::Iri)
+        throw std::invalid_argument("expected DEFAULT or a named graph IRI");
+    std::optional<std::string_view> expected;
+    if (argc == 7) {
+        if (std::string_view(argv[5]) != "--expect-version" || !*argv[6])
+            throw std::invalid_argument("expected --expect-version and a nonempty catalog version");
+        expected = argv[6];
+    }
+    return {name, expected};
 }
 
 void print_graph_page(int argc, char* argv[]) {
@@ -1363,26 +1380,27 @@ int main(int argc, char** argv) {
             for (const auto& graph : graphs)
                 std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
                           << graph.triples << '\t' << graph.wal_segments << '\n';
-        } else if (command == "dataset-analyze" && argc == 3) {
-            const auto count = triplebit::DatasetStore::analyze(argv[2]);
-            std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
+        } else if (command == "dataset-analyze" && argc >= 3) {
+            if (argc == 3) {
+                const auto count = triplebit::DatasetStore::analyze(argv[2]);
+                std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
+            } else {
+                const auto [name, expected] = graph_maintenance_scope(argc, argv);
+                const auto [version, predicates] = triplebit::DatasetStore::analyze_graph(argv[2], name, expected);
+                std::ostringstream result;
+                result << "{\"status\":\"analyzed\",\"scope\":\"single_graph\",\"version\":";
+                json_string(result, version);
+                result << ",\"graph\":";
+                json_graph_name(result, name);
+                result << ",\"predicates\":" << predicates;
+                std::cout << result.str() << "}\n";
+            }
         } else if (command == "dataset-verify" && argc >= 3) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::verify(argv[2]);
                 std::cout << "verified\t" << count << " graphs\n";
             } else {
-                if ((argc != 5 && argc != 7) || std::string_view(argv[3]) != "--graph")
-                    throw std::invalid_argument("expected --graph DEFAULT or a named IRI, optionally with --expect-version");
-                std::string_view name(argv[4]);
-                if (name == "DEFAULT") name = {};
-                else if (triplebit::detail::rdf_value(name).kind != triplebit::detail::RdfKind::Iri)
-                    throw std::invalid_argument("expected DEFAULT or a named graph IRI");
-                std::optional<std::string_view> expected;
-                if (argc == 7) {
-                    if (std::string_view(argv[5]) != "--expect-version" || !*argv[6])
-                        throw std::invalid_argument("expected --expect-version and a nonempty catalog version");
-                    expected = argv[6];
-                }
+                const auto [name, expected] = graph_maintenance_scope(argc, argv);
                 const auto version = triplebit::DatasetStore::verify_graph(argv[2], name, expected);
                 std::ostringstream result;
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"version\":";

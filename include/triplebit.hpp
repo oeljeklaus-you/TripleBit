@@ -570,6 +570,14 @@ public:
     // Update optional planner statistics for each committed graph. Returns
     // the sum of per-graph predicate counts; does not publish a new catalog.
     static std::size_t analyze(const std::filesystem::path& directory);
+    struct AnalyzeGraphResult {
+        std::string version;
+        std::size_t predicates;
+    };
+    // Refresh only one graph's statistics sidecar from one committed catalog.
+    // Pass empty for default or <iri>. A stale catalog writes no sidecar.
+    static AnalyzeGraphResult analyze_graph(const std::filesystem::path& directory, std::string_view graph,
+                                            std::optional<std::string_view> expected_version = {});
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);

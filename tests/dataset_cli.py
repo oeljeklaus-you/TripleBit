@@ -122,8 +122,98 @@ def verify_one_graph(binary, root):
     print("Single-graph verification pins the catalog and checks only the selected snapshot and WAL")
 
 
+def analyze_one_graph(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code:
+            assert not result.stdout, (args, result.stdout)
+        return result
+
+    def files():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    def version():
+        return json.loads(call("dataset-list", "--json").stdout)["version"]
+
+    def report(token, graph, predicates):
+        return {"status": "analyzed", "scope": "single_graph", "version": token,
+                "graph": graph, "predicates": predicates}
+
+    iri = "https://example.test/stats%2F+&x#北京"
+    named = f"<{iri}>"
+    args = ("dataset-analyze", "--graph", named)
+    call("dataset-create")
+    default_base, = root.glob("graph-*.tb")
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {named}")
+    target, = set(root.glob("graph-*.tb")) - {default_base}
+    call("dataset-update", "-", sparql=f"""CREATE GRAPH <urn:empty>;
+        INSERT DATA {{ <urn:d> <urn:p> <urn:default> .
+        GRAPH {named} {{ <urn:s> <urn:p> <urn:o> . <urn:t> <urn:p> <urn:o> }} }}""")
+    first = version()
+    before = files()
+    query = f"SELECT ?s ?o {{ GRAPH {named} {{ ?s <urn:p> ?o }} }} ORDER BY ?s"
+    rows = call("dataset-query", "-", sparql=query).stdout
+    assert rows == "<urn:s>\t<urn:o>\n<urn:t>\t<urn:o>\n"
+
+    call("dataset-analyze", "--graph", "<urn:unknown>", code=1)
+    call("dataset-analyze", "--graph", "relative", code=1)
+    call("dataset-analyze", "--expect-version", first, code=1)
+    call(*args, "--expect-version", "", code=1)
+    call(*args, "--graph", "DEFAULT", code=1)
+    assert files() == before
+
+    # The scoped operation writes just the selected sidecar, even when the
+    # unrelated default graph payload cannot be opened.
+    hidden = default_base.with_suffix(".held")
+    default_base.rename(hidden)
+    try:
+        assert json.loads(call(*args, "--expect-version", first).stdout) == report(first, iri, 1)
+    finally:
+        hidden.rename(default_base)
+    after = files()
+    sidecar = target.name + ".stats"
+    assert set(after) - set(before) == {sidecar}
+    assert {k: after[k] for k in before} == before
+    assert version() == first
+    assert call("dataset-query", "-", sparql=query).stdout == rows
+
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {named} {{ <urn:z> <urn:new> <urn:o> }} }}")
+    second = version()
+    assert second != first
+    newer_files = files()
+    assert newer_files[sidecar] == after[sidecar]
+    missing = target.with_suffix(".held")
+    target.rename(missing)
+    try:
+        assert "dataset changed" in call(*args, "--expect-version", first, code=4).stderr
+        call(*args, "--expect-version", second, code=1)
+    finally:
+        missing.rename(target)
+    assert files() == newer_files
+    assert json.loads(call(*args, "--expect-version", second).stdout) == report(second, iri, 2)
+    refreshed = files()
+    assert refreshed[sidecar] != newer_files[sidecar]
+    assert {k: v for k, v in refreshed.items() if k != sidecar} == {
+        k: v for k, v in newer_files.items() if k != sidecar}
+    assert call("dataset-query", "-", sparql=query).stdout == rows
+    # The explain CLI shows predicate estimates for simple default-graph
+    # queries, but cannot expose them in the general GRAPH algebra plan.
+    plain = "SELECT ?s ?o { ?s <urn:p> ?o }"
+    assert "distinct_subjects=" not in call("dataset-explain", "-", sparql=plain).stdout
+    assert json.loads(call("dataset-analyze", "--graph", "DEFAULT").stdout) == report(second, None, 1)
+    assert "distinct_subjects=1" in call("dataset-explain", "-", sparql=plain).stdout
+    assert json.loads(call("dataset-analyze", "--graph", "<urn:empty>").stdout) == report(second, "urn:empty", 0)
+    assert call("dataset-analyze").stdout == "analyzed\t3 graph-predicate pairs\n"
+    assert (root / sidecar).read_bytes() == refreshed[sidecar]
+    assert version() == second
+    print("Single-graph analyze refreshes only the pinned graph's planner statistics")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
         verify_one_graph(binary, Path(temp) / "verify")
+        analyze_one_graph(binary, Path(temp) / "analyze")

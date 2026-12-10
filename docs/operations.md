@@ -199,6 +199,23 @@ with no flags keeps its original text output. A successful single-graph
 check is not a healthy dataset or verified backup; keep the whole-dataset
 check for restore and cutover.
 
+To refresh the query planner's estimates for a graph after changing its data,
+without opening other graphs, run:
+
+```sh
+bin/triplebit dataset-analyze data/managed --graph '<urn:orders>'
+bin/triplebit dataset-analyze data/managed --graph DEFAULT --expect-version '<catalog token>'
+```
+
+Scoped success returns JSON with `status: analyzed`, `scope: single_graph`,
+`version`, the raw `graph` IRI (or null), and the number of `predicates`.
+A stale expected version exits 4 before any sidecar changes; a failed analysis
+returns no success record. This replaces only the chosen graph's advisory
+planner statistics, not RDF data or the committed catalog. It waits for data
+writers and blocks new data writes for the duration, just like the legacy
+whole-dataset command. Budget working memory for the selected graph; this
+is not a bounded-memory inspection or an integrity check.
+
 Preflight verification requires a managed backup, not a live catalog. It
 validates the backup catalog and each referenced snapshot and index, including
 empty graphs. It reports the graph count without creating a staging or destination

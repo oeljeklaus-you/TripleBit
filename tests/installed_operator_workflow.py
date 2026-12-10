@@ -56,6 +56,12 @@ def workflow(binary, launcher, root):
     assert checked == {"status": "verified", "scope": "single_graph", "version": catalog["version"],
                        "graph": "urn:links"}
     print("Installed operator verifies one graph on a pinned catalog")
+    analyzed = json.loads(run("dataset-analyze", restored, "--graph", "<urn:links>",
+                              "--expect-version", catalog["version"])[0])
+    assert analyzed == {"status": "analyzed", "scope": "single_graph", "version": catalog["version"],
+                        "graph": "urn:links", "predicates": 1}
+    assert json.loads(run("dataset-list", restored, "--json")[0]) == catalog
+    print("Installed operator refreshes planner statistics for just one graph")
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 
