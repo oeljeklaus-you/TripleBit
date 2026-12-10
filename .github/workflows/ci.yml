@@ -226,6 +226,21 @@ jobs:
           SUMS
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
             --baseline-source 7318cd2f3ab1e4804485cfa5b0ca052356bf860c --candidate-source "$GITHUB_SHA"
+      - name: Rehearse managed upgrade from the published v0.3.0 artifacts
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          baseline="$RUNNER_TEMP/triplebit-v0.3.0"
+          mkdir -p "$baseline"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.3.0"
+          for asset in TripleBit-0.3.0-linux-x86_64.tar.gz triplebit_http-0.3.0-py3-none-any.whl; do
+            curl -fsSL --retry 3 "$release/$asset" -o "$baseline/$asset"
+          done
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          d0e359eb9759e7f1ac74918d8ded15ab5413749787ec04cb1281ad493d2911bd  TripleBit-0.3.0-linux-x86_64.tar.gz
+          cd892a1201689f88f23fd6eca5e321515cb834a1581017aef62f0d023116a194  triplebit_http-0.3.0-py3-none-any.whl
+          SUMS
+          python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
+            --baseline-source 6a424db39a76d21ee815705dd5536e838f6c4769 --candidate-source "$GITHUB_SHA"
       - name: Verify installed release wheel with and without the RDF extra
         run: |
           dist="$GITHUB_WORKSPACE/dist/first"

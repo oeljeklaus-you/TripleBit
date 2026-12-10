@@ -44,19 +44,26 @@ HTTP measures only the released wrapper, with a 1,000-edge limit.
 
 The experimental worker is a separate, read-only process. The loopback service
 keeps an index warm without changing the CLI's default storage path. The
-feature is off unless both worker and predicate are configured:
+feature is off unless both worker and predicate are configured. From the
+v0.4.0 source tree, build the worker and start a read-only server on a small
+sample dataset. The release archive and SDK do not install the worker.
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile \
-  build/triplebit build/memory_probe build/memory_worker
-PYTHONPATH=python python3 -m triplebit_http.server "$work/patents" \
+  build/triplebit build/memory_worker
+demo="$(mktemp -d)"
+build/triplebit dataset-create "$demo/graph"
+printf '%s\n' 'INSERT DATA { <urn:alice> <urn:knows> <urn:bob> .
+  <urn:bob> <urn:knows> <urn:carol> . }' |
+  build/triplebit dataset-update "$demo/graph" -
+PYTHONPATH=python python3 -m triplebit_http.server "$demo/graph" \
   --dataset --binary build/triplebit --port 0 \
   --memory-explorer build/memory_worker \
-  --memory-explorer-predicate urn:snap:patent:cites --memory-explorer-mib 256
+  --memory-explorer-predicate urn:knows --memory-explorer-mib 256
 ~~~
 
 Open the printed loopback URL at /workbench. Choose Shortest path, Default
-graph, and the explicit configured predicate. The response identifies the
+graph, and predicate `urn:knows`; use `urn:alice` and `urn:carol` as endpoints. The response identifies the
 route via X-TripleBit-Exploration-Backend. The index budget caps the index
 allocation, not all process memory. The existing HTTP admission, versioning,
 result size and query time budgets still apply.
@@ -82,6 +89,7 @@ helper. This remains opt-in and limited to shortest paths for the configured
 predicate in the default graph.
 
 ~~~sh
+make -j4 -f Makefile -f experiments/memory/Makefile build/memory_probe
 PYTHONPATH=python python3 experiments/memory/http_worker_test.py \
   build/triplebit build/memory_probe build/memory_worker
 PYTHONPATH=python python3 experiments/memory/version_switch_test.py \

@@ -2,7 +2,7 @@
 from .client import ActiveQuery, Client, ServiceError, Table
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "ActiveQuery", "Client", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "ServiceError", "Table",

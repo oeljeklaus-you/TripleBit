@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.4.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.4.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -11,23 +11,22 @@ remain the authoritative record. The memory-first direction accelerates
 repeated graph reads; it does not turn TripleBit into a volatile cache,
 replace RDF with a key-value model, or require the whole graph to fit in RAM.
 
-- **Available in v0.3.0:** Embedded C++ and CLI, RDF named graphs, documented
+- **Core database:** Embedded C++ and CLI, RDF named graphs, documented
   SPARQL Query/Update coverage, WAL recovery, and verified backup/restore.
   The optional trusted-loopback HTTP workbench, Python and Java SDKs,
   scoped SHACL, and persistent text/vector/hybrid retrieval have
   [documented limits](docs/capability-evidence.md).
-- **Measured prototype, not released:** On 10M patent citation edges, the
+- **Optional memory preview in v0.4.0:** Build the experimental worker from
+  source to accelerate shortest paths for one predicate in the default graph.
+  The index refreshes after a commit without a restart or checkpoint. Queries
+  fall back to disk while it warms; admitted reads keep their original version.
+  The worker is not bundled in the release binaries.
+  [Enable the preview](experiments/memory/README.md#resident-http-traversal-and-version-changes)
+  · [HTTP measurements](docs/benchmarks/m1-resident-http.md)
+- **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
   This is an engine result, not HTTP speed. See [workload and results](docs/benchmarks/memory-traversal.md).
-- **Experimental HTTP integration, not released:** Repeated workbench queries
-  can reuse a version-pinned worker on the supported scope.
-  See [end-to-end evidence](docs/benchmarks/m1-resident-http.md).
-- **Version-safe refresh, not released:** A regular commit now warms a new
-  index without restarting the service or running a checkpoint. Reads use
-  disk while it warms, and admitted reads keep their original version.
-  [Verification](experiments/memory/README.md#resident-http-traversal-and-version-changes)
-  · [Roadmap](docs/roadmap.md#memory-first-delivery-track)
 
 TripleBit follows the Triple Matrix idea from the
 [2013 paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf); the storage

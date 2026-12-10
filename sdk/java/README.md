@@ -1,17 +1,17 @@
 # TripleBit Java SDK
 
-A synchronous Java 17+ client for TripleBit HTTP API v1. Version 0.3.0 connects to TripleBit HTTP API v1. The integration test runs against writable and read-only managed services.
+A synchronous Java 17+ client for TripleBit HTTP API v1. Version 0.4.0 connects to TripleBit HTTP API v1. The integration test runs against writable and read-only managed services.
 
 ## Install
 
-Download `triplebit-client-0.3.0.jar`, `triplebit-client-0.3.0.pom` and
-`SHA256SUMS` from the [v0.3.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.3.0).
+Download `triplebit-client-0.4.0.jar`, `triplebit-client-0.4.0.pom` and
+`SHA256SUMS` from the [v0.4.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.4.0).
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.3.0.jar -DpomFile=triplebit-client-0.3.0.pom
+  -Dfile=triplebit-client-0.4.0.jar -DpomFile=triplebit-client-0.4.0.pom
 ```
 
 ### Install from source
@@ -22,7 +22,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 <dependency>
   <groupId>org.triplebit</groupId>
   <artifactId>triplebit-client</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
 </dependency>
 ```
 

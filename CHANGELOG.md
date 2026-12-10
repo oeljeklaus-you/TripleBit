@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- The opt-in memory traversal helper rebuilds after managed WAL commits and
-  switches versions without a restart. Current reads fall back to disk while
-  warming; admitted old reads can finish and old helpers are reaped on idle.
+- Added a source-built, opt-in in-memory index for shortest-path queries over
+  one configured predicate in the default graph of a managed dataset. It
+  rebuilds after managed WAL commits without a restart or checkpoint. Reads
+  fall back to disk while it warms; admitted old reads finish on their original
+  version. No change to on-disk data or HTTP API v1.
 - Bind the loopback HTTP endpoint without waiting for reverse DNS.
+- The Linux CLI, Python wheel and Java SDK don't bundle the experimental worker.
+  See the [activation instructions](experiments/memory/README.md#resident-http-traversal-and-version-changes).
+  Named graphs and multiple predicates are not yet accelerated by the worker.
+
+中文：新增可选的常驻内存最短路径索引。普通提交后自动预热新版本，期间继续用磁盘查询；
+已开始的查询保留原版本。默认不开启，需从同版本源码构建，仅加速默认图中的一个谓词。
+磁盘格式和 HTTP API v1 不变。
 
 ## 0.3.0
 
