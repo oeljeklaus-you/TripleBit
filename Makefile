@@ -21,6 +21,7 @@ CLI = $(BUILD)/src/cli/main.o
 TESTS = $(BUILD)/tests/engine.o
 RECOVERY_TEST = $(BUILD)/tests/managed_recovery_rounds.o
 CONTENTION_TEST = $(BUILD)/tests/p2_managed_contention.o
+ADMISSION_TEST = $(BUILD)/tests/embedded_graph_write_admission.o
 BENCH = $(BUILD)/tests/benchmark.o
 MATRIX = $(BUILD)/tests/parallel_matrix.o
 VECTORS = $(BUILD)/tests/benchmark_vectors.o
@@ -42,15 +43,19 @@ $(BUILD)/triplebit_recovery_rounds: $(OBJECTS) $(RECOVERY_TEST)
 $(BUILD)/triplebit_contention: $(OBJECTS) $(CONTENTION_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(BUILD)/triplebit_embedded_admission: $(OBJECTS) $(ADMISSION_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-test: $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention
+test: $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission
 	$(BUILD)/triplebit_tests
 	$(BUILD)/triplebit_recovery_rounds
 	$(BUILD)/triplebit_contention --smoke --phases
 	$(BUILD)/triplebit_contention --smoke --admission
+	$(BUILD)/triplebit_embedded_admission
 
 clean:
 	rm -rf $(BUILD)
@@ -64,7 +69,7 @@ $(BUILD)/triplebit_parallel_bench: $(OBJECTS) $(MATRIX)
 $(BUILD)/triplebit_vector_bench: $(OBJECTS) $(VECTORS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
--include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(RECOVERY_TEST:.o=.d) $(CONTENTION_TEST:.o=.d) $(BENCH:.o=.d)
+-include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(RECOVERY_TEST:.o=.d) $(CONTENTION_TEST:.o=.d) $(ADMISSION_TEST:.o=.d) $(BENCH:.o=.d)
 
 $(BUILD)/triplebit_retrieval_bench: $(OBJECTS) $(BUILD)/tests/benchmark_retrieval.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@

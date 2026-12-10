@@ -76,6 +76,10 @@ if(BUILD_TESTING)
     add_test(NAME managed_contention COMMAND triplebit_contention --smoke --phases)
     add_test(NAME managed_write_admission COMMAND triplebit_contention --smoke --admission)
     set_tests_properties(managed_contention managed_write_admission PROPERTIES TIMEOUT 90)
+    add_executable(triplebit_embedded_admission tests/embedded_graph_write_admission.cpp)
+    target_link_libraries(triplebit_embedded_admission PRIVATE triplebit_core)
+    add_test(NAME embedded_graph_write_admission COMMAND triplebit_embedded_admission)
+    set_tests_properties(embedded_graph_write_admission PROPERTIES TIMEOUT 60)
     if(Python3_Interpreter_FOUND)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"

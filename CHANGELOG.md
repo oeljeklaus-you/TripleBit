@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an experimental source-only C++ wrapper for bounded, cancellable
+  graph-edit admission before taking a snapshot. Default transactions,
+  installation and HTTP behavior are unchanged.
+
 - Compare optimistic retries with pre-snapshot FIFO admission in the
   contention benchmark at matching initial WAL depths and paced reads.
   The benchmark accounts for queue wait; no engine or service policy changes.

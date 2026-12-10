@@ -76,7 +76,9 @@ An [opt-in phase breakdown](benchmarks/p2-managed-write-phases.md) compares
 committed and conflicted graph edits with overlapping WAL-depth ranges.
 A [matched admission experiment](benchmarks/p2-managed-admission.md) tests
 queueing before graph preparation and includes that wait in logical write
-latency; it does not change the storage or HTTP policy.
+latency. A [source-only C++ wrapper](../experiments/write_admission/README.md)
+implements the bounded, cancellable queue for cooperating embedded callers;
+the default storage and HTTP policy are unchanged.
 
 ## Delivery order and historical continuity
 
