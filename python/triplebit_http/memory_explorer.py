@@ -1,5 +1,6 @@
 """Opt-in owner of a version-pinned, read-only traversal helper."""
 
+from collections import Counter
 from pathlib import Path
 from threading import Event, Lock, Thread
 import os
@@ -7,6 +8,10 @@ import re
 import selectors
 import subprocess
 import time
+
+
+class _IndexBudgetExceeded(OSError):
+    pass
 
 
 class _Worker:
@@ -30,6 +35,8 @@ class _Worker:
         frame = self._read_frame(0, 64, poll=True)
         if frame is None:
             return False
+        if frame == b"UNAVAILABLE\tINDEX_BUDGET":
+            raise _IndexBudgetExceeded
         if not re.fullmatch(rb"READY\t[0-9]+-[0-9]+", frame):
             raise OSError("bad worker handshake")
         self.version = frame[6:]
@@ -82,24 +89,24 @@ class _Worker:
         attached = False
         try:
             if self.child.poll() is not None:
-                return None
+                return None, "helper_error"
             if control is not None:
                 control.attach(self.child)
                 attached = True
             self._write_frame(frame, deadline)
             value = self._read_frame(deadline, self.MAX_RESULT - 1)
             if value == b"FALLBACK":
-                return None
+                return None, "helper_declined"
             if not value.startswith(b"{") or not value.endswith(b',"version":"' + self.version + b'"}'):
                 raise OSError("bad worker response or version")
-            return value + b"\n"
+            return value + b"\n", "memory"
         except TimeoutError:
             # No later query can consume a response whose deadline has expired.
             self.stop()
             raise
         except OSError:
             self.stop()
-            return None
+            return None, "helper_error"
         finally:
             if attached:
                 control.detach()
@@ -140,6 +147,8 @@ class MemoryExplorer:
         self._generation = None
         self._retry_at = 0
         self._retry_delay = 1
+        self._index_budget = index_mib * 1024 * 1024
+        self._builds = Counter()
         self._supervisor = Thread(target=self._supervise, name="triplebit-memory", daemon=True)
         self._supervisor.start()
 
@@ -195,6 +204,7 @@ class MemoryExplorer:
                 self._retired.append(self._active)
                 self._active = None
             if self._building is not None:
+                self._builds["superseded"] += 1
                 self._building.close()
                 self._building = None
             self._retry_at = 0
@@ -218,8 +228,12 @@ class MemoryExplorer:
         self._retired = draining
 
         if self._building is not None:
+            failed = None
             try:
-                if self._building.child.poll() is not None:
+                code = self._building.child.poll()
+                if code == 3:
+                    raise _IndexBudgetExceeded
+                if code is not None:
                     raise OSError("worker exited during warm-up")
                 if now - self._building.started >= self.WARMUP_SECONDS:
                     raise TimeoutError
@@ -230,8 +244,16 @@ class MemoryExplorer:
                         self._active, self._building = self._building, None
                         self._retry_at = 0
                         self._retry_delay = 1
+                        self._builds["ready"] += 1
                     return
-            except (OSError, TimeoutError):
+            except _IndexBudgetExceeded:
+                failed = "budget_rejected"
+            except TimeoutError:
+                failed = "timeout"
+            except OSError:
+                failed = "budget_rejected" if self._building.child.poll() == 3 else "failed"
+            if failed is not None:
+                self._builds[failed] += 1
                 self._building.close()
                 self._building = None
                 self._back_off(now)
@@ -243,7 +265,17 @@ class MemoryExplorer:
             try:
                 self._building = _Worker(self.command)
             except OSError:
+                self._builds["failed"] += 1
                 self._back_off(now)
+
+    def status(self):
+        with self._lock:
+            live = self._active is not None and self._active.child.poll() is None
+            state = ("ready" if live else "building" if self._building is not None else
+                     "backoff" if time.monotonic() < self._retry_at else "waiting")
+            return {"state": state, "budget": self._index_budget, "builds": dict(self._builds),
+                    "helpers": {"active": int(live), "building": int(self._building is not None),
+                                "retired": len(self._retired)}}
 
     def _supervise(self):
         while not self._stop.is_set():
@@ -253,12 +285,16 @@ class MemoryExplorer:
 
     def query(self, args, deadline, control):
         frame = self._request(args)
-        if frame is None or not self._lock.acquire(blocking=False):
-            return None
+        if frame is None:
+            return None, "request_ineligible"
+        if not self._lock.acquire(blocking=False):
+            return None, "helper_busy"
         try:
             worker = self._active
-            if worker is None or not worker.lease.acquire(blocking=False):
-                return None  # Do not wait for a helper or a rebuild.
+            if worker is None:
+                return None, "not_ready"
+            if not worker.lease.acquire(blocking=False):
+                return None, "helper_busy"  # Do not wait for a helper or a rebuild.
         finally:
             self._lock.release()
         try:

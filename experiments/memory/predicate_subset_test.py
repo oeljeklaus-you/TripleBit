@@ -46,12 +46,16 @@ def check_budget(cli, db, worker):
         assert single.returncode == 0 and single.stdout.startswith(b"READY"), single
     combined = subprocess.run([worker, db, f"<{P}>", "1", "", f"<{Q}>"],
                               input=b"", capture_output=True)
-    assert combined.returncode != 0 and b"READY" not in combined.stdout, combined
+    assert combined.returncode == 3 and combined.stdout == b"UNAVAILABLE\tINDEX_BUDGET\n", combined
     assert b"index budget exceeded" in combined.stderr, combined
     with serving(cli, db, False, dataset=True, memory_explorer=worker,
                  memory_predicate=[P, Q], memory_index_mib=1) as base:
         hit = query(base, "shortest-path", source="urn:item0", target="urn:goal", predicate=[P, Q])
         assert hit[:2] == (200, "disk") and hit[2]["status"] == "found", hit
+        from metrics_test import metric
+        wait_for(lambda: metric(base, "builds_total", '{result="budget_rejected"}') > 0)
+        assert metric(base, "builds_total", '{result="failed"}') == 0
+        assert metric(base, "helpers", '{phase="active"}') == 0
     with serving(cli, db, False, dataset=True, memory_explorer=worker,
                  memory_predicate=[P, Q], memory_index_mib=2) as base:
         wait_for(lambda: query(base, "shortest-path", source="urn:item0", target="urn:goal",

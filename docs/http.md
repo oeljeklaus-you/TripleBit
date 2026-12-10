@@ -265,7 +265,27 @@ for end-to-end p95 in seconds.
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Physical WAL directory file bytes, and number of transaction segment files at scrape time |
 
-The service test sorts 20,000 results under a 1 MiB budget, checks positive
+### Experimental resident explorer metrics (unreleased)
+
+These series describe **admitted managed shortest-path** routing. SPARQL,
+ordinary neighbors, HTTP errors before admission, and scrapes do not increment
+them. A fallback label counts the decision to use disk, not the eventual HTTP
+status of the disk query.
+
+| Metric | Meaning |
+| --- | --- |
+| `triplebit_memory_explorer_state{state=…}` | One-hot observed supervisor state: `disabled`, `waiting`, `building`, `ready` or `backoff`. Readiness is observational; each request still verifies the version. |
+| `triplebit_memory_explorer_index_budget_bytes` | Index-array cap per configured helper, not helper or process RSS. Zero when disabled. |
+| `triplebit_memory_explorer_helpers{phase=…}` | Assigned active, building or retired helpers. Retired helpers can still serve already admitted reads until drained. |
+| `triplebit_memory_explorer_builds_total{result=…}` | `ready`, typed `budget_rejected`, other `failed`, `timeout` or `superseded` builds since start. |
+| `triplebit_memory_explorer_requests_total{result=…}` | `memory` hits or `disabled`, `request_ineligible`, `not_ready`, `helper_busy`, `helper_declined`, `helper_error` routes to disk. `helper_timeout` still returns the existing deadline error, without disk retry. |
+
+Only fixed result and phase labels are used. No graph names, predicates, file
+paths or version tokens are attached. For example, a rising `budget_rejected`
+counter plus zero active helpers indicates that the configured index did not
+fit; do not confuse a `not_ready` fallback by itself with a budget rejection.
+
+The baseline service test sorts 20,000 results under a 1 MiB budget, checks positive
 spill and workspace measurements, induces a syntax error, then compares the
 physical WAL gauges before and after checkpoint.
 

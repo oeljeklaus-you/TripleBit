@@ -1,8 +1,15 @@
 #pragma once
 
 #include <triplebit.hpp>
+#include <stdexcept>
 
 namespace triplebit::experimental {
+
+class IndexBudgetExceeded : public std::length_error {
+public:
+    IndexBudgetExceeded() : std::length_error("memory adjacency index budget exceeded") {}
+};
+
 
 // Read-only CSR for an explicit predicate set in one graph of a version-pinned view.
 // Includes committed WAL overlays in the same per-endpoint order as disk traversal.

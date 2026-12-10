@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose resident explorer state, per-helper index budget, build outcomes and
+  shortest-path routing decisions in loopback Prometheus metrics. Preserve the
+  existing disk fallback and deadline behavior.
+
 - Added a reproducible Linux loopback benchmark for mixed-predicate paths,
   unreachable targets and edge caps on binary-tree and high-degree graphs.
   Reports startup, readiness, per-route p50/p95/p99 and helper RSS separately.

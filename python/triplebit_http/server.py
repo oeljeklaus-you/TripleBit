@@ -530,13 +530,18 @@ class Endpoint(HTTPServer):
             remaining()
             if control is not None:
                 control.start()
-            if command == "dataset-shortest-path" and self.memory_explorer is not None:
-                try:
-                    fast = self.memory_explorer.query(args, deadline, control)
-                except TimeoutError:
-                    raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000) from None
-                if fast is not None:
-                    return (fast, "memory") if report_backend else fast
+            if command == "dataset-shortest-path":
+                if self.memory_explorer is None:
+                    self.metrics.memory_decision("disabled")
+                else:
+                    try:
+                        fast, result = self.memory_explorer.query(args, deadline, control)
+                    except TimeoutError:
+                        self.metrics.memory_decision("helper_timeout")
+                        raise subprocess.TimeoutExpired(command, self.timeout_ms / 1000) from None
+                    self.metrics.memory_decision(result)
+                    if fast is not None:
+                        return (fast, "memory") if report_backend else fast
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             with input_stream as query, tempfile.TemporaryFile() as errors:
                 if body is not None:
@@ -1012,7 +1017,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path != "/v1/metrics":
                 raise Problem(404, "not_found", "unknown endpoint")
-            body = self.server.metrics.render(self.server.snapshot)
+            explorer = self.server.memory_explorer
+            body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None)
             self.reply(200, "text/plain; version=0.0.4", len(body))
             self.wfile.write(body)
         except Problem as err:

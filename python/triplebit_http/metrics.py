@@ -1,4 +1,5 @@
 """Service counters for the loopback endpoint."""
+from collections import Counter
 from threading import Lock
 
 import os
@@ -17,6 +18,7 @@ class Metrics:
         self.child_peak = 0
         self.rejected_connections = 0
         self.duration = 0.0
+        self.memory_requests = Counter()
         self.buckets = [0] * len(self.bounds)
 
     def record(self, elapsed, status):
@@ -37,7 +39,11 @@ class Metrics:
             self.workspace_peak = max(self.workspace_peak, workspace)
             self.spill += spill
 
-    def render(self, snapshot):
+    def memory_decision(self, result):
+        with self._lock:
+            self.memory_requests[result] += 1
+
+    def render(self, snapshot, memory=None):
         wal_bytes = wal_segments = 0
         try:
             with os.scandir(str(snapshot) + ".wal") as entries:
@@ -52,9 +58,9 @@ class Metrics:
         except FileNotFoundError:
             pass
         with self._lock:
-            return self._format(wal_bytes, wal_segments)
+            return self._format(wal_bytes, wal_segments, memory)
 
-    def _format(self, wal_bytes, wal_segments):
+    def _format(self, wal_bytes, wal_segments, memory):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
@@ -77,4 +83,21 @@ class Metrics:
             lines.append(f'{prefix}_bucket{{le="{bound}"}} {count}')
         lines.extend([f'{prefix}_bucket{{le="+Inf"}} {self.requests}', f"{prefix}_sum {self.duration}",
                       f"{prefix}_count {self.requests}"])
+        # Fixed label values only; never attach paths, terms, graph names or version tokens.
+        memory = memory or {"state": "disabled", "budget": 0, "helpers": {}, "builds": {}}
+        mem = "triplebit_memory_explorer"
+        lines.extend([f"# TYPE {mem}_state gauge",
+                      *[f'{mem}_state{{state="{state}"}} {int(memory["state"] == state)}'
+                        for state in ("disabled", "waiting", "building", "ready", "backoff")],
+                      f"# TYPE {mem}_index_budget_bytes gauge", f'{mem}_index_budget_bytes {memory["budget"]}',
+                      f"# TYPE {mem}_helpers gauge",
+                      *[f'{mem}_helpers{{phase="{phase}"}} {memory["helpers"].get(phase, 0)}'
+                        for phase in ("active", "building", "retired")],
+                      f"# TYPE {mem}_builds_total counter",
+                      *[f'{mem}_builds_total{{result="{outcome}"}} {memory["builds"].get(outcome, 0)}'
+                        for outcome in ("ready", "budget_rejected", "failed", "timeout", "superseded")],
+                      f"# TYPE {mem}_requests_total counter",
+                      *[f'{mem}_requests_total{{result="{outcome}"}} {self.memory_requests[outcome]}'
+                        for outcome in ("disabled", "memory", "request_ineligible", "helper_busy", "not_ready",
+                                        "helper_declined", "helper_error", "helper_timeout")]])
         return ("\n".join(lines) + "\n").encode("ascii")

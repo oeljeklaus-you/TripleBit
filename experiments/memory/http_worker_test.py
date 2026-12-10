@@ -113,6 +113,8 @@ def main():
             wait_for(lambda: ObservedEndpoint.memory._active is not None)
             response = ask(url)
             assert entered.exists() and response[0] == 504 and response[2]["code"] == "timeout", response
+            with urlopen(url + "/v1/metrics", timeout=5) as scrape:
+                assert b'triplebit_memory_explorer_requests_total{result="helper_timeout"} 1' in scrape.read()
             assert ask(url)[:2] == (200, "disk")
     print("PASS: resident paths match, simultaneous requests remain scoped, commit/stale fallback, cancel and deadline recover to disk")
 

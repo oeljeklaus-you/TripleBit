@@ -73,10 +73,10 @@ MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::vector<
         const auto slots=std::uint64_t(max_id)+2;
         // Two offset arrays, two edge arrays, and resource mask. Check before allocating.
         if(edges>std::numeric_limits<Id>::max())
-            throw std::length_error("memory adjacency index budget exceeded");
+            throw IndexBudgetExceeded();
         const auto needed=2*sizeof(Id)*(slots+edges)+slots-1;
         if(needed>budget || slots>std::numeric_limits<std::size_t>::max())
-            throw std::length_error("memory adjacency index budget exceeded");
+            throw IndexBudgetExceeded();
         const auto fill_grouped=[&](Csr& csr,bool reversed){
             csr.offset.resize(slots);
             csr.neighbor.reserve(edges);
@@ -122,7 +122,7 @@ MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::vector<
             if(part.out.offset[i]!=part.out.offset[i+1])part.resource[i]=1;
             else if(part.in.offset[i]!=part.in.offset[i+1])part.resource[i]=resource_token(lexical(g,static_cast<Id>(i)));
         }
-        if(part.bytes()>budget)throw std::length_error("memory adjacency index budget exceeded");
+        if(part.bytes()>budget)throw IndexBudgetExceeded();
         budget-=part.bytes();
     }
 

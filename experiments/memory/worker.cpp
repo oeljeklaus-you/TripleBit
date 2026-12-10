@@ -105,6 +105,12 @@ int main(int argc,char** argv) try {
         reply(adjacency.shortest_path(source,target,options),version);
     }
     return 0;
+} catch (const triplebit::experimental::IndexBudgetExceeded& e) {
+    // Bounded boot frame for the loopback supervisor. Keep the numerical exit
+    // code for the race where the parent notices process exit before pipe data.
+    std::cout<<"UNAVAILABLE\tINDEX_BUDGET\n"<<std::flush;
+    std::cerr<<"memory_worker: "<<e.what()<<'\n';
+    return 3;
 } catch (const std::exception& e) {
     std::cerr<<"memory_worker: "<<e.what()<<'\n';
     return 1;
