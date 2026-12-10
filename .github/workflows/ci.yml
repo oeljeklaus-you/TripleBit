@@ -85,6 +85,13 @@ jobs:
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
       - run: python3 tests/bounded_result_export.py build/triplebit
+      - name: Check managed RDF export formats and workspace
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            python3 tests/bounded_dataset_export.py build/triplebit
+          else
+            python3 tests/bounded_dataset_export.py build/triplebit --formats-only
+          fi
       - name: Round-trip Turtle, N-Quads and TriG
         run: |
           python3 -m venv "$RUNNER_TEMP/triplebit-rdf"

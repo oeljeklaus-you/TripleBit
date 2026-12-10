@@ -112,3 +112,21 @@ and an HTTP CONSTRUCT, with the Jena graph up to blank-node renaming.
 Jena rejects the malformed query; TripleBit exposes that rejection as a
 stable HTTP 400 error. This is a semantic comparison, not a claim that
 the Jena CLI exposes the same HTTP status or media negotiation.
+
+## Bounded managed RDF export
+
+[The native CLI regression](../tests/bounded_dataset_export.py) compares eager
+and disk-indexed Turtle, N-Quads and TriG across checkpointed and WAL terms,
+checks shared blank identity, and retains named empty graphs in TriG only.
+The [RDF adapter round trip](../tests/rdf_formats.py) reimports exports from
+both readers. These are local CLI checks, not a change in HTTP limits.
+
+On the tested Linux x86-64 host, a two-graph export with a 1 MiB workspace
+per graph produced all 48,000 distinct quads (43.28 MiB). A paired run
+on the same fixture measured about 10 MiB of process peak RSS with the disk
+reader and about 114 MiB with the eager default. The verifier checks every
+quad against an independent fixture, and CI uses a 32 MiB limit for the
+disk reader on this specific Linux case. Reproduce the comparison with
+`python3 tests/bounded_dataset_export.py build/triplebit --compare-eager`.
+The workspace is not an RSS hard cap and the sample does not bound other
+graphs, retained WAL histories or datasets.

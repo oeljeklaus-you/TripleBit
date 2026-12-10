@@ -62,6 +62,10 @@ workspace. It reports process RSS and sampled extra file allocation on two
 synthetic dataset sizes, then verifies exact reopened RDF. Larger edit sets and
 concurrent storage pressure need separate evidence.
 
+P1 now has [bounded managed RDF export](sparql-conformance.md#bounded-managed-rdf-export):
+the optional disk reader streams one captured dataset to Turtle, N-Quads or
+TriG. The legacy default and HTTP limits are unchanged.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.

@@ -45,13 +45,15 @@ def exercise(binary, directory):
     names = "SELECT ?g { GRAPH ?g {} } ORDER BY ?g"
     assert "<urn:test:empty>" in cli("dataset-query", original, "-", data=names)
     for fmt in ("trig", "nquads", "turtle"):
-        copy = directory / fmt
-        cli("dataset-create", copy)
-        load(copy, fmt, cli("dataset-export", original, fmt))
-        actual = dump(copy)
-        assert actual == (Counter({row: n for row, n in expected.items() if not row[0]}) if fmt == "turtle" else expected)
-        result = cli("dataset-query", copy, "-", data=names)
-        assert ("<urn:test:empty>" in result) == (fmt == "trig")
+        for reader, flags in (("eager", ()), ("disk", ("--graph-memory-mib", "1"))):
+            copy = directory / f"{fmt}-{reader}"
+            cli("dataset-create", copy)
+            load(copy, fmt, cli("dataset-export", original, fmt, *flags))
+            actual = dump(copy)
+            want = Counter({row: n for row, n in expected.items() if not row[0]}) if fmt == "turtle" else expected
+            assert actual == want, (fmt, reader)
+            result = cli("dataset-query", copy, "-", data=names)
+            assert ("<urn:test:empty>" in result) == (fmt == "trig"), (fmt, reader)
     assert load(original, "trig", trig + " !", check=False).returncode != 0
     assert dump(original) == expected
     xml = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"

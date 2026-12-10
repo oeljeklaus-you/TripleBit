@@ -41,7 +41,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig>\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
@@ -1229,8 +1229,17 @@ int main(int argc, char** argv) {
             const auto results = triplebit::validate_shacl(dataset, data_graph, shapes_graph);
             print_shacl_report(std::cout, results);
             if (!results.empty()) return 3;
-        } else if (command == "dataset-export" && argc == 4) {
-            export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
+        } else if (command == "dataset-export" && (argc == 4 || argc == 6)) {
+            if (argc == 4) {
+                export_dataset(triplebit::DatasetStore::open(argv[2]), argv[3]);
+            } else {
+                if (std::string_view(argv[4]) != "--graph-memory-mib")
+                    throw std::invalid_argument("expected --graph-memory-mib");
+                const auto options = query_options(argc, argv, 4, false, false, false, MaintenanceDetail::None, true);
+                // The disk view captures all graph bases and WALs before writing stdout.
+                // Do not reopen newer catalog versions between output graph blocks.
+                export_dataset(triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace), argv[3]);
+            }
         } else if (command == "dataset-update" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, false);
             with_input(argv[3], [&](std::istream& request) {

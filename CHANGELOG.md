@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional disk-indexed reads to managed Turtle, N-Quads and TriG
+  export. The disk reader uses one captured catalog and a per-graph
+  workspace. The eager default and HTTP response limits are unchanged.
+
 - Add a Linux probe for RSS and additional file allocation during managed
   WAL-only and full checkpoints, with exact RDF and graph-inventory checks
   before and after vacuum. No storage or command defaults changed.

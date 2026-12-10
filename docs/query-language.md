@@ -731,6 +731,20 @@ have no N-Quads statement), or `turtle` for the default graph alone. All
 three use full RDF term spellings and keep shared blank node identities
 across the managed graphs.
 
+For larger native exports, opt in to disk-indexed reads:
+
+```sh
+triplebit dataset-export data nquads --graph-memory-mib 1 > data.nq
+```
+
+The CLI opens one committed catalog and its WAL before writing any graph
+blocks, then writes statements directly to stdout. The requested workspace
+is **per opened graph**; catalog overhead, process RSS, and OS cache are
+separate. The default remains the eager reader. Output order is not a
+contract. Check the command's exit code before reusing an export: an I/O or
+workspace failure can leave a partial output file. This option does not
+remove the HTTP response cap or change Python RDF/XML/JSON-LD exporters.
+
 With the RDF extra installed, `triplebit-rdf-export data rdfxml` and
 `triplebit-rdf-export data jsonld` serialize the default graph to stdout.
 They materialize that graph to encode it and do not export named graphs.

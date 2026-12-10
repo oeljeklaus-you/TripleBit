@@ -46,6 +46,8 @@ P0 已增加[托管库多轮恢复演练](../tests/managed_recovery_rounds.cpp)�
 
 [托管多图维护资源实验](benchmarks/p0-managed-maintenance-resources.md)使用同一每图工作区，比较 WAL 压实和完整检查点的进程 RSS、额外文件占用，并逐项核对重开的 RDF。该结论限定于两种合成数据规模；更大的净变更和并发存储压力仍需另测。
 
+P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可选按图限制工作区，以同一代数据流式输出 Turtle、N-Quads 或 TriG；原默认读法和 HTTP 限制未改。
+
 ## 交付顺序与历史连续性
 
 已按 **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1** 完成约定的单机范围。
