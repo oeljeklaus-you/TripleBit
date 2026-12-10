@@ -1,6 +1,6 @@
 # Experimental embedded graph-edit admission
 
-This source-only C++ wrapper implements the policy measured in the
+This source-only C++ wrapper is the candidate in the
 [matched experiment](../../docs/benchmarks/p2-managed-admission.md). It is
 not installed, is not a CLI or HTTP setting, and does not change the default
 transaction API, on-disk format, or conflict and durability rules.
@@ -34,6 +34,12 @@ GraphEditAdmission gate("data", {"<urn:inventory>"}, 8);
 std::istringstream deletions, additions("<urn:item> <urn:state> <urn:ready> .\n");
 auto changed = gate.apply("<urn:inventory>", deletions, additions);
 ```
+
+For opt-in measurement, pass a caller-owned `Timing` as the last argument.
+On success it reports time to acquire the ticket and time inside native
+`commit()`; neither is end-to-end latency or publication-lock wait.
+Ordinary calls do not read the clock. A failed call does not change the
+timing object.
 
 Regression test scope: deterministic queue order, independent graphs,
 bounded wait and cancellation, failed-call cleanup and an uncoordinated

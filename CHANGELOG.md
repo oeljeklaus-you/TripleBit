@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exercise the actual source-only C++ write admission wrapper in the matched
+  contention benchmark. Report end-to-end write latency, admission wait and
+  native commit duration separately. The wrapper remains opt-in.
+
 - Add an experimental source-only C++ wrapper for bounded, cancellable
   graph-edit admission before taking a snapshot. Default transactions,
   installation and HTTP behavior are unchanged.

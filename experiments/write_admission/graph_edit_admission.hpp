@@ -3,6 +3,7 @@
 #include <triplebit.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <istream>
@@ -30,6 +31,10 @@ public:
         using std::runtime_error::runtime_error;
     };
     struct State { bool active; std::size_t waiting; };
+    struct Timing {
+        std::chrono::steady_clock::duration admission_wait{};
+        std::chrono::steady_clock::duration commit_call{};
+    };
 
     GraphEditAdmission(const std::filesystem::path& dir, const std::vector<std::string>& allowed,
                        std::size_t max_waiters, std::size_t graph_workspace = 0)
@@ -54,16 +59,24 @@ public:
         return {lane.active, lane.waiting.size()};
     }
 
+    // Timings are optional and meaningful only after a successful return.
+    // Ordinary edits make no clock calls.
     Store::UpdateResult apply(std::string_view graph, std::istream& deletions, std::istream& additions,
-                              std::stop_token stop = {}) {
+                              std::stop_token stop = {}, Timing* timing = nullptr) {
+        using Clock = std::chrono::steady_clock;
         const auto entry = lanes_.find(graph);
         if (entry == lanes_.end()) throw std::invalid_argument("graph is not in the admission allowlist");
+        const auto arrival = timing ? Clock::now() : Clock::time_point{};
         Ticket ticket(entry->second, capacity_, stop);
+        const auto admitted = timing ? Clock::now() : Clock::time_point{};
         auto tx = DatasetStore::begin_graph_edits(root_, workspace_);
         tx.apply(entry->first, deletions, Store::Edit::Delete);
         tx.apply(entry->first, additions, Store::Edit::Insert);
+        const auto committing = timing ? Clock::now() : Clock::time_point{};
         try {
-            return tx.commit();
+            auto result = tx.commit();
+            if (timing) *timing = {admitted - arrival, Clock::now() - committing};
+            return result;
         } catch (const std::runtime_error& error) {
             // This is the native managed conflict diagnostic. Other errors,
             // including uncertain durability failures, are never translated or retried.

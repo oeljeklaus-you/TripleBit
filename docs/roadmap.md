@@ -74,11 +74,11 @@ It measures rather than changes the existing durable publication path. HTTP
 queues, checkpoint pressure and large steady-state workloads need separate tests.
 An [opt-in phase breakdown](benchmarks/p2-managed-write-phases.md) compares
 committed and conflicted graph edits with overlapping WAL-depth ranges.
-A [matched admission experiment](benchmarks/p2-managed-admission.md) tests
-queueing before graph preparation and includes that wait in logical write
-latency. A [source-only C++ wrapper](../experiments/write_admission/README.md)
-implements the bounded, cancellable queue for cooperating embedded callers;
-the default storage and HTTP policy are unchanged.
+A [matched admission experiment](benchmarks/p2-managed-admission.md) compares
+optimistic retries with the actual [source-only C++ wrapper](../experiments/write_admission/README.md).
+It counts queue wait in end-to-end logical write latency at matching WAL
+depth and offered read rate. The bounded, cancellable queue remains opt-in
+for cooperating embedded callers; default storage and HTTP policy are unchanged.
 
 ## Delivery order and historical continuity
 

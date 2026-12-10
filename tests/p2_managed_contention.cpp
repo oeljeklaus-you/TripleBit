@@ -1,19 +1,19 @@
 // Fixed-work managed graph-edit/read baseline. No service, timing gates or change to storage policy.
 #include <triplebit.hpp>
+#include "../experiments/write_admission/graph_edit_admission.hpp"
 #include "storage/managed_write_probe.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <future>
 #include <iostream>
 #include <latch>
-#include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -98,10 +98,16 @@ void verify(const Dataset& view, const std::vector<Triples>& expected) {
     check(names == graph_count + 1, "graph inventory changed");
 }
 
+struct Replacement {
+    explicit Replacement(std::size_t slot)
+        : old(triple(row_id(slot), before)), updated(triple(row_id(slot), after)) {}
+    std::istringstream old, updated;
+};
+
 void replace(DatasetStore::Transaction& tx, const std::string& graph, std::size_t slot) {
-    std::istringstream old(triple(row_id(slot), before)), updated(triple(row_id(slot), after));
-    check(tx.apply(graph, old, Store::Edit::Delete) == 1, "expected one effective delete");
-    check(tx.apply(graph, updated, Store::Edit::Insert) == 1, "expected one effective insert");
+    Replacement rows(slot);
+    check(tx.apply(graph, rows.old, Store::Edit::Delete) == 1, "expected one effective delete");
+    check(tx.apply(graph, rows.updated, Store::Edit::Insert) == 1, "expected one effective insert");
 }
 
 bool commit(DatasetStore::Transaction& tx) {
@@ -269,29 +275,7 @@ void same_base_check(const fs::path& path, bool separate, bool profile) {
     verify(latest, expected);
 }
 
-// Benchmark-only FIFO with at most one outstanding ticket per writer. It
-// admits before begin_graph_edits captures HEAD, not at the publication lock.
-class WriterGate {
-public:
-    void lock() {
-        std::unique_lock lock(mutex_);
-        const auto ticket = next_++;
-        available_.wait(lock, [&] { return ticket == serving_; });
-    }
-    void unlock() noexcept {
-        {
-            std::lock_guard lock(mutex_);
-            ++serving_;
-        }
-        available_.notify_all();
-    }
-private:
-    std::mutex mutex_;
-    std::condition_variable available_;
-    std::size_t next_ = 0, serving_ = 0;
-};
-
-enum class Admission { Baseline, Optimistic, BeforeSnapshot };
+enum class Admission { Baseline, Optimistic, NativeWrapper };
 struct ReadRun {
     Samples sampled;
     std::size_t missed = 0;
@@ -324,7 +308,11 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
     std::latch ready(writers + readers), go(1), finished(writers);
     std::atomic<bool> stop = false;
     Clock::time_point start;
-    WriterGate gate;
+    // During handoff the old writer can rejoin before the next waiter becomes
+    // active. Size for all producers pending, not merely writers - 1.
+    std::optional<experimental::GraphEditAdmission> queue;
+    if (admission == Admission::NativeWrapper)
+        queue.emplace(path, std::vector{graph_id(0)}, writers, workspace);
     const bool paced = admission != Admission::Baseline;
     // Each reader gets a slot every 2 ms, staggered by 1 ms: 1,000 offered reads/s.
     const auto period = std::chrono::milliseconds(2);
@@ -343,10 +331,21 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                 Writes out;
                 for (std::size_t slot = worker; slot < ops && !stop.load(); slot += writers) {
                     const auto begin = Clock::now();
-                    std::unique_lock writer_turn(gate, std::defer_lock);
-                    if (admission == Admission::BeforeSnapshot) {
-                        writer_turn.lock();
-                        out.admission_wait.push_back(ms(Clock::now() - begin));
+                    if (queue) {
+                        Replacement rows(slot);
+                        experimental::GraphEditAdmission::Timing timing;
+                        Trace trace;
+                        const ProbeScope probe(profile ? &trace : nullptr);
+                        const auto result = queue->apply(graph, rows.old, rows.updated, {}, &timing);
+                        const auto acknowledged = Clock::now();
+                        check(result.inserted == 1 && result.deleted == 1, "wrong queued edit count");
+                        ++out.committed;
+                        out.logical.push_back(ms(acknowledged - begin));
+                        out.admission_wait.push_back(ms(timing.admission_wait));
+                        out.accepted_calls.push_back(ms(timing.commit_call));
+                        if (profile) out.accepted_phases.push_back(trace.finish(true));
+                        // Full, cancelled, conflict and other failures fail the run; no hidden retries.
+                        continue;
                     }
                     bool published = false, retried = false;
                     // The harness retries from a fresh base; the engine itself does not.
@@ -370,7 +369,6 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                     }
                     check(published, "edit did not commit within retry bound");
                     const auto acknowledged = Clock::now();
-                    if (writer_turn.owns_lock()) writer_turn.unlock();
                     ++out.committed;
                     if (retried) ++out.retried;
                     out.logical.push_back(ms(acknowledged - begin));
@@ -452,9 +450,9 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
     const auto attempts = all.accepted_calls.size() + conflicts;
     check(all.committed == ops && all.logical.size() == ops && all.accepted_calls.size() == ops &&
           all.retried <= conflicts && (all.retried != 0) == (conflicts != 0), "commit accounting failed");
-    check((writers != 1 && !separate && admission != Admission::BeforeSnapshot) || conflicts == 0,
+    check((writers != 1 && !separate && !queue) || conflicts == 0,
           "unexpected conflict in an uncontended write");
-    check(all.admission_wait.size() == (admission == Admission::BeforeSnapshot ? ops : 0),
+    check(all.admission_wait.size() == (queue ? ops : 0),
           "missing admission wait samples");
     check(DatasetStore::health(path).wal_segments == starting_wal + ops, "wrong committed WAL depth");
     verify(pinned, initial);
@@ -513,11 +511,11 @@ int main(int argc, char** argv) {
         if (admission) {
             trial(temp.root / "shallow-control", "optimistic", ops, graph_count, false, profile,
                   Admission::Optimistic);
-            trial(temp.root / "shallow-queued", "early-admission", ops, graph_count, false, profile,
-                  Admission::BeforeSnapshot);
+            trial(temp.root / "shallow-queued", "graph-edit-admission", ops, graph_count, false, profile,
+                  Admission::NativeWrapper);
             // Reverse execution order at the second depth to avoid using one fixed policy order.
-            trial(temp.root / "deep-queued", "early-admission", ops, graph_count, false, profile,
-                  Admission::BeforeSnapshot, deep);
+            trial(temp.root / "deep-queued", "graph-edit-admission", ops, graph_count, false, profile,
+                  Admission::NativeWrapper, deep);
             trial(temp.root / "deep-control", "optimistic", ops, graph_count, false, profile,
                   Admission::Optimistic, deep);
         } else {
