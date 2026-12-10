@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exercise repeated managed crash recovery on the same dataset, verifying all
+  decoded RDF terms, shared blank identity, explicit empty graphs and indexes
+  across write publication and checkpoint interruptions.
+
 - Add a reproducible local assembly demo combining the resident workbench,
   versioned evidence in the Python client and a disk-only restart. It uses
   fictional data and does not change the protocol or production defaults.

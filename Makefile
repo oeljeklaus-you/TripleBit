@@ -19,6 +19,7 @@ CORE = src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp 
 OBJECTS = $(CORE:%.cpp=$(BUILD)/%.o)
 CLI = $(BUILD)/src/cli/main.o
 TESTS = $(BUILD)/tests/engine.o
+RECOVERY_TEST = $(BUILD)/tests/managed_recovery_rounds.o
 BENCH = $(BUILD)/tests/benchmark.o
 MATRIX = $(BUILD)/tests/parallel_matrix.o
 VECTORS = $(BUILD)/tests/benchmark_vectors.o
@@ -26,7 +27,7 @@ VECTORS = $(BUILD)/tests/benchmark_vectors.o
 .PHONY: all test clean
 all: $(BUILD)/triplebit
 
-$(OBJECTS) $(TESTS): CPPFLAGS += -Isrc
+$(OBJECTS) $(TESTS) $(RECOVERY_TEST): CPPFLAGS += -Isrc
 
 $(BUILD)/triplebit: $(OBJECTS) $(CLI)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
@@ -34,12 +35,16 @@ $(BUILD)/triplebit: $(OBJECTS) $(CLI)
 $(BUILD)/triplebit_tests: $(OBJECTS) $(TESTS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(BUILD)/triplebit_recovery_rounds: $(OBJECTS) $(RECOVERY_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-test: $(BUILD)/triplebit_tests
+test: $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds
 	$(BUILD)/triplebit_tests
+	$(BUILD)/triplebit_recovery_rounds
 
 clean:
 	rm -rf $(BUILD)
@@ -53,7 +58,7 @@ $(BUILD)/triplebit_parallel_bench: $(OBJECTS) $(MATRIX)
 $(BUILD)/triplebit_vector_bench: $(OBJECTS) $(VECTORS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
--include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(BENCH:.o=.d)
+-include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(RECOVERY_TEST:.o=.d) $(BENCH:.o=.d)
 
 $(BUILD)/triplebit_retrieval_bench: $(OBJECTS) $(BUILD)/tests/benchmark_retrieval.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@

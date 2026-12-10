@@ -51,6 +51,11 @@ before implementation.
 | P4 · Advanced knowledge graphs | Scoped SHACL with atomic enforcement, bounded traversal and workbench; persisted lexical/vector/hybrid indexes and read-only evidence retrieval. Evaluate RDFS, OWL profiles, RDF-star and incremental materialization/query only with clear semantics and demand. | Pin supported constraint/inference profiles and conformance tests; prove atomic rejection and exact path/evidence. Compare 100K real texts with 768-dimensional embeddings and judgments against exact baselines. Report filtered Recall@10, p95, size and update visibility; verify same-generation scope before Top-K, source provenance and crash/reopen correctness. |
 | P5 · Commercialization and enterprise ecosystem | Target **Open Source Core + Enterprise Edition + Commercial Support**. Validate self-managed pilots and paid support first. Consider advanced access control, tenancy, migrations, enterprise observability/console, SLA, HA, advanced multicore and later distribution or Kubernetes only after evidenced demand and measured need. | Explicit license/provenance review, a real paid commitment and repeatable deployment, upgrades and support costs before product expansion. HA/cluster claims require reproducible failure, recovery and capacity tests. No hosted service or enterprise version is promised today. |
 
+Current P0 evidence: the [repeated managed recovery drill](../tests/managed_recovery_rounds.cpp)
+checks complete RDF terms and graph names after three consecutive write and checkpoint
+failures on the same dataset. This is process-crash evidence, not a power-loss or
+storage-device guarantee.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.

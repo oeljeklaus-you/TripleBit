@@ -66,6 +66,10 @@ if(BUILD_TESTING)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
     add_test(NAME engine COMMAND triplebit_tests)
+    add_executable(triplebit_recovery_rounds tests/managed_recovery_rounds.cpp)
+    target_include_directories(triplebit_recovery_rounds PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_recovery_rounds PRIVATE triplebit_core)
+    add_test(NAME managed_recovery_rounds COMMAND triplebit_recovery_rounds)
     if(Python3_Interpreter_FOUND)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
