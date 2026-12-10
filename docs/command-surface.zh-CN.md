@@ -28,7 +28,7 @@
 | `dataset-health` | `triplebit dataset-health data` | 只读检查同一提交目录、快照元数据及 WAL 头，输出 JSON 就绪状态。数据完整性用 dataset-verify。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数。一次打开一张图。 |
 | `dataset-analyze` | `triplebit dataset-analyze data` | 逐图生成优化器统计，输出各图谓词计数之和；不发布新目录代次。执行时需暂停同目录的写入。 |
-| `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL，成功时输出验证过的图数。不修改目录，不检查已废弃文件。 |
+| `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL；也可加 `--graph` [只验一张图并输出目录版本](operations.md#managed-datasets)。不修改目录，不检查已废弃文件。 |
 | `dataset-validate` | `triplebit dataset-validate data DEFAULT '<urn:shapes>'` | 只读校验单图的 SHACL 基数、类和类型子集，输出 JSON 违规；不拦截写事务。 |
 | `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | 可选每图工作区的磁盘读取；Turtle 默认导出默认图，可加 `--graph <绝对 IRI>` 导出单个命名图。整个数据集导出时，N-Quads 不表示空图，TriG 保留空图。 |
 | `dataset-query` | `triplebit dataset-query data query.rq` | 默认在内存打开托管数据集；可用 `--graph-memory-mib <N>` 启用磁盘索引读取。SELECT 可用 `--format csv` 或 `tsv`；SELECT/ASK 可用 `json` 或 `xml`。 |

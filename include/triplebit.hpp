@@ -573,6 +573,11 @@ public:
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);
+    // Verify only the selected graph's committed snapshot, index and WAL; return
+    // the catalog version that was checked. Use empty for default or <iri>.
+    // A stale expected version is rejected before opening even the selected graph.
+    static std::string verify_graph(const std::filesystem::path& directory, std::string_view graph,
+                                    std::optional<std::string_view> expected_version = {});
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     struct VacuumProgress {

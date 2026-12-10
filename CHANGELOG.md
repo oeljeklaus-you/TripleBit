@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify one managed graph's committed snapshot, index and WAL with
+  `dataset-verify --graph`. Scoped checks can require a catalog version and
+  do not open unrelated graph payloads. The whole-dataset command is unchanged.
+
 - Page through the managed graph catalog from the Java SDK using
   `TripleBitClient.listGraphs()`. Immutable pages keep the version and offset
   together and bound response bodies to 1 MiB.

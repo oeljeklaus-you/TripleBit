@@ -1,4 +1,5 @@
 """Check the public CLI against a catalog containing default, named and empty graphs."""
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +48,82 @@ def exercise(binary, root):
     print("Managed CLI default/named join, empty graph and graph replacement passed")
 
 
+def verify_one_graph(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code:
+            assert not result.stdout, (args, result.stdout)
+        return result
+
+    call("dataset-create")
+    default_base, = root.glob("graph-*.tb")
+    iri = "https://example.test/verify%2F+&x#北京"
+    named = f"<{iri}>"
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {named}")
+    target_base, = set(root.glob("graph-*.tb")) - {default_base}
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {named} {{ <urn:s> <urn:p> <urn:o> }} }}")
+    target_wal, = root.glob("*.txn")
+    head = root / "HEAD"
+    original = {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()}
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+
+    def report(catalog_version, name):
+        return {"status": "verified", "scope": "single_graph", "version": catalog_version, "graph": name}
+
+    args = ("dataset-verify", "--graph", named)
+    assert json.loads(call(*args, "--expect-version", version).stdout) == report(version, iri)
+    assert json.loads(call("dataset-verify", "--graph", "DEFAULT").stdout) == report(version, None)
+    assert call("dataset-verify").stdout == "verified\t2 graphs\n"
+    assert "unknown scoped graph" in call("dataset-verify", "--graph", "<urn:not-registered>", code=1).stderr
+    call("dataset-verify", "--graph", "relative", code=1)
+    call("dataset-verify", "--expect-version", version, code=1)
+    call(*args, "--expect-version", "", code=1)
+    call(*args, "--graph", "DEFAULT", code=1)
+
+    # An unrelated damaged snapshot fails whole-dataset verification, but
+    # cannot prevent verifying all of the selected graph's actual contents.
+    default_base.write_bytes(original[default_base.name][:-8])
+    try:
+        assert json.loads(call(*args).stdout) == report(version, iri)
+        call("dataset-verify", "--graph", "DEFAULT", code=1)
+        call("dataset-verify", code=1)
+    finally:
+        default_base.write_bytes(original[default_base.name])
+
+    wal = original[target_wal.name]
+    target_wal.write_bytes(wal[:-1] + bytes([wal[-1] ^ 1]))
+    try:
+        call(*args, code=1)
+        assert json.loads(call("dataset-verify", "--graph", "DEFAULT").stdout) == report(version, None)
+        call("dataset-verify", code=1)
+    finally:
+        target_wal.write_bytes(wal)
+    assert {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()} == original
+
+    # A change to any graph invalidates the requested catalog version. A stale
+    # expectation must be rejected before opening the selected missing file.
+    call("dataset-update", "-", sparql="CREATE GRAPH <urn:later-empty>")
+    newer = json.loads(call("dataset-list", "--json").stdout)["version"]
+    assert newer != version
+    assert json.loads(call("dataset-verify", "--graph", "<urn:later-empty>").stdout) == report(
+        newer, "urn:later-empty")
+    hidden = root / "held-target"
+    target_base.rename(hidden)
+    try:
+        assert "dataset changed" in call(*args, "--expect-version", version, code=4).stderr
+        call(*args, "--expect-version", newer, code=1)
+    finally:
+        hidden.rename(target_base)
+    assert json.loads(call(*args, "--expect-version", newer).stdout) == report(newer, iri)
+    assert head.read_bytes() != original["HEAD"]
+    assert call("dataset-verify").stdout == "verified\t3 graphs\n"
+    print("Single-graph verification pins the catalog and checks only the selected snapshot and WAL")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(sys.argv[1]).resolve(), Path(temp) / "dataset")
+        binary = Path(sys.argv[1]).resolve()
+        exercise(binary, Path(temp) / "dataset")
+        verify_one_graph(binary, Path(temp) / "verify")

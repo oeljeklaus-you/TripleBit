@@ -3279,6 +3279,23 @@ std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
     return head.graphs.size();
 }
 
+std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,
+                                       std::optional<std::string_view> expected_version) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for verification");
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    const auto& entry = found->second;
+    if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
+    // Keep the reader pin until integrity checking and replay finish, so vacuum
+    // cannot reclaim any component of this published generation mid-check.
+    detail::verified_dataset_graph(root, entry);
+    return std::move(head.id);
+}
+
 std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
     const auto root = std::filesystem::canonical(backup);
     const auto head = detail::read_dataset_backup(root);

@@ -181,6 +181,24 @@ bin/triplebit dataset-verify data/restored-dataset
 bin/triplebit dataset-list data/restored-dataset
 ```
 
+To isolate a problem in one managed graph without opening unrelated payloads,
+use the same full snapshot, index and WAL verification for just that graph:
+
+```sh
+bin/triplebit dataset-verify data/managed --graph '<urn:orders>'
+bin/triplebit dataset-verify data/managed --graph DEFAULT
+```
+
+Scoped success reports `status: verified`, `scope: single_graph`, the checked
+catalog `version` and the raw graph IRI (or `null` for the default graph).
+To check the same version you got from `dataset-list --json`, append
+`--expect-version <token>`. A changed catalog exits 4 before opening graph
+payloads, even if only an unrelated graph changed. Missing or invalid selected
+data exits 1; failures write no success record. The whole-dataset command
+with no flags keeps its original text output. A successful single-graph
+check is not a healthy dataset or verified backup; keep the whole-dataset
+check for restore and cutover.
+
 Preflight verification requires a managed backup, not a live catalog. It
 validates the backup catalog and each referenced snapshot and index, including
 empty graphs. It reports the graph count without creating a staging or destination

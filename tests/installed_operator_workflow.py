@@ -1,6 +1,7 @@
 """Exercise a clean native CLI and offline Python-wheel install as an operator."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import platform
 import selectors
@@ -49,6 +50,12 @@ def workflow(binary, launcher, root):
     assert "verified" in run("dataset-backup-verify", backup)[0]
     run("dataset-restore", backup, restored)
     assert "verified" in run("dataset-verify", restored)[0]
+    catalog = json.loads(run("dataset-list", restored, "--json")[0])
+    checked = json.loads(run("dataset-verify", restored, "--graph", "<urn:links>",
+                             "--expect-version", catalog["version"])[0])
+    assert checked == {"status": "verified", "scope": "single_graph", "version": catalog["version"],
+                       "graph": "urn:links"}
+    print("Installed operator verifies one graph on a pinned catalog")
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 
