@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a Linux probe for RSS and additional file allocation during managed
+  WAL-only and full checkpoints, with exact RDF and graph-inventory checks
+  before and after vacuum. No storage or command defaults changed.
+
 - Exercise repeated managed crash recovery on the same dataset, verifying all
   decoded RDF terms, shared blank identity, explicit empty graphs and indexes
   across write publication and checkpoint interruptions.

@@ -56,6 +56,12 @@ checks complete RDF terms and graph names after three consecutive write and chec
 failures on the same dataset. This is process-crash evidence, not a power-loss or
 storage-device guarantee.
 
+The [managed maintenance resource probe](benchmarks/p0-managed-maintenance-resources.md)
+compares WAL-only compaction and a full checkpoint under the same per-graph
+workspace. It reports process RSS and sampled extra file allocation on two
+synthetic dataset sizes, then verifies exact reopened RDF. Larger edit sets and
+concurrent storage pressure need separate evidence.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.
