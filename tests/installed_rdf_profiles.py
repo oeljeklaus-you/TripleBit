@@ -106,9 +106,15 @@ def extras_profile(binary, db):
     # The installed entry point must pair with the shipped native CLI and
     # must work without starting the service or importing the source checkout.
     tool = Path(sys.executable).with_name("triplebit-rdf-export")
+    token = json.loads(cli(binary, "dataset-list", db, "--json"))["version"]
     for graph, _, syntax, document in DOCS:
-        result = cli(tool, db, "rdfxml" if syntax == "xml" else "jsonld", "--binary", binary, "--graph", graph)
+        fmt = "rdfxml" if syntax == "xml" else "jsonld"
+        result = cli(tool, db, fmt, "--binary", binary, "--graph", graph, "--expect-version", token)
         assert isomorphic(Graph().parse(data=result, format=syntax), Graph().parse(data=document, format=syntax))
+        stale = subprocess.run([tool, db, fmt, "--binary", binary, "--graph", graph,
+                                "--expect-version", "old-token"], capture_output=True, timeout=30)
+        assert stale.returncode == 4 and not stale.stdout and b"choose a current version" in stale.stderr
+    print("Installed RDF serializers export a pinned version and reject stale catalogs")
     with serve(binary, db, writes=False) as root:
         for graph, _, syntax, document in DOCS:
             expected = Graph().parse(data=document, format=syntax)

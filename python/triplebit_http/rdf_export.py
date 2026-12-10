@@ -51,10 +51,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("format", choices=("rdfxml", "jsonld"))
-    parser.add_argument("--graph", metavar="ABSOLUTE-IRI",
-                        help="export this existing named graph instead of the default graph")
+    parser.add_argument("--graph", metavar="DEFAULT|ABSOLUTE-IRI", action="append",
+                        help="open only the default graph or the specified named graph")
+    parser.add_argument("--expect-version", metavar="TOKEN", action="append",
+                        help="require a catalog version from dataset-list --json; needs --graph")
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     args = parser.parse_args()
+    if args.graph is not None and len(args.graph) != 1:
+        parser.error("--graph may be specified only once")
+    if args.expect_version is not None and (len(args.expect_version) != 1 or not args.expect_version[0]):
+        parser.error("--expect-version requires one nonempty catalog version")
+    if args.expect_version is not None and args.graph is None:
+        parser.error("--expect-version requires an explicit --graph")
     try:
         import rdflib  # Required only for the optional graph adapter.
     except ImportError:
@@ -64,11 +72,21 @@ def main():
         # one committed graph. Pass the selector as data, not SPARQL.
         command = [args.binary, "dataset-export", args.dataset, "turtle"]
         if args.graph is not None:
-            command.extend(("--graph", args.graph))
+            command.extend(("--graph", args.graph[0]))
+        if args.expect_version is not None:
+            # The native read holds one catalog pin across the check and graph
+            # acquisition. A separate Python preflight could race with a writer.
+            command.extend(("--expect-version", args.expect_version[0]))
         triples = subprocess.check_output(command)
         document = encode_graph(triples, "xml" if args.format == "rdfxml" else "json-ld")
         sys.stdout.buffer.write(document)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        if args.expect_version is not None and error.returncode == 4:
+            # The native diagnostic is already on stderr; do not encode partial
+            # input or retry without the version the caller asked for.
+            parser.exit(4)
+        parser.exit(1, f"RDF export failed: {error}\n")
+    except (OSError, ValueError) as error:
         parser.exit(1, f"RDF export failed: {error}\n")
 
 

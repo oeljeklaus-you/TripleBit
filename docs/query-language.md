@@ -748,7 +748,8 @@ remove the HTTP response cap or change Python RDF/XML/JSON-LD exporters.
 With the RDF extra installed, `triplebit-rdf-export data rdfxml` and
 `triplebit-rdf-export data jsonld` serialize the default graph to stdout.
 Add `--graph` with an absolute IRI (without angle brackets) to export one
-existing named graph without starting HTTP:
+existing named graph, or `--graph DEFAULT` to scope the default explicitly,
+without starting HTTP:
 
 ```sh
 triplebit-rdf-export data rdfxml --graph 'urn:example:quotes' > quotes.rdf
@@ -766,22 +767,26 @@ Managed HTTP Graph Store can still negotiate formats for one graph.
 
 To export exactly the catalog version you chose, copy the `version` field
 from `triplebit dataset-list data --json` and pass it to the native Turtle
-export. `--graph DEFAULT` explicitly selects only the default graph.
+export or the Python RDF/XML and JSON-LD adapters. In both commands
+`--expect-version` requires an explicit `--graph`.
 
 ```sh
 triplebit dataset-export data turtle --graph 'urn:example:quotes' \
   --expect-version "$version" --graph-memory-mib 1 > quotes.ttl
 triplebit dataset-export data turtle --graph DEFAULT --expect-version "$version" > default.ttl
+triplebit-rdf-export data rdfxml --graph 'urn:example:quotes' --expect-version "$version" > quotes.rdf
+triplebit-rdf-export data jsonld --graph DEFAULT --expect-version "$version" > default.jsonld
 ```
 
 An intervening commit to any graph makes the token stale. That exits with
 code 4 before opening a graph or emitting RDF. Obtain a new token to export
-the new version, rather than retrying blindly. An unknown graph or invalid
-arguments exit 1. Shell redirection can still create or truncate a file;
-write to a temporary path and replace the final file only on success. I/O
-errors during streaming may leave partial output. Version pinning here is
-only for the explicit native Turtle graph export, not the unscoped formats,
-Python adapters, or HTTP.
+the new version, rather than retrying blindly. An unknown graph exits 1;
+invalid arguments may exit 1 (native) or 2 (adapter usage). The adapter
+checks the version in the matching native executable and only serializes
+after that read succeeds. It never falls back to an unpinned read. Shell
+redirection can still create or truncate a file; write to a temporary path
+and replace the final file only on success. I/O errors during output may
+leave partial files. Unscoped formats and HTTP do not use these flags.
 
 ### Run one explicit managed transaction
 

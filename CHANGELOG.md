@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pin a named or explicitly selected default graph for RDF/XML and JSON-LD
+  exports. Preserve the native stale-version exit status without emitting RDF.
+
 - Require a catalog version when exporting one graph to native Turtle,
   and explicitly scope the default graph with `--graph DEFAULT`.
 

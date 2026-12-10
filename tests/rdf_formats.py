@@ -1,5 +1,6 @@
 """Round-trip RDF documents through the importer and native dataset exporter."""
 from collections import Counter
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -18,6 +19,10 @@ def exercise(binary, directory):
         return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_import", db, fmt, "-", "--binary", binary,
                                "--base", "https://example.org/base/"], env=env, input=text, text=True,
                               capture_output=True, check=check)
+
+    def export_graph(db, fmt, *args):
+        return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", db, fmt,
+                               "--binary", binary, *args], env=env, text=True, capture_output=True, timeout=20)
 
     def dump(db):
         query = "SELECT ?g ?s ?p ?o { { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } } }"
@@ -84,8 +89,8 @@ def exercise(binary, directory):
         _:head <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
     """)
     for fmt in ("rdfxml", "jsonld"):
-        response = subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", export_db, fmt,
-                                   "--binary", binary], env=env, text=True, capture_output=True, check=True)
+        response = export_graph(export_db, fmt)
+        assert response.returncode == 0, response.stderr
         roundtrip = directory / ("roundtrip-" + fmt)
         cli("dataset-create", roundtrip)
         load(roundtrip, fmt, response.stdout)
@@ -120,11 +125,7 @@ def exercise(binary, directory):
         actual = cli("dataset-export", scoped, "turtle", *flags)
         assert isomorphic(rdflib.Graph().parse(data=actual, format="nt"), wanted)
     for fmt, syntax in (("rdfxml", "xml"), ("jsonld", "json-ld")):
-        def fetch(*args):
-            return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", scoped, fmt,
-                                   "--binary", binary, *args], env=env, text=True, capture_output=True, timeout=20)
-
-        named = fetch("--graph", iri)
+        named = export_graph(scoped, fmt, "--graph", iri)
         assert named.returncode == 0, named.stderr
         assert isomorphic(rdflib.Graph().parse(data=named.stdout, format=syntax), wanted), fmt
         restored = directory / f"named-restore-{fmt}"
@@ -132,11 +133,11 @@ def exercise(binary, directory):
         load(restored, fmt, named.stdout)
         restored_graph = cli("dataset-export", restored, "turtle")
         assert isomorphic(rdflib.Graph().parse(data=restored_graph, format="nt"), wanted), fmt
-        empty = fetch("--graph", "urn:empty")
+        empty = export_graph(scoped, fmt, "--graph", "urn:empty")
         assert empty.returncode == 0 and len(rdflib.Graph().parse(data=empty.stdout, format=syntax)) == 0
-        missing = fetch("--graph", "https://example.invalid/missing")
+        missing = export_graph(scoped, fmt, "--graph", "https://example.invalid/missing")
         assert missing.returncode == 1 and not missing.stdout and "unknown dataset graph" in missing.stderr
-        bad = fetch("--graph", "relative/path")
+        bad = export_graph(scoped, fmt, "--graph", "relative/path")
         assert bad.returncode == 1 and not bad.stdout and "absolute-IRI" in bad.stderr
     for args in (("nquads", "--graph", iri), ("turtle", "--graph"),
                  ("turtle", "--graph", iri, "--graph", "urn:other"), ("turtle", "--graph", ""),
@@ -144,6 +145,34 @@ def exercise(binary, directory):
         rejected = subprocess.run([binary, "dataset-export", scoped, *args], text=True, capture_output=True)
         assert rejected.returncode != 0 and not rejected.stdout, args
     assert (scoped / "HEAD").read_bytes() == scoped_head
+
+    first = json.loads(cli("dataset-list", scoped, "--json"))["version"]
+    cli("dataset-update", scoped, "-", data='INSERT DATA { <urn:updated> <urn:test:label> "latest" }')
+    current = json.loads(cli("dataset-list", scoped, "--json"))["version"]
+    assert current != first
+    committed = (scoped / "HEAD").read_bytes()
+    for fmt, syntax in (("rdfxml", "xml"), ("jsonld", "json-ld")):
+        for selection in (iri, "DEFAULT", "urn:empty", "urn:missing"):
+            stale = export_graph(scoped, fmt, "--expect-version", first, "--graph", selection)
+            assert stale.returncode == 4 and not stale.stdout and "choose a current version" in stale.stderr
+        current_graph = export_graph(scoped, fmt, "--expect-version", current, "--graph", iri)
+        assert current_graph.returncode == 0 and isomorphic(
+            rdflib.Graph().parse(data=current_graph.stdout, format=syntax), wanted)
+        checked_default = export_graph(scoped, fmt, "--graph", "DEFAULT", "--expect-version", current)
+        assert checked_default.returncode == 0
+        default_graph = rdflib.Graph().parse(data=checked_default.stdout, format=syntax)
+        assert len(default_graph) == 2 and {str(obj) for _, _, obj in default_graph} == {"default", "latest"}
+        empty = export_graph(scoped, fmt, "--graph", "urn:empty", "--expect-version", current)
+        assert empty.returncode == 0 and not rdflib.Graph().parse(data=empty.stdout, format=syntax)
+        missing = export_graph(scoped, fmt, "--graph", "urn:missing", "--expect-version", current)
+        assert missing.returncode == 1 and not missing.stdout and "unknown dataset graph" in missing.stderr
+        for args in (("--expect-version", current), ("--graph", "DEFAULT", "--expect-version", ""),
+                     ("--graph", iri, "--expect-version", first, "--expect-version", current),
+                     ("--graph", iri, "--graph", "DEFAULT", "--expect-version", current)):
+            bad = export_graph(scoped, fmt, *args)
+            assert bad.returncode == 2 and not bad.stdout, (args, bad.returncode, bad.stderr)
+    assert (scoped / "HEAD").read_bytes() == committed
+    print("RDF/XML and JSON-LD adapt an exact graph version and preserve stale exit status")
 
     # Moving the unrelated default component of a separate test database
     # proves the scoped read does not open it, rather than filtering its rows.
@@ -154,6 +183,12 @@ def exercise(binary, directory):
     default.rename(default.with_suffix(".hidden"))
     for flags in ((), ("--graph-memory-mib", "1")):
         assert cli("dataset-export", isolated, "turtle", "--graph", iri, *flags) == tail
+    token = json.loads(cli("dataset-list", isolated, "--json"))["version"]
+    isolated_graph = rdflib.Graph().parse(data=tail, format="nt")
+    for fmt, syntax in (("rdfxml", "xml"), ("jsonld", "json-ld")):
+        exported = export_graph(isolated, fmt, "--graph", iri, "--expect-version", token)
+        assert exported.returncode == 0 and isomorphic(
+            rdflib.Graph().parse(data=exported.stdout, format=syntax), isolated_graph)
     unrelated_control = subprocess.run([binary, "dataset-export", isolated, "trig"], capture_output=True)
     assert unrelated_control.returncode != 0
 

@@ -59,7 +59,7 @@ P2 的[单图探索](graph-exploration.md#continue-exploration-on-one-committed-
 
 P2 新增[并发读写基线](benchmarks/p2-managed-contention.md)，对比单写者、多个写者同图和分图时的提交吞吐、冲突重试和点查长尾。这里只测嵌入式事务，未改持久发布；HTTP 排队、检查点压力和持续大负载另行验收。可选的[提交分阶段测量](benchmarks/p2-managed-write-phases.md)按 WAL 段数区间对照成功和冲突尝试的重放、同步、锁获取和发布开销。[同图准入对照](benchmarks/p2-managed-admission.md)直接测试实际的 [C++ 源码实验入口](../experiments/write_admission/README.md)，固定起始 WAL 段数和读到达率，把排队算入逻辑写延迟。队列支持同进程单图限额和等待取消，不默认安装，不改引擎和 HTTP 的默认行为。
 
-P1 [按版本导出单图](query-language.md#query-a-managed-dataset)支持原生 Turtle 选择默认图或一个命名图；目录版本过期时先拒绝，不输出 RDF。整个数据集的导出和 HTTP 不变。
+P1 [按版本导出单图](query-language.md#query-a-managed-dataset)支持原生 Turtle 和可选 RDF/XML、JSON-LD 选择默认图或一个命名图；目录版本过期时先拒绝，不输出 RDF。整个数据集的导出和 HTTP 不变。
 
 P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)和[允许值列表](shacl.md#allowed-values)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
 
