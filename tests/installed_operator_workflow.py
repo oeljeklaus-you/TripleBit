@@ -112,6 +112,15 @@ def workflow(binary, launcher, root):
                 service.wait(timeout=5)
     assert run("dataset-export", restored, "nquads")[0] == original
 
+    # The restored catalog must still support versioned cross-graph discovery.
+    hops = json.loads(run("dataset-neighbors", restored, "<urn:start>", "--all-graphs", "--max-hops", "2",
+                          "--expect-version", catalog["version"])[0])
+    assert hops["root"] == "<urn:start>" and hops["version"] == catalog["version"]
+    assert hops["examined_edges"] == 2 and not hops["truncated"]
+    assert [(edge["hop"], edge["neighbor"], edge["graph"]) for edge in hops["edges"]] == [
+        (1, "<urn:node>", None), (2, '"ready"@en', "<urn:links>")]
+    print("Installed operator discovers a versioned multi-hop neighborhood")
+
     # An installed tool must check the required literal on the final version,
     # not silently accept a property with a different value after restoration.
     rules = '''PREFIX sh: <http://www.w3.org/ns/shacl#>

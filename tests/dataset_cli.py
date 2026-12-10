@@ -784,6 +784,108 @@ def shacl_required_values(binary, root):
     print("SHACL required terms compare RDF identity and reject guarded writes atomically")
 
 
+def multi_hop_neighbors(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code:
+            assert not result.stdout
+        return result
+
+    call("dataset-create")
+    default_base, = root.glob("graph-*.tb")
+    call("dataset-update", "-", sparql='''
+        CREATE GRAPH <urn:empty>;
+        INSERT DATA {
+          <urn:seed> <urn:p> <urn:parent> .
+          <urn:parent> <urn:q> <urn:outside> .
+          GRAPH <urn:live> {
+            <urn:seed> <urn:p> <urn:middle> ; <urn:skip> <urn:ignored> .
+            <urn:middle> <urn:q> <urn:seed>, <urn:end>, "name"@en .
+            <urn:end> <urn:p> <urn:terminal> .
+            <urn:cap> <urn:p> <urn:leaf> .
+          }
+          GRAPH <urn:archive> { <urn:middle> <urn:q> <urn:archived> . }
+          GRAPH <urn:blank-witness> {
+            <urn:seed> <urn:step> _:way . _:way <urn:step> <urn:through-blank> .
+          }
+        }''')
+    live = ("--graph", "<urn:live>")
+    select = ("--predicate", "<urn:p>", "--predicate", "<urn:q>")
+    args = ("dataset-neighbors", "<urn:seed>", *live, *select)
+    baseline = json.loads(call(*args).stdout)
+    assert set(baseline) == {"truncated", "edges"}
+    assert [e["neighbor"] for e in baseline["edges"]] == ["<urn:middle>"]
+
+    def by_term(doc):
+        return {e["neighbor"]: e for e in doc["edges"]}
+
+    def hops_of(doc):
+        return {k: e["hop"] for k, e in by_term(doc).items()}
+
+    one = json.loads(call(*args, "--max-hops", "1").stdout)
+    assert one["root"] == "<urn:seed>" and one["examined_edges"] == 1 and not one["truncated"]
+    assert [{k: v for k, v in e.items() if k != "hop"} for e in one["edges"]] == baseline["edges"]
+    v = one["version"]
+    two = json.loads(call(*args, "--max-hops", "2", "--expect-version", v).stdout)
+    assert two["version"] == v and two["examined_edges"] == 4 and not two["truncated"]
+    assert hops_of(two) == {"<urn:middle>": 1, "<urn:end>": 2, '"name"@en': 2}
+    assert [e["hop"] for e in two["edges"]] == [1, 2, 2]
+    assert all(e["graph"] == "<urn:live>" and e["direction"] == "out" for e in two["edges"])
+    assert by_term(two)['"name"@en']["subject"] == "<urn:middle>"
+    continued = json.loads(call(*args, "--max-hops", "3").stdout)
+    assert hops_of(continued)["<urn:terminal>"] == 3 and continued["examined_edges"] == 5
+    assert not continued["truncated"]
+    assert hops_of(json.loads(call("dataset-neighbors", "<urn:seed>", "--all-graphs", *select,
+                                   "--max-hops", "2").stdout)) == {
+        "<urn:middle>": 1, "<urn:parent>": 1, "<urn:outside>": 2, "<urn:end>": 2,
+        "<urn:archived>": 2, '"name"@en': 2}
+
+    incoming = json.loads(call("dataset-neighbors", "<urn:terminal>", *live, *select,
+                               "--direction", "in", "--max-hops", "3").stdout)
+    assert hops_of(incoming) == {"<urn:end>": 1, "<urn:middle>": 2, "<urn:seed>": 3}
+    assert all(e["direction"] == "in" and e["neighbor"] == e["subject"] for e in incoming["edges"])
+    both = json.loads(call(*args, "--direction", "both", "--max-hops", "3").stdout)
+    assert hops_of(both) == hops_of(continued)
+    assert both["examined_edges"] > continued["examined_edges"]
+    assert not both["truncated"]
+
+    cap = ("dataset-neighbors", "<urn:cap>", *live, "--max-hops", "2", "--max-edges", "1")
+    exact = json.loads(call(*cap).stdout)
+    assert exact["examined_edges"] == 1 and not exact["truncated"]
+    assert hops_of(exact) == {"<urn:leaf>": 1}
+    clipped = json.loads(call(*args, "--max-hops", "2", "--max-edges", "1").stdout)
+    assert clipped["examined_edges"] == 1 and clipped["truncated"]
+    assert hops_of(clipped) == {"<urn:middle>": 1}
+    for invalid in (("0",), ("65",), ("2", "--max-hops", "3")):
+        call(*args, "--max-hops", *invalid, code=1)
+    no_edges = json.loads(call("dataset-neighbors", "<urn:unknown>", *live, "--max-hops", "2").stdout)
+    assert no_edges["root"] == "<urn:unknown>" and not no_edges["truncated"] and not no_edges["edges"]
+    quiet = json.loads(call("dataset-neighbors", "<urn:seed>", "--graph", "<urn:empty>",
+                            "--max-hops", "2").stdout)
+    assert quiet["examined_edges"] == 0 and not quiet["truncated"]
+    blank_scope = ("--graph", "<urn:blank-witness>", "--max-hops", "2", "--expect-version", v)
+    via_blank = json.loads(call("dataset-neighbors", "<urn:seed>", *blank_scope).stdout)
+    first, second = via_blank["edges"]
+    assert first["neighbor"].startswith("_:") and second["subject"] == first["neighbor"]
+    assert second["neighbor"] == "<urn:through-blank>" and second["hop"] == 2
+    again = json.loads(call("dataset-neighbors", first["neighbor"], *blank_scope).stdout)
+    assert hops_of(again) == {"<urn:through-blank>": 1}
+
+    hidden = default_base.with_suffix(".held")
+    default_base.rename(hidden)
+    try:
+        # With a pinned named graph, it must not open the distinct default graph.
+        assert json.loads(call(*args, "--max-hops", "2", "--expect-version", v).stdout) == two
+    finally:
+        hidden.rename(default_base)
+    call("dataset-update", "-", sparql="INSERT DATA { <urn:other> <urn:q> <urn:resource> }")
+    assert "dataset version changed" in call(*args, "--max-hops", "2", "--expect-version", v, code=4).stderr
+    assert json.loads(call(*args, "--max-hops", "2").stdout)["version"] != v
+    print("Multi-hop discovery pins the catalog, retains witnesses and bounds scans")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -796,3 +898,4 @@ if __name__ == "__main__":
         shacl_required_values(binary, Path(temp) / "required-values")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")
+        multi_hop_neighbors(binary, Path(temp) / "multi-hop")

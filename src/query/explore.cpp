@@ -8,6 +8,7 @@
 #include <deque>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace triplebit {
 namespace {
@@ -123,6 +124,40 @@ NeighborResult Dataset::neighbors_in_scope(std::string_view node, const Neighbor
         const auto entry = named_.find(canonical ? *canonical : *options.graph);
         if (entry == named_.end()) throw std::invalid_argument("unknown neighbor graph");
         scan(entry->first, entry->second);
+    }
+    return result;
+}
+
+NeighborhoodResult Dataset::neighborhood(std::string_view node, std::size_t max_hops,
+                                          const NeighborOptions& options) const {
+    if (!max_hops || max_hops > ShortestPathOptions::max_allowed_hops)
+        throw std::invalid_argument("expected neighborhood hop limit in 1..64");
+    const auto predicates = validate_traversal(options);
+    const auto root = path_node(node);
+    NeighborhoodResult result;
+    result.root = root;
+    std::unordered_set<std::string> visited{root};
+    std::deque<std::pair<std::string, std::size_t>> pending{{root, 0}};
+    auto scan_options = options;
+    while (!pending.empty()) {
+        auto [current, depth] = std::move(pending.front());
+        pending.pop_front();
+        scan_options.max_edges = options.max_edges - result.examined_edges;
+        // When the budget is exactly exhausted, the internal zero-cap scan
+        // can detect one more eligible edge without decoding or emitting it.
+        auto adjacent = neighbors_in_scope(current, scan_options, predicates);
+        result.examined_edges += adjacent.edges.size();
+        const auto hop = depth + 1;
+        for (auto& edge : adjacent.edges) {
+            if (!visited.emplace(edge.neighbor).second) continue;
+            if (hop < max_hops && resource_token(edge.neighbor))
+                pending.emplace_back(edge.neighbor, hop);
+            result.discoveries.push_back({std::move(edge), hop});
+        }
+        if (adjacent.truncated) {
+            result.truncated = true;
+            break;
+        }
     }
     return result;
 }

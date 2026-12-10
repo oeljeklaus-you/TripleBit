@@ -96,6 +96,10 @@ avoids opening other graphs' indexes and WAL without relaxing the
 catalog-version check. A [paired loopback sample](benchmarks/p2-single-graph-exploration.md)
 verifies result parity and measures the effect for one synthetic dataset.
 
+P4 [multi-hop neighborhood discovery](graph-exploration.md#multi-hop-neighborhood-discovery)
+returns first-witness RDF edges with their hop distances and one shared
+scan budget on a committed graph version in the CLI and C++ API.
+
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.
 It measures rather than changes the existing durable publication path. HTTP

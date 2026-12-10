@@ -35,6 +35,41 @@ can prove truncation. The edge limit is a row limit, not a byte or memory
 ceiling. The unversioned CLI uses the eager dataset reader; versioned
 exploration uses disk indexes.
 
+## Multi-hop neighborhood discovery
+
+```sh
+triplebit dataset-neighbors data '<urn:node>' --graph '<urn:graph:one>' \
+  --predicate '<urn:contains>' --predicate '<urn:connects>' --max-hops 3 --max-edges 200
+```
+
+Adding `--max-hops` (1–64) selects a breadth-first neighborhood on a
+single committed version. Each newly discovered term has one original
+witness edge, annotated with its minimum discovered `hop`. Discovery
+starts with the root already seen. It retains literal neighbors as leaves
+but expands only resources. Cycles, self-links and alternate routes to
+already discovered terms do not produce additional rows. This is a
+discovery tree, not all statements in the subgraph; for all indexed
+incident statements use the one-hop mode without `--max-hops`. Ties keep
+the first witness in the existing graph, direction and index order.
+
+The response adds `root`, `examined_edges`, a mandatory `version`, and
+`hop` on each edge. Direction, predicate and graph scope use the same
+filters as the one-hop scan. The edge budget covers the whole traversal,
+including matching edges to already seen terms. `truncated` means the
+scan found another eligible edge inside the requested hop range after
+using its budget, even if that edge would not discover another node.
+The requested hop limit alone does not set `truncated`. A full budget
+with no further eligible edge is not truncated. The budget limits
+examined edge rows, not bytes or total process memory.
+
+Pass `--expect-version` to continue on the same committed view. Stale
+versions exit 4 before emitting a result. The CLI always uses versioned
+disk reads for this mode, opening only the selected graph unless
+`--all-graphs` is explicit. The embedded entry point is
+`Dataset::neighborhood()`; its already-open dataset is the captured
+view. The existing HTTP endpoints and workbench remain one hop or
+shortest path.
+
 ## Unweighted shortest paths
 
 ```sh

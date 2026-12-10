@@ -37,7 +37,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-health <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
-           " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
+           " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
@@ -891,24 +891,30 @@ void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
     std::cerr << line.str();
 }
 
+void print_traversal_edge(const triplebit::NeighborEdge& edge, std::size_t hop = 0) {
+    std::cout << "{\"graph\":";
+    if (edge.graph.empty()) std::cout << "null";
+    else json_string(std::cout, edge.graph);
+    std::cout << ",\"subject\":";
+    json_string(std::cout, edge.subject);
+    std::cout << ",\"predicate\":";
+    json_string(std::cout, edge.predicate);
+    std::cout << ",\"object\":";
+    json_string(std::cout, edge.object);
+    std::cout << ",\"neighbor\":";
+    json_string(std::cout, edge.neighbor);
+    std::cout << ",\"direction\":\"" << (edge.direction == triplebit::EdgeDirection::Out ? "out" : "in") << '\"';
+    if (hop) std::cout << ",\"hop\":" << hop;
+    std::cout.put('}');
+}
+
 void print_traversal_edges(const std::vector<triplebit::NeighborEdge>& edges) {
     bool first = true;
     std::cout.put('[');
     for (const auto& edge : edges) {
         if (!first) std::cout << ',';
         first = false;
-        std::cout << "{\"graph\":";
-        if (edge.graph.empty()) std::cout << "null";
-        else json_string(std::cout, edge.graph);
-        std::cout << ",\"subject\":";
-        json_string(std::cout, edge.subject);
-        std::cout << ",\"predicate\":";
-        json_string(std::cout, edge.predicate);
-        std::cout << ",\"object\":";
-        json_string(std::cout, edge.object);
-        std::cout << ",\"neighbor\":";
-        json_string(std::cout, edge.neighbor);
-        std::cout << ",\"direction\":\"" << (edge.direction == triplebit::EdgeDirection::Out ? "out" : "in") << "\"}";
+        print_traversal_edge(edge);
     }
     std::cout.put(']');
 }
@@ -922,6 +928,22 @@ void print_exploration_version(std::string_view version) {
 void print_neighbors(const triplebit::NeighborResult& result, std::string_view version = {}) {
     std::cout << "{\"truncated\":" << (result.truncated ? "true" : "false") << ",\"edges\":";
     print_traversal_edges(result.edges);
+    print_exploration_version(version);
+    std::cout << "}\n";
+}
+
+void print_neighborhood(const triplebit::NeighborhoodResult& result, std::string_view version) {
+    std::cout << "{\"root\":";
+    json_string(std::cout, result.root);
+    std::cout << ",\"truncated\":" << (result.truncated ? "true" : "false")
+              << ",\"examined_edges\":" << result.examined_edges << ",\"edges\":[";
+    bool first = true;
+    for (const auto& discovery : result.discoveries) {
+        if (!first) std::cout.put(',');
+        first = false;
+        print_traversal_edge(discovery.edge, discovery.hop);
+    }
+    std::cout.put(']');
     print_exploration_version(version);
     std::cout << "}\n";
 }
@@ -1362,8 +1384,14 @@ int main(int argc, char** argv) {
             print_graph_page(argc, argv);
         } else if (command == "dataset-neighbors" && argc >= 4) {
             ExplorationVersion version;
-            const auto options = neighbor_options(argc, argv, 4, version);
-            if (version.enabled) {
+            std::size_t hops = 0;
+            const auto options = neighbor_options(argc, argv, 4, version, &hops);
+            if (hops) {
+                // Multi-hop discovery always reads and returns a single
+                // committed catalog version, even on a first request.
+                auto [dataset, token] = open_versioned_exploration(argv[2], options, version.expected);
+                print_neighborhood(dataset.neighborhood(argv[3], hops, options), token);
+            } else if (version.enabled) {
                 auto [dataset, token] = open_versioned_exploration(argv[2], options, version.expected);
                 print_neighbors(dataset.neighbors(argv[3], options), token);
             } else {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Discover a bounded multi-hop neighborhood with original RDF witness edges
+  and a committed version using `dataset-neighbors --max-hops`.
+
 - Report missing required RDF terms (`sh:hasValue`) in scoped SHACL
   validation and opt-in guarded commits.
 

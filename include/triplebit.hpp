@@ -384,6 +384,18 @@ struct NeighborResult {
     bool truncated = false;
 };
 
+struct NeighborhoodStep {
+    NeighborEdge edge;
+    std::size_t hop;
+};
+
+struct NeighborhoodResult {
+    std::string root;
+    std::size_t examined_edges = 0;
+    bool truncated = false;
+    std::vector<NeighborhoodStep> discoveries;
+};
+
 struct ShortestPathOptions {
     NeighborOptions traversal;
     static constexpr std::size_t max_allowed_hops = 64;
@@ -410,6 +422,10 @@ public:
     void visit_graphs(const std::function<void(std::string_view, const Store&)>& visit) const;
     // Indexed one-hop scan of this captured dataset. Return original RDF terms and graph names.
     NeighborResult neighbors(std::string_view node, const NeighborOptions& options = {}) const;
+    // Bounded breadth-first discovery. Keep the first witness for each RDF term,
+    // including literal leaves, with one shared scan budget across all hops.
+    NeighborhoodResult neighborhood(std::string_view node, std::size_t max_hops,
+                                    const NeighborOptions& options = {}) const;
     // Search resources in the same captured dataset. The traversal edge budget is global.
     ShortestPathResult shortest_path(std::string_view source, std::string_view target,
                                      const ShortestPathOptions& options = {}) const;
