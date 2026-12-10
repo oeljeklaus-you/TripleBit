@@ -83,24 +83,29 @@ not passing test cases.
 
 ## SPARQL HTTP Protocol (L2)
 
-[The protocol runner](../tests/w3c_sparql_protocol.py) runs 16 of the 34
+[The protocol runner](../tests/w3c_sparql_protocol.py) runs 22 of the 34
 sequences in the pinned W3C `protocol/manifest.ttl`. It sends the original
 HTTP methods, request parameters, media types and body encodings after
 mapping the endpoint path. It checks status classes and parses the
 expected ASK result. Covered cases include direct POST queries, form and
 direct POST updates, and rejection of invalid methods, duplicate
 operations, missing or incorrect media types, non-UTF-8 bodies and bad
-syntax. The separate [HTTP regressions](../tests/http_service.py) exercise
-local dataset selection using GET, direct POST and form POST, with eager and
-disk managed reads. They check repeated selectors, default-graph merge,
-named-graph scope, and protocol precedence over textual dataset clauses.
+syntax. Six of the 22 cases exercise graph selection through GET and direct
+POST, including protocol precedence. The runner registers the pinned local
+N-Triples files under the graph IRIs declared in the manifest. The six cases
+run with eager and disk-indexed managed reads, giving 28 tested requests
+across the 22 distinct sequences, excluding fixture setup.
 
-The 18 pinned sequences still excluded are not counted as passing. Twelve
-query sequences need a separate fixture mapping for their dataset URIs and
-formats or use selectors in the URL of a form POST. Four sequences use
-update dataset selectors, one requires an implicit service base IRI, and
-one tests conflicts with an update dataset selector refused by this endpoint.
-The local endpoint does not fetch RDF from dataset parameter IRIs.
+The separate [HTTP regressions](../tests/http_service.py) also cover form
+POST, repeated selectors, named-graph scope, and default-graph merging.
+That merge removes duplicate ground triples while keeping blank nodes
+from independently loaded documents distinct even when source labels match.
+
+The 12 exclusions are not passes: five cases refer to `data0` without a
+manifest-local fixture, one puts selectors in a form POST's URL, four
+require update dataset selectors, one requires an implicit service base
+IRI, and one tests an update dataset selector conflict. The endpoint never
+fetches RDF from selector IRIs.
 
 ## Cross-engine format checks (L2)
 

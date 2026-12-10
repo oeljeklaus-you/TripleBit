@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify six more pinned SPARQL Protocol sequences with local fixtures and
+  ensure HTTP default-graph merging keeps independently loaded blank nodes distinct.
+
 - Let managed SPARQL HTTP reads select locally registered default and named
   graphs using protocol URI parameters over GET, direct POST or form POST.
   The endpoint still never fetches RDF from those IRIs.

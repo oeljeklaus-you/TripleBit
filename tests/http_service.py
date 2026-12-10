@@ -479,6 +479,16 @@ def sparql_protocol_datasets(binary, directory):
           GRAPH <urn:encoded%2Fname> { <urn:encoded> <urn:p> <urn:o> }
         }
     """)
+    # These are independent documents using the same source label, not a
+    # single update with one blank node shared across graph patterns.
+    with serving(binary, db, True, dataset=True) as url:
+        for graph, triples in (("urn:blank:left", b'_:b <urn:name> "Ada" .\n'),
+                               ("urn:blank:right", b'_:b <urn:code> "42" .\n')):
+            url_path = url + "/v1/data?" + urlencode({"graph": graph})
+            req = Request(url_path, data=triples, method="PUT",
+                          headers={"Content-Type": "application/n-triples"})
+            with urlopen(req, timeout=10) as response:
+                assert response.status == 201
     default = "default-graph-uri"
     named = "named-graph-uri"
     form = "application/x-www-form-urlencoded"
@@ -537,6 +547,13 @@ def sparql_protocol_datasets(binary, directory):
             assert run(url, conflicting, [(default, "urn:one"), (named, "urn:two")])["boolean"] is True
             hidden = "ASK FROM <urn:one> FROM NAMED <urn:two> { GRAPH <urn:two> {} }"
             assert run(url, hidden, [(default, "urn:one")])["boolean"] is False
+            blank_sources = [(default, "urn:blank:left"), (default, "urn:blank:right")]
+            merged = run(url, "SELECT DISTINCT ?s { ?s ?p ?o }", blank_sources)
+            blanks = [row["s"] for row in merged["results"]["bindings"]]
+            assert len(blanks) == 2 and all(term["type"] == "bnode" for term in blanks)
+            assert len({term["value"] for term in blanks}) == 2
+            joined = run(url, 'ASK { ?s <urn:name> "Ada" ; <urn:code> "42" }', blank_sources)
+            assert joined["boolean"] is False
             construct = "CONSTRUCT { ?s <urn:p> <urn:o> } WHERE { ?s <urn:p> <urn:o> }"
             asserting = run(url, construct, [(default, "urn:one")], accept="application/n-triples")
             assert set(asserting.splitlines()) == {
@@ -560,7 +577,8 @@ def sparql_protocol_datasets(binary, directory):
             run(url, "SELECT {", [(default, "urn:one")], error=(400, "invalid_sparql"))
             assert values(run(url, select), "s") == ["urn:default"]
             assert values(run(url, names), "g") == [
-                "https://example.test/local", "urn:empty", "urn:encoded%2Fname", "urn:one", "urn:two"]
+                "https://example.test/local", "urn:blank:left", "urn:blank:right",
+                "urn:empty", "urn:encoded%2Fname", "urn:one", "urn:two"]
             # Ordinary writes still work and do not change the selection policy.
             client = Client(url)
             client.update("INSERT DATA { <urn:writer> <urn:changed> <urn:yes> }")
@@ -568,6 +586,7 @@ def sparql_protocol_datasets(binary, directory):
     with serving(binary, db, False, dataset=True) as url:
         assert run(url, "ASK { <urn:b> <urn:p> <urn:o> }", [(default, "urn:two")])["boolean"] is True
     print("SPARQL protocol dataset selection passed in eager and disk reads")
+    print("Protocol RDF merge preserves blank nodes from independent documents")
 
 
 def managed_dataset(binary, directory):
