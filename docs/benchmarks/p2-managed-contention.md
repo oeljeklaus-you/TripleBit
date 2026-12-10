@@ -43,6 +43,10 @@ case) with correctness assertions and **no timing pass thresholds**.
 Percentiles use nearest rank and return null when the sample is too small
 to observe that tail.
 
+Use [the optional phase probe](p2-managed-write-phases.md) to distinguish WAL
+replay, staging, lock acquisition and publication instead of treating commit
+call time as lock wait.
+
 ## Measured example
 
 Three consecutive runs used the same virtual Linux x86-64 host (AMD EPYC

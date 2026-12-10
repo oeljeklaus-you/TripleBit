@@ -1,5 +1,6 @@
 // Fixed-work managed graph-edit/read baseline. No service, timing gates or change to storage policy.
 #include <triplebit.hpp>
+#include "storage/managed_write_probe.hpp"
 
 #include <algorithm>
 #include <array>
@@ -122,9 +123,81 @@ struct CountOnExit {
     ~CountOnExit() { latch.count_down(); }
 };
 
+using Phase = detail::ManagedWritePhase;
+constexpr std::array<std::string_view, 5> phase_names{
+    "open_and_replay", "stage_and_sync", "acquire_lock", "validate_catalog", "publish_and_sync",
+};
+constexpr std::size_t phase_count = phase_names.size();
+struct PhaseSample {
+    std::size_t wal_segments;
+    std::array<double, phase_count> durations;
+};
+
+struct Trace {
+    std::size_t wal_segments = 0, seen = 0;
+    bool duplicate = false;
+    std::array<Clock::time_point, static_cast<std::size_t>(Phase::Count)> stamp{};
+    void record(Phase phase, std::size_t segments) noexcept {
+        const auto i = static_cast<std::size_t>(phase);
+        const auto bit = std::size_t{1} << i;
+        duplicate |= (seen & bit) != 0;
+        seen |= bit;
+        stamp[i] = Clock::now();
+        if (phase == Phase::OpenGraph) wal_segments = segments;
+    }
+    PhaseSample finish(bool committed) const {
+        const auto end = committed ? Phase::Validated : Phase::Conflict;
+        const Phase sequence[] = {Phase::OpenGraph, Phase::OpenedGraph, Phase::StageWal,
+                                  Phase::StagedWal, Phase::AcquireLock, Phase::AcquiredLock, end};
+        std::size_t expected = 0;
+        Clock::time_point previous{};
+        for (const auto phase : sequence) {
+            const auto i = static_cast<std::size_t>(phase);
+            expected |= std::size_t{1} << i;
+            check(stamp[i] >= previous, "managed write phase order changed");
+            previous = stamp[i];
+        }
+        if (committed) {
+            const auto i = static_cast<std::size_t>(Phase::Published);
+            expected |= std::size_t{1} << i;
+            check(stamp[i] >= previous, "publication preceded validation");
+        }
+        check(!duplicate && seen == expected, "wrong phase set for graph write outcome");
+        const auto elapsed = [this](Phase a, Phase b) {
+            return ms(stamp[static_cast<std::size_t>(b)] - stamp[static_cast<std::size_t>(a)]);
+        };
+        return {wal_segments, {
+            elapsed(Phase::OpenGraph, Phase::OpenedGraph), elapsed(Phase::StageWal, Phase::StagedWal),
+            elapsed(Phase::AcquireLock, Phase::AcquiredLock), elapsed(Phase::AcquiredLock, end),
+            committed ? elapsed(Phase::Validated, Phase::Published) : 0,
+        }};
+    }
+};
+
+thread_local Trace* active_trace = nullptr;
+struct ProbeScope {
+    explicit ProbeScope(Trace* trace) : enabled(trace != nullptr) {
+        if (!enabled) return;
+        check(!active_trace && !detail::managed_write_probe, "overlapping managed writer probes");
+        active_trace = trace;
+        detail::managed_write_probe = [](Phase phase, std::size_t segments) noexcept {
+            active_trace->record(phase, segments);
+        };
+    }
+    ~ProbeScope() {
+        if (!enabled) return;
+        detail::managed_write_probe = nullptr;
+        active_trace = nullptr;
+    }
+    ProbeScope(const ProbeScope&) = delete;
+    ProbeScope& operator=(const ProbeScope&) = delete;
+    bool enabled;
+};
+
 struct Writes {
     std::size_t committed = 0, retried = 0;
     Samples logical, accepted_calls, conflict_calls;
+    std::vector<PhaseSample> accepted_phases, conflict_phases;
 };
 
 void percentiles(const char* name, Samples& samples) {
@@ -139,17 +212,50 @@ void percentiles(const char* name, Samples& samples) {
     std::cout << '}';
 }
 
-void same_base_check(const fs::path& path, bool separate) {
+void phase_summary(const char* name, const std::vector<PhaseSample>& data, bool accepted, bool common_depth) {
+    std::array<Samples, phase_count> samples;
+    for (const auto& sample : data) {
+        // All three cases reach this WAL-length range in the full workload.
+        if (common_depth && sample.wal_segments >= 64) continue;
+        for (std::size_t phase = 0; phase < phase_count; ++phase)
+            if (accepted || phase + 1 < phase_count) samples[phase].push_back(sample.durations[phase]);
+    }
+    std::cout << ",\"" << name << "\":{\"attempts\":" << samples[0].size();
+    for (std::size_t phase = 0; phase < phase_count; ++phase) {
+        if (!accepted && phase + 1 == phase_count) continue; // No publication of a losing writer.
+        percentiles(phase_names[phase].data(), samples[phase]);
+    }
+    std::cout << '}';
+}
+
+void same_base_check(const fs::path& path, bool separate, bool profile) {
     seed(path, 2);
     auto a = DatasetStore::begin_graph_edits(path, workspace);
     auto b = DatasetStore::begin_graph_edits(path, workspace);
-    replace(a, graph_id(0), 0);
-    replace(b, graph_id(separate ? 1 : 0), 1);
+    Trace left, right;
+    {
+        const ProbeScope probe(profile ? &left : nullptr);
+        replace(a, graph_id(0), 0);
+    }
+    {
+        const ProbeScope probe(profile ? &right : nullptr);
+        replace(b, graph_id(separate ? 1 : 0), 1);
+    }
     // Both writers already pinned the same catalog. Scheduling can change
     // the winner, but not the number of accepted writes.
-    auto writer = std::async(std::launch::async, [&] { return commit(a); });
-    const auto second = commit(b);
+    auto writer = std::async(std::launch::async, [&] {
+        const ProbeScope probe(profile ? &left : nullptr);
+        return commit(a);
+    });
+    const auto second = [&] {
+        const ProbeScope probe(profile ? &right : nullptr);
+        return commit(b);
+    }();
     const auto first = writer.get();
+    if (profile) {
+        check(left.finish(first).wal_segments == 0 && right.finish(second).wal_segments == 0,
+              "same-base phase probe did not see the initial WAL");
+    }
     check(first + second == (separate ? 2 : 1), "unexpected same-base commit behavior");
     const auto latest = DatasetStore::open_disk(path, workspace);
     std::vector<Triples> expected(graph_count);
@@ -161,7 +267,8 @@ void same_base_check(const fs::path& path, bool separate) {
     verify(latest, expected);
 }
 
-void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::size_t writers, bool separate) {
+void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::size_t writers,
+           bool separate, bool profile) {
     const std::size_t slots = ops + 512;
     seed(path, slots);
     const auto pinned = DatasetStore::open_disk(path, workspace);
@@ -193,12 +300,18 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
                     bool published = false, retried = false;
                     // The harness retries from a fresh base; the engine itself does not.
                     for (std::size_t retry = 0; !published && retry <= ops; ++retry) {
+                        Trace trace;
+                        const ProbeScope probe(profile ? &trace : nullptr);
                         auto tx = DatasetStore::begin_graph_edits(path, workspace);
                         replace(tx, graph, slot);
                         const auto start_commit = Clock::now();
                         published = commit(tx);
                         auto& times = published ? out.accepted_calls : out.conflict_calls;
                         times.push_back(ms(Clock::now() - start_commit));
+                        if (profile) {
+                            auto& phases = published ? out.accepted_phases : out.conflict_phases;
+                            phases.push_back(trace.finish(published));
+                        }
                         if (!published) {
                             retried = true;
                             std::this_thread::yield();
@@ -254,6 +367,8 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
             all.logical.insert(all.logical.end(), w.logical.begin(), w.logical.end());
             all.accepted_calls.insert(all.accepted_calls.end(), w.accepted_calls.begin(), w.accepted_calls.end());
             all.conflict_calls.insert(all.conflict_calls.end(), w.conflict_calls.begin(), w.conflict_calls.end());
+            all.accepted_phases.insert(all.accepted_phases.end(), w.accepted_phases.begin(), w.accepted_phases.end());
+            all.conflict_phases.insert(all.conflict_phases.end(), w.conflict_phases.begin(), w.conflict_phases.end());
         } catch (...) {
             failure = std::current_exception();
         }
@@ -289,21 +404,36 @@ void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::si
     percentiles("accepted_commit_call", all.accepted_calls);
     percentiles("conflict_commit_call", all.conflict_calls);
     percentiles("point_read", reads);
+    if (profile) {
+        check(all.accepted_phases.size() == ops && all.conflict_phases.size() == conflicts,
+              "missing committed or conflicted phase samples");
+        std::cout << ",\"phase_profiles\":{\"wal_common_max_segments\":63";
+        phase_summary("accepted_all", all.accepted_phases, true, false);
+        phase_summary("conflicted_all", all.conflict_phases, false, false);
+        phase_summary("accepted_wal_0_63", all.accepted_phases, true, true);
+        phase_summary("conflicted_wal_0_63", all.conflict_phases, false, true);
+        std::cout << '}';
+    }
     std::cout << ",\"verified\":true}\n";
 }
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 1 && (argc != 2 || std::string_view(argv[1]) != "--smoke"))
-            throw std::invalid_argument("usage: triplebit_contention [--smoke]");
-        const std::size_t ops = argc == 2 ? 24 : 256;
+        bool smoke = false, profile = false;
+        for (int i = 1; i < argc; ++i) {
+            const std::string_view flag = argv[i];
+            if (flag == "--smoke" && !smoke) smoke = true;
+            else if (flag == "--phases" && !profile) profile = true;
+            else throw std::invalid_argument("usage: triplebit_contention [--smoke] [--phases]");
+        }
+        const std::size_t ops = smoke ? 24 : 256;
         const Fixture temp;
-        same_base_check(temp.root / "same-base-hot", false);
-        same_base_check(temp.root / "same-base-split", true);
-        trial(temp.root / "serial", "single-writer", ops, 1, false);
-        trial(temp.root / "hot", "shared-graph", ops, graph_count, false);
-        trial(temp.root / "split", "separate-graphs", ops, graph_count, true);
+        same_base_check(temp.root / "same-base-hot", false, profile);
+        same_base_check(temp.root / "same-base-split", true, profile);
+        trial(temp.root / "serial", "single-writer", ops, 1, false, profile);
+        trial(temp.root / "hot", "shared-graph", ops, graph_count, false, profile);
+        trial(temp.root / "split", "separate-graphs", ops, graph_count, true, profile);
     } catch (const std::exception& error) {
         std::cerr << "managed contention: " << error.what() << '\n';
         return 1;

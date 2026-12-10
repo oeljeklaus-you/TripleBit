@@ -28,7 +28,7 @@ VECTORS = $(BUILD)/tests/benchmark_vectors.o
 .PHONY: all test clean
 all: $(BUILD)/triplebit
 
-$(OBJECTS) $(TESTS) $(RECOVERY_TEST): CPPFLAGS += -Isrc
+$(OBJECTS) $(TESTS) $(RECOVERY_TEST) $(CONTENTION_TEST): CPPFLAGS += -Isrc
 
 $(BUILD)/triplebit: $(OBJECTS) $(CLI)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
@@ -49,7 +49,7 @@ $(BUILD)/%.o: %.cpp
 test: $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention
 	$(BUILD)/triplebit_tests
 	$(BUILD)/triplebit_recovery_rounds
-	$(BUILD)/triplebit_contention --smoke
+	$(BUILD)/triplebit_contention --smoke --phases
 
 clean:
 	rm -rf $(BUILD)

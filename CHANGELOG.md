@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Profile managed graph edits in the opt-in contention benchmark, separating
+  replay, WAL staging, lock acquisition, validation and publication for
+  committed and conflicting attempts. No change to transaction policy.
+
 - Add a managed read/write contention baseline for single, same-graph and
   disjoint-graph writers. Verify committed RDF and old-reader isolation while
   measuring conflicts, retries, durable commit throughput and read tails.

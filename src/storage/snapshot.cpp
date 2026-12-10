@@ -4,6 +4,7 @@
 #include "common/external_sort.hpp"
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
+#include "managed_write_probe.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -3633,10 +3634,13 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
         auto position = state_->changes.find(name);
         if (position == state_->changes.end()) {
             const auto workspace = state_->graph_workspace;
+            const auto probe = state_->graph_edits ? detail::managed_write_probe : nullptr;
+            if (probe) probe(detail::ManagedWritePhase::OpenGraph, entry->second.segments.size());
             auto base = workspace ?
                 detail::Snapshot::open_disk_writer(detail::dataset_base(state_->root, entry->second), workspace,
                                                    detail::dataset_journal(state_->root, entry->second, workspace)) :
                 detail::open_dataset_graph(state_->root, entry->second, detail::Snapshot::Access::Edit);
+            if (probe) probe(detail::ManagedWritePhase::OpenedGraph, 0);
             position = state_->changes.emplace(name, State::GraphChange{std::move(base), {}, {}}).first;
         }
         auto& change = position->second;
@@ -3868,7 +3872,10 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     const bool no_writes = state->result.deleted == 0 && state->result.inserted == 0 && owners.empty();
     if (!require_current_catalog && no_writes && (!state->graph_edits || state->changes.empty()))
         return state->result;
+    using detail::ManagedWritePhase;
+    const auto probe = state->graph_edits ? detail::managed_write_probe : nullptr;
     if (state->graph_edits && !no_writes) {
+        if (probe) probe(ManagedWritePhase::StageWal, 0);
         // Raw edits have a fixed graph identity and WAL sequence. The reader
         // pin protects staged files from vacuum until commit or cleanup.
         for (auto& [name, change] : state->changes) {
@@ -3879,10 +3886,13 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
             detail::stage_segment(*temporary, generation, graph.segments.size() + 1, change.batches);
             change.staged_segment = std::move(temporary);
         }
+        if (probe) probe(ManagedWritePhase::StagedWal, 0);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetGraphEditsStaged);
     }
     const auto path = state->root / "HEAD";
+    if (probe) probe(ManagedWritePhase::AcquireLock, 0);
     const detail::SnapshotWriterLock lock(path);
+    if (probe) probe(ManagedWritePhase::AcquiredLock, 0);
     auto current = detail::read_pinned_dataset(state->root, state->reader);
     if (current.id != state->head.id) {
         if (require_current_catalog || !state->graph_edits)
@@ -3897,12 +3907,15 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         for (const auto& [name, change] : state->changes) {
             const auto& pinned = state->head.graphs.at(name);
             const auto found = current.graphs.find(name);
-            if (found == current.graphs.end() || !detail::same_dataset_graph(found->second, pinned))
+            if (found == current.graphs.end() || !detail::same_dataset_graph(found->second, pinned)) {
+                if (probe) probe(ManagedWritePhase::Conflict, 0);
                 throw std::runtime_error("dataset transaction conflict: edited graph changed after begin: " +
                                          (name.empty() ? std::string("DEFAULT") : name));
+            }
         }
         state->head = std::move(current);
     }
+    if (probe) probe(ManagedWritePhase::Validated, 0);
     if (no_writes) return state->result;
     state->head.id = detail::dataset_id();
     if (state->head.vacuumable)
@@ -3927,6 +3940,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     }
     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync dataset delta files");
     detail::publish_dataset_head(path, state->head, lock.parent_fd());
+    if (probe) probe(ManagedWritePhase::Published, 0);
     return state->result;
 }
 

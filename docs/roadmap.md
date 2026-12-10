@@ -72,6 +72,8 @@ P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.
 It measures rather than changes the existing durable publication path. HTTP
 queues, checkpoint pressure and large steady-state workloads need separate tests.
+An [opt-in phase breakdown](benchmarks/p2-managed-write-phases.md) compares
+committed and conflicted graph edits with overlapping WAL-depth ranges.
 
 ## Delivery order and historical continuity
 
