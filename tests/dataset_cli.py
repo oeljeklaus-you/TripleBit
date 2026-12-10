@@ -698,6 +698,92 @@ def info_one_graph(binary, root):
     print("Single-graph info counts committed triples and WAL on a pinned catalog")
 
 
+def shacl_required_values(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def files():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    call("dataset-create")
+    call("dataset-update", "-", sparql=prefix + r'''
+        INSERT DATA {
+          GRAPH <urn:live> {
+            <urn:wrong> <urn:status> <urn:open>, "1"^^xsd:integer, "ready"@fr .
+            <urn:valid> <urn:status> <urn:open>, "01"^^xsd:integer, "ready"@EN, "extra" .
+            <urn:literal-source> <urn:label> "test", "other" .
+          }
+          GRAPH <urn:archive> {
+            <urn:wrong> <urn:status> "01"^^xsd:integer, "ready"@en .
+            <urn:absent> <urn:status> <urn:open>, "01"^^xsd:integer, "ready"@en .
+          }
+          GRAPH <urn:rules> {
+            <urn:property> sh:targetNode <urn:absent>, <urn:wrong>, <urn:valid> ;
+              sh:path <urn:status> ; sh:hasValue <urn:open>, "01"^^xsd:integer, "ready"@en .
+            <urn:node> sh:targetObjectsOf <urn:label> ; sh:hasValue "test"^^xsd:string .
+          }
+          GRAPH <urn:invalid-rules> {
+            <urn:rule> sh:targetNode <urn:wrong> ; sh:path <urn:status> ; sh:hasValue [ ] .
+          }
+        }''')
+    scope = ("<urn:live>", "<urn:rules>")
+    validate = ("dataset-validate", *scope)
+    original = files()
+
+    def missing(shape, focus, path, required):
+        return {"shape": shape, "focus": focus, "path": path, "constraint": "hasValue", "expected": required}
+
+    integer = '"01"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    report = {"conforms": False, "results": [
+        missing("<urn:node>", '"other"', None, '"test"'),
+        missing("<urn:property>", "<urn:absent>", "<urn:status>", integer),
+        missing("<urn:property>", "<urn:absent>", "<urn:status>", '"ready"@en'),
+        missing("<urn:property>", "<urn:absent>", "<urn:status>", "<urn:open>"),
+        missing("<urn:property>", "<urn:wrong>", "<urn:status>", integer),
+        missing("<urn:property>", "<urn:wrong>", "<urn:status>", '"ready"@en'),
+    ]}
+    assert json.loads(call(*validate, code=3).stdout) == report
+    assert json.loads(call(*validate, "--graph-memory-mib", "1", code=3).stdout) == report
+    invalid = call("dataset-validate", "<urn:live>", "<urn:invalid-rules>", code=1)
+    assert not invalid.stdout and "sh:hasValue requires an IRI or literal" in invalid.stderr
+    assert files() == original
+
+    # Merely staged edits to another graph may neither satisfy the selected
+    # graph nor survive rejection. Apply an incomplete fix first.
+    partial = r'''
+      INSERT DATA {
+        GRAPH <urn:live> { <urn:wrong> <urn:status> "ready"@en }
+        GRAPH <urn:other> { <urn:s> <urn:p> <urn:o> }
+      }'''
+    failed = call("dataset-update", "-", "--validate", *scope, sparql=partial, code=3)
+    assert not failed.stdout
+    assert json.loads(failed.stderr) == {"conforms": False, "results": report["results"][:-1]}
+    assert files() == original
+
+    fix = prefix + r'''
+      DELETE DATA { GRAPH <urn:live> { <urn:literal-source> <urn:label> "other" } };
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:wrong> <urn:status> "01"^^xsd:integer, "ready"@en .
+          <urn:absent> <urn:status> <urn:open>, "01"^^xsd:integer, "ready"@en .
+        }
+        GRAPH <urn:other> { <urn:s> <urn:p> <urn:o> }
+      }'''
+    call("dataset-update", "-", "--validate", *scope, sparql=fix)
+    assert json.loads(call(*validate).stdout) == {"conforms": True, "results": []}
+    assert call("dataset-query", "-", sparql="ASK { GRAPH <urn:other> { <urn:s> <urn:p> <urn:o> } }").stdout == "true\n"
+
+    # The guard is still opt-in: an ordinary write is not rejected.
+    call("dataset-update", "-", sparql="DELETE WHERE { GRAPH <urn:live> { <urn:absent> <urn:status> ?o } }")
+    assert json.loads(call(*validate, code=3).stdout) == {"conforms": False, "results": report["results"][1:4]}
+    print("SHACL required terms compare RDF identity and reject guarded writes atomically")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -707,5 +793,6 @@ if __name__ == "__main__":
         shacl_relationship_targets(binary, Path(temp) / "relationships")
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
         shacl_allowlists(binary, Path(temp) / "allowlists")
+        shacl_required_values(binary, Path(temp) / "required-values")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")

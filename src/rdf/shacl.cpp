@@ -56,11 +56,14 @@ unsigned value_node_kind(std::string_view term) {
     }
 }
 
+using TermSet = std::set<std::string, std::less<>>;
+
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype, node_kind, in_list;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
+    TermSet required_values;
     std::optional<std::uint64_t> minimum, maximum;
 };
 
@@ -114,7 +117,6 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
     return actual == expected.substr(1, expected.size() - 2);
 }
 
-using TermSet = std::set<std::string, std::less<>>;
 struct CompiledShapes {
     std::map<std::string, Shape> rules;
     std::map<std::string, TermSet, std::less<>> allowlists;
@@ -194,6 +196,14 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (!shape.in_list.empty() || !shape_id(object))
                 shape_error("sh:in requires one RDF list");
             shape.in_list = object;
+        } else if (value_types && key == "hasValue>") {
+            const auto kind = value_node_kind(object);
+            // This profile cannot use a blank shapes-graph label to name
+            // a required value in the separately selected data graph.
+            if (kind != Iri && kind != Literal)
+                shape_error("sh:hasValue requires an IRI or literal in the supported subset");
+            const auto canonical = detail::canonical_term(object);
+            shape.required_values.emplace(canonical ? std::string_view(*canonical) : object);
         } else if (value_types && key == "class>") {
             if (!iri(object)) shape_error("sh:class requires an IRI");
             shape.classes.emplace(object);
@@ -311,7 +321,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     for (const auto& [id, shape] : schema.rules) {
         const auto add_focus = [&](std::string_view node) {
             if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty() ||
-                shape.allowed_node_kinds || !shape.in_list.empty()) enqueue(id, node);
+                shape.allowed_node_kinds || !shape.in_list.empty() || !shape.required_values.empty())
+                enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);
         };
         for (const auto& node : shape.targets) add_focus(node);
@@ -344,7 +355,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     for (const auto& [id, node] : work) {
         const auto& shape = schema.rules.at(id);
         if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty() &&
-            !shape.allowed_node_kinds && shape.in_list.empty()) continue;
+            !shape.allowed_node_kinds && shape.in_list.empty() && shape.required_values.empty()) continue;
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {}) {
@@ -356,7 +367,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             report_bytes += fixed + value.size() + expected.size();
             violations.push_back({id, node, shape.path, count, bound, kind, std::string(value), std::string(expected)});
         };
-        const auto type_check = [&](std::string_view value) {
+        // Only retain matches to compiled terms, never arbitrary data values.
+        // The views refer to immutable strings in the compiled rules.
+        std::set<std::string_view, std::less<>> present;
+        const auto check_value = [&](std::string_view value) {
             if (!shape.datatype.empty()) {
                 step();
                 if (!matches_datatype(value, shape.datatype)) append(Kind::Datatype, 0, 0, value, shape.datatype);
@@ -370,29 +384,39 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 if (!(shape.allowed_node_kinds & value_node_kind(value)))
                     append(Kind::NodeKind, 0, 0, value, shape.node_kind);
             }
-            if (allowlist) {
-                step();
+            if (allowlist) step();
+            if (!shape.required_values.empty()) step(); // Count even after all values are found.
+            const bool needs_values = present.size() != shape.required_values.size();
+            if (allowlist || needs_values) {
                 // RDF term identity, never numeric or language-string coercion.
                 const auto canonical = detail::canonical_term(value);
-                if (!allowlist->contains(canonical ? std::string_view(*canonical) : value))
+                const auto term = canonical ? std::string_view(*canonical) : value;
+                if (allowlist && !allowlist->contains(term))
                     append(Kind::In, 0, 0, value, shape.in_list);
+                if (needs_values) {
+                    const auto entry = shape.required_values.find(term);
+                    if (entry != shape.required_values.end()) present.emplace(*entry);
+                }
             }
         };
-        if (shape.path.empty()) {
-            type_check(node);
-            continue;
-        }
         std::uint64_t count = 0;
-        // A literal is a legal objects-of focus but cannot have outgoing RDF
-        // edges. This subset supports only forward single-predicate paths.
-        if (shape_id(node)) {
+        if (shape.path.empty()) {
+            // On a node shape the focus is the one and only value node.
+            check_value(node);
+        } else if (shape_id(node)) {
+            // A literal is a legal objects-of focus but cannot have outgoing RDF
+            // edges. This subset supports only forward single-predicate paths.
             Query query;
             query.projection = {"value"};
             query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
-            data->select(query, [&](const Store::Row& row) { ++count; type_check(row[0]); });
+            data->select(query, [&](const Store::Row& row) { ++count; check_value(row[0]); });
         }
         if (shape.minimum && count < *shape.minimum) append(Kind::MinCount, count, *shape.minimum);
         if (shape.maximum && count > *shape.maximum) append(Kind::MaxCount, count, *shape.maximum);
+        for (const auto& required : shape.required_values) {
+            step();
+            if (!present.contains(required)) append(Kind::HasValue, 0, 0, {}, required);
+        }
     }
     std::sort(violations.begin(), violations.end(), [](const auto& a, const auto& b) {
         return std::tie(a.source_shape, a.focus_node, a.path, a.kind, a.value, a.expected)

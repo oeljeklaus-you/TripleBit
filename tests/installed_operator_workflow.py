@@ -112,6 +112,25 @@ def workflow(binary, launcher, root):
                 service.wait(timeout=5)
     assert run("dataset-export", restored, "nquads")[0] == original
 
+    # An installed tool must check the required literal on the final version,
+    # not silently accept a property with a different value after restoration.
+    rules = '''PREFIX sh: <http://www.w3.org/ns/shacl#>
+    INSERT DATA { GRAPH <urn:rules> {
+      <urn:ready> sh:targetNode <urn:node> ; sh:path <urn:label> ; sh:hasValue "ready"@en .
+    } }'''
+    run("dataset-update", restored, "-", text=rules)
+    scope = ("<urn:links>", "<urn:rules>")
+    assert json.loads(run("dataset-validate", restored, *scope)[0])["conforms"]
+    head = (restored / "HEAD").read_bytes()
+    remove = 'DELETE DATA { GRAPH <urn:links> { <urn:node> <urn:label> "ready"@en } }'
+    rejected = subprocess.run([binary, "dataset-update", restored, "-", "--validate", *scope],
+                              input=remove, text=True, capture_output=True, cwd=root, timeout=30)
+    assert rejected.returncode == 3 and not rejected.stdout, rejected
+    required, = json.loads(rejected.stderr)["results"]
+    assert required["constraint"] == "hasValue" and required["expected"] == '"ready"@en'
+    assert (restored / "HEAD").read_bytes() == head
+    print("Installed operator guards a required RDF value")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

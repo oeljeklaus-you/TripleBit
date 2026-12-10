@@ -115,6 +115,31 @@ traversals are rejected before validating data. In addition to the shape
 graph limit, distinct list heads can visit at most 16,384 cells in total;
 a compiled list used by more than one shape is shared.
 
+### Required values
+
+Use [`sh:hasValue`](https://www.w3.org/TR/shacl/#HasValueConstraintComponent)
+when a property needs to include a particular RDF term. For example, the
+rule below requires every targeted order to carry `<urn:approved>`.
+Additional status values do not fail this constraint; use `sh:in` to
+restrict the other values or `sh:maxCount` to limit their number.
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:Approval> sh:targetClass <urn:Order> ;
+    sh:path <urn:status> ; sh:hasValue <urn:approved> .
+```
+
+Every distinct `sh:hasValue` parameter is a separate required value. A
+missing property does not satisfy any of them. Without a path, the
+focus node itself is the only value checked. Required terms are IRIs
+or literals, not blank nodes. Equality uses RDF term identity including
+literal spelling, datatype and language tag instead of value coercion.
+Read-only checks and the optional commit guard use the same evaluation.
+Each missing term produces one `hasValue` result with `expected` and
+no `value` field, because no offending value needs to exist. The rule
+uses the existing shape, value-check and report budgets.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
 exceeded validation budget. All results contain the source shape, focus,
@@ -143,7 +168,9 @@ anonymous rule shapes consistently across engines but leaves blank data
 values as blank nodes. `--allowlists` also checks the pinned
 [property allowlist fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/in-001.ttl).
 TripleBit uses the equivalent explicit class target for that fixture;
-Jena uses its original implicit class target. Custom targets, complex paths
+Jena uses its original implicit class target. The CI run also compares the
+[pinned property required-value case](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/hasValue-001.ttl)
+with Apache Jena via `--required-values`. Custom targets, complex paths
 and the broader W3C suite remain outside this
 slice. See the original cross-engine acceptance below.
 

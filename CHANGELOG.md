@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report missing required RDF terms (`sh:hasValue`) in scoped SHACL
+  validation and opt-in guarded commits.
+
 - Inspect one managed graph's committed triple and WAL counts with
   `dataset-info --graph`, optionally requiring a catalog version.
 

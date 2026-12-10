@@ -63,7 +63,7 @@ P1 [按版本导出单图](query-language.md#query-a-managed-dataset)支持原�
 
 P3 [单图计数检查](operations.md#managed-datasets)可以只读取选中图的已提交三元组数和 WAL 段数，并拒绝过期目录版本。
 
-P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)和[允许值列表](shacl.md#allowed-values)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
+P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)和[必含值](shacl.md#required-values)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
 
 ## 交付顺序与历史连续性
 

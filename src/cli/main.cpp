@@ -741,6 +741,9 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         if (result.kind == Kind::MinCount || result.kind == Kind::MaxCount) {
             out << ",\"constraint\":\"" << (result.kind == Kind::MinCount ? "minCount" : "maxCount")
                 << "\",\"count\":" << result.count << ",\"bound\":" << result.bound;
+        } else if (result.kind == Kind::HasValue) {
+            out << ",\"constraint\":\"hasValue\",\"expected\":";
+            json_string(out, result.expected);
         } else {
             const char* constraint = result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Datatype ? "datatype" : "class";
