@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a managed read/write contention baseline for single, same-graph and
+  disjoint-graph writers. Verify committed RDF and old-reader isolation while
+  measuring conflicts, retries, durable commit throughput and read tails.
+  No change to transaction semantics or service defaults.
+
 - Export one existing named graph from a local managed dataset with
   `dataset-export … turtle --graph IRI` or `triplebit-rdf-export … --graph IRI`
   for optional RDF/XML or JSON-LD. No service is required; existing

@@ -1,0 +1,310 @@
+// Fixed-work managed graph-edit/read baseline. No service, timing gates or change to storage policy.
+#include <triplebit.hpp>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <future>
+#include <iostream>
+#include <latch>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace {
+using namespace triplebit;
+using Clock = std::chrono::steady_clock;
+using Samples = std::vector<double>;
+using Triples = std::set<std::vector<std::string>>;
+namespace fs = std::filesystem;
+constexpr std::size_t workspace = 4 * 1024 * 1024, graph_count = 4, readers = 2;
+constexpr std::string_view before = "<urn:pending>", after = "<urn:done>", predicate = "<urn:status>";
+
+struct Fixture {
+    Fixture() {
+        auto pattern = (fs::temp_directory_path() / "triplebit-contention-XXXXXX").string();
+        const auto* name = ::mkdtemp(pattern.data());
+        if (!name) throw std::runtime_error("cannot create isolated fixture");
+        root = name;
+    }
+    ~Fixture() {
+        std::error_code error;
+        fs::remove_all(root, error);
+    }
+    fs::path root;
+};
+
+void check(bool result, const char* message) {
+    if (!result) throw std::runtime_error(message);
+}
+
+std::string row_id(std::size_t slot) { return "<urn:item:" + std::to_string(slot) + ">"; }
+std::string graph_id(std::size_t slot) { return "<urn:shard:" + std::to_string(slot) + ">"; }
+
+Query parse(const std::string& text) {
+    std::istringstream input(text);
+    return parse_query(input);
+}
+
+std::string triple(const std::string& subject, std::string_view value) {
+    return subject + " " + std::string(predicate) + " " + std::string(value) + " .\n";
+}
+
+void seed(const fs::path& path, std::size_t slots) {
+    std::string rows;
+    for (std::size_t i = 0; i < slots; ++i) rows += triple(row_id(i), before);
+    Dataset initial(Store{});
+    for (std::size_t graph = 0; graph < graph_count; ++graph) {
+        std::istringstream input(rows);
+        initial.add_graph(graph_id(graph), Store::build(input));
+    }
+    DatasetStore::create(path, initial);
+}
+
+void verify(const Dataset& view, const std::vector<Triples>& expected) {
+    const auto query = parse("SELECT ?s ?p ?o { ?s ?p ?o }");
+    std::size_t names = 0;
+    view.visit_graphs([&](std::string_view name, const Store& graph) {
+        Triples actual;
+        graph.select(query, [&](const Store::Row& row) {
+            check(actual.emplace(row.begin(), row.end()).second, "duplicate RDF statements");
+        });
+        if (names == 0) check(name.empty() && actual.empty(), "default graph changed");
+        else {
+            check(names <= graph_count && name == graph_id(names - 1), "unexpected named graph");
+            const auto& want = expected.at(names - 1);
+            if (actual != want) {
+                for (const auto& row : actual)
+                    if (!want.contains(row)) std::cerr << "unexpected " << row[0] << ' ' << row[1] << ' ' << row[2] << '\n';
+                for (const auto& row : want)
+                    if (!actual.contains(row)) std::cerr << "missing " << row[0] << ' ' << row[1] << ' ' << row[2] << '\n';
+                throw std::runtime_error("reopened " + std::string(name) + " differs from the expected RDF");
+            }
+        }
+        ++names;
+    });
+    check(names == graph_count + 1, "graph inventory changed");
+}
+
+void replace(DatasetStore::Transaction& tx, const std::string& graph, std::size_t slot) {
+    std::istringstream old(triple(row_id(slot), before)), updated(triple(row_id(slot), after));
+    check(tx.apply(graph, old, Store::Edit::Delete) == 1, "expected one effective delete");
+    check(tx.apply(graph, updated, Store::Edit::Insert) == 1, "expected one effective insert");
+}
+
+bool commit(DatasetStore::Transaction& tx) {
+    try {
+        const auto result = tx.commit();
+        check(result.inserted == 1 && result.deleted == 1, "wrong published edit count");
+        return true;
+    } catch (const std::runtime_error& error) {
+        if (!std::string_view(error.what()).starts_with("dataset transaction conflict: edited graph changed"))
+            throw;
+        return false;
+    }
+}
+
+double ms(Clock::duration value) {
+    return std::chrono::duration<double, std::milli>(value).count();
+}
+
+struct CountOnExit {
+    std::latch& latch;
+    ~CountOnExit() { latch.count_down(); }
+};
+
+struct Writes {
+    std::size_t committed = 0, retried = 0;
+    Samples logical, accepted_calls, conflict_calls;
+};
+
+void percentiles(const char* name, Samples& samples) {
+    std::sort(samples.begin(), samples.end());
+    std::cout << ",\"" << name << "\":{\"samples\":" << samples.size();
+    for (const std::size_t q : {50, 95, 99}) {
+        // Do not report a nominal tail from fewer than one upper-tail observation.
+        std::cout << ",\"p" << q << "_ms\":";
+        if (samples.size() * (100 - q) >= 100) std::cout << samples[(q * samples.size() + 99) / 100 - 1];
+        else std::cout << "null";
+    }
+    std::cout << '}';
+}
+
+void same_base_check(const fs::path& path, bool separate) {
+    seed(path, 2);
+    auto a = DatasetStore::begin_graph_edits(path, workspace);
+    auto b = DatasetStore::begin_graph_edits(path, workspace);
+    replace(a, graph_id(0), 0);
+    replace(b, graph_id(separate ? 1 : 0), 1);
+    // Both writers already pinned the same catalog. Scheduling can change
+    // the winner, but not the number of accepted writes.
+    auto writer = std::async(std::launch::async, [&] { return commit(a); });
+    const auto second = commit(b);
+    const auto first = writer.get();
+    check(first + second == (separate ? 2 : 1), "unexpected same-base commit behavior");
+    const auto latest = DatasetStore::open_disk(path, workspace);
+    std::vector<Triples> expected(graph_count);
+    for (std::size_t g = 0; g < graph_count; ++g) {
+        expected[g].insert({row_id(0), std::string(predicate), std::string(g == 0 && first ? after : before)});
+        expected[g].insert({row_id(1), std::string(predicate),
+                            std::string(g == (separate ? 1U : 0U) && second ? after : before)});
+    }
+    verify(latest, expected);
+}
+
+void trial(const fs::path& path, std::string_view mode, std::size_t ops, std::size_t writers, bool separate) {
+    const std::size_t slots = ops + 512;
+    seed(path, slots);
+    const auto pinned = DatasetStore::open_disk(path, workspace);
+    std::vector<Triples> initial(graph_count);
+    for (auto& g : initial)
+        for (std::size_t slot = 0; slot < slots; ++slot)
+            g.insert({row_id(slot), std::string(predicate), std::string(before)});
+    std::vector<Query> probes;
+    for (std::size_t slot = 0; slot < ops; ++slot)
+        probes.push_back(parse("SELECT ?state { " + row_id(slot) + " <urn:status> ?state }"));
+
+    std::latch ready(writers + readers), go(1), finished(writers);
+    std::atomic<bool> stop = false;
+    std::vector<std::future<Writes>> tasks;
+    std::vector<std::future<Samples>> scans;
+    tasks.reserve(writers);
+    scans.reserve(readers);
+    try {
+        for (std::size_t worker = 0; worker < writers; ++worker) {
+            tasks.push_back(std::async(std::launch::async, [&, worker] {
+                // Do not do fallible setup before reaching the start gate.
+                ready.count_down();
+                go.wait();
+                const CountOnExit finish{finished};
+                const auto graph = graph_id(separate ? worker : 0);
+                Writes out;
+                for (std::size_t slot = worker; slot < ops && !stop.load(); slot += writers) {
+                    const auto begin = Clock::now();
+                    bool published = false, retried = false;
+                    // The harness retries from a fresh base; the engine itself does not.
+                    for (std::size_t retry = 0; !published && retry <= ops; ++retry) {
+                        auto tx = DatasetStore::begin_graph_edits(path, workspace);
+                        replace(tx, graph, slot);
+                        const auto start_commit = Clock::now();
+                        published = commit(tx);
+                        auto& times = published ? out.accepted_calls : out.conflict_calls;
+                        times.push_back(ms(Clock::now() - start_commit));
+                        if (!published) {
+                            retried = true;
+                            std::this_thread::yield();
+                        }
+                    }
+                    check(published, "edit did not commit within retry bound");
+                    ++out.committed;
+                    if (retried) ++out.retried;
+                    out.logical.push_back(ms(Clock::now() - begin));
+                }
+                return out;
+            }));
+        }
+        for (std::size_t reader = 0; reader < readers; ++reader) {
+            scans.push_back(std::async(std::launch::async, [&, reader] {
+                ready.count_down();
+                go.wait();
+                Samples out;
+                for (std::size_t sample = reader; !stop.load(); sample += readers) {
+                    const auto graph = graph_id(sample % graph_count);
+                    const auto begin = Clock::now();
+                    const auto g = DatasetStore::open_graph(path, graph, workspace);
+                    std::size_t found = 0;
+                    g.select(probes[(sample / graph_count) % probes.size()], [&](const Store::Row& row) {
+                        check(row.size() == 1 && (row[0] == before || row[0] == after), "reader saw invalid term");
+                        ++found;
+                    });
+                    check(found == 1, "reader saw a partial replacement");
+                    // Exclude reads completing after the measured write window.
+                    if (!stop.load()) out.push_back(ms(Clock::now() - begin));
+                }
+                return out;
+            }));
+        }
+    } catch (...) {
+        stop = true;
+        go.count_down();
+        throw;
+    }
+    ready.wait();
+    const auto start = Clock::now();
+    go.count_down();
+    finished.wait();
+    stop = true;
+    const auto elapsed = ms(Clock::now() - start);
+    Writes all;
+    std::exception_ptr failure;
+    for (auto& task : tasks) {
+        try {
+            auto w = task.get();
+            all.committed += w.committed;
+            all.retried += w.retried;
+            all.logical.insert(all.logical.end(), w.logical.begin(), w.logical.end());
+            all.accepted_calls.insert(all.accepted_calls.end(), w.accepted_calls.begin(), w.accepted_calls.end());
+            all.conflict_calls.insert(all.conflict_calls.end(), w.conflict_calls.begin(), w.conflict_calls.end());
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    }
+    Samples reads;
+    for (auto& task : scans) {
+        auto values = task.get();
+        reads.insert(reads.end(), values.begin(), values.end());
+    }
+    if (failure) std::rethrow_exception(failure);
+    const auto conflicts = all.conflict_calls.size();
+    const auto attempts = all.accepted_calls.size() + conflicts;
+    check(all.committed == ops && all.logical.size() == ops && all.accepted_calls.size() == ops &&
+          all.retried <= conflicts && (all.retried != 0) == (conflicts != 0), "commit accounting failed");
+    check((writers != 1 && !separate) || conflicts == 0, "unexpected conflict without a shared graph");
+    verify(pinned, initial);
+    for (std::size_t slot = 0; slot < ops; ++slot) {
+        auto& g = initial[separate ? slot % writers : 0];
+        g.erase({row_id(slot), std::string(predicate), std::string(before)});
+        g.insert({row_id(slot), std::string(predicate), std::string(after)});
+    }
+    verify(DatasetStore::open_disk(path, workspace), initial);
+    check(DatasetStore::verify(path) == graph_count + 1, "dataset verify failed");
+    check(DatasetStore::checkpoint(path, workspace) > 0, "checkpoint did not fold committed WAL");
+    verify(DatasetStore::open(path), initial);
+    std::cout << "{\"case\":\"" << mode << "\",\"writers\":" << writers << ",\"readers\":" << readers
+              << ",\"triples\":" << slots * graph_count << ",\"commits\":" << all.committed
+              << ",\"conflicts\":" << conflicts << ",\"attempts\":" << attempts
+              << ",\"logical_writes_retried\":" << all.retried
+              << ",\"conflict_fraction\":" << static_cast<double>(conflicts) / attempts
+              << ",\"wall_ms\":" << elapsed << ",\"commits_per_second\":" << ops * 1000.0 / elapsed;
+    percentiles("logical_write", all.logical);
+    percentiles("accepted_commit_call", all.accepted_calls);
+    percentiles("conflict_commit_call", all.conflict_calls);
+    percentiles("point_read", reads);
+    std::cout << ",\"verified\":true}\n";
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc != 1 && (argc != 2 || std::string_view(argv[1]) != "--smoke"))
+            throw std::invalid_argument("usage: triplebit_contention [--smoke]");
+        const std::size_t ops = argc == 2 ? 24 : 256;
+        const Fixture temp;
+        same_base_check(temp.root / "same-base-hot", false);
+        same_base_check(temp.root / "same-base-split", true);
+        trial(temp.root / "serial", "single-writer", ops, 1, false);
+        trial(temp.root / "hot", "shared-graph", ops, graph_count, false);
+        trial(temp.root / "split", "separate-graphs", ops, graph_count, true);
+    } catch (const std::exception& error) {
+        std::cerr << "managed contention: " << error.what() << '\n';
+        return 1;
+    }
+}

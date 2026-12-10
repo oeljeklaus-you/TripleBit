@@ -70,6 +70,10 @@ if(BUILD_TESTING)
     target_include_directories(triplebit_recovery_rounds PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_recovery_rounds PRIVATE triplebit_core)
     add_test(NAME managed_recovery_rounds COMMAND triplebit_recovery_rounds)
+    add_executable(triplebit_contention tests/p2_managed_contention.cpp)
+    target_link_libraries(triplebit_contention PRIVATE triplebit_core)
+    add_test(NAME managed_contention COMMAND triplebit_contention --smoke)
+    set_tests_properties(managed_contention PROPERTIES TIMEOUT 90)
     if(Python3_Interpreter_FOUND)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"

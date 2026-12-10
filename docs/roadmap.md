@@ -68,6 +68,11 @@ TriG. Local [single named-graph export](query-language.md#query-a-managed-datase
 also covers Turtle and optional RDF/XML or JSON-LD. The legacy default and
 HTTP limits are unchanged.
 
+P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
+for one writer, a shared hot graph and disjoint graphs under point reads.
+It measures rather than changes the existing durable publication path. HTTP
+queues, checkpoint pressure and large steady-state workloads need separate tests.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.
