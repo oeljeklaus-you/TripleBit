@@ -2,12 +2,14 @@ package org.triplebit.sdk;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.StringJoiner;
 
 /** Thread-safe synchronous client for TripleBit HTTP API v1. Pass the service base URI. */
 public final class TripleBitClient {
@@ -38,13 +40,28 @@ public final class TripleBitClient {
         return Results.select(post("sparql", QUERY, sparql, RESULTS));
     }
 
+    /** Run SELECT against an explicit managed read dataset. */
+    public SelectResult select(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
+        return Results.select(post(scopedQuery(dataset), QUERY, sparql, RESULTS));
+    }
+
     public boolean ask(String sparql) throws IOException, InterruptedException {
         return Results.ask(post("sparql", QUERY, sparql, RESULTS));
+    }
+
+    /** Run ASK against an explicit managed read dataset. */
+    public boolean ask(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
+        return Results.ask(post(scopedQuery(dataset), QUERY, sparql, RESULTS));
     }
 
     /** Run CONSTRUCT or DESCRIBE and return the UTF-8 N-Triples document. */
     public String graph(String sparql) throws IOException, InterruptedException {
         return new String(post("sparql", QUERY, sparql, TRIPLES), StandardCharsets.UTF_8);
+    }
+
+    /** Return CONSTRUCT or DESCRIBE as UTF-8 N-Triples from an explicit managed read dataset. */
+    public String graph(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
+        return new String(post(scopedQuery(dataset), QUERY, sparql, TRIPLES), StandardCharsets.UTF_8);
     }
 
     /** Execute one SPARQL Update request. A transport failure can occur after commit. */
@@ -55,6 +72,19 @@ public final class TripleBitClient {
     /** Return the estimated plan from a managed dataset. */
     public String explain(String sparql) throws IOException, InterruptedException {
         return new String(post("explain", QUERY, sparql, "text/plain"), StandardCharsets.UTF_8);
+    }
+
+    private static String scopedQuery(ReadDataset dataset) {
+        Objects.requireNonNull(dataset, "dataset");
+        // Encode each raw IRI once. Keep the SPARQL text unchanged in the POST body.
+        var route = new StringJoiner("&", "sparql?", "");
+        for (String iri : dataset.defaultGraphUris()) {
+            route.add("default-graph-uri=" + URLEncoder.encode(iri, StandardCharsets.UTF_8));
+        }
+        for (String iri : dataset.namedGraphUris()) {
+            route.add("named-graph-uri=" + URLEncoder.encode(iri, StandardCharsets.UTF_8));
+        }
+        return route.toString();
     }
 
     private byte[] post(String route, String contentType, String sparql, String accept)

@@ -14,11 +14,12 @@ def run(binary):
     with tempfile.TemporaryDirectory() as temp:
         dataset = Path(temp) / "db"
         subprocess.run([binary, "dataset-create", dataset], check=True)
-        with serving(binary, dataset, True, dataset=True) as writer, \
-                serving(binary, dataset, False, dataset=True) as reader:
+        with (serving(binary, dataset, True, dataset=True) as writer,
+              serving(binary, dataset, False, dataset=True) as reader,
+              serving(binary, dataset, False, dataset=True, dataset_disk_reads=True) as disk_reader):
             subprocess.run(["mvn", "-B", "-f", str(ROOT / "sdk/java/pom.xml"),
                             f"-Dtriplebit.writable={writer}", f"-Dtriplebit.readonly={reader}",
-                            "package"], check=True)
+                            f"-Dtriplebit.diskReadonly={disk_reader}", "package"], check=True)
 
 
 if __name__ == "__main__":

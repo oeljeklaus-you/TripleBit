@@ -28,7 +28,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 
 ## Run a query
 
-Start a fresh writable managed dataset from a v0.3 checkout. The server binds to loopback. Use a new dataset directory for the example.
+Start a fresh writable managed dataset from your checkout. The server binds to loopback. Use a new dataset directory for the example.
 
 ```sh
 make -j4 all
@@ -69,8 +69,39 @@ class Example {
 
 The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeconds(60))` to change it. Structured service errors expose their HTTP status and code, such as `403/read_only`. I/O failures propagate as `IOException` and interruption as `InterruptedException`. After a lost update response, check the data before sending the write again. Each request checks the API version on success.
 
+## Query with an explicit graph scope
+
+These overloads are available from the current source checkout, not the
+published v0.4.0 bundle. Use them with a managed service that supports
+[HTTP dataset selection](../../docs/http.md#protocol-v1).
+
+```java
+import java.util.List;
+import org.triplebit.sdk.ReadDataset;
+
+// Merge these locally registered sources into the default graph.
+var catalog = new ReadDataset(List.of("urn:catalog", "urn:archive"), List.of());
+var rows = db.select("SELECT ?s ?label { ?s <urn:label> ?label }", catalog);
+
+// Expose only this named graph, leaving the default graph empty.
+var named = new ReadDataset(List.of(), List.of("urn:catalog"));
+var exists = db.ask("ASK { GRAPH <urn:catalog> { ?s <urn:label> ?label } }", named);
+```
+
+`db.graph(sparql, scope)` also supports CONSTRUCT and DESCRIBE. The scope
+replaces query-level FROM and FROM NAMED. Supply full IRIs without angle
+brackets. A scope accepts up to 16 selectors in total. If graph selection finds
+no matches, do not call the one-argument method as a fallback: it sends a
+normal request without an explicit scope. A scope with two empty lists is
+rejected; a scope selecting a registered graph with no triples is valid.
+Updates and explain plans continue to use their existing methods.
+
 ## Integration test
 
-Run `python3 tests/java_sdk.py build/triplebit` in a v0.3 checkout with the CLI built and Maven on PATH. The test starts two ephemeral services over one disposable dataset, verifies writes through an independent reader, and checks read-only enforcement and syntax errors. The Java SDK workflow also packages the JAR and its Maven POM.
+Run `python3 tests/java_sdk.py build/triplebit` with the CLI built, JDK 17+ and
+Maven on PATH. One disposable managed dataset is shared by writable and
+independent eager and disk-backed read-only services. The suite checks typed
+results and errors, graph selection and the unchanged unscoped read and write
+methods. The Java SDK workflow also packages the JAR and its Maven POM.
 
 [HTTP protocol and Python SDK](../../docs/http.md)

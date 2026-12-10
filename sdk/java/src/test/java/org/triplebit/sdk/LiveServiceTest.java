@@ -36,4 +36,67 @@ class LiveServiceTest {
         assertEquals(400, invalid.status());
         assertEquals("invalid_sparql", invalid.code());
     }
+
+    @Test void selectsOnlyRequestedGraphsInBothReadModes() throws Exception {
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        writer.update("CREATE GRAPH <urn:scoped:empty>");
+        writer.update("""
+                INSERT DATA {
+                  <urn:default> <urn:scope-p> <urn:o> .
+                  GRAPH <urn:scoped:left> {
+                    <urn:a> <urn:scope-p> <urn:o> . <urn:shared> <urn:scope-p> <urn:o>
+                  }
+                  GRAPH <urn:scoped:right> {
+                    <urn:b> <urn:scope-p> <urn:o> . <urn:shared> <urn:scope-p> <urn:o>
+                  }
+                  GRAPH <urn:scoped:encoded%2F+&name#part> {
+                    <urn:encoded> <urn:scope-p> <urn:o>
+                  }
+                }
+                """);
+        var left = new ReadDataset(List.of("urn:scoped:left"), List.of());
+        var rightNamed = new ReadDataset(List.of(), List.of("urn:scoped:right"));
+        var mixed = new ReadDataset(List.of("urn:scoped:left"), List.of("urn:scoped:right"));
+        var merged = new ReadDataset(List.of("urn:scoped:left", "urn:scoped:right", "urn:scoped:left"), List.of());
+        var emptyGraph = new ReadDataset(List.of("urn:scoped:empty"), List.of("urn:scoped:empty"));
+        var encoded = new ReadDataset(List.of("urn:scoped:encoded%2F+&name#part"), List.of());
+        String select = "SELECT ?s { ?s <urn:scope-p> <urn:o> } ORDER BY ?s";
+
+        for (String endpoint : List.of("triplebit.readonly", "triplebit.diskReadonly")) {
+            var reader = new TripleBitClient(URI.create(System.getProperty(endpoint)));
+            assertEquals(List.of("urn:default"), subjects(reader.select(select)), endpoint);
+            assertEquals(List.of("urn:a", "urn:b", "urn:shared"), subjects(reader.select(select, merged)), endpoint);
+            assertEquals(List.of(), subjects(reader.select(select, rightNamed)), endpoint);
+            assertEquals(List.of(), subjects(reader.select(select, emptyGraph)), endpoint);
+            assertEquals(List.of("urn:encoded"), subjects(reader.select(select, encoded)), endpoint);
+            assertTrue(reader.ask("ASK { GRAPH <urn:scoped:empty> {} }", emptyGraph), endpoint);
+            assertTrue(reader.ask("ASK { GRAPH <urn:scoped:right> {} }", rightNamed), endpoint);
+            assertFalse(reader.ask("ASK FROM NAMED <urn:scoped:right> { GRAPH <urn:scoped:right> {} }", left), endpoint);
+            assertTrue(reader.ask("""
+                    ASK FROM <urn:missing> FROM NAMED <urn:scoped:left> {
+                      <urn:a> <urn:scope-p> <urn:o> .
+                      GRAPH <urn:scoped:right> { <urn:b> <urn:scope-p> <urn:o> }
+                    }
+                    """, mixed), endpoint);
+            assertEquals("<urn:a> <urn:scope-p> <urn:o> .",
+                    reader.graph("CONSTRUCT { <urn:a> <urn:scope-p> ?o } WHERE { <urn:a> <urn:scope-p> ?o }",
+                            left).strip(), endpoint);
+            assertEquals("<urn:a> <urn:scope-p> <urn:o> .", reader.graph("DESCRIBE <urn:a>", left).strip(), endpoint);
+            var missing = assertThrows(ServiceException.class,
+                    () -> reader.select(select, new ReadDataset(List.of(), List.of("urn:scoped:missing"))));
+            assertEquals(400, missing.status(), endpoint);
+            assertEquals("unregistered_dataset_graph", missing.code(), endpoint);
+            var malformed = assertThrows(ServiceException.class,
+                    () -> reader.ask("ASK {}", new ReadDataset(List.of("relative"), List.of())));
+            assertEquals(400, malformed.status(), endpoint);
+            assertEquals("dataset_parameters", malformed.code(), endpoint);
+            var badQuery = assertThrows(ServiceException.class, () -> reader.select("SELECT {", left));
+            assertEquals("invalid_sparql", badQuery.code(), endpoint);
+            assertEquals(List.of("urn:default"), subjects(reader.select(select)), endpoint);
+        }
+    }
+
+    private static List<String> subjects(SelectResult table) {
+        return table.rows().stream().map(row -> row.get("s").value()).toList();
+    }
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add Java SDK `ReadDataset` overloads for SELECT, ASK, CONSTRUCT and DESCRIBE in
+  managed reads. Explicit empty scopes fail before the request rather than falling
+  back to an unscoped read. Existing methods are unchanged.
+
 - Add Python SDK options for selecting locally registered default sources and
   named graphs in a managed read without building a URL by hand.
 

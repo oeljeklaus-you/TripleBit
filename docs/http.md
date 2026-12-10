@@ -154,7 +154,15 @@ exists = client.query(
 The SDK sends the selectors as URL parameters and the original query text
 as the POST body. Omitting both arguments keeps the previous request and
 result behavior. The arguments are read-only and do not apply to
-`client.update()`.
+`client.update()`. If a user-selected scope resolves to no IRIs and should
+return no matches, stop before calling `query()`; two empty lists mean no
+protocol override, not an empty dataset.
+
+The [Java SDK source](../sdk/java/README.md#query-with-an-explicit-graph-scope)
+has `select(sparql, dataset)`, `ask(sparql, dataset)` and `graph(sparql, dataset)`
+overloads with an immutable `ReadDataset`. Java rejects an explicitly empty
+scope before sending a request. For a read without a protocol override, use the
+existing one-argument method.
 
 CI runs the unmodified RDF4J 5.3.2 `SPARQLRepository` client against this
 endpoint, including two named-graph writes, a cross-graph join and replacement
