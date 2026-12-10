@@ -9,7 +9,7 @@ from threading import Event
 import time
 from unittest.mock import patch
 
-from http_worker_test import PRED, ask, serving, wait_for
+from http_worker_test import PRED, ask, expect_warm_payload, serving, wait_for
 from triplebit_http import memory_explorer
 
 
@@ -27,9 +27,8 @@ def compare(disk, fast):
         options = dict(source="urn:" + source, target="urn:" + target, direction=direction,
                        max_edges=edges, max_hops=hops)
         expected = ask(disk, **options)
-        actual = ask(fast, **options)
         assert expected[0:2] == (200, "disk"), expected
-        assert actual == (200, "memory", expected[2]), (options, actual, expected)
+        expect_warm_payload(fast, expected[2], **options)
     return len(cases)
 
 
@@ -119,7 +118,8 @@ def main():
                                  "CREATE GRAPH <urn:twice>; CREATE GRAPH <urn:twice>",
                                  check=False)
             assert rolled_back.returncode != 0, rolled_back.stdout
-            assert ask(disk)[2] == expected_c and ask(fast) == (200, "memory", expected_c)
+            assert ask(disk)[2] == expected_c
+            expect_warm_payload(fast, expected_c)
             assert workers[-1] is c and c.child.poll() is None
             checked = compare(disk, fast)
         assert all(w.child.poll() is not None for w in workers)

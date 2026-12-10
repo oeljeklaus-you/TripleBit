@@ -37,6 +37,19 @@ def wait_for(check, seconds=10):
     raise AssertionError("condition not met before deadline")
 
 
+def expect_warm_payload(base, expected, **options):
+    # The HTTP reader deliberately falls back rather than waiting for the
+    # supervisor lock. Check every payload and require an actual memory hit
+    # for this query, but tolerate a brief handoff while the lock is busy.
+    def hit():
+        status, route, payload = ask(base, **options)
+        assert status == 200 and route in ("disk", "memory") and payload == expected, (
+            options, status, route, payload, expected)
+        return route == "memory"
+
+    wait_for(hit, seconds=3)
+
+
 def main():
     cli, probe, worker = (Path(x).resolve() for x in sys.argv[1:4])
     with TemporaryDirectory() as tmp:
@@ -53,7 +66,7 @@ def main():
             for direction in ("out", "in", "both"):
                 with serving(cli, graph, False, dataset=True) as baseline:
                     baseline_payload = ask(baseline, direction=direction)[2]
-                assert ask(fast, direction=direction) == (200, "memory", baseline_payload)
+                expect_warm_payload(fast, baseline_payload, direction=direction)
             assert ask(fast, scope="all")[:2] == (200, "disk")
             with ThreadPoolExecutor(max_workers=4) as pool:
                 parallel = list(pool.map(lambda _: ask(fast, version=version), range(20)))
