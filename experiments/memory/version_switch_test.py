@@ -1,0 +1,130 @@
+"""Verify WAL rebuild, superseded builders and lease retirement over real HTTP."""
+from concurrent.futures import ThreadPoolExecutor
+from itertools import product
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Event
+import time
+from unittest.mock import patch
+
+from http_worker_test import PRED, ask, serving, wait_for
+from triplebit_http import memory_explorer
+
+
+def update(cli, graph, statement, *, check=True):
+    return subprocess.run([cli, "dataset-update", graph, "-"],
+                          input=statement.encode(), check=check, capture_output=True)
+
+
+def compare(disk, fast):
+    # Include incoming overlays, a deleted base edge, a loop, a new ID,
+    # absent vertices, equal-length alternatives and clipped traversals.
+    pairs = [("a", "d"), ("d", "a"), ("fresh", "a"), ("a", "missing"), ("b", "d")]
+    cases = list(product(pairs, ("out", "in", "both"), (1, 2, 9, 100), (1, 4)))
+    for (source, target), direction, edges, hops in cases:
+        options = dict(source="urn:" + source, target="urn:" + target, direction=direction,
+                       max_edges=edges, max_hops=hops)
+        expected = ask(disk, **options)
+        actual = ask(fast, **options)
+        assert expected[0:2] == (200, "disk"), expected
+        assert actual == (200, "memory", expected[2]), (options, actual, expected)
+    return len(cases)
+
+
+def main():
+    cli, probe, worker = (Path(x).resolve() for x in sys.argv[1:4])
+    workers = []
+    hold_read, entered, resume = Event(), Event(), Event()
+    allow_publish = Event()
+    allow_publish.set()
+
+    class ObservedWorker(memory_explorer._Worker):
+        def __init__(self, command):
+            super().__init__(command)
+            workers.append(self)
+            assert sum(w.child.poll() is None for w in workers) <= 2
+
+        def warmed(self):
+            # Withhold publication, not graph opening or query execution.
+            if not allow_publish.is_set():
+                return False
+            return super().warmed()
+
+        def query(self, frame, deadline, control):
+            response = super().query(frame, deadline, control)
+            if hold_read.is_set():
+                entered.set()
+                if not resume.wait(max(0, deadline - time.monotonic())):
+                    raise TimeoutError
+            return response
+
+    with TemporaryDirectory() as tmp, patch.object(memory_explorer, "_Worker", ObservedWorker):
+        graph = Path(tmp) / "graph"
+        subprocess.run([probe, "verify", graph], check=True)
+        with (serving(cli, graph, False, dataset=True) as disk,
+              serving(cli, graph, False, dataset=True, timeout_ms=7000,
+                      memory_explorer=worker, memory_predicate=PRED) as fast,
+              ThreadPoolExecutor(max_workers=1) as pool):
+            expected_a = ask(disk)[2]
+            wait_for(lambda: ask(fast) == (200, "memory", expected_a))
+            a = workers[0]
+            assert ask(fast, version="1-1")[0] == 409 and a.child.poll() is None
+            hold_read.set()
+            pending = pool.submit(ask, fast, version=expected_a["version"])
+            try:
+                assert entered.wait(2), "old read did not pin A"
+                allow_publish.clear()
+                update(cli, graph, f"INSERT DATA {{ <urn:a> <{PRED}> <urn:d> . }}")
+                wait_for(lambda: len(workers) == 2)
+                b = workers[1]
+                expected_b = ask(disk)[2]
+                assert len(expected_b["edges"]) == 1
+                assert ask(fast) == (200, "disk", expected_b)
+                assert ask(fast, version=expected_a["version"])[0] == 409
+                assert a.child.poll() is None, "old admitted read was killed"
+                # Supersede a paused builder without waiting for another query.
+                update(cli, graph,
+                       f"DELETE DATA {{ <urn:a> <{PRED}> <urn:d> . <urn:b> <{PRED}> <urn:d> . }};"
+                       f"INSERT DATA {{ <urn:fresh> <{PRED}> <urn:a> . <urn:b> <{PRED}> <urn:b> ."
+                       f" <urn:fresh> <{PRED}> <urn:d> . <urn:d> <{PRED}> <urn:a> . }}")
+                wait_for(lambda: len(workers) == 3)
+                failed_c = workers[2]
+                assert b.child.poll() is not None, "superseded builder was not reaped"
+                # Crash one warming helper; current reads remain on disk.
+                failed_c.child.kill()
+                failed_c.child.wait()
+                expected_c = ask(disk)[2]
+                assert expected_c["version"] not in (expected_a["version"], expected_b["version"])
+                assert ask(fast) == (200, "disk", expected_c)
+                hold_read.clear()
+                allow_publish.set()
+                # A is still leased while C becomes resident; no restart or checkpoint.
+                wait_for(lambda: ask(fast) == (200, "memory", expected_c))
+                assert a.child.poll() is None, "old generation vanished before its response"
+                assert len(workers) == 4
+                assert any(graph.glob("delta-*.txn")), "fixture did not exercise the committed WAL"
+            finally:
+                hold_read.clear()
+                resume.set()
+                allow_publish.set()
+            assert pending.result(timeout=2) == (200, "memory", expected_a)
+            # No HTTP traffic is needed to drop the old snapshot descriptors.
+            wait_for(lambda: a.child.poll() is not None)
+            assert not pending.cancelled()
+            c = workers[-1]
+            rolled_back = update(cli, graph,
+                                 f"INSERT DATA {{ <urn:a> <{PRED}> <urn:d> . }};"
+                                 "CREATE GRAPH <urn:twice>; CREATE GRAPH <urn:twice>",
+                                 check=False)
+            assert rolled_back.returncode != 0, rolled_back.stdout
+            assert ask(disk)[2] == expected_c and ask(fast) == (200, "memory", expected_c)
+            assert workers[-1] is c and c.child.poll() is None
+            checked = compare(disk, fast)
+        assert all(w.child.poll() is not None for w in workers)
+    print(f"PASS: A/B/C snapshots, crashed builder, rollback, quiet retirement, {checked} WAL path comparisons")
+
+
+if __name__ == "__main__":
+    main()

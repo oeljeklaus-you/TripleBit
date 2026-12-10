@@ -78,7 +78,7 @@ int main(int argc,char** argv) try {
     const auto cap=number(argv[3],4096)*(std::size_t{1}<<20);
     auto [view,version]=DatasetStore::open_versioned_disk(dataset,1U<<20,{});
     experimental::MemoryAdjacency adjacency(std::move(view),version,predicate,cap);
-    std::cout<<"READY\n"<<std::flush;
+    std::cout<<"READY\t"<<version<<'\n'<<std::flush;
     std::string frame;
     while (line(frame)) {
         const auto [source,target,direction,max_edges,max_hops,expected]=fields(frame);

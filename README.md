@@ -23,8 +23,11 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
 - **Experimental HTTP integration, not released:** Repeated workbench queries
   can reuse a version-pinned worker on the supported scope.
   See [end-to-end evidence](docs/benchmarks/m1-resident-http.md).
-- **Next:** Build and swap a fresh index safely after commits, retaining
-  disk fallback meanwhile. See the [roadmap](docs/roadmap.md#memory-first-delivery-track).
+- **Version-safe refresh, not released:** A regular commit now warms a new
+  index without restarting the service or running a checkpoint. Reads use
+  disk while it warms, and admitted reads keep their original version.
+  [Verification](experiments/memory/README.md#resident-http-traversal-and-version-changes)
+  · [Roadmap](docs/roadmap.md#memory-first-delivery-track)
 
 TripleBit follows the Triple Matrix idea from the
 [2013 paper](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf); the storage

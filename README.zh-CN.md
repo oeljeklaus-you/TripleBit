@@ -9,7 +9,7 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 - **v0.3.0 已发布：** 嵌入式 C++、CLI、RDF 命名图、已记录范围的 SPARQL Query/Update、WAL 恢复，以及经过校验的备份与恢复。可信本机 HTTP 工作台、Python/Java SDK、部分 SHACL 和持久化全文/向量/混合检索各有[已验收范围与限制](docs/capability-evidence.md)。
 - **原型已实测，尚未发布：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 - **HTTP 实验版，尚未发布：** 工作台在支持范围内可复用锁定已提交版本的常驻索引。见[端到端实测](docs/benchmarks/m1-resident-http.md)。
-- **下一步：** 提交后自动重建并安全切换索引，期间走磁盘。见[中文路线图](docs/roadmap.zh-CN.md)。
+- **版本切换，尚未发布：** 普通提交后无需重启或检查点即可后台重建索引。重建期间查磁盘，已受理的读保留原版本。见[验证记录](experiments/memory/README.md#resident-http-traversal-and-version-changes)和[中文路线图](docs/roadmap.zh-CN.md)。
 
 项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。
 

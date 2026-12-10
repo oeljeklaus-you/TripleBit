@@ -54,6 +54,20 @@ if(BUILD_TESTING)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
+        # Exercise the opt-in helper without adding it to the installed CLI.
+        add_executable(memory_worker experiments/memory/worker.cpp experiments/memory/memory_adjacency.cpp)
+        add_executable(memory_probe experiments/memory/probe.cpp experiments/memory/memory_adjacency.cpp)
+        foreach(target IN ITEMS memory_worker memory_probe)
+            target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+            target_link_libraries(${target} PRIVATE triplebit_core)
+        endforeach()
+        foreach(script IN ITEMS http_worker_test version_switch_test)
+            add_test(NAME memory_${script}
+                     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/experiments/memory/${script}.py"
+                             "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:memory_probe>" "$<TARGET_FILE:memory_worker>")
+            set_tests_properties(memory_${script} PROPERTIES TIMEOUT 90)
+        endforeach()
     endif()
 endif()
 

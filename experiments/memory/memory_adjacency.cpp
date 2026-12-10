@@ -27,8 +27,8 @@ std::string lexical(const detail::Graph& g, Id id) {
 MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string predicate,std::size_t budget)
     :pinned_(std::move(pinned)),version_(std::move(version)),predicate_(std::move(predicate)) {
     const auto& g=*pinned_.default_.graph_;
-    if (version_.empty() || !g.on_disk() || !g.has_exact_degrees())
-        throw std::invalid_argument("adjacency prototype requires a clean pinned disk view");
+    if (version_.empty() || !g.on_disk())
+        throw std::invalid_argument("adjacency requires a pinned disk view");
     if (!resource_token(predicate_) || !predicate_.starts_with('<'))
         throw std::invalid_argument("adjacency prototype requires an explicit IRI predicate");
     const auto p=g.lookup(predicate_);
@@ -48,7 +48,7 @@ MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string 
     const auto needed=2*sizeof(Id)*(slots+edges)+slots-1;
     if(edges>std::numeric_limits<Id>::max() || needed>budget || slots>std::numeric_limits<std::size_t>::max())
         throw std::length_error("memory adjacency index budget exceeded");
-    const auto fill=[&](Csr& csr,bool reversed){
+    const auto fill_grouped=[&](Csr& csr,bool reversed){
         csr.offset.resize(slots);
         csr.neighbor.reserve(edges);
         detail::Graph::Cursor scan;
@@ -65,7 +65,28 @@ MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string 
         while(next_key<slots)csr.offset[next_key++]=static_cast<Id>(csr.neighbor.size());
         if(csr.neighbor.size()!=edges)throw std::logic_error("edge count changed in pinned index");
     };
-    fill(out_,false);fill(in_,true);
+    // A managed disk cursor emits the surviving base rows first, then WAL
+    // inserts. Group by endpoint without reordering the rows *within* an
+    // endpoint: tie-breaking and edge-budget cutoffs rely on that scan order.
+    const auto fill_overlay=[&](Csr& csr,bool reversed){
+        csr.offset.resize(slots);
+        csr.neighbor.resize(edges);
+        detail::Graph::Cursor scan;
+        scan.reset(g,{0,p,0},reversed);
+        while(scan.next(row)) ++csr.offset[std::size_t(row[reversed?2:0])+1];
+        for(std::size_t i=1;i<csr.offset.size();++i) csr.offset[i]+=csr.offset[i-1];
+        if(csr.offset.back()!=edges)throw std::logic_error("edge count changed in pinned index");
+        scan.reset(g,{0,p,0},reversed);
+        while(scan.next(row)) {
+            const auto key=row[reversed?2:0];
+            csr.neighbor[csr.offset[key]++]=row[reversed?0:2];
+        }
+        // Restore the prefix offsets after using them as write cursors.
+        std::move_backward(csr.offset.begin(),csr.offset.end()-1,csr.offset.end());
+        csr.offset.front()=0;
+    };
+    if(g.has_exact_degrees()) {fill_grouped(out_,false);fill_grouped(in_,true);}
+    else {fill_overlay(out_,false);fill_overlay(in_,true);}
     resource_.resize(slots-1);
     // RDF subjects are resources. Only terminal objects need a dictionary read to exclude literals.
     for(std::size_t i=1;i<resource_.size();++i) {

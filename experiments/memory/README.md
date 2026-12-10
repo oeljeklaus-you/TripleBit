@@ -1,13 +1,10 @@
 # TripleBit read-only memory adjacency experiment
 
-An optional research binary against v0.3.0. It does not change the production CLI,
-HTTP service, disk format, writes, WAL, or recovery. It builds two CSR arrays
-(outgoing and incoming) of 32-bit IDs for one explicit predicate in the default
-graph on a clean, version-pinned managed snapshot. RDF spellings are resolved
-only when assembling the selected path; the edge budget and ordering follow the
-existing implementation. Other predicates/graph scopes use the existing
-traversal; a WAL overlay is not supported by the constructor. The configured
-budget covers CSR allocations, not total RSS. No cache is shared with HTTP.
+An optional research mode for one explicit predicate in the default graph of
+a committed managed dataset. It builds outgoing and incoming CSR arrays of
+32-bit IDs from the pinned disk view, including committed WAL edits. Within each
+endpoint the index follows disk traversal order, including tie-breaking and
+edge budgets. It does not change writes, WAL, recovery, or the native CLI.
 
 ## Reproduce
 
@@ -43,12 +40,11 @@ run warms the same captured snapshot once, then takes seven passes; first-pass
 signatures compare statuses, ordered edges, hops and examined-edge counts.
 HTTP measures only the released wrapper, with a 1,000-edge limit.
 
-## M1: opt-in resident HTTP traversal
+## Resident HTTP traversal and version changes
 
-The experimental worker is a separate, read-only process. The loopback
-service can keep one worker and one index alive without changing the CLI's
-default storage path. The feature is off unless both worker and predicate
-are configured:
+The experimental worker is a separate, read-only process. The loopback service
+keeps an index warm without changing the CLI's default storage path. The
+feature is off unless both worker and predicate are configured:
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile \
@@ -65,18 +61,33 @@ route via X-TripleBit-Exploration-Backend. The index budget caps the index
 allocation, not all process memory. The existing HTTP admission, versioning,
 result size and query time budgets still apply.
 
-The helper serves only the pinned version. During initial warming, when the
-helper is busy or unavailable, for other predicates/scopes, or after a commit,
-shortest path requests use the existing disk engine. Requests specifying an old
-version still receive the usual 409. Neighbors, SPARQL and writes do not use this
-helper. An active cancellation or deadline stops the helper; subsequent reads
-use disk. There is no automatic rebuild or restart in M1: restart with a clean
-committed snapshot to rewarm the worker. Automatic version-safe replacement is
-M2, not an M1 production guarantee.
+Each query is admitted against the helper's pinned committed version. When
+the managed catalog changes, a background supervisor retires the old helper
+and builds from the new committed view, including ordinary WAL-backed commits
+(without a checkpoint or service restart). It polls the catalog every 100 ms;
+that poll triggers warming, not query version validation. Reads during warm-up,
+other predicates and scopes, and busy or failed helpers use the existing disk
+engine. Explicit stale tokens still receive HTTP 409. Reads already admitted to
+the previous generation keep that coherent result and their original deadline.
+The old helper releases its snapshot files when its admitted read finishes,
+even without subsequent traffic.
+
+The supervisor keeps at most two helpers across warming, active and draining
+versions. Allocate up to twice `--memory-explorer-mib` for the index arrays,
+plus WAL replay, per-worker operating overhead and HTTP/disk-query budgets.
+This option is not a total RSS cap. A hung warm-up is abandoned after 120 seconds;
+failed helpers retry with backoff. Cancelled or timed-out queries cannot feed
+their reply to the next request. Neighbors, SPARQL and writes do not use this
+helper. This remains opt-in and limited to shortest paths for the configured
+predicate in the default graph.
 
 ~~~sh
 PYTHONPATH=python python3 experiments/memory/http_worker_test.py \
   build/triplebit build/memory_probe build/memory_worker
+PYTHONPATH=python python3 experiments/memory/version_switch_test.py \
+  build/triplebit build/memory_probe build/memory_worker
+PYTHONPATH=python python3 experiments/memory/rebuild_rss.py \
+  build/triplebit build/memory_probe build/memory_worker --edges 1000000
 node experiments/memory/http_worker_browser.mjs \
   build/triplebit build/memory_probe build/memory_worker
 PYTHONPATH=python python3 experiments/memory/http_probe.py \
@@ -87,3 +98,11 @@ The browser check expects Node 22 and Chrome; set TRIPLEBIT_CHROME to use a
 different Chrome executable. The benchmark runs with the original versioned
 HTTP path unless a fourth argument names the worker, and checks every full path
 against the same pinned native signatures.
+
+The small HTTP and version-switch tests also run through CTest when Python is
+available. The RSS probe uses Linux `/proc` and reports the sampled sum of the
+helper processes' RSS; shared pages may count twice and other service processes
+are excluded. A Linux x86-64, GCC `-O2` run on the 1,000,000-edge synthetic
+fixture observed 20.6 MiB warm helper RSS and 41.4 MiB peak combined RSS at
+10 ms sampling, with exactly two simultaneous helpers. This is not a general
+resource bound or a latency benchmark.

@@ -5,7 +5,7 @@
 namespace triplebit::experimental {
 
 // Read-only CSR for one predicate in the default graph of a version-pinned view.
-// WAL overlays require the ordinary traversal: appending overlay rows can alter tie order.
+// Includes committed WAL overlays in the same per-endpoint order as disk traversal.
 class MemoryAdjacency {
 public:
     MemoryAdjacency(Dataset pinned, std::string version, std::string predicate, std::size_t index_budget);

@@ -13,12 +13,13 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 from http_service import serving
+from triplebit_http.server import Endpoint
 
 PRED = "urn:snap:patent:cites"
 
 
 def ask(base, *, headers=None, **kwargs):
-    fields = dict(source="urn:a", target="urn:d", predicate=PRED, **kwargs)
+    fields = {"source": "urn:a", "target": "urn:d", "predicate": PRED, **kwargs}
     try:
         r = urlopen(Request(base + "/v1/shortest-path?" + urlencode(fields), headers=headers or {}), timeout=10)
     except HTTPError as error:
@@ -62,21 +63,30 @@ def main():
                            input=b"INSERT DATA { <urn:a> <urn:snap:patent:cites> <urn:d> . }",
                            check=True, capture_output=True)
             fresh = ask(fast)
-            assert fresh[:2] == (200, "disk") and len(fresh[2]["edges"]) == 1
+            assert fresh[0] == 200 and len(fresh[2]["edges"]) == 1
             assert fresh[2]["version"] != version
             stale = ask(fast, version=version)
             assert stale[0] == 409 and stale[2]["code"] == "stale_dataset", stale
+            wait_for(lambda: ask(fast) == (200, "memory", fresh[2]))
+            assert ask(fast, source="urn:a", target="urn:a")[:2] == (200, "disk")
 
         # Deterministic blocked helper only in tests, never run against user data.
         entered = tmp / "entered"
-        ready = tmp / "ready"
+        handshake = "READY\t" + fresh[2]["version"]
         slow = tmp / "slow-helper.py"
         slow.write_text("#!/usr/bin/env python3\nimport sys,time\nfrom pathlib import Path\n"
-                        f"print('READY',flush=True)\nPath({str(ready)!r}).touch()\nfor _ in sys.stdin:\n"
+                        f"print({handshake!r},flush=True)\nfor _ in sys.stdin:\n"
                         f"    Path({str(entered)!r}).touch()\n    time.sleep(30)\n")
         slow.chmod(0o700)
-        with serving(cli, graph, False, **{**setup, "memory_explorer":slow}) as url:
-            wait_for(ready.exists)
+
+        class ObservedEndpoint(Endpoint):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.__class__.memory = self.memory_explorer
+
+        blocked = {**setup, "memory_explorer": slow, "endpoint": ObservedEndpoint}
+        with serving(cli, graph, False, **blocked) as url:
+            wait_for(lambda: ObservedEndpoint.memory._active is not None)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pending = pool.submit(ask, url, headers={"X-TripleBit-Query-ID":"test-cancel"})
                 wait_for(entered.exists)
@@ -86,9 +96,8 @@ def main():
                 assert response[0] == 409 and response[2]["code"] == "query_cancelled", response
             assert ask(url)[:2] == (200, "disk")
         entered.unlink()
-        ready.unlink()
-        with serving(cli, graph, False, timeout_ms=350, **{**setup, "memory_explorer":slow}) as url:
-            wait_for(ready.exists)
+        with serving(cli, graph, False, timeout_ms=350, **blocked) as url:
+            wait_for(lambda: ObservedEndpoint.memory._active is not None)
             response = ask(url)
             assert entered.exists() and response[0] == 504 and response[2]["code"] == "timeout", response
             assert ask(url)[:2] == (200, "disk")

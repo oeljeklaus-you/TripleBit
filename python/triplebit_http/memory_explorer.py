@@ -1,50 +1,39 @@
 """Opt-in owner of a version-pinned, read-only traversal helper."""
 
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock, Thread
 import os
+import re
 import selectors
 import subprocess
 import time
 
 
-class MemoryExplorer:
-    MAX_FRAME = 8192
+class _Worker:
     MAX_RESULT = 1024 * 1024
 
-    def __init__(self, executable, dataset, predicate, index_mib):
-        binary = str(Path(executable).resolve(strict=True))
-        self.predicate = predicate
-        self.lock = Lock()
+    def __init__(self, command):
+        self.lease = Lock()
         self.buffer = bytearray()
-        self.ready = False
-        # A failed warm-up (including an over-budget or overlay snapshot) leaves all reads on disk.
-        self.child = subprocess.Popen([binary, str(dataset), predicate, str(index_mib)],
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.version = None
+        self.started = time.monotonic()
+        self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, bufsize=0)
-        os.set_blocking(self.child.stdin.fileno(), False)
-        os.set_blocking(self.child.stdout.fileno(), False)
+        try:
+            os.set_blocking(self.child.stdin.fileno(), False)
+            os.set_blocking(self.child.stdout.fileno(), False)
+        except BaseException:
+            self.close()
+            raise
 
-    def _request(self, args):
-        # Inputs come from exploration_args, which validates syntax and numeric limits.
-        if len(args) < 3:
-            return None
-        opts = {}
-        it = iter(args[2:])
-        for flag in it:
-            if flag == "--with-version":
-                continue
-            if flag not in ("--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
-                return None  # named graph, all graphs, or a new option: never broaden it
-            opts[flag] = next(it, None)
-        if opts.get("--predicate") != self.predicate:
-            return None
-        fields = [*args[:2], opts["--direction"], opts["--max-edges"], opts["--max-hops"],
-                  opts.get("--expect-version", "-")]
-        if any(not f or any(c in f for c in "\t\r\n\0") for f in fields):
-            return None
-        frame = "\t".join(fields).encode("utf-8") + b"\n"
-        return frame if len(frame) <= self.MAX_FRAME else None
+    def warmed(self):
+        frame = self._read_frame(0, 64, poll=True)
+        if frame is None:
+            return False
+        if not re.fullmatch(rb"READY\t[0-9]+-[0-9]+", frame):
+            raise OSError("bad worker handshake")
+        self.version = frame[6:]
+        return True
 
     def _read_frame(self, deadline, limit, *, poll=False):
         stream = self.child.stdout.fileno()
@@ -89,22 +78,11 @@ class MemoryExplorer:
                     continue
                 frame = frame[n:]
 
-    def query(self, args, deadline, control):
-        frame = self._request(args)
-        if frame is None or not self.lock.acquire(blocking=False):
-            return None  # existing HTTP admission controls bound fallback; don't queue behind the worker
+    def query(self, frame, deadline, control):
         attached = False
         try:
             if self.child.poll() is not None:
                 return None
-            if not self.ready:
-                # Try again on the next request. Never add index build time to the request deadline.
-                handshake = self._read_frame(deadline, 32, poll=True)
-                if handshake is None:
-                    return None
-                if handshake != b"READY":
-                    raise OSError("bad worker handshake")
-                self.ready = True
             if control is not None:
                 control.attach(self.child)
                 attached = True
@@ -112,24 +90,175 @@ class MemoryExplorer:
             value = self._read_frame(deadline, self.MAX_RESULT - 1)
             if value == b"FALLBACK":
                 return None
-            if not value.startswith(b"{") or not value.endswith(b"}"):
-                raise OSError("bad worker response")
+            if not value.startswith(b"{") or not value.endswith(b',"version":"' + self.version + b'"}'):
+                raise OSError("bad worker response or version")
             return value + b"\n"
         except TimeoutError:
-            # A timed-out response must never become the next request's response.
-            self.close()
+            # No later query can consume a response whose deadline has expired.
+            self.stop()
             raise
         except OSError:
-            self.close()
+            self.stop()
             return None
         finally:
             if attached:
                 control.detach()
-            self.lock.release()
 
-    def close(self):
+    def stop(self):
         if self.child.poll() is None:
             self.child.kill()
+
+    def close(self):
+        self.stop()
         self.child.wait()
         self.child.stdin.close()
         self.child.stdout.close()
+
+
+class MemoryExplorer:
+    """Warm and swap helpers off the request path; keep admitted reads pinned."""
+
+    MAX_FRAME = 8192
+    POLL_SECONDS = 0.1
+    WARMUP_SECONDS = 120
+    MAX_WORKERS = 2
+
+    def __init__(self, executable, dataset, predicate, index_mib):
+        binary = str(Path(executable).resolve(strict=True))
+        self.predicate = predicate
+        self.head = dataset / "HEAD"
+        self.command = [binary, str(dataset), predicate, str(index_mib)]
+        self._lock = Lock()
+        self._stop = Event()
+        self._active = None
+        self._building = None
+        self._retired = []
+        self._generation = None
+        self._retry_at = 0
+        self._retry_delay = 1
+        self._supervisor = Thread(target=self._supervise, name="triplebit-memory", daemon=True)
+        self._supervisor.start()
+
+    def _request(self, args):
+        # Inputs come from exploration_args, which validates syntax and numeric limits.
+        if len(args) < 3 or args[0] == args[1]:
+            return None
+        opts = {}
+        it = iter(args[2:])
+        for flag in it:
+            if flag == "--with-version":
+                continue
+            if flag not in ("--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
+                return None  # named graph, all graphs, or a new option: never broaden it
+            opts[flag] = next(it, None)
+        if opts.get("--predicate") != self.predicate:
+            return None
+        fields = [*args[:2], opts["--direction"], opts["--max-edges"], opts["--max-hops"],
+                  opts.get("--expect-version", "-")]
+        if any(not f or any(c in f for c in "\t\r\n\0") for f in fields):
+            return None
+        frame = "\t".join(fields).encode("utf-8") + b"\n"
+        return frame if len(frame) <= self.MAX_FRAME else None
+
+    def _fingerprint(self):
+        # HEAD is atomically replaced by the engine; its identity is only a
+        # rebuild signal, not a version token. The helper still pins and
+        # validates the actual catalog version for every request.
+        try:
+            st = self.head.stat()
+            return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _back_off(self, now):
+        self._retry_at = now + self._retry_delay
+        self._retry_delay = min(30, self._retry_delay * 2)
+
+    def _tick(self, now):
+        generation = self._fingerprint()
+        if generation != self._generation:
+            self._generation = generation
+            if self._active is not None:
+                self._retired.append(self._active)
+                self._active = None
+            if self._building is not None:
+                self._building.close()
+                self._building = None
+            self._retry_at = 0
+            self._retry_delay = 1
+
+        if self._active is not None and self._active.child.poll() is not None:
+            self._retired.append(self._active)
+            self._active = None
+            self._back_off(now)
+
+        draining = []
+        for worker in self._retired:
+            if worker.lease.acquire(blocking=False):
+                try:
+                    # No new query can discover a retired helper.
+                    worker.close()
+                finally:
+                    worker.lease.release()
+            else:
+                draining.append(worker)
+        self._retired = draining
+
+        if self._building is not None:
+            try:
+                if self._building.child.poll() is not None:
+                    raise OSError("worker exited during warm-up")
+                if now - self._building.started >= self.WARMUP_SECONDS:
+                    raise TimeoutError
+                if self._building.warmed():
+                    # If a new HEAD arrived while opening the graph, discard
+                    # this build at the next tick, never advertise it.
+                    if self._fingerprint() == generation:
+                        self._active, self._building = self._building, None
+                        self._retry_at = 0
+                        self._retry_delay = 1
+                    return
+            except (OSError, TimeoutError):
+                self._building.close()
+                self._building = None
+                self._back_off(now)
+
+        # Two helper processes maximum, including every draining or
+        # warming generation. Sustained commits can fall back indefinitely.
+        if (generation is not None and self._active is None and self._building is None
+                and len(self._retired) < self.MAX_WORKERS and now >= self._retry_at):
+            try:
+                self._building = _Worker(self.command)
+            except OSError:
+                self._back_off(now)
+
+    def _supervise(self):
+        while not self._stop.is_set():
+            with self._lock:
+                self._tick(time.monotonic())
+            self._stop.wait(self.POLL_SECONDS)
+
+    def query(self, args, deadline, control):
+        frame = self._request(args)
+        if frame is None or not self._lock.acquire(blocking=False):
+            return None
+        try:
+            worker = self._active
+            if worker is None or not worker.lease.acquire(blocking=False):
+                return None  # Do not wait for a helper or a rebuild.
+        finally:
+            self._lock.release()
+        try:
+            return worker.query(frame, deadline, control)
+        finally:
+            worker.lease.release()
+
+    def close(self):
+        self._stop.set()
+        self._supervisor.join()
+        # Endpoint closes its request pools before closing the supervisor.
+        for worker in (self._active, self._building, *self._retired):
+            if worker is not None:
+                worker.close()
+        self._active = self._building = None
+        self._retired.clear()
