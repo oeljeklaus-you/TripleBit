@@ -414,6 +414,24 @@ python3 tests/cross_version_managed_upgrade.py old-dist new-dist \
   --baseline-source "$OLD_COMMIT" --candidate-source "$NEW_COMMIT"
 ```
 
+### Rehearse v0.4.0 with the optional resident helper
+
+The [resident upgrade check](../experiments/memory/resident_upgrade_test.py)
+uses the checksum-pinned v0.4.0 Linux CLI and Python wheel. The macOS CI check
+builds the old CLI from its exact release source and installs the same wheel.
+The candidate uses a separate source-built CLI, service and helper. The test
+starts the old service while two committed transactions are still in the WAL,
+takes and verifies a backup, and restores it into a separate catalog. It
+checks default-path parity across versions, ordered mixed-predicate paths in a
+named graph on disk and in memory, and a new WAL write after cutover.
+Restarting the candidate **without** the helper preserves that write.
+
+Keep the old CLI, wheel, original catalog and backup untouched. Switching
+back to those files gives the **pre-cutover state**, not a downgrade of the
+new catalog. After writes on the new target, stop writes and reconcile or
+replay those changes before switching traffic. This rehearsal does not test
+cross-version helper mixing, an in-place downgrade, or production cutover.
+
 ## macOS source installation
 
 The published native archive targets Linux x86-64. On macOS, use a

@@ -28,6 +28,39 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/installed_worker_test.py \
             "$RUNNER_TEMP/triplebit-ops" "$opt_in"
           cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DBUILD_TESTING=ON
+      - name: Rehearse v0.4.0 upgrade into an opt-in resident install
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/triplebit-v040-resident"
+          current="$RUNNER_TEMP/triplebit-resident"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.4.0"
+          old_source=a8c58fecfbc577b6f47c4b9b48dc3770b3a8211e
+          mkdir -p "$baseline"
+          wheel=triplebit_http-0.4.0-py3-none-any.whl
+          curl -fsSL --retry 3 "$release/$wheel" -o "$baseline/$wheel"
+          printf '%s  %s\n' 2f5083af1596212264520987dd64a95031d0d152b3acb7e1e755befaf6dea823 "$baseline/$wheel" | shasum -a 256 -c -
+          python3 -m venv "$baseline/env"
+          "$baseline/env/bin/python" -m pip install --no-index --no-deps "$baseline/$wheel"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            archive=TripleBit-0.4.0-linux-x86_64.tar.gz
+            curl -fsSL --retry 3 "$release/$archive" -o "$baseline/$archive"
+            printf '%s  %s\n' 46a86a4023b8723886e00ba8c05e7149d4235f88393b339ae3190958b0e7291e "$baseline/$archive" | shasum -a 256 -c -
+            tar -xOf "$baseline/$archive" bin/triplebit > "$baseline/triplebit"
+            chmod 700 "$baseline/triplebit"
+            old_cli="$baseline/triplebit"
+          else
+            # v0.4.0 has no macOS native archive. Build from its exact source.
+            git fetch --no-tags --depth=1 origin "$old_source"
+            test "$(git rev-parse FETCH_HEAD)" = "$old_source"
+            mkdir -p "$baseline/source"
+            git archive "$old_source" | tar -xf - -C "$baseline/source"
+            cmake -S "$baseline/source" -B "$baseline/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+            cmake --build "$baseline/build" --parallel 4
+            cmake --install "$baseline/build" --prefix "$baseline/native"
+            old_cli="$baseline/native/bin/triplebit"
+          fi
+          PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/resident_upgrade_test.py \
+            "$old_cli" "$baseline/env/bin/python" "$current/bin/triplebit" "$current/libexec/triplebit/memory_worker"
       - name: Verify the clean macOS operator install from source
         if: runner.os == 'macOS'
         run: |

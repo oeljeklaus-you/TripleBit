@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a v0.4.0 backup-and-restore rehearsal for the optional resident install,
+  including named paths, WAL refresh, disk-only restart and pre-cutover
+  rollback to the untouched original catalog.
+
 - Add an explicit CMake switch to install the resident helper under libexec.
   Starting the local service still requires explicit flags; disabling it
   does not touch the catalog. Default release artifacts remain unchanged.

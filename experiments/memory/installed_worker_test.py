@@ -24,12 +24,17 @@ def command(cli, operation, catalog, update=None):
 
 
 @contextmanager
-def service(cli, catalog, worker=None):
-    args = [sys.executable, "-m", "triplebit_http.server", str(catalog),
+def service(cli, catalog, worker=None, *, python=None, graph=None, predicates=(PREDICATE,)):
+    # Isolate an independently installed old wheel from the candidate's PYTHONPATH.
+    launcher = [str(python), "-I"] if python is not None else [sys.executable]
+    args = launcher + ["-m", "triplebit_http.server", str(catalog),
             "--binary", str(cli), "--dataset", "--port", "0"]
     if worker is not None:
-        args += ["--memory-explorer", str(worker), "--memory-explorer-predicate",
-                 PREDICATE, "--memory-explorer-mib", "2"]
+        args += ["--memory-explorer", str(worker), "--memory-explorer-mib", "2"]
+        for predicate in predicates:
+            args += ["--memory-explorer-predicate", predicate]
+        if graph is not None:
+            args += ["--memory-explorer-graph", graph]
     with subprocess.Popen(args, stdout=subprocess.PIPE, text=True) as process:
         try:
             readable, _, _ = select.select([process.stdout], [], [], 15)
@@ -48,14 +53,14 @@ def service(cli, catalog, worker=None):
                     raise AssertionError("The service did not stop after its normal interrupt")
 
 
-def path(url):
-    with urlopen(url + REQUEST, timeout=4) as response:
+def path(url, request=REQUEST):
+    with urlopen(url + request, timeout=4) as response:
         return response.headers["X-TripleBit-Exploration-Backend"], json.load(response)
 
 
-def warmed(url, expected):
+def warmed(url, expected, request=REQUEST):
     for _ in range(100):
-        target, payload = path(url)
+        target, payload = path(url, request)
         assert target in {"disk", "memory"} and payload == expected
         if target == "memory":
             return
