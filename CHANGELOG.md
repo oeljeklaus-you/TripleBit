@@ -5,6 +5,7 @@
 - The opt-in memory traversal helper rebuilds after managed WAL commits and
   switches versions without a restart. Current reads fall back to disk while
   warming; admitted old reads can finish and old helpers are reaped on idle.
+- Bind the loopback HTTP endpoint without waiting for reverse DNS.
 
 ## 0.3.0
 

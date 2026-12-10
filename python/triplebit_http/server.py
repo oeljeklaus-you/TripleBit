@@ -24,6 +24,7 @@ from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
 
 class Problem(Exception):
@@ -349,6 +350,12 @@ class Endpoint(HTTPServer):
             except Exception:
                 self.server_close()
                 raise
+
+    def server_bind(self):
+        # HTTPServer otherwise does a reverse hostname lookup during bind.
+        # This endpoint is always numeric loopback and needs no DNS to start.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):

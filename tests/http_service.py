@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 from urllib.parse import quote, urlencode
 from urllib.error import HTTPError
+from unittest.mock import patch
 import json
 
 
@@ -48,6 +49,15 @@ def with_busy_retry(call, pause=time.sleep):
             if (error.status, error.code) != (503, "busy") or retry == 3:
                 raise
             pause(1)
+
+
+def check_numeric_loopback(binary, root):
+    from triplebit_http.server import Endpoint
+
+    with patch("socket.getfqdn", side_effect=AssertionError("loopback must not depend on reverse DNS")):
+        with Endpoint(binary, root) as service:
+            assert service.server_name == "127.0.0.1"
+            assert service.server_port == service.server_address[1] and service.server_port != 0
 
 
 def check_busy_retry_policy():
@@ -1369,6 +1379,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(args.python_root.resolve()))
     check_busy_retry_policy()
     with tempfile.TemporaryDirectory() as temp:
+        check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
