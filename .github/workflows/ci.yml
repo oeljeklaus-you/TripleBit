@@ -199,12 +199,24 @@ jobs:
         run: python -m pip install setuptools==75.8.0 wheel==0.45.1
       - id: version
         run: |
-          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
-          if git diff --quiet HEAD^ HEAD -- VERSION; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          publish=false
+          # Same-version fixes can retry an unpublished release explicitly.
+          trailers=$(git show -s --format=%B HEAD | git interpret-trailers --parse)
+          if ! git diff --quiet HEAD^ HEAD -- VERSION ||
+             grep -Fx "Release-Retry: $version" <<< "$trailers" >/dev/null; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version"; then
+              echo "Refusing to publish over existing tag v$version" >&2
+              exit 1
+            else
+              test "$?" -eq 2
+            fi
+            publish=true
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: Rebuild twice and compare release bytes
         run: |
           python tools/release.py --output dist/first
@@ -239,8 +251,13 @@ jobs:
           d0e359eb9759e7f1ac74918d8ded15ab5413749787ec04cb1281ad493d2911bd  TripleBit-0.3.0-linux-x86_64.tar.gz
           cd892a1201689f88f23fd6eca5e321515cb834a1581017aef62f0d023116a194  triplebit_http-0.3.0-py3-none-any.whl
           SUMS
+          carryover=()
+          if [[ "$(cat VERSION)" == 0.4.0 ]]; then
+            # The memory preview is source-built; Ubuntu may reuse the 0.3.0 CLI bytes.
+            carryover=(--expected-shared-native-sha256 ccafd23baa49e53918433e1a1f5e3c9e2cda7f561afacad529c2e85e2fa30cea)
+          fi
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
-            --baseline-source 6a424db39a76d21ee815705dd5536e838f6c4769 --candidate-source "$GITHUB_SHA"
+            --baseline-source 6a424db39a76d21ee815705dd5536e838f6c4769 --candidate-source "$GITHUB_SHA" "${carryover[@]}"
       - name: Verify installed release wheel with and without the RDF extra
         run: |
           dist="$GITHUB_WORKSPACE/dist/first"
@@ -314,8 +331,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.release-artifacts.outputs.version }}
         run: |
+          set -euo pipefail
           cd dist
           sha256sum -c SHA256SUMS
+          # Do a fresh check before gh release create, which can use an existing tag.
+          repo="https://github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --tags "$repo" "refs/tags/v$RELEASE_VERSION"; then
+            echo "Refusing to publish over existing tag v$RELEASE_VERSION" >&2
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "TripleBit $RELEASE_VERSION" \
             --notes "Linux x86-64 CLI, Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)." \

@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
+import venv
 
 
 def digest(data):
@@ -25,6 +27,10 @@ def package(dist, expected, target):
         assert manifest["source"] == expected and manifest["api_major"] == 1, manifest
         assert bundle.extractfile(wheel.name).read() == wheel.read_bytes(), "internal/external wheel mismatch"
         executable = bundle.extractfile("bin/triplebit").read()
+    version = manifest["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version), manifest
+    assert archive.name == f"TripleBit-{version}-{manifest['target']}.tar.gz", archive.name
+    assert wheel.name == f"triplebit_http-{version}-py3-none-any.whl", wheel.name
     target.write_bytes(executable)
     target.chmod(0o700)
     return {
@@ -49,12 +55,35 @@ def quads(binary, root):
     return b"\n".join(sorted(raw.splitlines())) + b"\n"
 
 
-def rehearsal(old_dist, new_dist, old_source, new_source, work):
+def verify_installed_wheel(dist, version, env_dir):
+    wheel = (dist / f"triplebit_http-{version}-py3-none-any.whl").resolve()
+    venv.EnvBuilder(with_pip=True).create(env_dir)
+    python = env_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    subprocess.run([python, "-m", "pip", "install",
+                    "--no-index", "--no-deps", wheel], cwd=env_dir, check=True, stdout=subprocess.PIPE)
+    probe = """import importlib.metadata as metadata
+import sys
+import triplebit_http
+assert metadata.version("triplebit-http") == triplebit_http.__version__ == sys.argv[1]
+assert callable(triplebit_http.Client.query)
+"""
+    subprocess.run([python, "-I", "-c", probe, version], cwd=env_dir, check=True)
+
+
+def rehearsal(old_dist, new_dist, old_source, new_source, work, expected_shared_native=None):
     old, new = work / "old-bin", work / "new-bin"
     baseline = package(old_dist, old_source, old)
     candidate = package(new_dist, new_source, new)
-    assert baseline["binary_sha256"] != candidate["binary_sha256"], "one executable is not a cross-version test"
-    assert baseline["target"] == candidate["target"]
+    assert baseline["source"] != candidate["source"], "expected distinct source revisions"
+    assert baseline["version"] != candidate["version"], "expected distinct release versions"
+    assert baseline["target"] == candidate["target"], "expected matching targets"
+    assert baseline["archive_sha256"] != candidate["archive_sha256"], "expected distinct CLI archives"
+    assert baseline["wheel_sha256"] != candidate["wheel_sha256"], "expected distinct SDK wheels"
+    shared_native = baseline["binary_sha256"] == candidate["binary_sha256"]
+    if shared_native:
+        # A release can carry over a native build unchanged, but only when the
+        # caller pins those exact bytes. Full backup/restore still runs below.
+        assert expected_shared_native == baseline["binary_sha256"], "unapproved same native CLI"
     live, backup, restored = work / "original", work / "original-backup", work / "restored"
     # v0.1.0 can write/back up managed datasets but did not ship a create CLI.
     # Bootstrap only the empty catalog. All test contents, WAL and the
@@ -114,7 +143,11 @@ def rehearsal(old_dist, new_dist, old_source, new_source, work):
         stable = sorted(raw.replace(shared, b"_:fixtureShared").splitlines())
         return digest(b"\n".join(stable) + b"\n")
 
+    verify_installed_wheel(old_dist, baseline["version"], work / "baseline-wheel")
+    verify_installed_wheel(new_dist, candidate["version"], work / "candidate-wheel")
+
     return {
+        "native_cli_identical": shared_native, "separately_installed_wheels_verified": True,
         "baseline": baseline, "candidate": candidate, "graph_names": names.decode().splitlines(),
         "original_fixture_quads_sha256": fixture_digest(original),
         "restored_fixture_quads_sha256": fixture_digest(before),
@@ -130,12 +163,17 @@ if __name__ == "__main__":
     parser.add_argument("candidate_dist", type=Path)
     parser.add_argument("--baseline-source", required=True)
     parser.add_argument("--candidate-source", required=True)
+    parser.add_argument("--expected-shared-native-sha256",
+                        help="allow unchanged native CLI only for this SHA-256")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.baseline_source == args.candidate_source:
         parser.error("the two source revisions must differ")
+    if args.expected_shared_native_sha256 and not re.fullmatch(r"[0-9a-f]{64}", args.expected_shared_native_sha256):
+        parser.error("expected shared native SHA-256 must be 64 lowercase hex digits")
     with TemporaryDirectory() as tmp:
-        result = rehearsal(args.baseline_dist, args.candidate_dist, args.baseline_source, args.candidate_source, Path(tmp))
+        result = rehearsal(args.baseline_dist, args.candidate_dist, args.baseline_source,
+                           args.candidate_source, Path(tmp), args.expected_shared_native_sha256)
     report = json.dumps(result, indent=2, sort_keys=True)
     if args.output:
         args.output.write_text(report + "\n", encoding="utf-8")
