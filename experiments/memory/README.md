@@ -1,6 +1,6 @@
 # TripleBit read-only memory adjacency experiment
 
-An optional research mode for one explicit predicate in the default graph of
+An optional research mode for one explicit predicate in one selected graph of
 a committed managed dataset. It builds outgoing and incoming CSR arrays of
 32-bit IDs from the pinned disk view, including committed WAL edits. Within each
 endpoint the index follows disk traversal order, including tie-breaking and
@@ -44,8 +44,8 @@ HTTP measures only the released wrapper, with a 1,000-edge limit.
 
 The experimental worker is a separate, read-only process. The loopback service
 keeps an index warm without changing the CLI's default storage path. The
-feature is off unless both worker and predicate are configured. From the
-v0.4.0 source tree, build the worker and start a read-only server on a small
+feature is off unless both worker and predicate are configured. Build the
+worker from the same source tree as the Python service and start it on a small
 sample dataset. The release archive and SDK do not install the worker.
 
 ~~~sh
@@ -86,13 +86,31 @@ This option is not a total RSS cap. A hung warm-up is abandoned after 120 second
 failed helpers retry with backoff. Cancelled or timed-out queries cannot feed
 their reply to the next request. Neighbors, SPARQL and writes do not use this
 helper. This remains opt-in and limited to shortest paths for the configured
-predicate in the default graph.
+predicate in one selected graph.
+
+### Select a named graph
+
+On current source (not v0.4.0), add `--memory-explorer-graph urn:inventory`
+when starting the service to build the index for that graph **instead of**
+the default graph. In the workbench, choose the configured named graph and
+predicate. Direct API requests pass `graph=urn:inventory`. The same IRI may
+have different edges in another graph; the worker never searches it. Requests
+for the default graph, a different named graph, `scope=all` or another predicate
+use disk. Dropping the configured graph preserves the disk route's normal
+not-found behavior; recreating it allows a fresh index. Blank node identifiers
+still require the dataset version that issued them.
+
+当前源码可用 `--memory-explorer-graph urn:inventory` 选择一个命名图，替换默认图的
+内存索引。工作台仍须选中相同的图和谓词；跨图、其它图或其它谓词继续查磁盘。
+这不是 v0.4.0 发行版的新能力，也不代表支持多谓词内存查询。
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile build/memory_probe
 PYTHONPATH=python python3 experiments/memory/http_worker_test.py \
   build/triplebit build/memory_probe build/memory_worker
 PYTHONPATH=python python3 experiments/memory/version_switch_test.py \
+  build/triplebit build/memory_probe build/memory_worker
+PYTHONPATH=python python3 experiments/memory/named_graph_test.py \
   build/triplebit build/memory_probe build/memory_worker
 PYTHONPATH=python python3 experiments/memory/rebuild_rss.py \
   build/triplebit build/memory_probe build/memory_worker --edges 1000000
@@ -107,8 +125,8 @@ different Chrome executable. The benchmark runs with the original versioned
 HTTP path unless a fourth argument names the worker, and checks every full path
 against the same pinned native signatures.
 
-The small HTTP and version-switch tests also run through CTest when Python is
-available. The RSS probe uses Linux `/proc` and reports the sampled sum of the
+The HTTP, version-switch and named-graph tests also run through CTest when
+Python is available. The RSS probe uses Linux `/proc` and reports the sampled sum of the
 helper processes' RSS; shared pages may count twice and other service processes
 are excluded. A Linux x86-64, GCC `-O2` run on the 1,000,000-edge synthetic
 fixture observed 20.6 MiB warm helper RSS and 41.4 MiB peak combined RSS at

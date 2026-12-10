@@ -61,7 +61,7 @@ if(BUILD_TESTING)
             target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
             target_link_libraries(${target} PRIVATE triplebit_core)
         endforeach()
-        foreach(script IN ITEMS http_worker_test version_switch_test)
+        foreach(script IN ITEMS http_worker_test version_switch_test named_graph_test)
             add_test(NAME memory_${script}
                      COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
                              "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/experiments/memory/${script}.py"

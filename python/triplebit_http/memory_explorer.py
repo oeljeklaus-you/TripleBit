@@ -123,11 +123,14 @@ class MemoryExplorer:
     WARMUP_SECONDS = 120
     MAX_WORKERS = 2
 
-    def __init__(self, executable, dataset, predicate, index_mib):
+    def __init__(self, executable, dataset, predicate, index_mib, graph=None):
         binary = str(Path(executable).resolve(strict=True))
         self.predicate = predicate
+        self.graph = graph
         self.head = dataset / "HEAD"
         self.command = [binary, str(dataset), predicate, str(index_mib)]
+        if graph is not None:
+            self.command.append(graph)  # Default mode stays compatible with previous helpers.
         self._lock = Lock()
         self._stop = Event()
         self._active = None
@@ -148,10 +151,10 @@ class MemoryExplorer:
         for flag in it:
             if flag == "--with-version":
                 continue
-            if flag not in ("--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
-                return None  # named graph, all graphs, or a new option: never broaden it
+            if flag not in ("--graph", "--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
+                return None  # Never reinterpret an all-graph or unsupported request.
             opts[flag] = next(it, None)
-        if opts.get("--predicate") != self.predicate:
+        if opts.get("--graph") != self.graph or opts.get("--predicate") != self.predicate:
             return None
         fields = [*args[:2], opts["--direction"], opts["--max-edges"], opts["--max-hops"],
                   opts.get("--expect-version", "-")]

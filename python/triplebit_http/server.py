@@ -300,7 +300,8 @@ class Endpoint(HTTPServer):
     def __init__(self, binary, snapshot, port=0, updates=False, memory_mib=64, timeout_ms=30000,
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
                  evidence_indexes=(), evidence_filters=(),
-                 memory_explorer=None, memory_predicate=None, memory_index_mib=256):
+                 memory_explorer=None, memory_predicate=None, memory_index_mib=256,
+                 memory_graph=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -312,6 +313,10 @@ class Endpoint(HTTPServer):
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
             raise ValueError("memory explorer requires a managed dataset, worker binary and one predicate")
+        if memory_graph is not None:
+            if not memory_explorer:
+                raise ValueError("memory explorer graph requires a worker and predicate")
+            memory_graph = evidence_iri(memory_graph)
         if memory_explorer:
             if not 1 <= memory_index_mib <= 4096:
                 raise ValueError("memory explorer budget must be in 1..4096 MiB")
@@ -346,7 +351,7 @@ class Endpoint(HTTPServer):
         if memory_explorer:
             try:
                 self.memory_explorer = MemoryExplorer(memory_explorer, self.snapshot, memory_predicate,
-                                                      memory_index_mib)
+                                                      memory_index_mib, memory_graph)
             except Exception:
                 self.server_close()
                 raise
@@ -1179,7 +1184,9 @@ def main():
                         help="register a server-owned read-only filter alias for a configured graph")
     parser.add_argument("--memory-explorer", help="optional path to the experimental resident helper")
     parser.add_argument("--memory-explorer-predicate", metavar="IRI",
-                        help="only shortest paths with this predicate in the default graph use memory")
+                        help="only shortest paths with this explicit predicate use memory")
+    parser.add_argument("--memory-explorer-graph", metavar="IRI",
+                        help="index this named graph instead of the default graph")
     parser.add_argument("--memory-explorer-mib", type=int, default=256,
                         help="index allocation budget; total helper RSS can exceed this")
     args = parser.parse_args()
@@ -1188,7 +1195,8 @@ def main():
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
                   args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
                   args.evidence_index, args.evidence_filter, args.memory_explorer,
-                  args.memory_explorer_predicate, args.memory_explorer_mib) as server:
+                  args.memory_explorer_predicate, args.memory_explorer_mib,
+                  args.memory_explorer_graph) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

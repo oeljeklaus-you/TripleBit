@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The opt-in resident path worker can index one named graph instead of the
+  default graph. Unconfigured graph scopes and predicates continue to use
+  disk. Named graph output and version-scoped blank nodes are preserved.
+
 ## 0.4.0
 
 - Added a source-built, opt-in in-memory index for shortest-path queries over

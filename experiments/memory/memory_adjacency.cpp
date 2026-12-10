@@ -24,9 +24,23 @@ std::string lexical(const detail::Graph& g, Id id) {
 }
 } // namespace
 
-MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string predicate,std::size_t budget)
-    :pinned_(std::move(pinned)),version_(std::move(version)),predicate_(std::move(predicate)) {
-    const auto& g=*pinned_.default_.graph_;
+const detail::Graph& MemoryAdjacency::selected_graph() const {
+    if (graph_name_.empty()) return *pinned_.default_.graph_;
+    const auto named=pinned_.named_.find(graph_name_);
+    if (named==pinned_.named_.end()) throw std::invalid_argument("unknown neighbor graph");
+    return *named->second.graph_;
+}
+
+MemoryAdjacency::MemoryAdjacency(Dataset pinned,std::string version,std::string predicate,std::size_t budget,
+                                 std::string graph)
+    :pinned_(std::move(pinned)),version_(std::move(version)),predicate_(std::move(predicate)),
+     graph_name_(std::move(graph)) {
+    if (!graph_name_.empty()) {
+        if (!resource_token(graph_name_) || !graph_name_.starts_with('<'))
+            throw std::invalid_argument("expected a neighbor graph IRI");
+        if (auto normalized=detail::canonical_term(graph_name_)) graph_name_=std::move(*normalized);
+    }
+    const auto& g=selected_graph();
     if (version_.empty() || !g.on_disk())
         throw std::invalid_argument("adjacency requires a pinned disk view");
     if (!resource_token(predicate_) || !predicate_.starts_with('<'))
@@ -104,7 +118,7 @@ ShortestPathResult MemoryAdjacency::shortest_path(std::string_view source,std::s
     const auto& scan=options.traversal;
     const auto fallback=[&]{return pinned_.shortest_path(source,target,options);};
     // Route unsupported scopes to the authoritative implementation, rather than broadening them.
-    if(!scan.graph||*scan.graph!=""||scan.predicate!=predicate_||
+    if(!scan.graph||*scan.graph!=graph_name_||scan.predicate!=predicate_||
        !resource_token(source)||!resource_token(target)||
        scan.max_edges==0||scan.max_edges>NeighborOptions::max_allowed_edges||
        options.max_hops==0||options.max_hops>ShortestPathOptions::max_allowed_hops||
@@ -116,7 +130,7 @@ ShortestPathResult MemoryAdjacency::shortest_path(std::string_view source,std::s
     };
     const auto start_term=canon(source),goal_term=canon(target);
     if(start_term==goal_term)return fallback(); // zero-hop uses all predicates as an existence witness
-    const auto& graph=*pinned_.default_.graph_;
+    const auto& graph=selected_graph();
     const auto start=graph.lookup(start_term),goal=graph.lookup(goal_term);
     using Status=ShortestPathResult::Status;
     ShortestPathResult result;
@@ -157,7 +171,7 @@ ShortestPathResult MemoryAdjacency::shortest_path(std::string_view source,std::s
                 const auto step=predecessor.at(dest);
                 auto prev_term=lexical(graph,step.previous);
                 const bool incoming=step.direction==EdgeDirection::In;
-                result.edges.push_back({{},incoming?next_term:prev_term,edge_predicate_,
+                result.edges.push_back({graph_name_,incoming?next_term:prev_term,edge_predicate_,
                     incoming?prev_term:next_term,next_term,step.direction});
                 dest=step.previous;
                 next_term=std::move(prev_term);
