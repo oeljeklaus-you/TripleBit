@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Managed neighbors and shortest paths accept up to eight explicit predicates
+  through repeated CLI flags or HTTP parameters. One path can traverse edges
+  with different selected predicates. Multiple predicates currently use disk.
+
 - The opt-in resident path worker can index one named graph instead of the
   default graph. Unconfigured graph scopes and predicates continue to use
   disk. Named graph output and version-scoped blank nodes are preserved.

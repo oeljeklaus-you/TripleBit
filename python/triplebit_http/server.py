@@ -82,6 +82,7 @@ WORKBENCH_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; conne
 _VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _BLANK = re.compile(r"_:[^\s<>\x00-\x1f\x7f]{1,2046}")
+_MAX_TRAVERSAL_PREDICATES = 8
 
 
 def exploration_args(path, query):
@@ -97,12 +98,17 @@ def exploration_args(path, query):
     try:
         if len(query) > 8192 or _BAD_PERCENT.search(query):
             raise ValueError
-        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=9)
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, errors="strict",
+                          max_num_fields=8 + _MAX_TRAVERSAL_PREDICATES)
     except ValueError:
         invalid("invalid exploration parameters")
-    options = dict(pairs)
-    if len(options) != len(pairs) or options.keys() - allowed or not all(options.values()):
+    opts = [(name, value) for name, value in pairs if name != "predicate"]
+    predicates = [value for name, value in pairs if name == "predicate"]
+    options = dict(opts)
+    if len(options) != len(opts) or options.keys() - allowed or not all(value for _, value in pairs):
         invalid("unknown, repeated, or empty exploration parameter")
+    if len(predicates) > _MAX_TRAVERSAL_PREDICATES:
+        invalid("expected at most eight distinct predicate IRIs")
     if not all(name in options for name in positional):
         invalid("missing exploration endpoint")
     version = options.get("version")
@@ -131,8 +137,11 @@ def exploration_args(path, query):
         args.append("--all-graphs")
     if "graph" in options:
         args.extend(("--graph", term(options["graph"])))
-    if "predicate" in options:
-        args.extend(("--predicate", term(options["predicate"])))
+    predicates = [term(value) for value in predicates]
+    if len(set(predicates)) != len(predicates):
+        invalid("expected distinct predicate IRIs")
+    for predicate in predicates:
+        args.extend(("--predicate", predicate))
     direction = options.get("direction", "out")
     if direction not in ("out", "in", "both"):
         invalid("expected direction out, in or both")

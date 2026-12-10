@@ -368,6 +368,10 @@ struct NeighborOptions {
     std::string predicate;  // Empty means all predicates.
     static constexpr std::size_t max_allowed_edges = 10000;
     std::size_t max_edges = 1000;
+    // Optional exact subset, in canonical lexical order during each directional scan.
+    // Use either predicate or predicates; if both are empty all predicates are eligible.
+    static constexpr std::size_t max_allowed_predicates = 8;
+    std::vector<std::string> predicates;
 };
 
 struct NeighborEdge {
@@ -423,6 +427,8 @@ private:
     friend class Store::Transaction;
     friend class DatasetStore;
     friend class experimental::MemoryAdjacency;
+    NeighborResult neighbors_in_scope(std::string_view node, const NeighborOptions& options,
+                                      const std::vector<std::string>& predicates) const;
     bool uses_default_store(const Query& query) const;
     void run(const Query& query, const std::function<void(const Store::Row&)>& emit,
              QueryPlan* plan, QueryProfile* profile, std::stop_token stop, std::size_t workspace = 0,

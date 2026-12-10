@@ -153,6 +153,8 @@ class MemoryExplorer:
                 continue
             if flag not in ("--graph", "--predicate", "--direction", "--max-edges", "--max-hops", "--expect-version"):
                 return None  # Never reinterpret an all-graph or unsupported request.
+            if flag in opts:
+                return None  # A true predicate subset must go to disk until indexed together.
             opts[flag] = next(it, None)
         if opts.get("--graph") != self.graph or opts.get("--predicate") != self.predicate:
             return None

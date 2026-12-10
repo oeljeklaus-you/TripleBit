@@ -15,6 +15,11 @@ Filtering happens before the edge budget. The default budget is 1,000; the
 maximum is 10,000. The result contains `edges` and `truncated`. A result
 at its exact limit is not truncated unless another matching edge exists.
 Unknown resources have no edges; an explicitly selected graph must exist.
+Repeat `--predicate` to select up to eight distinct IRIs. No unselected edge
+is followed. Within each graph and direction, selected predicates use
+canonical lexical order; within a predicate they keep index order. Omitting
+the filter keeps the existing wildcard order. In C++, set either the existing
+single `predicate` or the new `predicates` collection, not both.
 
 Each edge retains `graph` (JSON null for the default graph), original
 `subject`, `predicate` and `object`, the `neighbor` term and the
@@ -33,6 +38,8 @@ ceiling: the managed CLI currently loads the dataset into memory.
 
 ```sh
 triplebit dataset-shortest-path data '<urn:start>' '<urn:goal>' --all-graphs --max-hops 4 --max-edges 500
+triplebit dataset-shortest-path data '<urn:start>' '<urn:goal>' --with-version \
+  --predicate '<urn:linked>' --predicate '<urn:owned>'
 ```
 
 The C++ entry point is `Dataset::shortest_path()`. A breadth-first search
@@ -112,3 +119,5 @@ requests and the traversal pane.
 
 简体中文：S6 按单机范围验收。工作台可运行只读 SPARQL、查看不执行查询的计划、
 点开相邻资源和查看最短路径的原始 RDF 边。写入后旧版本图探索会清空，避免混用新旧数据。
+
+当前源码的 CLI 和 HTTP 可重复传入谓词参数（最多 8 个不同 IRI），让同一条路径跨越多个指定谓词。未选谓词不会参与，缺失谓词不会放宽为全量。多谓词目前走磁盘。

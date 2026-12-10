@@ -35,9 +35,9 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-health <dataset-dir>\n"
         << "  triplebit dataset-info <dataset-dir>\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
-           " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
+           " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
-           " [--predicate '<iri>'] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
+           " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir>\n"
         << "  triplebit dataset-verify <dataset-dir>\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
@@ -712,8 +712,10 @@ triplebit::NeighborOptions neighbor_options(int argc, char** argv, int first,
         } else if (option == "--graph" && !range && !value.empty()) {
             result.graph = value;
             range = true;
-        } else if (option == "--predicate" && result.predicate.empty() && !value.empty()) {
-            result.predicate = value;
+        } else if (option == "--predicate" && !value.empty()) {
+            if (result.predicates.size() == triplebit::NeighborOptions::max_allowed_predicates)
+                throw std::invalid_argument("expected at most eight distinct predicate IRIs");
+            result.predicates.emplace_back(value);
         } else if (option == "--direction" && !direction) {
             if (value == "out") result.direction = triplebit::EdgeDirection::Out;
             else if (value == "in") result.direction = triplebit::EdgeDirection::In;

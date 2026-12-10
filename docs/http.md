@@ -183,8 +183,14 @@ By default the scope is the default graph; pass `scope=all` or
 `graph=<absolute IRI>` (not both). An existing empty graph is valid;
 an unknown graph returns HTTP 404 `graph_not_found`. Optional
 `direction` is `out` (default), `in` or `both`. Optional `predicate`
-uses one absolute IRI. `max_edges` is 1–1,000 (default 200);
-for paths `max_hops` is 1–64 (default 8).
+uses an absolute IRI and can be repeated for up to eight distinct IRIs
+on current source. The result uses only that subset, even when some of
+the IRIs are absent. A path may mix edges from the subset. Within each
+graph and direction, selected predicates use canonical IRI order and
+edges within a predicate use index order. Duplicate predicates return
+HTTP 400. Multiple predicates currently use disk even when an optional
+in-memory index is active. `max_edges` is 1–1,000 (default 200); for paths
+`max_hops` is 1–64 (default 8).
 
 Responses contain `version` and original RDF `edges` (including graph,
 subject, predicate, object, neighbor and direction); they use

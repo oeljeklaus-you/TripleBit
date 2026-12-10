@@ -125,8 +125,8 @@ different Chrome executable. The benchmark runs with the original versioned
 HTTP path unless a fourth argument names the worker, and checks every full path
 against the same pinned native signatures.
 
-The HTTP, version-switch and named-graph tests also run through CTest when
-Python is available. The RSS probe uses Linux `/proc` and reports the sampled sum of the
+The HTTP, version-switch, named-graph and predicate-subset fallback tests also
+run through CTest when Python is available. The RSS probe uses Linux `/proc` and reports the sampled sum of the
 helper processes' RSS; shared pages may count twice and other service processes
 are excluded. A Linux x86-64, GCC `-O2` run on the 1,000,000-edge synthetic
 fixture observed 20.6 MiB warm helper RSS and 41.4 MiB peak combined RSS at

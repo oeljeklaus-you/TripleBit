@@ -118,7 +118,7 @@ ShortestPathResult MemoryAdjacency::shortest_path(std::string_view source,std::s
     const auto& scan=options.traversal;
     const auto fallback=[&]{return pinned_.shortest_path(source,target,options);};
     // Route unsupported scopes to the authoritative implementation, rather than broadening them.
-    if(!scan.graph||*scan.graph!=graph_name_||scan.predicate!=predicate_||
+    if(!scan.graph||*scan.graph!=graph_name_||scan.predicate!=predicate_||!scan.predicates.empty()||
        !resource_token(source)||!resource_token(target)||
        scan.max_edges==0||scan.max_edges>NeighborOptions::max_allowed_edges||
        options.max_hops==0||options.max_hops>ShortestPathOptions::max_allowed_hops||
