@@ -18,6 +18,7 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <unistd.h>  // mkdtemp on macOS
 
 namespace {
 using namespace triplebit;
