@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit CMake switch to install the resident helper under libexec.
+  Starting the local service still requires explicit flags; disabling it
+  does not touch the catalog. Default release artifacts remain unchanged.
+
 - Expose resident explorer state, per-helper index budget, build outcomes and
   shortest-path routing decisions in loopback Prometheus metrics. Preserve the
   existing disk fallback and deadline behavior.

@@ -43,24 +43,34 @@ target_include_directories(triplebit_core
 add_executable(triplebit src/cli/main.cpp)
 target_link_libraries(triplebit PRIVATE triplebit_core)
 
+include(GNUInstallDirs)
 include(CTest)
+option(TRIPLEBIT_INSTALL_MEMORY_EXPLORER "Install the experimental resident shortest-path helper" OFF)
+if(BUILD_TESTING)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+endif()
+
+# The worker remains opt-in for installs, independently of whether regression tests are built.
+function(triplebit_memory_tool target main_source)
+    add_executable(${target} "${main_source}" experiments/memory/memory_adjacency.cpp)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(${target} PRIVATE triplebit_core)
+endfunction()
+
+if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER OR (BUILD_TESTING AND Python3_Interpreter_FOUND))
+    triplebit_memory_tool(memory_worker experiments/memory/worker.cpp)
+endif()
+
 if(BUILD_TESTING)
     add_executable(triplebit_tests tests/engine.cpp)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
     add_test(NAME engine COMMAND triplebit_tests)
-    find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
-        # Exercise the opt-in helper without adding it to the installed CLI.
-        add_executable(memory_worker experiments/memory/worker.cpp experiments/memory/memory_adjacency.cpp)
-        add_executable(memory_probe experiments/memory/probe.cpp experiments/memory/memory_adjacency.cpp)
-        foreach(target IN ITEMS memory_worker memory_probe)
-            target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-            target_link_libraries(${target} PRIVATE triplebit_core)
-        endforeach()
+        triplebit_memory_tool(memory_probe experiments/memory/probe.cpp)
         foreach(script IN ITEMS http_worker_test version_switch_test named_graph_test predicate_subset_test metrics_test)
             add_test(NAME memory_${script}
                      COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
@@ -71,8 +81,11 @@ if(BUILD_TESTING)
     endif()
 endif()
 
-include(GNUInstallDirs)
 install(TARGETS triplebit RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER)
+    # Private helper protocol: no PATH discovery and no automatic service enablement.
+    install(TARGETS memory_worker RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/triplebit")
+endif()
 
 add_executable(triplebit_bench EXCLUDE_FROM_ALL tests/benchmark.cpp)
 target_link_libraries(triplebit_bench PRIVATE triplebit_core)

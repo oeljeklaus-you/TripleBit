@@ -46,7 +46,8 @@ The experimental worker is a separate, read-only process. The loopback service
 keeps an index warm without changing the CLI's default storage path. The
 feature is off unless both worker and at least one predicate are configured. Build the
 worker from the same source tree as the Python service and start it on a small
-sample dataset. The release archive and SDK do not install the worker.
+sample dataset. The release archive and SDK do not install the worker. The
+unreleased source also has an [explicit CMake install and disable workflow](../../docs/operations.md#optional-resident-helper-from-current-source-unreleased).
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile \

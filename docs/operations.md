@@ -92,6 +92,37 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
+### Optional resident helper from current source (unreleased)
+
+On Linux or macOS, use one exact checkout for the native CLI, Python service
+and worker. Build the installable preview into a separate prefix:
+
+```sh
+native="$(pwd)/build/resident-native"
+cmake -S . -B build/resident -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=ON
+cmake --build build/resident --parallel
+cmake --install build/resident --prefix "$native"
+PYTHONPATH=python python3 -m triplebit_http.server /absolute/path/to/managed-catalog \
+  --dataset --binary "$native/bin/triplebit" --port 7878 \
+  --memory-explorer "$native/libexec/triplebit/memory_worker" \
+  --memory-explorer-predicate urn:knows --memory-explorer-mib 256
+```
+
+The helper is private to the service, not on PATH, and neither installation
+nor setting an install prefix activates it. The default install and release
+artifacts still omit it. Do not mix a worker and service from different
+revisions; the helper protocol is not an HTTP API or independently versioned.
+Keep binaries separate from the durable catalog. A configured resident service
+can still use disk for cold, ineligible or unsupported requests.
+
+To disable the preview, stop the service normally. Restart the same service
+with the same catalog, without any `--memory-explorer*` flags. Committed
+catalog data and WAL stay in place; the index is disposable. Do not delete
+catalog files to disable or reinstall the helper. For a binary-version
+upgrade, retain the old source install and a verified backup separately;
+this source-install check is not cross-version rollback acceptance.
+
 ## Backup and restore
 
 ```sh

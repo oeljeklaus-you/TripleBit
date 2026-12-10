@@ -19,6 +19,15 @@ jobs:
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+      - name: Verify opt-in resident source install and disk-only restart
+        run: |
+          opt_in="$RUNNER_TEMP/triplebit-resident"
+          cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=ON -DBUILD_TESTING=OFF
+          cmake --build build --parallel --target triplebit memory_worker
+          cmake --install build --prefix "$opt_in"
+          PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/installed_worker_test.py \
+            "$RUNNER_TEMP/triplebit-ops" "$opt_in"
+          cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DBUILD_TESTING=ON
       - name: Verify the clean macOS operator install from source
         if: runner.os == 'macOS'
         run: |
