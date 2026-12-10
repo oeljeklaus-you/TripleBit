@@ -1178,14 +1178,9 @@ struct ProtocolDataset {
         read_names(n_named, named);
     }
 
-    void select(const triplebit::Dataset& snapshot, triplebit::Query& query) && {
-        // Match locally registered names against this same pinned snapshot.
-        // Protocol IRIs are never resolved as files or network locations.
-        std::set<std::string_view> missing(defaults.begin(), defaults.end());
-        missing.insert(named.begin(), named.end());
-        snapshot.visit_graphs([&](std::string_view name, const triplebit::Store&) { missing.erase(name); });
-        if (!missing.empty()) throw std::invalid_argument("unregistered protocol dataset graph");
-        // SPARQL 1.1 Protocol 2.1.4: both textual clauses are replaced.
+    void apply(triplebit::Query& query) && {
+        // The caller has already opened these exact registered sources under one
+        // catalog pin. SPARQL 1.1 Protocol 2.1.4: replace both textual clauses.
         query.from_graphs = std::move(defaults);
         query.from_named = std::move(named);
     }
@@ -1224,11 +1219,15 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 auto query = triplebit::parse_query(request);
                 std::optional<triplebit::Dataset> dataset;
                 if (!managed) dataset.emplace(reader->view());
-                else if (!options.graph_workspace) dataset.emplace(triplebit::DatasetStore::open(path));
+                else if (!options.graph_workspace && !selection) dataset.emplace(triplebit::DatasetStore::open(path));
                 with_deadline(options.timeout, [&](std::stop_token stop) {
-                    if (!dataset)
+                    if (selection) {
+                        dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
+                            path, selection->defaults, selection->named, options.graph_workspace, stop));
+                        std::move(*selection).apply(query);
+                    } else if (!dataset) {
                         dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
-                    if (selection) std::move(*selection).select(*dataset, query);
+                    }
                     result = protocol_query(*dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
                         output.append(part);

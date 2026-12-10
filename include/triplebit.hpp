@@ -522,6 +522,14 @@ public:
     static std::pair<Store, std::string> open_versioned_disk_graph(
         const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Collect the named sources required by a protocol dataset from one pinned
+    // catalog. The resulting Dataset's ordinary default graph is empty; the
+    // query supplies the protocol's default-merge and named visibility clauses.
+    // Names are exact local IRI tokens, never external sources.
+    static Dataset open_protocol_sources(const std::filesystem::path& directory,
+                                         const std::vector<std::string>& defaults,
+                                         const std::vector<std::string>& named,
+                                         std::size_t graph_workspace = 0, std::stop_token stop = {});
     struct GraphInfo {
         std::string name;  // Empty for the default graph.
         std::uint64_t triples = 0;

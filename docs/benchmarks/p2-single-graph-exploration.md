@@ -46,3 +46,29 @@ python3 tests/benchmark_exploration_scope.py \
 ```
 
 The harness creates its own disposable dataset.
+
+## Explicit SPARQL dataset selectors
+
+A separate sample tests the protocol query path using the same fixture
+shape, but an ordinary direct POST to a persistent HTTP worker:
+`SELECT ?o { <urn:start> <urn:p> ?o }` with `default-graph-uri=urn:target`.
+The SPARQL baseline is `9ce6f5b31c6e3b521bc2e786c598e7a4e1b0c68c` (the
+exploration optimization above is already present); the candidate adds
+selective acquisition to the eager and disk SPARQL readers. Both arms
+share the current Python HTTP service and the same temporary dataset in
+each mode. Three rounds of 40 alternating requests per arm each returned
+the same JSON; the ordinary unscoped result was also compared once.
+
+| Worker mode | Round | Before p95 (ms) | After p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Eager | 1 | 13.18 | 2.62 |
+| Eager | 2 | 11.31 | 1.85 |
+| Eager | 3 | 11.48 | 2.64 |
+| Disk | 1 | 66.87 | 1.93 |
+| Disk | 2 | 54.48 | 3.77 |
+| Disk | 3 | 65.79 | 2.92 |
+
+Run the same script with `--mode sparql-eager` or `--mode sparql-disk`.
+These are Linux tmpfs, warm, loopback, serial samples. They show the
+cost of opening unrelated graphs in this fixture. They do not estimate
+an unscoped SPARQL speedup, long-running concurrency or cold-storage costs.

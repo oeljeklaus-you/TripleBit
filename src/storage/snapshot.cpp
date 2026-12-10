@@ -3081,6 +3081,48 @@ std::pair<Store, std::string> DatasetStore::open_versioned_disk_graph(
     return {Store(std::move(view)), std::move(head.id)};
 }
 
+Dataset DatasetStore::open_protocol_sources(const std::filesystem::path& directory,
+                                             const std::vector<std::string>& defaults,
+                                             const std::vector<std::string>& named,
+                                             std::size_t graph_workspace, std::stop_token stop) {
+    constexpr std::size_t max_sources = 16;
+    if ((defaults.empty() && named.empty()) || defaults.size() > max_sources ||
+        named.size() > max_sources - defaults.size())
+        throw std::invalid_argument("expected 1..16 protocol dataset graph selectors");
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    std::set<std::string_view> names(defaults.begin(), defaults.end());
+    names.insert(named.begin(), named.end());
+    std::vector<decltype(head.graphs.begin())> selected;
+    selected.reserve(names.size());
+    // Verify every selector before opening any RDF payload. A graph used in
+    // both roles is still opened once, with the same blank identity mapping.
+    for (const auto name : names) {
+        const auto entry = head.graphs.find(std::string(name));
+        if (name.empty() || entry == head.graphs.end())
+            throw std::invalid_argument("unregistered protocol dataset graph");
+        selected.push_back(entry);
+    }
+    Dataset result(Store{});
+    for (const auto entry : selected) {
+        detail::check_read_stop(stop);
+        auto view = [&] {
+            if (graph_workspace)
+                return detail::open_versioned_disk_view(root, entry->second, graph_workspace, stop);
+            auto graph = detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query);
+            detail::Snapshot::expose_dataset_blanks(graph, entry->second.blanks);
+            return graph;
+        }();
+        result.add_graph(entry->first, Store(std::make_shared<detail::Graph>(std::move(view))));
+    }
+    detail::check_read_stop(stop);
+    return result;
+}
+
 std::string DatasetStore::committed_version(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

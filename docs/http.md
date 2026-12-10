@@ -123,6 +123,10 @@ On a managed endpoint, a read may use repeatable `default-graph-uri` and
 or in the form body for URL-encoded POST. Names must be absolute IRIs already
 registered in the same managed dataset; they are never fetched or read as
 files. The request accepts up to 16 selectors of up to 2048 bytes each.
+When selectors are supplied, both the eager and disk readers validate the
+complete selection in one committed catalog and open only those graph
+sources. If a graph is selected in both roles, it is opened once. A read
+without protocol selectors keeps its existing path.
 When supplied, these parameters replace the query's `FROM`/`FROM NAMED`
 selection, in accordance with [SPARQL 1.1 Protocol §2.1.4](https://www.w3.org/TR/sparql11-protocol/#query-dataset).
 The selected default graphs are merged without duplicate triples. If only

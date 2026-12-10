@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open only the registered sources explicitly selected by a managed SPARQL
+  Protocol read. Query dataset semantics and ordinary unscoped requests are
+  unchanged in both eager and disk modes.
+
 - Open only the selected graph's indexes and WAL for versioned neighbor and
   shortest-path requests. The catalog version still covers the whole dataset;
   all-graph traversal and unversioned CLI exploration are unchanged.

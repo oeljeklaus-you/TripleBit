@@ -636,6 +636,79 @@ def sparql_protocol_datasets(binary, directory):
     print("Python SDK scoped queries and cancellation passed")
 
 
+def scoped_protocol_opens_selected_sources(binary, directory):
+    """Remove unrelated fixture files to prove which graph payloads a read opens."""
+    from triplebit_http import Client, Table
+    db = directory / "scoped-source-isolation"
+
+    def cli(*args, input=None):
+        subprocess.run([binary, *args], input=input, check=True, stdout=subprocess.DEVNULL)
+
+    def create_graph(name):
+        before = set(db.glob("graph-*.tb"))
+        cli("dataset-update", db, "-", input=f"CREATE GRAPH <{name}>".encode())
+        new, = set(db.glob("graph-*.tb")) - before
+        return new
+
+    @contextmanager
+    def withhold(*paths):
+        moved = []
+        try:
+            for path in paths:
+                held = path.with_suffix(".held")
+                path.rename(held)
+                moved.append((path, held))
+            yield
+        finally:
+            for path, held in reversed(moved):
+                held.rename(path)
+
+    cli("dataset-create", db)
+    default_payload, = db.glob("graph-*.tb")
+    selected_payload = create_graph("urn:selected")
+    create_graph("urn:second")
+    unrelated_payload = create_graph("urn:noise")
+    before = set(db.glob("delta-*.txn"))
+    cli("dataset-update", db, "-", input=b"""
+        INSERT DATA { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } }
+    """)
+    unrelated_wal, = set(db.glob("delta-*.txn")) - before
+    cli("dataset-update", db, "-", input=b"""
+        INSERT DATA {
+            <urn:ordinary-default> <urn:p> <urn:o> .
+            GRAPH <urn:selected> { <urn:a> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+            GRAPH <urn:second> { <urn:b> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+        }
+    """)
+    head = (db / "HEAD").read_bytes()
+    select = "SELECT ?s { ?s <urn:p> <urn:o> } ORDER BY ?s"
+    explicit = dict(default_graph_uris=["urn:selected", "urn:second"], named_graph_uris=["urn:selected"])
+    expected = Table(("s",), (("<urn:a>",), ("<urn:b>",), ("<urn:shared>",)))
+    for disk in (False, True):
+        with serving(binary, db, False, dataset=True, dataset_disk_reads=disk) as reader:
+            client = Client(reader)
+            assert client.query(select, **explicit) == expected
+            assert client.query(select).rows == (("<urn:ordinary-default>",),)
+            with withhold(default_payload, unrelated_payload, unrelated_wal):
+                assert client.query(select, **explicit) == expected
+                assert client.query("""
+                    ASK FROM <urn:bad> FROM NAMED <urn:noise> {
+                        <urn:b> <urn:p> <urn:o> . GRAPH <urn:selected> { <urn:a> <urn:p> <urn:o> }
+                    }
+                """, **explicit)
+                assert not client.query("ASK { GRAPH <urn:second> {} }", **explicit)
+                assert not client.query("ASK { ?s ?p ?o }", named_graph_uris=["urn:selected"])
+                expect_error(lambda: client.query(select), 500, "engine_error")
+                with withhold(selected_payload):
+                    # Registration of all requested names precedes graph acquisition.
+                    expect_error(lambda: client.query(select, default_graph_uris=["urn:selected", "urn:unknown"]),
+                                 400, "unregistered_dataset_graph")
+                    expect_error(lambda: client.query(select, **explicit), 500, "engine_error")
+            assert client.query(select, **explicit) == expected
+    assert (db / "HEAD").read_bytes() == head
+    print("Explicit protocol dataset opens only the selected graphs in eager and disk modes")
+
+
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table
     dataset = directory / "dataset"
@@ -1690,6 +1763,7 @@ if __name__ == "__main__":
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         sparql_protocol_datasets(args.binary.resolve(), Path(temp))
+        scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
