@@ -764,6 +764,25 @@ The Python adapter materializes the selected graph to serialize it and needs a
 matching native CLI for `--graph`. Use native TriG/N-Quads for a dataset.
 Managed HTTP Graph Store can still negotiate formats for one graph.
 
+To export exactly the catalog version you chose, copy the `version` field
+from `triplebit dataset-list data --json` and pass it to the native Turtle
+export. `--graph DEFAULT` explicitly selects only the default graph.
+
+```sh
+triplebit dataset-export data turtle --graph 'urn:example:quotes' \
+  --expect-version "$version" --graph-memory-mib 1 > quotes.ttl
+triplebit dataset-export data turtle --graph DEFAULT --expect-version "$version" > default.ttl
+```
+
+An intervening commit to any graph makes the token stale. That exits with
+code 4 before opening a graph or emitting RDF. Obtain a new token to export
+the new version, rather than retrying blindly. An unknown graph or invalid
+arguments exit 1. Shell redirection can still create or truncate a file;
+write to a temporary path and replace the final file only on success. I/O
+errors during streaming may leave partial output. Version pinning here is
+only for the explicit native Turtle graph export, not the unscoped formats,
+Python adapters, or HTTP.
+
 ### Run one explicit managed transaction
 
 Write one statement per line; blank lines and whole-line comments are allowed:

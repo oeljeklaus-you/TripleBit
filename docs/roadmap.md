@@ -65,8 +65,9 @@ concurrent storage pressure need separate evidence.
 P1 now has [bounded managed RDF export](sparql-conformance.md#bounded-managed-rdf-export):
 the optional disk reader streams one captured dataset to Turtle, N-Quads or
 TriG. Local [single named-graph export](query-language.md#query-a-managed-dataset)
-also covers Turtle and optional RDF/XML or JSON-LD. The legacy default and
-HTTP limits are unchanged.
+also covers Turtle and optional RDF/XML or JSON-LD. Native Turtle can require
+the selected catalog version for one named graph or the explicit default
+graph. The legacy default and HTTP limits are unchanged.
 
 Managed [SPARQL HTTP queries](http.md#protocol-v1) can now select registered
 default and named graphs through protocol parameters. The local read path

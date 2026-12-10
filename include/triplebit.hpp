@@ -505,6 +505,10 @@ public:
     // A missing graph is an error, even when other graphs are empty.
     static Store open_graph(const std::filesystem::path& directory, std::string_view graph,
                             std::size_t graph_workspace = 0);
+    // A version check and selected graph acquisition use the same reader pin.
+    // Stale expectations fail before looking up or opening the requested graph.
+    static Store open_graph(const std::filesystem::path& directory, std::string_view graph,
+                            std::size_t graph_workspace, std::optional<std::string_view> expected_version);
     // Pin one catalog and open its graphs through their disk indexes.
     // The workspace is per graph; the catalog and OS cache are separate.
     static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace);

@@ -43,7 +43,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-verify <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph <absolute-IRI> (turtle only)] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> [--expect-version <token>] (turtle only)] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
@@ -1141,18 +1141,25 @@ void dataset_export(int argc, char** argv) {
     const std::string_view format = argv[3];
     if (format != "turtle" && format != "nquads" && format != "trig")
         throw std::invalid_argument("expected turtle, nquads or trig");
-    std::string graph;
+    std::optional<std::string> graph;
+    std::optional<std::string_view> expected;
     std::size_t workspace = 0;
     for (int i = 4; i < argc; i += 2) {
         const std::string_view option = argv[i];
         if (i + 1 == argc) throw std::invalid_argument("missing dataset export option value");
         const std::string_view value = argv[i + 1];
-        if (option == "--graph" && graph.empty() && format == "turtle") {
+        if (option == "--graph" && !graph && format == "turtle") {
+            if (value == "DEFAULT") {
+                graph.emplace();
+                continue;
+            }
             if (triplebit::detail::iri_scheme(value).empty() ||
                 value.find_first_of("<>\"{}|^`\\") != value.npos ||
                 std::any_of(value.begin(), value.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }))
-                throw std::invalid_argument("expected --graph <absolute-IRI> without angle brackets");
+                throw std::invalid_argument("expected --graph DEFAULT or an absolute-IRI without angle brackets");
             graph = "<" + std::string(value) + ">";
+        } else if (option == "--expect-version" && !expected && !value.empty()) {
+            expected = value;
         } else if (option == "--graph-memory-mib" && workspace == 0) {
             constexpr std::size_t mib = 1024 * 1024;
             workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
@@ -1161,9 +1168,12 @@ void dataset_export(int argc, char** argv) {
             throw std::invalid_argument("unexpected or duplicate dataset export option " + std::string(option));
         }
     }
-    if (!graph.empty()) {
-        // A scoped export must not load or include unrelated graph payloads.
-        triplebit::DatasetStore::open_graph(argv[2], graph, workspace).select(export_triples(), print_triple);
+    if (expected && !graph)
+        throw std::invalid_argument("--expect-version requires an explicit --graph on a Turtle export");
+    if (graph) {
+        // Compare and acquire under one reader pin, before emitting RDF.
+        triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
+            .select(export_triples(), print_triple);
     } else {
         export_dataset(workspace ? triplebit::DatasetStore::open_disk(argv[2], workspace)
                                  : triplebit::DatasetStore::open(argv[2]), format);

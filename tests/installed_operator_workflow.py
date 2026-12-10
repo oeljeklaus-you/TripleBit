@@ -62,6 +62,13 @@ def workflow(binary, launcher, root):
                         "graph": "urn:links", "predicates": 1}
     assert json.loads(run("dataset-list", restored, "--json")[0]) == catalog
     print("Installed operator refreshes planner statistics for just one graph")
+    selected = run("dataset-export", restored, "turtle", "--graph", "urn:links",
+                   "--expect-version", catalog["version"], "--graph-memory-mib", "1")[0]
+    assert selected == '<urn:node> <urn:label> "ready"@en .\n'
+    default = run("dataset-export", restored, "turtle", "--graph", "DEFAULT",
+                  "--expect-version", catalog["version"])[0]
+    assert default == '<urn:start> <urn:p> <urn:node> .\n'
+    print("Installed operator exports one graph on a pinned catalog")
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 

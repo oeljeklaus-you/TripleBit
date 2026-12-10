@@ -547,6 +547,82 @@ def shacl_allowlists(binary, root):
     print("SHACL allowlists use exact RDF identity and reject malformed lists and invalid transactions")
 
 
+def export_one_graph(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code:
+            assert not result.stdout, (args, result.stdout)
+        return result
+
+    def version():
+        return json.loads(call("dataset-list", "--json").stdout)["version"]
+
+    iri = "https://example.test/export%2F+&x#北京"
+    name = f"<{iri}>"
+    default = '<urn:default> <urn:p> "default" .\n'
+    base = '<urn:named> <urn:p> "保存"@zh .\n'
+    tail = '<urn:wal> <urn:p> "001"^^<http://www.w3.org/2001/XMLSchema#integer> .\n'
+    call("dataset-create")
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ {default} }}")
+    call("dataset-checkpoint")
+    call("dataset-vacuum")
+    default_path, = root.glob("graph-*.tb")
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {name} {{ {base} }} }}")
+    named_path, = set(root.glob("graph-*.tb")) - {default_path}
+    call("dataset-update", "-", sparql=f"CREATE GRAPH <urn:empty>; INSERT DATA {{ GRAPH {name} {{ {tail} }} }}")
+    first = version()
+    graph_args = ("dataset-export", "turtle", "--graph", iri)
+    assert set(call(*graph_args).stdout.splitlines()) == set((base + tail).splitlines())
+    assert not call("dataset-export", "turtle", "--graph", "urn:empty", "--expect-version", first).stdout
+
+    first_head = (root / "HEAD").read_bytes()
+    for mode in ((), ("--graph-memory-mib", "1")):
+        assert set(call(*graph_args, "--expect-version", first, *mode).stdout.splitlines()) == set((base + tail).splitlines())
+        assert call("dataset-export", "turtle", "--expect-version", first, "--graph", "DEFAULT", *mode).stdout == default
+        call("dataset-export", "turtle", "--graph", "urn:missing", "--expect-version", first, *mode, code=1)
+    assert (root / "HEAD").read_bytes() == first_head
+
+    # The named scoped export may read the committed WAL, but it must not
+    # need an unrelated graph's base. The unscoped format remains unchanged.
+    temporarily_hidden = default_path.with_suffix(".hidden")
+    default_path.rename(temporarily_hidden)
+    try:
+        for mode in ((), ("--graph-memory-mib", "1")):
+            assert set(call(*graph_args, "--expect-version", first, *mode).stdout.splitlines()) == set((base + tail).splitlines())
+        call("dataset-export", "trig", code=1)
+    finally:
+        temporarily_hidden.rename(default_path)
+
+    new_value = '<urn:later> <urn:p> "later" .\n'
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ {new_value} }}")
+    second = version()
+    assert second != first
+    temporarily_hidden = named_path.with_suffix(".hidden")
+    named_path.rename(temporarily_hidden)
+    try:
+        for mode in ((), ("--graph-memory-mib", "1")):
+            error = call(*graph_args, "--expect-version", first, *mode, code=4)
+            assert "choose a current version for export" in error.stderr
+            call(*graph_args, "--expect-version", second, *mode, code=1)
+            assert set(call("dataset-export", "turtle", "--graph", "DEFAULT", "--expect-version",
+                            second, *mode).stdout.splitlines()) == set((default + new_value).splitlines())
+    finally:
+        temporarily_hidden.rename(named_path)
+
+    for args in (("turtle", "--expect-version", second),
+                 ("trig", "--graph", iri, "--expect-version", second),
+                 ("turtle", "--graph", "DEFAULT", "--graph", iri),
+                 ("turtle", "--graph", iri, "--expect-version", second, "--expect-version", first),
+                 ("turtle", "--graph", iri, "--expect-version", ""),
+                 ("turtle", "--graph", name, "--expect-version", second)):
+        call("dataset-export", *args, code=1)
+    assert set(call(*graph_args, "--expect-version", second).stdout.splitlines()) == set((base + tail).splitlines())
+    assert version() == second
+    print("Single-graph Turtle export checks a pinned catalog before emitting RDF")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -556,3 +632,4 @@ if __name__ == "__main__":
         shacl_relationship_targets(binary, Path(temp) / "relationships")
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
         shacl_allowlists(binary, Path(temp) / "allowlists")
+        export_one_graph(binary, Path(temp) / "export-graph")

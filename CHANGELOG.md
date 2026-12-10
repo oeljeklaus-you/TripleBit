@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require a catalog version when exporting one graph to native Turtle,
+  and explicitly scope the default graph with `--graph DEFAULT`.
+
 - Check explicitly allowed RDF values with `sh:in` in read-only checks and
   opt-in guarded transactions. Reject invalid lists before validating data.
 

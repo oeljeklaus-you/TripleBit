@@ -3025,12 +3025,19 @@ Dataset DatasetStore::open(const std::filesystem::path& directory) {
 
 Store DatasetStore::open_graph(const std::filesystem::path& directory, std::string_view graph,
                                std::size_t graph_workspace) {
+    return open_graph(directory, graph, graph_workspace, std::nullopt);
+}
+
+Store DatasetStore::open_graph(const std::filesystem::path& directory, std::string_view graph,
+                               std::size_t graph_workspace, std::optional<std::string_view> expected_version) {
     const auto name = detail::graph_name(graph);
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
     const auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for export");
     const auto entry = head.graphs.find(name);
     if (entry == head.graphs.end()) throw std::invalid_argument("unknown dataset graph: " + name);
     // Keep the reader pin until this graph owns its base and replayed WAL.
