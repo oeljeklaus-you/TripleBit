@@ -2,6 +2,8 @@
 import argparse
 import fcntl
 from contextlib import contextmanager
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
@@ -1498,7 +1500,7 @@ def managed_readiness(binary, directory):
 
 
 def managed_graph_catalog(binary, directory):
-    from triplebit_http import Client
+    from triplebit_http import Client, GraphCatalogCursor, GraphCatalogPage
     dataset = directory / "graph-catalog"
     subprocess.run([binary, "dataset-create", dataset], check=True)
     path = "/v1/graphs"
@@ -1522,14 +1524,17 @@ def managed_graph_catalog(binary, directory):
         return request(url, path + "?" + urlencode(parameters))
 
     with serving(binary, dataset, False, dataset=True) as reader:
+        client = Client(reader)
         empty = request(reader)
         assert empty["graphs"] == [None] and empty["next_offset"] is None
+        assert client.list_graphs() == GraphCatalogPage(empty["version"], (None,), None)
         # The catalog remains listable without the default graph's payload.
         payload, = dataset.glob("graph-*.tb")
         held = dataset / "held-graph-payload"
         payload.rename(held)
         try:
             assert request(reader) == empty
+            assert client.list_graphs() == GraphCatalogPage(empty["version"], (None,), None)
         finally:
             held.rename(payload)
         names = sorted([escaped, unicode, *empty_names])
@@ -1547,6 +1552,19 @@ def managed_graph_catalog(binary, directory):
         end = page(reader, offset=100, version=maximum["version"], limit=100)
         assert end == {"version": maximum["version"], "graphs": expected[100:], "next_offset": None}
         assert page(reader, offset=len(expected), version=first["version"])["graphs"] == []
+        # Walk actual catalog pages through the typed SDK. Switching the page
+        # size must not reset the offset or change the pinned catalog version.
+        first_sdk = client.list_graphs(limit=2)
+        sdk_cursor = GraphCatalogCursor(first["version"], 2)
+        assert first_sdk == GraphCatalogPage(first["version"], tuple(expected[:2]), sdk_cursor)
+        second_sdk = client.list_graphs(limit=100, cursor=sdk_cursor)
+        assert second_sdk.graphs == tuple(expected[2:102])
+        assert second_sdk.next_cursor == GraphCatalogCursor(first["version"], 102)
+        last_sdk = client.list_graphs(cursor=second_sdk.next_cursor)
+        assert last_sdk == GraphCatalogPage(first["version"], tuple(expected[102:]), None)
+        assert first_sdk.graphs + second_sdk.graphs + last_sdk.graphs == tuple(expected)
+        at_end = GraphCatalogCursor(first["version"], len(expected))
+        assert client.list_graphs(cursor=at_end) == GraphCatalogPage(first["version"], (), None)
 
         # CLI output and HTTP share the same pinned slice. The legacy output is untouched.
         cli = subprocess.check_output([binary, "dataset-list", dataset, "--json", "--limit", "100"])
@@ -1554,10 +1572,12 @@ def managed_graph_catalog(binary, directory):
         old = subprocess.check_output([binary, "dataset-list", dataset], text=True).splitlines()
         assert old == ["DEFAULT", *(f"<{name}>" for name in names)]
         # A listed URI is directly usable in graph selectors; no URL re-decoding or fetch.
-        assert Client(reader).query("ASK { <urn:s> <urn:p> <urn:o> }",
-                                    default_graph_uris=[maximum["graphs"][1]]) is True
-        assert Client(reader).query(f"ASK {{ GRAPH <{empty_names[0]}> {{}} }}",
-                                    named_graph_uris=[empty_names[0]]) is True
+        named = first_sdk.graphs[1]
+        assert named == escaped
+        assert client.query("ASK { <urn:s> <urn:p> <urn:o> }",
+                            default_graph_uris=[named]) is True
+        assert client.query(f"ASK {{ GRAPH <{empty_names[0]}> {{}} }}",
+                            named_graph_uris=[empty_names[0]]) is True
         assert (dataset / "HEAD").read_bytes() == before
 
         for bad in ("limit=0", "limit=101", "limit=", "limit=2&limit=3", "offset=1",
@@ -1570,6 +1590,8 @@ def managed_graph_catalog(binary, directory):
                        input=f"DROP GRAPH <{empty_names[0]}>".encode())
         stale = path + "?" + urlencode({"offset": first["next_offset"], "version": first["version"]})
         assert request(reader, stale, status=409)["code"] == "stale_dataset"
+        expect_error(lambda: client.list_graphs(cursor=sdk_cursor), 409, "stale_dataset")
+        assert client.list_graphs().version != first_sdk.version
         stale_cli = subprocess.run(
             [binary, "dataset-list", dataset, "--json", "--offset", "50", "--expect-version", first["version"]],
             capture_output=True,
@@ -1582,7 +1604,65 @@ def managed_graph_catalog(binary, directory):
     subprocess.run([binary, "build", "-", snapshot], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
     with serving(binary, snapshot, False) as reader:
         assert request(reader, status=404)["code"] == "not_found"
+        expect_error(lambda: Client(reader).list_graphs(), 404, "not_found")
     print("Version-pinned graph catalog pagination passed")
+    print("Python SDK version-pinned graph catalog paging and scoped query passed")
+
+
+def graph_catalog_sdk_bad_responses():
+    from triplebit_http import Client, GraphCatalogCursor
+
+    class Response(BytesIO):
+        status = 200
+
+        def __init__(self, body, content_type="application/json", api_version="1"):
+            super().__init__(body)
+            self.headers = Message()
+            self.headers["Content-Type"] = content_type
+            self.headers["X-TripleBit-API-Version"] = api_version
+
+    client = Client("http://127.0.0.1:1")
+    cursor = GraphCatalogCursor("1-2", 2)
+
+    def call(body, content_type="application/json", api_version="1", cursor=None):
+        payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+        with patch("triplebit_http.client.urlopen", return_value=Response(payload, content_type, api_version)):
+            return client.list_graphs(limit=2, cursor=cursor)
+
+    valid = {"version": "1-2", "graphs": [None, "urn:name"], "next_offset": 2}
+    for body in ([], b"incomplete{", b"\xff", {**valid, "version": "unexpected"},
+                 {**valid, "graphs": []}, {**valid, "graphs": ["urn:name", None]},
+                 {**valid, "graphs": [None, None]}, {**valid, "graphs": [None, "relative"]},
+                 {**valid, "graphs": [None, "urn:\ud800"]}, {**valid, "graphs": [None, "urn:a", "urn:b"]},
+                 {**valid, "graphs": [None], "next_offset": 1}, {**valid, "next_offset": True},
+                 {**valid, "next_offset": 3}):
+        expect_error(lambda: call(body), 200, "response_format")
+    expect_error(lambda: call(valid, "text/plain"), 200, "response_format")
+    expect_error(lambda: call(valid, api_version="2"), 200, "version_mismatch")
+    expect_error(lambda: call(b"x" * (1024 * 1024 + 1)), 200, "response_too_large")
+    expect_error(lambda: call({"version": "1-3", "graphs": ["urn:ok"], "next_offset": None},
+                              cursor=cursor), 200, "response_format")
+    expect_error(lambda: call({"version": "1-2", "graphs": [None], "next_offset": None},
+                              cursor=cursor), 200, "response_format")
+    with patch("triplebit_http.client.urlopen", side_effect=AssertionError("must fail before request")):
+        invalid_inputs = (
+            (ValueError, lambda: client.list_graphs(limit=True)),
+            (ValueError, lambda: client.list_graphs(limit=0)),
+            (ValueError, lambda: client.list_graphs(limit=101)),
+            (TypeError, lambda: client.list_graphs(cursor="1-2")),
+            (ValueError, lambda: GraphCatalogCursor("invalid", 1)),
+            (ValueError, lambda: GraphCatalogCursor("1-2", 0)),
+            (ValueError, lambda: GraphCatalogCursor("1-2", True)),
+            (ValueError, lambda: GraphCatalogCursor("1-2", 10**19)),
+        )
+        for error, request in invalid_inputs:
+            try:
+                request()
+            except error:
+                pass
+            else:
+                raise AssertionError("invalid catalog input accepted")
+    print("Python SDK graph catalog rejects invalid pages and unbounded responses")
 
 
 def graph_store(binary, directory):
@@ -1773,5 +1853,6 @@ if __name__ == "__main__":
         sdk_evidence_response_bound()
         managed_readiness(args.binary.resolve(), Path(temp))
         managed_graph_catalog(args.binary.resolve(), Path(temp))
+        graph_catalog_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

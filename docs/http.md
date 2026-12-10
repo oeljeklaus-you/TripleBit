@@ -225,6 +225,25 @@ admission, deadline and 1 MiB response cap apply. Invalid parameters return
 400 `graph_catalog_parameters`; a standalone snapshot returns 404.
 This is a catalog listing, not a graph integrity check or an RDF export.
 
+The source-tree Python SDK exposes the same listing as `Client.list_graphs()`.
+It returns an immutable `GraphCatalogPage`, and the next page takes the returned
+`GraphCatalogCursor`, so both the version and offset travel together:
+
+```python
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:8080")
+page = client.list_graphs(limit=20)
+if page.next_cursor is not None:
+    next_page = client.list_graphs(limit=20, cursor=page.next_cursor)
+# Use any non-None entry in page.graphs directly as a scoped query's graph IRI.
+```
+
+If `ServiceError` reports `409 stale_dataset`, discard any accumulated pages
+and start again without a cursor. The SDK never silently retries on a new
+version. The cursor pins the listing, not a later SPARQL request; later queries
+read the then-current version of the selected graph.
+
 The equivalent local command is
 `triplebit dataset-list data --json --limit 2`; use `--offset` and
 `--expect-version` for the next page. The original text command still lists all

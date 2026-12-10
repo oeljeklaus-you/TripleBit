@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page through the managed graph catalog in the Python SDK with
+  `Client.list_graphs()`. Its cursor carries the catalog version across pages,
+  and returned names can be used directly as scoped query selectors.
+
 - Open only the registered sources explicitly selected by a managed SPARQL
   Protocol read. Query dataset semantics and ordinary unscoped requests are
   unchanged in both eager and disk modes.
