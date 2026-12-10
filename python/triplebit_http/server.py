@@ -644,7 +644,8 @@ class Endpoint(HTTPServer):
                             b"triplebit: vector component must be a finite float",
                         ):
                             raise Problem(400, "evidence_request", "vector or candidate budget does not match the index")
-                        if code == 1 and body is None and error == b"triplebit: unknown neighbor graph":
+                        if (code == 1 and body is None and
+                                error in (b"triplebit: unknown neighbor graph", b"triplebit: unknown scoped graph")):
                             raise Problem(404, "graph_not_found", "named graph does not exist")
                         if code == 1 and body is not None and error.startswith(b"triplebit: line "):
                             raise engine_problem(error.removeprefix(b"triplebit: ").decode("utf-8", "replace"))

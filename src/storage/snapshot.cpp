@@ -2889,6 +2889,18 @@ void scope_dataset_statistics(Journal& journal, const DatasetGraph& entry) {
     if (!entry.segments.empty()) journal.generation += ":" + entry.segments.back();
 }
 
+Graph open_versioned_disk_view(const std::filesystem::path& root, const DatasetGraph& entry,
+                               std::size_t workspace, std::stop_token stop) {
+    check_read_stop(stop);
+    const auto path = dataset_base(root, entry);
+    auto journal = dataset_journal(root, entry, workspace, stop);
+    auto graph = Snapshot::open_disk(path, workspace, journal, stop);
+    scope_dataset_statistics(journal, entry);
+    Snapshot::load_statistics(graph, path, journal);
+    Snapshot::expose_dataset_blanks(graph, entry.blanks);
+    return graph;
+}
+
 Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
                          std::size_t graph_workspace = 0) {
     const auto base = dataset_base(root, entry);
@@ -3038,14 +3050,7 @@ std::pair<Dataset, std::string> DatasetStore::open_versioned_disk(
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion();
     const auto open_graph = [&](const detail::DatasetGraph& entry) {
-        detail::check_read_stop(stop);
-        const auto path = detail::dataset_base(root, entry);
-        auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
-        auto graph = std::make_shared<detail::Graph>(detail::Snapshot::open_disk(path, graph_workspace, journal, stop));
-        detail::scope_dataset_statistics(journal, entry);
-        detail::Snapshot::load_statistics(*graph, path, journal);
-        detail::Snapshot::expose_dataset_blanks(*graph, entry.blanks);
-        return Store(std::move(graph));
+        return Store(std::make_shared<detail::Graph>(detail::open_versioned_disk_view(root, entry, graph_workspace, stop)));
     };
     Dataset result(open_graph(head.graphs.at("")));
     for (const auto& [name, entry] : head.graphs) {
@@ -3055,6 +3060,25 @@ std::pair<Dataset, std::string> DatasetStore::open_versioned_disk(
     // Vacuum may safely reclaim an old generation after this short pin.
     detail::check_read_stop(stop);
     return {std::move(result), std::move(head.id)};
+}
+
+std::pair<Store, std::string> DatasetStore::open_versioned_disk_graph(
+    const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
+    if (graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
+    if (expected_version && *expected_version != head.id) throw StaleDatasetVersion();
+    const auto entry = head.graphs.find(detail::graph_name(graph));
+    if (entry == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    // Release the reader pin only after the selected base and replay state are owned.
+    auto view = std::make_shared<detail::Graph>(
+        detail::open_versioned_disk_view(root, entry->second, graph_workspace, stop));
+    detail::check_read_stop(stop);
+    return {Store(std::move(view)), std::move(head.id)};
 }
 
 std::string DatasetStore::committed_version(const std::filesystem::path& directory) {

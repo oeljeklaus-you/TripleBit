@@ -863,6 +863,7 @@ def managed_exploration(binary, directory):
 
     dataset = directory / "managed-exploration"
     subprocess.run([binary, "dataset-create", dataset], check=True)
+    default_payload, = dataset.glob("graph-*.tb")
     subprocess.run([binary, "dataset-update", dataset, "-"], check=True, input=b"""
         CREATE GRAPH <urn:empty>;
         INSERT DATA {
@@ -870,6 +871,14 @@ def managed_exploration(binary, directory):
             GRAPH <urn:one> { <urn:a> <urn:p> _:x . }
             GRAPH <urn:two> { _:x <urn:p> <urn:goal> . <urn:goal> <urn:p> <urn:a> }
         }""")
+    previous_payloads = set(dataset.glob("graph-*.tb"))
+    subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
+                   input=b"CREATE GRAPH <urn:unrelated>")
+    unrelated_payload, = set(dataset.glob("graph-*.tb")) - previous_payloads
+    previous_wal = set(dataset.glob("delta-*.txn"))
+    subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
+                   input=b"INSERT DATA { GRAPH <urn:unrelated> { <urn:x> <urn:p> <urn:y> } }")
+    unrelated_wal, = set(dataset.glob("delta-*.txn")) - previous_wal
 
     class InspectableEndpoint(Endpoint):
         def __init__(self, *args, **kwargs):
@@ -940,6 +949,34 @@ def managed_exploration(binary, directory):
         reached = shortest(url, blank, "urn:goal", graph="urn:two", version=token)
         assert reached["status"] == "found" and reached["version"] == token
         assert reached["edges"][0]["subject"] == blank
+        assert neighbors(url, "urn:x", graph="urn:unrelated", version=token)["edges"]
+
+        # Leave the committed catalog untouched, but make unrelated files
+        # unavailable. Only an accidentally opened graph could notice them.
+        held_wal = unrelated_wal.with_suffix(".held")
+        held_payload = unrelated_payload.with_suffix(".held")
+        unrelated_wal.rename(held_wal)
+        try:
+            request(url, "/v1/neighbors", 500, "engine_error", "node=urn:x&graph=urn:unrelated")
+            unrelated_payload.rename(held_payload)
+            try:
+                assert neighbors(url, "urn:a", version=token) == default
+                assert neighbors(url, "<urn:a>", graph="urn:one", predicate="<urn:p>", version=token) == seed
+                assert shortest(url, blank, "urn:goal", graph="urn:two", version=token) == reached
+                request(url, "/v1/neighbors", 500, "engine_error", "node=urn:a&scope=all")
+            finally:
+                held_payload.rename(unrelated_payload)
+        finally:
+            held_wal.rename(unrelated_wal)
+        held_default = default_payload.with_suffix(".held")
+        default_payload.rename(held_default)
+        try:
+            assert shortest(url, blank, "urn:goal", graph="urn:two", version=token) == reached
+            request(url, "/v1/neighbors", 500, "engine_error", "node=urn:a")
+        finally:
+            held_default.rename(default_payload)
+        print("Versioned single-graph exploration skips unrelated payload and WAL")
+
         path = shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", direction="out", version=token)
         assert path["status"] == "found" and [e["graph"] for e in path["edges"]] == ["<urn:one>", "<urn:two>"]
         reverse = shortest(url, "urn:goal", "urn:a", scope="all", predicate="urn:p", direction="in")
@@ -967,7 +1004,9 @@ def managed_exploration(binary, directory):
             for _ in range(3):
                 endpoint.admission.release()
         subprocess.run([binary, "dataset-update", dataset, "-"], check=True,
-                       input=b"INSERT DATA { <urn:a> <urn:p> <urn:new> }")
+                       input=b"INSERT DATA { GRAPH <urn:unrelated> { <urn:x> <urn:p> <urn:new> } }")
+        request(url, "/v1/neighbors", 409, "stale_dataset",
+                urlencode({"node": "urn:a", "graph": "urn:one", "version": token}))
         params = urlencode({"source": blank, "target": "urn:goal", "scope": "all", "version": token})
         request(url, "/v1/shortest-path", 409, "stale_dataset", params)
         after = neighbors(url, "urn:a")

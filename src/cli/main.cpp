@@ -783,6 +783,19 @@ triplebit::NeighborOptions neighbor_options(int argc, char** argv, int first,
     return result;
 }
 
+std::pair<triplebit::Dataset, std::string> open_versioned_exploration(
+    const std::filesystem::path& directory, const triplebit::NeighborOptions& options,
+    std::optional<std::string_view> expected) {
+    constexpr std::size_t workspace = 1U << 20;
+    if (!options.graph) return triplebit::DatasetStore::open_versioned_disk(directory, workspace, expected);
+    auto [view, token] = triplebit::DatasetStore::open_versioned_disk_graph(directory, *options.graph, workspace, expected);
+    if (options.graph->empty()) return {triplebit::Dataset(std::move(view)), std::move(token)};
+    // Keep the original named graph in returned edges; do not alias it to the default.
+    triplebit::Dataset scoped(triplebit::Store{});
+    scoped.add_graph(*options.graph, std::move(view));
+    return {std::move(scoped), std::move(token)};
+}
+
 void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& event) {
     if (!std::cerr) return;
     using Phase = triplebit::DatasetStore::CheckpointProgress::Phase;
@@ -1315,7 +1328,7 @@ int main(int argc, char** argv) {
             ExplorationVersion version;
             const auto options = neighbor_options(argc, argv, 4, version);
             if (version.enabled) {
-                auto [dataset, token] = triplebit::DatasetStore::open_versioned_disk(argv[2], 1U << 20, version.expected);
+                auto [dataset, token] = open_versioned_exploration(argv[2], options, version.expected);
                 print_neighbors(dataset.neighbors(argv[3], options), token);
             } else {
                 print_neighbors(triplebit::DatasetStore::open(argv[2]).neighbors(argv[3], options));
@@ -1325,7 +1338,7 @@ int main(int argc, char** argv) {
             ExplorationVersion version;
             options.traversal = neighbor_options(argc, argv, 5, version, &options.max_hops);
             if (version.enabled) {
-                auto [dataset, token] = triplebit::DatasetStore::open_versioned_disk(argv[2], 1U << 20, version.expected);
+                auto [dataset, token] = open_versioned_exploration(argv[2], options.traversal, version.expected);
                 print_shortest_path(dataset.shortest_path(argv[3], argv[4], options), token);
             } else {
                 print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));

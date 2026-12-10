@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open only the selected graph's indexes and WAL for versioned neighbor and
+  shortest-path requests. The catalog version still covers the whole dataset;
+  all-graph traversal and unversioned CLI exploration are unchanged.
+
 - Browse registered named graphs in the local workbench instead of typing
   their IRIs. The picker pages through one catalog version and leaves
   exploration and manual input unchanged.

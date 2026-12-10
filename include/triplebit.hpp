@@ -517,6 +517,11 @@ public:
     static std::pair<Dataset, std::string> open_versioned_disk(
         const std::filesystem::path& directory, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Validate the whole catalog version while pinned, but open only the requested
+    // graph's disk view. Pass empty for the default or <iri> for a named graph.
+    static std::pair<Store, std::string> open_versioned_disk_graph(
+        const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+        std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     struct GraphInfo {
         std::string name;  // Empty for the default graph.
         std::uint64_t triples = 0;

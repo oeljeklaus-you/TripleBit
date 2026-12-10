@@ -32,7 +32,8 @@ The C++ entry point is `Dataset::neighbors()`. An opened Dataset is
 one immutable committed view, so several reads on the same object see the
 same graph state. The scan uses bound endpoint indexes and stops once it
 can prove truncation. The edge limit is a row limit, not a byte or memory
-ceiling: the managed CLI currently loads the dataset into memory.
+ceiling. The unversioned CLI uses the eager dataset reader; versioned
+exploration uses disk indexes.
 
 ## Unweighted shortest paths
 
@@ -77,6 +78,12 @@ tokens; tokens are opaque and not historical query handles. This opt-in
 path uses disk indexes with a 1 MiB workspace per graph, not a 1 MiB
 whole-process or traversal-output bound. The C++ entry point is
 `DatasetStore::open_versioned_disk()`.
+
+For HTTP and the CLI's versioned reads, a default-graph or named-graph
+exploration opens only the selected graph's indexes and WAL, while still
+pinning and validating the entire committed catalog. All-graph reads are
+unchanged. This does not verify other graphs, change blank-node identity,
+or alter the output and traversal caps.
 
 ## S6a acceptance evidence
 

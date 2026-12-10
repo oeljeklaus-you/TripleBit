@@ -248,7 +248,10 @@ discard the old view and start again from an IRI, not a stale blank label.
 
 By default the scope is the default graph; pass `scope=all` or
 `graph=<absolute IRI>` (not both). An existing empty graph is valid;
-an unknown graph returns HTTP 404 `graph_not_found`. Optional
+an unknown graph returns HTTP 404 `graph_not_found`. The disk read for
+one graph opens only that graph's indexes and WAL, but the version still
+identifies the entire committed catalog. Changes elsewhere can invalidate it.
+`scope=all` reads across graphs as before. Optional
 `direction` is `out` (default), `in` or `both`. Optional `predicate`
 uses an absolute IRI and can be repeated for up to eight distinct IRIs
 on current source. The result uses only that subset, even when some of

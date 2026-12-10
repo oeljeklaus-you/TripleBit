@@ -82,6 +82,11 @@ for those selectors, including registered empty graphs. Its HTTP and CLI pages
 never silently mix catalog versions. The [local workbench](http.md#local-graph-workbench)
 can also fill the named-graph IRI from that paginated directory.
 
+P2's [versioned single-graph exploration](graph-exploration.md#continue-exploration-on-one-committed-dataset)
+avoids opening other graphs' indexes and WAL without relaxing the
+catalog-version check. A [paired loopback sample](benchmarks/p2-single-graph-exploration.md)
+verifies result parity and measures the effect for one synthetic dataset.
+
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.
 It measures rather than changes the existing durable publication path. HTTP
