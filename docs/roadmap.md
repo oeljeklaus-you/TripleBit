@@ -88,7 +88,8 @@ For P3 diagnosis, [single-graph verification](operations.md#managed-datasets)
 checks a selected snapshot, index and WAL without opening unrelated graph
 payloads. It can require a specific catalog version; restore still requires
 whole-dataset verification. [Scoped planner statistics refresh](operations.md#managed-datasets)
-updates just one graph's estimates without changing the catalog version.
+updates just one graph's estimates without changing the catalog version. The same
+scoping and optional version check can isolate a graph's triple and WAL counts.
 
 P2's [versioned single-graph exploration](graph-exploration.md#continue-exploration-on-one-committed-dataset)
 avoids opening other graphs' indexes and WAL without relaxing the

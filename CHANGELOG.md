@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect one managed graph's committed triple and WAL counts with
+  `dataset-info --graph`, optionally requiring a catalog version.
+
 - Pin a named or explicitly selected default graph for RDF/XML and JSON-LD
   exports. Preserve the native stale-version exit status without emitting RDF.
 

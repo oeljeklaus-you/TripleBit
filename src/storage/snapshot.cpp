@@ -3240,6 +3240,23 @@ std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::p
     return graphs;
 }
 
+DatasetStore::ScopedGraphInfo DatasetStore::info_graph(const std::filesystem::path& directory,
+                                                       std::string_view graph,
+                                                       std::optional<std::string_view> expected_version) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for graph info");
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    // Count the selected graph with its committed WAL; catalog listing alone
+    // cannot supply a post-replay triple count.
+    const auto& [name, entry] = *found;
+    const auto view = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+    return {std::move(head.id), {name, view.size(), entry.segments.size()}};
+}
+
 DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

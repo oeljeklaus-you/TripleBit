@@ -69,6 +69,14 @@ def workflow(binary, launcher, root):
                   "--expect-version", catalog["version"])[0]
     assert default == '<urn:start> <urn:p> <urn:node> .\n'
     print("Installed operator exports one graph on a pinned catalog")
+    info = json.loads(run("dataset-info", restored, "--graph", "<urn:links>",
+                          "--expect-version", catalog["version"])[0])
+    _, count, segments = next(row for row in run("dataset-info", restored)[0].splitlines()
+                              if row.startswith("<urn:links>\t")).split("\t")
+    assert info == {"scope": "single_graph", "version": catalog["version"], "graph": "urn:links",
+                    "triples": int(count), "wal_segments": int(segments)}
+    assert info["triples"] == 1
+    print("Installed operator inspects committed counts for one pinned graph")
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 

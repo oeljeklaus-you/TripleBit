@@ -35,7 +35,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir>\n"
-        << "  triplebit dataset-info <dataset-dir>\n"
+        << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
@@ -1386,12 +1386,24 @@ int main(int argc, char** argv) {
             }
             std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
                       << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments << "}\n";
-        } else if (command == "dataset-info" && argc == 3) {
-            const auto graphs = triplebit::DatasetStore::info(argv[2]);
-            std::cout << "graph\ttriples\twal_segments\n";
-            for (const auto& graph : graphs)
-                std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
-                          << graph.triples << '\t' << graph.wal_segments << '\n';
+        } else if (command == "dataset-info" && argc >= 3) {
+            if (argc == 3) {
+                const auto graphs = triplebit::DatasetStore::info(argv[2]);
+                std::cout << "graph\ttriples\twal_segments\n";
+                for (const auto& graph : graphs)
+                    std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
+                              << graph.triples << '\t' << graph.wal_segments << '\n';
+            } else {
+                const auto [name, expected] = graph_maintenance_scope(argc, argv);
+                const auto [version, graph] = triplebit::DatasetStore::info_graph(argv[2], name, expected);
+                std::ostringstream result;
+                result << "{\"scope\":\"single_graph\",\"version\":";
+                json_string(result, version);
+                result << ",\"graph\":";
+                json_graph_name(result, graph.name);
+                result << ",\"triples\":" << graph.triples << ",\"wal_segments\":" << graph.wal_segments;
+                std::cout << result.str() << "}\n";
+            }
         } else if (command == "dataset-analyze" && argc >= 3) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::analyze(argv[2]);

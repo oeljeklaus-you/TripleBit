@@ -566,6 +566,14 @@ public:
                                      std::optional<std::string_view> expected_version = {});
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
+    struct ScopedGraphInfo {
+        std::string version;
+        GraphInfo graph;
+    };
+    // Count only the selected graph after replay, under the same pin used to
+    // check the optional version. Empty name selects the default.
+    static ScopedGraphInfo info_graph(const std::filesystem::path& directory, std::string_view graph,
+                                      std::optional<std::string_view> expected_version = {});
     struct Health {
         std::size_t graphs = 0, named_graphs = 0, wal_segments = 0;
     };

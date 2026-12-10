@@ -216,6 +216,22 @@ writers and blocks new data writes for the duration, just like the legacy
 whole-dataset command. Budget working memory for the selected graph; this
 is not a bounded-memory inspection or an integrity check.
 
+To inspect only one graph's committed triple and WAL segment counts:
+
+```sh
+bin/triplebit dataset-info data/managed --graph '<urn:orders>' --expect-version "$version"
+bin/triplebit dataset-info data/managed --graph DEFAULT
+```
+
+Use `version` from `dataset-list --json` as the optional expected token.
+The JSON includes that catalog version, the selected graph name (null for
+the default), and counts after replaying only its committed WAL. Changes
+to any graph invalidate an older token (exit 4 before opening the graph);
+an unknown graph or read failure exits 1. Neither error emits a JSON
+result. The read can use memory proportional to the selected graph.
+It does not verify every graph, refresh statistics, or modify data.
+Without `--graph`, `dataset-info` still prints the original dataset TSV.
+
 Preflight verification requires a managed backup, not a live catalog. It
 validates the backup catalog and each referenced snapshot and index, including
 empty graphs. It reports the graph count without creating a staging or destination

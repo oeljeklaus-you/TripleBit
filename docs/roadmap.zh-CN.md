@@ -61,6 +61,8 @@ P2 新增[并发读写基线](benchmarks/p2-managed-contention.md)，对比单�
 
 P1 [按版本导出单图](query-language.md#query-a-managed-dataset)支持原生 Turtle 和可选 RDF/XML、JSON-LD 选择默认图或一个命名图；目录版本过期时先拒绝，不输出 RDF。整个数据集的导出和 HTTP 不变。
 
+P3 [单图计数检查](operations.md#managed-datasets)可以只读取选中图的已提交三元组数和 WAL 段数，并拒绝过期目录版本。
+
 P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)和[允许值列表](shacl.md#allowed-values)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
 
 ## 交付顺序与历史连续性

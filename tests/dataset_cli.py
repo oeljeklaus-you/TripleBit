@@ -623,6 +623,81 @@ def export_one_graph(binary, root):
     print("Single-graph Turtle export checks a pinned catalog before emitting RDF")
 
 
+def info_one_graph(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code:
+            assert not result.stdout, (args, result.stdout)
+        return result.stdout if not code else result.stderr
+
+    def files():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    def version():
+        return json.loads(call("dataset-list", "--json"))["version"]
+
+    def report(token, iri, count, segments):
+        return {"scope": "single_graph", "version": token, "graph": iri,
+                "triples": count, "wal_segments": segments}
+
+    iri = "https://example.test/count%2F+&x#北京"
+    name = f"<{iri}>"
+    args = ("dataset-info", "--graph", name)
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {name}")
+    selected, = set(root.glob("graph-*.tb")) - {default}
+    call("dataset-update", "-", sparql=f"""
+        CREATE GRAPH <urn:empty>;
+        INSERT DATA {{
+          <urn:default> <urn:p> <urn:q> .
+          GRAPH {name} {{ <urn:a> <urn:p> <urn:b> . <urn:c> <urn:p> "值"@zh }}
+        }}""")
+    call("dataset-update", "-", sparql=f"DELETE DATA {{ GRAPH {name} {{ <urn:a> <urn:p> <urn:b> }} }}")
+    first = version()
+    before = files()
+    assert json.loads(call(*args)) == report(first, iri, 1, 2)
+    assert json.loads(call(*args, "--expect-version", first)) == report(first, iri, 1, 2)
+    assert json.loads(call("dataset-info", "--graph", "DEFAULT")) == report(first, None, 1, 1)
+    assert json.loads(call("dataset-info", "--graph", "<urn:empty>")) == report(first, "urn:empty", 0, 0)
+    assert call("dataset-info").splitlines() == [
+        "graph\ttriples\twal_segments", "DEFAULT\t1\t1", f"{name}\t1\t2", "<urn:empty>\t0\t0"]
+    for bad_args in (("--graph", "<urn:missing>"), ("--graph", "relative"), ("--expect-version", first),
+                     ("--graph", name, "--expect-version", ""), ("--graph", name, "--graph", "DEFAULT")):
+        call("dataset-info", *bad_args, code=1)
+    hidden = default.with_suffix(".held")
+    default.rename(hidden)
+    try:
+        assert json.loads(call(*args, "--expect-version", first)) == report(first, iri, 1, 2)
+        call("dataset-info", code=1)
+    finally:
+        hidden.rename(default)
+    assert files() == before
+
+    call("dataset-update", "-", sparql="INSERT DATA { <urn:new> <urn:p> <urn:q> }")
+    second = version()
+    assert second != first
+    before = files()
+    hidden = selected.with_suffix(".held")
+    selected.rename(hidden)
+    try:
+        assert "choose a current version for graph info" in call(*args, "--expect-version", first, code=4)
+        call(*args, "--expect-version", second, code=1)
+        assert json.loads(call("dataset-info", "--graph", "DEFAULT", "--expect-version", second)) == report(
+            second, None, 2, 2)
+    finally:
+        hidden.rename(selected)
+    assert files() == before
+
+    call("dataset-checkpoint")
+    latest = version()
+    assert latest != second
+    assert json.loads(call(*args, "--expect-version", latest)) == report(latest, iri, 1, 0)
+    print("Single-graph info counts committed triples and WAL on a pinned catalog")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -633,3 +708,4 @@ if __name__ == "__main__":
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
         shacl_allowlists(binary, Path(temp) / "allowlists")
         export_one_graph(binary, Path(temp) / "export-graph")
+        info_one_graph(binary, Path(temp) / "info-graph")
