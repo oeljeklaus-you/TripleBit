@@ -92,12 +92,35 @@ within the supported datatype range. A property with no values passes its
 node-kind check; add `sh:minCount` when a value is required. It is available
 through the read-only CLI and the optional commit guard.
 
+### Allowed values
+
+Use [`sh:in`](https://www.w3.org/TR/shacl/#InConstraintComponent) to
+require the focus node or each property value to be in a rule's RDF list:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:OrderState> sh:targetClass <urn:Order> ;
+    sh:path <urn:status> ; sh:in ( "open" "closed" ) ; sh:minCount 1 .
+```
+
+Members must be named RDF resources (IRIs) or literals. Blank nodes may
+link the list cells but are not supported as allowed values across the
+separately scoped data and shapes graphs. Equality uses RDF term identity
+including literal spelling, datatype and language tag, not numeric or
+text coercion. The empty list matches no values; properties with no value
+need a separate `sh:minCount` to report absence. Lists are read only from
+the shapes graph. Bad cells, multiple list heads, cycles and excessive
+traversals are rejected before validating data. In addition to the shape
+graph limit, distinct list heads can visit at most 16,384 cells in total;
+a compiled list used by more than one shape is shared.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
 exceeded validation budget. All results contain the source shape, focus,
 path (null for a node-level check) and constraint kind. Cardinality
-violations add the count and bound; datatype, class and node-kind violations add the
-value and expected IRI. Limits include 4,096 subclass closure nodes
+violations add the count and bound. Datatype, class, node-kind and allowlist
+violations add the value and the expected rule IRI or list head. Limits include 4,096 subclass closure nodes
 counted across class rules, 200,000 class-target and value-type steps, and a 4 MiB logical
 report budget. Errors never yield a conforming report.
 
@@ -117,7 +140,11 @@ same pinned revision (`bbd8296379a019802b014ccf8d8597089bf8354d`).
 Pass `--node-kinds` to compare the pinned [property node-kind fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/nodeKind-001.ttl);
 all 27 violations agree with Apache Jena 5.4.0. The comparison names the
 anonymous rule shapes consistently across engines but leaves blank data
-values as blank nodes. Custom targets, complex paths and the broader W3C suite remain outside this
+values as blank nodes. `--allowlists` also checks the pinned
+[property allowlist fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/in-001.ttl).
+TripleBit uses the equivalent explicit class target for that fixture;
+Jena uses its original implicit class target. Custom targets, complex paths
+and the broader W3C suite remain outside this
 slice. See the original cross-engine acceptance below.
 
 ## Optional commit guard

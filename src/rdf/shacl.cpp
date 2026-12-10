@@ -13,6 +13,9 @@ namespace {
 
 constexpr std::string_view sh = "<http://www.w3.org/ns/shacl#";
 constexpr std::string_view rdf_type = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+constexpr std::string_view rdf_first = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>";
+constexpr std::string_view rdf_rest = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>";
+constexpr std::string_view rdf_nil = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
 constexpr std::string_view rdfs_subclass = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
 constexpr std::string_view rdf_lang_string = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
 constexpr std::string_view xsd_string = "http://www.w3.org/2001/XMLSchema#string";
@@ -20,6 +23,7 @@ constexpr std::string_view rdfs_label = "<http://www.w3.org/2000/01/rdf-schema#l
 constexpr std::string_view rdfs_comment = "<http://www.w3.org/2000/01/rdf-schema#comment>";
 constexpr std::string_view xsd_integer = "http://www.w3.org/2001/XMLSchema#integer";
 constexpr std::size_t shape_budget = 4096;
+constexpr std::size_t list_steps_budget = 16384;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t closure_budget = 4096;
@@ -54,7 +58,7 @@ unsigned value_node_kind(std::string_view term) {
 
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, datatype, node_kind;
+    std::string path, datatype, node_kind, in_list;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     std::optional<std::uint64_t> minimum, maximum;
@@ -110,11 +114,21 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
     return actual == expected.substr(1, expected.size() - 2);
 }
 
-std::map<std::string, Shape> compile_shapes(const Store& source, bool value_types) {
+using TermSet = std::set<std::string, std::less<>>;
+struct CompiledShapes {
+    std::map<std::string, Shape> rules;
+    std::map<std::string, TermSet, std::less<>> allowlists;
+};
+struct ListCell {
+    std::string first, rest;
+};
+
+CompiledShapes compile_shapes(const Store& source, bool value_types) {
     Query query;
     query.projection = {"s", "p", "o"};
     query.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
-    std::map<std::string, Shape> result;
+    CompiledShapes result;
+    std::map<std::string, ListCell, std::less<>> cells;
     std::size_t rows = 0;
     source.select(query, [&](const Store::Row& row) {
         if (++rows > shape_budget || row[0].size() > term_budget ||
@@ -123,7 +137,17 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
         const auto subject = row[0], p = row[1], object = row[2];
         if (p == rdfs_label || p == rdfs_comment) return;
         if (!shape_id(subject)) shape_error("shape must be an IRI or blank node");
-        auto& shape = result[std::string(subject)];
+        if (value_types && (p == rdf_first || p == rdf_rest)) {
+            if (subject == rdf_nil) shape_error("rdf:nil cannot have rdf:first or rdf:rest");
+            auto& cell = cells[std::string(subject)];
+            auto& edge = p == rdf_first ? cell.first : cell.rest;
+            if (!edge.empty()) shape_error("sh:in list cells require single rdf:first and rdf:rest values");
+            if (p == rdf_rest && !shape_id(object))
+                shape_error("sh:in rdf:rest must refer to an IRI or blank list node");
+            edge = object;
+            return;
+        }
+        auto& shape = result.rules[std::string(subject)];
         if (p == rdf_type) {
             const auto kind = object == "<http://www.w3.org/ns/shacl#NodeShape>" ? ShapeKind::Node :
                 object == "<http://www.w3.org/ns/shacl#PropertyShape>" ? ShapeKind::Property : ShapeKind::Unknown;
@@ -166,6 +190,10 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
                 shape_error("sh:nodeKind requires one of the six standard node kind IRIs");
             shape.allowed_node_kinds = mask;
             shape.node_kind = object;
+        } else if (value_types && key == "in>") {
+            if (!shape.in_list.empty() || !shape_id(object))
+                shape_error("sh:in requires one RDF list");
+            shape.in_list = object;
         } else if (value_types && key == "class>") {
             if (!iri(object)) shape_error("sh:class requires an IRI");
             shape.classes.emplace(object);
@@ -173,19 +201,47 @@ std::map<std::string, Shape> compile_shapes(const Store& source, bool value_type
             shape_error(p);
         }
     });
-    for (const auto& [id, shape] : result) {
+    std::size_t list_steps = 0;
+    std::set<std::string_view> consumed;
+    for (const auto& [id, shape] : result.rules) {
+        if (!shape.in_list.empty()) {
+            auto [it, fresh] = result.allowlists.try_emplace(shape.in_list);
+            if (fresh) {
+                std::string_view node = shape.in_list;
+                std::set<std::string_view> visited;
+                while (node != rdf_nil) {
+                    if (++list_steps > list_steps_budget)
+                        throw std::length_error("SHACL list traversal exceeds the supported budget");
+                    if (!visited.insert(node).second) shape_error("sh:in list cannot contain a cycle");
+                    const auto cell = cells.find(node);
+                    if (cell == cells.end() || cell->second.first.empty() || cell->second.rest.empty())
+                        shape_error("sh:in list cells require rdf:first and rdf:rest");
+                    const auto& value = cell->second.first;
+                    const auto kind = value_node_kind(value);
+                    // A shapes-graph blank label cannot name a value in a different
+                    // data graph in this standalone profile.
+                    if (kind != Iri && kind != Literal)
+                        shape_error("sh:in list members must be IRIs or literals in the supported subset");
+                    const auto canonical = detail::canonical_term(value);
+                    it->second.emplace(canonical ? *canonical : value);
+                    consumed.insert(cell->first);
+                    node = cell->second.rest;
+                }
+            }
+        }
         if (shape.path.empty()) {
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
                 shape_error("a property shape requires sh:path");
             for (const auto& child : shape.children) {
-                const auto property = result.find(child);
-                if (property == result.end() || property->second.path.empty())
+                const auto property = result.rules.find(child);
+                if (property == result.rules.end() || property->second.path.empty())
                     shape_error("sh:property refers to a missing or non-property shape");
             }
         } else if (shape.kind == ShapeKind::Node || !shape.children.empty()) {
             shape_error("node shapes cannot have sh:path; nested property shapes are not supported");
         }
     }
+    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in rule");
     return result;
 }
 
@@ -252,10 +308,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         if (work.size() > checks_budget)
             throw std::length_error("SHACL property checks exceed the supported budget");
     };
-    for (const auto& [id, shape] : schema) {
+    for (const auto& [id, shape] : schema.rules) {
         const auto add_focus = [&](std::string_view node) {
             if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty() ||
-                shape.allowed_node_kinds) enqueue(id, node);
+                shape.allowed_node_kinds || !shape.in_list.empty()) enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);
         };
         for (const auto& node : shape.targets) add_focus(node);
@@ -286,9 +342,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
 
     std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
-        const auto& shape = schema.at(id);
+        const auto& shape = schema.rules.at(id);
         if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty() &&
-            !shape.allowed_node_kinds) continue;
+            !shape.allowed_node_kinds && shape.in_list.empty()) continue;
+        const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {}) {
             // Check lengths before allocating copies of potentially large RDF values.
@@ -312,6 +369,13 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 step();
                 if (!(shape.allowed_node_kinds & value_node_kind(value)))
                     append(Kind::NodeKind, 0, 0, value, shape.node_kind);
+            }
+            if (allowlist) {
+                step();
+                // RDF term identity, never numeric or language-string coercion.
+                const auto canonical = detail::canonical_term(value);
+                if (!allowlist->contains(canonical ? std::string_view(*canonical) : value))
+                    append(Kind::In, 0, 0, value, shape.in_list);
             }
         };
         if (shape.path.empty()) {

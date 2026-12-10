@@ -426,6 +426,127 @@ def shacl_node_kinds(binary, root):
     print("SHACL node kinds distinguish all six variants and preserve atomic guarded writes")
 
 
+
+def shacl_allowlists(binary, root):
+    prefixes = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+                "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> "
+                "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, query=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]],
+                                input=prefixes + query if query else None,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""
+      INSERT DATA {
+        GRAPH <urn:data> {
+          <urn:order> <urn:status> <urn:ready>, "open"@EN, "text"^^xsd:string, "04"^^xsd:byte,
+            "4"^^xsd:byte, 4, "open"@fr, "bad", [] .
+          <urn:other> <urn:empty> "must fail empty list" .
+          <urn:head> rdf:first <urn:wrong> .
+        }
+        GRAPH <urn:archive> { <urn:order> <urn:status> <urn:outside> }
+        GRAPH <urn:rules> {
+          <urn:state> sh:targetNode <urn:order> ; sh:path <urn:status> ; sh:in <urn:head> .
+          <urn:focus> sh:targetObjectsOf <urn:status> ; sh:in <urn:head> .
+          <urn:empty> sh:targetNode <urn:other> ; sh:path <urn:empty> ; sh:in rdf:nil .
+          <urn:absent> sh:targetNode <urn:absent> ; sh:path <urn:status> ; sh:in rdf:nil .
+          <urn:head> rdf:first <urn:ready> ; rdf:rest <urn:tail> .
+          <urn:tail> rdf:first "open"@en ; rdf:rest ( "text" "04"^^xsd:byte "text" ) .
+        }
+      }""")
+    before = snapshot()
+    scope = ("<urn:data>", "<urn:rules>")
+    report = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "1", code=3).stdout) == report
+    assert not report["conforms"] and len(report["results"]) == 11
+    bad = {'"4"^^<http://www.w3.org/2001/XMLSchema#byte>',
+           '"4"^^<http://www.w3.org/2001/XMLSchema#integer>', '"open"@fr', '"bad"', "blank"}
+    seen = {"<urn:state>": set(), "<urn:focus>": set()}
+    for row in report["results"]:
+        assert row["constraint"] == "in"
+        if row["shape"] == "<urn:empty>":
+            assert row["expected"].endswith("#nil>") and row["value"] == '"must fail empty list"'
+            continue
+        assert row["expected"] == "<urn:head>"
+        assert (row["focus"], row["path"]) == (
+            (row["value"], None) if row["shape"] == "<urn:focus>" else ("<urn:order>", "<urn:status>"))
+        seen[row["shape"]].add("blank" if row["value"].startswith("_:") else row["value"])
+    assert all(values == bad for values in seen.values()) and snapshot() == before, seen
+    assert json.loads(call("dataset-validate", "DEFAULT", "<urn:rules>").stdout)["conforms"]
+
+    call("dataset-update", "-", query="""
+      INSERT DATA { GRAPH <urn:guard> {
+        <urn:rule> sh:targetNode <urn:new> ; sh:path <urn:status> ; sh:in ("open" "closed") ; sh:minCount 1 .
+      } }
+    """)
+    guard = ("dataset-update", "-", "--validate", "<urn:data>", "<urn:guard>")
+    initial = snapshot()
+    attempted = """INSERT DATA {
+        GRAPH <urn:data> { <urn:new> <urn:status> "mystery" }
+        GRAPH <urn:archive> { <urn:pending> <urn:status> "should not partially write" }
+    }"""
+    violation = call(*guard, query=attempted, code=3)
+    result, = json.loads(violation.stderr)["results"]
+    assert result["value"] == '"mystery"' and result["constraint"] == "in"
+    assert result["expected"].startswith("_:") and not violation.stdout and snapshot() == initial
+    call(*guard, query=attempted + """;
+        DELETE DATA { GRAPH <urn:data> { <urn:new> <urn:status> "mystery" } };
+        INSERT DATA { GRAPH <urn:data> { <urn:new> <urn:status> "open" } }
+    """)
+    assert json.loads(call("dataset-validate", "<urn:data>", "<urn:guard>").stdout)["conforms"]
+
+    invalid = [
+        ('"not a head"', "", "requires one RDF list"),
+        ("<urn:h>, rdf:nil", "<urn:h> rdf:first 4 ; rdf:rest rdf:nil .", "requires one RDF list"),
+        ("<urn:h>", "<urn:h> rdf:first 4 ; rdf:rest <urn:h> .", "cannot contain a cycle"),
+        ("<urn:h>", "<urn:h> rdf:first 4 .", "require rdf:first and rdf:rest"),
+        ("<urn:h>", "<urn:h> rdf:first 4 ; rdf:rest <urn:missing> .", "require rdf:first and rdf:rest"),
+        ("<urn:h>", '<urn:h> rdf:first 4 ; rdf:rest "nil" .', "rdf:rest must refer"),
+        ("<urn:h>", "<urn:h> rdf:first 4, 5 ; rdf:rest rdf:nil .", "require single"),
+        ("rdf:nil", "rdf:nil rdf:first 4 .", "rdf:nil cannot have"),
+        ("([])", "", "members must be IRIs or literals"),
+        ("rdf:nil", "<urn:orphan> rdf:first 4 ; rdf:rest rdf:nil .", "must belong to a sh:in rule"),
+    ]
+    for i, (head, body, message) in enumerate(invalid):
+        graph = f"<urn:malformed:{i}>"
+        call("dataset-update", "-", query=f"""INSERT DATA {{ GRAPH {graph} {{
+            <urn:bad> sh:targetNode <urn:noTarget> ; sh:in {head} . {body}
+        }} }}""")
+        before = snapshot()
+        failure = call("dataset-validate", "<urn:data>", graph, code=1)
+        assert not failure.stdout and message in failure.stderr
+        assert snapshot() == before
+    # 64 distinct heads with one shared 255-cell tail consume exactly
+    # 16,384 visits. Reusing a compiled head adds no more traversal.
+    bounded = []
+    for i in range(255):
+        rest = f"<urn:cell:{i + 1}>" if i + 1 < 255 else "rdf:nil"
+        bounded.append(f"<urn:cell:{i}> rdf:first <urn:ready> ; rdf:rest {rest} .")
+    for i in range(64):
+        bounded.append(f"<urn:head:{i}> rdf:first <urn:ready> ; rdf:rest <urn:cell:0> .")
+        bounded.append(f"<urn:rule:{i}> sh:targetNode <urn:ready> ; sh:in <urn:head:{i}> .")
+    bounded.append("<urn:reuse> sh:targetNode <urn:ready> ; sh:in <urn:head:0> .")
+    call("dataset-update", "-", query="INSERT DATA { GRAPH <urn:list-budget> { " + " ".join(bounded) + " } }")
+    budget_scope = ("dataset-validate", "<urn:data>", "<urn:list-budget>")
+    assert json.loads(call(*budget_scope).stdout)["conforms"]
+    call("dataset-update", "-", query="""
+      INSERT DATA { GRAPH <urn:list-budget> {
+        <urn:extra> rdf:first <urn:ready> ; rdf:rest rdf:nil .
+        <urn:extra-rule> sh:targetNode <urn:ready> ; sh:in <urn:extra> .
+      } }
+    """)
+    error = call(*budget_scope, code=1)
+    assert not error.stdout and "list traversal exceeds" in error.stderr
+    print("SHACL allowlists use exact RDF identity and reject malformed lists and invalid transactions")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -434,3 +555,4 @@ if __name__ == "__main__":
         analyze_one_graph(binary, Path(temp) / "analyze")
         shacl_relationship_targets(binary, Path(temp) / "relationships")
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
+        shacl_allowlists(binary, Path(temp) / "allowlists")

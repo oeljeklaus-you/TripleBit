@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check explicitly allowed RDF values with `sh:in` in read-only checks and
+  opt-in guarded transactions. Reject invalid lists before validating data.
+
 - Validate all six SHACL node kinds on a focus node or property values,
   in read-only checks and opt-in guarded transactions.
 

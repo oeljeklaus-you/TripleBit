@@ -16,6 +16,7 @@ FIXTURES = {
     "datatype-ill-formed-data.ttl": "e5338afa8b6c130eff455926064f74d1dbee9fc1",
     "datatype-ill-formed-shapes.ttl": "20366326465026a2cd9bf683e600fe42e1a4e679",
 }
+IN_FIXTURE = {"in-001.ttl": "cfd37cfb7e60fcf70ae14f28b6ed44312da05381"}
 NODE_KIND_FIXTURE = {"nodeKind-001.ttl": "d40515d0ee082c75b8f448315cebaf555ea63f6f"}
 TARGET_FIXTURES = {
     "targetSubjectsOf-001.ttl": "9069f17b009f70ba570109b0cec49f01587a2c80",
@@ -45,7 +46,7 @@ def project_jena_report(nt):
     assert status in {f'"true"^^<{XSD}boolean>', f'"false"^^<{XSD}boolean>'}
     results = []
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
-             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind')}
+             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -55,7 +56,7 @@ def project_jena_report(nt):
         constraint = names[kind]
         # Value is a required comparison field for the selected type
         # cases, not a required field on cardinality report results.
-        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind'} else [None]
+        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind', 'in'} else [None]
         results.append((shape, focus, path, constraint, value))
     return (status.startswith('"true"'), sorted(results))
 
@@ -63,7 +64,7 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    assert blob_id == (FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE)[name], (name, blob_id)
+    assert blob_id == (FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE)[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
 
@@ -87,7 +88,7 @@ def expected(manifest, prefixes):
         terms = {key: expanded(term, prefixes) for key, term in FIELDS.findall(result)}
         kind = terms["sourceConstraintComponent"].split("#")[-1]
         constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype",
-                      "NodeKindConstraintComponent>": "nodeKind",
+                      "NodeKindConstraintComponent>": "nodeKind", "InConstraintComponent>": "in",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
     assert rules
@@ -139,6 +140,7 @@ def main():
     parser.add_argument("--jena-home", type=Path, help="Extracted Apache Jena distribution")
     parser.add_argument("--targets", type=Path, help="Also run pinned tests/core/targets from the same revision")
     parser.add_argument("--node-kinds", action="store_true", help="Also run pinned property/nodeKind-001.ttl")
+    parser.add_argument("--allowlists", action="store_true", help="Also run pinned property/in-001.ttl")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -205,6 +207,23 @@ def main():
                 data_file.write_text(definitions + data)
                 compare_jena(args.jena_home, shape_file, data_file, want, normalize=blank_kind_fixture_rows)
         print("Pinned W3C property node-kind case matches the expected report")
+
+
+    if args.allowlists:
+        fixture, = IN_FIXTURE
+        prefixes, text = source(d, fixture)
+        data, manifest = text.split("\n<>\n", 1)
+        shapes = "\n".join(block.strip() + "\n." for block in re.split(r"\n\.\n", data)
+                           if block.strip().startswith(("ex:ShapeClass\n", "ex:ShapeClass-property\n")))
+        assert shapes.count("rdf:type rdfs:Class ;") == 1 and shapes.count("sh:in (") == 1
+        # Jena uses the original implicit class target. TripleBit uses the
+        # equivalent explicit target because implicit class targets are outside
+        # the standalone profile.
+        shapes = shapes.replace("rdf:type rdfs:Class ;", "sh:targetClass ex:ShapeClass ;")
+        want = run(args.binary, prefixes, data, shapes, manifest)
+        if args.jena_home:
+            compare_jena(args.jena_home, d / fixture, d / fixture, want)
+        print("Pinned W3C property allowlist case matches the expected report")
 
 
 if __name__ == "__main__":
