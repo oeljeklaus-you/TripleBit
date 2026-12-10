@@ -4,6 +4,11 @@ const $ = (id) => document.getElementById(id);
 const form = $("explore"), source = $("source"), target = $("target");
 const edges = $("edges"), steps = $("steps"), status = $("status");
 let version = "", pending = null, sequence = 0;
+const catalog = $("graph-catalog"), catalogList = $("catalog-select");
+const catalogStatus = $("catalog-status"), catalogField = $("catalog-field");
+const catalogPrev = $("catalog-prev"), catalogNext = $("catalog-next"), catalogRefresh = $("catalog-refresh");
+const catalogPageSize = 25;
+let catalogRequest = null, catalogVersion = "", catalogOffset = 0, catalogNextOffset = null;
 
 function syncFields() {
   const path = $("operation").value === "shortest-path";
@@ -13,7 +18,79 @@ function syncFields() {
   target.required = path;
   $("max_hops").disabled = !path;
   $("graph").required = named;
+  if (!named) catalog.open = false;
 }
+
+function clearCatalog() {
+  catalogVersion = "";
+  catalogOffset = 0;
+  catalogNextOffset = null;
+  catalogList.replaceChildren();
+  catalogField.hidden = catalogPrev.hidden = catalogNext.hidden = true;
+}
+
+async function loadCatalog(offset = 0, expected = "") {
+  catalogRequest?.abort();
+  const controller = new AbortController();
+  catalogRequest = controller;
+  const current = () => catalogRequest === controller && catalog.open && $("scope").value === "named";
+  const params = new URLSearchParams({limit: catalogPageSize, offset});
+  if (expected) params.set("version", expected);
+  clearCatalog();
+  catalogRefresh.disabled = true;
+  catalogStatus.textContent = "Loading graph names…";
+  try {
+    // Only this picker is paginated. Its version never replaces the exploration snapshot.
+    const response = await fetch(`/v1/graphs?${params}`, {signal: controller.signal, cache: "no-store"});
+    const data = await response.json();
+    if (!current()) return;
+    if (data.code === "stale_dataset" || (response.ok && expected && data.version !== expected)) {
+      catalogStatus.textContent = "The graph list changed. Refresh it to continue.";
+      return;
+    }
+    if (!response.ok) {
+      catalogStatus.textContent = "Graph list unavailable. Refresh it or enter a graph IRI above.";
+      return;
+    }
+    if (typeof data.version !== "string" || !data.version || !Array.isArray(data.graphs)
+        || data.graphs.length > catalogPageSize || (data.next_offset !== null
+          && (!data.graphs.length || data.next_offset !== offset + data.graphs.length))) {
+      throw new Error("Invalid graph catalog");
+    }
+    catalogVersion = data.version;
+    catalogOffset = offset;
+    catalogNextOffset = data.next_offset;
+    const names = data.graphs.filter((iri) => typeof iri === "string" && iri);
+    catalogList.append(new Option("Choose a graph", "", true, true));
+    for (const iri of names) catalogList.append(new Option(iri, iri));
+    catalogField.hidden = !names.length;
+    catalogPrev.hidden = offset === 0;
+    catalogNext.hidden = catalogNextOffset === null;
+    catalogStatus.textContent = names.length
+      ? `Page ${1 + Math.floor(offset / catalogPageSize)} · ${names.length} named ${names.length === 1 ? "graph" : "graphs"}`
+      : "No named graphs on this page.";
+  } catch (error) {
+    if (current() && error.name !== "AbortError") {
+      catalogStatus.textContent = "Graph list unavailable. Refresh it or enter a graph IRI above.";
+    }
+  } finally {
+    if (catalogRequest === controller) {
+      catalogRequest = null;
+      catalogRefresh.disabled = false;
+    }
+  }
+}
+
+catalog.addEventListener("toggle", () => {
+  if (catalog.open && $("scope").value === "named") loadCatalog();
+  else catalogRequest?.abort();
+});
+catalogList.addEventListener("change", () => {
+  if (catalogList.value) $("graph").value = catalogList.value;
+});
+catalogPrev.addEventListener("click", () => loadCatalog(Math.max(0, catalogOffset - catalogPageSize), catalogVersion));
+catalogNext.addEventListener("click", () => loadCatalog(catalogNextOffset, catalogVersion));
+catalogRefresh.addEventListener("click", () => loadCatalog());
 
 function message(state, text) {
   status.dataset.state = state;

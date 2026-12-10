@@ -79,7 +79,8 @@ accept scoped read options without requiring callers to construct an HTTP URL.
 Java's explicit `ReadDataset` rejects an empty scope before making a request.
 The [managed graph catalog](http.md#managed-graph-catalog) supplies the graph names
 for those selectors, including registered empty graphs. Its HTTP and CLI pages
-never silently mix catalog versions.
+never silently mix catalog versions. The [local workbench](http.md#local-graph-workbench)
+can also fill the named-graph IRI from that paginated directory.
 
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.

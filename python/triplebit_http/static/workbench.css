@@ -12,6 +12,14 @@ form, section { background: white; border: 1px solid var(--line); border-radius:
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: .85rem; }
 label { display: flex; flex-direction: column; gap: .18rem; font-weight: 650; }
 label small { color: var(--muted); font-weight: 500; }
+#graph-field { min-width: 0; }
+#graph-catalog { margin-top: .35rem; color: var(--muted); font-size: .88rem; }
+#graph-catalog summary { color: var(--accent); font-weight: 650; cursor: pointer; }
+#graph-catalog summary:focus-visible { outline: 3px solid #b77517; outline-offset: 2px; }
+#catalog-status { margin: .35rem 0; }
+.catalog-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
+.catalog-actions button { padding: .25rem .5rem; }
+.catalog-actions button:disabled { opacity: .65; cursor: default; }
 input, select, button { font: inherit; }
 input, select { width: 100%; color: var(--ink); background: #f9fbfd; border: 1px solid #9eb4c6; border-radius: .4rem; padding: .43rem .55rem; }
 button { cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: white; border-radius: .4rem; padding: .42rem .78rem; font-weight: 650; }

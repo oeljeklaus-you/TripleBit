@@ -20,7 +20,22 @@
       <label>Start resource<input id="source" placeholder="urn:example:start" required maxlength="2048"></label>
       <label id="target-field" hidden>Target resource<input id="target" placeholder="urn:example:goal" maxlength="2048"></label>
       <label>Graph scope<select id="scope"><option value="default">Default graph</option><option value="named">Named graph</option><option value="all">All graphs</option></select></label>
-      <label id="graph-field" hidden>Graph IRI<input id="graph" placeholder="urn:example:graph" maxlength="2048"></label>
+      <div id="graph-field" hidden>
+        <label>Graph IRI<input id="graph" placeholder="urn:example:graph" maxlength="2048"></label>
+        <details id="graph-catalog">
+          <summary>Browse named graphs</summary>
+          <p id="catalog-status" role="status"></p>
+          <div id="catalog-field" hidden>
+            <label for="catalog-select">Registered graph</label>
+            <select id="catalog-select"></select>
+          </div>
+          <div class="catalog-actions">
+            <button type="button" id="catalog-prev" hidden>Previous page</button>
+            <button type="button" id="catalog-next" hidden>Next page</button>
+            <button type="button" id="catalog-refresh">Refresh list</button>
+          </div>
+        </details>
+      </div>
       <label>Predicate IRI <small>optional</small><input id="predicate" placeholder="urn:example:links" maxlength="2048"></label>
       <label>Direction<select id="direction"><option value="out">Outgoing</option><option value="in">Incoming</option><option value="both">Both</option></select></label>
       <label>Edge budget<input id="max_edges" type="number" min="1" max="1000" value="200" required></label>

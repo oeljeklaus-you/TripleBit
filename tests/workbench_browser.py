@@ -26,8 +26,9 @@ def workbench(binary, database, chromium, screenshot):
     with serving(binary, database, False, dataset=True) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chromium, headless=True)
         page = browser.new_page(viewport={"width": 1100, "height": 920})
-        errors = []
+        errors, requests = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("request", lambda request: requests.append(request.url))
         page.goto(url + "/workbench", wait_until="networkidle")
         expect(page.get_by_role("heading", name="Graph Workbench")).to_be_visible()
         source, target, state = [page.locator("#" + name) for name in ("source", "target", "status")]
@@ -41,7 +42,19 @@ def workbench(binary, database, chromium, screenshot):
         initial = version.inner_text()
         assert initial.startswith("Snapshot ")
         page.locator("#scope").select_option("named")
-        page.locator("#graph").fill("urn:one")
+        assert not any("/v1/graphs?" in url for url in requests)
+        browse = page.get_by_text("Browse named graphs", exact=True)
+        catalog_status = page.locator("#catalog-status")
+        graph_list = page.get_by_label("Registered graph", exact=True)
+        graph_input = page.get_by_label("Graph IRI", exact=True)
+        browse.click()
+        expect(catalog_status).to_have_text("Page 1 · 2 named graphs")
+        expect(graph_list.locator("option")).to_have_text(["Choose a graph", "urn:one", "urn:two"])
+        count = sum("/v1/neighbors?" in url for url in requests)
+        graph_list.select_option("urn:one")
+        expect(graph_input).to_have_value("urn:one")
+        expect(version).to_have_text(initial)
+        assert sum("/v1/neighbors?" in url for url in requests) == count
         run.click()
         expect(page.locator("#edges button")).to_have_count(1)
         blank = page.locator("#edges button").inner_text()
@@ -102,9 +115,47 @@ def workbench(binary, database, chromium, screenshot):
         page.get_by_role("button", name="Reset snapshot").click()
         expect(version).to_have_text("No snapshot selected")
         expect(page.locator("#edges tr")).to_have_count(0)
+
+        # More than a full page of catalog entries, including a graph name
+        # whose reserved characters must serialize unchanged into exploration.
+        last_graph = "urn:z:%2F+&name#part"
+        update("; ".join(f"CREATE GRAPH <urn:empty:{i:02}>" for i in range(26))
+               + f"; INSERT DATA {{ GRAPH <{last_graph}> {{ <urn:start> <urn:p> <urn:chosen> }} }}")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#scope").select_option("named")
+        graph_input.fill("urn:one")  # A manual entry must survive paging and refresh.
+        browse.click()
+        expect(catalog_status).to_have_text("Page 1 · 24 named graphs")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        next_page = page.get_by_role("button", name="Next page")
+        previous = page.get_by_role("button", name="Previous page")
+        next_page.click()
+        expect(catalog_status).to_have_text("Page 2 · 5 named graphs")
+        expect(graph_list.locator("option").last).to_have_text(last_graph)
+        previous.click()
+        expect(catalog_status).to_have_text("Page 1 · 24 named graphs")
+        update("DROP GRAPH <urn:empty:00>")
+        next_page.click()
+        expect(catalog_status).to_have_text("The graph list changed. Refresh it to continue.")
+        expect(graph_list).to_be_hidden()
+        expect(graph_input).to_have_value("urn:one")
+        expect(version).to_have_text("No snapshot selected")
+        page.get_by_role("button", name="Refresh list").click()
+        expect(catalog_status).to_have_text("Page 1 · 24 named graphs")
+        next_page.click()
+        expect(catalog_status).to_have_text("Page 2 · 4 named graphs")
+        graph_list.select_option(last_graph)
+        expect(graph_input).to_have_value(last_graph)
+        expect(version).to_have_text("No snapshot selected")
+        page.locator("#operation").select_option("neighbors")
+        run.click()
+        expect(state).to_have_text("1 matching edge.")
+        expect(page.locator("#edges")).to_contain_text("<urn:chosen>")
+        expect(page.locator("#edges")).not_to_contain_text("<urn:goal>")
         assert not errors, errors
         browser.close()
     print("Chromium workbench verified: RDF terms, same-version blank continuation, limits, stale reset, SPARQL and EXPLAIN")
+    print("Chromium graph chooser verified: named scope, catalog pagination and refresh on desktop and mobile")
 
 
 if __name__ == "__main__":

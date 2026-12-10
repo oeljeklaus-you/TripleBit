@@ -287,6 +287,12 @@ EXPLAIN returns plain text and does not execute the query. Both request
 types use their own committed views and do not change the exploration
 snapshot above. The panel does not send SPARQL Update.
 
+Select **Named graph** and open **Browse named graphs** to choose a graph
+without typing its IRI. The picker loads one catalog page at a time and
+fills the Graph IRI field without starting an exploration. A stale list
+offers **Refresh list**; it leaves the typed IRI and any pinned exploration
+snapshot unchanged. Manual input remains available.
+
 An optional end-to-end smoke uses a real Chromium browser:
 `python3 tests/workbench_browser.py build/triplebit --chromium /path/to/chrome`.
 It needs Playwright for Python, which is not a runtime dependency.
