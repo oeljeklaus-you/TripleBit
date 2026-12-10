@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a reproducible local assembly demo combining the resident workbench,
+  versioned evidence in the Python client and a disk-only restart. It uses
+  fictional data and does not change the protocol or production defaults.
+
 - Count resident helper retirement when the catalog version changes or the
   active helper exits. Report draining leases separately and document how to
   read the counters without changing the catalog.
