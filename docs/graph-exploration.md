@@ -67,8 +67,9 @@ versions exit 4 before emitting a result. The CLI always uses versioned
 disk reads for this mode, opening only the selected graph unless
 `--all-graphs` is explicit. The embedded entry point is
 `Dataset::neighborhood()`; its already-open dataset is the captured
-view. The existing HTTP endpoints and workbench remain one hop or
-shortest path.
+view. The local service exposes this behavior through
+[`GET /v1/neighborhood` and the workbench](http.md#managed-graph-exploration).
+The separate one-hop and shortest-path endpoints keep their response shapes.
 
 ## Unweighted shortest paths
 

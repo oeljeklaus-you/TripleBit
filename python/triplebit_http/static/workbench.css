@@ -41,6 +41,7 @@ th { background: var(--paper); }
 td { max-width: 28ch; font-size: .88rem; font-family: ui-monospace, monospace; }
 td button { font-family: inherit; padding: .2rem .4rem; text-align: left; overflow-wrap: anywhere; }
 @media (max-width: 600px) { main { margin: 1.1rem auto; } td { min-width: 9ch; } }
+.hop { width: 1%; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
 
 .query-hint { color: var(--muted); }
 #query-form { margin-bottom: .45rem; padding: 0; border: none; }

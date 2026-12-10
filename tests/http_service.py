@@ -980,6 +980,9 @@ def managed_exploration(binary, directory):
     def shortest(url, source, target, **params):
         return request(url, "/v1/shortest-path", query=urlencode({"source": source, "target": target, **params}))
 
+    def neighborhood(url, node, **params):
+        return request(url, "/v1/neighborhood", query=urlencode({"node": node, **params}))
+
     with serving(binary, dataset, False, endpoint=InspectableEndpoint, dataset=True, workers=1, queue_size=2) as url:
         page = urlopen(url + "/workbench")
         with page:
@@ -1058,6 +1061,23 @@ def managed_exploration(binary, directory):
         assert reverse["status"] == "found" and [e["graph"] for e in reverse["edges"]] == ["<urn:two>", "<urn:one>"]
         assert all(e["direction"] == "in" for e in reverse["edges"])
         assert shortest(url, "urn:a", "urn:goal")["status"] == "unreachable"
+        discovery = neighborhood(url, "urn:a", scope="all", predicate="urn:p", max_hops=2, version=token)
+        assert discovery["version"] == token and discovery["root"] == "<urn:a>"
+        assert not discovery["truncated"] and discovery["examined_edges"] == 2
+        assert [(edge["hop"], edge["neighbor"], edge["graph"]) for edge in discovery["edges"]] == [
+            (1, blank, "<urn:one>"), (2, "<urn:goal>", "<urn:two>")]
+        assert neighborhood(url, "urn:a", scope="all", predicate="urn:p", version=token) == {**discovery, "examined_edges": 3}
+        hopped = neighborhood(url, blank, scope="all", predicate="urn:p", max_hops=2, version=token)
+        assert [(e["hop"], e["neighbor"]) for e in hopped["edges"]] == [(1, "<urn:goal>"), (2, "<urn:a>")]
+        clipped = neighborhood(url, "urn:a", scope="all", predicate="urn:p", max_hops=2, max_edges=1)
+        assert clipped["truncated"] and clipped["examined_edges"] == len(clipped["edges"]) == 1
+        assert neighborhood(url, "urn:a", graph="urn:empty")["edges"] == []
+        for bad in ("max_hops=0", "max_hops=65", "max_hops=2&max_hops=3", "max_edges=1001"):
+            request(url, "/v1/neighborhood", 400, "exploration_parameters", "node=urn:a&" + bad)
+        request(url, "/v1/neighborhood", 400, "exploration_parameters", urlencode({"node": blank}))
+        request(url, "/v1/neighborhood", 404, "graph_not_found", "node=urn:a&graph=urn:unknown")
+        request(url, "/v1/neighborhood", 403, "origin", "node=urn:a", headers={"Origin": "http://not-local.invalid"})
+        request(url, "/v1/neighborhood", 404, "not_found", "node=urn:a", method="POST")
         assert shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", max_hops=1)["status"] == "hop_limit"
         assert shortest(url, "urn:a", "urn:goal", scope="all", predicate="urn:p", max_edges=1)["status"] == "edge_limit"
         assert neighbors(url, "urn:a", scope="all", direction="both", max_edges=1)["truncated"] is True
@@ -1070,6 +1090,7 @@ def managed_exploration(binary, directory):
         request(url, "/v1/neighbors", 404, "not_found", "node=urn:a", method="POST")
         with patch("triplebit_http.server.EXPLORATION_MAX_BYTES", 64):
             request(url, "/v1/neighbors", 413, "result_too_large", "node=urn:a")
+            request(url, "/v1/neighborhood", 413, "result_too_large", "node=urn:a&scope=all")
         endpoint = InspectableEndpoint.current
         for _ in range(3):
             assert endpoint.admission.acquire(timeout=2)
@@ -1084,6 +1105,9 @@ def managed_exploration(binary, directory):
                 urlencode({"node": "urn:a", "graph": "urn:one", "version": token}))
         params = urlencode({"source": blank, "target": "urn:goal", "scope": "all", "version": token})
         request(url, "/v1/shortest-path", 409, "stale_dataset", params)
+        request(url, "/v1/neighborhood", 409, "stale_dataset",
+                urlencode({"node": blank, "scope": "all", "version": token}))
+        print("Managed neighborhood HTTP enforces shared scan, output and version bounds")
         after = neighbors(url, "urn:a")
         assert after["version"] != token
         # The catalog immediately before backup (not the already-stale
@@ -1098,6 +1122,7 @@ def managed_exploration(binary, directory):
         with (restored / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
             request(url, "/v1/neighbors", 504, "timeout", "node=urn:a")
+            request(url, "/v1/neighborhood", 504, "timeout", "node=urn:a")
             request(url, "/v1/explain", 504, "timeout", data=plan_body, headers=media)
     with serving(binary, restored, False, dataset=True) as url:
         request(url, "/v1/neighbors", 409, "stale_dataset", before_restore)
@@ -1106,6 +1131,7 @@ def managed_exploration(binary, directory):
     subprocess.run([binary, "build", "-", snapshot], check=True, input=b"<urn:a> <urn:p> <urn:b> .\n")
     with serving(binary, snapshot, False) as url:
         request(url, "/v1/neighbors", 404, "not_found", "node=urn:a")
+        request(url, "/v1/neighborhood", 404, "not_found", "node=urn:a")
         request(url, "/workbench", 404, "not_found")
         request(url, "/v1/explain", 404, "not_found", data=plan_body, headers=media)
     print("Managed HTTP traversal preserves RDF edges, graph scope, limits and committed versions")

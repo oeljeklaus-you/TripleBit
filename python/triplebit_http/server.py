@@ -96,7 +96,8 @@ def scoped_query_frame(selectors, body):
 
 
 GRAPH_CATALOG_ROUTE = "/v1/graphs"
-EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/shortest-path": "dataset-shortest-path"}
+EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
+                      "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
 WORKBENCH_ROUTES = {
     "/workbench": ("workbench.html", "text/html"),
@@ -143,7 +144,8 @@ def exploration_args(path, query):
     shortest = path == "/v1/shortest-path"
     positional = ("source", "target") if shortest else ("node",)
     allowed = {*positional, "graph", "scope", "predicate", "direction", "max_edges", "version"}
-    if shortest:
+    multi_hop = shortest or path == "/v1/neighborhood"
+    if multi_hop:
         allowed.add("max_hops")
 
     def invalid(message):
@@ -201,7 +203,7 @@ def exploration_args(path, query):
         invalid("expected direction out, in or both")
     args.extend(("--direction", direction))
     for key, default, maximum in (("max_edges", "200", 1000), ("max_hops", "8", 64)):
-        if key == "max_hops" and not shortest:
+        if key == "max_hops" and not multi_hop:
             continue
         value = options.get(key, default)
         if not re.fullmatch(r"[0-9]{1,4}", value) or not 1 <= int(value) <= maximum:

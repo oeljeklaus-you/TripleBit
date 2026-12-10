@@ -11,12 +11,16 @@ const catalogPageSize = 25;
 let catalogRequest = null, catalogVersion = "", catalogOffset = 0, catalogNextOffset = null;
 
 function syncFields() {
-  const path = $("operation").value === "shortest-path";
+  const operation = $("operation").value;
+  const path = operation === "shortest-path";
+  const usesHops = path || operation === "neighborhood";
   const named = $("scope").value === "named";
-  $("target-field").hidden = $("hops-field").hidden = !path;
+  $("target-field").hidden = !path;
+  $("hops-field").hidden = !usesHops;
   $("graph-field").hidden = !named;
   target.required = path;
-  $("max_hops").disabled = !path;
+  $("max_hops").required = usesHops;
+  $("max_hops").disabled = !usesHops;
   $("graph").required = named;
   if (!named) catalog.open = false;
 }
@@ -125,6 +129,11 @@ function render(data, operation) {
   for (const edge of data.edges) {
     const graph = edge.graph ?? "Default graph";
     const row = edges.insertRow();
+    if (operation === "neighborhood") {
+      const hop = row.insertCell();
+      hop.className = "hop";
+      hop.textContent = edge.hop;
+    }
     for (const value of [graph, edge.subject, edge.predicate, edge.object, edge.direction]) {
       row.insertCell().textContent = value;
     }
@@ -133,10 +142,12 @@ function render(data, operation) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = edge.neighbor;
-      button.title = "Explore neighbors of this resource on the same snapshot";
+      button.title = operation === "neighborhood"
+        ? "Explore multiple hops from this resource on the same snapshot"
+        : "Explore neighbors of this resource on the same snapshot";
       button.addEventListener("click", () => {
         source.value = edge.neighbor;
-        $("operation").value = "neighbors";
+        $("operation").value = operation === "neighborhood" ? operation : "neighbors";
         syncFields();
         form.requestSubmit();
         source.focus();
@@ -154,12 +165,20 @@ function render(data, operation) {
     }
   }
   $("edge-table").hidden = data.edges.length === 0;
+  $("hop-column").hidden = operation !== "neighborhood";
   steps.hidden = operation !== "shortest-path" || data.edges.length === 0;
   if (operation === "neighbors") {
     const count = data.edges.length;
     message(data.truncated ? "limit" : "ready", data.truncated
       ? `${count} matching edges shown; edge budget reached.`
       : count ? `${count} matching ${count === 1 ? "edge" : "edges"}.` : "No matching neighbors.");
+    return;
+  }
+  if (operation === "neighborhood") {
+    const count = data.edges.length;
+    const summary = count ? `${count} discovered ${count === 1 ? "term" : "terms"}.` : "No matching neighbors.";
+    message(data.truncated ? "limit" : "ready",
+      data.truncated ? `${summary} Edge budget reached; results may be incomplete.` : summary);
     return;
   }
   const text = {
@@ -182,8 +201,8 @@ async function run(event) {
   message("loading", "Reading the committed dataset…");
   const operation = $("operation").value;
   const from = source.value.trim(), to = target.value.trim(), scope = $("scope").value;
-  const params = new URLSearchParams(operation === "neighbors" ? {node: from} : {source: from, target: to});
-  if (operation === "shortest-path") params.set("max_hops", $("max_hops").value);
+  const params = new URLSearchParams(operation === "shortest-path" ? {source: from, target: to} : {node: from});
+  if (operation !== "neighbors") params.set("max_hops", $("max_hops").value);
   if (scope === "named") params.set("graph", $("graph").value.trim());
   else params.set("scope", scope);
   for (const key of ["predicate", "direction", "max_edges"]) {

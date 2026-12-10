@@ -12,11 +12,11 @@
   <header>
     <p class="eyebrow">TRIPLEBIT <span>LOCAL • READ ONLY</span></p>
     <h1>Graph Workbench</h1>
-    <p>Explore neighboring resources or trace the shortest path. Results show the original RDF terms and graph names.</p>
+    <p>Explore neighboring resources, discover a multi-hop neighborhood, or trace the shortest path. Results show the original RDF terms and graph names.</p>
   </header>
   <form id="explore">
     <div class="fields">
-      <label>Operation<select id="operation"><option value="neighbors">Neighbors</option><option value="shortest-path">Shortest path</option></select></label>
+      <label>Operation<select id="operation"><option value="neighbors">Neighbors</option><option value="neighborhood">Multi-hop neighborhood</option><option value="shortest-path">Shortest path</option></select></label>
       <label>Start resource<input id="source" placeholder="urn:example:start" required maxlength="2048"></label>
       <label id="target-field" hidden>Target resource<input id="target" placeholder="urn:example:goal" maxlength="2048"></label>
       <label>Graph scope<select id="scope"><option value="default">Default graph</option><option value="named">Named graph</option><option value="all">All graphs</option></select></label>
@@ -50,7 +50,7 @@
     <div class="table" id="edge-table" hidden>
       <table>
         <caption>Original RDF edges</caption>
-        <thead><tr><th>Graph</th><th>Subject</th><th>Predicate</th><th>Object</th><th>Direction</th><th>Next resource</th></tr></thead>
+        <thead><tr><th id="hop-column" class="hop" scope="col" hidden>Hop</th><th>Graph</th><th>Subject</th><th>Predicate</th><th>Object</th><th>Direction</th><th>Next resource</th></tr></thead>
         <tbody id="edges"></tbody>
       </table>
     </div>

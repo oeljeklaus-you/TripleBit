@@ -254,11 +254,14 @@ graph names as before.
 
 ## Managed graph exploration
 
-The loopback service with `--dataset` exposes two read-only JSON endpoints:
+The loopback service with `--dataset` exposes these read-only JSON endpoints:
 
 ```sh
 curl -G http://127.0.0.1:8080/v1/neighbors \
   --data-urlencode 'node=urn:example:start' --data-urlencode 'direction=both'
+curl -G http://127.0.0.1:8080/v1/neighborhood \
+  --data-urlencode 'node=urn:example:start' --data-urlencode 'max_hops=3' \
+  --data-urlencode 'max_edges=200'
 curl -G http://127.0.0.1:8080/v1/shortest-path \
   --data-urlencode 'source=urn:example:start' --data-urlencode 'target=urn:example:goal' \
   --data-urlencode 'scope=all' --data-urlencode 'predicate=urn:example:links' \
@@ -285,12 +288,17 @@ the IRIs are absent. A path may mix edges from the subset. Within each
 graph and direction, selected predicates use canonical IRI order and
 edges within a predicate use index order. Duplicate predicates return
 HTTP 400. Multiple predicates currently use disk even when an optional
-in-memory index is active. `max_edges` is 1–1,000 (default 200); for paths
-`max_hops` is 1–64 (default 8).
+in-memory index is active. `max_edges` is 1–1,000 (default 200);
+for neighborhoods and paths, `max_hops` is 1–64 (default 8).
+The original one-hop endpoint does not accept `max_hops`.
 
 Responses contain `version` and original RDF `edges` (including graph,
 subject, predicate, object, neighbor and direction); they use
-`Cache-Control: no-store`. Neighbors report `truncated`. Shortest paths
+`Cache-Control: no-store`. Neighbors report `truncated`. Neighborhoods
+also report `root`, `examined_edges` and `hop` on each discovery edge.
+This is a disk read using [the bounded breadth-first discovery](graph-exploration.md#multi-hop-neighborhood-discovery)
+of the CLI, not an induced graph export or a resident index operation.
+Shortest paths
 report `status` and `examined_edges`; `edge_limit` and `hop_limit` are
 inconclusive, not `unreachable`. Oversize responses return HTTP 413,
 timeouts HTTP 504 and admission refusal HTTP 503. The exploration command
@@ -303,9 +311,10 @@ mode and do not enable writes.
 
 Open `http://127.0.0.1:8080/workbench` while the loopback service is
 running in managed dataset mode. No browser build step or remote assets
-are required. Choose neighbors or shortest path, with an explicit scope
-and limits. The workbench shows original RDF edges and lets you expand
-a returned resource within the same snapshot. **Reset snapshot** drops
+are required. Choose neighbors, multi-hop neighborhood or shortest path,
+with an explicit scope and limits. A neighborhood shows the hop on each
+witness edge, and distinguishes an exhausted scan budget from a completed
+result. Click a returned resource to re-center on the same snapshot. **Reset snapshot** drops
 the existing view. After a stale response the workbench clears old edges
 and blank-node inputs; start a fresh exploration from an IRI.
 
