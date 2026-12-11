@@ -36,6 +36,7 @@ struct UpdateOperation {
     Action action = Action::Modify;
     bool silent = false;
     bool reads_named = false;
+    bool data_clause = false;
 
     void match_all(const std::string& destination, Store::Edit edit) {
         Query::Pattern all{{true, "s"}, {true, "p"}, {true, "o"}};

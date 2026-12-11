@@ -50,6 +50,21 @@ mix versions inside that query.
 Slow scans still have to read their matching data. This switch does not
 change the update path or the default managed reader.
 
+For a writable managed service, `--dataset-bounded-data-writes` is an opt-in
+way to avoid loading the complete graph for small `INSERT DATA` and
+`DELETE DATA` requests. Every operation in a batch must contain only
+ground terms (no blank nodes or variables) and target the same registered
+graph. Graph creation, multiple graphs, `WHERE` and protocol dataset
+selectors use the original path. `--memory-mib` bounds the selected graph
+workspace, not the whole service. An eligible write that exceeds its
+workspace fails rather than retrying with more memory. The whole request
+still commits atomically under the existing conflict checks, and HTTP 204
+is sent only after commit. The option requires both `--dataset` and
+`--allow-update`; it neither enables updates nor grants a credential a
+write role. It does not compact the WAL or change the reader: higher write
+throughput can make the journal grow faster. Measure read latency and
+checkpoint cadence for the intended workload separately.
+
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,

@@ -550,6 +550,7 @@ public:
                 if (!insert) expect("DELETE");
                 if (take("DATA")) {
                     if (!op.read_graph.empty()) lexer_.fail("WITH requires a WHERE clause");
+                    op.data_clause = true;
                     parse_update_template(op, targets, false, insert);
                     if (insert) {
                         std::unordered_set<std::string> current_labels;

@@ -388,7 +388,7 @@ class Endpoint(HTTPServer):
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
-                 memory_graph=None, *, service_base=None, auth_policy=None):
+                 memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -399,6 +399,9 @@ class Endpoint(HTTPServer):
         if dataset_disk_reads and not dataset:
             raise ValueError("dataset disk reads require a managed dataset")
         self.dataset_disk_reads = dataset_disk_reads
+        if dataset_bounded_data_writes and not (dataset and updates):
+            raise ValueError("bounded data writes require a writable managed dataset")
+        self.dataset_bounded_data_writes = dataset_bounded_data_writes
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
             raise ValueError("memory explorer requires a managed dataset, worker binary and explicit predicates")
@@ -734,8 +737,10 @@ class Endpoint(HTTPServer):
                 if child is not None:
                     self._close_child(child)
                 args = [self.binary, "dataset-protocol-worker" if self.dataset else "protocol-worker",
-                        str(self.snapshot), "--memory-mib", str(self.memory_mib),
-                        "--timeout-ms", str(self.timeout_ms)]
+                        str(self.snapshot)]
+                if self.dataset_bounded_data_writes:
+                    args.append("--bounded-data-writes")
+                args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
                 child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -1389,6 +1394,8 @@ def main():
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     parser.add_argument("--dataset-disk-reads", action="store_true",
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
+    parser.add_argument("--dataset-bounded-data-writes", action="store_true",
+                        help="opt in to bounded disk views for simple single-graph DATA writes")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
                         help="register a graph (or - for default) for read-only evidence lookup")
@@ -1405,6 +1412,8 @@ def main():
     args = parser.parse_args()
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
+    if args.dataset_bounded_data_writes and not (args.dataset and args.allow_update):
+        parser.error("--dataset-bounded-data-writes requires --dataset and --allow-update")
     try:
         service_base_prologue(args.service_base)
         policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
@@ -1414,7 +1423,8 @@ def main():
                   args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
                   args.evidence_index, args.evidence_filter, args.memory_explorer,
                   args.memory_explorer_predicate, args.memory_explorer_mib,
-                  args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy) as server:
+                  args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
+                  dataset_bounded_data_writes=args.dataset_bounded_data_writes) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

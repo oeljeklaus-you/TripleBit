@@ -222,9 +222,11 @@ def workflow(binary, launcher, root):
 
     # Authenticate with the installed launcher and wheel, not source imports.
     token = secrets.token_urlsafe(32)
+    write_token = secrets.token_urlsafe(32)
     credentials = root / "role-digests.json"
     credentials.write_text(json.dumps({"version": 1, "tokens": [
-        {"role": "read", "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        {"role": role, "sha256": hashlib.sha256(value.encode("ascii")).hexdigest()}
+        for role, value in (("read", token), ("write", write_token))
     ]}), encoding="utf-8")
     credentials.chmod(0o600)
     with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
@@ -256,6 +258,28 @@ def workflow(binary, launcher, root):
             protected.terminate()
             protected.wait(timeout=10)
     print("Installed Python SDK authenticates to the configured loopback API")
+
+    # The optional writer is exercised with the installed binary and wheel.
+    bounded_db = root / "bounded-live"
+    run("dataset-create", bounded_db)
+    with subprocess.Popen([launcher, bounded_db, "--binary", binary, "--dataset", "--port", "0",
+                           "--allow-update", "--dataset-bounded-data-writes", "--auth-config", credentials],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as bounded:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(bounded.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed bounded service did not start"
+            url = bounded.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            writer = Client(url, timeout=5, token=write_token)
+            writer.update("INSERT DATA { <urn:installed-bounded> <urn:test> <urn:verified> }")
+        finally:
+            bounded.terminate()
+            bounded.wait(timeout=10)
+    result = json.loads(run("dataset-query", bounded_db, "-", "--format", "json",
+                            text="ASK { <urn:installed-bounded> <urn:test> <urn:verified> }")[0])
+    assert result["boolean"] is True
+    print("Installed managed operator commits and reopens bounded DATA writes")
 
     audited = json.loads(run("dataset-validate", restored, *scope, "--with-version")[0])
     assert (audited["data_graph"], audited["shapes_graph"]) == ("urn:links", "urn:rules")

@@ -2,6 +2,8 @@
 #include "storage/recovery_test.hpp"
 
 #include <algorithm>
+#include <array>
+#include <barrier>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -10,6 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -141,10 +144,102 @@ void run() {
         verify(round, label + " after maintenance");
     }
 }
+
+class GatedSource : public std::streambuf {
+public:
+    GatedSource(std::string data, std::barrier<>& gate) : data_(std::move(data)), gate_(gate) {}
+    bool entered = false;
+
+private:
+    int_type underflow() override {
+        if (entered) return traits_type::eof();
+        entered = true;
+        // The update has already pinned HEAD, but no bytes have been parsed.
+        gate_.arrive_and_wait();
+        setg(data_.data(), data_.data(), data_.data() + data_.size());
+        return traits_type::to_int_type(*gptr());
+    }
+    std::string data_;
+    std::barrier<>& gate_;
+};
+
+void bounded_data() {
+    const FixtureDirectory tmp;
+    const auto path = tmp.path / "bounded";
+    DatasetStore::create(path, Dataset(Store{}));
+    const auto update = [&](const std::string& text) {
+        std::istringstream input(text);
+        return DatasetStore::update_preferring_disk_data(path, input, workspace);
+    };
+    const auto contents = [&] { return rows(DatasetStore::open(path), "SELECT ?s ?o { ?s <urn:value> ?o }"); };
+    const auto first = update("INSERT DATA { <urn:key> <urn:value> " + literal(1) + " }");
+    check(first.used_bounded_data && first.changes.inserted == 1, "ground default DATA selects bounded mode");
+    const auto old_reader = DatasetStore::open_disk(path, workspace);
+    const auto replacing = "DELETE DATA { <urn:key> <urn:value> " + literal(1) +
+        " }; INSERT DATA { <urn:key> <urn:value> " + literal(2) + " }";
+    const auto before = DatasetStore::committed_version(path);
+    crash_at(RecoveryStage::DatasetBeforePublish, [&] { update(replacing); });
+    check(DatasetStore::committed_version(path) == before &&
+          contents() == Rows{{"<urn:key>", literal(1)}}, "unpublished bounded batch is invisible");
+    crash_at(RecoveryStage::DatasetPublished, [&] { update(replacing); });
+    check(contents() == Rows{{"<urn:key>", literal(2)}}, "published bounded batch fully recovers");
+    check(rows(old_reader, "SELECT ?s ?o { ?s <urn:value> ?o }") == Rows{{"<urn:key>", literal(1)}},
+          "old reader keeps its bounded-write snapshot");
+    const auto duplicate_before = DatasetStore::committed_version(path);
+    const auto duplicate = update("INSERT DATA { <urn:key> <urn:value> " + literal(2) + " }");
+    check(duplicate.used_bounded_data && duplicate.changes.inserted == 0 &&
+          DatasetStore::committed_version(path) == duplicate_before, "duplicate does not publish");
+    bool malformed_rejected = false;
+    try {
+        update("DELETE DATA { <urn:key> <urn:value> " + literal(2) + " }; INSERT DATA {");
+    } catch (const std::runtime_error&) { malformed_rejected = true; }
+    check(malformed_rejected && DatasetStore::committed_version(path) == duplicate_before &&
+          contents() == Rows{{"<urn:key>", literal(2)}}, "malformed input did not partly apply");
+    bool budget_rejected = false;
+    try {
+        // The existing committed WAL doesn't fit at the exact minimum.
+        std::istringstream tiny("INSERT DATA { <urn:too-large> <urn:value> <urn:o> }");
+        DatasetStore::update_preferring_disk_data(path, tiny, 65536);
+    } catch (const std::runtime_error& error) {
+        budget_rejected = std::string_view(error.what()).find("budget") != std::string_view::npos;
+    }
+    check(budget_rejected && DatasetStore::committed_version(path) == duplicate_before &&
+          contents() == Rows{{"<urn:key>", literal(2)}}, "bounded budget failure did not retry or publish");
+    check(!update("INSERT DATA { GRAPH <urn:new> { <urn:g> <urn:value> <urn:o> } }").used_bounded_data,
+          "implicit graph creation falls back");
+    check(update("INSERT DATA { GRAPH <urn:new> { <urn:h> <urn:value> <urn:o> } }").used_bounded_data,
+          "registered named graph uses bounded DATA");
+    check(!update("INSERT DATA { <urn:a> <urn:test> <urn:o> GRAPH <urn:new> { <urn:c> <urn:test> <urn:o> }}")
+               .used_bounded_data, "multiple graphs fall back");
+    check(!update("INSERT DATA { _:b <urn:test> <urn:o> }").used_bounded_data, "blanks fall back");
+    check(!update("INSERT { ?s <urn:where> ?o } WHERE { ?s <urn:value> ?o }").used_bounded_data, "WHERE falls back");
+
+    std::barrier<> gate(2);
+    std::array<int, 2> outcomes{};
+    const auto contender = [&](unsigned n) {
+        GatedSource source("INSERT DATA { <urn:writer" + std::to_string(n) + "> <urn:race> <urn:o> }", gate);
+        try {
+            std::istream input(&source);
+            const auto receipt = DatasetStore::update_preferring_disk_data(path, input, workspace);
+            outcomes[n] = receipt.used_bounded_data ? 1 : -1;
+        } catch (const std::exception& error) {
+            if (!source.entered) gate.arrive_and_drop();
+            outcomes[n] = std::string(error.what()).find("dataset transaction conflict") != std::string::npos ? 2 : -1;
+        }
+    };
+    std::thread a(contender, 0), b(contender, 1);
+    a.join();
+    b.join();
+    std::sort(outcomes.begin(), outcomes.end());
+    check(outcomes == std::array{1, 2}, "concurrent bounded requests retain the catalog conflict gate");
+    check(rows(DatasetStore::open_disk(path, workspace), "SELECT ?s { ?s <urn:race> <urn:o> }").size() == 1,
+          "only one conflicting write survived");
+    std::cout << "Bounded managed DATA preserves recovery, read isolation and commit conflicts\n";
+}
 }  // namespace
 
 int main() {
-    try { run(); }
+    try { run(); bounded_data(); }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

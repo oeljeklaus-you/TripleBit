@@ -2342,6 +2342,57 @@ def response_connection_close(binary, directory):
     print("Loopback HTTP responses explicitly close after success and errors")
 
 
+def bounded_managed_data_writes(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "bounded-managed-data"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    for options in ({"updates": True}, {"dataset": True}):
+        try:
+            Endpoint(binary, dataset, dataset_bounded_data_writes=True, **options)
+        except ValueError as error:
+            assert str(error) == "bounded data writes require a writable managed dataset"
+        else:
+            raise AssertionError("bounded writes accepted without managed write mode")
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    path = directory / "bounded-digests.json"
+    path.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()
+    ]}), encoding="ascii")
+    path.chmod(0o600)
+    policy = AuthPolicy.load(path)
+    seed = 'INSERT DATA { <urn:key> <urn:x> "start" }'
+    batch = 'DELETE DATA { <urn:key> <urn:x> "start" }; INSERT DATA { <urn:key> <urn:x> "end" }'
+    head = dataset / "HEAD"
+    with serving(binary, dataset, True, dataset=True, auth_policy=policy,
+                 dataset_bounded_data_writes=True) as url:
+        a, r, w = (Client(url, token=token) for token in (None, tokens["read"], tokens["write"]))
+        empty = head.read_bytes()
+        expect_error(lambda: a.update(seed), 401, "unauthenticated")
+        expect_error(lambda: r.update(seed), 403, "forbidden")
+        assert head.read_bytes() == empty
+        w.update(seed)
+        expect_error(lambda: w.update(batch + "; INSERT DATA {"), 400, "invalid_sparql")
+        assert r.query('ASK { <urn:key> <urn:x> "start" }') is True
+        assert r.query('ASK { <urn:key> <urn:x> "end" }') is False
+        w.update(batch)
+        after = head.read_bytes()
+        w.update(batch)
+        assert head.read_bytes() == after
+        w.update("INSERT { ?s <urn:confirmed> ?o } WHERE { ?s <urn:x> ?o }")
+        w.update("INSERT DATA { GRAPH <urn:new> { <urn:extra> <urn:y> <urn:o> } }")
+        w.update("INSERT DATA { GRAPH <urn:new> { <urn:ground> <urn:y> <urn:o> } }")
+    with serving(binary, dataset, False, dataset=True, dataset_disk_reads=True) as url:
+        reader = Client(url)
+        assert reader.query('ASK { <urn:key> <urn:x> "start" }') is False
+        assert reader.query('ASK { <urn:key> <urn:x> "end"; <urn:confirmed> "end" }') is True
+        assert reader.query("ASK { GRAPH <urn:new> { <urn:extra> <urn:y> <urn:o> . <urn:ground> <urn:y> <urn:o> } }") is True
+    print("Opt-in bounded managed DATA checks credentials and reopens exact RDF")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -2383,6 +2434,7 @@ if __name__ == "__main__":
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
+        bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))

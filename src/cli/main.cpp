@@ -1327,7 +1327,8 @@ struct ProtocolDataset {
     }
 };
 
-void protocol_worker(const char* path, const QueryOptions& options, bool managed = false) {
+void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
+                     bool bounded_data_writes = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
@@ -1346,7 +1347,9 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
-                if (managed) {
+                if (managed && bounded_data_writes && !scoped) {
+                    triplebit::DatasetStore::update_preferring_disk_data(path, request, options.memory);
+                } else if (managed) {
                     std::optional<ProtocolDataset> selection;
                     if (scoped) selection.emplace(request);
                     auto tx = triplebit::DatasetStore::begin(path);
@@ -1415,8 +1418,11 @@ int main(int argc, char** argv) {
             graph.select(triples, print_triple);
         } else if ((command == "protocol-worker" || command == "dataset-protocol-worker") && argc >= 3) {
             const bool managed = command == "dataset-protocol-worker";
-            protocol_worker(argv[2], query_options(argc, argv, 3, true, false, false,
-                                                   MaintenanceDetail::None, managed), managed);
+            const bool bounded_data_writes = managed && argc > 3 &&
+                std::string_view(argv[3]) == "--bounded-data-writes";
+            protocol_worker(argv[2], query_options(argc, argv, bounded_data_writes ? 4 : 3,
+                                                    true, false, false, MaintenanceDetail::None, managed),
+                            managed, bounded_data_writes);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

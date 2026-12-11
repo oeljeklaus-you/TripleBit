@@ -529,6 +529,15 @@ struct StaleDatasetVersion : std::runtime_error {
 class DatasetStore {
 public:
     class Transaction;
+    struct ProtocolWriteResult {
+        Store::UpdateResult changes;
+        bool used_bounded_data = false;
+    };
+    // Commit one SPARQL Update. Prefer the bounded disk view only for DATA
+    // batches without blank nodes, confined to one already registered graph.
+    // Other requests use the ordinary transaction; no LOAD resolver is installed.
+    static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
+                                                          std::istream& request, std::size_t workspace);
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
     // Pin the committed catalog and open only this exact graph, with its WAL.
@@ -777,7 +786,8 @@ private:
     Store::UpdateResult commit_impl(bool require_current_catalog);
     Store::UpdateResult apply_sparql_impl(std::istream& request, const LoadSource& load,
                                           const std::vector<std::string>& defaults,
-                                          const std::vector<std::string>& named);
+                                          const std::vector<std::string>& named,
+                                          std::size_t prefer_disk_data = 0);
     std::uint64_t apply_triples(std::string_view graph, std::istream& triples, Store::Edit edit, bool dataset_terms);
     Store graph_view(const std::string& name) const;
     struct State;

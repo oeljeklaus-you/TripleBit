@@ -3826,6 +3826,18 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
     return begin_with_mode(directory, false);
 }
 
+DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
+    const std::filesystem::path& directory, std::istream& request, std::size_t workspace) {
+    if (workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
+    // Only this complete-request entry point sets the preference. A transaction
+    // cannot later mix this bounded view with a query-dependent staged update.
+    auto tx = begin(directory);
+    tx.apply_sparql_impl(request, {}, {}, {}, workspace);
+    const bool bounded = tx.state_->graph_workspace != 0;
+    return {tx.commit(), bounded};
+}
+
 DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem::path& directory,
                                                             std::size_t graph_workspace) {
     return begin_with_mode(directory, true, graph_workspace);
@@ -3927,12 +3939,40 @@ Store::UpdateResult DatasetStore::Transaction::apply_protocol_update(
 
 Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
     std::istream& request, const LoadSource& load,
-    const std::vector<std::string>& defaults, const std::vector<std::string>& selected_named) {
+    const std::vector<std::string>& defaults, const std::vector<std::string>& selected_named,
+    std::size_t prefer_disk_data) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         if (state_->graph_edits) throw std::logic_error("graph edit transaction does not allow SPARQL");
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
         const bool scoped = !defaults.empty() || !selected_named.empty();
+        if (prefer_disk_data && !scoped) {
+            std::optional<std::string_view> target;
+            const auto constant = [](const Query::Term& term) {
+                return !term.variable && !term.text.starts_with("_:");
+            };
+            const auto ground = [&](const Query::Pattern& triple) {
+                return constant(triple.subject) && constant(triple.predicate) && constant(triple.object);
+            };
+            // Classify the entire parsed request before touching a graph.
+            // In particular do not create a graph or alter its blank namespace here.
+            const auto eligible = [&](const detail::UpdateOperation& op) {
+                if (!op.data_clause || op.action != detail::UpdateOperation::Action::Modify ||
+                    op.where || !op.read_graph.empty()) return false;
+                for (const auto& [name, edits] : op.writes) {
+                    if (target && *target != name) return false;
+                    target = name;
+                    if (!std::all_of(edits.insert.begin(), edits.insert.end(), ground) ||
+                        !std::all_of(edits.remove.begin(), edits.remove.end(), ground)) return false;
+                }
+                return true;
+            };
+            if (std::all_of(operations.begin(), operations.end(), eligible) && target) {
+                const auto entry = state_->head.graphs.find(std::string(*target));
+                if (entry != state_->head.graphs.end() && !entry->second.base.empty())
+                    state_->graph_workspace = prefer_disk_data;
+            }
+        }
         std::vector<std::string> protocol_defaults, protocol_named;
         if (scoped) {
             constexpr std::size_t max_sources = 16;
@@ -3964,7 +4004,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
                 for (const auto& [name, entry] : state_->head.graphs)
                     if (!name.empty()) named.emplace_back(name);
             }
-            detail::apply_updates(std::span(&op, 1), false,
+            detail::apply_updates(std::span(&op, 1), state_->graph_workspace != 0,
                 [&](const std::string& graph, const Query& query, const auto& emit) {
                     if (document) return document->select(query, emit);
                     if (!query.has_dataset_clause()) {

@@ -157,7 +157,10 @@ or grant access to production systems.
    scoped credentials, permissions and auditing. The source-only
    [loopback API credential profile](http.md#local-api-credentials) is a
    first cut, with opt-in credentials in the current Python and Java SDK
-   sources. Graph permissions, audit and secure shared deployment remain open.
+   sources. An opt-in [bounded DATA write path](http.md) covers ground
+   batches on one registered graph; default writes and broader SPARQL
+   Update requests retain their existing path. Graph permissions, audit
+   and secure shared deployment remain open.
 2. **Interchange and integration (P1/P3):** finish scoped Graph Store
    behavior and client interoperability; add safe opt-in federation only
    for explicitly configured targets, and document or add JS/WASM
