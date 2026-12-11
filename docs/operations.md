@@ -13,9 +13,9 @@ or rebuild the same revision with that distribution's toolchain.
 Changing or reinstalling the Python wheel does not change the CLI's
 native library requirements.
 
-The optional memory-exploration worker is not in the Linux archive or installed
-by the Python wheel. Build it from the same release tag to try the
-[read-only preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.6.0/experiments/memory/README.md#resident-http-traversal-and-version-changes).
+The ordinary Linux archive and standalone Python wheel do not install a
+memory-exploration worker. The [separate resident preview](#install-the-separate-linux-resident-preview)
+includes a matching worker for Linux x86-64, and must be enabled explicitly.
 
 ## Install and start
 
@@ -24,11 +24,11 @@ From their directory run:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.6.0
-tar xzf TripleBit-0.6.0-linux-x86_64.tar.gz -C triplebit-0.6.0
-cd triplebit-0.6.0
+mkdir triplebit-0.7.0
+tar xzf TripleBit-0.7.0-linux-x86_64.tar.gz -C triplebit-0.7.0
+cd triplebit-0.7.0
 python3 -m venv env
-env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.6.0-py3-none-any.whl
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.7.0-py3-none-any.whl
 mkdir -p data
 printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
@@ -40,7 +40,7 @@ RDF/XML and JSON-LD Graph Store support, install the same wheel with the
 `rdf` extra into a separate environment or enable it before deployment:
 
 ```sh
-env/bin/python -m pip install './triplebit_http-0.6.0-py3-none-any.whl[rdf]'
+env/bin/python -m pip install './triplebit_http-0.7.0-py3-none-any.whl[rdf]'
 ```
 
 Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`
@@ -92,28 +92,21 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
-For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.6.0/docs/container.md). It does not change the release archive or host access policies.
+For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.7.0/docs/container.md). It does not change the release archive or host access policies.
 
-### Build the separate Linux resident preview
+### Install the separate Linux resident preview
 
-On Linux, build the preview archive and the ordinary release files into
-separate directories from the same Git revision:
-
-```sh
-python3 tools/release.py --ref HEAD --output dist/base \
-  --resident-preview-output dist/resident-preview
-(cd dist/resident-preview && sha256sum -c SHA256SUMS)
-```
-
-This is a local build and CI check, not a published release download. The
-preview contains the same CLI and Python wheel as the ordinary build, plus
-the private `libexec/triplebit/memory_worker` and its SHA-256 in
-`manifest.json`. Extract it into a fresh prefix. Use the included CLI,
-wheel and worker together:
+Download `TripleBit-0.7.0-linux-x86_64-resident-preview.tar.gz` and
+`SHA256SUMS` from the [same release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.7.0).
+The archive contains its matching CLI, Python wheel and private worker.
+In the download directory, verify the archive and unpack it into a fresh prefix:
 
 ```sh
+archive=TripleBit-0.7.0-linux-x86_64-resident-preview.tar.gz
+test -f "$archive"
+grep -F "  $archive" SHA256SUMS | sha256sum --strict -c -
 prefix="$(mktemp -d)"
-tar -xzf dist/resident-preview/TripleBit-*-resident-preview.tar.gz -C "$prefix"
+tar -xzf "$archive" -C "$prefix"
 python3 -m venv "$prefix/venv"
 "$prefix/venv/bin/python" -m pip install --no-deps --no-index "$prefix"/triplebit_http-*.whl
 "$prefix/venv/bin/triplebit-serve" /absolute/path/to/managed-catalog \
@@ -141,6 +134,20 @@ and original catalog stay separate and unchanged. This demonstrates
 rollback before cutover, not transfer of new preview writes back into the
 old catalog or an in-place downgrade.
 
+### Build the separate Linux resident preview
+
+To reproduce the Linux archives from one Git revision, build into separate
+fresh directories:
+
+```sh
+python3 tools/release.py --ref v0.7.0 --output dist/base \
+  --resident-preview-output dist/resident-preview
+(cd dist/resident-preview && sha256sum -c SHA256SUMS)
+```
+
+Confirm the installed CLI, wheel and helper are from that archive; do not
+mix files from different versions or Git revisions.
+
 ### Optional resident helper from source
 
 On Linux or macOS, use one exact checkout for the native CLI, Python service
@@ -159,8 +166,8 @@ PYTHONPATH=python python3 -m triplebit_http.server /absolute/path/to/managed-cat
 ```
 
 The helper is private to the service, not on PATH, and neither installation
-nor setting an install prefix activates it. The default install and release
-artifacts still omit it. Do not mix a worker and service from different
+nor setting an install prefix activates it. The default install and ordinary release
+archive still omit it. Do not mix a worker and service from different
 revisions; the helper protocol is not an HTTP API or independently versioned.
 Keep binaries separate from the durable catalog. A configured resident service
 can still use disk for cold, ineligible or unsupported requests.

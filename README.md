@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.6.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.6.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.7.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.7.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -25,13 +25,16 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   authorization decision audit, [Docker from source](docs/container.md), and
   [separate-target backup and restore](docs/operations.md#managed-dataset-upgrade).
   Linux CLI, Python and Java downloads are on GitHub; no image is published.
-- **Optional memory preview:** Build the experimental worker from the same
-  tag. It handles shortest paths for one configured graph and an exact set of
-  up to eight predicates. Queries fall back to disk while it warms or when the
-  scope does not match; admitted reads keep their original version. The worker
-  is not bundled in the release binaries.
-  [Enable the preview](experiments/memory/README.md#resident-http-traversal-and-version-changes)
+- **v0.7.0 memory preview:** A separate Linux x86-64 download bundles the
+  matching CLI, Python wheel and experimental worker. It is off by default
+  and accelerates shortest paths for one configured graph and an exact set
+  of up to eight predicates. Warm-up and out-of-scope queries use disk.
+  [Install and enable it](docs/operations.md#install-the-separate-linux-resident-preview)
   · [HTTP measurements](docs/benchmarks/m1-resident-http.md)
+- **v0.7.0 batch RDF upload:** The optional RDF profile accepts bounded
+  multipart [Graph Store POST](docs/http.md#bounded-multipart-graph-store-post)
+  to one explicitly selected graph. All parts pass validation before a
+  single atomic merge; existing write permissions still apply.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.

@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-- The optional Linux resident preview can be built into a separate archive with a matching CLI, wheel and private helper. It remains off by default. Ordinary CI does not upload it; versioned publication checks the preview against the same release checksum inventory.
+## 0.7.0
 
-- Support bounded multipart Graph Store POST for one explicit target, with
-  Turtle and N-Triples through the optional RDF profile. All parts are
-  normalized before submitting one update; credential scope is unchanged.
+- Provide a separate Linux x86-64 resident preview archive with a matching
+  CLI, Python wheel and private shortest-path helper. The helper remains
+  off by default, covers one configured graph and an exact set of up to
+  eight predicates, and does not replace the durable store.
+- Accept bounded multipart Graph Store POST for one explicit graph, with
+  Turtle and N-Triples through the optional RDF profile. Validate every
+  part before a single atomic merge. Existing write credentials do not
+  gain new scope, and server-generated graph IDs remain unsupported.
+- Rehearse restoring a published v0.6.0 backup into an independent preview
+  installation and restarting on disk without losing new writes. The old
+  catalog and backup stay unchanged. This is not an in-place downgrade.
+- Check the exact release archive, preview archive, Python wheel and Java
+  JAR/POM against one checksum manifest. HTTP API v1 is unchanged. The
+  preview is local and does not add shared-service authorization or clustering.
 
 ## 0.6.0
 

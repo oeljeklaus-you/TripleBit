@@ -30,7 +30,7 @@ via the CLI importer for datasets.
 
 ### Bounded multipart Graph Store POST
 
-The current source also accepts a flat `multipart/form-data` POST to one
+Starting in v0.7.0, the service accepts a flat `multipart/form-data` POST to one
 explicit graph target when the RDF extra is installed. Parts must declare
 UTF-8 Turtle or N-Triples. Filenames are ignored, and nested parts, content
 or transfer encodings, multipart PUT, and dataset documents are not
@@ -447,7 +447,7 @@ CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.
 
 Responses include `X-TripleBit-API-Version: 1`. The Python and Java SDKs in
-v0.5.0 and v0.6.0 target API v1 and check it on successful responses. Future compatible
+v0.5.0 through v0.7.0 target API v1 and check it on successful responses. Future compatible
 versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable
