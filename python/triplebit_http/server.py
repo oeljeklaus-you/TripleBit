@@ -847,6 +847,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None):
         self.send_response(status)
+        # This handler serves one request per connection. Tell pooled HTTP/1.1
+        # clients not to reuse the socket while the HTTP/1.0 handler closes it.
+        self.send_header("Connection", "close")
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
             self.send_header("Content-Type", media)

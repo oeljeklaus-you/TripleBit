@@ -2089,6 +2089,7 @@ def api_authentication(binary, directory):
             response = error
         with response:
             assert response.headers.get("Cache-Control") == "no-store"
+            assert response.headers.get("Connection") == "close"
             return response.status, response.headers, response.read()
 
     def denied(*args, status, code, **kwargs):
@@ -2317,6 +2318,30 @@ def _http_connection(port):
         wire.close()
 
 
+def response_connection_close(binary, directory):
+    dataset = directory / "response-connection"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    with serving(binary, dataset, True, dataset=True) as url, _http_connection(urlsplit(url).port) as wire:
+        for status, suffix, media, text in (
+            (204, "", "application/sparql-update", "INSERT DATA { <urn:close> <urn:p> <urn:o> }"),
+            (200, "", "application/sparql-query", "ASK { <urn:close> <urn:p> <urn:o> }"),
+            (400, "", "application/sparql-query", "SELECT {"),
+            (400, "?default-graph-uri=relative", "application/sparql-query", "ASK {}"),
+            (200, "", "application/sparql-query", "ASK { <urn:close> <urn:p> <urn:o> }"),
+        ):
+            wire.request("POST", "/v1/sparql" + suffix, text.encode("ascii"), {"Content-Type": media})
+            with wire.getresponse() as reply:
+                assert reply.status == status and reply.version == 10
+                assert reply.getheader("Connection") == "close" and reply.will_close
+                assert reply.getheader("X-TripleBit-API-Version") == "1"
+                data = reply.read()
+                if status == 200:
+                    assert json.loads(data)["boolean"] is True
+                elif status == 204:
+                    assert not data
+    print("Loopback HTTP responses explicitly close after success and errors")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -2357,6 +2382,7 @@ if __name__ == "__main__":
         check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
+        response_connection_close(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))

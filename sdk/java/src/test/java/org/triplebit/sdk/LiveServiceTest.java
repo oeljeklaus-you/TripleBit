@@ -98,6 +98,21 @@ class LiveServiceTest {
         }
     }
 
+    @Test void reusesClientAcrossShortLivedConnectionsAndQueryErrors() throws Exception {
+        for (String endpoint : List.of("triplebit.readonly", "triplebit.diskReadonly")) {
+            var reader = new TripleBitClient(URI.create(System.getProperty(endpoint)));
+            for (int i = 0; i < 20; i++) {
+                var early = assertThrows(ServiceException.class,
+                        () -> reader.ask("ASK {}", new ReadDataset(List.of("relative"), List.of())));
+                assertEquals("dataset_parameters", early.code(), endpoint);
+                var parsed = assertThrows(ServiceException.class, () -> reader.select("SELECT {"));
+                assertEquals("invalid_sparql", parsed.code(), endpoint);
+                assertTrue(reader.ask("ASK {}"), endpoint);
+            }
+        }
+        System.out.println("Java SDK continues after repeated early and parsed query errors");
+    }
+
     @Test void discoversVersionedNeighborhoodsOnRealManagedServices() throws Exception {
         var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
         String named = "https://example.test/java-witness%2F+&name#北京";
