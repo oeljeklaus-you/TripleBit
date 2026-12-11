@@ -195,15 +195,24 @@ bin/triplebit dataset-list data/restored-dataset
 
 #### Back up an inspected catalog version
 
-For an upgrade or recovery drill, record `version` from
-`dataset-list --json` when you inspect the source. Use a fresh destination
-and pass that exact token:
+For an upgrade or recovery drill, start with a full integrity report:
 
 ```sh
-bin/triplebit dataset-list data/managed --json
-# Use the version you verified, not a fresh lookup just before backing up.
+bin/triplebit dataset-verify data/managed --with-version
+# Set version to the token in this verification receipt.
 bin/triplebit dataset-backup data/managed backup-001 --expect-version "$version"
 ```
+
+The whole-dataset check opens one committed catalog and verifies every
+referenced snapshot, index and WAL one graph at a time. On success the JSON
+contains `status: "verified"`, `scope: "dataset"`, the verified `version`,
+and `graphs` including empty and default graphs. To require that an already
+recorded token is still current, use `dataset-verify --expect-version TOKEN`
+instead of `--with-version`. A stale token exits 4 before reading graph
+payloads. Corruption or other errors exit 1. Neither emits a success report
+or changes the dataset; the bare command still prints the legacy text count.
+A matching JSON receipt is an integrity result for one version, not a
+guarantee that no new writes have happened since.
 
 The command compares the token while pinning the committed catalog, before
 reading graph payloads. If the source has already changed, it exits 4 with

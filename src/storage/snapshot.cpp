@@ -3380,14 +3380,23 @@ DatasetStore::AnalyzeGraphResult DatasetStore::analyze_graph(const std::filesyst
 }
 
 std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
+    return verify_versioned(directory).graphs;
+}
+
+DatasetStore::VerificationResult DatasetStore::verify_versioned(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected_version) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for verification");
+    // Keep the reader pin through full index verification and WAL replay.
+    // A writer may publish a newer catalog, but vacuum cannot retire this one.
     for (const auto& [name, entry] : head.graphs) {
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
         detail::verified_dataset_graph(root, entry);
     }
-    return head.graphs.size();
+    return {std::move(head.id), head.graphs.size()};
 }
 
 std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,

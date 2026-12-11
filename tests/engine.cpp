@@ -2468,6 +2468,10 @@ void managed_dataset_vacuum() {
             info[1].name == "<urn:named>" && info[1].triples == 1 && info[1].wal_segments == 0,
             "info reads the current generation even while an older one is pinned");
     require(DatasetStore::verify(root) == 2, "verify shares its reader lock without changing the head");
+    const auto verified_version = DatasetStore::committed_version(root);
+    const auto verified = DatasetStore::verify_versioned(root, verified_version);
+    require(verified.version == verified_version && verified.graphs == 2,
+            "verify reports its pinned live catalog even while another reader holds an older generation");
     pinned.rollback();
     crash_at(RecoveryStage::DatasetBeforePublish, [&] { insert("<urn:aborted>"); });
     insert("<urn:committed>");
@@ -2496,12 +2500,19 @@ void managed_dataset_vacuum() {
         corrupt.at(corrupt.size() - (path == base ? 9 : 1)) ^= 1;
         write(path, corrupt);
         require_error([&] { DatasetStore::verify(root); }, "read-only verification rejects damaged index or WAL");
+        require_error<triplebit::StaleDatasetVersion>([&] {
+            (void)DatasetStore::verify_versioned(root, verified_version);
+        }, "stale whole-dataset verification rejects before touching the damaged component");
+        require_error([&] {
+            (void)DatasetStore::verify_versioned(root, DatasetStore::committed_version(root));
+        }, "the matching pin still verifies payload integrity, not just metadata");
         require(read(root / "HEAD") == head && read(path) == corrupt && before == count(),
                 "failed read-only verification leaves all files alone");
         require_error([&] { DatasetStore::vacuum(root); }, "vacuum rejects damaged snapshot index or WAL");
         require(before == count(), "verification failure preserves all obsolete files");
         write(path, bytes);
     }
+    std::cout << "Versioned whole-dataset verification rejects stale catalogs before replay and detects live corruption\n";
     const auto pid = ::fork();
     require(pid >= 0, "fork vacuum reader");
     if (pid == 0) {

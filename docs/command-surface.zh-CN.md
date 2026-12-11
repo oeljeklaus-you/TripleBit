@@ -28,7 +28,7 @@
 | `dataset-health` | `triplebit dataset-health data` | 只读检查快照元数据及 WAL 头。可用 `--graph` 只检查指定图，并可固定目录版本。数据完整性用 dataset-verify。 |
 | `dataset-info` | `triplebit dataset-info data` | TSV 输出各图的已提交三元组数和 WAL 段数；`--graph DEFAULT` 或 `--graph '<iri>'` 只打开单图、返回含目录版本的 JSON。可附 `--expect-version <版本>`。 |
 | `dataset-analyze` | `triplebit dataset-analyze data` | 逐图刷新优化器统计并汇总谓词数；`--graph DEFAULT` 或 `--graph '<iri>'` 只刷新单图并返回 JSON，可用 `--expect-version <token>` 拒绝过期目录。不发布新目录代次；执行时等待并阻塞数据写入。 |
-| `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL；也可加 `--graph` [只验一张图并输出目录版本](operations.md#managed-datasets)。不修改目录，不检查已废弃文件。 |
+| `dataset-verify` | `triplebit dataset-verify data` | 逐图验证已提交快照、索引和 WAL；也可加 `--graph` [只验一张图并输出目录版本](operations.md#managed-datasets)。不修改目录，不检查已废弃文件。`--with-version` 或 `--expect-version TOKEN` 返回[全库校验回执](operations.md#back-up-an-inspected-catalog-version)。 |
 | `dataset-validate` | `triplebit dataset-validate data DEFAULT '<urn:shapes>'` | 只读打开指定的数据图和规则图，输出 SHACL 子集校验结果。`--with-version` 记录版本，`--expect-version` 拒绝已变化的版本；不拦截写事务。 |
 | `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | 可选每图工作区的磁盘读取；Turtle 可用 `--graph DEFAULT` 或 `--graph <绝对 IRI>` 显式导出单图，并用 `--expect-version <版本>` 固定目录版本。整个数据集导出时，N-Quads 不表示空图，TriG 保留空图。 |
 | `dataset-query` | `triplebit dataset-query data query.rq` | 默认在内存打开托管数据集；可用 `--graph-memory-mib <N>` 启用磁盘索引读取。SELECT 可用 `--format csv` 或 `tsv`；SELECT/ASK 可用 `json` 或 `xml`。 |

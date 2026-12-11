@@ -78,7 +78,14 @@ def verify_one_graph(binary, root):
     assert call("dataset-verify").stdout == "verified\t2 graphs\n"
     assert "unknown scoped graph" in call("dataset-verify", "--graph", "<urn:not-registered>", code=1).stderr
     call("dataset-verify", "--graph", "relative", code=1)
-    call("dataset-verify", "--expect-version", version, code=1)
+    whole = ("dataset-verify",)
+    def dataset_report(catalog_version, graphs):
+        return {"status": "verified", "scope": "dataset", "version": catalog_version, "graphs": graphs}
+    assert json.loads(call(*whole, "--with-version").stdout) == dataset_report(version, 2)
+    assert json.loads(call(*whole, "--expect-version", version).stdout) == dataset_report(version, 2)
+    for invalid in (("--expect-version", ""), ("--expect-version",), ("--with-version", "--graph", named),
+                    ("--with-version", "--expect-version", version), ("--unknown",)):
+        call(*whole, *invalid, code=1)
     call(*args, "--expect-version", "", code=1)
     call(*args, "--graph", "DEFAULT", code=1)
 
@@ -89,6 +96,7 @@ def verify_one_graph(binary, root):
         assert json.loads(call(*args).stdout) == report(version, iri)
         call("dataset-verify", "--graph", "DEFAULT", code=1)
         call("dataset-verify", code=1)
+        call(*whole, "--with-version", code=1)
     finally:
         default_base.write_bytes(original[default_base.name])
 
@@ -98,6 +106,7 @@ def verify_one_graph(binary, root):
         call(*args, code=1)
         assert json.loads(call("dataset-verify", "--graph", "DEFAULT").stdout) == report(version, None)
         call("dataset-verify", code=1)
+        call(*whole, "--expect-version", version, code=1)
     finally:
         target_wal.write_bytes(wal)
     assert {path.name: path.read_bytes() for path in root.iterdir() if path.is_file()} == original
@@ -114,12 +123,16 @@ def verify_one_graph(binary, root):
     try:
         assert "dataset changed" in call(*args, "--expect-version", version, code=4).stderr
         call(*args, "--expect-version", newer, code=1)
+        assert "dataset changed" in call(*whole, "--expect-version", version, code=4).stderr
+        call(*whole, "--expect-version", newer, code=1)
     finally:
         hidden.rename(target_base)
     assert json.loads(call(*args, "--expect-version", newer).stdout) == report(newer, iri)
     assert head.read_bytes() != original["HEAD"]
     assert call("dataset-verify").stdout == "verified\t3 graphs\n"
+    assert json.loads(call(*whole, "--with-version").stdout) == dataset_report(newer, 3)
     print("Single-graph verification pins the catalog and checks only the selected snapshot and WAL")
+    print("Whole-dataset verification receipts are versioned, read-only and absent on stale or damaged input")
 
 
 def analyze_one_graph(binary, root):

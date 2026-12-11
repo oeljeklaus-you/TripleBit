@@ -41,7 +41,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
-        << "  triplebit dataset-verify <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
+        << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>]\n"
+        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> [--expect-version <token>] (turtle only)] [--graph-memory-mib <N>]\n"
@@ -669,6 +670,15 @@ void json_graph_name(std::ostream& out, std::string_view name) {
     if (value.kind != triplebit::detail::RdfKind::Iri)
         throw std::runtime_error("invalid named graph in catalog");
     json_string(out, triplebit::detail::unescape(value.lexical, std::pmr::get_default_resource()));
+}
+
+// Whole-catalog receipts are opt-in and either use the current pin or compare
+// an expectation. Keeping these mutually exclusive also catches wrong scopes.
+std::optional<std::string_view> catalog_receipt_options(int argc, char* argv[], int first) {
+    if (argc == first + 1 && std::string_view(argv[first]) == "--with-version") return {};
+    if (argc == first + 2 && std::string_view(argv[first]) == "--expect-version" && *argv[first + 1])
+        return argv[first + 1];
+    throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
 }
 
 // Local graph maintenance accepts the same scope and optional pinned version.
@@ -1545,6 +1555,12 @@ int main(int argc, char** argv) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::verify(argv[2]);
                 std::cout << "verified\t" << count << " graphs\n";
+            } else if (std::string_view(argv[3]) != "--graph") {
+                const auto expected = catalog_receipt_options(argc, argv, 3);
+                const auto receipt = triplebit::DatasetStore::verify_versioned(argv[2], expected);
+                std::cout << "{\"status\":\"verified\",\"scope\":\"dataset\",\"version\":";
+                json_string(std::cout, receipt.version);
+                std::cout << ",\"graphs\":" << receipt.graphs << "}\n";
             } else {
                 const auto [name, expected] = graph_maintenance_scope(argc, argv);
                 const auto version = triplebit::DatasetStore::verify_graph(argv[2], name, expected);
@@ -1612,12 +1628,7 @@ int main(int argc, char** argv) {
             if (argc == 4) {
                 triplebit::DatasetStore::backup(argv[2], argv[3]);
             } else {
-                std::optional<std::string_view> expected;
-                if (argc == 6 && std::string_view(argv[4]) == "--expect-version" && *argv[5]) {
-                    expected = argv[5];
-                } else if (argc != 5 || std::string_view(argv[4]) != "--with-version") {
-                    throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
-                }
+                const auto expected = catalog_receipt_options(argc, argv, 4);
                 const auto backup = triplebit::DatasetStore::backup_versioned(argv[2], argv[3], expected);
                 // Emit a receipt only after the archive is published and synced.
                 std::cout << "{\"status\":\"backed_up\",\"source_version\":";

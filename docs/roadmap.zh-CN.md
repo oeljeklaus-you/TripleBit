@@ -65,7 +65,7 @@ P3 [单图计数检查](operations.md#managed-datasets)可以只读取选中图�
 
 P3 [单图元数据检查](operations.md#managed-datasets)可以固定目录版本，只检查指定图的快照元数据和 WAL 头；不代替完整性检查。
 
-P3 [备份前核对目录版本](operations.md#back-up-an-inspected-catalog-version)可拒绝过期版本，回执记录实际捕获的源版本；不改变备份或恢复格式。
+P3 [备份前核对目录版本](operations.md#back-up-an-inspected-catalog-version)可将全库完整性校验回执交给备份命令，拒绝版本已变化的源目录；不改变备份或恢复格式。
 
 P4 [多跳邻域探索](graph-exploration.md#multi-hop-neighborhood-discovery)支持 CLI、C++、本地 HTTP、浏览器工作台及 Python／Java SDK 在同一提交版本逐层展开，保留到达每个结果的原始边，所有层共用扫描上限。
 

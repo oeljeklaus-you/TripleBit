@@ -93,7 +93,8 @@ selectors open just the selected sources in both eager and disk modes. The [loca
 can also fill the named-graph IRI from that paginated directory.
 
 P3 [version-pinned backups](operations.md#back-up-an-inspected-catalog-version)
-accept only the inspected source catalog and report the captured version.
+accept the same source version that passed full integrity verification,
+and report the captured version instead of a later catalog.
 The archive and restore format is unchanged.
 
 For P3 diagnosis, [scoped metadata readiness](operations.md#managed-datasets)

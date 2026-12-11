@@ -49,7 +49,12 @@ def workflow(binary, launcher, root):
     assert "rolled back" in diagnostic and (dataset / "HEAD").read_bytes() == before
     original = run("dataset-export", dataset, "nquads")[0]
     assert "urn:links" in original and "urn:start" in original
-    source_version = json.loads(run("dataset-list", dataset, "--json")[0])["version"]
+    rejected, diagnostic = run("dataset-verify", dataset, "--expect-version", empty_version, code=4)
+    assert not rejected and "current version for verification" in diagnostic
+    check = json.loads(run("dataset-verify", dataset, "--with-version")[0])
+    source_version = check["version"]
+    assert check == {"status": "verified", "scope": "dataset", "version": source_version, "graphs": 3}
+    assert source_version == json.loads(run("dataset-list", dataset, "--json")[0])["version"]
     failed, diagnostic = run("dataset-backup", dataset, backup, "--expect-version", empty_version, code=4)
     assert not failed and "current version for backup" in diagnostic and not backup.exists()
     receipt = json.loads(run("dataset-backup", dataset, backup, "--expect-version", source_version)[0])
@@ -59,6 +64,10 @@ def workflow(binary, launcher, root):
     run("dataset-restore", backup, restored)
     assert "verified" in run("dataset-verify", restored)[0]
     catalog = json.loads(run("dataset-list", restored, "--json")[0])
+    restored_check = json.loads(run("dataset-verify", restored, "--expect-version", catalog["version"])[0])
+    assert restored_check == {"status": "verified", "scope": "dataset", "version": catalog["version"], "graphs": 3}
+    assert restored_check["version"] != source_version
+    print("Installed operator verifies, backs up and restores exact managed catalog versions")
     checked = json.loads(run("dataset-verify", restored, "--graph", "<urn:links>",
                              "--expect-version", catalog["version"])[0])
     assert checked == {"status": "verified", "scope": "single_graph", "version": catalog["version"],

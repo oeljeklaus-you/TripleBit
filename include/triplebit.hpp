@@ -636,6 +636,14 @@ public:
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);
+    struct VerificationResult {
+        std::string version;
+        std::size_t graphs;
+    };
+    // Verify all live graphs under the same pin used to compare the optional
+    // version. The receipt describes the verified catalog, not a later HEAD.
+    static VerificationResult verify_versioned(const std::filesystem::path& directory,
+                                               std::optional<std::string_view> expected_version = {});
     // Verify only the selected graph's committed snapshot, index and WAL; return
     // the catalog version that was checked. Use empty for default or <iri>.
     // A stale expected version is rejected before opening even the selected graph.
