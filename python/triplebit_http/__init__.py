@@ -2,9 +2,11 @@
 from .client import ActiveQuery, Client, GraphCatalogCursor, GraphCatalogPage, ServiceError, Table
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
+from .neighborhood import NeighborhoodEdge, NeighborhoodResult
+
 __version__ = "0.4.0"
 __all__ = [
     "ActiveQuery", "Client", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage",
-    "ServiceError", "Table",
+    "NeighborhoodEdge", "NeighborhoodResult", "ServiceError", "Table",
 ]

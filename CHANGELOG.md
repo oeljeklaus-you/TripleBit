@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Python SDK `Client.neighborhood()` with typed RDF witnesses and
+  same-version continuation.
+
 - Explore multiple hops in the local workbench or the read-only
   `GET /v1/neighborhood` endpoint, with hop counts and scan-budget feedback.
 

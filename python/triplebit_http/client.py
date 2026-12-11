@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 
 
 from .evidence import EvidenceResult, decode_evidence
+from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 
 _CATALOG_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
@@ -117,6 +118,58 @@ class Client:
             return GraphCatalogPage(version, tuple(graphs), next_cursor)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid graph catalog response") from cause
+
+    def neighborhood(self, node: str, *, graph: str | None = None, all_graphs: bool = False,
+                     predicates: Sequence[str] = (), direction: str = "out", max_hops: int = 8,
+                     max_edges: int = 200, version: str | None = None,
+                     query_id: str | None = None) -> NeighborhoodResult:
+        """Discover original witness edges on one committed managed dataset version.
+
+        To re-center the same view pass its version; blank nodes require it.
+        Never retry a stale version automatically. graph=None selects the default
+        graph unless all_graphs=True; graph IRIs are identifiers, not fetch URLs.
+        """
+        if type(all_graphs) is not bool or (all_graphs and graph is not None):
+            raise ValueError("pass one named graph or all_graphs=True, not both")
+        if version is not None and (not isinstance(version, str) or not VERSION_TOKEN.fullmatch(version)):
+            raise ValueError("invalid dataset version")
+        root = resource(node, blank=version is not None)
+        graph_term = None if graph is None else resource(graph)
+        if direction not in ("out", "in", "both"):
+            raise ValueError("expected direction out, in or both")
+        if type(max_hops) is not int or not 1 <= max_hops <= 64:
+            raise ValueError("max_hops must be in 1..64")
+        if type(max_edges) is not int or not 1 <= max_edges <= 1000:
+            raise ValueError("max_edges must be in 1..1000")
+        if isinstance(predicates, (str, bytes, bytearray)):
+            raise TypeError("pass a sequence of predicate IRI strings")
+        selected = [resource(p) for p in islice(predicates, 9)]
+        if len(selected) > 8 or len(set(selected)) != len(selected):
+            raise ValueError("expected at most eight distinct predicate IRIs")
+        params = [("node", root), ("direction", direction), ("max_hops", str(max_hops)),
+                  ("max_edges", str(max_edges))]
+        if graph_term is not None:
+            params.append(("graph", graph_term))
+        elif all_graphs:
+            params.append(("scope", "all"))
+        if version is not None:
+            params.append(("version", version))
+        params.extend(("predicate", predicate) for predicate in selected)
+        query = urlencode(params)
+        if len(query) > 8192:
+            raise ValueError("neighborhood parameters exceed 8192 bytes")
+        headers = {"X-TripleBit-Query-ID": query_id} if query_id is not None else {}
+        url = self.endpoint.removesuffix("/sparql") + "/neighborhood?" + query
+        try:
+            media, content = self._request(Request(url, headers=headers, method="GET"),
+                                           maximum=1024 * 1024, response_kind="neighborhood")
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_neighborhood(json.loads(content), root=root, version=version, graph=graph_term,
+                                       all_graphs=all_graphs, predicates=frozenset(selected), direction=direction,
+                                       max_hops=max_hops, max_edges=max_edges)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid neighborhood response") from cause
 
     def list_queries(self) -> tuple[ActiveQuery, ...]:
         url = self.endpoint.removesuffix("/sparql") + "/queries"

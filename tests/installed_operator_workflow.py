@@ -97,6 +97,10 @@ def workflow(binary, launcher, root):
             assert client.query('ASK { <urn:node> <urn:label> "ready"@en }',
                                 default_graph_uris=["urn:links"]) is True
             assert client.query(query, named_graph_uris=["urn:links"]) == Table(("s", "v"), ())
+            neighborhood = client.neighborhood("urn:start", all_graphs=True, max_hops=2, version=catalog["version"])
+            assert [(edge.hop, edge.neighbor, edge.graph) for edge in neighborhood.edges] == [
+                (1, "<urn:node>", None), (2, '"ready"@en', "<urn:links>")]
+            print("Installed Python SDK reads original multi-hop witnesses")
             try:
                 client.update("INSERT DATA { <urn:bad> <urn:p> <urn:bad> }")
             except ServiceError as error:

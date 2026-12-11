@@ -1069,6 +1069,22 @@ def managed_exploration(binary, directory):
         assert neighborhood(url, "urn:a", scope="all", predicate="urn:p", version=token) == {**discovery, "examined_edges": 3}
         hopped = neighborhood(url, blank, scope="all", predicate="urn:p", max_hops=2, version=token)
         assert [(e["hop"], e["neighbor"]) for e in hopped["edges"]] == [(1, "<urn:goal>"), (2, "<urn:a>")]
+        from triplebit_http import Client, NeighborhoodEdge, NeighborhoodResult
+        client = Client(url)
+        first = client.neighborhood("urn:a", all_graphs=True, predicates=("<urn:p>", "urn:label"),
+                                    max_hops=2, version=token, query_id="sdk-neighborhood")
+        assert isinstance(first, NeighborhoodResult) and first.version == token and first.root == "<urn:a>"
+        assert all(isinstance(edge, NeighborhoodEdge) for edge in first.edges)
+        assert {e.neighbor: e.hop for e in first.edges} == {blank: 1, '"alpha"@en': 1, "<urn:goal>": 2}
+        p_only = client.neighborhood("urn:a", graph="urn:one", predicates=("urn:p",), max_hops=2)
+        assert [(edge.graph, edge.neighbor) for edge in p_only.edges] == [("<urn:one>", blank)]
+        incoming = client.neighborhood("urn:goal", all_graphs=True, predicates=("urn:p",),
+                                       direction="in", max_hops=2, version=token)
+        assert [(e.neighbor, e.hop) for e in incoming.edges] == [(blank, 1), ("<urn:a>", 2)]
+        next_read = client.neighborhood(blank, graph="urn:two", version=first.version, max_hops=1)
+        assert next_read.edges[0].subject == blank and next_read.edges[0].neighbor == "<urn:goal>"
+        assert client.neighborhood("urn:a", graph="urn:empty").edges == ()
+        assert client.neighborhood("urn:a", all_graphs=True, max_edges=1).truncated
         clipped = neighborhood(url, "urn:a", scope="all", predicate="urn:p", max_hops=2, max_edges=1)
         assert clipped["truncated"] and clipped["examined_edges"] == len(clipped["edges"]) == 1
         assert neighborhood(url, "urn:a", graph="urn:empty")["edges"] == []
@@ -1107,7 +1123,10 @@ def managed_exploration(binary, directory):
         request(url, "/v1/shortest-path", 409, "stale_dataset", params)
         request(url, "/v1/neighborhood", 409, "stale_dataset",
                 urlencode({"node": blank, "scope": "all", "version": token}))
+        expect_error(lambda: client.neighborhood(blank, all_graphs=True, version=first.version),
+                     409, "stale_dataset")
         print("Managed neighborhood HTTP enforces shared scan, output and version bounds")
+        print("Python SDK returns versioned neighborhood witnesses and rejects stale continuation")
         after = neighbors(url, "urn:a")
         assert after["version"] != token
         # The catalog immediately before backup (not the already-stale
@@ -1691,6 +1710,56 @@ def graph_catalog_sdk_bad_responses():
     print("Python SDK graph catalog rejects invalid pages and unbounded responses")
 
 
+def neighborhood_sdk_bad_responses():
+    from triplebit_http import Client
+
+    class Response(BytesIO):
+        status = 200
+
+        def __init__(self, body):
+            super().__init__(body)
+            self.headers = Message()
+            self.headers["Content-Type"] = "application/json"
+            self.headers["X-TripleBit-API-Version"] = "1"
+
+    client = Client("http://127.0.0.1:1")
+    edge = {"graph": None, "subject": "<urn:x>", "predicate": "<urn:p>", "object": "<urn:y>",
+            "neighbor": "<urn:y>", "direction": "out", "hop": 1}
+    data = {"root": "<urn:x>", "version": "1-2", "truncated": False, "examined_edges": 1,
+            "edges": [edge]}
+
+    def call(payload):
+        content = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        with patch("triplebit_http.client.urlopen", return_value=Response(content)):
+            return client.neighborhood("urn:x", version="1-2", predicates=["urn:p"], max_edges=3)
+
+    assert call(data).edges[0].neighbor == "<urn:y>"
+    for payload in ({**data, "version": "1-3"}, {**data, "root": "<urn:other>"},
+                    {**data, "examined_edges": True}, {**data, "examined_edges": 4},
+                    {**data, "examined_edges": 0}, {**data, "truncated": True},
+                    {**data, "examined_edges": 2, "edges": [edge, edge]},
+                    *({**data, "edges": [{**edge, **changed}]} for changed in (
+                          {"graph": "<urn:wrong>"}, {"hop": 2}, {"hop": False},
+                          {"subject": "<urn:disconnected>"}, {"predicate": "<urn:wrong>"},
+                          {"neighbor": "<urn:wrong>"}, {"direction": "in"}))):
+        expect_error(lambda: call(payload), 200, "response_format")
+    expect_error(lambda: call(b"x" * (1024 * 1024 + 1)), 200, "response_too_large")
+    with patch("triplebit_http.client.urlopen", side_effect=AssertionError("must fail before request")):
+        for args, options, error in (
+                (("_:old",), {}, ValueError), (("urn:x",), {"max_edges": True}, ValueError),
+                (("urn:x",), {"max_hops": 65}, ValueError),
+                (("urn:x",), {"predicates": "urn:p"}, TypeError),
+                (("urn:x",), {"predicates": ("urn:p", "<urn:p>")}, ValueError),
+                (("urn:x",), {"graph": "urn:g", "all_graphs": True}, ValueError)):
+            try:
+                client.neighborhood(*args, **options)
+            except error:
+                pass
+            else:
+                raise AssertionError("invalid neighborhood request accepted")
+    print("Python SDK rejects unbounded or inconsistent neighborhood replies")
+
+
 def graph_store(binary, directory):
     dataset = directory / "graph-store"
     subprocess.run([binary, "dataset-create", dataset], check=True)
@@ -1880,5 +1949,6 @@ if __name__ == "__main__":
         managed_readiness(args.binary.resolve(), Path(temp))
         managed_graph_catalog(args.binary.resolve(), Path(temp))
         graph_catalog_sdk_bad_responses()
+        neighborhood_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

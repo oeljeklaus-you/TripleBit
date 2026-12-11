@@ -307,6 +307,31 @@ indexes with a separate 1 MiB workspace per graph. These are not hard
 whole-process memory limits. The endpoints are not available in snapshot
 mode and do not enable writes.
 
+### Multi-hop exploration from Python
+
+```python
+from triplebit_http import Client
+
+client = Client("http://127.0.0.1:8080")
+result = client.neighborhood(
+    "urn:example:start", graph="urn:example:scene",
+    predicates=("urn:example:links",), max_hops=3, max_edges=200,
+)
+for edge in result.edges:
+    print(edge.hop, edge.graph, edge.subject, edge.predicate, edge.object)
+```
+
+`NeighborhoodResult` contains the immutable witness edges, root, version,
+examined count and truncation flag. Each `NeighborhoodEdge` keeps the
+original RDF terms and traversal direction; the graph is `None` for the
+default graph. To re-center on a resource, pass `edge.neighbor` and
+`version=result.version` with the intended graph and predicate filters.
+Blank nodes require that version. Handle HTTP 409 `stale_dataset` by
+discarding the old view and restarting from an IRI. The client does not
+retry without the requested version. Select `all_graphs=True` explicitly
+for a cross-graph traversal. The method requires a server with the
+neighborhood endpoint; it does not fall back to a one-hop read.
+
 ### Local graph workbench
 
 Open `http://127.0.0.1:8080/workbench` while the loopback service is
