@@ -1,7 +1,8 @@
 # TripleBit Node.js reader (source preview)
 
 This is a dependency-free ESM client for Node.js 24. Import it from this
-checkout; it is not published to npm or included in the v0.7.0 archives.
+`v0.8.0` source checkout; it is not published to npm or included in the
+separate native/Python release assets.
 
 Start the trusted-local TripleBit service in its default, read-only mode:
 

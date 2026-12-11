@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.7.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.7.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.8.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.8.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -35,6 +35,13 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   multipart [Graph Store POST](docs/http.md#bounded-multipart-graph-store-post)
   to one explicitly selected graph. All parts pass validation before a
   single atomic merge; existing write permissions still apply.
+- **v0.8.0 verifiable recovery:** [Match a backup to its archive ID](docs/operations.md#pair-a-receipt-with-its-backup-archive)
+  before restoring. An optional [restore receipt](docs/operations.md#verify-the-restored-catalog-from-its-receipt)
+  identifies the new catalog version. The backup-only read takeover drill
+  does not imply replication or automatic failover.
+- **v0.8.0 JavaScript source preview:** A dependency-free [Node.js 24 reader](sdk/javascript/README.md)
+  runs ASK/SELECT against the local service, including the existing opt-in
+  single-graph query profile. No writes, remote mode or npm package.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
@@ -47,6 +54,10 @@ format, execution and measurements are this implementation's own.
 ![TripleBit architecture showing RDF builds and edits, indexed SPARQL queries, and durable snapshots](docs/architecture.svg)
 
 ## Quickstart
+
+On compatible Linux x86-64 systems, [use the prebuilt CLI](docs/operations.md#install-and-start)
+and run the example below with `bin/triplebit` instead of `build/triplebit`;
+the CLI-only example does not need Python. On macOS, build from source.
 
 Use a C++20 compiler and GNU Make on macOS or Linux. Linux builds need the OpenSSL
 libcrypto headers and library. macOS uses CommonCrypto from its SDK. Both

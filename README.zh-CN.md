@@ -1,6 +1,6 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.7.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.7.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[English](README.md) · [v0.8.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.8.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
@@ -11,6 +11,8 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 - **自 v0.5.0 起提供的单机运维：** 可选本机凭据、私有授权决策审计、[Docker 源码预览](docs/container.md)及[独立目录备份恢复](docs/operations.md#managed-dataset-upgrade)。GitHub 提供 Linux CLI、Python wheel 和 Java SDK，不发布镜像。
 - **v0.7.0 可选内存预览：** 独立 Linux x86-64 下载包含同版本 CLI、Python wheel 和实验性辅助进程，默认关闭。支持一个指定图内、最多 8 个指定谓词的最短路径查询；预热或查询范围不匹配时走磁盘。见[安装和开启说明](docs/operations.md#install-the-separate-linux-resident-preview)及[端到端实测](docs/benchmarks/m1-resident-http.md)。
 - **v0.7.0 批量 RDF 导入：** 安装可选 RDF 扩展后，可用 [Graph Store POST](docs/http.md#bounded-multipart-graph-store-post)向一个明确指定的图上传有大小上限的多个文件。全部验证通过后才一次合并，原写权限不变。
+- **v0.8.0 可核对的备份恢复：** 恢复前用[归档编号核对备份](docs/operations.md#pair-a-receipt-with-its-backup-archive)，完成后可用[回执](docs/operations.md#verify-the-restored-catalog-from-its-receipt)核验新目录版本。只验证从备份恢复读取，不是复制或自动故障切换。
+- **v0.8.0 JavaScript 源码预览：** [Node.js 24 只读客户端](sdk/javascript/README.md)可在本机运行 ASK／SELECT，也可接入已有的单图查询凭据。不支持写入、远程连接或 npm 安装。
 - **早期引擎基准：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 
 项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。
@@ -20,6 +22,8 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 [HTTP 服务与 Python SDK](docs/http.md) · [Java SDK 接入示例](sdk/java/README.md) · [向量、全文与混合检索](docs/retrieval.md)
 
 ## 构建与快速开始
+
+兼容的 Linux x86-64 系统可[直接安装预构建 CLI](docs/operations.md#install-and-start)，将下方示例的 `build/triplebit` 换成 `bin/triplebit` 即可；仅运行 CLI 示例不需要 Python。macOS 请从源码构建。
 
 支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。Linux 上的 SPARQL 摘要函数使用 OpenSSL 的 libcrypto 头文件和库，macOS 使用 SDK 自带的 CommonCrypto。两个平台都需要 PCRE2 的 8 位开发库以支持 Unicode 正则表达式。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)
 

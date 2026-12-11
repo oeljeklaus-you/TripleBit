@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.8.0
+
+- Pair a backup receipt with its archive ID and optionally require it
+  during verification or restore. A wrong archive fails even when its
+  files are intact; a matching ID still requires full verification.
+- Return an opt-in restore receipt naming the exact archive and newly
+  published dataset version. Verify that version before starting the
+  read-only service. The backup format and legacy CLI output are unchanged.
+- Rehearse a stopped local service recovering two distinct backup versions.
+  An acknowledged write after the selected backup is not in the restored
+  view. This does not add replication, automatic failover or an RPO/RTO.
+- Add a dependency-free Node.js 24 read client as a source preview.
+  Supports local ASK/SELECT, including the existing single-graph query
+  credentials. Nothing is shipped to npm and no server permission changes.
+  HTTP API v1 and the opt-in Linux resident preview remain unchanged.
+
+中文：本版支持用归档编号防止恢复错包，用恢复回执核对新目录版本，并提供 Node.js 24 本机只读源码预览。
+备份格式和旧命令输出不变；没有集群、自动切换或 npm 包。
+
 ## 0.7.0
 
 - Provide a separate Linux x86-64 resident preview archive with a matching
