@@ -35,6 +35,21 @@ include a focused regression example when the suite cannot already catch
 the failure. Compare results as bags or sets where appropriate. Unordered
 queries can legitimately emit rows in different orders.
 
+For the Linux RDF4J interoperability check, use a JDK and Maven. From the
+repository root, after building the CLI:
+
+```sh
+cpfile="$(mktemp)"
+mvn -q -f tests/rdf4j-pom.xml \
+  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+  -Dmdep.outputFile="$cpfile"
+PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$cpfile"
+```
+
+Use the full plugin coordinate rather than the `dependency:` prefix to
+avoid the extra repository metadata lookup. Keep its version aligned
+with `tests/rdf4j-pom.xml`.
+
 ## Where changes belong
 
 The public C++ header is [include/triplebit.hpp](include/triplebit.hpp).
