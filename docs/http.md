@@ -22,11 +22,30 @@ or removes a named graph. N-Triples uploads use the native RDF parser and
 are validated before a graph change is submitted. Invalid documents return
 400 and do not change the target graph. Install the
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
-HEAD returns GET's negotiated headers without a body. Direct graph URLs,
-multipart merge, and server-assigned graph IRIs are not supported.
+HEAD returns GET's negotiated headers without a body. Direct graph URLs
+and server-assigned graph IRIs are not supported.
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
+
+### Bounded multipart Graph Store POST
+
+The current source also accepts a flat `multipart/form-data` POST to one
+explicit graph target when the RDF extra is installed. Parts must declare
+UTF-8 Turtle or N-Triples. Filenames are ignored, and nested parts, content
+or transfer encodings, multipart PUT, and dataset documents are not
+supported. The request is limited to 64 KiB, eight parts and 2 KiB of headers
+per part. The parser limits expansion to 8,192 triples, 2,048 bytes per IRI,
+and a 1 MiB term and normalized-update budget. It parses all parts before
+submitting one graph update. Blank-node identities are distinct across
+documents and preserved within each document.
+
+The existing loopback, `--allow-update` and credential rules still apply;
+the restricted graph credential profiles do not gain this route. A malformed
+part, unsupported type, size limit or parsing deadline prevents submission of
+any part. After submission, a lost response does not establish the outcome.
+A retry with blank nodes can add fresh identities; check the target before
+retrying.
 
 The service listens on 127.0.0.1:7878. Omit `--allow-update` for read-only
 operation. The local service uses four engine workers and queues up to sixteen additional requests by default. Set `--workers` and `--queue-size` to adjust these limits. Each active engine worker reuses a resident engine process. Its v5 disk view is refreshed when the base file, statistics or committed WAL generation changes. Legacy snapshots are reopened for each read. Reads may overlap, and updates made by this service execute one at a time. At capacity, additional query requests receive HTTP 503 (`busy`) before their bodies are read. Two connection slots are reserved for control traffic when the query slots are full.

@@ -168,8 +168,10 @@ or grant access to production systems.
    It requires a write credential and a decision audit, and accepts only ground
    N-Triples on one fixed named graph. General graph writes, permissions,
    shared auditing and shared deployment remain open.
-2. **Interchange and integration (P1/P3):** finish scoped Graph Store
-   behavior and client interoperability; add safe opt-in federation only
+2. **Interchange and integration (P1/P3):** the [bounded multipart merge](http.md#bounded-multipart-graph-store-post)
+   covers the eighth pinned indirect Graph Store sequence. Server-generated
+   graph IRIs and direct identification remain outside the current surface.
+   Continue client interoperability and add safe opt-in federation only
    for explicitly configured targets, and document or add JS/WASM
    integration as separately tested deliverables. Never enable unrestricted
    network access by default.

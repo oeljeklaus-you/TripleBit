@@ -125,6 +125,38 @@ def extras_profile(binary, db):
                 assert isomorphic(Graph().parse(data=result, format=wire_format), expected), (graph, media, result)
 
 
+def multipart_profile(binary, db, *, extras):
+    """Exercise the shipped parser as a separate process from the installed service."""
+    graph = "urn:installed:multipart"
+    purpose = "multipart/form-data; boundary=installed-multipart"
+    document = (b'--installed-multipart\r\n'
+                b'Content-Disposition: form-data; name="first"\r\n'
+                b'Content-Type: text/turtle; charset=utf-8\r\n\r\n'
+                b'<urn:one> <urn:p> "first" .\r\n'
+                b'--installed-multipart\r\n'
+                b'Content-Disposition: form-data; name="second"\r\n'
+                b'Content-Type: application/n-triples\r\n\r\n'
+                b'<urn:two> <urn:p> "second" .\r\n'
+                b'--installed-multipart--\r\n')
+    head = db / "HEAD"
+    before = head.read_bytes()
+    with serve(binary, db, writes=True) as root:
+        status, _, body = graph_call(root, graph, method="POST", media=purpose, data=document)
+        if not extras:
+            assert status == 415 and json.loads(body)["code"] == "rdf_dependency"
+            assert head.read_bytes() == before
+            return
+        assert status == 201 and head.read_bytes() != before
+        from rdflib import Graph
+        from rdflib.compare import isomorphic
+        status, media, body = graph_call(root, graph)
+        expected = Graph().parse(data='<urn:one> <urn:p> "first" .\n<urn:two> <urn:p> "second" .', format="nt")
+        assert status == 200 and media == NTRIPLES
+        assert isomorphic(Graph().parse(data=body, format="nt"), expected)
+    assert b"verified" in cli(binary, "dataset-verify", db)
+    print("Installed Graph Store merges multipart RDF into one graph")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -146,4 +178,5 @@ if __name__ == "__main__":
             extras_profile(binary, db)
         else:
             bare_profile(binary, db, args.old_python.absolute() if args.old_python else None)
+        multipart_profile(binary, db, extras=extras)
     print(f"Installed wheel {args.profile} profile verified against {binary.name}; wheel SHA256={revision}")

@@ -11,6 +11,7 @@ import re
 import selectors
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from io import BytesIO, StringIO
@@ -22,6 +23,7 @@ from .auth import AuthPolicy, valid_export_graph_iri
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .memory_explorer import MemoryExplorer
+from . import multipart_graph
 from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -1217,6 +1219,43 @@ class Handler(BaseHTTPRequestHandler):
         self.engine(True, encoded)
         self.reply(204 if existed else 201, None, 0)
 
+    def graph_write_multipart(self, graph, existed, started):
+        fields = self.headers.get_all("Content-Type") or []
+        if len(fields) != 1 or self.headers.get_all("Content-Encoding"):
+            raise Problem(415, "content_type", "expected unencoded multipart RDF")
+        deadline = started + self.server.timeout_ms / 1000
+        body = self.read_body(limit=multipart_graph.MAX_BODY, deadline=deadline, operation="multipart graph")
+        budget = deadline - time.monotonic()
+        if budget <= 0:
+            raise Problem(504, "timeout", "multipart graph parsing exceeded its time budget")
+        # Parse all documents without store access. Import the same package as
+        # this service, even when tests select a wheel via an explicit path.
+        command = [sys.executable, "-I", "-c",
+                   "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                   "from triplebit_http.multipart_graph import main; raise SystemExit(main())",
+                   str(Path(__file__).resolve().parents[1]), fields[0], graph or ""]
+        try:
+            worker = subprocess.run(command, input=body, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=budget)
+        except subprocess.TimeoutExpired:
+            raise Problem(504, "timeout", "multipart graph parsing exceeded its time budget") from None
+        except OSError:
+            raise Problem(503, "graph_unavailable", "multipart graph parser is unavailable") from None
+        if worker.returncode == multipart_graph.RDF_EXTRA_REQUIRED:
+            raise Problem(415, "rdf_dependency", "install triplebit-http[rdf] for multipart RDF")
+        if worker.returncode == multipart_graph.UNSUPPORTED:
+            raise Problem(415, "content_type", "expected flat UTF-8 Turtle or N-Triples parts")
+        if worker.returncode == multipart_graph.BAD_DOCUMENT:
+            raise Problem(400, "invalid_rdf", "invalid multipart RDF")
+        if worker.returncode == multipart_graph.TOO_LARGE or len(worker.stdout) > multipart_graph.MAX_UPDATE:
+            raise Problem(413, "request_too_large", "multipart graph exceeds the normalization budget")
+        if worker.returncode or not worker.stdout:
+            raise Problem(503, "graph_unavailable", "multipart graph parser is unavailable")
+        if deadline <= time.monotonic():
+            raise Problem(504, "timeout", "multipart graph parsing exceeded its time budget")
+        self.engine(True, worker.stdout)
+        self.reply(204 if existed else 201, None, 0)
+
     def graph_delete(self, graph):
         if graph is None:
             update = "CLEAR DEFAULT"
@@ -1247,7 +1286,10 @@ class Handler(BaseHTTPRequestHandler):
                 status = 204
             else:
                 existed = self.graph_exists(graph)
-                self.graph_write(graph, action == "put")
+                if action == "post" and self.headers.get_content_type() == "multipart/form-data":
+                    self.graph_write_multipart(graph, existed, started)
+                else:
+                    self.graph_write(graph, action == "put")
                 status = 204 if existed else 201
         except Problem as error:
             status = error.status

@@ -85,8 +85,9 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    [本机 CLI 定向追加](query-language.md#append-ground-data-to-one-named-graph)之上新增独立的
    [单图追加凭据](http.md#graph-append-only-credentials)，仅允许向一个已登记命名图追加无空白节点的
    N-Triples，必须启用授权决策审计。通用图级写入和权限、共享审计及共享部署仍待验证。
-2. **互操作与接入（P1／P3）**：补 Graph Store 与客户端兼容；联邦查询只支持
-   明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。
+2. **互操作与接入（P1／P3）**：[有界批量合并](http.md#bounded-multipart-graph-store-post)
+   覆盖了 Graph Store 固定间接定位套件中的第八个用例。服务端分配图 IRI 和直接定位不在当前范围内。
+   联邦查询只支持明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。
 3. **知识图谱能力（P4）**：分开验收 RDFS 与 OWL 的明确推理范围、ShEx、空间查询
    和 SHACL 的剩余约束；搜索和变更流连接器需验证异常后可恢复。
 4. **高可用（P5）**：先做复制、故障切换和故障后恢复，再单独验证分片和分布式查询。

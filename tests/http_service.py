@@ -3214,6 +3214,185 @@ def api_graph_scoped_append(binary, root):
     print("Append-only credentials isolate named writes and distinguish a lost acknowledgement")
 
 
+def graph_store_multipart(binary, directory):
+    from importlib.util import find_spec
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http import multipart_graph
+
+    work = (directory / "multipart-rdf").resolve()
+    work.mkdir(mode=0o700)
+    db = work / "dataset"
+    subprocess.run([binary, "dataset-create", db], check=True, capture_output=True)
+    subprocess.run([binary, "dataset-update", db, "-"], check=True, capture_output=True,
+                   input=b'CREATE GRAPH <urn:multipart:a>; INSERT DATA { GRAPH <urn:multipart:b> '
+                         b'{ <urn:b> <urn:p> "not part of the batch" } }')
+    uri_a, uri_b = "urn:multipart:a", "urn:multipart:b"
+    path = "/v1/data?graph=" + quote(uri_a, safe="")
+    head = db / "HEAD"
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    rows = {role: {"role": role, "sha256": hashlib.sha256(key.encode()).hexdigest(),
+                   "principal_id": "multipart-" + role} for role, key in tokens.items()}
+    config = work / "credentials.json"
+    config.touch(mode=0o600)
+
+    def policy(version, keys):
+        form = []
+        for key in keys:
+            row = dict(rows[key])
+            if version == 1:
+                del row["principal_id"]
+            if version >= 3:
+                row["graph_iri"] = uri_a
+            form.append(row)
+        config.write_text(json.dumps({"version": version, "tokens": form}), encoding="ascii")
+        return AuthPolicy.load(config)
+
+    boundary = b"scope-proof-12345"
+    outer = "multipart/form-data; boundary=" + boundary.decode()
+    turtle = b'_:person <urn:kind> "first" ; <urn:link> <urn:one> .'
+    ntriples = b'_:person <urn:kind> "second" .\n_:person <urn:link> <urn:two> .'
+    label = 'form-data; name="graphs"; filename="test-metadata-only.nt"'
+
+    def batch(parts, *, close=True):
+        out = bytearray()
+        for media, data in parts:
+            out.extend(b"--" + boundary + b"\r\n")
+            out.extend(f"Content-Disposition: {label}\r\nContent-Type: {media}\r\n\r\n".encode("ascii"))
+            out.extend(data + b"\r\n")
+        if close:
+            out.extend(b"--" + boundary + b"--\r\n")
+        return bytes(out)
+
+    valid = batch([("text/turtle; charset=utf-8", turtle), ("application/n-triples", ntriples)])
+
+    def send(url, status, key="write", *, method="POST", target=path, body=valid,
+             media=outer, extra=None, code=None):
+        headers = {"Content-Type": media, **(extra or {})}
+        if key:
+            headers["Authorization"] = "Bearer " + tokens[key]
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        try:
+            conn.request(method, target, body=body, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            assert response.status == status, (response.status, status, data[:200])
+            if code:
+                assert json.loads(data)["code"] == code, data
+            if status == 204:
+                assert not data
+            assert b"test-metadata-only.nt" not in data
+        finally:
+            conn.close()
+
+    def export(graph_name):
+        return subprocess.check_output([binary, "dataset-export", db, "turtle", "--graph", graph_name,
+                                        "--graph-memory-mib", "1"], timeout=10)
+
+    before = head.read_bytes()
+    protected = {name: export(name) for name in (uri_b, "DEFAULT")}
+    for version, key in ((3, "read"), (4, "read"), (5, "write")):
+        with AuthorizationAudit(work / f"scoped-{version}.jsonl", version=2) as log, serving(
+                binary, db, version == 5, dataset=True,
+                auth_policy=policy(version, (key,)), auth_audit=log) as url:
+            send(url, 403, key, code="forbidden")
+    assert head.read_bytes() == before
+
+    audit_path = work / "authorization.jsonl"
+    with AuthorizationAudit(audit_path, version=2) as audit, serving(
+            binary, db, True, dataset=True, auth_policy=policy(2, ("write", "read")), auth_audit=audit) as url:
+        send(url, 401, None, code="unauthenticated")
+        send(url, 403, "read", code="forbidden")
+        send(url, 415, method="PUT", code="content_type")
+        send(url, 400, target="/v1/data", code="graph_target")
+        send(url, 415, extra={"Content-Encoding": "gzip"}, code="content_type")
+        send(url, 413, body=b" " * (multipart_graph.MAX_BODY + 1), code="request_too_large")
+        available = find_spec("rdflib") is not None
+        if not available:
+            send(url, 415, code="rdf_dependency")
+        else:
+            send(url, 400, body=batch([("text/turtle", turtle),
+                                       ("text/turtle", b"<urn:s> <urn:p>")]), code="invalid_rdf")
+            send(url, 400, body=batch([("text/turtle", turtle)], close=False), code="invalid_rdf")
+            send(url, 400, body=batch([("application/n-triples", b"\xff")]), code="invalid_rdf")
+            long_iri = b"<urn:" + b"x" * 2500 + b"> <urn:p> <urn:o> ."
+            send(url, 400, body=batch([("application/n-triples", long_iri)]), code="invalid_rdf")
+            send(url, 415, body=batch([("multipart/form-data; boundary=inner", b"nested")]), code="content_type")
+            send(url, 413, body=batch([("text/turtle", turtle)] * (multipart_graph.MAX_PARTS + 1)),
+                 code="request_too_large")
+            send(url, 413, body=batch([("text/turtle; charset=" + "x" * multipart_graph.MAX_HEADER, turtle)]),
+                 code="request_too_large")
+            clauses = b'<urn:r> <urn:p> ' + b','.join([b'[]'] * (multipart_graph.MAX_TRIPLES + 1)) + b'.'
+            send(url, 413, body=batch([("text/turtle", clauses)]), code="request_too_large")
+            assert head.read_bytes() == before and export(uri_a) == b""
+            wal = set(db.glob("delta-*.txn"))
+            send(url, 204)
+            assert head.read_bytes() != before
+            assert len(set(db.glob("delta-*.txn")) - wal) == 1
+
+    if not available:
+        assert head.read_bytes() == before and export(uri_a) == b""
+        print("Multipart Graph Store requires the optional RDF parser")
+        return
+
+    from rdflib import Graph, BNode, Literal, URIRef
+    reopened = Graph().parse(data=export(uri_a), format="turtle")
+    first, = reopened.subjects(URIRef("urn:kind"), Literal("first"))
+    second, = reopened.subjects(URIRef("urn:kind"), Literal("second"))
+    assert isinstance(first, BNode) and isinstance(second, BNode) and first != second
+    assert len(reopened) == 4
+    assert (first, URIRef("urn:link"), URIRef("urn:one")) in reopened
+    assert (second, URIRef("urn:link"), URIRef("urn:two")) in reopened
+    assert {name: export(name) for name in protected} == protected
+    assert b"test-metadata-only.nt" not in audit_path.read_bytes()
+    done = head.read_bytes()
+    run = subprocess.run
+    observed = []
+
+    def slow_normalizer(args, **kwargs):
+        if (len(args) > 3 and isinstance(args[3], str)
+                and "from triplebit_http.multipart_graph import main" in args[3]):
+            observed.append(kwargs["timeout"])
+            # The fake does not access any data. It proves that the real
+            # process timeout stops a stuck parser before update dispatch.
+            return run([sys.executable, "-I", "-c", "import time; time.sleep(10)"], **kwargs)
+        return run(args, **kwargs)
+
+    with serving(binary, db, True, dataset=True, auth_policy=policy(1, ("write",)), timeout_ms=1000) as url:
+        with patch("triplebit_http.server.subprocess.run", side_effect=slow_normalizer):
+            send(url, 504, code="timeout")
+    assert len(observed) == 1 and 0 < observed[0] <= 1 and head.read_bytes() == done
+
+    # A valid legacy writer still uses the existing write gate. A body that
+    # never finishes cannot reach normalization or the transaction.
+    with serving(binary, db, True, dataset=True, auth_policy=policy(1, ("write",)), timeout_ms=300) as url:
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        try:
+            conn.putrequest("POST", path)
+            conn.putheader("Authorization", "Bearer " + tokens["write"])
+            conn.putheader("Content-Type", outer)
+            conn.putheader("Content-Length", str(len(valid)))
+            conn.endheaders(valid[:25])
+            response = conn.getresponse()
+            assert response.status == 504 and json.loads(response.read())["code"] == "timeout"
+        finally:
+            conn.close()
+    assert head.read_bytes() == done
+    # The legacy write token and default-graph selector still work normally.
+    with serving(binary, db, True, dataset=True, auth_policy=policy(1, ("write",))) as url:
+        send(url, 204, target="/v1/data?default",
+             body=batch([("application/n-triples", b'<urn:default:extra> <urn:p> <urn:o> .')]))
+    assert export("DEFAULT") == b"<urn:default:extra> <urn:p> <urn:o> .\n"
+    assert export(uri_b) == protected[uri_b]
+    # This uses the same bounded worker and admission policy as existing DATA writes.
+    with serving(binary, db, True, dataset=True, auth_policy=policy(2, ("write", "read")),
+                 dataset_bounded_data_writes=True) as url:
+        send(url, 204, body=batch([("text/turtle", b'<urn:bounded:extra> <urn:p> <urn:o> .')]))
+    assert b"<urn:bounded:extra> <urn:p> <urn:o> ." in export(uri_a)
+    assert export(uri_b) == protected[uri_b]
+    print("Multipart Graph Store atomically merges bounded documents and preserves graph and blank-node scope")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -3283,4 +3462,5 @@ if __name__ == "__main__":
         graph_catalog_sdk_bad_responses()
         neighborhood_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
+        graph_store_multipart(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

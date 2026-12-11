@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support bounded multipart Graph Store POST for one explicit target, with
+  Turtle and N-Triples through the optional RDF profile. All parts are
+  normalized before submitting one update; credential scope is unchanged.
+
 ## 0.6.0
 
 Add narrowly scoped local credentials for a named graph. Download, ASK/SELECT,

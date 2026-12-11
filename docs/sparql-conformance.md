@@ -72,14 +72,16 @@ bulk endpoint or bounded managed-dataset execution.
 
 ## Graph Store Protocol (L2)
 
-`tests/w3c_graph_store.py` runs 7 of 9 sequences (19 HTTP requests) in
+`tests/w3c_graph_store.py` runs 8 of 9 sequences (23 HTTP requests) in
 `graph-store-protocol/manifest-indirect.ttl` from the same pinned W3C
 revision. Checks compare HTTP statuses, RDF graphs up to blank-node
 renaming, empty HEAD responses, and one-pass percent decoding of graph
-IRIs. The excluded sequences require multipart merge or server-generated
+IRIs. The newly covered multipart sequence merges two Turtle documents into
+the selected graph. Additional regression tests cover independent blank nodes,
+malformed batches, admission limits, refusal without RDFLib, and existing
+write permissions. The remaining excluded sequence requires server-generated
 graph IRIs. The separate direct-identification manifest is not applicable
-to the query-parameter-only endpoint. These are explicit scope limits,
-not passing test cases.
+to the query-parameter-only endpoint. These exclusions are not passing cases.
 
 ## SPARQL HTTP Protocol (L2)
 

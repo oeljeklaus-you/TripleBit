@@ -20,7 +20,6 @@ CNT = Namespace("http://www.w3.org/2011/content#")
 STATUS = {"OK": 200, "Created": 201, "Accepted": 202, "NoContent": 204, "NotFound": 404}
 EXCLUDED = {
     "post_get_new_graph": "POST to an unnamed target does not allocate a graph IRI",
-    "post_get_post_get_indirect": "multipart graph merge is not implemented",
 }
 
 
@@ -90,7 +89,7 @@ def check(binary, manifest):
                 requests += request_sequence(graph, entry, endpoint)
             print(f"{name}: passed")
             passed += 1
-        assert excluded == set(EXCLUDED) and passed == 7
+        assert excluded == set(EXCLUDED) and passed == 8
         print(f"{passed} Graph Store sequences passed across {requests} requests")
 
 
