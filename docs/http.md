@@ -138,10 +138,19 @@ named graphs are supplied, the default graph is empty; if only default
 sources are supplied, no named graphs are visible. Without selectors the
 query behaves as before. Malformed selectors return 400 `dataset_parameters`;
 an unregistered name returns 400 `unregistered_dataset_graph`.
-A standalone snapshot or update cannot use these protocol selectors, and
-`using-graph-uri`/`using-named-graph-uri` still return 400
-`unsupported_dataset` without executing an update. Unknown extensions
-such as RDF4J's inference hint do not enable extra behavior.
+A standalone snapshot cannot use protocol dataset selectors, and updates
+cannot use the query-side names. An already enabled managed update may
+instead supply `using-graph-uri` and `using-named-graph-uri` in a direct
+POST URL or an update form body. These parameters select
+only the read dataset for `WHERE`. They do not replace write targets,
+grant write access, or change graph-management operations. Each source
+must be registered when `WHERE` runs; this includes a graph staged by
+earlier operations in the same transaction. Sources are not fetched.
+Mixing protocol selectors with any update's textual `WITH`, `USING`
+or `USING NAMED` returns 400 `dataset_conflict` before staging edits.
+If a selected graph is unavailable when matching, the whole request
+rolls back. Unknown extensions such as RDF4J's inference hint do not
+enable extra behavior.
 
 For requests with relative IRIs in their SPARQL, the operator may set
 `--service-base https://graph.example.test/catalog/` when starting

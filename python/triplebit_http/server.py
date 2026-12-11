@@ -43,6 +43,8 @@ def engine_problem(message):
         return Problem(504, "timeout", "query exceeded its time budget")
     if message == "unregistered protocol dataset graph":
         return Problem(400, "unregistered_dataset_graph", "dataset selection requires locally registered graphs")
+    if message == "protocol update selectors conflict with WITH or USING":
+        return Problem(400, "dataset_conflict", message)
     if message == "HTTP result exceeds 16 MiB":
         return Problem(413, "result_too_large", "result exceeds 16 MiB")
     if "budget exceeded" in message or "exceeds its parser workspace" in message:
@@ -91,13 +93,12 @@ def parse_protocol_parameters(text):
         raise Problem(400, "encoding", "expected UTF-8 in request parameters") from None
     except ValueError:
         raise Problem(400, "protocol_parameters", "invalid protocol parameters") from None
-    if any(name in _UPDATE_DATASET_PARAMETERS for name, _ in parameters):
-        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
     return ([(name, value) for name, value in parameters if name in ("query", "update")],
-            [(name, value) for name, value in parameters if name in _QUERY_DATASET_PARAMETERS])
+            [(name, value) for name, value in parameters if name in _QUERY_DATASET_PARAMETERS],
+            [(name, value) for name, value in parameters if name in _UPDATE_DATASET_PARAMETERS])
 
 
-def scoped_query_frame(selectors, body):
+def scoped_protocol_frame(selectors, body):
     if len(selectors) > _MAX_QUERY_GRAPHS:
         raise Problem(400, "dataset_parameters", "expected at most 16 graph selectors")
     defaults, named = {}, {}
@@ -107,7 +108,7 @@ def scoped_query_frame(selectors, body):
         if (len(encoded) > 2048 or not _IRI_SCHEME.match(value)
                 or any(c.isspace() or ord(c) <= 32 or ord(c) == 127 or c in _IRI_FORBIDDEN for c in value)):
             raise Problem(400, "dataset_parameters", "expected an absolute graph IRI up to 2048 bytes")
-        (defaults if key == "default-graph-uri" else named)[encoded] = None
+        (defaults if key in ("default-graph-uri", "using-graph-uri") else named)[encoded] = None
     frame = (f"{len(defaults)} {len(named)}\n".encode("ascii")
              + b"".join(iri + b"\n" for iri in (*defaults, *named)) + body)
     if len(frame) > MAX_REQUEST_BYTES:
@@ -713,6 +714,8 @@ class Endpoint(HTTPServer):
     def _dispatch(self, update, body, output, control, scoped):
         if update:
             with self._writers:
+                if scoped:
+                    return self._execute(True, body, output, None, scoped=True)
                 return self._execute(update, body, output, None)
         if control is not None:
             control.start()
@@ -738,7 +741,7 @@ class Endpoint(HTTPServer):
         if control is not None:
             control.attach(child)
         try:
-            opcode = b"U" if update else (b"D" if scoped else b"Q")
+            opcode = (b"W" if scoped else b"U") if update else (b"D" if scoped else b"Q")
             child.stdin.write(opcode + b" " + str(len(body)).encode() + b"\n")
             child.stdin.write(body)
             child.stdin.flush()
@@ -1009,17 +1012,17 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def sparql_execute(self, update, body, selectors=()):
-        if selectors and (update or not self.server.dataset):
-            raise Problem(400, "unsupported_dataset", "protocol selection is only supported for managed reads")
+        if selectors and not self.server.dataset:
+            raise Problem(400, "unsupported_dataset", "protocol selection requires a managed dataset")
         body = self.server.with_service_base(body)
         if selectors:
-            body = scoped_query_frame(selectors, body)
+            body = scoped_protocol_frame(selectors, body)
         query_id = self.headers.get("X-TripleBit-Query-ID")
         if not update and query_id is None:
             query_id = uuid4().hex
         with tempfile.TemporaryFile() as output:
             if selectors:
-                media = self.server.execute(False, body, output, query_id, scoped=True)
+                media = self.server.execute(update, body, output, query_id, scoped=True)
             else:
                 media = self.server.execute(update, body, output, query_id)
             status = 204 if update else 200
@@ -1088,7 +1091,9 @@ class Handler(BaseHTTPRequestHandler):
             started, status, admitted = time.monotonic(), 500, False
             try:
                 self.check_origin()
-                operations, selectors = parse_protocol_parameters(parsed.query)
+                operations, selectors, using = parse_protocol_parameters(parsed.query)
+                if using:
+                    raise Problem(400, "unsupported_dataset", "USING selectors require a SPARQL update")
                 if len(operations) != 1 or operations[0][0] != "query" or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query parameter for GET")
                 admitted = self.server.admission.acquire(blocking=False)
@@ -1237,7 +1242,7 @@ class Handler(BaseHTTPRequestHandler):
             self.check_origin()
             if parsed.path != "/v1/sparql":
                 raise Problem(404, "not_found", "unknown endpoint")
-            operations, selectors = parse_protocol_parameters(parsed.query)
+            operations, selectors, using = parse_protocol_parameters(parsed.query)
             if operations:
                 raise Problem(400, "protocol_parameters", "POST operation must be in the request body")
             media = self.headers.get_content_type()
@@ -1248,9 +1253,12 @@ class Handler(BaseHTTPRequestHandler):
             if charset not in (None, "utf-8", "utf8"):
                 raise Problem(400, "encoding", "expected UTF-8")
             update = None if form else media == "application/sparql-update"
+            if using and not update:
+                raise Problem(400, "unsupported_dataset", "USING selectors must accompany a direct update or be in its form body")
             if update:
-                if selectors:
-                    raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
+                if selectors or (using and not self.server.dataset):
+                    raise Problem(400, "unsupported_dataset", "updates use USING selectors on a managed dataset only")
+                selectors = using
                 if not self.server.updates:
                     raise Problem(403, "read_only", "updates are disabled")
                 writer = self.server.admit_writer()
@@ -1264,17 +1272,20 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
             if form:
-                operations, body_selectors = parse_protocol_parameters(text)
+                operations, body_selectors, body_using = parse_protocol_parameters(text)
                 if len(operations) != 1 or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
                 update = operations[0][0] == "update"
                 if update:
-                    if selectors or body_selectors:
-                        raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
+                    if selectors or body_selectors or (body_using and not self.server.dataset):
+                        raise Problem(400, "unsupported_dataset", "updates use USING selectors on a managed dataset only")
+                    selectors = body_using
                     if not self.server.updates:
                         raise Problem(403, "read_only", "updates are disabled")
                     writer = self.server.admit_writer()
                 else:
+                    if body_using:
+                        raise Problem(400, "unsupported_dataset", "USING selectors require a SPARQL update")
                     # Accept URL-only graph selectors for clients following
                     # the W3C query_post_form fixture. Never silently merge
                     # two sources (which could broaden the selected dataset).

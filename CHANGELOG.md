@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Scope managed SPARQL update WHERE clauses with local USING selectors;
+  preserve write targets and reject conflicting textual clauses atomically.
+
 - Allow an explicit SPARQL service base for local relative-IRI resolution
   without deriving it from request headers or accessing that address.
 

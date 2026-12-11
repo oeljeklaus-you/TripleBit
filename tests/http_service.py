@@ -728,6 +728,78 @@ def sparql_protocol_datasets(binary, directory):
     print("Python SDK scoped queries and cancellation passed")
 
 
+def sparql_protocol_update_datasets(binary, directory):
+    from triplebit_http import Client
+    db = directory / "protocol-update-dataset"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    seed = b"""INSERT DATA {
+      <urn:default> <urn:p> <urn:o> .
+      GRAPH <urn:one> { <urn:one> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+      GRAPH <urn:two> { <urn:two> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+      GRAPH <urn:hidden> { <urn:hidden> <urn:p> <urn:o> }
+    }"""
+    subprocess.run([binary, "dataset-update", db, "-"], input=seed, check=True)
+    default = "using-graph-uri"
+    named = "using-named-graph-uri"
+
+    def update(url, sparql, selectors, *, form=False, in_url=(), expected=None):
+        headers = {"Content-Type": ("application/x-www-form-urlencoded" if form else "application/sparql-update")}
+        url += "/v1/sparql"
+        if form:
+            body = urlencode([("update", sparql), *selectors]).encode()
+            if in_url:
+                url += "?" + urlencode(in_url)
+        else:
+            body = sparql.encode()
+            url += "?" + urlencode(selectors)
+        try:
+            with urlopen(Request(url, data=body, headers=headers), timeout=10) as response:
+                assert expected is None and response.status == 204 and response.read() == b"", expected
+        except HTTPError as error:
+            with error:
+                assert (error.code, json.load(error)["code"]) == expected
+
+    def version():
+        return json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"]
+
+    update_default = """INSERT { GRAPH <urn:write> { ?s <urn:matched> <urn:o> } }
+        WHERE { ?s <urn:p> <urn:o> }"""
+    before = version()
+    with serving(binary, db, False, dataset=True) as url:
+        update(url, update_default, [(default, "urn:one")], expected=(403, "read_only"))
+        update(url, update_default, [(default, "urn:one")], form=True, expected=(403, "read_only"))
+    assert version() == before
+
+    with serving(binary, db, True, dataset=True) as url:
+        client = Client(url)
+        update(url, update_default, [(default, "urn:one"), (default, "urn:two"), (default, "urn:one")])
+        found = client.query("SELECT ?s { GRAPH <urn:write> { ?s <urn:matched> <urn:o> } } ORDER BY ?s")
+        assert found.rows == (("<urn:one>",), ("<urn:shared>",), ("<urn:two>",))
+        ordered = """INSERT DATA { GRAPH <urn:created> { <urn:staged> <urn:p> <urn:o> } };
+            INSERT { GRAPH <urn:write> { ?s <urn:stagedMatch> ?g } }
+            WHERE { GRAPH ?g { ?s <urn:p> <urn:o> } }"""
+        update(url, ordered, [(named, "urn:created"), (named, "urn:two")], form=True)
+        matches = client.query("SELECT ?s ?g { GRAPH <urn:write> { ?s <urn:stagedMatch> ?g } } ORDER BY ?s")
+        assert matches.rows == (("<urn:shared>", "<urn:two>"), ("<urn:staged>", "<urn:created>"),
+                                ("<urn:two>", "<urn:two>"))
+        before = version()
+        stages_one = "INSERT DATA { GRAPH <urn:rollback> { <urn:x> <urn:p> <urn:o> } }; "
+        for clause in ("WITH <urn:one> ", ""):
+            text = stages_one + f"{clause}INSERT {{ ?s <urn:x> <urn:o> }} "
+            text += ("USING NAMED <urn:one> " if not clause else "") + "WHERE { ?s <urn:p> <urn:o> }"
+            update(url, text, [(named, "urn:two")], expected=(400, "dataset_conflict"))
+        update(url, stages_one + update_default, [(default, "https://example.test/unregistered")],
+               expected=(400, "unregistered_dataset_graph"))
+        update(url, update_default, [(default, "urn:one")] * 17, expected=(400, "dataset_parameters"))
+        update(url, update_default, [(default, "relative")], expected=(400, "dataset_parameters"))
+        update(url, update_default, [(default, "urn:one")], form=True, in_url=[(named, "urn:two")],
+               expected=(400, "unsupported_dataset"))
+        update(url, update_default, [("default-graph-uri", "urn:one")], expected=(400, "unsupported_dataset"))
+        assert version() == before and client.query("ASK { GRAPH <urn:rollback> {} }") is False
+        assert client.query("ASK { GRAPH <urn:one> { <urn:one> <urn:p> <urn:o> } }") is True
+    print("SPARQL protocol update scopes WHERE to local graphs and preserves atomic rollback")
+
+
 def scoped_protocol_opens_selected_sources(binary, directory):
     """Remove unrelated fixture files to prove which graph payloads a read opens."""
     from triplebit_http import Client, Table
@@ -2029,6 +2101,7 @@ if __name__ == "__main__":
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
         sparql_service_base(args.binary.resolve(), Path(temp))
         sparql_protocol_datasets(args.binary.resolve(), Path(temp))
+        sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))

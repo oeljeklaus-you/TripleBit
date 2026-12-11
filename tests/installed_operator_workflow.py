@@ -8,6 +8,7 @@ import selectors
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -113,6 +114,16 @@ def workflow(binary, launcher, root):
             with urlopen(request, timeout=5) as scoped:
                 assert scoped.status == 200 and json.load(scoped)["boolean"] is True
             print("Installed form client selects locally registered graphs from the URL")
+            blocked = Request(url + "/v1/sparql?" + urlencode({"using-graph-uri": "urn:links"}),
+                              data=b"DELETE WHERE { ?s ?p ?o }",
+                              headers={"Content-Type": "application/sparql-update"})
+            try:
+                with urlopen(blocked, timeout=5):
+                    raise AssertionError("USING selectors granted write access")
+            except HTTPError as error:
+                with error:
+                    assert error.code == 403 and json.load(error)["code"] == "read_only"
+            print("Installed managed service rejects scoped updates without write permission")
             neighborhood = client.neighborhood("urn:start", all_graphs=True, max_hops=2, version=catalog["version"])
             assert [(edge.hop, edge.neighbor, edge.graph) for edge in neighborhood.edges] == [
                 (1, "<urn:node>", None), (2, '"ready"@en', "<urn:links>")]

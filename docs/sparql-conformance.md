@@ -83,15 +83,15 @@ not passing test cases.
 
 ## SPARQL HTTP Protocol (L2)
 
-[The protocol runner](../tests/w3c_sparql_protocol.py) runs 29 of the 34
+[The protocol runner](../tests/w3c_sparql_protocol.py) runs all 34
 sequences in the pinned W3C `protocol/manifest.ttl`. It sends the original
 HTTP methods, request parameters, media types and body encodings after
 mapping the endpoint path. It checks status classes and parses the expected
 boolean, tabular or RDF response. Covered cases include form and direct POST
 queries and updates, plus rejection of invalid methods, duplicate operations,
 missing or incorrect media types, non-UTF-8 bodies and bad syntax.
-Thirteen sequences run with eager and disk-indexed managed reads, giving
-44 requests across 29 distinct sequences, excluding fixture setup. Six
+Eighteen sequences run with eager and disk-indexed managed reads, giving
+62 requests across 34 distinct sequences, excluding fixture setup. Six
 cases use the pinned N-Triples, and six use a registered empty `data0`
 graph for data-independent ASK, constant SELECT/CONSTRUCT or DESCRIBE
 media checks. Two probes set a fixed `--service-base`: CONSTRUCT emits
@@ -103,9 +103,13 @@ POST, repeated selectors, named-graph scope, and default-graph merging.
 That merge removes duplicate ground triples while keeping blank nodes
 from independently loaded documents distinct even when source labels match.
 
-The five exclusions are not passes: four require update dataset selectors
-and one tests an update dataset selector conflict. The endpoint never
-fetches RDF from selector or configured base IRIs.
+The four update dataset fixtures verify that `WHERE` sees the locally
+selected default or named inputs, including staged graphs created earlier
+in the same request. The fifth verifies the typed dataset conflict error
+for a textual `WITH` clause with protocol selectors. The endpoint never
+fetches RDF from selector or configured base IRIs. This coverage is for
+the pinned protocol manifest, not a claim covering every SPARQL interface,
+external dataset loading, federation, or Graph Store Protocol feature.
 
 ## Cross-engine format checks (L2)
 

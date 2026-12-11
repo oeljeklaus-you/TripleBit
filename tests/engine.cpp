@@ -2400,6 +2400,40 @@ void managed_update_sources() {
     require(read(path / "HEAD") == before, "missing source rolls back earlier graph clears");
 }
 
+void managed_protocol_update_scope() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "scoped-update";
+    Dataset initial(build("<urn:outside> <urn:kind> <urn:old> ."));
+    initial.add_graph("<urn:source>", build("<urn:order> <urn:kind> <urn:old> ."));
+    DatasetStore::create(root, initial);
+
+    auto tx = DatasetStore::begin(root);
+    std::istringstream update("INSERT { GRAPH <urn:result> { ?s <urn:matched> ?v } } WHERE { ?s <urn:kind> ?v }");
+    require(tx.apply_protocol_update(update, {"<urn:source>", "<urn:source>"}, {}).inserted == 1,
+            "protocol update reads only the selected source, deduplicating repeated selectors");
+    require(tx.commit().inserted == 1, "protocol selection does not replace the template write target");
+    const auto saved = DatasetStore::open(root);
+    require(saved.ask(parse("ASK { GRAPH <urn:result> { <urn:order> <urn:matched> <urn:old> } }")) &&
+            !saved.ask(parse("ASK { GRAPH <urn:result> { <urn:outside> <urn:matched> <urn:old> } }")),
+            "reopened dataset uses only the chosen read scope");
+
+    const auto before = read(root / "HEAD");
+    auto conflict = DatasetStore::begin(root);
+    std::istringstream conflicting("CLEAR ALL; WITH <urn:source> INSERT { ?s <urn:new> ?v } WHERE { ?s <urn:kind> ?v }");
+    require_error<std::invalid_argument>([&] { conflict.apply_protocol_update(conflicting, {}, {"<urn:source>"}); },
+                                         "protocol selection and WITH conflict");
+    require_error<std::logic_error>([&] { conflict.commit(); }, "protocol conflict closes the transaction");
+    auto missing = DatasetStore::begin(root);
+    std::istringstream absent("CLEAR ALL; INSERT { ?s <urn:new> ?v } WHERE { ?s <urn:kind> ?v }");
+    require_error<std::invalid_argument>([&] { missing.apply_protocol_update(absent, {"<urn:missing>"}, {}); },
+                                         "missing selected source aborts earlier edits");
+    require_error<std::logic_error>([&] { missing.commit(); }, "missing source closes the transaction");
+    require(read(root / "HEAD") == before, "rejected scoped updates never publish edits");
+    std::cout << "Managed protocol update isolates WHERE sources and rolls back rejected requests\n";
+}
+
 void managed_dataset_vacuum() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -5369,6 +5403,7 @@ int main(int argc, char** argv) {
         managed_dataset_transactions();
         managed_parallel_graph_edits();
         managed_dataset_sparql_updates();
+        managed_protocol_update_scope();
         managed_update_sources();
         managed_multi_target_templates();
         managed_named_where();

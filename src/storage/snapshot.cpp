@@ -6,6 +6,7 @@
 #include "recovery_test.hpp"
 #include "managed_write_probe.hpp"
 #include "rdf/rdf_value.hpp"
+#include "sparql/iri_reference.hpp"
 #include "sparql/syntax.hpp"
 
 #include <algorithm>
@@ -3901,10 +3902,46 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
 }
 
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request, const LoadSource& load) {
+    return apply_sparql_impl(request, load, {}, {});
+}
+
+Store::UpdateResult DatasetStore::Transaction::apply_protocol_update(
+    std::istream& request, const std::vector<std::string>& defaults, const std::vector<std::string>& named) {
+    return apply_sparql_impl(request, {}, defaults, named);
+}
+
+Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
+    std::istream& request, const LoadSource& load,
+    const std::vector<std::string>& defaults, const std::vector<std::string>& selected_named) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         if (state_->graph_edits) throw std::logic_error("graph edit transaction does not allow SPARQL");
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
+        const bool scoped = !defaults.empty() || !selected_named.empty();
+        std::vector<std::string> protocol_defaults, protocol_named;
+        if (scoped) {
+            constexpr std::size_t max_sources = 16;
+            if (defaults.size() > max_sources || selected_named.size() > max_sources - defaults.size())
+                throw std::invalid_argument("expected at most 16 protocol dataset graph selectors");
+            // A conflict anywhere in the request fails before any operation
+            // can be staged, including preceding graph-management commands.
+            for (const auto& op : operations) {
+                if (op.action == detail::UpdateOperation::Action::Modify &&
+                    (!op.read_graph.empty() || (op.where && op.where->has_dataset_clause())))
+                    throw std::invalid_argument("protocol update selectors conflict with WITH or USING");
+            }
+            const auto resolve = [&](const auto& input, auto& output) {
+                for (const auto& raw : input) {
+                    const auto name = detail::graph_name(raw);
+                    if (name.empty() || name.size() > 2050 ||
+                        detail::iri_scheme(std::string_view(name).substr(1, name.size() - 2)).empty())
+                        throw std::invalid_argument("invalid protocol dataset frame");
+                    if (std::find(output.begin(), output.end(), name) == output.end()) output.push_back(name);
+                }
+            };
+            resolve(defaults, protocol_defaults);
+            resolve(selected_named, protocol_named);
+        }
         const auto before = state_->result;
         const auto execute = [&](const detail::UpdateOperation& op, const Store* document = nullptr) {
             std::vector<std::string_view> named;
@@ -3929,8 +3966,10 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                     Dataset sources(Store{});
                     const auto include = [&](const std::string& name) {
                         if (sources.named_.contains(name)) return;
-                        if (!state_->head.graphs.contains(name))
+                        if (!state_->head.graphs.contains(name)) {
+                            if (scoped) throw std::invalid_argument("unregistered protocol dataset graph");
                             throw std::invalid_argument("unknown dataset source graph: " + name);
+                        }
                         sources.add_graph(name, graph_view(name));
                     };
                     for (const auto& name : query.from_graphs) include(name);
@@ -4031,7 +4070,18 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& reques
                 if (op.silent) continue;
                 throw std::invalid_argument("unknown dataset graph: " + op.read_graph);
             }
-            execute(op);
+            if (scoped && op.action == Action::Modify && op.where) {
+                // Do not touch write targets or management operations.
+                // References see staged changes in the same transaction.
+                op.where->from_graphs = protocol_defaults;
+                op.where->from_named = protocol_named;
+                op.reads_named = false;
+                execute(op);
+                op.where->from_graphs.clear();
+                op.where->from_named.clear();
+            } else {
+                execute(op);
+            }
         }
         return {state_->result.deleted - before.deleted, state_->result.inserted - before.inserted};
     } catch (...) {

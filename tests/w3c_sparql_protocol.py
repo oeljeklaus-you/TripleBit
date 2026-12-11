@@ -40,12 +40,9 @@ BASE_CASES = {"query_content_type_construct", "update_base_uri"}
 DATA0 = "http://kasei.us/2009/09/sparql/data/data0.rdf"
 RDF_RESULTS = {"application/rdf+xml": "xml", "text/turtle": "turtle", "application/n-triples": "nt"}
 RESULTS_NS = "{http://www.w3.org/2005/sparql-results#}"
-EXCLUDED = {
-    **dict.fromkeys((
-        "update_dataset_default_graph",
-        "update_dataset_default_graphs", "update_dataset_named_graphs", "update_dataset_full",
-    ), "protocol dataset selectors are not supported for updates"),
-    "bad_update_dataset_conflict": "the dataset parameter is rejected before conflict validation",
+SCOPED_UPDATES = {
+    "update_dataset_default_graph", "update_dataset_default_graphs",
+    "update_dataset_named_graphs", "update_dataset_full", "bad_update_dataset_conflict",
 }
 UT = Namespace("http://www.w3.org/2009/sparql/tests/test-update#")
 
@@ -106,6 +103,8 @@ def request_sequence(fixture, entry, endpoint):
         allowed = {STATUS_CLASSES[str(value).rsplit("#", 1)[1]]
                    for value in fixture.objects(expected, MF.expectedStatusClass)}
         assert response.status // 100 in allowed, (entry, response.status, allowed, payload[:300])
+        if str(entry).endswith("#bad_update_dataset_conflict"):
+            assert response.status == 400 and json.loads(payload)["code"] == "dataset_conflict"
         expected_format = fixture.value(expected, MF.expectedFormat, any=False)
         if expected_format is not None:
             kind = str(expected_format)
@@ -164,13 +163,9 @@ def check(binary, manifest):
     entries = list(fixture.items(fixture.value(root, MF.entries, any=False)))
     assert len(entries) == 34
     with tempfile.TemporaryDirectory() as tmp:
-        requests, passed, excluded, scoped = 0, 0, set(), set()
+        requests, passed, scoped = 0, 0, set()
         for entry in entries:
             name = str(entry).rsplit("#", 1)[1]
-            if name in EXCLUDED:
-                print(f"{name}: excluded: {EXCLUDED[name]}")
-                excluded.add(name)
-                continue
             assert not list(fixture.objects(entry, UT.data)), entry
             numbers = LOCAL_QUERY_DATASETS.get(name)
             empty_graph = name in EMPTY_QUERY_DATASETS
@@ -178,7 +173,7 @@ def check(binary, manifest):
             use_base = name in BASE_CASES
             if not numbers:
                 assert not list(fixture.objects(entry, UT.graphData)), entry
-            if local_graphs or use_base:
+            if local_graphs or use_base or name in SCOPED_UPDATES:
                 scoped.add(name)
             for disk in ((False, True) if name in scoped else (False,)):
                 mode = "disk" if disk else "eager"
@@ -198,8 +193,8 @@ def check(binary, manifest):
                                                     f"<{SERVICE_BASE}test> <http://example.org/protocol-base-test/> ."]
                 print(f"{name} ({mode}): passed")
             passed += 1
-        assert excluded == set(EXCLUDED) and scoped == set(LOCAL_QUERY_DATASETS) | EMPTY_QUERY_DATASETS | BASE_CASES
-        assert passed == 29 and requests == 44
+        assert scoped == set(LOCAL_QUERY_DATASETS) | EMPTY_QUERY_DATASETS | BASE_CASES | SCOPED_UPDATES
+        assert passed == 34 and requests == 62
         print(f"{passed} SPARQL Protocol sequences passed across {requests} requests ({len(scoped)} on eager and disk)")
 
 

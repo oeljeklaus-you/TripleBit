@@ -1308,7 +1308,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
-        if (header.size() < 3 || header[1] != ' ' || (header[0] != 'Q' && header[0] != 'U' && header[0] != 'D'))
+        if (header.size() < 3 || header[1] != ' ' || std::string_view("QUDW").find(header[0]) == std::string_view::npos)
             throw std::runtime_error("invalid worker frame");
         const auto length = std::string_view(header).substr(2);
         const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024, "invalid worker request size");
@@ -1318,10 +1318,15 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             std::istringstream request(std::move(body));
             std::string output;
             ProtocolResult result{"-", 0, 0};
-            if (header[0] == 'U') {
+            if (header[0] == 'U' || header[0] == 'W') {
+                const bool scoped = header[0] == 'W';
+                if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
                 if (managed) {
+                    std::optional<ProtocolDataset> selection;
+                    if (scoped) selection.emplace(request);
                     auto tx = triplebit::DatasetStore::begin(path);
-                    tx.apply_sparql(request);
+                    if (selection) tx.apply_protocol_update(request, selection->defaults, selection->named);
+                    else tx.apply_sparql(request);
                     tx.commit();
                 } else {
                     triplebit::Store::sparql_update(path, request, options.memory);

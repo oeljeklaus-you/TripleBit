@@ -732,6 +732,11 @@ public:
     using LoadSource = std::function<Store(std::string_view)>;
     Store::UpdateResult apply_sparql(std::istream& request);
     Store::UpdateResult apply_sparql(std::istream& request, const LoadSource& load);
+    // URI selectors supply the WHERE read dataset only. Each source
+    // must be registered when WHERE runs (including earlier staged edits).
+    // The request never receives a LOAD resolver.
+    Store::UpdateResult apply_protocol_update(std::istream& request, const std::vector<std::string>& defaults,
+                                             const std::vector<std::string>& named);
     Dataset view() const;
     Store::UpdateResult commit();
     // Validate one staged data graph against a separate, unchanged shapes
@@ -743,6 +748,9 @@ public:
 private:
     friend class DatasetStore;
     Store::UpdateResult commit_impl(bool require_current_catalog);
+    Store::UpdateResult apply_sparql_impl(std::istream& request, const LoadSource& load,
+                                          const std::vector<std::string>& defaults,
+                                          const std::vector<std::string>& named);
     std::uint64_t apply_triples(std::string_view graph, std::istream& triples, Store::Edit edit, bool dataset_terms);
     Store graph_view(const std::string& name) const;
     struct State;

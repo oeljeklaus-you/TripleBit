@@ -71,13 +71,17 @@ graph. The legacy default and HTTP limits are unchanged.
 
 Managed [SPARQL HTTP queries](http.md#protocol-v1) can now select registered
 default and named graphs through protocol parameters. The local read path
-does not fetch IRIs; update-side selectors and standalone mode remain excluded.
+does not fetch IRIs; standalone mode remains excluded. The managed
+update path uses [typed local USING selectors](http.md#protocol-v1) for
+WHERE only, without granting server write access.
 Eleven [pinned W3C examples](sparql-conformance.md#sparql-http-protocol-l2)
 exercise graph selection with eager and disk readers. A form query also
 accepts compatibility selectors entirely in the URL, but never merges
 them with body selectors. Two additional [protocol cases](sparql-conformance.md#sparql-http-protocol-l2)
 check an explicitly configured HTTP(S) base for relative IRIs in query and
-update operations, not derived from request headers. The HTTP regression also checks that merging
+update operations, not derived from request headers. The same pinned
+suite now exercises local update selectors and the required textual
+clause conflict. External dataset loading remains unsupported. The HTTP regression also checks that merging
 separate source documents does not conflate their blank nodes.
 The [Python SDK](http.md#protocol-v1) and [Java SDK](../sdk/java/README.md#query-with-an-explicit-graph-scope)
 accept scoped read options without requiring callers to construct an HTTP URL.
