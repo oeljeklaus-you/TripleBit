@@ -73,8 +73,12 @@ class AuthPolicy:
         return self.version == 4
 
     @property
+    def graph_append_only(self) -> bool:
+        return self.version == 5
+
+    @property
     def graph_scoped(self) -> bool:
-        return self.graph_export_only or self.graph_query_only
+        return self.graph_export_only or self.graph_query_only or self.graph_append_only
 
     @property
     def audit_version(self) -> int:
@@ -102,7 +106,7 @@ class AuthPolicy:
                 raise ValueError
             data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
             if (type(data) is not dict or set(data) != {"version", "tokens"}
-                    or type(data["version"]) is not int or data["version"] not in (1, 2, 3, 4)
+                    or type(data["version"]) is not int or data["version"] not in (1, 2, 3, 4, 5)
                     or type(data["tokens"]) is not list or not 1 <= len(data["tokens"]) <= _TOKEN_LIMIT):
                 raise ValueError
             version = data["version"]
@@ -135,7 +139,8 @@ class AuthPolicy:
                 if version >= 3:
                     graph_iri = entry["graph_iri"]
                     # Graph-scoped profiles have no broad roles or fallback.
-                    if role != "read" or not valid_export_graph_iri(graph_iri):
+                    expected_role = "write" if version == 5 else "read"
+                    if role != expected_role or not valid_export_graph_iri(graph_iri):
                         raise ValueError
                 credentials[key] = Credential(role, principal_id, graph_iri)
             return cls(version, tuple(credentials.items()))

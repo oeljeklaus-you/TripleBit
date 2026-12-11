@@ -3048,6 +3048,172 @@ def bounded_managed_data_writes(binary, directory):
     print("Opt-in bounded managed DATA checks credentials and reopens exact RDF")
 
 
+def api_graph_scoped_append(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.server import GRAPH_APPEND_ROUTE
+
+    work = (root / "scoped-append").resolve()
+    work.mkdir(mode=0o700)
+    db = work / "dataset"
+    subprocess.run([binary, "dataset-create", db], check=True, capture_output=True)
+    default_snapshot, = db.glob("graph-*.tb")
+    graphs_before = set(db.glob("graph-*.tb"))
+    subprocess.run([binary, "dataset-update", db, "-"], input=b"CREATE GRAPH <urn:append:beta>",
+                   check=True, capture_output=True)
+    beta_snapshot, = set(db.glob("graph-*.tb")) - graphs_before
+    subprocess.run([binary, "dataset-update", db, "-"], input=b"CREATE GRAPH <urn:append:alpha>",
+                   check=True, capture_output=True)
+    names = {k: f"urn:append:{k}" for k in ("alpha", "beta", "missing")}
+    tokens = {k: secrets.token_urlsafe(32) for k in names}
+    rows = [{"role": "write", "principal_id": f"append-writer-{k}", "graph_iri": iri,
+             "sha256": hashlib.sha256(tokens[k].encode("ascii")).hexdigest()} for k, iri in names.items()]
+    config = work / "credentials.json"
+    config.touch(mode=0o600)
+    for invalid in ({**rows[0], "role": "read"}, {**rows[0], "graph_iri": "DEFAULT"}):
+        config.write_text(json.dumps({"version": 5, "tokens": [invalid]}), encoding="ascii")
+        try:
+            AuthPolicy.load(config)
+        except ValueError as error:
+            assert str(error) == "invalid API credentials configuration"
+        else:
+            raise AssertionError("append profile accepted a broader role or unbound graph")
+    config.write_text(json.dumps({"version": 5, "tokens": rows}), encoding="ascii")
+    policy = AuthPolicy.load(config)
+    assert policy.graph_append_only and policy.audit_version == 2
+    data_a = b'<urn:a> <urn:p> "ground fixture alpha" .\n'
+    data_b = b'<urn:b> <urn:p> "ground fixture beta" .\n'
+    media = {"Content-Type": "application/n-triples", "X-Principal-ID": "caller-not-authoritative"}
+    head_path = db / "HEAD"
+
+    def request(url, expected_status, expected, key=None, payload=data_a, path=GRAPH_APPEND_ROUTE,
+                method="POST", headers=media):
+        wire = dict(headers)
+        if key:
+            wire["Authorization"] = "Bearer " + tokens[key]
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        try:
+            conn.request(method, path, body=payload, headers=wire)
+            reply = conn.getresponse()
+            response = reply.read()
+            assert reply.status == expected_status, (reply.status, expected_status, response)
+            assert reply.getheader("Cache-Control") == "no-store"
+            assert not any(v.encode() in response for v in (*tokens.values(), *names.values()))
+            obj = json.loads(response)
+            if isinstance(expected, str):
+                assert obj["code"] == expected, obj
+            else:
+                assert obj == expected, obj
+        finally:
+            conn.close()
+
+    def export(iri):
+        return subprocess.check_output([binary, "dataset-export", db, "turtle", "--graph", iri,
+                                        "--graph-memory-mib", "1"])
+
+    initial = head_path.read_bytes()
+    # The dedicated route is not enabled by an existing credential mode,
+    # including the legacy roles allowed to perform ordinary updates.
+    for version in (1, 2, 3, 4):
+        old_row = {"role": "write" if version <= 2 else "read", "sha256": rows[0]["sha256"]}
+        if version >= 2:
+            old_row["principal_id"] = "legacy-fixture"
+        if version >= 3:
+            old_row["graph_iri"] = names["alpha"]
+        config.write_text(json.dumps({"version": version, "tokens": [old_row]}), encoding="ascii")
+        with serving(binary, db, version <= 2, dataset=True, auth_policy=AuthPolicy.load(config)) as url:
+            conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+            try:
+                conn.request("POST", GRAPH_APPEND_ROUTE, body=data_a,
+                             headers={**media, "Authorization": "Bearer " + tokens["alpha"]})
+                reply = conn.getresponse()
+                status, code = (404, "not_found") if version <= 2 else (403, "forbidden")
+                assert reply.status == status and json.loads(reply.read())["code"] == code
+            finally:
+                conn.close()
+    assert head_path.read_bytes() == initial
+    journal = work / "append.jsonl"
+    access_log = StringIO()
+    with redirect_stderr(access_log), AuthorizationAudit(journal, version=2) as audit, serving(
+            binary, db, True, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+        request(url, 401, "unauthenticated")
+        request(url, 200, {"status": "alive"}, path="/v1/live", method="GET", payload=None, headers={})
+        for alternate in (GRAPH_APPEND_ROUTE + "?graph=urn:append:beta", "/v1/sparql", "/v1/data",
+                          "/v1/query-graph", "/v1/export-graph", "/v1/metrics"):
+            request(url, 403, "forbidden", "alpha", path=alternate)
+        request(url, 415, "content_type", "alpha", headers={"Content-Type": "text/turtle"})
+        request(url, 415, "content_type", "alpha", headers={**media, "Content-Encoding": "gzip"})
+        request(url, 413, "request_too_large", "alpha", payload=b"#" * (64 * 1024 + 1))
+        request(url, 400, "encoding", "alpha", payload=b"\xff")
+        for invalid in (b"_:local <urn:p> <urn:o> .", b"<urn:s> <urn:p> <urn:o> <urn:other> ."):
+            request(url, 400, "invalid_ground_batch", "alpha", payload=invalid)
+        request(url, 503, "append_outcome_unknown", "missing")
+        assert head_path.read_bytes() == initial
+
+        held_files = [(p, p.with_suffix(".withheld")) for p in (default_snapshot, beta_snapshot)]
+        try:
+            for original, held in held_files:
+                original.rename(held)
+            request(url, 200, {"inserted": 1}, "alpha")
+            committed = head_path.read_bytes()
+            request(url, 200, {"inserted": 0}, "alpha")
+            assert head_path.read_bytes() == committed != initial
+        finally:
+            for original, held in held_files:
+                if held.exists():
+                    held.rename(original)
+        request(url, 200, {"inserted": 1}, "beta", payload=data_b)
+        assert export(names["alpha"]) == data_a and export(names["beta"]) == data_b
+        assert export("DEFAULT") == b""
+        committed = head_path.read_bytes()
+        journal.rename(work / "audit-withheld.jsonl")
+        request(url, 503, "audit_unavailable", "alpha", payload=b'<urn:never> <urn:p> <urn:o> .')
+        assert head_path.read_bytes() == committed
+
+    events = (work / "audit-withheld.jsonl").read_text(encoding="ascii")
+    private = (*tokens.values(), *names.values(), "ground fixture", "caller-not-authoritative",
+               *(row["sha256"] for row in rows))
+    assert not any(item in events or item in access_log.getvalue() for item in private)
+    assert "API request status=200" in access_log.getvalue()
+    assert any(event["principal_id"] == "append-writer-beta" and event["decision"] == "allow"
+               for event in map(json.loads, events.splitlines()))
+
+    # This fixture runs the actual native command, then deliberately withholds
+    # only the reply, so a subsequent independent read can establish its fate.
+    wrapper = work / "withhold-ack"
+    native_ack = work / "native-ack"
+    wrapper.write_text("#!/usr/bin/env python3\nimport pathlib, subprocess, sys, time\n"
+                       f"r = subprocess.run([{str(binary)!r}, *sys.argv[1:]], stdout=subprocess.PIPE)\n"
+                       f"if r.returncode == 0: pathlib.Path({str(native_ack)!r}).write_bytes(r.stdout)\n"
+                       "time.sleep(20)\nsys.exit(r.returncode)\n", encoding="utf-8")
+    wrapper.chmod(0o700)
+    late = b'<urn:late> <urn:p> "committed before the missing reply" .\n'
+    with AuthorizationAudit(work / "late.jsonl", version=2) as audit, serving(
+            wrapper, db, True, dataset=True, auth_policy=policy, auth_audit=audit, timeout_ms=2000) as url:
+        request(url, 503, "append_outcome_unknown", "alpha", payload=late)
+        assert native_ack.read_bytes() == b"1\n"
+    after_lost_ack = head_path.read_bytes()
+    assert after_lost_ack != committed and late in export(names["alpha"])
+    with AuthorizationAudit(work / "retry.jsonl", version=2) as audit, serving(
+            binary, db, True, dataset=True, auth_policy=policy, auth_audit=audit, timeout_ms=2000) as url:
+        request(url, 200, {"inserted": 0}, "alpha", payload=late)
+        # Supply a complete header but an incomplete body; no worker is
+        # admitted for native execution until all declared bytes arrive.
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        try:
+            conn.putrequest("POST", GRAPH_APPEND_ROUTE)
+            conn.putheader("Content-Type", "application/n-triples")
+            conn.putheader("Authorization", "Bearer " + tokens["alpha"])
+            conn.putheader("Content-Length", "50")
+            conn.endheaders(b"<")
+            response = conn.getresponse()
+            assert response.status == 504 and json.loads(response.read())["code"] == "timeout"
+        finally:
+            conn.close()
+    assert head_path.read_bytes() == after_lost_ack and export(names["beta"]) == data_b
+    print("Append-only credentials isolate named writes and distinguish a lost acknowledgement")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -3092,6 +3258,7 @@ if __name__ == "__main__":
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
         api_bound_graph_query(args.binary.resolve(), Path(temp))
+        api_graph_scoped_append(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

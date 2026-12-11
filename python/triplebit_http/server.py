@@ -60,6 +60,8 @@ GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
 GRAPH_QUERY_ROUTE = "/v1/query-graph"
 GRAPH_QUERY_MAX_REQUEST_BYTES = 64 * 1024
 GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
+GRAPH_APPEND_ROUTE = "/v1/append-graph"
+GRAPH_APPEND_MAX_REQUEST_BYTES = 64 * 1024
 READINESS_TIMEOUT_SECONDS = 2
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -402,7 +404,10 @@ class Endpoint(HTTPServer):
         self.auth_policy = auth_policy
         check_graph_scoped_profile(auth_policy, dataset=dataset, updates=updates,
                                    other_features=bool(service_base or evidence_indexes or evidence_filters
-                                                       or memory_explorer))
+                                                       or memory_explorer),
+                                   bounded_data_writes=dataset_bounded_data_writes)
+        if auth_policy is not None and auth_policy.graph_append_only and auth_audit is None:
+            raise ValueError("graph append credentials require a local authorization audit log")
         if auth_audit is not None and auth_policy is None:
             raise ValueError("authorization audit requires local API credentials")
         if auth_audit is not None and auth_audit.version != auth_policy.audit_version:
@@ -607,6 +612,70 @@ class Endpoint(HTTPServer):
                 or len(result) > GRAPH_QUERY_MAX_RESULT_BYTES):
             raise Problem(503, "graph_unavailable", "configured graph query is unavailable")
         return media.decode("ascii"), result
+
+    def submit_graph_append(self, graph, body, deadline):
+        if deadline <= time.monotonic():
+            raise Problem(504, "timeout", "graph append was not started")
+        pool = self._write_engine if self._write_engine is not None else self._engines
+        job = pool.submit(self._run_graph_append, graph, body, deadline)
+        # Keep the admission slot through cleanup even if the response or
+        # caller goes away first. A queued job rechecks its deadline before
+        # launching native code; leave its slot reserved until then.
+        job.add_done_callback(lambda _: self.admission.release())
+        return job
+
+    @staticmethod
+    def append_unknown():
+        return Problem(503, "append_outcome_unknown", "graph append outcome could not be confirmed")
+
+    def _run_graph_append(self, graph, body, deadline):
+        def remaining():
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                raise TimeoutError
+            return budget
+
+        try:
+            with tempfile.TemporaryFile() as source:
+                source.write(body)
+                source.seek(0)
+                try:
+                    remaining()
+                except TimeoutError:
+                    raise Problem(504, "timeout", "graph append was not started") from None
+                # The configured graph is argv, never SPARQL text. Child
+                # stderr could contain store paths and must not be logged.
+                with selectors.DefaultSelector() as ready, subprocess.Popen(
+                    [self.binary, "dataset-append-graph", self.snapshot, graph,
+                     "--graph-memory-mib", str(self.memory_mib)],
+                    stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                ) as child:
+                    try:
+                        response = bytearray()
+                        fd = child.stdout.fileno()
+                        ready.register(fd, selectors.EVENT_READ)
+                        while True:
+                            if not ready.select(remaining()):
+                                raise TimeoutError
+                            chunk = os.read(fd, 32)
+                            if not chunk:
+                                break
+                            response.extend(chunk)
+                            if len(response) > 21:
+                                raise self.append_unknown()
+                        code = child.wait(timeout=remaining())
+                        if code == 0 and re.fullmatch(rb"(?:0|[1-9][0-9]{0,19})\n", response):
+                            return int(response)
+                        # The native typed CLI reserves 2 exclusively for a
+                        # rejected ground batch, before opening a transaction.
+                        if code == 2 and not response:
+                            raise Problem(400, "invalid_ground_batch", "expected ground N-Triples without blank nodes")
+                        raise self.append_unknown()
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+        except (OSError, TimeoutError, subprocess.TimeoutExpired):
+            raise self.append_unknown() from None
 
     def with_service_base(self, operation):
         if not self._service_base:
@@ -847,10 +916,13 @@ class Endpoint(HTTPServer):
         child.wait()
 
 
-def check_graph_scoped_profile(policy, *, dataset, updates, other_features):
-    if policy is not None and policy.graph_scoped and (
-        not dataset or updates or other_features
-    ):
+def check_graph_scoped_profile(policy, *, dataset, updates, other_features, bounded_data_writes=False):
+    if policy is None or not policy.graph_scoped:
+        return
+    if policy.graph_append_only:
+        if not dataset or not updates or other_features or bounded_data_writes:
+            raise ValueError("graph append credentials require a writable managed dataset without other API features")
+    elif not dataset or updates or other_features:
         raise ValueError("graph-scoped credentials require a read-only managed dataset without other API features")
 
 
@@ -858,7 +930,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
     def parse_request(self):
-        self.export_graph_iri = self.query_graph_iri = None
+        self.export_graph_iri = self.query_graph_iri = self.append_graph_iri = None
         if not super().parse_request():
             return False
         policy = self.server.auth_policy
@@ -876,21 +948,26 @@ class Handler(BaseHTTPRequestHandler):
             self.role, self.principal_id = credential.role, credential.principal_id
             if policy.graph_scoped:
                 # The literal target excludes all selectors and normalized
-                # aliases. Neither restricted role reaches generic dispatch.
-                route, method = ((GRAPH_EXPORT_ROUTE, "GET") if policy.graph_export_only
-                                 else (GRAPH_QUERY_ROUTE, "POST"))
+                # aliases. None of these profiles reaches generic dispatch.
+                if policy.graph_export_only:
+                    route, method, action, operation = GRAPH_EXPORT_ROUTE, "GET", "read", "export"
+                elif policy.graph_append_only:
+                    route, method, action, operation = GRAPH_APPEND_ROUTE, "POST", "write", "append"
+                else:
+                    route, method, action, operation = GRAPH_QUERY_ROUTE, "POST", "read", "query"
                 lengths = self.headers.get_all("Content-Length") or []
                 body_shape = lengths in ([], ["0"]) if policy.graph_export_only else len(lengths) == 1
                 if (self.command != method or self.path != route or self.requestline.split()[1] != route
                         or not body_shape or self.headers.get_all("Transfer-Encoding")
-                        or self.role != "read" or not valid_export_graph_iri(credential.graph_iri)):
-                    self.audit_authorization("read", "deny", "graph_scope_required")
-                    message = ("credential permits only the configured graph export" if policy.graph_export_only
-                               else "credential permits only the configured graph query")
-                    raise Problem(403, "forbidden", message)
-                self.audit_authorization("read", "allow", "authorized")
+                        or (policy.graph_append_only and self.headers.get_all("Expect"))
+                        or self.role != action or not valid_export_graph_iri(credential.graph_iri)):
+                    self.audit_authorization(action, "deny", "graph_scope_required")
+                    raise Problem(403, "forbidden", f"credential permits only the configured graph {operation}")
+                self.audit_authorization(action, "allow", "authorized")
                 if policy.graph_export_only:
                     self.export_graph_iri = credential.graph_iri
+                elif policy.graph_append_only:
+                    self.append_graph_iri = credential.graph_iri
                 else:
                     self.query_graph_iri = credential.graph_iri
                 return True
@@ -1316,6 +1393,47 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as err:
             self.problem(err)
 
+    def serve_graph_append(self):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            content = self.headers.get_all("Content-Type") or []
+            if (len(content) != 1 or content[0].strip().lower() != "application/n-triples"
+                    or self.headers.get_all("Content-Encoding")):
+                raise Problem(415, "content_type", "expected unencoded application/n-triples")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body(limit=GRAPH_APPEND_MAX_REQUEST_BYTES,
+                                  deadline=started + self.server.timeout_ms / 1000, operation="graph append")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            deadline = started + self.server.timeout_ms / 1000
+            job = self.server.submit_graph_append(self.append_graph_iri, body, deadline)
+            admitted = False  # The worker owns this slot now.
+            try:
+                inserted = job.result(timeout=max(0, deadline - time.monotonic()))
+            except TimeoutError:
+                # A dispatched operation may already have published even
+                # when the caller cannot receive its native acknowledgement.
+                raise self.server.append_unknown() from None
+            result = json.dumps({"inserted": inserted}).encode("ascii")
+            status = 200
+            self.reply(status, "application/json", len(result), no_store=True)
+            self.wfile.write(result)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        except (BrokenPipeError, ConnectionResetError):
+            # The caller disconnected; this cannot reverse a published commit.
+            pass
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def serve_graph_query(self):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -1448,6 +1566,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_POST(self):
+        if self.append_graph_iri is not None:
+            self.serve_graph_append()
+            return
         if self.query_graph_iri is not None:
             self.serve_graph_query()
             return
@@ -1591,7 +1712,10 @@ def main():
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
             check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
-                                                           or args.evidence_filter or args.memory_explorer))
+                                                           or args.evidence_filter or args.memory_explorer),
+                                       bounded_data_writes=args.dataset_bounded_data_writes)
+            if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
+                parser.error("graph append credentials require --auth-audit-log")
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:

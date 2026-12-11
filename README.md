@@ -139,6 +139,9 @@ and raw results](docs/v0.2-acceptance.md#s3--single-node-comparisons).
 
 ## Documentation
 
+The current source also offers an opt-in [local write credential](docs/http.md#graph-append-only-credentials)
+for appending ground N-Triples to one registered named graph. It is not part of v0.5.0 or shared-service access.
+
 [Single-node container preview](docs/container.md): build from this source checkout and run with a persistent volume and no published ports.
 
 | Guide | What's inside |

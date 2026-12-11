@@ -251,6 +251,38 @@ liveness. It has no operator routes, general SPARQL or Graph Store access,
 shared tenancy or writes. If an audit log is enabled, it uses the same
 fields as version 2. Authorization does not mean the query returned results.
 
+### Graph-append-only credentials
+
+Available in current source after v0.5.0. Credential file **version 5** binds
+each token to one already registered named graph. Token entries use
+`role: "write"`, `sha256`, `principal_id`, and `graph_iri`. This profile is
+separate from versions 1–4. Start the loopback service with `--dataset`,
+`--allow-update`, `--auth-config FILE`, and `--auth-audit-log NEW_FILE`.
+It cannot be combined with the generic bounded DATA writer, a service base,
+evidence retrieval, or the resident explorer.
+
+Use exactly `POST /v1/append-graph` with the bearer token, one
+`Content-Type: application/n-triples` header, and a fixed Content-Length.
+Send at most 64 KiB of unencoded UTF-8 ground N-Triples without blank nodes.
+The configured graph is the only target; URL selectors, graph creation,
+deletes, generic SPARQL, Graph Store operations and reads are unavailable.
+Anonymous liveness is unchanged. A failed authorization-audit write blocks
+the request before it reaches the database. The audit records decisions
+using the version 2 fields, not the graph, input, or write outcomes.
+
+`200 {"inserted": N}` confirms the native commit. A duplicate ground batch
+on the same unchanged graph returns `{"inserted": 0}` without a new catalog
+version. The count reflects the submitted statements, so this is not a
+blind write interface. A rejected batch (`400 invalid_ground_batch`) or a body timeout
+before dispatch does not write. A lost response or
+`503 append_outcome_unknown` **does not confirm rollback**: a commit may have
+already published. Have the local operator read back the graph before
+retrying. Repeating the same ground batch is a set insertion, provided the
+administrator has not replaced, redirected, or modified the target since the
+request. This is not shared-service authorization or a retry guarantee
+across graph changes. The general Python and Java SDK update calls do not
+use this route.
+
 ### Optional authorization decision audit
 
 Run the local service with both `--auth-config` and

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separate opt-in loopback append credential with a mandatory decision
+  audit. It writes only ground N-Triples to one configured registered graph;
+  loss of a write acknowledgement reports an unknown outcome, not rollback.
+
 - Add a bounded local CLI append for ground N-Triples in one registered
   named graph. It rejects blanks and invalid batches before writing, and a
   repeated identical batch returns zero inserted triples.

@@ -17,6 +17,9 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 
 [HTTP 服务与 Python SDK](docs/http.md) · [Java SDK 接入示例](sdk/java/README.md) · [向量、全文与混合检索](docs/retrieval.md)
 
+当前源码可选[本机单图追加凭据](docs/http.md#graph-append-only-credentials)，
+只允许向一个已登记命名图追加无空白节点的 N-Triples；v0.5.0 发行版不包含此功能，也不支持共享访问。
+
 ## 构建与快速开始
 
 支持 macOS 和 Linux，需要支持 C++20 的编译器和 GNU Make。Linux 上的 SPARQL 摘要函数使用 OpenSSL 的 libcrypto 头文件和库，macOS 使用 SDK 自带的 CommonCrypto。两个平台都需要 PCRE2 的 8 位开发库以支持 Unicode 正则表达式。也可使用 CMake 3.20 或以上版本。[CMake 构建与测试](CONTRIBUTING.md#build-and-test)

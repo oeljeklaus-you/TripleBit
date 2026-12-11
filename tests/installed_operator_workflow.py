@@ -398,6 +398,71 @@ def workflow(binary, launcher, root):
     print("Installed bound-query credentials read one graph without granting other query routes")
 
 
+    # The append-only launcher is an independent write profile using the
+    # installed native CLI and preserves the graph's other statements.
+    append_config = root / "append-credentials.json"
+    append_config.touch(mode=0o600)
+    append_config.write_text(json.dumps({"version": 5, "tokens": [
+        {"role": "write", "principal_id": principal, "graph_iri": "urn:links",
+         "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+    ]}), encoding="utf-8")
+    append_log = (root / "append-authorization.jsonl").resolve()
+    common = [launcher, restored, "--binary", binary, "--dataset", "--port", "0",
+              "--auth-config", append_config]
+    for flags, reason in ((["--auth-audit-log", append_log], "writable managed dataset"),
+                          (["--allow-update"], "require --auth-audit-log"),
+                          (["--allow-update", "--auth-audit-log", append_log, "--dataset-bounded-data-writes"],
+                           "without other API features")):
+        refused = subprocess.run([*common, *flags], cwd=root, capture_output=True, text=True, timeout=10)
+        assert refused.returncode == 2 and reason in refused.stderr, refused
+        assert not append_log.exists()
+
+    payload = b'<urn:installed-append> <urn:p> "installed success" .\n'
+    head_file = restored / "HEAD"
+    preceding = head_file.read_bytes()
+    with subprocess.Popen([*common, "--allow-update", "--auth-audit-log", append_log],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as protected:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(protected.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed graph-append service did not start"
+            url = protected.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            headers = {"Authorization": "Bearer " + token, "Content-Type": "application/n-triples"}
+            for route, status in (("/v1/query-graph", 403), ("/v1/sparql", 403),
+                                  ("/v1/append-graph?graph=urn:empty", 403)):
+                try:
+                    urlopen(Request(url + route, data=payload, headers=headers), timeout=5)
+                except HTTPError as error:
+                    with error:
+                        assert error.code == status and json.load(error)["code"] == "forbidden"
+                else:
+                    raise AssertionError("installed append service widened scope")
+            assert head_file.read_bytes() == preceding
+            for inserted in (1, 0):
+                with urlopen(Request(url + "/v1/append-graph", data=payload, headers=headers),
+                             timeout=5) as response:
+                    assert json.load(response) == {"inserted": inserted}
+                if inserted:
+                    appended = head_file.read_bytes()
+                    assert appended != preceding
+                else:
+                    assert head_file.read_bytes() == appended
+        finally:
+            protected.terminate()
+            protected.wait(timeout=10)
+    exported = subprocess.check_output([binary, "dataset-export", restored, "turtle", "--graph", "urn:links",
+                                        "--graph-memory-mib", "64"], cwd=root)
+    assert payload in exported and b'<urn:node> <urn:label> "ready"@en' in exported
+    assert payload not in subprocess.check_output([binary, "dataset-export", restored, "turtle"], cwd=root)
+    journal = append_log.read_text(encoding="ascii")
+    assert [(row["version"], row["principal_id"], row["action"], row["decision"])
+            for row in map(json.loads, journal.splitlines())] == [
+                (2, principal, "write", decision) for decision in ("deny", "deny", "deny", "allow", "allow")]
+    assert all(fragment not in journal for fragment in (token, "urn:links", "urn:installed-append"))
+    print("Installed append-only credential writes one named graph and retries without changing HEAD")
+
+
     # The optional writer is exercised with the installed binary and wheel.
     bounded_db = root / "bounded-live"
     run("dataset-create", bounded_db)

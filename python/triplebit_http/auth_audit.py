@@ -28,7 +28,7 @@ class AuthorizationAudit:
         ("operator", "allow"): {"authorized"},
         ("operator", "deny"): {"operator_required"},
         ("write", "allow"): {"authorized"},
-        ("write", "deny"): {"write_required", "read_only"},
+        ("write", "deny"): {"write_required", "read_only", "graph_scope_required"},
     }
     _roles = frozenset((None, "read", "write", "operator"))
 
