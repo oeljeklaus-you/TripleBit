@@ -127,6 +127,12 @@ The ordinary release archive, standalone wheel and container still omit
 the worker. Use a fresh output directory for each build rather than mixing
 archives or components.
 
+For a versioned release, the publisher verifies the exact regular
+archive, separate resident archive, Python wheel, Java JAR and POM
+against one SHA256SUMS file before selecting any uploads. Ordinary CI
+does not upload the resident archive. Validating the staged inventory
+does not publish a release or enable the helper.
+
 The package CI verifies restore from the published Linux v0.6.0 CLI and
 wheel into a separate preview installation and catalog. Existing WAL
 and named graph paths survive the restore; the preview can accept writes,

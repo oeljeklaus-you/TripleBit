@@ -284,6 +284,8 @@ jobs:
           python tools/release.py --output dist/second --resident-preview-output dist/preview-second
           diff -r dist/first dist/second
           diff -r dist/preview-first dist/preview-second
+      - name: Exercise the complete release asset inventory without publishing
+        run: python tests/release_asset_inventory.py dist/first dist/preview-first "${{ steps.version.outputs.version }}"
       - name: Rehearse the resident preview upgrade from published v0.6.0
         run: |
           set -euo pipefail
@@ -418,10 +420,15 @@ jobs:
           cmp "$dest/$jar" "sdk/java/target/$jar"
           cd "$dest"
           sha256sum "$jar" "$pom" >> SHA256SUMS
+      - name: Stage exactly the verified release assets
+        if: steps.version.outputs.publish == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: python tools/release_assets.py stage dist/first dist/preview-first dist/publish "$RELEASE_VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}
-          path: dist/first/
+          path: ${{ steps.version.outputs.publish == 'true' && 'dist/publish/' || 'dist/first/' }}
           if-no-files-found: error
 
   container:
@@ -457,6 +464,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: triplebit-linux-x86_64-${{ github.sha }}
@@ -467,6 +478,10 @@ jobs:
           RELEASE_VERSION: ${{ needs.release-artifacts.outputs.version }}
         run: |
           set -euo pipefail
+          inventory="$RUNNER_TEMP/triplebit-release-files.txt"
+          python3 tools/release_assets.py verify dist "$RELEASE_VERSION" > "$inventory"
+          mapfile -t assets < "$inventory"
+          test "${#assets[@]}" -eq 6
           cd dist
           sha256sum -c SHA256SUMS
           # Do a fresh check before gh release create, which can use an existing tag.
@@ -479,5 +494,5 @@ jobs:
           fi
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "TripleBit $RELEASE_VERSION" \
-            --notes "Linux x86-64 CLI, Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)." \
-            *.tar.gz *.whl *.jar *.pom SHA256SUMS
+            --notes "Linux x86-64 CLI, optional Linux resident preview (off by default), Python wheel and Java 17+ SDK from commit $GITHUB_SHA. Verify with SHA256SUMS. See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) and [user guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/wiki.md)." \
+            "${assets[@]}"

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The optional Linux resident preview can be built into a separate archive with a matching CLI, wheel and private helper. It remains off by default and is not uploaded by the standard release workflow.
+- The optional Linux resident preview can be built into a separate archive with a matching CLI, wheel and private helper. It remains off by default. Ordinary CI does not upload it; versioned publication checks the preview against the same release checksum inventory.
 
 - Support bounded multipart Graph Store POST for one explicit target, with
   Turtle and N-Triples through the optional RDF profile. All parts are
