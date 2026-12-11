@@ -981,6 +981,66 @@ def shacl_language_rules(binary, root):
     print("SHACL CLI language reports agree in eager/disk modes and enforce the guarded byte budget")
 
 
+def versioned_backup(binary, root):
+    root.mkdir()
+    data, archive, receipt_archive, restored = (root / name for name in ("data", "archive", "receipt", "restored"))
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, *args], input=body, text=True,
+                                capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def version():
+        return json.loads(call("dataset-list", data, "--json").stdout)["version"]
+
+    def contents(source):
+        return sorted(call("dataset-export", source, "nquads").stdout.splitlines())
+
+    call("dataset-create", data)
+    stale = version()
+    call("dataset-update", data, "-", body="""
+      CREATE GRAPH <urn:empty> ;
+      INSERT DATA {
+         <urn:s> <urn:p> "first"@en .
+         GRAPH <urn:records> { <urn:s> <urn:p> "0012" }
+      }
+    """)
+    pinned = version()
+    before = (data / "HEAD").read_bytes()
+    expected = contents(data)
+    assert pinned != stale and len(expected) == 2
+    # A stale expectation is detected from catalog metadata before opening a graph.
+    graph_file = next(data.glob("*.tb"))
+    displaced = graph_file.with_suffix(".displaced")
+    graph_file.rename(displaced)
+    try:
+        outcome = call("dataset-backup", data, archive, "--expect-version", stale, code=4)
+        assert not outcome.stdout and "current version for backup" in outcome.stderr
+        assert not call("dataset-backup", data, archive, "--expect-version", pinned, code=1).stdout
+    finally:
+        displaced.rename(graph_file)
+    assert not archive.exists() and not list(root.glob(".triplebit-copy-*"))
+    for flags in (("--bogus",), ("--expect-version", ""), ("--with-version", "--with-version"),
+                  ("--with-version", "--expect-version", pinned)):
+        assert not call("dataset-backup", data, archive, *flags, code=1).stdout
+        assert not archive.exists()
+    want = {"status": "backed_up", "source_version": pinned, "graphs": 3}
+    assert json.loads(call("dataset-backup", data, archive, "--expect-version", pinned).stdout) == want
+    assert json.loads(call("dataset-backup", data, receipt_archive, "--with-version").stdout) == want
+    backup_bytes = (archive / "BACKUP").read_bytes()
+    assert not call("dataset-backup", data, archive, "--with-version", code=1).stdout
+    assert (archive / "BACKUP").read_bytes() == backup_bytes and (data / "HEAD").read_bytes() == before
+    call("dataset-update", data, "-", body='INSERT DATA { <urn:new> <urn:p> "after backup" }')
+    assert len(contents(data)) == 3
+    assert call("dataset-backup-verify", archive).stdout == "verified\t3 graphs\n"
+    call("dataset-restore", archive, restored)
+    assert contents(restored) == expected
+    catalog = json.loads(call("dataset-list", restored, "--json").stdout)
+    assert catalog["version"] != pinned and set(catalog["graphs"]) == {None, "urn:empty", "urn:records"}
+    print("Versioned managed backups report the pinned source and leave no archive on stale or failed checks")
+
+
 def shacl_closed_shapes(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
 
@@ -1436,6 +1496,7 @@ if __name__ == "__main__":
         shacl_language_rules(binary, Path(temp) / "language-rules")
         shacl_patterns(binary, Path(temp) / "pattern-rules")
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
+        versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")

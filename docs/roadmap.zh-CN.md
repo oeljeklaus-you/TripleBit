@@ -65,6 +65,8 @@ P3 [单图计数检查](operations.md#managed-datasets)可以只读取选中图�
 
 P3 [单图元数据检查](operations.md#managed-datasets)可以固定目录版本，只检查指定图的快照元数据和 WAL 头；不代替完整性检查。
 
+P3 [备份前核对目录版本](operations.md#back-up-an-inspected-catalog-version)可拒绝过期版本，回执记录实际捕获的源版本；不改变备份或恢复格式。
+
 P4 [多跳邻域探索](graph-exploration.md#multi-hop-neighborhood-discovery)支持 CLI、C++、本地 HTTP、浏览器工作台及 Python／Java SDK 在同一提交版本逐层展开，保留到达每个结果的原始边，所有层共用扫描上限。
 
 P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)、[必含值](shacl.md#required-values)和[字符长度约束](shacl.md#string-lengths)也可用于上述两种校验。[语言标签约束](shacl.md#language-tags)可限定允许的语言范围，并检测同一属性下重复使用的完整语言标签。[受限的正则校验](shacl.md#string-patterns)可检查编码、标签和 IRI 格式，遇到无效规则或超限不放行。[封闭节点形状](shacl.md#closed-node-shapes)能报告未声明的出向属性，可用于只读或显式提交校验，不默认限制写入。[按版本输出只读报告](shacl.md#verify-a-specific-catalog-version)只打开所选数据图和规则图，并将两者固定到同一提交；不扩展为通用 SHACL 或推理。

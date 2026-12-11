@@ -38,7 +38,7 @@
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | 单脚本内显式 BEGIN、文件式 SPARQL 更新和暂存查询、COMMIT 或 ROLLBACK；提交前校验脚本结束。 也支持[按图直接写入](operations.md#concurrent-managed-graph-edits)。 |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作；可选 `--progress` 显示验证和回收进度。 |
-| `dataset-backup` | `triplebit dataset-backup data data.backup` | 将已提交目录备份到新路径。 |
+| `dataset-backup` | `triplebit dataset-backup data data.backup` | 备份已提交目录到新路径；`--with-version` 输出回执，`--expect-version TOKEN` 拒绝已变化的源目录。 [备份指定已核对的目录版本](operations.md#back-up-an-inspected-catalog-version) |
 | `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | 恢复前只读校验备份目录、图快照和索引，成功时输出图数。 |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 |
 | `analyze` | `triplebit analyze graph.tb` | 为单快照生成谓词统计。 |

@@ -2563,11 +2563,18 @@ void managed_dataset_backup_restore() {
         }
         tx.commit();
     };
+    const auto stale = DatasetStore::committed_version(source);
     change("<urn:committed>");
     auto tx = DatasetStore::begin(source);
     std::istringstream removed("<urn:s> <urn:p> <urn:old> .");
     tx.apply("", removed, Store::Edit::Delete);
     tx.commit();
+    const auto version = DatasetStore::committed_version(source);
+    bool rejected = false;
+    try { (void)DatasetStore::backup_versioned(source, archive, stale); }
+    catch (const triplebit::StaleDatasetVersion&) { rejected = true; }
+    require(rejected && !std::filesystem::exists(archive),
+            "a stale source version never publishes a backup");
     const auto committed = dataset_contents(DatasetStore::open(source));
     require(committed[0].size() == 1 && committed[1].size() == 2 &&
             committed[2] == Rows{{"<urn:empty>"}, {"<urn:named>"}},
@@ -2586,8 +2593,12 @@ void managed_dataset_backup_restore() {
         triplebit::detail::recovery_test_hook = nullptr;
         (*commit_change)();
     };
-    DatasetStore::backup(source, archive);
+    const auto receipt = DatasetStore::backup_versioned(source, archive, version);
     commit_change = nullptr;
+    require(receipt.source_version == version && receipt.graphs == 3 &&
+            DatasetStore::committed_version(source) != version,
+            "backup reports the pinned source even when a writer and checkpoint advance HEAD during copy");
+    std::cout << "Versioned backup retains its pinned source across a concurrent write and checkpoint\n";
     require(std::filesystem::is_regular_file(archive / "BACKUP") &&
             std::distance(std::filesystem::directory_iterator(archive), std::filesystem::directory_iterator{}) == 4,
             "backup contains its own catalog and one snapshot per graph");

@@ -193,6 +193,36 @@ bin/triplebit dataset-verify data/restored-dataset
 bin/triplebit dataset-list data/restored-dataset
 ```
 
+#### Back up an inspected catalog version
+
+For an upgrade or recovery drill, record `version` from
+`dataset-list --json` when you inspect the source. Use a fresh destination
+and pass that exact token:
+
+```sh
+bin/triplebit dataset-list data/managed --json
+# Use the version you verified, not a fresh lookup just before backing up.
+bin/triplebit dataset-backup data/managed backup-001 --expect-version "$version"
+```
+
+The command compares the token while pinning the committed catalog, before
+reading graph payloads. If the source has already changed, it exits 4 with
+no receipt and does not publish a backup. If a concurrent write or checkpoint
+advances the source *after* the pin, the backup still contains exactly the
+accepted version, including its committed WAL edits. It does not pause writers.
+
+The optional `--with-version` takes the current committed catalog without
+an expectation. Either flag prints one JSON receipt after publication and
+parent-directory sync: `status: "backed_up"`, the exact `source_version`,
+and `graphs` including the default graph and empty named graphs. Save the
+receipt separately if source provenance is needed. This is not the archive's
+identifier, a historical lookup, or a change to the backup format.
+Run `dataset-backup-verify` and restore into a separate path as usual. Without
+either flag, `dataset-backup` still succeeds silently, and it never replaces
+an existing destination.
+
+#### Verify one managed graph
+
 To isolate a problem in one managed graph without opening unrelated payloads,
 use the same full snapshot, index and WAL verification for just that graph:
 

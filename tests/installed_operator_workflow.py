@@ -19,14 +19,15 @@ def workflow(binary, launcher, root):
     assert Path(module_path).is_relative_to(sys.prefix), ("not installed into isolated interpreter", module_path)
     assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve(), launcher
 
-    def run(*args, text=None):
+    def run(*args, text=None, code=0):
         result = subprocess.run([binary, *args], input=text, text=True, capture_output=True,
                                 cwd=root, timeout=30)
-        assert result.returncode == 0, (args, result.returncode, result.stderr)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
         return result.stdout, result.stderr
 
     dataset, backup, restored = [root / name for name in ("live", "backup", "restored")]
     run("dataset-create", dataset)
+    empty_version = json.loads(run("dataset-list", dataset, "--json")[0])["version"]
     seed = '''CREATE GRAPH <urn:empty>;
     INSERT DATA {
       <urn:start> <urn:p> <urn:node> .
@@ -48,7 +49,12 @@ def workflow(binary, launcher, root):
     assert "rolled back" in diagnostic and (dataset / "HEAD").read_bytes() == before
     original = run("dataset-export", dataset, "nquads")[0]
     assert "urn:links" in original and "urn:start" in original
-    run("dataset-backup", dataset, backup)
+    source_version = json.loads(run("dataset-list", dataset, "--json")[0])["version"]
+    failed, diagnostic = run("dataset-backup", dataset, backup, "--expect-version", empty_version, code=4)
+    assert not failed and "current version for backup" in diagnostic and not backup.exists()
+    receipt = json.loads(run("dataset-backup", dataset, backup, "--expect-version", source_version)[0])
+    assert receipt == {"status": "backed_up", "source_version": source_version, "graphs": 3}
+    print("Installed operator backs up only the requested source catalog")
     assert "verified" in run("dataset-backup-verify", backup)[0]
     run("dataset-restore", backup, restored)
     assert "verified" in run("dataset-verify", restored)[0]

@@ -655,6 +655,15 @@ public:
                               const std::function<void(const VacuumProgress&)>& observer);
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
+    struct BackupResult {
+        std::string source_version;
+        std::size_t graphs;
+    };
+    // Compare the optional source token under the same reader pin as the backup.
+    // The receipt describes the captured source, not the archive's own identity.
+    static BackupResult backup_versioned(const std::filesystem::path& directory,
+                                         const std::filesystem::path& destination,
+                                         std::optional<std::string_view> expected_version = {});
     static void restore(const std::filesystem::path& backup, const std::filesystem::path& destination);
     // Validate the backup catalog and each referenced backup snapshot and index.
     // No destination or staging directory is created. Returns the number of graphs.

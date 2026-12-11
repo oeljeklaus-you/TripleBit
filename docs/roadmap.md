@@ -92,6 +92,10 @@ page through one catalog version and reject stale pages. Managed reads with expl
 selectors open just the selected sources in both eager and disk modes. The [local workbench](http.md#local-graph-workbench)
 can also fill the named-graph IRI from that paginated directory.
 
+P3 [version-pinned backups](operations.md#back-up-an-inspected-catalog-version)
+accept only the inspected source catalog and report the captured version.
+The archive and restore format is unchanged.
+
 For P3 diagnosis, [scoped metadata readiness](operations.md#managed-datasets)
 checks one graph without opening other graph files. [Single-graph verification](operations.md#managed-datasets)
 checks a selected snapshot, index and WAL without opening unrelated graph

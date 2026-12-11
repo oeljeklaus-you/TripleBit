@@ -28,7 +28,9 @@ void publish_directory(const fs::path& staging, const fs::path& target) {
     if (result != 0) throw std::system_error(errno, std::generic_category(), "publish new dataset directory");
 }
 
-void copy_dataset(const fs::path& source, const fs::path& destination, detail::DatasetCopy operation) {
+DatasetStore::BackupResult copy_dataset(const fs::path& source, const fs::path& destination,
+                                       detail::DatasetCopy operation,
+                                       std::optional<std::string_view> expected_version = {}) {
     const auto input = fs::canonical(source);
     auto target = fs::absolute(destination);
     if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
@@ -37,8 +39,9 @@ void copy_dataset(const fs::path& source, const fs::path& destination, detail::D
     target = parent / target.filename();
     auto staging = (parent / ".triplebit-copy-XXXXXX").string();
     if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
+    DatasetStore::BackupResult copied{};
     try {
-        detail::write_dataset_copy(input, staging, operation);
+        copied = detail::write_dataset_copy(input, staging, operation, expected_version);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
         publish_directory(staging, target);
     } catch (...) {
@@ -53,12 +56,19 @@ void copy_dataset(const fs::path& source, const fs::path& destination, detail::D
     ::close(fd);
     if (error) throw std::system_error(error, std::generic_category(), "sync published dataset destination");
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyPublished);
+    return copied;
 }
 
 }  // namespace
 
 void DatasetStore::backup(const std::filesystem::path& directory, const std::filesystem::path& destination) {
-    copy_dataset(directory, destination, detail::DatasetCopy::Backup);
+    (void)backup_versioned(directory, destination);
+}
+
+DatasetStore::BackupResult DatasetStore::backup_versioned(const std::filesystem::path& directory,
+                                                          const std::filesystem::path& destination,
+                                                          std::optional<std::string_view> expected_version) {
+    return copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_version);
 }
 
 void DatasetStore::restore(const std::filesystem::path& backup, const std::filesystem::path& destination) {

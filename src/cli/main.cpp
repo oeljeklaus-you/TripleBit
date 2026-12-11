@@ -55,7 +55,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
-        << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>\n"
+        << "  triplebit dataset-backup <dataset-dir> <new-backup-dir> [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-backup-verify <backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
         << "  triplebit analyze <database.tb>\n"
@@ -1608,8 +1608,22 @@ int main(int argc, char** argv) {
             const auto count = progress ? triplebit::DatasetStore::vacuum(argv[2], vacuum_progress) :
                                           triplebit::DatasetStore::vacuum(argv[2]);
             std::cout << "removed\t" << count << " files\n";
-        } else if (command == "dataset-backup" && argc == 4) {
-            triplebit::DatasetStore::backup(argv[2], argv[3]);
+        } else if (command == "dataset-backup" && argc >= 4) {
+            if (argc == 4) {
+                triplebit::DatasetStore::backup(argv[2], argv[3]);
+            } else {
+                std::optional<std::string_view> expected;
+                if (argc == 6 && std::string_view(argv[4]) == "--expect-version" && *argv[5]) {
+                    expected = argv[5];
+                } else if (argc != 5 || std::string_view(argv[4]) != "--with-version") {
+                    throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
+                }
+                const auto backup = triplebit::DatasetStore::backup_versioned(argv[2], argv[3], expected);
+                // Emit a receipt only after the archive is published and synced.
+                std::cout << "{\"status\":\"backed_up\",\"source_version\":";
+                json_string(std::cout, backup.source_version);
+                std::cout << ",\"graphs\":" << backup.graphs << "}\n";
+            }
         } else if (command == "dataset-backup-verify" && argc == 3) {
             const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
             std::cout << "verified\t" << count << " graphs\n";

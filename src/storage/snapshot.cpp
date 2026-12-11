@@ -2960,12 +2960,17 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root) {
     return head;
 }
 
-void write_dataset_copy(const std::filesystem::path& source, const std::filesystem::path& staging,
-                        DatasetCopy operation) {
+DatasetStore::BackupResult write_dataset_copy(
+    const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
+    std::optional<std::string_view> expected_version) {
     const bool restore = operation == DatasetCopy::Restore;
     std::optional<DatasetReaderLock> reader;
     if (!restore) reader.emplace(source);
-    const auto input = restore ? read_dataset_backup(source) : read_pinned_dataset(source, *reader);
+    auto input = restore ? read_dataset_backup(source) : read_pinned_dataset(source, *reader);
+    // Compare inside the reader pin, before opening any graph. Never inspect
+    // HEAD a second time: a writer may publish while the old catalog is copied.
+    if (expected_version && *expected_version != input.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for backup");
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     DatasetHead output{dataset_id(), {}, restore};
     if (restore) DatasetReaderLock::create(staging);
@@ -2980,6 +2985,7 @@ void write_dataset_copy(const std::filesystem::path& source, const std::filesyst
     }
     if (restore) publish_dataset_head(staging / "HEAD", output, dir.get(), true);
     else publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
+    return {std::move(input.id), output.graphs.size()};
 }
 
 }  // namespace triplebit::detail

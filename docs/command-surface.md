@@ -42,7 +42,7 @@ fixture that exercises all the commands below.
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | Explicit BEGIN, file-backed SPARQL updates and staged queries, then COMMIT or ROLLBACK; reads through script EOF before publishing. Also supports [raw graph edits](operations.md#concurrent-managed-graph-edits). |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | Compact managed graphs; the limit is per-graph workspace. Optional `--progress` reports JSON lines to stderr; `--timing` emits phase timings as JSON to stdout. With `--no-locked-rebuild`, a conflict that would require encoding under the writer lock instead defers with exit 75; retry later. The normal publication lock may still wait. |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active readers can keep it busy. Optional `--progress` shows verification and reclamation. |
-| `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed managed catalog to a new directory. |
+| `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed catalog to a new directory. Optional `--with-version` returns a receipt; `--expect-version TOKEN` rejects a changed source. [Back up an inspected catalog version](operations.md#back-up-an-inspected-catalog-version) |
 | `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | Read-only backup catalog, snapshot and index check before restore. Reports the graph count. |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. |
 | `analyze` | `triplebit analyze graph.tb` | Write predicate statistics for a standalone snapshot. |
