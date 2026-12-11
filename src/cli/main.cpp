@@ -55,7 +55,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
-        << "  triplebit dataset-vacuum <dataset-dir> [--progress]\n"
+        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir> [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-backup-verify <backup-dir>\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
@@ -961,6 +961,8 @@ void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
     else if (event.phase == Phase::Reclaiming) phase = "reclaiming";
     else if (event.phase == Phase::FilesUnlinked) phase = "files_unlinked";
     else if (event.phase == Phase::Complete) phase = "complete";
+    else if (event.phase == Phase::Prepared) phase = "prepared";
+    else if (event.phase == Phase::Deferred) phase = "deferred";
     std::ostringstream line;
     line << "{\"phase\":\"" << phase << "\",\"verified_graphs\":" << event.verified_graphs
          << ",\"total_graphs\":" << event.total_graphs << ",\"removed_files\":" << event.removed_files;
@@ -1628,14 +1630,25 @@ int main(int argc, char** argv) {
                 const auto count = triplebit::DatasetStore::checkpoint(argv[2], options.memory, observer);
                 std::cout << "checkpointed\t" << count << " graphs\n";
             }
-        } else if (command == "dataset-vacuum" && (argc == 3 || argc == 4)) {
-            const bool progress = argc == 4;
-            if (progress && std::string_view(argv[3]) != "--progress")
-                throw std::invalid_argument("expected dataset-vacuum --progress");
+        } else if (command == "dataset-vacuum" && argc >= 3) {
+            bool progress = false, prepare_first = false;
+            for (int i = 3; i < argc; ++i) {
+                const std::string_view flag = argv[i];
+                if (flag == "--progress" && !progress) progress = true;
+                else if (flag == "--verify-before-exclusive" && !prepare_first) prepare_first = true;
+                else throw std::invalid_argument("expected dataset-vacuum --progress or --verify-before-exclusive without duplicates");
+            }
             if (progress) std::signal(SIGPIPE, SIG_IGN);
-            const auto count = progress ? triplebit::DatasetStore::vacuum(argv[2], vacuum_progress) :
-                                          triplebit::DatasetStore::vacuum(argv[2]);
-            std::cout << "removed\t" << count << " files\n";
+            using Policy = triplebit::DatasetStore::VacuumPolicy;
+            const std::function<void(const triplebit::DatasetStore::VacuumProgress&)> observer =
+                progress ? vacuum_progress : nullptr;
+            const auto result = triplebit::DatasetStore::vacuum_with_policy(argv[2],
+                prepare_first ? Policy::VerifyBeforeExclusiveLocks : Policy::VerifyUnderExclusiveLocks, observer);
+            if (result.deferred) {
+                if (!progress) std::cerr << "dataset vacuum deferred: a lock or the prepared generation changed\n";
+                return 75;
+            }
+            std::cout << "removed\t" << result.removed_files << " files\n";
         } else if (command == "dataset-backup" && argc >= 4) {
             if (argc == 4) {
                 triplebit::DatasetStore::backup(argv[2], argv[3]);

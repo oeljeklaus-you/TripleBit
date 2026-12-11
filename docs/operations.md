@@ -489,6 +489,32 @@ interrupted vacuum may have removed some obsolete files; do not treat
 an intermediate event as a durable final count. Live graphs, catalog
 publication, and restart checks are unchanged.
 
+For an explicitly prepared run:
+
+```sh
+bin/triplebit dataset-vacuum data/managed --verify-before-exclusive --progress
+```
+
+The extra option performs the same full live-graph verification under a
+shared reader pin. Reads and commits can proceed while verification is
+running; the pin keeps those verified files from being reclaimed. Prepare
+does not remove files. It then releases the shared pin, tries the writer and
+reader locks in the normal order, and confirms the catalog version and live
+component identities again before deleting anything. File identity includes
+device, inode, type, size and modification/change times rather than just
+names or sizes. This assumes cooperating processes use supported dataset
+operations on a local filesystem; direct edits to a data directory while
+open are not supported.
+
+The progress sequence adds `prepared` before acquiring the exclusive locks;
+`deferred` and exit status 75 mean the attempt deleted nothing. A changed
+catalog or component or a busy final lock does not trigger an automatic retry
+or a full verification under exclusive locks. Corrupt data or I/O errors
+still fail. Scanning/removing obsolete files and their final sync still
+require the exclusive locks; plan for a maintenance window if there may
+be many files. The option does not bound verification memory or make vacuum
+a background job. Running without the flag retains the existing behavior.
+
 ## Upgrade and roll back
 
 Quiesce writers, take a verified backup and retain the previous distribution.

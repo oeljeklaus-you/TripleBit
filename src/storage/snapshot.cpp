@@ -3429,8 +3429,61 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {
     return vacuum(directory, {});
 }
 
+namespace {
+
+// Cooperating writers publish new immutable components by rename, never
+// modifying committed files. A metadata identity also detects supported
+// sidecar replacements and conservatively rejects other same-size edits.
+struct VacuumFileIdentity {
+    dev_t device;
+    ino_t inode;
+    mode_t mode;
+    off_t bytes;
+    time_t changed_seconds, modified_seconds;
+    long changed_nanoseconds, modified_nanoseconds;
+    bool operator==(const VacuumFileIdentity&) const = default;
+};
+
+std::optional<VacuumFileIdentity> vacuum_file_identity(int directory_fd, const std::string& name) {
+    struct stat info {};
+    if (::fstatat(directory_fd, name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno == ENOENT) return std::nullopt;
+        detail::io_error("stat prepared vacuum component");
+    }
+    if (!S_ISREG(info.st_mode)) throw std::runtime_error("unsafe prepared vacuum component");
+#ifdef __APPLE__
+    const auto& changed = info.st_ctimespec;
+    const auto& modified = info.st_mtimespec;
+#else
+    const auto& changed = info.st_ctim;
+    const auto& modified = info.st_mtim;
+#endif
+    return VacuumFileIdentity{info.st_dev, info.st_ino, info.st_mode, info.st_size,
+        changed.tv_sec, modified.tv_sec, changed.tv_nsec, modified.tv_nsec};
+}
+
+bool same_vacuum_directory(int prepared, int locked) {
+    struct stat first {}, second {};
+    if (::fstat(prepared, &first) != 0 || ::fstat(locked, &second) != 0)
+        detail::io_error("stat prepared vacuum directory");
+    return first.st_dev == second.st_dev && first.st_ino == second.st_ino;
+}
+
+bool vacuum_lock_busy(const std::system_error& error) {
+    return error.code() == std::errc::operation_would_block ||
+           error.code() == std::errc::resource_unavailable_try_again;
+}
+
+} // namespace
+
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory,
                                 const std::function<void(const VacuumProgress&)>& observer) {
+    return vacuum_with_policy(directory, VacuumPolicy::VerifyUnderExclusiveLocks, observer).removed_files;
+}
+
+DatasetStore::VacuumResult DatasetStore::vacuum_with_policy(
+    const std::filesystem::path& directory, VacuumPolicy policy,
+    const std::function<void(const VacuumProgress&)>& observer) {
     using Phase = VacuumProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     std::size_t verified = 0, total = 0;
@@ -3443,40 +3496,116 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory,
         }
     };
     const auto root = std::filesystem::canonical(directory);
+    struct Plan {
+        std::string version;
+        std::set<std::string> live, graph_ids;
+        std::map<std::string, std::optional<VacuumFileIdentity>> identities;
+        bool has_graph_owners = false;
+    };
+    const auto prepare = [&](const detail::DatasetReaderLock& reader, int directory_fd) {
+        Plan plan;
+        const auto track = [&](const std::string& name, bool required) {
+            if (directory_fd < 0 || plan.identities.contains(name)) return;
+            const auto identity = vacuum_file_identity(directory_fd, name);
+            if (required && !identity) throw std::runtime_error("missing prepared vacuum component");
+            plan.identities.emplace(name, identity);
+        };
+        // Record HEAD before opening it: publishing a new HEAD during capture
+        // cannot accidentally authorize cleanup for some other generation.
+        track("HEAD", true);
+        track("READERS", true);
+        track("GRAPH-OWNERS", false);
+        const auto head = detail::read_pinned_dataset(root, reader);
+        if (!head.vacuumable)
+            throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
+        plan.version = head.id;
+        total = head.graphs.size();
+        // All identities must precede validation, not just the final unlink.
+        for (const auto& [name, entry] : head.graphs) {
+            track(entry.base, true);
+            track(entry.base + ".stats", false);
+            for (const auto& segment : entry.segments) track(segment, true);
+            plan.graph_ids.insert(detail::graph_id(entry.identity));
+            plan.live.insert(entry.base);
+            plan.live.insert(entry.base + ".stats");
+            plan.live.insert(entry.segments.begin(), entry.segments.end());
+        }
+        notify(Phase::Verifying);
+        for (const auto& [name, entry] : head.graphs) {
+            detail::verified_dataset_graph(root, entry);
+            ++verified;
+            notify(Phase::GraphVerified, 0, name);
+        }
+        const auto owners = detail::read_graph_owners(root, head.graphs.at("").identity);
+        plan.has_graph_owners = !owners.empty();
+        for (const auto& [high, low] : owners)
+            plan.graph_ids.insert(detail::graph_id({high, low, 1}));
+        return plan;
+    };
+    const auto identities_match = [](const Plan& plan, int fd) {
+        return std::all_of(plan.identities.begin(), plan.identities.end(), [&](const auto& item) {
+            return vacuum_file_identity(fd, item.first) == item.second;
+        });
+    };
+    const auto reclaim = [&](const Plan& plan, const detail::SnapshotWriterLock& writer) {
+        notify(Phase::Reclaiming);
+        std::function<void(std::size_t)> on_unlinked;
+        if (reporting) on_unlinked = [&](std::size_t count) { notify(Phase::FilesUnlinked, count); };
+        const auto removed = detail::reclaim_dataset_files(
+            root, writer.parent_fd(), plan.graph_ids, plan.live, on_unlinked);
+        // Obsolete graph owners are no longer needed after the removals are durable.
+        if (plan.has_graph_owners) {
+            if (::unlinkat(writer.parent_fd(), "GRAPH-OWNERS", 0) != 0) detail::io_error("remove dataset graph ownership file");
+            if (::fsync(writer.parent_fd()) != 0) detail::io_error("sync vacuumed dataset graph ownership file");
+        }
+        notify(Phase::Complete, removed);
+        return VacuumResult{removed, false};
+    };
+
+    if (policy == VacuumPolicy::VerifyUnderExclusiveLocks) {
+        notify(Phase::WaitingForWriter);
+        const detail::SnapshotWriterLock writer(root / "HEAD");
+        notify(Phase::CheckingReaders);
+        const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
+        return reclaim(prepare(readers, -1), writer);
+    }
+
+    const auto deferred = [&]() {
+        notify(Phase::Deferred);
+        return VacuumResult{0, true};
+    };
+    const detail::Descriptor prepared_directory(
+        ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open prepared vacuum directory");
+    Plan plan;
+    {
+        // Preserve the captured files, but allow concurrent commits. Never
+        // upgrade this lock while acquiring the writer lock (reverse order).
+        const detail::DatasetReaderLock pin(root);
+        plan = prepare(pin, prepared_directory.get());
+        if (!identities_match(plan, prepared_directory.get())) return deferred();
+    }
+    notify(Phase::Prepared);
     notify(Phase::WaitingForWriter);
-    const detail::SnapshotWriterLock writer(root / "HEAD");
+    std::optional<detail::SnapshotWriterLock> writer;
+    try {
+        writer.emplace(root / "HEAD", LOCK_EX | LOCK_NB);
+    } catch (const std::system_error& error) {
+        if (vacuum_lock_busy(error)) return deferred();
+        throw;
+    }
     notify(Phase::CheckingReaders);
-    const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
-    const auto head = detail::read_pinned_dataset(root, readers);
-    if (!head.vacuumable) {
-        throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
+    std::optional<detail::DatasetReaderLock> readers;
+    try {
+        readers.emplace(root, detail::DatasetReaderLock::Mode::Vacuum);
+    } catch (const std::system_error& error) {
+        if (vacuum_lock_busy(error)) return deferred();
+        throw;
     }
-    total = head.graphs.size();
-    notify(Phase::Verifying);
-    std::set<std::string> live, graph_ids;
-    for (const auto& [name, entry] : head.graphs) {
-        detail::verified_dataset_graph(root, entry);
-        graph_ids.insert(detail::graph_id(entry.identity));
-        live.insert(entry.base);
-        live.insert(entry.base + ".stats");
-        live.insert(entry.segments.begin(), entry.segments.end());
-        ++verified;
-        notify(Phase::GraphVerified, 0, name);
-    }
-    const auto owners = detail::read_graph_owners(root, head.graphs.at("").identity);
-    for (const auto& [high, low] : owners)
-        graph_ids.insert(detail::graph_id({high, low, 1}));
-    notify(Phase::Reclaiming);
-    std::function<void(std::size_t)> on_unlinked;
-    if (reporting) on_unlinked = [&](std::size_t count) { notify(Phase::FilesUnlinked, count); };
-    const auto removed = detail::reclaim_dataset_files(root, writer.parent_fd(), graph_ids, live, on_unlinked);
-    // reclaim_dataset_files has synced all removals. Live IDs are covered by HEAD.
-    if (!owners.empty()) {
-        if (::unlinkat(writer.parent_fd(), "GRAPH-OWNERS", 0) != 0) detail::io_error("remove dataset graph ownership file");
-        if (::fsync(writer.parent_fd()) != 0) detail::io_error("sync vacuumed dataset graph ownership file");
-    }
-    notify(Phase::Complete, removed);
-    return removed;
+    const auto fd = writer->parent_fd();
+    if (!same_vacuum_directory(prepared_directory.get(), fd) || !identities_match(plan, fd)) return deferred();
+    const auto current = detail::read_pinned_dataset(root, *readers);
+    if (!current.vacuumable || current.id != plan.version) return deferred();
+    return reclaim(plan, *writer);
 }
 
 std::size_t DatasetStore::checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace) {

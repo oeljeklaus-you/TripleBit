@@ -667,7 +667,7 @@ public:
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     struct VacuumProgress {
-        enum class Phase { WaitingForWriter, CheckingReaders, Verifying, GraphVerified, Reclaiming, FilesUnlinked, Complete };
+        enum class Phase { WaitingForWriter, CheckingReaders, Verifying, GraphVerified, Reclaiming, FilesUnlinked, Complete, Prepared, Deferred };
         Phase phase;
         std::size_t verified_graphs, total_graphs, removed_files;
         std::string_view graph; // Only for GraphVerified; empty means the default graph.
@@ -676,6 +676,16 @@ public:
     // from the observer. The graph view is only valid during its call.
     static std::size_t vacuum(const std::filesystem::path& directory,
                               const std::function<void(const VacuumProgress&)>& observer);
+    enum class VacuumPolicy { VerifyUnderExclusiveLocks, VerifyBeforeExclusiveLocks };
+    struct VacuumResult {
+        std::size_t removed_files = 0;
+        bool deferred = false;
+    };
+    // The opt-in policy verifies the committed generation under a shared
+    // reader pin. It never deletes files if the catalog/components or lock
+    // availability change before the final, exclusive reclamation step.
+    static VacuumResult vacuum_with_policy(const std::filesystem::path& directory, VacuumPolicy policy,
+                                            const std::function<void(const VacuumProgress&)>& observer = {});
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     struct BackupResult {

@@ -1,5 +1,7 @@
 """Rehearse managed dataset backup, interrupted writes and restore via the installed CLI."""
 import argparse
+import fcntl
+import json
 import hashlib
 import os
 from pathlib import Path
@@ -22,7 +24,41 @@ def fingerprint(directory):
             for path in directory.iterdir()}
 
 
+def prepared_vacuum_cli(binary, directory):
+    def run(*args, data=None):
+        return subprocess.run([binary, *args], input=data, text=True, capture_output=True, timeout=25)
+
+    def checked(*args, data=None):
+        result = run(*args, data=data)
+        assert result.returncode == 0, (args, result.stderr)
+        return result.stdout
+
+    checked("dataset-create", directory)
+    checked("dataset-update", directory, "-", data="INSERT DATA { <urn:a> <urn:p> <urn:b> }")
+    checked("dataset-checkpoint", directory)
+    checked("dataset-update", directory, "-", data="INSERT DATA { <urn:c> <urn:p> <urn:d> }")
+    head = (directory / "HEAD").read_bytes()
+    before = fingerprint(directory)
+    with (directory / "READERS").open("rb") as readers:
+        fcntl.flock(readers, fcntl.LOCK_SH)
+        attempt = run("dataset-vacuum", directory, "--progress", "--verify-before-exclusive")
+        assert attempt.returncode == 75 and not attempt.stdout, attempt
+        phases = [json.loads(row)["phase"] for row in attempt.stderr.splitlines()]
+        assert phases[-1] == "deferred" and "reclaiming" not in phases, phases
+        assert fingerprint(directory) == before
+    attempt = run("dataset-vacuum", directory, "--verify-before-exclusive", "--progress")
+    assert attempt.returncode == 0 and attempt.stdout == "removed\t2 files\n", attempt
+    phases = [json.loads(row)["phase"] for row in attempt.stderr.splitlines()]
+    assert phases.index("verifying") < phases.index("prepared") < phases.index("waiting_for_writer")
+    assert phases[-1] == "complete" and (directory / "HEAD").read_bytes() == head
+    assert sorted(checked("dataset-export", directory, "nquads").splitlines()) == [
+        "<urn:a> <urn:p> <urn:b> .", "<urn:c> <urn:p> <urn:d> .",
+    ]
+    print("Installed prepared vacuum defers for readers and preserves the active WAL")
+
+
 def exercise(binary, work):
+    prepared_vacuum_cli(binary, work / "prepared-vacuum")
     source, backup, restored = (work / p for p in ("managed", "backup", "restored"))
 
     def cli(*args, data=None, failure=None, limit=False):

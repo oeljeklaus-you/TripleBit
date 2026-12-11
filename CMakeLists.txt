@@ -62,6 +62,10 @@ if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER OR (BUILD_TESTING AND Python3_Interpreter_F
 endif()
 
 if(BUILD_TESTING)
+    add_executable(triplebit_vacuum_prepare tests/vacuum_prepare.cpp)
+    target_link_libraries(triplebit_vacuum_prepare PRIVATE triplebit_core)
+    add_test(NAME managed_vacuum_prepare COMMAND triplebit_vacuum_prepare)
+    set_tests_properties(managed_vacuum_prepare PROPERTIES TIMEOUT 60)
     add_executable(triplebit_tests tests/engine.cpp)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
