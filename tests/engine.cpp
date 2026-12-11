@@ -5353,6 +5353,49 @@ void shacl_closed_shapes_and_edge_limits() {
     std::cout << "SHACL closed shapes count permitted edges and abort guarded batches over the limit\n";
 }
 
+void shacl_numeric_ranges_and_rollback() {
+    using namespace triplebit;
+    const TempDirectory temp;
+    const auto directory = temp.path / "managed";
+    Dataset initial(build(R"nt(
+        <urn:order> <urn:amount> "9007199254740993.25"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+    )nt"));
+    initial.add_graph("<urn:rules>", build(R"nt(
+        <urn:amountRule> <http://www.w3.org/ns/shacl#targetNode> <urn:order> .
+        <urn:amountRule> <http://www.w3.org/ns/shacl#path> <urn:amount> .
+        <urn:amountRule> <http://www.w3.org/ns/shacl#minInclusive> "9007199254740993.25"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+        <urn:amountRule> <http://www.w3.org/ns/shacl#maxExclusive> "9007199254740993.30"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+    )nt"));
+    DatasetStore::create(directory, initial);
+    auto copy = DatasetStore::open(directory);
+    require(validate_shacl(copy, "", "<urn:rules>").empty(), "inclusive decimal accepts equal boundary");
+    require_error<std::invalid_argument>([&] {
+        (void)validate_shacl_cardinality(copy, "", "<urn:rules>");
+    }, "original cardinality API still rejects numeric range constraints");
+    const auto before = read(directory / "HEAD");
+    auto tx = DatasetStore::begin(directory);
+    std::istringstream updates(R"(
+        INSERT DATA {
+            <urn:order> <urn:amount> 9007199254740993.24999999999999999 .
+            GRAPH <urn:staged> { <urn:a> <urn:b> <urn:c> }
+        }
+    )");
+    tx.apply_sparql(updates);
+    bool exact = false;
+    try { tx.commit_validated("", "<urn:rules>"); }
+    catch (const ShaclViolation& e) {
+        const auto& errors = e.violations();
+        exact = errors.size() == 1 && errors.front().kind == ShaclResult::Kind::MinInclusive &&
+            errors.front().path == "<urn:amount>" &&
+            errors.front().value.starts_with("\"9007199254740993.24999999999999999\"") &&
+            errors.front().expected.starts_with("\"9007199254740993.25\"");
+    }
+    require(exact && read(directory / "HEAD") == before &&
+            !DatasetStore::open(directory).ask(parse("ASK { GRAPH <urn:staged> { ?s ?p ?o } }")),
+            "decimal precision past binary64 triggers guarded rollback of the entire batch");
+    std::cout << "SHACL numeric bounds retain decimal precision and roll back the entire guarded batch\n";
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5609,6 +5652,7 @@ int main(int argc, char** argv) {
         shacl_language_constraints_validate_and_rollback();
         shacl_pattern_limits_and_rollback();
         shacl_closed_shapes_and_edge_limits();
+        shacl_numeric_ranges_and_rollback();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

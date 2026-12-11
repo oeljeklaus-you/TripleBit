@@ -255,6 +255,37 @@ charged match steps per validation, with separate per-match backtracking,
 depth and heap limits. The guard publishes no edits on either errors
 or ordinary violations.
 
+### Numeric ranges
+
+Use [the SHACL value range constraints](https://www.w3.org/TR/shacl/#core-components-range)
+to verify quantities and amounts. For example, this allows a purchase price
+of zero or more, but rejects one million or more:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:PriceRange> sh:targetClass <urn:Quote> ; sh:path <urn:price> ;
+    sh:minInclusive 0.00 ; sh:maxExclusive 1000000.00 .
+```
+
+One literal per `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`
+and `sh:maxExclusive` is supported on node shapes and simple property
+shapes. Bound literals in this subset must be supported numeric RDF values
+(integer subtypes, decimal, float or double), and cannot be NaN. Values use
+the engine's SPARQL numeric ordering: integer/decimal comparisons preserve
+all lexical digits without binary floating-point rounding; float/double use
+SPARQL type promotion. A string such as `"42"`, malformed numeric literal,
+IRI, blank node, or unordered NaN value fails the numeric constraint.
+This does not implement date, string or other nonnumeric range parameters.
+
+Violation JSON contains the original bad RDF term in `value` and the exact
+limit literal in `expected`. A missing property value does not violate the
+range itself; use `sh:minCount` if it is required. The checks share the
+existing value-work and report budgets and charge both input terms against
+a 16 MiB total numeric-token budget, even on passing comparisons. Budget
+exhaustion aborts validation (exit 1), and an explicitly guarded commit
+publishes no edits on either error or violation.
+
 ### Closed node shapes
 
 Use [`sh:closed true`](https://www.w3.org/TR/shacl/#ClosedConstraintComponent)
@@ -309,6 +340,11 @@ cases; Linux CI also compares their reports with Apache Jena.
 Pass `--languages` for the pinned W3C property cases
 [languageIn-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/languageIn-001.ttl)
 and [uniqueLang-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/uniqueLang-001.ttl).
+Pass `--numeric-ranges` to compare the pinned property cases
+[minExclusive-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/minExclusive-001.ttl),
+[maxInclusive-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/maxInclusive-001.ttl)
+and [maxExclusive-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/maxExclusive-001.ttl).
+TripleBit uses an equivalent explicit class target for the first case.
 Pass `--closed-shapes` with the pinned node fixture directory. Cases
 [closed-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/node/closed-001.ttl)
 and [closed-002](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/node/closed-002.ttl)

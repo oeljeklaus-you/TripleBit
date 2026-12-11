@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -36,6 +37,7 @@ constexpr std::size_t pattern_rule_budget = 256;
 constexpr std::size_t pattern_match_budget = 2'000'000;
 constexpr std::size_t closed_edges_budget = 200'000;
 constexpr std::size_t closed_predicate_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t numeric_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -65,6 +67,30 @@ unsigned value_node_kind(std::string_view term) {
 
 using TermSet = std::set<std::string, std::less<>>;
 
+struct NumericConstraint {
+    std::string_view predicate;
+    ShaclResult::Kind kind;
+    bool lower, inclusive;
+};
+
+constexpr NumericConstraint numeric_constraints[] = {
+    {"minInclusive>", ShaclResult::Kind::MinInclusive, true, true},
+    {"maxInclusive>", ShaclResult::Kind::MaxInclusive, false, true},
+    {"minExclusive>", ShaclResult::Kind::MinExclusive, true, false},
+    {"maxExclusive>", ShaclResult::Kind::MaxExclusive, false, false},
+};
+
+const NumericConstraint* numeric_constraint(std::string_view predicate) {
+    for (const auto& constraint : numeric_constraints)
+        if (constraint.predicate == predicate) return &constraint;
+    return nullptr;
+}
+
+struct NumericBound {
+    const NumericConstraint* constraint;  // Points to the static constraint table.
+    std::string term;
+};
+
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype, node_kind, in_list, language_list;
@@ -73,12 +99,14 @@ struct Shape {
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values;
+    std::vector<NumericBound> numeric_bounds;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
 
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
-               !language_list.empty() || unique_language.value_or(false) || !pattern.empty() || closed.value_or(false);
+               !language_list.empty() || unique_language.value_or(false) || !pattern.empty() ||
+               closed.value_or(false) || !numeric_bounds.empty();
     }
 };
 
@@ -259,6 +287,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         }
         if (!p.starts_with(sh)) shape_error(p);
         const auto key = p.substr(sh.size());
+        const auto* numeric = value_types ? numeric_constraint(key) : nullptr;
         if (key == "targetNode>") {
             if (!iri(object)) shape_error("sh:targetNode must be an IRI in the supported subset");
             shape.targets.emplace(object);
@@ -285,6 +314,16 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             auto& bound = key == "minLength>" ? shape.min_length : shape.max_length;
             if (bound) shape_error("string length bounds must be single values");
             bound = bound_term(object, "string length");
+        } else if (numeric) {
+            const auto label = std::string("sh:") + std::string(key.substr(0, key.size() - 1));
+            const auto value = detail::rdf_value(object);
+            if (!detail::is_numeric(value.kind) ||
+                (value.kind >= detail::RdfKind::Float && std::isnan(value.number)))
+                shape_error(label + " requires a supported numeric literal other than NaN");
+            if (std::any_of(shape.numeric_bounds.begin(), shape.numeric_bounds.end(),
+                            [&](const NumericBound& prior) { return prior.constraint == numeric; }))
+                shape_error(label + " must be a single value");
+            shape.numeric_bounds.push_back({numeric, std::string(object)});
         } else if (value_types && key == "datatype>") {
             if (!shape.datatype.empty() || !supported_datatype(object))
                 shape_error("sh:datatype requires one supported datatype IRI");
@@ -426,7 +465,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
     std::size_t remaining_pattern_work = pattern_match_budget;
-    std::size_t closed_edges = 0, closed_predicate_bytes = 0;
+    std::size_t closed_edges = 0, closed_predicate_bytes = 0, numeric_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -535,6 +574,21 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         // The views refer to immutable strings in the compiled rules.
         std::set<std::string_view, std::less<>> present;
         const auto check_value = [&](std::string_view value) {
+            for (const auto& bound : shape.numeric_bounds) {
+                step();
+                // Charge both terms per comparison, including valid values.
+                const auto remaining = numeric_bytes_budget - numeric_bytes;
+                if (value.size() > remaining || bound.term.size() > remaining - value.size())
+                    throw std::length_error("SHACL numeric checks exceed the supported byte budget");
+                numeric_bytes += value.size() + bound.term.size();
+                const auto order = detail::compare_values(value, bound.term, false, std::pmr::get_default_resource());
+                // Shared SPARQL comparison keeps integer/decimal digits exact.
+                // Return code 2 is unordered (NaN), never a relational success.
+                const auto& rule = *bound.constraint;
+                const bool matches = order && *order != 2 &&
+                    ((rule.inclusive && *order == 0) || (rule.lower ? *order > 0 : *order < 0));
+                if (!matches) append(rule.kind, 0, 0, value, bound.term);
+            }
             if (!shape.datatype.empty()) {
                 step();
                 if (!matches_datatype(value, shape.datatype)) append(Kind::Datatype, 0, 0, value, shape.datatype);

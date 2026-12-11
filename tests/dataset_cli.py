@@ -1054,6 +1054,101 @@ def versioned_backup(binary, root):
     print("Versioned managed backups report the pinned source and leave no archive on stale or failed checks")
 
 
+def shacl_numeric_ranges(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def numeric(value, datatype):
+        return f'"{value}"^^<http://www.w3.org/2001/XMLSchema#{datatype}>'
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:price> 9007199254740993.24999999999999999,
+             9007199254740993.25, 9007199254740993.26, 9007199254740993.30 .
+          <urn:item> <urn:qty> 1, 2, 4, 5, "NaN"^^xsd:double, "2", <urn:not-a-number> .
+          <urn:linked> <urn:node-value> -1, 0, "INF"^^xsd:float .
+        }
+        GRAPH <urn:rules> {
+          <urn:price-range> sh:targetNode <urn:item>; sh:path <urn:price>;
+            sh:minInclusive 9007199254740993.25; sh:maxExclusive 9007199254740993.30 .
+          <urn:qty-range> sh:targetNode <urn:item>; sh:path <urn:qty>;
+            sh:minExclusive 1; sh:maxInclusive 4 .
+          <urn:nonnegative> sh:targetObjectsOf <urn:node-value>; sh:minInclusive 0 .
+          <urn:missing> sh:targetNode <urn:missing-item>; sh:path <urn:qty>;
+            sh:minInclusive 0 .
+        }
+      }
+    """)
+    scope = ("<urn:live>", "<urn:rules>")
+    eager = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    disk = json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8", code=3).stdout)
+    assert eager == disk and eager["conforms"] is False
+    groups = {}
+    for result in eager["results"]:
+        groups.setdefault(result["shape"], set()).add(
+            (result["path"], result["constraint"], result["value"], result["expected"]))
+    assert groups["<urn:price-range>"] == {
+        ("<urn:price>", "minInclusive", numeric("9007199254740993.24999999999999999", "decimal"),
+         numeric("9007199254740993.25", "decimal")),
+        ("<urn:price>", "maxExclusive", numeric("9007199254740993.30", "decimal"),
+         numeric("9007199254740993.30", "decimal")),
+    }
+    assert groups["<urn:qty-range>"] == {
+        ("<urn:qty>", "minExclusive", numeric("1", "integer"), numeric("1", "integer")),
+        ("<urn:qty>", "maxInclusive", numeric("5", "integer"), numeric("4", "integer")),
+        *(( "<urn:qty>", constraint, term, numeric(bound, "integer"))
+          for term in ('"2"', "<urn:not-a-number>", numeric("NaN", "double"))
+          for constraint, bound in (("minExclusive", "1"), ("maxInclusive", "4"))),
+    }
+    assert groups["<urn:nonnegative>"] == {(None, "minInclusive", numeric("-1", "integer"), numeric("0", "integer"))}
+    assert set(groups) == {"<urn:price-range>", "<urn:qty-range>", "<urn:nonnegative>"}
+    assert len(eager["results"]) == sum(map(len, groups.values()))
+
+    for i, (rule, error) in enumerate((
+        ('sh:minInclusive "1"', "numeric literal"),
+        ('sh:maxInclusive "NaN"^^xsd:double', "other than NaN"),
+        ('sh:minExclusive "1.5"^^xsd:integer', "numeric literal"),
+        ('sh:maxExclusive 1, 2', "must be a single value"),
+    )):
+        shape = f"<urn:bad:{i}>"
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {shape} {{ <urn:r> {rule} }} }}")
+        failed = call("dataset-validate", "<urn:live>", shape, code=1)
+        assert not failed.stdout and error in failed.stderr
+
+    # Charge the actual token sizes for passing comparisons as well. Use one
+    # shared long exact zero stored under many distinct focuses.
+    zero = numeric("", "integer")
+    term = numeric("0" * (65536 - len(zero) - len(numeric("0", "integer"))), "integer")
+    assert len(term) + len(numeric("0", "integer")) == 65536
+    nodes = " ".join(f"<urn:value:{i}>" for i in range(256))
+    call("dataset-update", "-", body=f"""
+      INSERT DATA {{
+        GRAPH <urn:budget-rules> {{ <urn:r> sh:targetSubjectsOf <urn:num>; sh:path <urn:num>; sh:minInclusive 0 }}
+      }};
+      INSERT {{ GRAPH <urn:budget-data> {{ ?s <urn:num> {term} }} }} WHERE {{ VALUES ?s {{ {nodes} }} }}
+    """)
+    boundary = ("<urn:budget-data>", "<urn:budget-rules>")
+    assert json.loads(call("dataset-validate", *boundary).stdout) == {"conforms": True, "results": []}
+    before = (root / "HEAD").read_bytes()
+    failed = call("dataset-update", "-", "--validate", *boundary, code=1, body=f"""
+        INSERT DATA {{
+          GRAPH <urn:budget-data> {{ <urn:overflow> <urn:num> {term} }}
+          GRAPH <urn:also-staged> {{ <urn:a> <urn:b> <urn:c> }}
+        }}
+    """)
+    assert not failed.stdout and "numeric checks exceed the supported byte budget" in failed.stderr
+    assert (root / "HEAD").read_bytes() == before
+    print("SHACL numeric ranges preserve exact value and limit terms in eager and disk modes and bound total work")
+
+
 def shacl_closed_shapes(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
 
@@ -1509,6 +1604,7 @@ if __name__ == "__main__":
         shacl_language_rules(binary, Path(temp) / "language-rules")
         shacl_patterns(binary, Path(temp) / "pattern-rules")
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
+        shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

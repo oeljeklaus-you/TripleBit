@@ -786,6 +786,10 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
             json_string(out, result.value);
         } else {
             const char* constraint = result.kind == Kind::Pattern ? "pattern" :
+                result.kind == Kind::MinInclusive ? "minInclusive" :
+                result.kind == Kind::MaxInclusive ? "maxInclusive" :
+                result.kind == Kind::MinExclusive ? "minExclusive" :
+                result.kind == Kind::MaxExclusive ? "maxExclusive" :
                 result.kind == Kind::LanguageIn ? "languageIn" :
                 result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Datatype ? "datatype" : "class";
