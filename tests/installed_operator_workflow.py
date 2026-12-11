@@ -201,6 +201,24 @@ def workflow(binary, launcher, root):
     assert (restored / "HEAD").read_bytes() == head
     print("Installed operator enforces scoped SHACL string lengths")
 
+    # The installed CLI compares both properties in the restored dataset.
+    run("dataset-update", restored, "-", text="""PREFIX sh: <http://www.w3.org/ns/shacl#>
+      INSERT DATA {
+        GRAPH <urn:rules> { <urn:ready> sh:equals <urn:confirmed-label> }
+        GRAPH <urn:links> { <urn:node> <urn:confirmed-label> "ready"@en }
+      }""")
+    assert json.loads(run("dataset-validate", restored, *scope)[0])["conforms"]
+    head = (restored / "HEAD").read_bytes()
+    different = 'INSERT DATA { GRAPH <urn:links> { <urn:node> <urn:confirmed-label> "other"@en } }'
+    rejected = subprocess.run([binary, "dataset-update", restored, "-", "--validate", *scope],
+                              input=different, text=True, capture_output=True, cwd=root, timeout=30)
+    assert rejected.returncode == 3 and not rejected.stdout, rejected
+    failure, = json.loads(rejected.stderr)["results"]
+    assert (failure["constraint"], failure["value"], failure["expected"]) == (
+        "equals", '"other"@en', "<urn:confirmed-label>")
+    assert (restored / "HEAD").read_bytes() == head
+    print("Installed operator guards equal RDF property sets")
+
     audited = json.loads(run("dataset-validate", restored, *scope, "--with-version")[0])
     assert (audited["data_graph"], audited["shapes_graph"]) == ("urn:links", "urn:rules")
     assert audited["version"] == json.loads(run("dataset-list", restored, "--json")[0])["version"]

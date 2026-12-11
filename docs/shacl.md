@@ -255,6 +255,34 @@ charged match steps per validation, with separate per-match backtracking,
 depth and heap limits. The guard publishes no edits on either errors
 or ordinary violations.
 
+### Property pairs
+
+Use [`sh:equals` or `sh:disjoint`](https://www.w3.org/TR/shacl/#core-components-property-pairs)
+to require agreement or forbid overlap between two RDF value sets on the
+same focus node. For example:
+
+```turtle
+ex:ProductCodeCheck sh:targetSubjectsOf ex:sku ;
+    sh:path ex:sku ;
+    sh:equals ex:confirmedSku ;
+    sh:disjoint ex:retiredSku .
+```
+
+Each comparison parameter is a property IRI. A rule can compare with more
+than one property. For a property shape the left set is reached by its
+single forward `sh:path`; on a node shape it is just the focus node.
+`equals` reports each value found only on one side; `disjoint` reports
+each shared value. Equality uses RDF term identity, not numeric coercion:
+integer literals with lexical forms `01` and `1` differ. Both sides use
+only the selected data graph. The JSON report records the mismatched or
+shared term as `value` and the comparison property's IRI as `expected`.
+
+Read-only validation and opt-in guarded commits both count the work on
+conforming inputs, with a cumulative 16 MiB RDF term budget and the
+shared bound on value checks. Ordering comparisons between properties
+(`sh:lessThan`, `sh:lessThanOrEquals`) is not supported
+by this feature.
+
 ### Numeric ranges
 
 Use [the SHACL value range constraints](https://www.w3.org/TR/shacl/#core-components-range)

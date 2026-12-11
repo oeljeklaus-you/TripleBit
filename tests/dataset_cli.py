@@ -1149,6 +1149,85 @@ def shacl_numeric_ranges(binary, root):
     print("SHACL numeric ranges preserve exact value and limit terms in eager and disk modes and bound total work")
 
 
+def shacl_property_pairs(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:first> <urn:common>, _:same, "01"^^xsd:integer, "label"@EN;
+            <urn:second> <urn:common>, _:same, 1, "label"@en;
+            <urn:third> <urn:extra>; <urn:blocked> <urn:common> .
+          <urn:node> <urn:linked> <urn:node> .
+          <urn:target> <urn:has> <urn:node>, "literal" .
+        }
+        GRAPH <urn:other> {
+          <urn:item> <urn:first> <urn:unrelated>; <urn:blocked> <urn:unrelated> .
+        }
+        GRAPH <urn:rules> {
+          <urn:pair> sh:targetNode <urn:item>, <urn:both-empty>;
+            sh:path <urn:first>; sh:equals <urn:second>, <urn:first>; sh:disjoint <urn:blocked> .
+          <urn:right-only> sh:targetNode <urn:item>; sh:path <urn:absent>; sh:equals <urn:third> .
+          <urn:node-rule> sh:targetObjectsOf <urn:has>;
+            sh:equals <urn:linked>; sh:disjoint <urn:linked> .
+          <urn:self> sh:targetNode <urn:item>; sh:path <urn:blocked>; sh:disjoint <urn:blocked> .
+        }
+      }
+    """)
+    scope = ("<urn:live>", "<urn:rules>")
+    a = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    b = json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8", code=3).stdout)
+    assert a == b and not a["conforms"]
+    rows = {(r["shape"], r["focus"], r["path"], r["constraint"], r["value"], r["expected"])
+            for r in a["results"]}
+    assert len(rows) == len(a["results"]) == 7
+    assert rows == {
+        *((("<urn:pair>", "<urn:item>", "<urn:first>", "equals",
+            f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>', "<urn:second>")) for n in ("01", "1")),
+        ("<urn:pair>", "<urn:item>", "<urn:first>", "disjoint", "<urn:common>", "<urn:blocked>"),
+        ("<urn:right-only>", "<urn:item>", "<urn:absent>", "equals", "<urn:extra>", "<urn:third>"),
+        ("<urn:node-rule>", "<urn:node>", None, "disjoint", "<urn:node>", "<urn:linked>"),
+        ("<urn:node-rule>", '"literal"', None, "equals", '"literal"', "<urn:linked>"),
+        ("<urn:self>", "<urn:item>", "<urn:blocked>", "disjoint", "<urn:common>", "<urn:blocked>"),
+    }, rows
+
+    call("dataset-update", "-", body='INSERT DATA { GRAPH <urn:bad> { <urn:r> sh:disjoint "not a property" } }')
+    invalid = call("dataset-validate", "<urn:live>", "<urn:bad>", code=1)
+    assert not invalid.stdout and "comparison property IRI" in invalid.stderr
+
+    # Count both sides of successful equals checks, even if one lexical term
+    # is shared by every focus. This passes exactly at 16 MiB.
+    value = '"' + "x" * (32768 - 2) + '"'
+    targets = " ".join(f"<urn:pair-focus:{i}>" for i in range(256))
+    boundary = ("<urn:pair-data>", "<urn:pair-rules>")
+    call("dataset-update", "-", body=f"""
+        INSERT DATA {{ GRAPH <urn:pair-rules> {{
+            <urn:r> sh:targetSubjectsOf <urn:source>; sh:path <urn:source>; sh:equals <urn:copy> .
+        }} }};
+        INSERT {{ GRAPH <urn:pair-data> {{ ?s <urn:source> {value}; <urn:copy> {value} }} }}
+        WHERE {{ VALUES ?s {{ {targets} }} }}
+    """)
+    assert json.loads(call("dataset-validate", *boundary).stdout) == {"conforms": True, "results": []}
+    before = (root / "HEAD").read_bytes()
+    failed = call("dataset-update", "-", "--validate", *boundary, code=1, body=f"""
+       INSERT DATA {{
+          GRAPH <urn:pair-data> {{ <urn:new> <urn:source> {value}; <urn:copy> {value} }}
+          GRAPH <urn:staged> {{ <urn:a> <urn:b> <urn:c> }}
+       }}
+    """)
+    assert not failed.stdout and "property pair checks exceed the supported byte budget" in failed.stderr
+    assert (root / "HEAD").read_bytes() == before
+    print("SHACL property pair reports agree across eager/disk readers and charge both sides of checks")
+
+
 def shacl_closed_shapes(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
 
@@ -1605,6 +1684,7 @@ if __name__ == "__main__":
         shacl_patterns(binary, Path(temp) / "pattern-rules")
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
+        shacl_property_pairs(binary, Path(temp) / "property-pairs")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

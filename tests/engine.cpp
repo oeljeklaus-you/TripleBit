@@ -5396,6 +5396,58 @@ void shacl_numeric_ranges_and_rollback() {
     std::cout << "SHACL numeric bounds retain decimal precision and roll back the entire guarded batch\n";
 }
 
+void shacl_property_pairs_and_rollback() {
+    using namespace triplebit;
+    const TempDirectory temp;
+    const auto directory = temp.path / "managed";
+    Dataset initial(build(R"nt(
+        <urn:item> <urn:primary> <urn:approved> .
+        <urn:item> <urn:confirmed> <urn:approved> .
+        <urn:item> <urn:blocked> <urn:previous> .
+    )nt"));
+    initial.add_graph("<urn:rules>", build(R"nt(
+        <urn:pair> <http://www.w3.org/ns/shacl#targetNode> <urn:item> .
+        <urn:pair> <http://www.w3.org/ns/shacl#path> <urn:primary> .
+        <urn:pair> <http://www.w3.org/ns/shacl#equals> <urn:confirmed> .
+        <urn:pair> <http://www.w3.org/ns/shacl#disjoint> <urn:blocked> .
+    )nt"));
+    DatasetStore::create(directory, initial);
+    auto view = DatasetStore::open(directory);
+    require(validate_shacl(view, "", "<urn:rules>").empty(), "equal and disjoint property sets conform");
+    require_error<std::invalid_argument>([&] {
+        (void)validate_shacl_cardinality(view, "", "<urn:rules>");
+    }, "cardinality-only API still rejects property pair constraints");
+    const auto before = read(directory / "HEAD");
+    auto tx = DatasetStore::begin(directory);
+    std::istringstream bad(R"(
+        INSERT DATA {
+            <urn:item> <urn:primary> <urn:previous> .
+            GRAPH <urn:staged> { <urn:a> <urn:b> <urn:c> }
+        }
+    )");
+    tx.apply_sparql(bad);
+    bool exact = false;
+    try { tx.commit_validated("", "<urn:rules>"); }
+    catch (const ShaclViolation& e) {
+        const auto& errors = e.violations();
+        exact = errors.size() == 2 && errors[0].kind == ShaclResult::Kind::Equals &&
+            errors[1].kind == ShaclResult::Kind::Disjoint && errors[0].expected == "<urn:confirmed>" &&
+            errors[1].expected == "<urn:blocked>" && errors[0].value == "<urn:previous>" &&
+            errors[1].value == errors[0].value && errors[0].path == "<urn:primary>";
+    }
+    require(exact && read(directory / "HEAD") == before &&
+            !DatasetStore::open(directory).ask(parse("ASK { GRAPH <urn:staged> { ?s ?p ?o } }")),
+            "property pair violations roll back all staged graphs");
+    auto fixed = DatasetStore::begin(directory);
+    std::istringstream good("INSERT DATA { <urn:item> <urn:primary> <urn:new>; <urn:confirmed> <urn:new> }");
+    fixed.apply_sparql(good);
+    fixed.commit_validated("", "<urn:rules>");
+    require(read(directory / "HEAD") != before &&
+            DatasetStore::open(directory).ask(parse("ASK { <urn:item> <urn:primary> <urn:new> }")),
+            "atomic equality check sees both staged sides and accepts the valid commit");
+    std::cout << "SHACL property pair checks compare staged values and roll back the entire guarded batch\n";
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5653,6 +5705,7 @@ int main(int argc, char** argv) {
         shacl_pattern_limits_and_rollback();
         shacl_closed_shapes_and_edge_limits();
         shacl_numeric_ranges_and_rollback();
+        shacl_property_pairs_and_rollback();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

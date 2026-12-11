@@ -790,6 +790,8 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
                 result.kind == Kind::MaxInclusive ? "maxInclusive" :
                 result.kind == Kind::MinExclusive ? "minExclusive" :
                 result.kind == Kind::MaxExclusive ? "maxExclusive" :
+                result.kind == Kind::Equals ? "equals" :
+                result.kind == Kind::Disjoint ? "disjoint" :
                 result.kind == Kind::LanguageIn ? "languageIn" :
                 result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Datatype ? "datatype" : "class";

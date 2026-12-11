@@ -38,6 +38,7 @@ constexpr std::size_t pattern_match_budget = 2'000'000;
 constexpr std::size_t closed_edges_budget = 200'000;
 constexpr std::size_t closed_predicate_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t numeric_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t pair_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -98,7 +99,7 @@ struct Shape {
     std::optional<bool> unique_language, closed;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
-    TermSet required_values;
+    TermSet required_values, equal_paths, disjoint_paths;
     std::vector<NumericBound> numeric_bounds;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
 
@@ -106,7 +107,7 @@ struct Shape {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
                !language_list.empty() || unique_language.value_or(false) || !pattern.empty() ||
-               closed.value_or(false) || !numeric_bounds.empty();
+               closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() || !disjoint_paths.empty();
     }
 };
 
@@ -324,6 +325,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                             [&](const NumericBound& prior) { return prior.constraint == numeric; }))
                 shape_error(label + " must be a single value");
             shape.numeric_bounds.push_back({numeric, std::string(object)});
+        } else if (value_types && (key == "equals>" || key == "disjoint>")) {
+            if (!iri(object)) shape_error("sh:equals and sh:disjoint require a comparison property IRI");
+            auto& paths = key == "equals>" ? shape.equal_paths : shape.disjoint_paths;
+            paths.emplace(object);
         } else if (value_types && key == "datatype>") {
             if (!shape.datatype.empty() || !supported_datatype(object))
                 shape_error("sh:datatype requires one supported datatype IRI");
@@ -465,7 +470,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
     std::size_t remaining_pattern_work = pattern_match_budget;
-    std::size_t closed_edges = 0, closed_predicate_bytes = 0, numeric_bytes = 0;
+    std::size_t closed_edges = 0, closed_predicate_bytes = 0, numeric_bytes = 0, pair_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -573,7 +578,29 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         // Only retain matches to compiled terms, never arbitrary data values.
         // The views refer to immutable strings in the compiled rules.
         std::set<std::string_view, std::less<>> present;
+        const bool pair_rules = !shape.equal_paths.empty() || !shape.disjoint_paths.empty();
+        TermSet value_terms;
+        const auto retain_pair_term = [&](TermSet& terms, std::string_view value) {
+            step();
+            if (value.size() > pair_bytes_budget - pair_bytes)
+                throw std::length_error("SHACL property pair checks exceed the supported byte budget");
+            pair_bytes += value.size();
+            // Compare RDF term identity, including blank nodes in this data graph,
+            // not SPARQL numeric/string value equality or any shape-graph label.
+            const auto canonical = detail::canonical_term(value);
+            if (canonical) terms.emplace(*canonical);
+            else terms.emplace(value);
+        };
+        const auto read_path = [&](std::string_view predicate, const auto& visit) {
+            // Literal focus nodes do not have outgoing RDF edges.
+            if (!shape_id(node)) return;
+            Query query;
+            query.projection = {"value"};
+            query.patterns.push_back({{false, node}, {false, std::string(predicate)}, {true, "value"}});
+            data->select(query, [&](const Store::Row& row) { visit(row[0]); });
+        };
         const auto check_value = [&](std::string_view value) {
+            if (pair_rules) retain_pair_term(value_terms, value);
             for (const auto& bound : shape.numeric_bounds) {
                 step();
                 // Charge both terms per comparison, including valid values.
@@ -690,14 +717,32 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                         append(Kind::Closed, 0, 0, row[1], {}, {}, predicate);
                 });
             }
-        } else if (shape_id(node)) {
-            // A literal is a legal objects-of focus but cannot have outgoing RDF
-            // edges. This subset supports only forward single-predicate paths.
-            Query query;
-            query.projection = {"value"};
-            query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
-            data->select(query, [&](const Store::Row& row) { ++count; check_value(row[0]); });
+        } else {
+            read_path(shape.path, [&](std::string_view value) { ++count; check_value(value); });
         }
+        const auto compare_property = [&](const std::string& predicate, Kind kind) {
+            step(); // Also charge comparisons between empty sets.
+            TermSet other_terms;
+            if (predicate != shape.path) {
+                read_path(predicate, [&](std::string_view value) { retain_pair_term(other_terms, value); });
+            }
+            const auto& other = predicate == shape.path ? value_terms : other_terms;
+            // Equals reports the symmetric difference, disjoint the intersection.
+            // Charge the left set again for each comparison property.
+            for (const auto& value : value_terms) {
+                step();
+                if (other.contains(value) == (kind == Kind::Disjoint))
+                    append(kind, 0, 0, value, predicate);
+            }
+            if (kind == Kind::Equals && &other != &value_terms) {
+                for (const auto& value : other) {
+                    step();
+                    if (!value_terms.contains(value)) append(kind, 0, 0, value, predicate);
+                }
+            }
+        };
+        for (const auto& predicate : shape.equal_paths) compare_property(predicate, Kind::Equals);
+        for (const auto& predicate : shape.disjoint_paths) compare_property(predicate, Kind::Disjoint);
         for (const auto& [tag, occurrences] : language_counts) {
             if (occurrences > 1) append(Kind::UniqueLang, occurrences, 0, {}, tag);
         }

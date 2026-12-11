@@ -26,6 +26,14 @@ NUMERIC_FIXTURES = {
     "maxInclusive-001.ttl": "2c5077f0749ad0495391bdd698c67547c53c2448",
     "maxExclusive-001.ttl": "47566a8fa148b4cf40a4434c6732607b073f7ff7",
 }
+PAIR_PROPERTY_FIXTURES = {
+    "equals-001.ttl": "64024cd40d61fccf67d08af5be85cefcbf10389c",
+    "disjoint-001.ttl": "8bfc6852d2b8e38281f38a81b1534adc56daa4dc",
+}
+PAIR_NODE_FIXTURES = {
+    "equals-001.ttl": "8f23966b8d57f58f4c58eda7f591b8b4a4290853",
+    "disjoint-001.ttl": "d98158ad9e58a131bba83b4fc772094aa9b8237d",
+}
 CLOSED_FIXTURES = {
     "closed-001.ttl": "6bae9de8c946836328a18dd2cf2d2c004a7ab2e3",
     "closed-002.ttl": "d72eebb49ceb768061f8242a6b7e05863fa17ca9",
@@ -70,7 +78,7 @@ def project_jena_report(nt):
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
              for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
                           'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang', 'Pattern', 'Closed',
-                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive')}
+                          'MinInclusive', 'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -82,7 +90,7 @@ def project_jena_report(nt):
         # value; the manifest does not require that field or pick a representative.
         has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength',
                                    'languageIn', 'pattern', 'closed', 'minInclusive', 'maxInclusive',
-                                   'minExclusive', 'maxExclusive'}
+                                   'minExclusive', 'maxExclusive', 'equals', 'disjoint'}
         value, = r['value'] if has_value else [None]
         if value and value.startswith('"') and '@' in value[value.rfind('"') + 1:]:
             i = value.rfind('"') + 1
@@ -91,11 +99,11 @@ def project_jena_report(nt):
     return (status.startswith('"true"'), sorted(results))
 
 
-def source(directory, name):
+def source(directory, name, *, fixture_hashes=None):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
     hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES | LANGUAGE_FIXTURES | PATTERN_FIXTURES | CLOSED_FIXTURES | NUMERIC_FIXTURES
-    assert blob_id == hashes[name], (name, blob_id)
+    assert blob_id == (hashes if fixture_hashes is None else fixture_hashes)[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
 
@@ -130,6 +138,7 @@ def expected(manifest, prefixes):
                       "PatternConstraintComponent>": "pattern", "ClosedConstraintComponent>": "closed",
                       "MinInclusiveConstraintComponent>": "minInclusive", "MaxInclusiveConstraintComponent>": "maxInclusive",
                       "MinExclusiveConstraintComponent>": "minExclusive", "MaxExclusiveConstraintComponent>": "maxExclusive",
+                      "EqualsConstraintComponent>": "equals", "DisjointConstraintComponent>": "disjoint",
                       "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
@@ -189,6 +198,7 @@ def main():
     parser.add_argument("--patterns", action="store_true", help="Also run the pinned property regex cases")
     parser.add_argument("--closed-shapes", type=Path, help="Also run pinned closed shapes in tests/core/node")
     parser.add_argument("--numeric-ranges", action="store_true", help="Also run pinned numeric limit cases")
+    parser.add_argument("--property-pairs", type=Path, help="Also run pinned equals/disjoint at node and property scope")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -357,6 +367,20 @@ def main():
             if args.jena_home:
                 compare_jena(args.jena_home, d / fixture, d / fixture, want)
         print("Three pinned W3C SHACL numeric bound cases match the expected reports")
+
+
+    if args.property_pairs:
+        for directory, fixtures in ((d, PAIR_PROPERTY_FIXTURES), (args.property_pairs, PAIR_NODE_FIXTURES)):
+            for fixture in fixtures:
+                prefixes, text = source(directory, fixture, fixture_hashes=fixtures)
+                data, manifest = text.split("\n<>\n", 1)
+                shapes = "\n".join(block.strip().removesuffix("\n.") + "\n."
+                                   for block in re.split(r"\n\.\n", data)
+                                   if block.strip().startswith(("ex:TestShape\n", "ex:TestShape-")))
+                want = run(args.binary, prefixes, data, shapes, manifest)
+                if args.jena_home:
+                    compare_jena(args.jena_home, directory / fixture, directory / fixture, want)
+        print("Four pinned W3C SHACL property-pair cases match the expected reports")
 
 
 if __name__ == "__main__":

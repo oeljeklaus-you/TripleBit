@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate equal or disjoint RDF value sets with SHACL `sh:equals` and
+  `sh:disjoint` in scoped reports and opt-in guarded commits.
+
 - Scope managed SPARQL update WHERE clauses with local USING selectors;
   preserve write targets and reject conflicting textual clauses atomically.
 
