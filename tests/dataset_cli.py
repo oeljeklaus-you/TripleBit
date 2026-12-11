@@ -1669,10 +1669,69 @@ def health_one_graph(binary, root):
     print("Single-graph health probes pinned metadata without opening other graphs")
 
 
+
+def append_ground_graph(binary, root):
+    def call(*args, data=None, code=0):
+        p = subprocess.run([binary, args[0], root, *args[1:]], input=data,
+                           text=True, capture_output=True, timeout=30)
+        assert p.returncode == code, (args, code, p.returncode, p.stderr)
+        if code:
+            assert not p.stdout, p.stdout
+        return p.stdout
+
+    call("dataset-create")
+    default_snapshot, = root.glob("graph-*.tb")
+    before_beta = set(root.glob("graph-*.tb"))
+    call("dataset-update", "-", data="CREATE GRAPH <urn:append-fixture:beta>")
+    beta_snapshot, = set(root.glob("graph-*.tb")) - before_beta
+    call("dataset-update", "-", data='''INSERT DATA {
+        <urn:default> <urn:p> "default" .
+        GRAPH <urn:append-fixture:alpha> { <urn:a> <urn:p> "initial" }
+        GRAPH <urn:append-fixture:beta> { <urn:b> <urn:p> "beta" }
+    }''')
+    original = set(call("dataset-export", "nquads").splitlines())
+    head = (root / "HEAD").read_bytes()
+    components = set(root.iterdir())
+    alpha = ("dataset-append-graph", "urn:append-fixture:alpha", "--graph-memory-mib", "1")
+    ground = '<urn:new> <urn:p> "new" .\n'
+    for invalid in (ground + "invalid\n", ground + "_:blank <urn:p> <urn:o> .\n",
+                    ground + "<urn:a> <urn:p> _:blank .\n",
+                    ground + "<urn:a> <urn:p> <urn:o> <urn:append-fixture:beta> .\n",
+                    ground + "INSERT DATA { <urn:a> <urn:p> <urn:o> }\n", " " * (65536 + 1)):
+        call(*alpha, data=invalid, code=2)
+    call("dataset-append-graph", "urn:append-fixture:missing", "--graph-memory-mib", "1", data=ground, code=1)
+    call("dataset-append-graph", "DEFAULT", "--graph-memory-mib", "1", data=ground, code=1)
+    assert (root / "HEAD").read_bytes() == head and set(root.iterdir()) == components
+
+    # A literal beginning with "_:" is ordinary data, not a blank node.
+    literal = '<urn:literal> <urn:p> "_:text" .\n'
+    batch = ground + literal + ground
+    withheld = []
+    try:
+        for path in (default_snapshot, beta_snapshot):
+            held = path.with_suffix(".held")
+            path.rename(held)
+            withheld.append((path, held))
+        assert call(*alpha, data=batch) == "2\n"
+        after = (root / "HEAD").read_bytes()
+        assert after != head
+        assert call(*alpha, data=batch) == "0\n"
+        assert (root / "HEAD").read_bytes() == after
+    finally:
+        for path, held in reversed(withheld):
+            held.rename(path)
+    appended = {line.removesuffix(" .") + " <urn:append-fixture:alpha> ." for line in (ground + literal).splitlines()}
+    assert set(call("dataset-export", "nquads").splitlines()) == original | appended
+    assert "verified\t3 graphs" in call("dataset-verify")
+    print("Ground graph append commits only the selected registered graph and retries without changing HEAD")
+
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
+        append_ground_graph(binary, Path(temp) / "ground-append")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")
         shacl_relationship_targets(binary, Path(temp) / "relationships")

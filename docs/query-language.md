@@ -672,6 +672,30 @@ count, scanned rows and bytes, aggregate input rows, and the number of
 A caller that receives no worker slots runs the same reduction locally.
 Bounded readers use their query workspace and external grouping path.
 
+## Append ground data to one named graph
+
+Available from current source. An operator with local dataset access can
+insert a ground N-Triples batch into one existing named graph. The graph
+is selected by the operator, never by a data line:
+
+~~~sh
+bin/triplebit dataset-append-graph data urn:inventory --graph-memory-mib 1 < batch.nt
+~~~
+
+The request limit is 64 KiB. Blank-node subjects and objects are rejected.
+The CLI validates the entire batch and then opens just the chosen graph
+for a typed graph edit. It does not create missing graphs, write the
+default graph, delete triples or execute SPARQL in this command. On success
+the printed integer is the number of triples durably inserted. Repeating
+the same ground batch against unchanged data returns zero without publishing
+a new catalog version.
+
+The selected graph's identity and WAL chain are checked at commit. A
+competing edit can cause a conflict. If completion is uncertain after the
+catalog publication stage, verify the committed data before treating a
+failed invocation as a rollback. This tool does not add a network listener
+or an HTTP write credential.
+
 ## Query a managed dataset
 
 Create a catalog with `triplebit dataset-create data`. The destination must

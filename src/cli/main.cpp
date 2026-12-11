@@ -47,6 +47,7 @@ void usage(std::ostream& out) {
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> [--expect-version <token>] (turtle only)] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N>  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
@@ -1280,6 +1281,48 @@ triplebit::Query export_triples() {
     return triples;
 }
 
+int append_ground_graph(const char* directory, std::string_view name, std::size_t workspace) {
+    constexpr std::size_t request_limit = 64 * 1024, canonical_limit = 256 * 1024;
+    constexpr int invalid_batch = 2;
+    if (!workspace || name.size() > 2048 || triplebit::detail::iri_scheme(name).empty() ||
+        name.find_first_of("<>\"{}|^`\\") != name.npos ||
+        std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }))
+        throw std::invalid_argument("expected an absolute named graph IRI and a bounded write workspace");
+
+    std::string input(request_limit + 1, '\0');
+    std::cin.read(input.data(), static_cast<std::streamsize>(input.size()));
+    if (std::cin.bad() || static_cast<std::size_t>(std::cin.gcount()) > request_limit) return invalid_batch;
+    input.resize(static_cast<std::size_t>(std::cin.gcount()));
+
+    // Parse the complete data-only batch before opening a write transaction.
+    // A retry of ground RDF edits is a set insertion, without new blank identities.
+    std::string canonical;
+    try {
+        std::istringstream pending(std::move(input));
+        const auto batch = triplebit::Store::build(pending);
+        batch.select(export_triples(), [&](const auto& row) {
+            if (row[0].starts_with("_:") || row[2].starts_with("_:"))
+                throw std::invalid_argument("blank nodes are not allowed in ground append");
+            const auto length = row[0].size() + row[1].size() + row[2].size() + 5;
+            if (length > canonical_limit - canonical.size())
+                throw std::length_error("normalized ground batch exceeds its workspace");
+            canonical.append(row[0]).append(" ").append(row[1]).append(" ").append(row[2]).append(" .\n");
+        });
+    } catch (const std::exception&) {
+        return invalid_batch;
+    }
+    std::istringstream triples(std::move(canonical));
+    auto transaction = triplebit::DatasetStore::begin_graph_edits(directory, workspace);
+    // apply checks that the graph is registered in this transaction's pinned
+    // HEAD; the commit compares the graph identity and WAL chain before publishing.
+    transaction.apply("<" + std::string(name) + ">", triples, triplebit::Store::Edit::Insert);
+    const auto result = transaction.commit();
+    std::cout << result.inserted << '\n';
+    std::cout.flush();
+    if (!std::cout) throw std::runtime_error("write result unavailable after commit");
+    return 0;
+}
+
 void export_dataset(const triplebit::Dataset& dataset, std::string_view format) {
     // N-Triples statement spelling is also valid Turtle. Use a single captured
     // Dataset for graph discovery and scans so every block has one generation.
@@ -1461,6 +1504,12 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
+        } else if (command == "dataset-append-graph" && argc == 6 &&
+                   std::string_view(argv[4]) == "--graph-memory-mib") {
+            constexpr std::size_t mib = 1024 * 1024;
+            const auto workspace = mib * number_option(argv[5], std::numeric_limits<std::size_t>::max() / mib,
+                                                        "expected a positive --graph-memory-mib value");
+            return append_ground_graph(argv[2], argv[3], workspace);
         } else if (command == "dataset-bound-graph-query" && argc >= 4) {
             const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
             return bound_graph_query(argv[2], argv[3], options);

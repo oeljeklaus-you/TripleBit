@@ -28,6 +28,18 @@ def workflow(binary, launcher, root):
 
     dataset, backup, restored = [root / name for name in ("live", "backup", "restored")]
     run("dataset-create", dataset)
+    append_db = root / "append-live"
+    run("dataset-create", append_db)
+    run("dataset-update", append_db, "-", text="CREATE GRAPH <urn:append-scope>")
+    append = ("dataset-append-graph", append_db, "urn:append-scope", "--graph-memory-mib", "1")
+    expected = '<urn:installed-append> <urn:p> "ready" .\n'
+    assert run(*append, text=expected)[0] == "1\n"
+    append_head = (append_db / "HEAD").read_bytes()
+    assert run(*append, text=expected)[0] == "0\n"
+    run(*append, text=expected + "_:blank <urn:p> <urn:o> .\n", code=2)
+    assert (append_db / "HEAD").read_bytes() == append_head
+    assert run("dataset-export", append_db, "turtle", "--graph", "urn:append-scope")[0] == expected
+    print("Installed operator appends ground RDF to one registered named graph")
     empty_version = json.loads(run("dataset-list", dataset, "--json")[0])["version"]
     seed = '''CREATE GRAPH <urn:empty>;
     INSERT DATA {

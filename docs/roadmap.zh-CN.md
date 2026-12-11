@@ -82,7 +82,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    可选的[本机命名凭据](http.md#named-local-credentials)用于区分凭据。
    [单图下载凭据](http.md#graph-export-only-credentials)仅允许在本机下载绑定的命名图。
    独立的[单图查询凭据](http.md#graph-query-only-credentials)只允许在一个固定图视图上执行 ASK／SELECT。
-   通用 SPARQL 图级权限、图级写入、共享审计和共享部署仍待验证。
+   [本机 CLI 定向追加](query-language.md#append-ground-data-to-one-named-graph)仅追加到一个已登记命名图，
+   不开放写凭据。通用 SPARQL 图级权限、HTTP 图级写入、共享审计和共享部署仍待验证。
 2. **互操作与接入（P1／P3）**：补 Graph Store 与客户端兼容；联邦查询只支持
    明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。
 3. **知识图谱能力（P4）**：分开验收 RDFS 与 OWL 的明确推理范围、ShEx、空间查询

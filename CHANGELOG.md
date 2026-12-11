@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a bounded local CLI append for ground N-Triples in one registered
+  named graph. It rejects blanks and invalid batches before writing, and a
+  repeated identical batch returns zero inserted triples.
+
 - Add a separate opt-in ASK/SELECT-only loopback credential profile for one
   bound named graph, with a closed native read view and no caller dataset
   selectors. Existing credentials do not gain the route.

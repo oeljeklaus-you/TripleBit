@@ -163,8 +163,9 @@ or grant access to production systems.
    are optional. The [graph-export-only profile](http.md#graph-export-only-credentials)
    can restrict one local credential to one named graph download. A separate
    [query-only profile](http.md#graph-query-only-credentials) can run ASK/SELECT
-   on one fixed default view. Shared deployment, general graph permissions,
-   writes and shared auditing remain open.
+   on one fixed default view. A separate [local ground append](query-language.md#append-ground-data-to-one-named-graph)
+   is an operator CLI, not a write credential. Shared deployment, general graph
+   permissions, HTTP graph writes and shared auditing remain open.
 2. **Interchange and integration (P1/P3):** finish scoped Graph Store
    behavior and client interoperability; add safe opt-in federation only
    for explicitly configured targets, and document or add JS/WASM
