@@ -198,7 +198,7 @@ permissions, or shared/network authentication.
 
 ### Graph-export-only credentials
 
-Available in current source after v0.5.0. For a read-only managed dataset,
+Available from v0.6.0. For a read-only managed dataset,
 select the dedicated version 3 profile. Each token must have role `read`, a
 unique opaque `principal_id`, and exactly one absolute named graph IRI:
 
@@ -229,7 +229,7 @@ graph-scoped SPARQL or graph writes.
 
 ### Graph-query-only credentials
 
-Available in current source after v0.5.0. Choose credential file version 4
+Available from v0.6.0. Choose credential file version 4
 when clients should run only ASK or SELECT on one named graph in a read-only
 managed database. Each token uses the same `read`, `sha256`, `principal_id`
 and `graph_iri` fields as the download profile. Versions 3 and 4 are
@@ -253,7 +253,7 @@ fields as version 2. Authorization does not mean the query returned results.
 
 ### Graph-append-only credentials
 
-Available in current source after v0.5.0. Credential file **version 5** binds
+Available from v0.6.0. Credential file **version 5** binds
 each token to one already registered named graph. Token entries use
 `role: "write"`, `sha256`, `principal_id`, and `graph_iri`. This profile is
 separate from versions 1–4. Start the loopback service with `--dataset`,
@@ -428,7 +428,7 @@ CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.
 
 Responses include `X-TripleBit-API-Version: 1`. The Python and Java SDKs in
-v0.5.0 target API v1 and check it on successful responses. Future compatible
+v0.5.0 and v0.6.0 target API v1 and check it on successful responses. Future compatible
 versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable

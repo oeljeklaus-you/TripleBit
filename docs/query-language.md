@@ -674,7 +674,7 @@ Bounded readers use their query workspace and external grouping path.
 
 ## Append ground data to one named graph
 
-Available from current source. An operator with local dataset access can
+Available from v0.6.0. An operator with local dataset access can
 insert a ground N-Triples batch into one existing named graph. The graph
 is selected by the operator, never by a data line:
 

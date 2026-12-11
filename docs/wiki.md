@@ -1,10 +1,13 @@
 # TripleBit user guide
 
-[中文快速开始](#中文快速开始) · [v0.5.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0)
+[中文快速开始](#中文快速开始) · [v0.6.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.6.0)
 
 TripleBit is a single-node RDF database with a C++20 engine, CLI and optional
 loopback SPARQL service. A standalone snapshot holds one graph. A managed
 dataset provides a default graph, named graphs and atomic commits across them.
+Version 0.6.0 adds [separate local credentials](http.md#graph-export-only-credentials)
+to download, query or append to one configured named graph. These profiles do
+not grant shared access.
 
 ## Install
 
@@ -14,15 +17,15 @@ described in the [operator guide](operations.md#install-and-start).
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.5.0
-tar -xzf TripleBit-0.5.0-linux-x86_64.tar.gz -C triplebit-0.5.0
-cd triplebit-0.5.0
+mkdir triplebit-0.6.0
+tar -xzf TripleBit-0.6.0-linux-x86_64.tar.gz -C triplebit-0.6.0
+cd triplebit-0.6.0
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.5.0-py3-none-any.whl
+.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.6.0-py3-none-any.whl
 ```
 
 For macOS, use a C++20 compiler, GNU Make and PCRE2. Clone or download the
-`v0.5.0` source, run `make -j4 all test` and use `build/triplebit` in the
+`v0.6.0` source, run `make -j4 all test` and use `build/triplebit` in the
 examples. Run the service from that checkout with
 `PYTHONPATH=python python3 -m triplebit_http.server`. [Build dependencies and tests](../CONTRIBUTING.md#build-and-test)
 
@@ -58,7 +61,7 @@ table = db.query("SELECT ?name WHERE { GRAPH <urn:places> { <urn:beijing> <urn:n
 print(table.rows)
 ```
 
-Java 17+ projects use `org.triplebit:triplebit-client:0.5.0`. Install the
+Java 17+ projects use `org.triplebit:triplebit-client:0.6.0`. Install the
 release JAR and POM into your Maven repository and instantiate
 `new TripleBitClient(URI.create("http://127.0.0.1:7878"))`. Use `select` for
 typed results, `ask` for boolean queries and `update` to submit SPARQL Update
@@ -93,9 +96,9 @@ passed verification and application checks. [Upgrade and recovery guide](operati
 
 ## 中文快速开始
 
-TripleBit v0.5.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
-CLI 压缩包和 Python wheel。macOS 用户从 `v0.5.0` 源码构建。托管数据集支持默认图、
-命名图和跨图原子更新。[下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0)
+TripleBit v0.6.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
+CLI 压缩包和 Python wheel。macOS 用户从 `v0.6.0` 源码构建。托管数据集支持默认图、
+命名图和跨图原子更新。[下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.6.0)
 
 1. 用 `dataset-create` 新建托管库。
 2. 用 `dataset-update` 写入 SPARQL Update，再用 `dataset-query` 查询。
@@ -103,7 +106,7 @@ CLI 压缩包和 Python wheel。macOS 用户从 `v0.5.0` 源码构建。托管�
    使用 `triplebit_http.Client`，Java 17+ 使用 `TripleBitClient`。
 4. 使用 `dataset-verify` 检查数据。升级前做已校验的备份，恢复到新目录并核对查询后再切换。
 
-v0.5.0 的内存路径查询需从同版本源码构建并手动开启，见[启用说明](../experiments/memory/README.md#resident-http-traversal-and-version-changes)。
+v0.6.0 的内存路径查询需从同版本源码构建并手动开启，见[启用说明](../experiments/memory/README.md#resident-http-traversal-and-version-changes)。
 
 HTTP 服务面向可信本地环境。SHACL 和 SPARQL 的具体支持范围见验收记录。
 [中文命令清单](command-surface.zh-CN.md) · [中文路线图](roadmap.zh-CN.md) · [单机验收范围](v0.3-acceptance.md#验收结论)

@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.5.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.6.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.6.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -16,7 +16,12 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   The optional trusted-loopback HTTP workbench, Python and Java SDKs,
   scoped SHACL, and persistent text/vector/hybrid retrieval have
   [documented limits](docs/capability-evidence.md).
-- **Single-node operations in v0.5.0:** Opt-in local credentials and private
+- **Named graph access in v0.6.0:** Separate opt-in loopback credentials for
+  one named graph's [download](docs/http.md#graph-export-only-credentials),
+  [ASK/SELECT](docs/http.md#graph-query-only-credentials), or
+  [ground N-Triples append](docs/http.md#graph-append-only-credentials).
+  Not shared-service authorization or clustering.
+- **Single-node operations since v0.5.0:** Opt-in local credentials and private
   authorization decision audit, [Docker from source](docs/container.md), and
   [separate-target backup and restore](docs/operations.md#managed-dataset-upgrade).
   Linux CLI, Python and Java downloads are on GitHub; no image is published.
@@ -138,9 +143,6 @@ relationship type, not a universal performance ranking. See [method, versions
 and raw results](docs/v0.2-acceptance.md#s3--single-node-comparisons).
 
 ## Documentation
-
-The current source also offers an opt-in [local write credential](docs/http.md#graph-append-only-credentials)
-for appending ground N-Triples to one registered named graph. It is not part of v0.5.0 or shared-service access.
 
 [Single-node container preview](docs/container.md): build from this source checkout and run with a persistent volume and no published ports.
 

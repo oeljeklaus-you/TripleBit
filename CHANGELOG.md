@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.6.0
+
+Add narrowly scoped local credentials for a named graph. Download, ASK/SELECT,
+and append are separate opt-in profiles, not new permissions for existing
+credentials. Loopback operation and HTTP API v1 are unchanged. This release
+does not add shared-service authorization, a packaged memory worker, or
+clustering. The release workflow now also rehearses a backup-based upgrade
+from the published v0.5.0 Linux and Python artifacts.
+
 - Add a separate opt-in loopback append credential with a mandatory decision
   audit. It writes only ground N-Triples to one configured registered graph;
   loss of a write acknowledgement reports an unknown outcome, not rollback.

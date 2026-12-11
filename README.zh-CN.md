@@ -1,13 +1,14 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.5.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[English](README.md) · [v0.6.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.6.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
 TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，也能探索路径和检索带来源、版本的证据。压缩存储、写前日志（WAL）和快照仍是权威数据。内存优先针对反复访问的图查询，不把 TripleBit 改成易失缓存或 KV 库，也不要求整库装进内存。
 
 - **数据库核心：** 嵌入式 C++、CLI、RDF 命名图、已记录范围的 SPARQL Query/Update、WAL 恢复，以及经过校验的备份与恢复。可信本机 HTTP 工作台、Python/Java SDK、部分 SHACL 和持久化全文/向量/混合检索各有[已验收范围与限制](docs/capability-evidence.md)。
-- **v0.5.0 单机运维：** 可选本机凭据、私有授权决策审计、[Docker 源码预览](docs/container.md)及[独立目录备份恢复](docs/operations.md#managed-dataset-upgrade)。GitHub 提供 Linux CLI、Python wheel 和 Java SDK，不发布镜像。
+- **v0.6.0 本机单图权限：** [下载](docs/http.md#graph-export-only-credentials)、[ASK／SELECT 查询](docs/http.md#graph-query-only-credentials)和[追加无空白节点的 N-Triples](docs/http.md#graph-append-only-credentials)分别使用独立凭据，均需主动开启。不支持共享服务或集群。
+- **自 v0.5.0 起提供的单机运维：** 可选本机凭据、私有授权决策审计、[Docker 源码预览](docs/container.md)及[独立目录备份恢复](docs/operations.md#managed-dataset-upgrade)。GitHub 提供 Linux CLI、Python wheel 和 Java SDK，不发布镜像。
 - **可选内存预览：** 从同版本源码构建并手动开启，支持一个指定图内、最多 8 个指定谓词组成的精确集合。预热或查询范围不匹配时走磁盘，已受理的读保留原版本。发行包不含该实验工具。见[启用说明](experiments/memory/README.md#resident-http-traversal-and-version-changes)和[端到端实测](docs/benchmarks/m1-resident-http.md)。
 - **早期引擎基准：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 
@@ -16,9 +17,6 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 ![TripleBit 架构图，展示 RDF 导入、查询执行和快照持久化](docs/architecture.svg)
 
 [HTTP 服务与 Python SDK](docs/http.md) · [Java SDK 接入示例](sdk/java/README.md) · [向量、全文与混合检索](docs/retrieval.md)
-
-当前源码可选[本机单图追加凭据](docs/http.md#graph-append-only-credentials)，
-只允许向一个已登记命名图追加无空白节点的 N-Triples；v0.5.0 发行版不包含此功能，也不支持共享访问。
 
 ## 构建与快速开始
 
