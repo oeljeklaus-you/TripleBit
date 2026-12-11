@@ -1256,6 +1256,15 @@ def checked(binary, root):
     """)
     assert not run(*class_targets, code=1, error="targetClass requires an IRI")
 
+    run("dataset-create", "append-surface")
+    run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")
+    append = ("dataset-append-graph", "append-surface", "urn:append-surface", "--graph-memory-mib", "1")
+    assert run(*append, data=a) == "1\n"
+    append_head = (root / "append-surface" / "HEAD").read_bytes()
+    assert run(*append, data=a) == "0\n"
+    assert (root / "append-surface" / "HEAD").read_bytes() == append_head
+    assert run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface") == a
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,
