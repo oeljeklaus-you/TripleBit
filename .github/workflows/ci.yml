@@ -319,6 +319,23 @@ jobs:
           fi
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
             --baseline-source 6a424db39a76d21ee815705dd5536e838f6c4769 --candidate-source "$GITHUB_SHA" "${carryover[@]}"
+      - name: Rehearse managed upgrade from the published v0.4.0 artifacts
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          baseline="$(mktemp -d "$RUNNER_TEMP/triplebit-v0.4.0.XXXXXXXX")"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.4.0"
+          for asset in TripleBit-0.4.0-linux-x86_64.tar.gz triplebit_http-0.4.0-py3-none-any.whl; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 45 "$release/$asset" -o "$baseline/$asset"
+          done
+          # This rehearsal only accepts the native CLI archive and Python wheel,
+          # not the additional Java entries in the public release checksum list.
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          46a86a4023b8723886e00ba8c05e7149d4235f88393b339ae3190958b0e7291e  TripleBit-0.4.0-linux-x86_64.tar.gz
+          2f5083af1596212264520987dd64a95031d0d152b3acb7e1e755befaf6dea823  triplebit_http-0.4.0-py3-none-any.whl
+          SUMS
+          python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
+            --baseline-source a8c58fecfbc577b6f47c4b9b48dc3770b3a8211e --candidate-source "$GITHUB_SHA"
       - name: Verify installed release wheel with and without the RDF extra
         run: |
           dist="$GITHUB_WORKSPACE/dist/first"
@@ -403,7 +420,7 @@ jobs:
           python3 tests/container_release_upgrade.py "$archive" --image "triplebit-source:${GITHUB_SHA}"
 
   publish-release:
-    needs: [build, sanitizer, release-artifacts]
+    needs: [build, sanitizer, container, release-artifacts]
     if: needs.release-artifacts.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
