@@ -1,0 +1,103 @@
+"""Optional role-based authorization decisions for the local HTTP service."""
+import json
+import os
+from pathlib import Path
+import stat
+from threading import Lock
+import time
+
+
+class AuditUnavailable(Exception):
+    """Do not continue to a protected operation when its record cannot be synced."""
+
+
+class AuthorizationAudit:
+    """A fresh, owner-only JSON Lines file, owned by the service caller.
+
+    This records decisions, not query text, credentials, users, or execution
+    results. The fixed event vocabulary keeps request data out of the sink.
+    """
+
+    _reasons = {
+        ("authenticate", "deny"): {"invalid_host", "invalid_origin", "unauthenticated", "route_disabled"},
+        ("read", "allow"): {"authorized"},
+        ("operator", "allow"): {"authorized"},
+        ("operator", "deny"): {"operator_required"},
+        ("write", "allow"): {"authorized"},
+        ("write", "deny"): {"write_required", "read_only"},
+    }
+    _roles = frozenset((None, "read", "write", "operator"))
+
+    def __init__(self, path: Path):
+        self._name = path.name
+        self._directory = self._fd = None
+        self._lock = Lock()
+        self._sequence = 0
+        self._broken = False
+        error = "authorization audit requires a new file in an absolute, owner-controlled directory"
+        if (not path.is_absolute() or not self._name
+                or not all(hasattr(os, key) for key in ("geteuid", "O_DIRECTORY", "O_NOFOLLOW"))):
+            raise ValueError(error)
+        try:
+            self._directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            self._check_directory()
+            self._fd = os.open(self._name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                               0o600, dir_fd=self._directory)
+            self._check_file()
+            # Make the new name durable before the service begins using it.
+            os.fsync(self._directory)
+        except OSError:
+            self.close()
+            raise ValueError(error) from None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        with self._lock:
+            self._broken = True
+            for name in ("_fd", "_directory"):
+                fd = getattr(self, name)
+                if fd is not None:
+                    os.close(fd)
+                    setattr(self, name, None)
+
+    def _check_directory(self):
+        directory = os.fstat(self._directory)
+        if directory.st_uid != os.geteuid() or directory.st_mode & 0o022:
+            raise OSError("unsafe audit directory")
+
+    def _check_file(self):
+        info = os.fstat(self._fd)
+        current = os.stat(self._name, dir_fd=self._directory, follow_symlinks=False)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
+                or info.st_nlink != 1 or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)):
+            raise OSError("unsafe audit file")
+
+    def record(self, action: str, role: str | None, decision: str, reason: str):
+        if role not in self._roles or reason not in self._reasons.get((action, decision), ()):
+            raise ValueError("invalid authorization audit event")
+        with self._lock:
+            if self._broken:
+                raise AuditUnavailable()
+            try:
+                self._check_directory()
+                self._check_file()
+                body = {
+                    "version": 1, "event": "authorization", "sequence": self._sequence + 1,
+                    "unix_ms": time.time_ns() // 1_000_000,
+                    "action": action, "role": role, "decision": decision, "reason": reason,
+                }
+                line = json.dumps(body, separators=(",", ":")).encode("ascii") + b"\n"
+                # Append exactly one record; never follow a short write with
+                # another event or silently allow unaudited protected work.
+                if os.write(self._fd, line) != len(line):
+                    raise OSError("short authorization audit write")
+                os.fsync(self._fd)
+                self._sequence += 1
+            except OSError:
+                self._broken = True
+                raise AuditUnavailable() from None

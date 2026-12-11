@@ -229,8 +229,9 @@ def workflow(binary, launcher, root):
         for role, value in (("read", token), ("write", write_token))
     ]}), encoding="utf-8")
     credentials.chmod(0o600)
+    journal = (root / "authorization.jsonl").resolve()
     with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
-                           "--auth-config", credentials], cwd=root, stdout=subprocess.PIPE,
+                           "--auth-config", credentials, "--auth-audit-log", journal], cwd=root, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True) as protected:
         try:
             with selectors.DefaultSelector() as event:
@@ -258,6 +259,16 @@ def workflow(binary, launcher, root):
             protected.terminate()
             protected.wait(timeout=10)
     print("Installed Python SDK authenticates to the configured loopback API")
+    saved_audit = journal.read_text(encoding="ascii")
+    records = [json.loads(line) for line in saved_audit.splitlines()]
+    assert [(row["action"], row["role"], row["decision"], row["reason"]) for row in records] == [
+        ("authenticate", None, "deny", "unauthenticated"),
+        ("read", "read", "allow", "authorized"),
+        ("write", "read", "deny", "read_only"),
+    ]
+    assert not journal.stat().st_mode & 0o077 and token not in saved_audit and write_token not in saved_audit
+    assert "urn:start" not in saved_audit and "CLEAR DEFAULT" not in saved_audit
+    print("Installed protected service records a private authorization audit")
 
     # The optional writer is exercised with the installed binary and wheel.
     bounded_db = root / "bounded-live"

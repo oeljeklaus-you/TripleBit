@@ -1,6 +1,6 @@
 """Optional loopback HTTP endpoint backed by the installed TripleBit CLI."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from threading import BoundedSemaphore, Lock, get_ident
 import argparse
 from importlib.resources import files
@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from . import __version__
 from .auth import AuthPolicy
+from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .memory_explorer import MemoryExplorer
 from .rdf_export import GRAPH_SYNTAX, encode_graph
@@ -388,11 +389,15 @@ class Endpoint(HTTPServer):
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
-                 memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False):
+                 memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
+                 auth_audit=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
+        if auth_audit is not None and auth_policy is None:
+            raise ValueError("authorization audit requires local API credentials")
+        self.auth_audit = auth_audit
         self.dataset = dataset
         self._service_base = service_base_prologue(service_base)
         self.evidence_indexes, self.evidence_filters = evidence_config(dataset, evidence_indexes, evidence_filters)
@@ -820,22 +825,50 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(400, "request_target", "invalid request target") from None
             # No browser token handling in this API-only profile.
             if path in WORKBENCH_ROUTES:
+                self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
             if (path in ("/v1/ready", "/v1/metrics", "/v1/queries") or path.startswith("/v1/queries/")):
                 if self.role != "operator":
+                    self.audit_authorization("operator", "deny", "operator_required")
                     raise Problem(403, "forbidden", "an operator credential is required")
+                self.audit_authorization("operator", "allow", "authorized")
+            elif (self.command == "GET"
+                  and (path in ("/v1/sparql", "/v1/data", GRAPH_CATALOG_ROUTE) or path in EXPLORATION_ROUTES)
+                  or self.command == "HEAD" and path == "/v1/data"
+                  or self.command == "POST" and path in ("/v1/explain", "/v1/retrieve")):
+                self.audit_authorization("read", "allow", "authorized")
+            # Mutations and SPARQL POSTs record their decision only once
+            # their specific operation has been classified.
             return True
         except Problem as err:
+            denial = {"host": "invalid_host", "origin": "invalid_origin", "unauthenticated": "unauthenticated"}
+            if err.code in denial:
+                try:
+                    self.audit_authorization("authenticate", "deny", denial[err.code])
+                except Problem as audit_error:
+                    err = audit_error
             self.close_connection = True
             self.server.metrics.record(0, err.status)
             self.problem(err)
             return False
 
+    def audit_authorization(self, action, decision, reason):
+        sink = self.server.auth_audit
+        if sink is None:
+            return
+        try:
+            sink.record(action, self.role, decision, reason)
+        except AuditUnavailable:
+            raise Problem(503, "audit_unavailable", "authorization audit is unavailable") from None
+
     def require_write(self):
         if not self.server.updates:
+            self.audit_authorization("write", "deny", "read_only")
             raise Problem(403, "read_only", "updates are disabled")
         if self.server.auth_policy is not None and self.role != "write":
+            self.audit_authorization("write", "deny", "write_required")
             raise Problem(403, "forbidden", "a write credential is required")
+        self.audit_authorization("write", "allow", "authorized")
 
     def log_request(self, code="-", size="-"):
         if self.server.auth_policy is not None:
@@ -1323,6 +1356,8 @@ class Handler(BaseHTTPRequestHandler):
                 selectors = using
                 self.require_write()
                 writer = self.server.admit_writer()
+            elif update is False:
+                self.audit_authorization("read", "allow", "authorized")
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
@@ -1352,6 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
                     if selectors and body_selectors:
                         raise Problem(400, "protocol_parameters", "put all graph selectors in the URL or the form body")
                     selectors = selectors or body_selectors
+                    self.audit_authorization("read", "allow", "authorized")
                 body = operations[0][1].encode("utf-8")
             status = self.sparql_execute(update, body, selectors)
         except Problem as err:
@@ -1385,6 +1421,8 @@ def main():
     parser.add_argument("--allow-update", action="store_true")
     parser.add_argument("--auth-config", type=Path, metavar="FILE",
                         help="require API credentials from an owner-only role and digest file")
+    parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
+                        help="sync authorization decisions to a new owner-only local file; requires --auth-config")
     parser.add_argument("--service-base", metavar="IRI",
                         help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
@@ -1414,19 +1452,23 @@ def main():
         parser.error("--dataset-disk-reads requires --dataset")
     if args.dataset_bounded_data_writes and not (args.dataset and args.allow_update):
         parser.error("--dataset-bounded-data-writes requires --dataset and --allow-update")
-    try:
-        service_base_prologue(args.service_base)
-        policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
-    except ValueError as error:
-        parser.error(str(error))
-    with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
-                  args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
-                  args.evidence_index, args.evidence_filter, args.memory_explorer,
-                  args.memory_explorer_predicate, args.memory_explorer_mib,
-                  args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
-                  dataset_bounded_data_writes=args.dataset_bounded_data_writes) as server:
-        print(f"http://127.0.0.1:{server.server_port}", flush=True)
-        server.serve_forever()
+    if args.auth_audit_log is not None and args.auth_config is None:
+        parser.error("--auth-audit-log requires --auth-config")
+    with ExitStack() as resources:
+        try:
+            service_base_prologue(args.service_base)
+            policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
+            audit = resources.enter_context(AuthorizationAudit(args.auth_audit_log)) if args.auth_audit_log else None
+        except ValueError as error:
+            parser.error(str(error))
+        with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
+                      args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
+                      args.evidence_index, args.evidence_filter, args.memory_explorer,
+                      args.memory_explorer_predicate, args.memory_explorer_mib,
+                      args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy, auth_audit=audit,
+                      dataset_bounded_data_writes=args.dataset_bounded_data_writes) as server:
+            print(f"http://127.0.0.1:{server.server_port}", flush=True)
+            server.serve_forever()
 
 
 if __name__ == "__main__":

@@ -2220,6 +2220,190 @@ def api_authentication(binary, directory):
     print("Loopback API credentials enforce authentication, roles, no-store and write gates")
 
 
+def api_authorization_audit(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+
+    work = (root / "auth-audit").resolve()
+    work.mkdir(mode=0o700)
+    base = work / "dataset"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write", "operator")}
+    digests = {role: hashlib.sha256(token.encode("ascii")).hexdigest() for role, token in tokens.items()}
+    config = work / "roles.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": digest} for role, digest in digests.items()
+    ]}), encoding="utf-8")
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+    path = work / "audit.jsonl"
+    moved = work / "saved-audit.jsonl"
+    assert not path.exists()
+
+    marker = "urn:private-synthetic-audit-test"
+    query = f"ASK {{ <{marker}> ?p ?o }}"
+    update = f"INSERT DATA {{ <{marker}> <urn:p> <urn:visible> }}"
+    graph = "/v1/data?default"
+    uncommitted = "urn:synthetic-must-not-commit"
+
+    def call(url, method, route, role=None, body=None, media=None, extra=None):
+        headers = {"Connection": "close", **(extra or {})}
+        if role:
+            headers["Authorization"] = "Bearer " + tokens[role]
+        if media:
+            headers["Content-Type"] = media
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            conn.request(method, route, body, headers)
+            response = conn.getresponse()
+            assert response.headers.get("Cache-Control") == "no-store"
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def assert_status(code, *args, problem=None, **kwargs):
+        status, body = call(*args, **kwargs)
+        assert status == code, (args[1:3], status)
+        if problem:
+            assert json.loads(body)["code"] == problem
+        return body
+
+    read_url = "/v1/sparql?" + urlencode({"query": query})
+    with AuthorizationAudit(path) as sink:
+        assert path.stat().st_mode & 0o777 == 0o600
+        with serving(binary, base, True, dataset=True, auth_policy=policy, auth_audit=sink) as url:
+            assert_status(200, url, "GET", "/v1/live")
+            assert not path.read_bytes()
+            assert_status(401, url, "GET", read_url, problem="unauthenticated")
+            assert_status(401, url, "GET", read_url, extra={"Authorization": "Bearer invalid-fixture-token"},
+                          problem="unauthenticated")
+            assert_status(403, url, "GET", read_url, "read", extra={"Origin": "https://origin-secret.invalid"},
+                          problem="origin")
+            assert_status(403, url, "GET", read_url, "read", extra={"Host": "host-secret.invalid"}, problem="host")
+            assert_status(404, url, "GET", "/workbench", "read", problem="not_found")
+            assert_status(200, url, "GET", read_url, "read")
+            assert_status(200, url, "HEAD", graph, "read")
+            assert_status(200, url, "POST", "/v1/sparql", "read", query.encode(), "application/sparql-query")
+            assert_status(200, url, "POST", "/v1/sparql", "read", urlencode({"query": query}).encode(),
+                          "application/x-www-form-urlencoded")
+            assert_status(403, url, "GET", "/v1/metrics", "read", problem="forbidden")
+            assert_status(200, url, "GET", "/v1/metrics", "operator")
+            assert_status(403, url, "POST", "/v1/sparql", "read", update.encode(),
+                          "application/sparql-update", problem="forbidden")
+            assert_status(403, url, "POST", "/v1/sparql", "read", urlencode({"update": update}).encode(),
+                          "application/x-www-form-urlencoded", problem="forbidden")
+            assert_status(204, url, "POST", "/v1/sparql", "write", urlencode({"update": update}).encode(),
+                          "application/x-www-form-urlencoded")
+            rdf = f"<{marker}> <urn:p> <urn:from-graph-store> .\n".encode()
+            assert_status(403, url, "POST", graph, "operator", rdf, "application/n-triples", problem="forbidden")
+            assert_status(204, url, "POST", graph, "write", rdf, "application/n-triples")
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                futures = [pool.submit(assert_status, 200, url, "GET", read_url, "read") for _ in range(12)]
+                assert all(json.loads(future.result(timeout=10))["boolean"] for future in futures)
+
+            expected = [
+                *[("authenticate", None, "deny", "unauthenticated")] * 2,
+                ("authenticate", None, "deny", "invalid_origin"),
+                ("authenticate", None, "deny", "invalid_host"),
+                ("authenticate", "read", "deny", "route_disabled"),
+                *[("read", "read", "allow", "authorized")] * 4,
+                ("operator", "read", "deny", "operator_required"),
+                ("operator", "operator", "allow", "authorized"),
+                *[("write", "read", "deny", "write_required")] * 2,
+                ("write", "write", "allow", "authorized"),
+                ("write", "operator", "deny", "write_required"),
+                ("write", "write", "allow", "authorized"),
+                *[("read", "read", "allow", "authorized")] * 12,
+            ]
+            data = path.read_text(encoding="ascii")
+            records = [json.loads(line) for line in data.splitlines()]
+            assert [(row["action"], row["role"], row["decision"], row["reason"]) for row in records] == expected
+            assert [row["sequence"] for row in records] == list(range(1, len(records) + 1))
+            for row in records:
+                assert set(row) == {"version", "event", "sequence", "unix_ms", "action", "role", "decision", "reason"}
+                assert row["version"] == 1 and row["event"] == "authorization" and row["unix_ms"] > 0
+            assert all(value not in data for value in
+                       [*tokens.values(), *digests.values(), marker, "origin-secret", "host-secret", "127.0.0.1"])
+
+            # A renamed destination no longer matches the descriptor. Refuse
+            # even otherwise-authorized work, before reaching the engine.
+            path.rename(moved)
+            blocked = f"INSERT DATA {{ <{uncommitted}> <urn:p> <urn:o> }}".encode()
+            assert_status(503, url, "POST", "/v1/sparql", "write", blocked, "application/sparql-update",
+                          problem="audit_unavailable")
+            moved.rename(path)
+            assert_status(503, url, "GET", read_url, "read", problem="audit_unavailable")
+            assert_status(200, url, "GET", "/v1/live")
+            assert path.read_text(encoding="ascii") == data
+
+    result = subprocess.run([binary, "dataset-export", base, "nquads"], capture_output=True, text=True, check=True)
+    assert "urn:visible" in result.stdout and "urn:from-graph-store" in result.stdout
+    assert uncommitted not in result.stdout
+
+    readonly = work / "readonly.jsonl"
+    with AuthorizationAudit(readonly) as sink:
+        with serving(binary, base, False, dataset=True, auth_policy=policy, auth_audit=sink) as url:
+            assert_status(403, url, "POST", "/v1/sparql", "write", update.encode(),
+                          "application/sparql-update", problem="read_only")
+    row, = map(json.loads, readonly.read_text().splitlines())
+    assert (row["action"], row["role"], row["decision"], row["reason"]) == ("write", "write", "deny", "read_only")
+
+    # Native launcher checks that this option cannot be used insecurely or
+    # overwrite a credential file, symlink, FIFO or a prior audit file.
+    cli_env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    command = [sys.executable, "-m", "triplebit_http.server", base, "--binary", binary,
+               "--dataset", "--port", "0"]
+
+    def refused(destination, *, authenticated=True):
+        flags = ["--auth-config", str(config)] if authenticated else []
+        result = subprocess.run([*command, *flags, "--auth-audit-log", str(destination)],
+                                capture_output=True, text=True, env=cli_env, timeout=7)
+        expected_error = "authorization audit" if authenticated else "--auth-audit-log requires --auth-config"
+        assert result.returncode == 2 and not result.stdout and expected_error in result.stderr, result
+
+    credentials_before = config.read_bytes()
+    refused(config)
+    assert config.read_bytes() == credentials_before
+    refused(path)
+    assert path.read_text(encoding="ascii") == data
+    symlink, fifo = work / "link", work / "pipe"
+    symlink.symlink_to(config)
+    os.mkfifo(fifo, mode=0o600)
+    refused(symlink)
+    refused(fifo)
+    public_parent = work / "unsafe-parent"
+    public_parent.mkdir()
+    public_parent.chmod(0o777)
+    try:
+        refused(public_parent / "never-created")
+        assert not (public_parent / "never-created").exists()
+    finally:
+        public_parent.chmod(0o700)
+    unopened = work / "requires-auth.jsonl"
+    refused(unopened, authenticated=False)
+    assert not unopened.exists()
+
+    # Verify the supported launcher wires the sink, not just the Endpoint constructor.
+    import selectors
+    cli_sink = work / "cli-audit.jsonl"
+    with subprocess.Popen([*command, "--auth-config", config, "--auth-audit-log", cli_sink],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=cli_env) as process:
+        try:
+            with selectors.DefaultSelector() as ready:
+                ready.register(process.stdout, selectors.EVENT_READ)
+                assert ready.select(8), "audit-enabled launcher did not become ready"
+            url = process.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            assert_status(200, url, "GET", read_url, "read")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=8)
+    row, = map(json.loads, cli_sink.read_text().splitlines())
+    assert (row["sequence"], row["action"], row["decision"]) == (1, "read", "allow")
+    print("Authorization audit records only decisions and refuses unaudited protected work")
+
+
 def sdk_loopback_credentials():
     from triplebit_http import Client, ServiceError
 
@@ -2440,6 +2624,7 @@ if __name__ == "__main__":
         check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
+        api_authorization_audit(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

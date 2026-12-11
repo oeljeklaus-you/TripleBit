@@ -156,8 +156,7 @@ role gets `403`. Protected responses use `Cache-Control: no-store`.
 | `operator` | Everything in `read`; readiness, metrics, active-query inspection and cancellation. Does not grant database writes. |
 
 All credentials cover the configured database as a whole. This is not
-graph-level authorization, tenant isolation, identity federation or an
-audit trail. Use a header-capable HTTP client or the Python and
+graph-level authorization, tenant isolation or identity federation. Use a header-capable HTTP client or the Python and
 [Java SDKs](../sdk/java/README.md#authenticate-to-a-local-service) built
 from the same source as the service. For example, in Python:
 
@@ -178,6 +177,35 @@ protected profile.
 The service is intentionally loopback-only and does not terminate TLS.
 Do not expose it remotely as if this were a complete production
 access-control setup.
+
+### Optional authorization decision audit
+
+Run the local service with both `--auth-config` and
+`--auth-audit-log /absolute/private/directory/run-001.jsonl`. Without the new
+flag no audit file is created. The parent directory must already exist,
+be owned by the service account, and not be group- or world-writable. Use
+a trusted path. The service requires a new file for each start and refuses
+to reuse or replace an existing file. New files have owner-only permissions.
+
+The version 1 JSON Lines records contain a per-file sequence, UTC epoch
+milliseconds, action, authenticated role (or null), allow/deny decision
+and a fixed reason. They record requests that reach a known preflight,
+read, write or operator authorization gate. Bare anonymous liveness,
+malformed requests that never reach a decision, and connection queue
+rejections before the handler are not recorded. Tokens (including hashes),
+graph names, addresses, URLs, bodies, query IDs and query results are not
+recorded. A role is not a user identity. An allow record is not evidence a
+query succeeded or a transaction committed.
+
+The service syncs each event before continuing. A removed, replaced,
+insecure or failed sink makes protected work at those gates return 503
+(`audit_unavailable`) until the service is restarted with a new path.
+The anonymous liveness endpoint does not report the health of the audit
+sink. A failed write can leave a partial final line: keep it for
+investigation and do not append another service run to it. Plan disk
+capacity and operator-managed retention; sync adds latency, with no
+automatic rotation, tamper evidence, or transaction audit guarantee.
+
 
 ## Protocol v1
 
