@@ -741,6 +741,14 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         if (result.kind == Kind::MinCount || result.kind == Kind::MaxCount) {
             out << ",\"constraint\":\"" << (result.kind == Kind::MinCount ? "minCount" : "maxCount")
                 << "\",\"count\":" << result.count << ",\"bound\":" << result.bound;
+        } else if (result.kind == Kind::MinLength || result.kind == Kind::MaxLength) {
+            out << ",\"constraint\":\"" << (result.kind == Kind::MinLength ? "minLength" : "maxLength")
+                << "\",\"value\":";
+            json_string(out, result.value);
+            out << ",\"length\":";
+            if (result.length) out << *result.length;
+            else out << "null";
+            out << ",\"bound\":" << result.bound;
         } else if (result.kind == Kind::HasValue) {
             out << ",\"constraint\":\"hasValue\",\"expected\":";
             json_string(out, result.expected);

@@ -784,6 +784,106 @@ def shacl_required_values(binary, root):
     print("SHACL required terms compare RDF identity and reject guarded writes atomically")
 
 
+def shacl_string_lengths(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", sparql=prefix + r'''
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:order> <urn:sku> "", "汉"@zh, "汉\U0001F49A"@zh, "e\u0301",
+            "a\n", "00"^^xsd:integer, "汉字测试"^^<urn:custom>, "ABC" .
+          <urn:order> <urn:link> <urn:x>, [ ] .
+        }
+        GRAPH <urn:archive> { <urn:absent> <urn:sku> "" }
+        GRAPH <urn:rules> {
+          <urn:property> sh:targetNode <urn:order>, <urn:absent> ;
+            sh:path <urn:sku> ; sh:minLength 2 ; sh:maxLength 3 .
+          <urn:node> sh:targetObjectsOf <urn:link> ; sh:minLength 0 ; sh:maxLength 5 .
+        }
+        GRAPH <urn:negative> { <urn:r> sh:targetNode <urn:order> ; sh:minLength -1 }
+        GRAPH <urn:typed> { <urn:r> sh:targetNode <urn:order> ; sh:maxLength "2" }
+        GRAPH <urn:repeated> { <urn:r> sh:targetNode <urn:order> ; sh:minLength 0, 1 }
+        GRAPH <urn:overflow> { <urn:r> sh:targetNode <urn:order> ; sh:maxLength 18446744073709551616 }
+      }''')
+    original = (root / "HEAD").read_bytes()
+    scope = ("<urn:live>", "<urn:rules>")
+    validate = ("dataset-validate", *scope)
+    report = json.loads(call(*validate, code=3).stdout)
+    assert not report["conforms"] and len(report["results"]) == 5, report
+
+    exact = {
+        ("<urn:property>", "<urn:order>", "<urn:sku>", "minLength", '""', 0, 2),
+        ("<urn:property>", "<urn:order>", "<urn:sku>", "minLength", '"汉"@zh', 1, 2),
+        ("<urn:property>", "<urn:order>", "<urn:sku>", "maxLength", '"汉字测试"^^<urn:custom>', 4, 3),
+    }
+    # A blank has no STR representation, including for a zero minimum.
+    # <urn:x> is five characters, not seven, and at the maximum passes.
+    for row in report["results"]:
+        shape, focus, path, kind, value, length, bound = (
+            row[k] for k in ("shape", "focus", "path", "constraint", "value", "length", "bound"))
+        if shape == "<urn:node>":
+            assert value == focus and value.startswith("_:") and path is None and length is None
+            exact.add(("<urn:node>", value, None, "minLength", value, None, 0))
+            exact.add(("<urn:node>", value, None, "maxLength", value, None, 5))
+    rows = {tuple(r[k] for k in ("shape", "focus", "path", "constraint", "value", "length", "bound"))
+            for r in report["results"]}
+    assert rows == exact, rows
+    assert json.loads(call(*validate, "--graph-memory-mib", "1", code=3).stdout) == report
+    for name, message in (("negative", "non-negative 64-bit integer"), ("typed", "requires an xsd:integer"),
+                          ("repeated", "bounds must be single values"), ("overflow", "non-negative 64-bit integer")):
+        invalid = call("dataset-validate", scope[0], f"<urn:{name}>", code=1)
+        assert not invalid.stdout and message in invalid.stderr, invalid
+    assert (root / "HEAD").read_bytes() == original
+
+    rejected = call("dataset-update", "-", "--validate", *scope, code=3, sparql='''
+      INSERT DATA { GRAPH <urn:elsewhere> { <urn:a> <urn:p> <urn:b> } }
+    ''')
+    assert not rejected.stdout and json.loads(rejected.stderr) == report
+    assert (root / "HEAD").read_bytes() == original
+    query = "ASK { GRAPH <urn:elsewhere> { <urn:a> <urn:p> <urn:b> } }"
+    assert call("dataset-query", "-", sparql=query).stdout == "false\n"
+    call("dataset-update", "-", "--validate", *scope, sparql=r'''
+      DELETE DATA { GRAPH <urn:live> {
+        <urn:order> <urn:sku> "", "汉"@zh, "汉字测试"^^<urn:custom> .
+      } };
+      DELETE { GRAPH <urn:live> { <urn:order> <urn:link> ?v } }
+      WHERE { GRAPH <urn:live> { <urn:order> <urn:link> ?v } FILTER(isBlank(?v)) };
+      INSERT DATA { GRAPH <urn:elsewhere> { <urn:a> <urn:p> <urn:b> } }
+    ''')
+    assert json.loads(call(*validate).stdout) == {"conforms": True, "results": []}
+    assert call("dataset-query", "-", sparql=query).stdout == "true\n"
+    # Each 64 KiB RDF token is checked once even when both bounds
+    # apply. Reusing the same term also tests accounting after RDF dedup.
+    scope = ("<urn:budget>", "<urn:budget-rules>")
+    at_limit = '"' + 'x' * 65_534 + '"'
+    nodes = " ".join(f"<urn:budget:{i}>" for i in range(256))
+    call("dataset-update", "-", sparql=prefix + f'''
+      INSERT DATA {{ GRAPH <urn:budget-rules> {{
+        <urn:rule> sh:targetSubjectsOf <urn:p> ; sh:path <urn:p> ;
+          sh:minLength 0 ; sh:maxLength 70000 .
+      }} }};
+      INSERT {{ GRAPH <urn:budget> {{ ?focus <urn:p> {at_limit} }} }}
+      WHERE {{ VALUES ?focus {{ {nodes} }} }}
+    ''')
+    assert json.loads(call("dataset-validate", *scope).stdout)["conforms"]
+    original = (root / "HEAD").read_bytes()
+    one_more = f"INSERT DATA {{ GRAPH <urn:budget> {{ <urn:extra> <urn:p> {at_limit} }} }}"
+    over = call("dataset-update", "-", "--validate", *scope, sparql=one_more, code=1)
+    assert not over.stdout and "string length checks exceed the supported byte budget" in over.stderr
+    assert (root / "HEAD").read_bytes() == original
+    call("dataset-update", "-", sparql=one_more)
+    over = call("dataset-validate", *scope, code=1)
+    assert not over.stdout and "string length checks exceed the supported byte budget" in over.stderr
+    print("SHACL string bounds count Unicode scalars and guard commits across graphs")
+
+
 def multi_hop_neighbors(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -985,6 +1085,7 @@ if __name__ == "__main__":
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
         shacl_allowlists(binary, Path(temp) / "allowlists")
         shacl_required_values(binary, Path(temp) / "required-values")
+        shacl_string_lengths(binary, Path(temp) / "string-lengths")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")

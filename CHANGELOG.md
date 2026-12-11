@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Enforce SHACL `sh:minLength` and `sh:maxLength` on lexical forms in
+  scoped checks and opt-in guarded commits, counting Unicode characters.
+
 - Probe committed metadata for one managed graph with
   `dataset-health --graph`, optionally requiring an exact catalog version.
 

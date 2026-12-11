@@ -140,6 +140,30 @@ Each missing term produces one `hasValue` result with `expected` and
 no `value` field, because no offending value needs to exist. The rule
 uses the existing shape, value-check and report budgets.
 
+### String lengths
+
+Use [`sh:minLength` and `sh:maxLength`](https://www.w3.org/TR/shacl/#core-components-string)
+to bound the string representation of a property value or a node-level
+focus. For example, a supplier-code shape can require 2–16 characters:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:SupplierCode> sh:targetClass <urn:Supplier> ;
+    sh:path <urn:code> ; sh:minLength 2 ; sh:maxLength 16 .
+```
+
+Each bound is a single non-negative 64-bit `xsd:integer`. Counts use decoded
+Unicode code points, not UTF-8 bytes or visual grapheme clusters. Literals
+use their lexical forms without the language or datatype suffix; IRIs use
+their string form without angle brackets. Blank nodes fail either bound,
+even a zero minimum. A missing property does not fail; add `sh:minCount`
+to require it. Results return the original RDF `value`, numeric `bound`
+and actual `length` (null for a blank node). The existing check/report
+budgets still apply, plus a 16 MiB cumulative input-token budget for length
+work. A property with both bounds decodes each value once. The opt-in
+commit guard rejects the entire transaction on a violation.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, and 1 means invalid input, unsupported shapes, or an
 exceeded validation budget. All results contain the source shape, focus,
@@ -159,7 +183,10 @@ and [datatype-ill-formed](https://github.com/w3c/data-shapes/blob/gh-pages/data-
 and [maxCount-001](https://github.com/w3c/data-shapes/blob/gh-pages/data-shapes-test-suite/tests/core/property/maxCount-001.ttl)
 manifests against the checked source blobs and expected report fields.
 Pass the local suite's `tests/core/property` directory as its second
-argument. To additionally check the three approved `targetSubjectsOf` and
+argument. Pass `--string-lengths` for the two pinned W3C property
+[`minLength-001`](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/minLength-001.ttl)
+and [`maxLength-001`](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/maxLength-001.ttl)
+cases; Linux CI also compares their reports with Apache Jena. To additionally check the three approved `targetSubjectsOf` and
 `targetObjectsOf` cases, pass `--targets` with `tests/core/targets` from the
 same pinned revision (`bbd8296379a019802b014ccf8d8597089bf8354d`).
 Pass `--node-kinds` to compare the pinned [property node-kind fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/nodeKind-001.ttl);

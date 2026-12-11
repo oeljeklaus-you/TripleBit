@@ -17,6 +17,10 @@ FIXTURES = {
     "datatype-ill-formed-shapes.ttl": "20366326465026a2cd9bf683e600fe42e1a4e679",
 }
 REQUIRED_FIXTURE = {"hasValue-001.ttl": "ffaa0ebbf2717a8e1a23d360bcad4321dabe57b5"}
+LENGTH_FIXTURES = {
+    "minLength-001.ttl": "06f286e2eeb37532f5cec662c58e5a0bb1ff32a1",
+    "maxLength-001.ttl": "b6d4b48ff425b1aef5d4861d26a6273b413bd4c9",
+}
 IN_FIXTURE = {"in-001.ttl": "cfd37cfb7e60fcf70ae14f28b6ed44312da05381"}
 NODE_KIND_FIXTURE = {"nodeKind-001.ttl": "d40515d0ee082c75b8f448315cebaf555ea63f6f"}
 TARGET_FIXTURES = {
@@ -47,7 +51,7 @@ def project_jena_report(nt):
     assert status in {f'"true"^^<{XSD}boolean>', f'"false"^^<{XSD}boolean>'}
     results = []
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
-             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In', 'HasValue')}
+             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In', 'HasValue', 'MinLength', 'MaxLength')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -57,7 +61,7 @@ def project_jena_report(nt):
         constraint = names[kind]
         # Value is a required comparison field for the selected type
         # cases, not a required field on cardinality report results.
-        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind', 'in'} else [None]
+        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength'} else [None]
         results.append((shape, focus, path, constraint, value))
     return (status.startswith('"true"'), sorted(results))
 
@@ -65,7 +69,8 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    assert blob_id == (FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE)[name], (name, blob_id)
+    hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES
+    assert blob_id == hashes[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
 
@@ -91,6 +96,7 @@ def expected(manifest, prefixes):
         constraint = {"ClassConstraintComponent>": "class", "DatatypeConstraintComponent>": "datatype",
                       "NodeKindConstraintComponent>": "nodeKind", "InConstraintComponent>": "in",
                       "HasValueConstraintComponent>": "hasValue",
+                      "MinLengthConstraintComponent>": "minLength", "MaxLengthConstraintComponent>": "maxLength",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
     assert rules
@@ -144,6 +150,7 @@ def main():
     parser.add_argument("--node-kinds", action="store_true", help="Also run pinned property/nodeKind-001.ttl")
     parser.add_argument("--allowlists", action="store_true", help="Also run pinned property/in-001.ttl")
     parser.add_argument("--required-values", action="store_true", help="Also run pinned property/hasValue-001.ttl")
+    parser.add_argument("--string-lengths", action="store_true", help="Also run the pinned property string-length cases")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -239,6 +246,22 @@ def main():
         if args.jena_home:
             compare_jena(args.jena_home, d / fixture, d / fixture, want)
         print("Pinned W3C property required-value case matches the expected report")
+
+    if args.string_lengths:
+        for fixture in LENGTH_FIXTURES:
+            prefixes, text = source(d, fixture)
+            data, manifest = text.split("\n<>\n", 1)
+            shapes = "\n".join(block.strip() + "\n." for block in re.split(r"\n\.\n", data)
+                               if block.strip().startswith(("ex:TestShape\n", "ex:TestShape-testProperty\n")))
+            assert shapes.count("rdf:type rdfs:Class ;") == 1
+            assert shapes.count(f"sh:{fixture.split('-')[0]}") == 1
+            # Represent W3C's implicit class target explicitly in the
+            # separately scoped shapes graph, as with the allowlist case.
+            shapes = shapes.replace("rdf:type rdfs:Class ;", "sh:targetClass ex:TestShape ;")
+            want = run(args.binary, prefixes, data, shapes, manifest)
+            if args.jena_home:
+                compare_jena(args.jena_home, d / fixture, d / fixture, want)
+        print("Two pinned W3C SHACL string-length cases match the expected reports")
 
 
 if __name__ == "__main__":

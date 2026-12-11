@@ -67,7 +67,7 @@ P3 [单图元数据检查](operations.md#managed-datasets)可以固定目录版�
 
 P4 [多跳邻域探索](graph-exploration.md#multi-hop-neighborhood-discovery)支持 CLI、C++、本地 HTTP、浏览器工作台及 Python／Java SDK 在同一提交版本逐层展开，保留到达每个结果的原始边，所有层共用扫描上限。
 
-P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)和[必含值](shacl.md#required-values)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
+P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)、[必含值](shacl.md#required-values)和[字符长度约束](shacl.md#string-lengths)也可用于上述两种校验；不扩展为通用 SHACL 或推理。
 
 ## 交付顺序与历史连续性
 

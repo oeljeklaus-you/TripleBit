@@ -29,6 +29,7 @@ constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t closure_budget = 4096;
 constexpr std::size_t type_budget = 200000;
 constexpr std::size_t relationship_budget = 200000;
+constexpr std::size_t length_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -64,7 +65,12 @@ struct Shape {
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values;
-    std::optional<std::uint64_t> minimum, maximum;
+    std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
+
+    bool constrains_values() const {
+        return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
+               !required_values.empty() || min_length || max_length;
+    }
 };
 
 bool iri(std::string_view term) {
@@ -80,10 +86,10 @@ bool shape_id(std::string_view term) {
     throw std::invalid_argument("unsupported or invalid SHACL shapes: " + std::string(reason));
 }
 
-std::uint64_t count_term(std::string_view term) {
+std::uint64_t bound_term(std::string_view term, std::string_view rule) {
     const auto rdf = detail::rdf_value(term);
     if (rdf.kind != detail::RdfKind::Integer || rdf.datatype != xsd_integer)
-        shape_error("cardinality requires an xsd:integer literal");
+        shape_error(std::string(rule) + " requires an xsd:integer literal");
     auto value = rdf.lexical;
     if (value.starts_with('-') && value.size() > 1 &&
         value.substr(1).find_first_not_of('0') == std::string_view::npos) return 0;
@@ -91,8 +97,32 @@ std::uint64_t count_term(std::string_view term) {
     std::uint64_t count = 0;
     const auto end = std::from_chars(value.data(), value.data() + value.size(), count);
     if (value.empty() || end.ec != std::errc{} || end.ptr != value.data() + value.size())
-        shape_error("cardinality must be a non-negative 64-bit integer");
+        shape_error(std::string(rule) + " must be a non-negative 64-bit integer");
     return count;
+}
+
+// SHACL uses STRLEN(STR(value)): count Unicode scalars of the lexical
+// form, not the UTF-8 bytes, datatype suffix, language tag or IRI brackets.
+std::optional<std::uint64_t> string_length(std::string_view term) {
+    using detail::RdfKind;
+    const auto value = detail::rdf_value(term);
+    if (value.kind == RdfKind::Blank) return std::nullopt;
+    if (value.kind == RdfKind::Invalid)
+        throw std::invalid_argument("invalid RDF term in SHACL string length check");
+    auto lexical = value.lexical;
+    detail::Text decoded;
+    if (lexical.find('\\') != std::string_view::npos) {
+        decoded = detail::unescape(lexical, std::pmr::get_default_resource());
+        lexical = decoded;
+    }
+    std::uint64_t length = 0;
+    while (!lexical.empty()) {
+        unsigned cp;
+        if (!detail::next_scalar(lexical, cp))
+            throw std::invalid_argument("invalid UTF-8 in SHACL string length check");
+        ++length;
+    }
+    return length;
 }
 
 bool supported_datatype(std::string_view term) {
@@ -181,7 +211,11 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (key == "minCount>" || key == "maxCount>") {
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
             if (bound) shape_error("cardinality bounds must be single values");
-            bound = count_term(object);
+            bound = bound_term(object, "cardinality");
+        } else if (value_types && (key == "minLength>" || key == "maxLength>")) {
+            auto& bound = key == "minLength>" ? shape.min_length : shape.max_length;
+            if (bound) shape_error("string length bounds must be single values");
+            bound = bound_term(object, "string length");
         } else if (value_types && key == "datatype>") {
             if (!shape.datatype.empty() || !supported_datatype(object))
                 shape_error("sh:datatype requires one supported datatype IRI");
@@ -269,6 +303,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     const auto schema = compile_shapes(*shapes, value_types);
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
+    std::size_t length_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -320,9 +355,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     };
     for (const auto& [id, shape] : schema.rules) {
         const auto add_focus = [&](std::string_view node) {
-            if (!shape.path.empty() || !shape.datatype.empty() || !shape.classes.empty() ||
-                shape.allowed_node_kinds || !shape.in_list.empty() || !shape.required_values.empty())
-                enqueue(id, node);
+            if (!shape.path.empty() || shape.constrains_values()) enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);
         };
         for (const auto& node : shape.targets) add_focus(node);
@@ -354,18 +387,19 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
         const auto& shape = schema.rules.at(id);
-        if (!shape.minimum && !shape.maximum && shape.datatype.empty() && shape.classes.empty() &&
-            !shape.allowed_node_kinds && shape.in_list.empty() && shape.required_values.empty()) continue;
+        if (!shape.minimum && !shape.maximum && !shape.constrains_values()) continue;
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
-                                std::string_view value = {}, std::string_view expected = {}) {
+                                std::string_view value = {}, std::string_view expected = {},
+                                std::optional<std::uint64_t> length = {}) {
             // Check lengths before allocating copies of potentially large RDF values.
             const std::size_t fixed = id.size() + node.size() + shape.path.size() + sizeof(ShaclResult);
             if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
                 expected.size() > report_budget - report_bytes - fixed - value.size())
                 throw std::length_error("SHACL validation report exceeds the supported budget");
             report_bytes += fixed + value.size() + expected.size();
-            violations.push_back({id, node, shape.path, count, bound, kind, std::string(value), std::string(expected)});
+            violations.push_back({id, node, shape.path, count, bound, kind, std::string(value),
+                                  std::string(expected), length});
         };
         // Only retain matches to compiled terms, never arbitrary data values.
         // The views refer to immutable strings in the compiled rules.
@@ -383,6 +417,23 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 step();
                 if (!(shape.allowed_node_kinds & value_node_kind(value)))
                     append(Kind::NodeKind, 0, 0, value, shape.node_kind);
+            }
+            if (shape.min_length || shape.max_length) {
+                // Bound actual lexical work, even if validation produces no violations.
+                if (value.size() > length_bytes_budget - length_bytes)
+                    throw std::length_error("SHACL string length checks exceed the supported byte budget");
+                length_bytes += value.size();
+                const auto length = string_length(value);
+                if (shape.min_length) {
+                    step();
+                    if (!length || *length < *shape.min_length)
+                        append(Kind::MinLength, 0, *shape.min_length, value, {}, length);
+                }
+                if (shape.max_length) {
+                    step();
+                    if (!length || *length > *shape.max_length)
+                        append(Kind::MaxLength, 0, *shape.max_length, value, {}, length);
+                }
             }
             if (allowlist) step();
             if (!shape.required_values.empty()) step(); // Count even after all values are found.

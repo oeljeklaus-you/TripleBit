@@ -150,6 +150,21 @@ def workflow(binary, launcher, root):
     assert (restored / "HEAD").read_bytes() == head
     print("Installed operator guards a required RDF value")
 
+    # A restored graph still enforces the lexical length, not the language
+    # tag or encoded byte count. Reject the entire edit without moving HEAD.
+    run("dataset-update", restored, "-", text="""PREFIX sh: <http://www.w3.org/ns/shacl#>
+      INSERT DATA { GRAPH <urn:rules> { <urn:ready> sh:minLength 2 ; sh:maxLength 5 } }""")
+    assert json.loads(run("dataset-validate", restored, *scope)[0])["conforms"]
+    head = (restored / "HEAD").read_bytes()
+    oversized = 'INSERT DATA { GRAPH <urn:links> { <urn:node> <urn:label> "六个中文字符"@zh } }'
+    rejected = subprocess.run([binary, "dataset-update", restored, "-", "--validate", *scope],
+                              input=oversized, text=True, capture_output=True, cwd=root, timeout=30)
+    assert rejected.returncode == 3 and not rejected.stdout, rejected
+    failure, = json.loads(rejected.stderr)["results"]
+    assert (failure["constraint"], failure["length"], failure["bound"]) == ("maxLength", 6, 5)
+    assert (restored / "HEAD").read_bytes() == head
+    print("Installed operator enforces scoped SHACL string lengths")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

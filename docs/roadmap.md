@@ -117,7 +117,9 @@ P4 [SHACL relationship targets](shacl.md#relationship-targets) now choose
 focus nodes by predicate from the selected data graph for read-only checks
 and opt-in guarded writes. [Node-kind constraints](shacl.md#node-kinds)
 validate RDF term kinds, [allowed values](shacl.md#allowed-values) and
-[required values](shacl.md#required-values) in both paths.
+[required values](shacl.md#required-values) compare RDF term identity,
+and [string lengths](shacl.md#string-lengths) check Unicode code points in
+both read-only validation and guarded commits.
 This does not enable general SHACL or inference.
 
 ## Delivery order and historical continuity

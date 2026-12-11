@@ -218,10 +218,10 @@ jobs:
           mkdir -p "$fixtures"
           revision=bbd8296379a019802b014ccf8d8597089bf8354d
           base="https://raw.githubusercontent.com/w3c/data-shapes/$revision/data-shapes-test-suite/tests/core/property"
-          for fixture in class-001 minCount-001 maxCount-001 datatype-ill-formed datatype-ill-formed-data datatype-ill-formed-shapes hasValue-001; do
+          for fixture in class-001 minCount-001 maxCount-001 datatype-ill-formed datatype-ill-formed-data datatype-ill-formed-shapes hasValue-001 minLength-001 maxLength-001; do
             curl -fsSL --retry 3 "$base/$fixture.ttl" -o "$fixtures/$fixture.ttl"
           done
-          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures" --required-values --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
+          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures" --required-values --string-lengths --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
       - name: Compare managed CLI and HTTP formats with Jena TDB2
         if: runner.os == 'Linux'
         run: |
