@@ -187,6 +187,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the Node.js reader against a real managed dataset
+        run: PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
       - name: Verify the unmodified RDF4J Java client
         if: runner.os == 'Linux'
         run: |
