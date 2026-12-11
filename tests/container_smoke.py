@@ -44,8 +44,17 @@ elif mode == "write":
     assert reader.query(query) == expected
     writer.update(change)
     assert reader.query(query) == Table(("o",), (("<urn:acknowledged>",), ("<urn:seeded>",)))
-elif mode == "reopen":
-    assert anon.query(query) == Table(("o",), (("<urn:acknowledged>",), ("<urn:seeded>",)))
+elif mode in ("reopen", "restored", "live-after-backup"):
+    terms = ("<urn:acknowledged>", "<urn:seeded>")
+    if mode == "live-after-backup":
+        terms = ("<urn:acknowledged>", "<urn:after-backup>", "<urn:seeded>")
+    assert anon.query(query) == Table(("o",), tuple((term,) for term in terms))
+    if mode != "reopen":
+        # The original gets a synthetic marker after the backup. Reading it
+        # would make a restored dataset check fail, even if all old rows exist.
+        marker = anon.query("ASK { <urn:fixture> <urn:status> <urn:after-backup> }")
+        assert marker is (mode == "live-after-backup")
+        denied(lambda: anon.update(change), 403, "read_only")
 else:
     raise AssertionError(mode)
 """
@@ -140,6 +149,12 @@ def smoke(image):
         assert "".join(sorted(before.splitlines(keepends=True))) == EXPECTED
         assert "".join(sorted(restored.splitlines(keepends=True))) == EXPECTED
         print("Container verified checkpoint, backup and restore against exact RDF")
+        # Diverge only the disposable source so a wrong selector cannot pass.
+        run("triplebit", "dataset-update", "live", "-",
+            stdin="INSERT DATA { <urn:fixture> <urn:status> <urn:after-backup> }")
+        check("restored", "triplebit-serve", "/var/lib/triplebit/restored", "--dataset")
+        check("live-after-backup")
+        print("Container read-only restored path does not open the original live dataset")
     finally:
         stop()
         docker("volume", "rm", data, backups, check=False)

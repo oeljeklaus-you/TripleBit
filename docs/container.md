@@ -78,8 +78,38 @@ tb triplebit dataset-checkpoint live --no-locked-rebuild
 tb triplebit dataset-backup live /backup/backup-001
 tb triplebit dataset-backup-verify /backup/backup-001
 tb triplebit dataset-restore /backup/backup-001 restored
-tb triplebit dataset-verify restored
+tb triplebit dataset-verify restored --with-version
 ```
+
+Start a **read-only** service on that particular directory. Reusing the
+original default image command would reopen `live`, not `restored`, even
+though both directories are on the same volume.
+
+```sh
+docker run -d --init --name triplebit-restore-check --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+  --mount type=volume,src=triplebit-local-data,dst=/var/lib/triplebit \
+  "$image" triplebit-serve /var/lib/triplebit/restored --dataset
+docker logs triplebit-restore-check
+docker exec triplebit-restore-check python -I -c \
+  'from triplebit_http import Client; assert Client("http://127.0.0.1:7878").query("ASK { <urn:demo> <urn:status> <urn:ready> }") is True'
+docker stop triplebit-restore-check
+docker rm triplebit-restore-check
+```
+
+Wait for the listener in the logs before the query. The ASK uses the
+disposable demo data above; for real recovery, check a fact or digest for
+the backup's recovery point, preferably one that distinguishes it from
+the current `live`. Finding a fact common to both is not enough to identify
+the restored data. The container smoke checks the selector with a source-only
+marker added after backup in its disposable fixture. Do not edit your
+original dataset just to create such a marker.
+
+If instead restoring into a fresh data volume, you may restore to `live`
+**in that new volume** and reuse the image default with the new volume
+mounted. Keep the original volume and verified backup. Switching back
+after accepting new writes requires reconciling those writes first.
 
 This verifies application-level recovery, not host or disk loss. Copy verified
 backups to independent durable storage to protect against losing the host.
