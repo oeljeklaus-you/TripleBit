@@ -34,7 +34,7 @@ void usage(std::ostream& out) {
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
-        << "  triplebit dataset-health <dataset-dir>\n"
+        << "  triplebit dataset-health <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
@@ -1417,6 +1417,26 @@ int main(int argc, char** argv) {
             }
             std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
                       << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments << "}\n";
+        } else if (command == "dataset-health" && argc > 3) {
+            const auto [name, expected] = graph_maintenance_scope(argc, argv);
+            try {
+                const auto [version, graph, wal] = triplebit::DatasetStore::health_graph(argv[2], name, expected);
+                std::ostringstream result;
+                result << "{\"status\":\"ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"version\":";
+                json_string(result, version);
+                result << ",\"graph\":";
+                json_graph_name(result, graph);
+                result << ",\"wal_segments\":" << wal;
+                std::cout << result.str() << "}\n";
+            } catch (const triplebit::StaleDatasetVersion&) {
+                throw; // Exit 4 without output, as with other pinned graph diagnostics.
+            } catch (const std::exception&) {
+                std::ostringstream result;
+                result << "{\"status\":\"not_ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"graph\":";
+                json_graph_name(result, name);
+                std::cout << result.str() << "}\n";
+                throw;
+            }
         } else if (command == "dataset-info" && argc >= 3) {
             if (argc == 3) {
                 const auto graphs = triplebit::DatasetStore::info(argv[2]);

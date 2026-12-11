@@ -886,6 +886,95 @@ def multi_hop_neighbors(binary, root):
     print("Multi-hop discovery pins the catalog, retains witnesses and bounds scans")
 
 
+def health_one_graph(binary, root):
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def files():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    def ready(version, graph, segments):
+        return {"status": "ready", "scope": "single_graph", "check": "metadata",
+                "version": version, "graph": graph, "wal_segments": segments}
+
+    def not_ready(graph):
+        return {"status": "not_ready", "scope": "single_graph", "check": "metadata", "graph": graph}
+
+    call("dataset-create")
+    default_base, = root.glob("graph-*.tb")
+    iri = "https://example.test/health%2F+&name#北京"
+    name = f"<{iri}>"
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {name}")
+    chosen_base, = set(root.glob("graph-*.tb")) - {default_base}
+    call("dataset-update", "-", sparql="CREATE GRAPH <urn:empty>")
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {name} {{ <urn:a> <urn:p> <urn:b> }} }}")
+    selected_wal, = root.glob("delta-*.txn")
+    call("dataset-update", "-", sparql="INSERT DATA { <urn:default> <urn:p> <urn:q> }")
+    default_wal, = set(root.glob("delta-*.txn")) - {selected_wal}
+    head = json.loads(call("dataset-list", "--json").stdout)["version"]
+    args = ("dataset-health", "--graph", name, "--expect-version", head)
+    assert json.loads(call(*args).stdout) == ready(head, iri, 1)
+    assert json.loads(call("dataset-health", "--graph", "DEFAULT").stdout) == ready(head, None, 1)
+    assert json.loads(call("dataset-health", "--graph", "<urn:empty>").stdout) == ready(head, "urn:empty", 0)
+    assert json.loads(call("dataset-health").stdout) == {
+        "status": "ready", "check": "metadata", "graphs": 3, "named_graphs": 2, "wal_segments": 2}
+    assert json.loads(call("dataset-health", "--graph", "<urn:missing>", code=1).stdout) == not_ready("urn:missing")
+    assert not call("dataset-health", "--graph", "relative", code=1).stdout
+    assert not call("dataset-health", "--expect-version", head, code=1).stdout
+    original = files()
+
+    # A different graph cannot block the selected probe.
+    hidden = default_wal.with_suffix(".held")
+    default_wal.rename(hidden)
+    try:
+        assert json.loads(call(*args).stdout) == ready(head, iri, 1)
+        assert json.loads(call("dataset-health", "--graph", "DEFAULT", code=1).stdout) == not_ready(None)
+        assert json.loads(call("dataset-health", code=1).stdout) == {"status": "not_ready", "check": "metadata"}
+    finally:
+        hidden.rename(default_wal)
+
+    # A committed WAL header is checked, but flipping payload bytes is
+    # detected only by the separate exact integrity operation.
+    data = original[selected_wal.name]
+    try:
+        selected_wal.write_bytes(data[:8])
+        assert json.loads(call(*args, code=1).stdout) == not_ready(iri)
+        assert json.loads(call("dataset-health", "--graph", "DEFAULT").stdout) == ready(head, None, 1)
+        selected_wal.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        assert json.loads(call(*args).stdout) == ready(head, iri, 1)
+        assert not call("dataset-verify", "--graph", name, code=1).stdout
+    finally:
+        selected_wal.write_bytes(data)
+
+    data = original[chosen_base.name]
+    try:
+        chosen_base.write_bytes(data[:-8])
+        assert json.loads(call(*args, code=1).stdout) == not_ready(iri)
+    finally:
+        chosen_base.write_bytes(data)
+    assert files() == original
+
+    # A new catalog is rejected even if the selected graph did not change;
+    # the stale test precedes attempting to open a missing selected snapshot.
+    call("dataset-update", "-", sparql="INSERT DATA { <urn:new> <urn:p> <urn:q> }")
+    updated = json.loads(call("dataset-list", "--json").stdout)["version"]
+    assert updated != head
+    hidden = chosen_base.with_suffix(".held")
+    chosen_base.rename(hidden)
+    try:
+        stale = call(*args, code=4)
+        assert not stale.stdout and "choose a current version for graph health" in stale.stderr
+        assert json.loads(call("dataset-health", "--graph", name, "--expect-version", updated,
+                               code=1).stdout) == not_ready(iri)
+    finally:
+        hidden.rename(chosen_base)
+    assert json.loads(call("dataset-health", "--graph", name).stdout) == ready(updated, iri, 1)
+    print("Single-graph health probes pinned metadata without opening other graphs")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -899,3 +988,4 @@ if __name__ == "__main__":
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
+        health_one_graph(binary, Path(temp) / "health-graph")

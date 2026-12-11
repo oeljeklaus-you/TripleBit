@@ -173,6 +173,18 @@ Cost grows with the number of referenced components, not triple count.
 For a service launched with `--dataset`, use [`GET /v1/ready`](http.md#liveness-and-managed-readiness)
 for metadata readiness and `GET /v1/live` for listener liveness.
 
+For a targeted diagnostic, use `dataset-health data/managed --graph DEFAULT`
+or `--graph '<urn:graph>'`. It verifies the selected graph's file identity,
+index layout and WAL headers under one catalog pin without opening another
+graph's files. The JSON success adds `scope: "single_graph"`, the catalog
+`version`, raw graph IRI (or JSON null) and that graph's `wal_segments`.
+Optionally pass `--expect-version <token>`; a stale token exits 4 with no
+JSON, before checking graph components. A selected graph that cannot be
+checked exits 1 with `not_ready`, the scope and the requested graph, but
+no successfully probed version. Use `dataset-verify --graph` for full
+integrity. A successful scoped probe does not establish that the rest of
+the dataset is ready; service readiness remains a full metadata probe.
+
 ```sh
 bin/triplebit dataset-backup data/managed backup-001
 bin/triplebit dataset-backup-verify backup-001

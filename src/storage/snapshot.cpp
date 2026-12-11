@@ -2866,6 +2866,18 @@ std::filesystem::path dataset_base(const std::filesystem::path& root, const Data
     return base;
 }
 
+void check_dataset_graph_metadata(const std::filesystem::path& root, const DatasetGraph& entry) {
+    if (entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
+    Snapshot::open_disk_layout(dataset_base(root, entry));
+    const Journal journal{root, identity_generation(entry.identity), entry.identity, {}};
+    std::uint64_t sequence = 0;
+    for (const auto& segment : entry.segments) {
+        auto [file, size] = open_wal_segment(root / segment);
+        Reader input(file.get(), size);
+        read_wal_header(input, size, journal, ++sequence);
+    }
+}
+
 Journal dataset_journal(const std::filesystem::path& root, const DatasetGraph& entry, std::size_t graph_workspace,
                         std::stop_token stop = {}) {
     const auto& id = entry.identity;
@@ -3263,21 +3275,30 @@ DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory
     const auto head = detail::read_pinned_dataset(root, reader);
     Health result{head.graphs.size(), head.graphs.size() - 1, 0};
     for (const auto& [name, entry] : head.graphs) {
-        if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
-        detail::Snapshot::open_disk_layout(detail::dataset_base(root, entry));
-        const detail::Journal journal{root, detail::identity_generation(entry.identity), entry.identity, {}};
-        std::uint64_t sequence = 0;
-        for (const auto& segment : entry.segments) {
-            auto [file, size] = detail::open_wal_segment(root / segment);
-            detail::Reader input(file.get(), size);
-            detail::read_wal_header(input, size, journal, ++sequence);
-        }
+        detail::check_dataset_graph_metadata(root, entry);
         if (entry.segments.size() > std::numeric_limits<std::size_t>::max() - result.wal_segments) {
             throw std::length_error("dataset WAL segment count overflow");
         }
         result.wal_segments += entry.segments.size();
     }
     return result;
+}
+
+DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path& directory,
+                                                     std::string_view graph,
+                                                     std::optional<std::string_view> expected_version) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for graph health");
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    const auto& [name, entry] = *found;
+    // Exactly the whole-dataset probe's checks, limited to the selected graph.
+    // Keep the pin across header verification; no payloads or WAL rows are replayed.
+    detail::check_dataset_graph_metadata(root, entry);
+    return {std::move(head.id), name, entry.segments.size()};
 }
 
 std::size_t DatasetStore::analyze(const std::filesystem::path& directory) {

@@ -597,6 +597,14 @@ public:
     };
     // Check one pinned catalog and its component metadata, without reading RDF payloads.
     static Health health(const std::filesystem::path& directory);
+    struct GraphHealth {
+        std::string version, name;  // Empty name is the default graph.
+        std::size_t wal_segments;
+    };
+    // Check the selected graph's component metadata under a single catalog pin.
+    // Stale expected versions are rejected before opening the selected graph.
+    static GraphHealth health_graph(const std::filesystem::path& directory, std::string_view graph,
+                                    std::optional<std::string_view> expected_version = {});
     // Update optional planner statistics for each committed graph. Returns
     // the sum of per-graph predicate counts; does not publish a new catalog.
     static std::size_t analyze(const std::filesystem::path& directory);

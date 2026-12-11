@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Probe committed metadata for one managed graph with
+  `dataset-health --graph`, optionally requiring an exact catalog version.
+
 - Add typed multi-hop neighborhood discovery to the Java SDK, preserving
   the read version and original RDF witness edges.
 

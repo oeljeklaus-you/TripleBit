@@ -77,6 +77,12 @@ def workflow(binary, launcher, root):
                     "triples": int(count), "wal_segments": int(segments)}
     assert info["triples"] == 1
     print("Installed operator inspects committed counts for one pinned graph")
+    health = json.loads(run("dataset-health", restored, "--graph", "<urn:links>",
+                            "--expect-version", catalog["version"])[0])
+    assert health == {"status": "ready", "check": "metadata", "scope": "single_graph",
+                      "version": catalog["version"], "graph": "urn:links",
+                      "wal_segments": int(segments)}
+    print("Installed operator probes one graph's committed metadata")
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 
