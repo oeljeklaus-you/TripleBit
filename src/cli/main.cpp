@@ -60,7 +60,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id|--expect-archive-id <id>]\n"
-        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>]\n"
+        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
@@ -1793,9 +1793,26 @@ int main(int argc, char** argv) {
                 std::cout << ",\"graphs\":" << check.graphs << "}\n";
             }
         } else if (command == "dataset-restore" && argc >= 4) {
-            if (argc == 4) triplebit::DatasetStore::restore(argv[2], argv[3]);
-            else triplebit::DatasetStore::restore_with_archive_id(
-                argv[2], argv[3], archive_id_expectation(argc, argv, 4));
+            std::optional<std::string_view> expected;
+            bool with_receipt = false;
+            for (int i = 4; i < argc; ++i) {
+                const std::string_view flag(argv[i]);
+                if (flag == "--with-receipt" && !with_receipt) with_receipt = true;
+                else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
+                         !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
+                else throw std::invalid_argument(
+                    "expected --with-receipt or --expect-archive-id with a nonempty ID, without duplicates");
+            }
+            const auto receipt = triplebit::DatasetStore::restore_with_receipt(argv[2], argv[3], expected);
+            // Never re-read the destination to construct this receipt: another
+            // writer may already have advanced it after durable publication.
+            if (with_receipt) {
+                std::cout << "{\"status\":\"restored\",\"archive_id\":";
+                json_string(std::cout, receipt.archive_id);
+                std::cout << ",\"restored_version\":";
+                json_string(std::cout, receipt.restored_version);
+                std::cout << ",\"graphs\":" << receipt.graphs << "}\n";
+            }
         } else if ((command == "hybrid-search" && argc >= 6) || (command == "dataset-hybrid-search" && argc >= 7)) {
             const bool managed = command == "dataset-hybrid-search";
             const auto vector_arg = managed ? 5 : 4;

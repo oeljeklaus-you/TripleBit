@@ -81,13 +81,20 @@ DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
 }
 
 void DatasetStore::restore(const std::filesystem::path& backup, const std::filesystem::path& destination) {
-    copy_dataset(backup, destination, detail::DatasetCopy::Restore);
+    (void)restore_with_receipt(backup, destination);
 }
 
 void DatasetStore::restore_with_archive_id(const std::filesystem::path& backup,
                                            const std::filesystem::path& destination,
                                            std::string_view expected_archive_id) {
-    copy_dataset(backup, destination, detail::DatasetCopy::Restore, expected_archive_id);
+    (void)restore_with_receipt(backup, destination, expected_archive_id);
+}
+
+DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::optional<std::string_view> expected_archive_id) {
+    auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore, expected_archive_id);
+    return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 
 }  // namespace triplebit

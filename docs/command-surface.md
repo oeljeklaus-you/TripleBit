@@ -45,7 +45,7 @@ fixture that exercises all the commands below.
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | Reclaim obsolete catalog data; active readers can keep it busy. Optional `--progress` shows verification and reclamation. |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | Copy a committed catalog to a new directory. Optional `--with-version` returns a receipt; `--expect-version TOKEN` rejects a changed source. [Back up an inspected catalog version](operations.md#back-up-an-inspected-catalog-version) Optional `--with-archive-id` also returns the archive ID. |
 | `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | Read-only backup catalog, snapshot and index check before restore. Reports the graph count. Can show or match the archived ID. |
-| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. Optional `--expect-archive-id ID` refuses the wrong archive. |
+| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | Verify and restore to a new managed directory. Optional `--expect-archive-id ID` refuses the wrong archive; `--with-receipt` reports the new catalog version. |
 | `analyze` | `triplebit analyze graph.tb` | Write predicate statistics for a standalone snapshot. |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | Rank lexical and vector hits on a captured single graph, with optional filtering and bounded expansion. |
 | `dataset-hybrid-search` | `triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0]' alpha` | Reuse both sidecars, filter and return evidence from one managed catalog and graph. |

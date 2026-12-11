@@ -188,6 +188,8 @@ or grant access to production systems.
    establishes a recovery baseline, not replication or automatic failover.
    Operators can [match an archive to its receipt](operations.md#pair-a-receipt-with-its-backup-archive)
    before restoring, without assuming the original catalog version is stored in the backup.
+   A [restore receipt](operations.md#verify-the-restored-catalog-from-its-receipt)
+   identifies the exact new catalog for verification before serving it.
 
 ## Delivery order and historical continuity
 

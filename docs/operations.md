@@ -297,7 +297,7 @@ separately. Use its archive ID, not the live catalog version, at restore time:
 bin/triplebit dataset-backup data/managed backup-001 --expect-version "$source_version" --with-archive-id
 # Save the archive_id from the receipt above as archive_id.
 bin/triplebit dataset-backup-verify backup-001 --expect-archive-id "$archive_id"
-bin/triplebit dataset-restore backup-001 data/restored-dataset --expect-archive-id "$archive_id"
+bin/triplebit dataset-restore backup-001 data/restored-dataset --expect-archive-id "$archive_id" --with-receipt
 ```
 
 A mismatch exits 4 without a success receipt or a new restored directory.
@@ -312,6 +312,25 @@ On an existing backup, `dataset-backup-verify --with-archive-id` can report
 its ID after full validation, but cannot recover its original source
 version. The flags do not change the backup format or legacy command
 output. Bare commands still work, including when no receipt was retained.
+
+#### Verify the restored catalog from its receipt
+
+With `--with-receipt`, a successful restore prints one JSON object with
+`status: "restored"`, the verified input `archive_id`, the exact new
+`restored_version`, and `graphs`, including empty and default graphs.
+It is emitted only after publication and parent-directory sync. Use the
+returned version to check the new catalog before serving it:
+
+```sh
+bin/triplebit dataset-verify data/restored-dataset --expect-version "$restored_version"
+```
+
+The restored token is neither the original source version nor the archive
+ID; a later write can make it stale. Bare restore remains silent on success.
+A missing receipt does **not** prove that the destination was not created:
+an interruption or failed output after publication can lose the receipt.
+Inspect and verify the destination separately instead of retrying blindly.
+A known wrong archive ID still fails before publishing a destination.
 
 #### Rehearse a backup-only read takeover
 

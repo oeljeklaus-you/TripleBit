@@ -122,7 +122,7 @@ def exercise(binary, work):
     backup_before = fingerprint(backup)
     assert cli("dataset-backup-verify", backup) == "verified\t3 graphs\n"
     siblings = set(work.iterdir())
-    cli("dataset-restore", backup, restored, limit=True, failure="File too large")
+    cli("dataset-restore", backup, restored, "--with-receipt", limit=True, failure="File too large")
     assert set(work.iterdir()) == siblings and fingerprint(backup) == backup_before
 
     corrupt = work / "corrupt"

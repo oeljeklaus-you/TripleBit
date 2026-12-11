@@ -96,7 +96,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    未经真实故障测试，不承诺集群可用性或容量。
    [本机仅从备份接管读取的演练](operations.md#rehearse-a-backup-only-read-takeover)
    只验证恢复点边界，不代表已支持复制或自动切换。恢复前可用
-   [归档编号核对回执](operations.md#pair-a-receipt-with-its-backup-archive)，不推断归档里没有记录的源版本。
+   [归档编号核对回执](operations.md#pair-a-receipt-with-its-backup-archive)，不推断归档里没有记录的源版本；
+   [恢复回执](operations.md#verify-the-restored-catalog-from-its-receipt)可用于开启读取服务前核对新目录版本。
 
 ## 交付顺序与历史连续性
 

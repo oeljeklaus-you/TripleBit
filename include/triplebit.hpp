@@ -721,6 +721,16 @@ public:
     static void restore_with_archive_id(const std::filesystem::path& backup,
                                         const std::filesystem::path& destination,
                                         std::string_view expected_archive_id);
+    struct RestoreReceipt {
+        std::string archive_id;
+        std::string restored_version;
+        std::size_t graphs;
+    };
+    // Return the identifiers of this exact copy only after publication and
+    // parent-directory sync. The new catalog version is not the source version.
+    static RestoreReceipt restore_with_receipt(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::optional<std::string_view> expected_archive_id = {});
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

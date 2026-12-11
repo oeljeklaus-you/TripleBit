@@ -106,9 +106,16 @@ def exercise(binary, python_root, root):
         assert json.loads(cli("dataset-backup-verify", destination, "--expect-archive-id", archive_id)) == verified
         return archive_id
 
-    def restore(archive, destination, expected, archive_id):
-        cli("dataset-restore", archive, destination, "--expect-archive-id", archive_id)
-        assert cli("dataset-verify", destination) == "verified\t3 graphs\n"
+    def restore(archive, destination, expected, archive_id, captured_version):
+        receipt = json.loads(cli("dataset-restore", archive, destination,
+                                 "--expect-archive-id", archive_id, "--with-receipt"))
+        restored_version = receipt["restored_version"]
+        assert restored_version and restored_version not in (archive_id, captured_version)
+        assert receipt == {"status": "restored", "archive_id": archive_id,
+                           "restored_version": restored_version, "graphs": 3}
+        check = json.loads(cli("dataset-verify", destination, "--expect-version", restored_version))
+        assert check == {"status": "verified", "scope": "dataset",
+                         "version": restored_version, "graphs": 3}
         assert cli("dataset-list", destination).splitlines() == ["DEFAULT", "<urn:take:empty>", f"<{GRAPH}>"]
         out = cli("dataset-export", destination, "nquads").splitlines()
         assert sorted(out) == sorted(expected), out
@@ -153,9 +160,10 @@ def exercise(binary, python_root, root):
     cli("dataset-backup-verify", backup_b, "--with-archive-id", "--expect-archive-id", id_b, status=1)
     cli("dataset-restore", backup_b, rejected, "--expect-archive-id", "", status=1)
     cli("dataset-backup-verify", backup_b, "--expect-archive-id", id_a, status=4)
-    cli("dataset-restore", backup_b, rejected, "--expect-archive-id", id_a, status=4)
+    cli("dataset-restore", backup_b, rejected, "--with-receipt", "--expect-archive-id", id_a, status=4)
+    cli("dataset-restore", backup_b, rejected, "--with-receipt", "--with-receipt", status=1)
     assert set(root.iterdir()) == siblings
-    restore(backup_a, reader_a, first_rows, id_a)
+    restore(backup_a, reader_a, first_rows, id_a, a)
     with service(binary, reader_a, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         ask(port, SECOND, False)
@@ -170,16 +178,16 @@ def exercise(binary, python_root, root):
         damaged[-1] ^= 1
         payload.write_bytes(damaged)
         cli("dataset-backup-verify", corrupt, "--expect-archive-id", id_b, status=1)
-        cli("dataset-restore", corrupt, rejected, "--expect-archive-id", id_b, status=1)
+        cli("dataset-restore", corrupt, rejected, "--expect-archive-id", id_b, "--with-receipt", status=1)
         assert not rejected.exists()
-        cli("dataset-restore", backup_b, reader_a, status=1)
+        cli("dataset-restore", backup_b, reader_a, "--with-receipt", status=1)
         assert files(reader_a) == a_before
         ask(port, SECOND, False)
 
     relocated = root / "relocated-b"
     shutil.copytree(backup_b, relocated)
     assert files(relocated) == files(backup_b)
-    restore(relocated, reader_b, second_rows, id_b)
+    restore(relocated, reader_b, second_rows, id_b, b)
     with service(binary, reader_b, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         ask(port, SECOND, True)
@@ -193,6 +201,7 @@ def exercise(binary, python_root, root):
           "corrupt candidate refused and acknowledged post-backup write absent")
     print("Installed backup archive ID pairs receipts with verified restores; "
           "mismatched valid archives and damaged matching archives are refused")
+    print("Installed restore receipt identifies the exact archive and new verified catalog after publication")
 
 
 if __name__ == "__main__":

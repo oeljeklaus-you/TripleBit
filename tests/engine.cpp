@@ -2643,9 +2643,24 @@ void managed_dataset_backup_restore() {
     std::filesystem::remove(last);
     require_error([&] { DatasetStore::restore(moved, restored); }, "missing graph aborts restore");
     write(last, bytes);
-    crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] { DatasetStore::restore(moved, restored); });
+    crash_at(RecoveryStage::DatasetCopyBeforePublish, [&] {
+        (void)DatasetStore::restore_with_receipt(moved, restored, receipt.archive_id);
+    });
     require(!std::filesystem::exists(restored), "interrupted restore can retry");
-    crash_at(RecoveryStage::DatasetCopyPublished, [&] { DatasetStore::restore(moved, restored); });
+    crash_at(RecoveryStage::DatasetCopyPublished, [&] {
+        (void)DatasetStore::restore_with_receipt(moved, restored, receipt.archive_id);
+    });
+    const auto confirmed = temp.path / "restored-with-receipt";
+    const auto restored_receipt = DatasetStore::restore_with_receipt(moved, confirmed, receipt.archive_id);
+    const auto restored_check = DatasetStore::verify_versioned(confirmed, restored_receipt.restored_version);
+    require(restored_receipt.archive_id == receipt.archive_id &&
+            restored_receipt.restored_version != receipt.source_version &&
+            restored_receipt.restored_version != receipt.archive_id &&
+            restored_receipt.restored_version != DatasetStore::committed_version(restored) &&
+            restored_check.version == restored_receipt.restored_version && restored_receipt.graphs == 3 &&
+            restored_check.graphs == restored_receipt.graphs,
+            "restore receipt names the exact new catalog only after publication");
+    std::cout << "Restore receipt matches a newly verified catalog and the selected archive after publication\n";
     const auto view = DatasetStore::open(restored);
     require(dataset_contents(view) == committed,
             "restore reproduces every triple, graph name and blank-node binding in the captured generation");
