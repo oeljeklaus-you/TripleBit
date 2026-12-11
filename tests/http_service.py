@@ -5,6 +5,7 @@ from contextlib import contextmanager, redirect_stderr
 from email.message import Message
 from io import BytesIO, StringIO
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import hashlib
 import os
@@ -2060,6 +2061,7 @@ def graph_store(binary, directory):
 
 
 def api_authentication(binary, directory):
+    from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
 
     base = directory / "auth-dataset"
@@ -2162,6 +2164,17 @@ def api_authentication(binary, directory):
             assert (base / "HEAD").read_bytes() == initial
             assert fetch(url, "POST", "/v1/sparql", "write", update, "application/sparql-update")[0] == 204
             assert accepts(url, "read", "ASK { <urn:auth-probe> <urn:p> <urn:o> }")
+            reader = Client(url, token=token["read"])
+            writer = Client(url + "/", token=token["write"])
+            operator = Client(url, token=token["operator"])
+            assert reader.query("ASK { <urn:auth-probe> <urn:p> <urn:o> }") is True
+            assert reader.list_graphs().graphs == (None,)
+            assert operator.list_queries() == ()
+            expect_error(lambda: reader.list_queries(), 403, "forbidden")
+            expect_error(lambda: reader.update("CLEAR DEFAULT"), 403, "forbidden")
+            expect_error(lambda: Client(url).query("ASK { ?s ?p ?o }"), 401, "unauthenticated")
+            writer.update("INSERT DATA { <urn:sdk-write> <urn:p> <urn:o> }")
+            assert reader.query("ASK { <urn:sdk-write> <urn:p> <urn:o> }") is True
             form_write = urlencode({"update": "INSERT DATA { <urn:form-write> <urn:p> <urn:o> }"}).encode()
             assert fetch(url, "POST", "/v1/sparql", "write", form_write,
                          "application/x-www-form-urlencoded")[0] == 204
@@ -2204,6 +2217,95 @@ def api_authentication(binary, directory):
         config.write_text(bad_file, encoding="utf-8")
         fail_config(config, "invalid API credentials configuration")
     print("Loopback API credentials enforce authentication, roles, no-store and write gates")
+
+
+def sdk_loopback_credentials():
+    from triplebit_http import Client, ServiceError
+
+    token = secrets.token_urlsafe(32)
+    observation = []
+    unexpected = []
+
+    class Quiet(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+    class OtherOrigin(Quiet):
+        def unexpected_request(self):
+            unexpected.append(True)
+            self.send_response(502)
+            self.end_headers()
+
+        do_GET = do_POST = unexpected_request
+
+    class SelectedOrigin(Quiet):
+        def do_POST(self):
+            observation.append(self.headers.get("Authorization") == "Bearer " + token)
+            status = self.server.response_status
+            self.send_response(status)
+            if status != 403:
+                self.send_header("Location", self.server.redirect_target)
+            else:
+                self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            if status == 403:
+                self.wfile.write(json.dumps({"code": "forbidden", "message": token}).encode("utf-8"))
+
+    @contextmanager
+    def live(handler):
+        with HTTPServer(("127.0.0.1", 0), handler) as server:
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+            thread.start()
+            try:
+                yield server, f"http://127.0.0.1:{server.server_port}"
+            finally:
+                server.shutdown()
+                thread.join()
+
+    with live(OtherOrigin) as (_, other), live(SelectedOrigin) as (server, origin):
+        server.redirect_target = other + "/v1/sparql"
+        # A configured local proxy is not the authorized API origin.
+        with patch.dict(os.environ, {"http_proxy": other, "HTTP_PROXY": other,
+                                    "no_proxy": "", "NO_PROXY": ""}):
+            client = Client(origin, token=token)
+            for status in (301, 302, 303, 307, 308):
+                server.response_status = status
+                expect_error(lambda: client.query("ASK { ?s ?p ?o }"), status, "redirect_refused")
+            server.response_status = 403
+            try:
+                client.query("ASK { ?s ?p ?o }")
+            except ServiceError as error:
+                assert (error.status, error.code) == (403, "forbidden") and str(error) == "[redacted]"
+            else:
+                raise AssertionError("fixture should reject the query")
+            client.endpoint = other + "/v1/sparql"
+            try:
+                client.query("ASK { ?s ?p ?o }")
+            except ValueError as error:
+                assert "original local API" in str(error)
+            else:
+                raise AssertionError("credential left its configured origin")
+        assert observation == [True] * 6 and not unexpected
+
+    invalid_origins = ("https://127.0.0.1:7878", "http://127.0.0.1", "http://localhost:7878",
+                       "http://127.0.0.1:65536", "http://127.0.0.1:7878?query=x",
+                       "http://u@127.0.0.1:7878", "http://127.0.0.1:7878/v1",
+                       "http://127.0.0.1:7878#fragment", "http://127.0.0.1:7878\n")
+    for base in invalid_origins:
+        try:
+            Client(base, token=token)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted an unconfigured credential origin")
+    for invalid in ("", "not-a-credential", "x" * 42 + "\n", b"x" * 43):
+        try:
+            Client("http://127.0.0.1:7878", token=invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted a malformed credential")
+    print("Python SDK credentials stay on the selected local origin without redirects or proxies")
 
 
 @contextmanager
@@ -2250,6 +2352,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     check_busy_retry_policy()
+    sdk_loopback_credentials()
     with tempfile.TemporaryDirectory() as temp:
         check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))

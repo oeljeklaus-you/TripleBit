@@ -12,8 +12,14 @@ _CONFIG_LIMIT = 16 * 1024
 _TOKEN_LIMIT = 64
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 # 32 random bytes encoded as unpadded base64url.
-_BEARER = re.compile(r"(?i:Bearer) ([A-Za-z0-9_-]{43})")
+_TOKEN_SHAPE = r"[A-Za-z0-9_-]{43}"
+_TOKEN = re.compile(_TOKEN_SHAPE)
+_BEARER = re.compile(rf"(?i:Bearer) ({_TOKEN_SHAPE})")
 _ROLES = frozenset(("read", "write", "operator"))
+
+
+def valid_api_token(value: str) -> bool:
+    return isinstance(value, str) and _TOKEN.fullmatch(value) is not None
 
 
 def _unique_fields(items):

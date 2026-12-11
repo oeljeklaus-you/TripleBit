@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let Python SDK callers explicitly supply a credential for one numeric
+  loopback origin. Authenticated requests never follow redirects or use
+  system proxies.
+
 - Offer opt-in credentials for the loopback HTTP API, with separate
   read, write and operator roles. Keep the listener and write defaults.
 

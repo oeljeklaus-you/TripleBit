@@ -244,12 +244,18 @@ def workflow(binary, launcher, root):
                     assert err.code == 401 and json.load(err)["code"] == "unauthenticated"
             else:
                 raise AssertionError("installed API exposed data without credentials")
-            with urlopen(Request(target, headers={"Authorization": "Bearer " + token}), timeout=5) as data:
-                assert data.status == 200 and "ready" in data.read().decode("utf-8")
+            client = Client(url, timeout=5, token=token)
+            assert client.query(query) == Table(("s", "v"), (("<urn:start>", '"ready"@en'),))
+            try:
+                client.update("CLEAR DEFAULT")
+            except ServiceError as err:
+                assert (err.status, err.code) == (403, "read_only")
+            else:
+                raise AssertionError("installed credential opened writes in read-only mode")
         finally:
             protected.terminate()
             protected.wait(timeout=10)
-    print("Installed loopback API requires credentials when configured")
+    print("Installed Python SDK authenticates to the configured loopback API")
 
     audited = json.loads(run("dataset-validate", restored, *scope, "--with-version")[0])
     assert (audited["data_graph"], audited["shapes_graph"]) == ("urn:links", "urn:rules")

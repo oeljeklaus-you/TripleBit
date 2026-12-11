@@ -5,13 +5,15 @@ from itertools import islice
 import json
 import re
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, urlopen
 from urllib.parse import quote, urlencode
 
 
+from .auth import valid_api_token
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 
+_AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
@@ -23,6 +25,15 @@ class ServiceError(RuntimeError):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+class _RejectCredentialRedirects(HTTPRedirectHandler):
+    # Refuse all redirects, even same-origin redirects, before handling Location.
+    def http_error_302(self, request, response, status, message, headers):
+        response.close()
+        raise ServiceError(status, "redirect_refused", "authenticated API requests cannot follow redirects")
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 @dataclass(frozen=True)
@@ -60,7 +71,18 @@ class GraphCatalogPage:
 
 
 class Client:
-    def __init__(self, base_url: str, timeout: float = 35):
+    def __init__(self, base_url: str, timeout: float = 35, *, token: str | None = None):
+        self._token = token
+        self._auth_origin = None
+        self._auth_opener = None
+        if token is not None:
+            if not valid_api_token(token):
+                raise ValueError("expected a TripleBit API credential")
+            match = _AUTH_ORIGIN.fullmatch(base_url) if isinstance(base_url, str) else None
+            if not match or int(match[2]) > 65535:
+                raise ValueError("credentials require http://127.0.0.1 with an explicit port")
+            self._auth_origin = match[1]
+            self._auth_opener = build_opener(ProxyHandler({}), _RejectCredentialRedirects())
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
         self.timeout = timeout
 
@@ -221,8 +243,15 @@ class Client:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
     def _request(self, request, *, maximum=None, response_kind="response"):
+        send = urlopen
+        if self._auth_opener is not None:
+            # Recheck at send time: the existing endpoint attribute is mutable.
+            if not request.full_url.startswith(self._auth_origin + "/v1/"):
+                raise ValueError("authenticated requests must stay on their original local API")
+            request.add_unredirected_header("Authorization", "Bearer " + self._token)
+            send = self._auth_opener.open
         try:
-            response = urlopen(request, timeout=self.timeout)
+            response = send(request, timeout=self.timeout)
         except HTTPError as exc:
             with exc:
                 try:
@@ -230,6 +259,11 @@ class Client:
                     code, message = error["code"], error["message"]
                 except (ValueError, KeyError, TypeError):
                     code, message = "http_error", exc.reason
+                if self._auth_opener is not None:
+                    # A peer can echo a header in an error response; don't surface it.
+                    code = str(code).replace(self._token, "[redacted]")
+                    message = str(message).replace(self._token, "[redacted]")
+                    raise ServiceError(exc.code, code, message) from None
                 raise ServiceError(exc.code, code, str(message)) from exc
         with response:
             if response.headers.get("X-TripleBit-API-Version") != "1":
