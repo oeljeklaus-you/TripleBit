@@ -75,7 +75,9 @@ does not fetch IRIs; update-side selectors and standalone mode remain excluded.
 Eleven [pinned W3C examples](sparql-conformance.md#sparql-http-protocol-l2)
 exercise graph selection with eager and disk readers. A form query also
 accepts compatibility selectors entirely in the URL, but never merges
-them with body selectors. The HTTP regression also checks that merging
+them with body selectors. Two additional [protocol cases](sparql-conformance.md#sparql-http-protocol-l2)
+check an explicitly configured HTTP(S) base for relative IRIs in query and
+update operations, not derived from request headers. The HTTP regression also checks that merging
 separate source documents does not conflate their blank nodes.
 The [Python SDK](http.md#protocol-v1) and [Java SDK](../sdk/java/README.md#query-with-an-explicit-graph-scope)
 accept scoped read options without requiring callers to construct an HTTP URL.

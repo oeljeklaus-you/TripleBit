@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-from rdflib import Graph, Namespace, RDF, RDFS, URIRef
+from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef
 
 from http_service import serving
 from w3c_graph_store import CNT, HT, MF, headers
@@ -29,22 +29,22 @@ LOCAL_QUERY_DATASETS = {
     "query_multiple_dataset": (1, 2, 3),
 }
 # The manifest does not include data0. These probes only require a
-# registered graph name for an empty ASK, a constant SELECT or a MIME
+# registered graph name for an empty ASK, a constant SELECT/CONSTRUCT or a MIME
 # check of DESCRIBE; an explicitly empty local graph is sufficient.
 EMPTY_QUERY_DATASETS = {
     "query_get", "query_post_form", "query_content_type_select",
-    "query_content_type_ask", "query_content_type_describe",
+    "query_content_type_ask", "query_content_type_describe", "query_content_type_construct",
 }
+SERVICE_BASE = "http://www.example/sparql/"
+BASE_CASES = {"query_content_type_construct", "update_base_uri"}
 DATA0 = "http://kasei.us/2009/09/sparql/data/data0.rdf"
 RDF_RESULTS = {"application/rdf+xml": "xml", "text/turtle": "turtle", "application/n-triples": "nt"}
 RESULTS_NS = "{http://www.w3.org/2005/sparql-results#}"
 EXCLUDED = {
-    "query_content_type_construct": "relative template IRIs need an implicit service base IRI",
     **dict.fromkeys((
         "update_dataset_default_graph",
         "update_dataset_default_graphs", "update_dataset_named_graphs", "update_dataset_full",
     ), "protocol dataset selectors are not supported for updates"),
-    "update_base_uri": "the service does not supply an implicit base for relative IRIs",
     "bad_update_dataset_conflict": "the dataset parameter is rejected before conflict validation",
 }
 UT = Namespace("http://www.w3.org/2009/sparql/tests/test-update#")
@@ -146,10 +146,13 @@ def request_sequence(fixture, entry, endpoint):
                 else:
                     raise AssertionError((entry, media))
             else:
-                assert kind == "RDF" and name == "query_content_type_describe", (entry, kind)
-                assert body == b"DESCRIBE <http://example.org/>" and media in RDF_RESULTS
+                assert kind == "RDF" and media in RDF_RESULTS, (entry, kind, media)
                 parsed = Graph().parse(data=payload, format=RDF_RESULTS[media])
-                assert len(parsed) == 0  # The registered local graph is empty.
+                if name == "query_content_type_describe":
+                    assert body == b"DESCRIBE <http://example.org/>" and len(parsed) == 0
+                else:
+                    assert name == "query_content_type_construct" and body == b"CONSTRUCT { <s> <p> 1 } WHERE {}"
+                    assert set(parsed) == {(URIRef(SERVICE_BASE + "s"), URIRef(SERVICE_BASE + "p"), Literal(1))}
         count += 1
     assert count, entry
     return count
@@ -172,25 +175,31 @@ def check(binary, manifest):
             numbers = LOCAL_QUERY_DATASETS.get(name)
             empty_graph = name in EMPTY_QUERY_DATASETS
             local_graphs = bool(numbers) or empty_graph
+            use_base = name in BASE_CASES
             if not numbers:
                 assert not list(fixture.objects(entry, UT.graphData)), entry
-            if local_graphs:
+            if local_graphs or use_base:
                 scoped.add(name)
-            for disk in ((False, True) if local_graphs else (False,)):
+            for disk in ((False, True) if name in scoped else (False,)):
                 mode = "disk" if disk else "eager"
                 db = Path(tmp) / f"{name}-{mode}"
                 subprocess.run([binary, "dataset-create", db], check=True, timeout=30, stdout=subprocess.DEVNULL)
                 if empty_graph:
                     subprocess.run([binary, "dataset-update", db, "-"], check=True, timeout=30,
                                    input=f"CREATE GRAPH <{DATA0}>".encode(), stderr=subprocess.DEVNULL)
-                with serving(binary, db, True, dataset=True, dataset_disk_reads=disk) as endpoint:
+                with serving(binary, db, True, dataset=True, dataset_disk_reads=disk,
+                             service_base=SERVICE_BASE if use_base else None) as endpoint:
                     if numbers:
                         register_test_graphs(fixture, entry, numbers, manifest.parent, endpoint)
                     requests += request_sequence(fixture, entry, endpoint)
+                if name == "update_base_uri":
+                    actual = subprocess.check_output([binary, "dataset-export", db, "nquads"], text=True, timeout=15)
+                    assert actual.splitlines() == [f"<http://example.org/s> <http://example.org/p> "
+                                                    f"<{SERVICE_BASE}test> <http://example.org/protocol-base-test/> ."]
                 print(f"{name} ({mode}): passed")
             passed += 1
-        assert excluded == set(EXCLUDED) and scoped == set(LOCAL_QUERY_DATASETS) | EMPTY_QUERY_DATASETS
-        assert passed == 27 and requests == 38
+        assert excluded == set(EXCLUDED) and scoped == set(LOCAL_QUERY_DATASETS) | EMPTY_QUERY_DATASETS | BASE_CASES
+        assert passed == 29 and requests == 44
         print(f"{passed} SPARQL Protocol sequences passed across {requests} requests ({len(scoped)} on eager and disk)")
 
 

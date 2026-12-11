@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow an explicit SPARQL service base for local relative-IRI resolution
+  without deriving it from request headers or accessing that address.
+
 - Accept URL-only graph selection for SPARQL form queries on managed
   endpoints without mixing scope sources or permitting update selectors.
 

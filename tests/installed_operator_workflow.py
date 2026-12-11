@@ -87,7 +87,8 @@ def workflow(binary, launcher, root):
     assert run("dataset-list", restored)[0] == "DEFAULT\n<urn:empty>\n<urn:links>\n"
     assert run("dataset-export", restored, "nquads")[0] == original
 
-    with subprocess.Popen([launcher, restored, "--binary", binary, "--port", "0", "--dataset"],
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--port", "0", "--dataset",
+                           "--service-base", "https://example.test/workspace/"],
                           stdout=subprocess.PIPE, text=True, cwd=root) as service:
         try:
             with selectors.DefaultSelector() as event:
@@ -100,6 +101,8 @@ def workflow(binary, launcher, root):
             with urlopen(url + "/workbench", timeout=5) as page:
                 assert page.status == 200 and b"Graph Workbench" in page.read()
             client = Client(url, timeout=5)
+            assert client.query('ASK { FILTER(IRI("probe") = <https://example.test/workspace/probe>) }') is True
+            print("Installed operator configures a fixed SPARQL base")
             assert client.query(query) == Table(("s", "v"), (("<urn:start>", '"ready"@en'),))
             assert client.query('ASK { <urn:node> <urn:label> "ready"@en }',
                                 default_graph_uris=["urn:links"]) is True

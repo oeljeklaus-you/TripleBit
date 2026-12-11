@@ -143,6 +143,18 @@ A standalone snapshot or update cannot use these protocol selectors, and
 `unsupported_dataset` without executing an update. Unknown extensions
 such as RDF4J's inference hint do not enable extra behavior.
 
+For requests with relative IRIs in their SPARQL, the operator may set
+`--service-base https://graph.example.test/catalog/` when starting
+`triplebit-serve`. The [SPARQL protocol base](https://www.w3.org/TR/sparql11-protocol/#base-iri)
+applies to GET, direct and form POST queries, enabled SPARQL updates, and
+local EXPLAIN. A request's own `BASE` takes precedence. The configured
+IRI must be absolute HTTP(S) with an authority, no credentials or fragment,
+and at most 2,048 UTF-8 bytes. It is only an RDF name: it is not an address
+the server listens on or fetches, never uses the request Host or forwarding
+headers, and does not change selector rules, Graph Store, or write permissions.
+The fixed BASE declaration counts toward the 1 MiB request budget. Without
+the option, the service supplies no BASE and behavior is unchanged.
+
 The current source Python SDK takes these selectors as keyword arguments
 when talking to a managed endpoint with dataset selection support. Use a
 list or tuple of full IRI strings, without angle brackets:

@@ -61,6 +61,26 @@ _UPDATE_DATASET_PARAMETERS = ("using-graph-uri", "using-named-graph-uri")
 _MAX_QUERY_GRAPHS = 16
 
 
+def service_base_prologue(iri):
+    if iri is None:
+        return b""
+    error = "SPARQL service base must be an absolute HTTP(S) IRI without credentials or a fragment (up to 2048 bytes)"
+    try:
+        encoded = iri.encode("utf-8")
+        if (not encoded or len(encoded) > 2048 or "#" in iri or _BAD_PERCENT.search(iri)
+                or any(c.isspace() or ord(c) <= 32 or ord(c) == 127 or c in _IRI_FORBIDDEN for c in iri)):
+            raise ValueError
+        parsed = urlsplit(iri)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or (parsed.port is not None and parsed.port < 1)):
+            raise ValueError
+    except (ValueError, AttributeError):
+        raise ValueError(error) from None
+    # This is a validated operator constant, not a value derived from Host,
+    # Forwarded or query parameters. Emit a complete BASE declaration.
+    return b"BASE <" + encoded + b">\n"
+
+
 def parse_protocol_parameters(text):
     try:
         if _BAD_PERCENT.search(text):
@@ -366,11 +386,12 @@ class Endpoint(HTTPServer):
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
-                 memory_graph=None):
+                 memory_graph=None, *, service_base=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.dataset = dataset
+        self._service_base = service_base_prologue(service_base)
         self.evidence_indexes, self.evidence_filters = evidence_config(dataset, evidence_indexes, evidence_filters)
         if dataset_disk_reads and not dataset:
             raise ValueError("dataset disk reads require a managed dataset")
@@ -547,8 +568,18 @@ class Endpoint(HTTPServer):
     def graph_catalog(self, args, started, query_id=None):
         return self._managed_read("dataset-list", args, started, query_id=query_id)
 
+    def with_service_base(self, operation):
+        if not self._service_base:
+            return operation
+        if len(self._service_base) + len(operation) > MAX_REQUEST_BYTES:
+            raise Problem(413, "request_too_large", "request and service base exceed 1 MiB")
+        # The request's own leading BASE, if any, follows this one and
+        # retains precedence according to the parser's prologue rules.
+        return self._service_base + operation
+
     def explain_query(self, body, started):
-        return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started, body)
+        return self._managed_read("dataset-explain", ["-", "--graph-memory-mib", "1"], started,
+                                  self.with_service_base(body))
 
     def retrieve(self, body, started, query_id):
         args = evidence_args(body, self.evidence_indexes, self.evidence_filters)
@@ -978,9 +1009,10 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def sparql_execute(self, update, body, selectors=()):
+        if selectors and (update or not self.server.dataset):
+            raise Problem(400, "unsupported_dataset", "protocol selection is only supported for managed reads")
+        body = self.server.with_service_base(body)
         if selectors:
-            if update or not self.server.dataset:
-                raise Problem(400, "unsupported_dataset", "protocol selection is only supported for managed reads")
             body = scoped_query_frame(selectors, body)
         query_id = self.headers.get("X-TripleBit-Query-ID")
         if not update and query_id is None:
@@ -1280,6 +1312,8 @@ def main():
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     parser.add_argument("--port", type=int, default=7878)
     parser.add_argument("--allow-update", action="store_true")
+    parser.add_argument("--service-base", metavar="IRI",
+                        help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
     parser.add_argument("--timeout-ms", type=int, default=30000)
     parser.add_argument("--workers", type=int, default=4)
@@ -1303,11 +1337,15 @@ def main():
     args = parser.parse_args()
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
+    try:
+        service_base_prologue(args.service_base)
+    except ValueError as error:
+        parser.error(str(error))
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
                   args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
                   args.evidence_index, args.evidence_filter, args.memory_explorer,
                   args.memory_explorer_predicate, args.memory_explorer_mib,
-                  args.memory_explorer_graph) as server:
+                  args.memory_explorer_graph, service_base=args.service_base) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

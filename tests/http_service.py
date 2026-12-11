@@ -465,6 +465,75 @@ def sparql_protocol_forms(binary, directory):
         assert Client(url).query("ASK { <urn:c> <urn:p> <urn:d> }")
 
 
+def sparql_service_base(binary, directory):
+    from triplebit_http import Client, Table
+    from triplebit_http.server import Endpoint, MAX_REQUEST_BYTES
+    db = directory / "service-base"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    base = "https://graph.example.test/catalog/v1/"
+    seed = f"""INSERT DATA {{
+      <{base}start> <{base}p> <{base}end> .
+      GRAPH <urn:scoped> {{ <{base}scoped> <{base}p> <{base}end> }}
+    }}"""
+    subprocess.run([binary, "dataset-update", db, "-"], input=seed, text=True, check=True)
+    for bad in ("", "relative", "ftp://example.test/", "https:///empty", "https://u:p@example.test/",
+                "http://example.test:65536/", "https://example.test/#fragment", "https://example.test/%ZZ",
+                "https://example.test/>\nINSERT DATA {}", "https://example.test/" + "a" * 2048):
+        try:
+            with Endpoint(binary, db, dataset=True, service_base=bad):
+                raise AssertionError("an invalid service base started a listener")
+        except ValueError as error:
+            assert "SPARQL service base must be an absolute HTTP(S) IRI" in str(error)
+
+    relative = "ASK { <start> <p> <end> }"
+    with serving(binary, db, False, dataset=True) as url:
+        assert Client(url).query(relative) is False
+        assert Client(url).query(f"BASE <{base}>\n" + relative) is True
+
+    for disk in (False, True):
+        with serving(binary, db, False, dataset=True, dataset_disk_reads=disk, service_base=base) as url:
+            client = Client(url)
+            assert client.query(relative) is True
+            assert client.query('SELECT (IRI("../item") AS ?iri) {}') == Table(
+                ("iri",), (("<https://graph.example.test/catalog/item>",),))
+            assert client.query("BASE <https://other.example.test/>\n" + relative) is False
+            assert client.query("ASK { <scoped> <p> <end> }", default_graph_uris=["urn:scoped"]) is True
+            query_string = urlencode({"query": relative})
+            req = Request(url + "/v1/sparql?" + query_string, headers={
+                "X-Forwarded-Host": "unrelated.example.test", "X-Forwarded-Proto": "http",
+            })
+            with urlopen(req, timeout=10) as response:
+                assert json.load(response)["boolean"] is True
+            scoped = Request(url + "/v1/sparql?default-graph-uri=urn%3Ascoped",
+                             data=urlencode({"query": "ASK { <scoped> <p> <end> }"}).encode(),
+                             headers={"Content-Type": "application/x-www-form-urlencoded"})
+            with urlopen(scoped, timeout=10) as response:
+                assert json.load(response)["boolean"] is True
+            explain = Request(url + "/v1/explain", data=relative.encode(),
+                              headers={"Content-Type": "application/sparql-query"})
+            with urlopen(explain, timeout=10) as response:
+                assert b"query_executed=false" in response.read()
+            at_limit = relative.ljust(MAX_REQUEST_BYTES)
+            expect_error(lambda: client.query(at_limit), 413, "request_too_large")
+            expect_error(lambda: client.update("INSERT DATA { <bad> <p> <bad> }"), 403, "read_only")
+            assert client.query(relative) is True
+
+    with serving(binary, db, True, dataset=True, service_base=base) as url:
+        client = Client(url)
+        client.update("INSERT DATA { <mark> <p> <end> }; INSERT DATA { <mark2> <p> <end> }")
+        assert client.query(f"ASK {{ <{base}mark> <{base}p> <{base}end> . "
+                            f"<{base}mark2> <{base}p> <{base}end> }}") is True
+        form = Request(url + "/v1/sparql", data=urlencode({
+            "update": "BASE <../override/> INSERT DATA { <mark> <urn:p> <other> }",
+        }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with urlopen(form, timeout=10) as response:
+            assert response.status == 204
+        alternate = "https://graph.example.test/catalog/override/"
+        assert client.query(f"ASK {{ <{alternate}mark> <urn:p> <{alternate}other> }}") is True
+        assert client.query("ASK { <mark> <urn:p> <other> }") is False
+    print("Configured SPARQL base resolves queries and updates without using the request host")
+
+
 def sparql_protocol_datasets(binary, directory):
     from triplebit_http import Client, Table
     from triplebit_http.server import Endpoint
@@ -1958,6 +2027,7 @@ if __name__ == "__main__":
         client_cancellation(args.binary.resolve(), Path(temp))
         result_formats(args.binary.resolve(), Path(temp))
         sparql_protocol_forms(args.binary.resolve(), Path(temp))
+        sparql_service_base(args.binary.resolve(), Path(temp))
         sparql_protocol_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
