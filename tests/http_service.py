@@ -2703,6 +2703,171 @@ def api_graph_scoped_export(binary, root):
 
 
 
+
+def api_bound_graph_query(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.server import GRAPH_QUERY_ROUTE
+
+    work = (root / "bound-graph-query").resolve()
+    work.mkdir(mode=0o700)
+    db = work / "dataset"
+    subprocess.run([binary, "dataset-create", db], check=True, stdout=subprocess.DEVNULL)
+    default_snapshot, = db.glob("graph-*.tb")
+    names = {key: f"urn:query-fixture:{key}" for key in ("alpha", "beta", "empty", "absent", "large")}
+    markers = {key: f"bound-query-value-{key}" for key in ("alpha", "beta", "default")}
+
+    def update(body):
+        subprocess.run([binary, "dataset-update", db, "-"], input=body.encode(), check=True,
+                       stdout=subprocess.DEVNULL)
+
+    graphs_before = set(db.glob("graph-*.tb"))
+    update(f'CREATE GRAPH <{names["beta"]}>')
+    beta_snapshot, = set(db.glob("graph-*.tb")) - graphs_before
+    update(f'''CREATE GRAPH <{names["empty"]}>;
+       INSERT DATA {{
+          <urn:default> <urn:p> "{markers["default"]}" .
+          GRAPH <{names["alpha"]}> {{ <urn:a> <urn:p> "{markers["alpha"]}" }}
+          GRAPH <{names["beta"]}> {{ <urn:b> <urn:p> "{markers["beta"]}" }}
+       }}''')
+    update(f'INSERT DATA {{ GRAPH <{names["large"]}> {{\n' +
+           "".join(f'<urn:row:{i}> <urn:p> "{i}-{"x" * 240}" .\n' for i in range(4800)) + "\n} }")
+    expected_head = (db / "HEAD").read_bytes()
+
+    tokens = {key: secrets.token_urlsafe(32) for key in (*names, "invalid")}
+    entries = {key: {"role": "read", "principal_id": f"query-reader-{key}", "graph_iri": iri,
+                     "sha256": hashlib.sha256(tokens[key].encode("ascii")).hexdigest()}
+               for key, iri in names.items()}
+    config = work / "credentials.json"
+    config.touch(mode=0o600)
+
+    def load(version, rows):
+        config.write_text(json.dumps({"version": version, "tokens": rows}), encoding="utf-8")
+        return AuthPolicy.load(config)
+
+    for entry in ({**entries["alpha"], "role": "operator"},
+                  {**entries["alpha"], "graph_iri": "DEFAULT"}):
+        try:
+            load(4, [entry])
+        except ValueError as error:
+            assert str(error) == "invalid API credentials configuration"
+        else:
+            raise AssertionError("v4 accepted a broader role or an unbound graph")
+
+    policy = load(4, list(entries.values()))
+    assert policy.graph_query_only and not policy.graph_export_only and policy.audit_version == 2
+    select = 'SELECT ?value { ?s <urn:p> ?value }'
+    ask = 'ASK { ?s <urn:p> ?value }'
+    client_form = {"Content-Type": "application/sparql-query", "X-Principal-ID": "fake-fixture-principal"}
+    non_public = (*tokens.values(), *names.values(), "fake-fixture-principal",
+                  *(entry["sha256"] for entry in entries.values()), *(entry["principal_id"] for entry in entries.values()))
+
+    def request(url, expected, *, key=None, method="POST", target=GRAPH_QUERY_ROUTE, body=select,
+                headers=client_form, error_code=None):
+        headers = {"Connection": "close", **headers}
+        if key:
+            headers["Authorization"] = "Bearer " + tokens[key]
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        try:
+            conn.request(method, target, body=body, headers=headers)
+            resp = conn.getresponse()
+            data = resp.read()
+            assert resp.status == expected, (resp.status, expected, target, data)
+            assert resp.getheader("Cache-Control") == "no-store"
+            assert all("version" not in key.lower() or key.lower() == "x-triplebit-api-version"
+                       for key, _ in resp.getheaders())
+            observed = repr(resp.getheaders()) + data.decode("utf-8")
+            assert not any(fragment in observed for fragment in non_public)
+            if error_code:
+                assert json.loads(data)["code"] == error_code, data
+            return resp.getheader("Content-Type"), data
+        finally:
+            conn.close()
+
+    journal = work / "query.jsonl"
+    with AuthorizationAudit(journal, version=policy.audit_version) as audit:
+        with serving(binary, db, False, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+            assert json.loads(request(url, 200, target="/v1/live", method="GET", body=None, headers={})[1]) == {"status": "alive"}
+            assert not journal.read_bytes()
+            request(url, 401, error_code="unauthenticated")
+            request(url, 401, key="invalid", error_code="unauthenticated")
+            request(url, 403, key="alpha", headers={**client_form, "Origin": "https://example.invalid"},
+                    error_code="origin")
+
+            # Withhold only unrelated synthetic payloads while alpha queries.
+            held = []
+            try:
+                for path in (default_snapshot, beta_snapshot):
+                    hold = path.with_suffix(".withheld")
+                    path.rename(hold)
+                    held.append((path, hold))
+                media, data = request(url, 200, key="alpha")
+                assert media == "text/tab-separated-values; charset=utf-8"
+                assert data == f'?value\n"{markers["alpha"]}"\n'.encode()
+                request(url, 503, key="beta", error_code="graph_unavailable")
+            finally:
+                for path, hold in reversed(held):
+                    hold.rename(path)
+
+            assert request(url, 200, key="beta")[1] == f'?value\n"{markers["beta"]}"\n'.encode()
+            for query in ('ASK { GRAPH ?g { ?s ?p ?o } }',
+                          f'ASK {{ ?s <urn:p> "{markers["beta"]}" }}'):
+                media, data = request(url, 200, key="alpha", body=query)
+                assert media == "application/sparql-results+json; charset=utf-8"
+                assert json.loads(data)["boolean"] is False
+            assert json.loads(request(url, 200, key="alpha", body=ask)[1])["boolean"] is True
+            assert json.loads(request(url, 200, key="empty", body=ask)[1])["boolean"] is False
+            request(url, 503, key="absent", error_code="graph_unavailable")
+            request(url, 413, key="large", error_code="result_too_large")
+            request(url, 413, key="alpha", body="a" * (65536 + 1), error_code="request_too_large")
+            request(url, 415, key="alpha", headers={"Content-Type": "application/json"}, error_code="content_type")
+            request(url, 400, key="alpha", body=b"\xff", error_code="encoding")
+            for query in (f'SELECT ?value FROM <{names["beta"]}> {{ ?s ?p ?value }}',
+                          f'ASK FROM NAMED <{names["beta"]}> {{ GRAPH ?g {{ ?s ?p ?o }} }}',
+                          'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }', 'DESCRIBE <urn:a>',
+                          'INSERT DATA { <urn:new> <urn:p> <urn:o> }', 'SELECT {'):
+                request(url, 400, key="alpha", body=query, error_code="scoped_query")
+            for target in ("/v1/sparql", "/v1/data?default", "/v1/export-graph",
+                           "/v1/graphs", "/v1/metrics", "/v1/explain", GRAPH_QUERY_ROUTE + "?",
+                           GRAPH_QUERY_ROUTE + "?default-graph-uri=urn%3Aquery-fixture%3Abeta"):
+                request(url, 403, key="alpha", target=target, error_code="forbidden")
+            request(url, 403, key="alpha", method="GET", body=None, error_code="forbidden")
+            assert (db / "HEAD").read_bytes() == expected_head
+
+            saved_text = journal.read_text(encoding="ascii")
+            rows = list(map(json.loads, saved_text.splitlines()))
+            assert all(row["version"] == 2 and row["event"] == "authorization" for row in rows)
+            assert [row["sequence"] for row in rows] == list(range(1, len(rows) + 1))
+            assert [row["principal_id"] for row in rows[:6]] == [None, None, None,
+                entries["alpha"]["principal_id"], entries["beta"]["principal_id"], entries["beta"]["principal_id"]]
+            assert rows[4]["decision"] == "allow"  # It was authorized, but native read failed.
+            assert rows[-1]["reason"] == "graph_scope_required" and rows[-1]["decision"] == "deny"
+            assert not any(x in saved_text for x in (*names.values(), *tokens.values(), *markers.values(),
+                                                    "fake-fixture-principal", "SELECT", str(db)))
+            journal.rename(work / "sealed.jsonl")
+            request(url, 503, key="alpha", error_code="audit_unavailable")
+            assert not journal.exists()
+
+    # Versions 1–3 keep their respective contracts, including no v4 route access.
+    for version in (1, 2, 3):
+        rows = [{key: value for key, value in entries["alpha"].items()
+                 if (version >= 2 or key != "principal_id") and (version >= 3 or key != "graph_iri")}]
+        with serving(binary, db, False, dataset=True, auth_policy=load(version, rows)) as url:
+            request(url, 403 if version == 3 else 404, key="alpha",
+                    error_code="forbidden" if version == 3 else "not_found")
+
+    # Simulate only a slow native child over a local pipe; no partial result
+    # should escape the deadline even after the media prefix has arrived.
+    slow = work / "slow-query"
+    slow.write_text("#!/bin/sh\nprintf 'text/tab-separated-values\\n?value\\npartial-fixture\\n'\nexec sleep 2\n",
+                    encoding="ascii")
+    slow.chmod(0o700)
+    with serving(slow, db, False, dataset=True, auth_policy=policy, timeout_ms=150) as url:
+        assert b"partial-fixture" not in request(url, 504, key="alpha", error_code="timeout")[1]
+    print("Bound graph query credentials run ASK and SELECT on only the configured graph")
+
+
+
 def sdk_loopback_credentials():
     from triplebit_http import Client, ServiceError
 
@@ -2926,6 +3091,7 @@ if __name__ == "__main__":
         api_authorization_audit(args.binary.resolve(), Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
+        api_bound_graph_query(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

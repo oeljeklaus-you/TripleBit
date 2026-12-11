@@ -337,6 +337,55 @@ def workflow(binary, launcher, root):
     assert all(value not in scoped_text for value in (token, "urn:links", "ASK"))
     print("Installed graph-export-only credentials read the bound graph and refuse an unscoped query")
 
+
+    # The bound-query profile uses the installed native CLI, not the general worker.
+    query_config = root / "bound-query-credentials.json"
+    query_config.touch(mode=0o600)
+    query_config.write_text(json.dumps({"version": 4, "tokens": [
+        {"role": "read", "principal_id": principal, "graph_iri": "urn:links",
+         "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+    ]}), encoding="utf-8")
+    query_log = (root / "bound-query-authorization.jsonl").resolve()
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
+                           "--auth-config", query_config, "--auth-audit-log", query_log],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as protected:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(protected.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed bound-query service did not start"
+            url = protected.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            headers = {"Authorization": "Bearer " + token, "Content-Type": "application/sparql-query"}
+
+            def scoped_query(query, route="/v1/query-graph"):
+                return urlopen(Request(url + route, data=query.encode("utf-8"), headers=headers), timeout=5)
+
+            with scoped_query('SELECT ?v { ?s <urn:label> ?v }') as response:
+                assert response.headers["Content-Type"] == "text/tab-separated-values; charset=utf-8"
+                assert response.read() == b'?v\n"ready"@en\n'
+            with scoped_query('ASK { <urn:start> <urn:p> ?o }') as response:
+                assert json.load(response)["boolean"] is False
+            for query, route, status in (
+                ('SELECT ?s FROM <urn:empty> { ?s ?p ?o }', "/v1/query-graph", 400),
+                ('ASK { ?s ?p ?o }', "/v1/sparql", 403),
+            ):
+                try:
+                    scoped_query(query, route)
+                except HTTPError as error:
+                    with error:
+                        assert error.code == status
+                else:
+                    raise AssertionError("installed bound-query service widened scope")
+        finally:
+            protected.terminate()
+            protected.wait(timeout=10)
+    query_audit = query_log.read_text(encoding="ascii")
+    assert [(r["version"], r["principal_id"], r["decision"]) for r in map(json.loads, query_audit.splitlines())] == [
+        (2, principal, "allow"), (2, principal, "allow"), (2, principal, "allow"), (2, principal, "deny")]
+    assert all(fragment not in query_audit for fragment in ("urn:links", "urn:start", "SELECT", token))
+    print("Installed bound-query credentials read one graph without granting other query routes")
+
+
     # The optional writer is exercised with the installed binary and wheel.
     bounded_db = root / "bounded-live"
     run("dataset-create", bounded_db)

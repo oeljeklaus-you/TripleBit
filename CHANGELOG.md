@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separate opt-in ASK/SELECT-only loopback credential profile for one
+  bound named graph, with a closed native read view and no caller dataset
+  selectors. Existing credentials do not gain the route.
+
 - Offer an opt-in local graph-export-only credential profile. Each token can
   download one configured named graph and cannot run queries, list other graphs,
   or write. Existing credential and journal formats keep their previous scope.

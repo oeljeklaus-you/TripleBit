@@ -80,7 +80,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    当前 Python 和 Java SDK 源码均可显式启用。[可选的有界 DATA 写入](http.md)
    仅覆盖单个已登记图的常量批次，默认路径及更一般的 SPARQL 更新不变。
    可选的[本机命名凭据](http.md#named-local-credentials)用于区分凭据。
-   [单图下载凭据](http.md#graph-export-only-credentials)仅允许在本机下载凭据绑定的一个命名图；
+   [单图下载凭据](http.md#graph-export-only-credentials)仅允许在本机下载绑定的命名图。
+   独立的[单图查询凭据](http.md#graph-query-only-credentials)只允许在一个固定图视图上执行 ASK／SELECT。
    通用 SPARQL 图级权限、图级写入、共享审计和共享部署仍待验证。
 2. **互操作与接入（P1／P3）**：补 Graph Store 与客户端兼容；联邦查询只支持
    明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。

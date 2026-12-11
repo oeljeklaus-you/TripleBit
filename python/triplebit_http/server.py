@@ -57,6 +57,9 @@ def engine_problem(message):
 MAX_REQUEST_BYTES = 1024 * 1024
 GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
+GRAPH_QUERY_ROUTE = "/v1/query-graph"
+GRAPH_QUERY_MAX_REQUEST_BYTES = 64 * 1024
+GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
 READINESS_TIMEOUT_SECONDS = 2
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -397,7 +400,7 @@ class Endpoint(HTTPServer):
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
-        check_graph_export_profile(auth_policy, dataset=dataset, updates=updates,
+        check_graph_scoped_profile(auth_policy, dataset=dataset, updates=updates,
                                    other_features=bool(service_base or evidence_indexes or evidence_filters
                                                        or memory_explorer))
         if auth_audit is not None and auth_policy is None:
@@ -593,6 +596,18 @@ class Endpoint(HTTPServer):
                                   ["turtle", "--graph", graph, "--graph-memory-mib", str(self.memory_mib)],
                                   started)
 
+    def query_named_graph(self, graph, body, started):
+        # Native admission accepts only ASK/SELECT over one physical Store.
+        # The configured IRI is an argument, never included in the query.
+        envelope = self._managed_read("dataset-bound-graph-query",
+                                      [graph, "--graph-memory-mib", str(self.memory_mib),
+                                       "--timeout-ms", str(self.timeout_ms)], started, body)
+        media, newline, result = envelope.partition(b"\n")
+        if (not newline or media not in (b"text/tab-separated-values", b"application/sparql-results+json")
+                or len(result) > GRAPH_QUERY_MAX_RESULT_BYTES):
+            raise Problem(503, "graph_unavailable", "configured graph query is unavailable")
+        return media.decode("ascii"), result
+
     def with_service_base(self, operation):
         if not self._service_base:
             return operation
@@ -634,9 +649,11 @@ class Endpoint(HTTPServer):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         export = command == "dataset-export"
+        bound_query = command == "dataset-bound-graph-query"
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
-                     "dataset-list": "graph catalog", "dataset-export": "graph export"}.get(command, "graph exploration")
-        maximum = (GRAPH_EXPORT_MAX_BYTES if export
+                     "dataset-list": "graph catalog", "dataset-export": "graph export",
+                     "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
+        maximum = (GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
         def remaining():
@@ -662,9 +679,9 @@ class Endpoint(HTTPServer):
                     if fast is not None:
                         return (fast, "memory") if report_backend else fast
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
-            # A scoped export must not preserve or expose native diagnostics,
+            # A restricted read must not preserve or expose native diagnostics,
             # which may include graph identifiers or filesystem information.
-            errors_out = nullcontext(subprocess.DEVNULL) if export else tempfile.TemporaryFile()
+            errors_out = nullcontext(subprocess.DEVNULL) if export or bound_query else tempfile.TemporaryFile()
             with input_stream as query, errors_out as errors:
                 if body is not None:
                     query.write(body)
@@ -694,6 +711,14 @@ class Endpoint(HTTPServer):
                             return (output, "disk") if report_backend else output
                         if export:
                             raise Problem(503, "graph_unavailable", "configured graph export is unavailable")
+                        if bound_query:
+                            if code == 2:
+                                raise Problem(400, "scoped_query", "expected ASK or SELECT without dataset clauses")
+                            if code == 5:
+                                raise Problem(413, "result_too_large", "graph query result exceeds 1 MiB")
+                            if code == 6:
+                                raise Problem(504, "timeout", "graph query exceeded its time budget")
+                            raise Problem(503, "graph_unavailable", "configured graph query is unavailable")
                         if code == 4 and evidence:
                             raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
                         if code == 4 and catalog:
@@ -822,18 +847,18 @@ class Endpoint(HTTPServer):
         child.wait()
 
 
-def check_graph_export_profile(policy, *, dataset, updates, other_features):
-    if policy is not None and policy.graph_export_only and (
+def check_graph_scoped_profile(policy, *, dataset, updates, other_features):
+    if policy is not None and policy.graph_scoped and (
         not dataset or updates or other_features
     ):
-        raise ValueError("graph-export-only credentials require a read-only managed dataset without other API features")
+        raise ValueError("graph-scoped credentials require a read-only managed dataset without other API features")
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
     def parse_request(self):
-        self.export_graph_iri = None
+        self.export_graph_iri = self.query_graph_iri = None
         if not super().parse_request():
             return False
         policy = self.server.auth_policy
@@ -849,18 +874,25 @@ class Handler(BaseHTTPRequestHandler):
             if credential is None:
                 raise Problem(401, "unauthenticated", "a valid API credential is required")
             self.role, self.principal_id = credential.role, credential.principal_id
-            if policy.graph_export_only:
-                # Reject earlier than the general dispatcher. The literal
-                # target also excludes form/query selectors and normalized aliases.
-                if (self.command != "GET" or self.path != GRAPH_EXPORT_ROUTE
-                        or self.requestline.split()[1] != GRAPH_EXPORT_ROUTE
-                        or (self.headers.get_all("Content-Length") or []) not in ([], ["0"])
-                        or self.headers.get_all("Transfer-Encoding")
+            if policy.graph_scoped:
+                # The literal target excludes all selectors and normalized
+                # aliases. Neither restricted role reaches generic dispatch.
+                route, method = ((GRAPH_EXPORT_ROUTE, "GET") if policy.graph_export_only
+                                 else (GRAPH_QUERY_ROUTE, "POST"))
+                lengths = self.headers.get_all("Content-Length") or []
+                body_shape = lengths in ([], ["0"]) if policy.graph_export_only else len(lengths) == 1
+                if (self.command != method or self.path != route or self.requestline.split()[1] != route
+                        or not body_shape or self.headers.get_all("Transfer-Encoding")
                         or self.role != "read" or not valid_export_graph_iri(credential.graph_iri)):
                     self.audit_authorization("read", "deny", "graph_scope_required")
-                    raise Problem(403, "forbidden", "credential permits only the configured graph export")
+                    message = ("credential permits only the configured graph export" if policy.graph_export_only
+                               else "credential permits only the configured graph query")
+                    raise Problem(403, "forbidden", message)
                 self.audit_authorization("read", "allow", "authorized")
-                self.export_graph_iri = credential.graph_iri
+                if policy.graph_export_only:
+                    self.export_graph_iri = credential.graph_iri
+                else:
+                    self.query_graph_iri = credential.graph_iri
                 return True
             try:
                 path = urlsplit(self.path).path
@@ -982,12 +1014,13 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
         return "<" + iri + ">"
 
-    def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None):
+    def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None, *, operation="evidence request"):
         if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
             raise Problem(411, "length_required", "a single Content-Length is required")
         value = self.headers["Content-Length"]
         if not re.fullmatch(r"[0-9]{1,10}", value) or int(value) > limit:
-            message = "request exceeds 1 MiB" if limit == MAX_REQUEST_BYTES else "evidence request exceeds 128 KiB"
+            message = ("request exceeds 1 MiB" if limit == MAX_REQUEST_BYTES
+                       else f"{operation} exceeds {limit // 1024} KiB")
             raise Problem(413, "request_too_large", message)
         length = int(value)
         if deadline is None:
@@ -1006,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     body.extend(chunk)
             except TimeoutError:
-                raise Problem(504, "timeout", "evidence request exceeded its time budget") from None
+                raise Problem(504, "timeout", f"{operation} exceeded its time budget") from None
             finally:
                 self.connection.settimeout(previous)
         if len(body) != length:
@@ -1283,6 +1316,34 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as err:
             self.problem(err)
 
+    def serve_graph_query(self):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            if (len(self.headers.get_all("Content-Type") or []) != 1
+                    or self.headers.get_content_type() != "application/sparql-query"):
+                raise Problem(415, "content_type", "expected application/sparql-query")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body(limit=GRAPH_QUERY_MAX_REQUEST_BYTES,
+                                  deadline=started + self.server.timeout_ms / 1000, operation="graph query")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            media, result = self.server.query_named_graph(self.query_graph_iri, body, started)
+            status = 200
+            self.reply(status, media + "; charset=utf-8", len(result), no_store=True)
+            self.wfile.write(result)
+        except Problem as err:
+            status = err.status
+            self.problem(err)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def serve_graph_export(self):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -1387,6 +1448,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_POST(self):
+        if self.query_graph_iri is not None:
+            self.serve_graph_query()
+            return
         parsed = urlsplit(self.path)
         if parsed.path == "/v1/retrieve":
             self.evidence_request(parsed)
@@ -1525,7 +1589,7 @@ def main():
         try:
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
-            check_graph_export_profile(policy, dataset=args.dataset, updates=args.allow_update,
+            check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
                                                            or args.evidence_filter or args.memory_explorer))
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))

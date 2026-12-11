@@ -69,9 +69,17 @@ class AuthPolicy:
         return self.version == 3
 
     @property
+    def graph_query_only(self) -> bool:
+        return self.version == 4
+
+    @property
+    def graph_scoped(self) -> bool:
+        return self.graph_export_only or self.graph_query_only
+
+    @property
     def audit_version(self) -> int:
-        # The export-only profile changes permissions, not journal fields.
-        return 2 if self.graph_export_only else self.version
+        # The scoped profiles change permissions, not journal fields.
+        return 2 if self.graph_scoped else self.version
 
     @classmethod
     def load(cls, path: str | Path):
@@ -94,14 +102,14 @@ class AuthPolicy:
                 raise ValueError
             data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
             if (type(data) is not dict or set(data) != {"version", "tokens"}
-                    or type(data["version"]) is not int or data["version"] not in (1, 2, 3)
+                    or type(data["version"]) is not int or data["version"] not in (1, 2, 3, 4)
                     or type(data["tokens"]) is not list or not 1 <= len(data["tokens"]) <= _TOKEN_LIMIT):
                 raise ValueError
             version = data["version"]
             fields = {"role", "sha256"}
             if version >= 2:
                 fields.add("principal_id")
-            if version == 3:
+            if version >= 3:
                 fields.add("graph_iri")
             credentials = {}
             principals = set()
@@ -124,9 +132,9 @@ class AuthPolicy:
                         raise ValueError
                     principals.add(principal_id)
                 graph_iri = None
-                if version == 3:
+                if version >= 3:
                     graph_iri = entry["graph_iri"]
-                    # Version 3 has no broader roles or unscoped fallback.
+                    # Graph-scoped profiles have no broad roles or fallback.
                     if role != "read" or not valid_export_graph_iri(graph_iri):
                         raise ValueError
                 credentials[key] = Credential(role, principal_id, graph_iri)

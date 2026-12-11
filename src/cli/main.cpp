@@ -1194,8 +1194,8 @@ struct ProtocolResult {
     std::uint64_t spill;
 };
 
-template<class Write>
-ProtocolResult protocol_query(const triplebit::Dataset& store, const triplebit::Query& query,
+template<class View, class Write>
+ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
                               std::size_t threads, std::stop_token stop, Write write) {
     using Form = triplebit::Query::Form;
     const bool ask = query.form == Form::Ask;
@@ -1220,6 +1220,57 @@ ProtocolResult protocol_query(const triplebit::Dataset& store, const triplebit::
         a.aggregate_replay_spill_bytes + a.construct_spill_bytes + a.describe_resource_sort.bytes + a.describe_graph_sort.bytes;
     return {ask ? "application/sparql-results+json" : query.returns_graph() ? "application/n-triples" :
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
+}
+
+int bound_graph_query(const char* directory, std::string_view name, const QueryOptions& options) {
+    constexpr std::size_t request_limit = 64 * 1024, result_limit = 1024 * 1024;
+    if (!options.graph_workspace || !options.timeout.count() ||
+        triplebit::detail::iri_scheme(name).empty() ||
+        name.find_first_of("<>\"{}|^`\\") != name.npos ||
+        std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }))
+        throw std::invalid_argument("expected a named graph, read workspace and deadline");
+
+    std::string input(request_limit + 1, '\0');
+    std::cin.read(input.data(), static_cast<std::streamsize>(input.size()));
+    if (std::cin.bad() || static_cast<std::size_t>(std::cin.gcount()) > request_limit) return 2;
+    input.resize(static_cast<std::size_t>(std::cin.gcount()));
+    std::istringstream request(std::move(input));
+    triplebit::Query query;
+    try {
+        query = triplebit::parse_query(request);
+    } catch (const std::exception&) {
+        return 2;
+    }
+    using Form = triplebit::Query::Form;
+    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause()) return 2;
+
+    std::string output;
+    const char* media = nullptr;
+    bool oversized = false;
+    try {
+        const auto graph = "<" + std::string(name) + ">";
+        with_deadline(options.timeout, [&](std::stop_token stop) {
+            // A single physical Store is the entire query dataset. It has
+            // no named sources or directory through which to open another graph.
+            auto selected = triplebit::DatasetStore::open_versioned_disk_graph(
+                directory, graph, options.graph_workspace, std::nullopt, stop).first;
+            media = protocol_query(selected, query, 1, stop, [&](std::string_view part) {
+                if (part.size() > result_limit - output.size()) {
+                    oversized = true;
+                    throw std::length_error("bound graph query result exceeds 1 MiB");
+                }
+                output.append(part);
+            }).media;
+        });
+    } catch (const std::exception& error) {
+        if (oversized) return 5;
+        if (std::string_view(error.what()) == "query timed out") return 6;
+        throw;
+    }
+    std::cout << media << '\n' << output;
+    std::cout.flush();
+    if (!std::cout) throw std::runtime_error("output write failed");
+    return 0;
 }
 
 triplebit::Query export_triples() {
@@ -1410,6 +1461,9 @@ int main(int argc, char** argv) {
         const std::string_view command = argc > 1 ? argv[1] : "";
         if (command == "--help" || command == "-h") {
             usage(std::cout);
+        } else if (command == "dataset-bound-graph-query" && argc >= 4) {
+            const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
+            return bound_graph_query(argv[2], argv[3], options);
         } else if (command == "protocol-normalize-nt" && argc == 2) {
             // The HTTP adapter only receives canonical triples from this
             // data-only parser, never SPARQL operations from a graph upload.

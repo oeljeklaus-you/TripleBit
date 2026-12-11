@@ -227,6 +227,30 @@ authenticated call outside this profile's route records a read denial with
 profile provides single-graph download on loopback, not shared tenancy,
 graph-scoped SPARQL or graph writes.
 
+### Graph-query-only credentials
+
+Available in current source after v0.5.0. Choose credential file version 4
+when clients should run only ASK or SELECT on one named graph in a read-only
+managed database. Each token uses the same `read`, `sha256`, `principal_id`
+and `graph_iri` fields as the download profile. Versions 3 and 4 are
+separate: a download credential cannot query, and a query credential cannot
+download the whole graph through the export endpoint.
+
+Send a bare `POST /v1/query-graph` with a bearer header and a UTF-8
+`application/sparql-query` body of at most 64 KiB. There are no URL selectors
+or caller-supplied graph parameters. The server opens the configured graph
+as the only default graph, with no named view. `FROM` and `FROM NAMED`
+are rejected, as are graph-producing query forms and updates. Responses are
+TSV for SELECT and SPARQL Results JSON for ASK. Result size is limited to
+1 MiB and uses the ordinary service deadline and a disk-backed per-graph
+workspace. The server sends no partial results, native diagnostics or
+catalog version; unavailable graph data reports a generic `503 graph_unavailable`.
+
+This profile allows only the dedicated query route and existing anonymous
+liveness. It has no operator routes, general SPARQL or Graph Store access,
+shared tenancy or writes. If an audit log is enabled, it uses the same
+fields as version 2. Authorization does not mean the query returned results.
+
 ### Optional authorization decision audit
 
 Run the local service with both `--auth-config` and
