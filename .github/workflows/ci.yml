@@ -280,9 +280,12 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: Rebuild twice and compare release bytes
         run: |
-          python tools/release.py --output dist/first
-          python tools/release.py --output dist/second
+          python tools/release.py --output dist/first --resident-preview-output dist/preview-first
+          python tools/release.py --output dist/second --resident-preview-output dist/preview-second
           diff -r dist/first dist/second
+          diff -r dist/preview-first dist/preview-second
+      - name: Verify the separate resident preview without publishing it
+        run: python tests/release_resident_preview.py dist/first dist/preview-first "$GITHUB_SHA"
       - name: Verify deployment, migration, backup and restoration from the release
         run: python tests/release_operations.py dist/first "$GITHUB_SHA"
       - name: Rehearse managed upgrade from the published v0.1.0 artifacts

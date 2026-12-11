@@ -24,6 +24,8 @@ Cypher/Bolt 或第二套属性图模型作为当前发布要求。
 | M3 · 扩展 RDF 范围与负载 | v0.5.0 源码预览，按需启用 | 一个配置图内，最多 8 个指定谓词组成精确集合；保留 RDF 原词项、同长路径顺序、遍历方向和限制，其他请求走磁盘。[二叉树和高出度图实测](benchmarks/m3-resident-shapes.md)覆盖混合谓词路径、不可达和超边数上限，分别报告首查、热查 p50/p95/p99 与常驻进程 RSS。内存辅助进程须单独构建。 |
 | M4 · 发布与试用 | v0.5.0 源码提供可选安装与恢复预览；外部试用和正式打包的辅助进程仍待验收 | 作为可选模式发布，提供内存预算、回退和索引状态监控。[源码安装与停用重启](operations.md#optional-resident-helper-from-source)有 Linux/macOS CI 检查；[故障手册](operations.md#diagnose-resident-fallback-without-touching-the-catalog)区分构建失败、预算超限与旧读排空；[v0.4.0 升级演练](operations.md#rehearse-v040-with-the-optional-resident-helper)限定为独立目录恢复和切换前回退，不覆盖切换后的写入。[本机合成样本](resident-local-pilot.md)覆盖浏览器探索和带原文出处的 Agent 查询，不是对外试用或生产验收。 |
 
+[独立 Linux 预览包](operations.md#build-the-separate-linux-resident-preview)可从源码构建并独立验收，未正式发布，也不默认开启。
+
 邻接索引可丢弃、可重建，只需覆盖选定图的读负载，不参与恢复。SPARQL 一致性、
 写入吞吐和检查点长尾仍是独立工程任务。
 

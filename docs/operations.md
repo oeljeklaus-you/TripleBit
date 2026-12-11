@@ -94,6 +94,39 @@ ordering.
 
 For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.6.0/docs/container.md). It does not change the release archive or host access policies.
 
+### Build the separate Linux resident preview
+
+On Linux, build the preview archive and the ordinary release files into
+separate directories from the same Git revision:
+
+```sh
+python3 tools/release.py --ref HEAD --output dist/base \
+  --resident-preview-output dist/resident-preview
+(cd dist/resident-preview && sha256sum -c SHA256SUMS)
+```
+
+This is a local build and CI check, not a published release download. The
+preview contains the same CLI and Python wheel as the ordinary build, plus
+the private `libexec/triplebit/memory_worker` and its SHA-256 in
+`manifest.json`. Extract it into a fresh prefix. Use the included CLI,
+wheel and worker together:
+
+```sh
+prefix="$(mktemp -d)"
+tar -xzf dist/resident-preview/TripleBit-*-resident-preview.tar.gz -C "$prefix"
+python3 -m venv "$prefix/venv"
+"$prefix/venv/bin/python" -m pip install --no-deps --no-index "$prefix"/triplebit_http-*.whl
+"$prefix/venv/bin/triplebit-serve" /absolute/path/to/managed-catalog \
+  --dataset --binary "$prefix/bin/triplebit" --port 7878 \
+  --memory-explorer "$prefix/libexec/triplebit/memory_worker" \
+  --memory-explorer-predicate urn:knows --memory-explorer-mib 256
+```
+
+Without the `--memory-explorer*` flags, the service still uses disk.
+The ordinary release archive, standalone wheel and container still omit
+the worker. Use a fresh output directory for each build rather than mixing
+archives or components.
+
 ### Optional resident helper from source
 
 On Linux or macOS, use one exact checkout for the native CLI, Python service

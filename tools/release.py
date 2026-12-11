@@ -27,9 +27,15 @@ def archive(path, files, epoch):
                 tar.addfile(member, io.BytesIO(contents))
 
 
-def build(repo, ref, dest, jobs):
+def build(repo, ref, dest, jobs, *, resident_preview=None):
     if platform.system() != "Linux":
         raise SystemExit("the binary release target is Linux")
+    # Keep previews out of the ordinary artifact directory consumed by the
+    # existing publisher and all cross-version checks.
+    if resident_preview is not None and (
+        resident_preview == dest or dest in resident_preview.parents or resident_preview in dest.parents
+    ):
+        raise ValueError("resident preview output must be separate from ordinary release output")
     revision = run("git", "rev-parse", "--verify", ref + "^{commit}", cwd=repo)
     epoch = int(run("git", "show", "-s", "--format=%ct", revision, cwd=repo))
     env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch), TZ="UTC", LC_ALL="C", PYTHONHASHSEED="0")
@@ -48,6 +54,12 @@ def build(repo, ref, dest, jobs):
         flags = f"-O2 -std=c++20 -DNDEBUG -pthread -ffile-prefix-map={tree}=."
         subprocess.run(["make", "-s", f"-j{jobs}", "all", "CXX=" + cxx, "CXXFLAGS=" + flags],
                        cwd=tree, env=env, check=True)
+        if resident_preview is not None:
+            subprocess.run(
+                ["make", "-s", f"-j{jobs}", "-f", "Makefile", "-f", "experiments/memory/Makefile",
+                 "build/memory_worker", "CXX=" + cxx, "CXXFLAGS=" + flags],
+                cwd=tree, env=env, check=True,
+            )
         subprocess.run([os.sys.executable, "-m", "pip", "--disable-pip-version-check", "wheel",
                         "--no-deps", "--no-build-isolation", "--no-index", "-w", str(base), str(tree / "python")],
                        env=env, check=True)
@@ -76,6 +88,26 @@ def build(repo, ref, dest, jobs):
         for n in names + ["SHA256SUMS"]:
             shutil.copyfile(base / n, dest / n)
         print(checks, end="")
+        if resident_preview is not None:
+            path = "libexec/triplebit/memory_worker"
+            worker = (tree / "build/memory_worker").read_bytes()
+            preview_manifest = dict(manifest, resident_preview={
+                "path": path,
+                "sha256": hashlib.sha256(worker).hexdigest(),
+                "enabled_by_default": False,
+            })
+            preview_files = dict(files)
+            preview_files[path] = (worker, 0o755)
+            preview_files["manifest.json"] = (
+                (json.dumps(preview_manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644,
+            )
+            preview_name = f"TripleBit-{version}-{target}-resident-preview.tar.gz"
+            archive(base / preview_name, preview_files, epoch)
+            resident_preview.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(base / preview_name, resident_preview / preview_name)
+            preview_check = f"{hashlib.sha256((base / preview_name).read_bytes()).hexdigest()}  {preview_name}\n"
+            (resident_preview / "SHA256SUMS").write_text(preview_check)
+            print(preview_check, end="")
 
 
 if __name__ == "__main__":
@@ -83,7 +115,13 @@ if __name__ == "__main__":
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--resident-preview-output", type=Path,
+                        help="also build a separate experimental resident archive into this directory")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("jobs must be positive")
-    build(Path(__file__).resolve().parents[1], args.ref, args.output.resolve(), args.jobs)
+    preview = args.resident_preview_output.resolve() if args.resident_preview_output is not None else None
+    dest = args.output.resolve()
+    if preview is not None and (preview == dest or dest in preview.parents or preview in dest.parents):
+        parser.error("--resident-preview-output must be separate from --output")
+    build(Path(__file__).resolve().parents[1], args.ref, dest, args.jobs, resident_preview=preview)
