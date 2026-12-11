@@ -156,8 +156,8 @@ or grant access to production systems.
    container installation, long mixed-load and recovery checks, and
    scoped credentials, permissions and auditing. The source-only
    [loopback API credential profile](http.md#local-api-credentials) is a
-   first cut; graph permissions, audit and secure shared deployment
-   remain open.
+   first cut, with opt-in credentials in the current Python and Java SDK
+   sources. Graph permissions, audit and secure shared deployment remain open.
 2. **Interchange and integration (P1/P3):** finish scoped Graph Store
    behavior and client interoperability; add safe opt-in federation only
    for explicitly configured targets, and document or add JS/WASM

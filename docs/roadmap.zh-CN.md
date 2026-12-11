@@ -77,7 +77,7 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 
 1. **单机交付与安全（P0／P2／P3）**：可复现的容器安装、持续混合负载及恢复，
    再补认证、权限和审计。[可选的本机 API 凭据](http.md#local-api-credentials)是第一步，
-   图级权限、审计和安全的共享部署仍待验证。
+   当前 Python 和 Java SDK 源码均可显式启用；图级权限、审计和安全的共享部署仍待验证。
 2. **互操作与接入（P1／P3）**：补 Graph Store 与客户端兼容；联邦查询只支持
    明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。
 3. **知识图谱能力（P4）**：分开验收 RDFS 与 OWL 的明确推理范围、ShEx、空间查询

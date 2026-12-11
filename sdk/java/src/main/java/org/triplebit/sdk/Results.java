@@ -25,7 +25,7 @@ final class Results {
     static ServiceException httpError(int status, byte[] body) {
         try {
             JsonNode error = JSON.readTree(body);
-            if (error.path("code").isTextual() && error.path("message").isTextual()) {
+            if (error != null && error.path("code").isTextual() && error.path("message").isTextual()) {
                 return new ServiceException(status, error.get("code").textValue(), error.get("message").textValue());
             }
         } catch (IOException ignored) {

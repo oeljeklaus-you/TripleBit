@@ -69,6 +69,28 @@ class Example {
 
 The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeconds(60))` to change it. Structured service errors expose their HTTP status and code, such as `403/read_only`. I/O failures propagate as `IOException` and interruption as `InterruptedException`. After a lost update response, check the data before sending the write again. Each request checks the API version on success.
 
+## Authenticate to a local service
+
+Build the SDK and service from the current source checkout. The published
+v0.4.0 bundle does not include this method. Start the service with the optional
+[`--auth-config` profile](../../docs/http.md#local-api-credentials).
+
+```java
+var uri = URI.create("http://127.0.0.1:7878");
+// Supply a secret from your private credential store.
+var client = TripleBitClient.withToken(uri, token);
+boolean found = client.ask("ASK { ?s ?p ?o }");
+```
+
+`withToken(uri, timeout, token)` sets a custom timeout. With a token, the
+client accepts only `http://127.0.0.1` with an explicit port and no base
+path. It sends the token in the Authorization header, bypasses the JVM
+proxy selector and refuses redirects. Do not enable request-header
+logging for this client. Missing credentials yield `401/unauthenticated`;
+insufficient roles yield `403/forbidden`. A write also requires the server's
+separate `--allow-update` flag. The existing constructors remain available
+without credentials.
+
 ## Query with an explicit graph scope
 
 These overloads are available from the current source checkout, not the

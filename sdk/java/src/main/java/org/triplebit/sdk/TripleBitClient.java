@@ -1,30 +1,58 @@
 package org.triplebit.sdk;
 
 import java.io.IOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 
 /** Thread-safe synchronous client for TripleBit HTTP API v1. Pass the service base URI. */
 public final class TripleBitClient {
     private static final String QUERY = "application/sparql-query";
     private static final String RESULTS = "application/sparql-results+json";
     private static final String TRIPLES = "application/n-triples";
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
+    private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
+    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private final URI base;
     private final Duration timeout;
     private final HttpClient http;
+    private final String token;
 
     public TripleBitClient(URI service) {
-        this(service, Duration.ofSeconds(35));
+        this(service, DEFAULT_TIMEOUT);
     }
 
     public TripleBitClient(URI service, Duration timeout) {
+        this(service, timeout, null);
+    }
+
+    /** Connect to the authenticated loopback API without redirects or proxies. */
+    public static TripleBitClient withToken(URI service, String token) {
+        return withToken(service, DEFAULT_TIMEOUT, token);
+    }
+
+    /** Connect to the authenticated loopback API with a custom timeout. */
+    public static TripleBitClient withToken(URI service, Duration timeout, String token) {
+        if (token == null || !TOKEN.matcher(token).matches()) {
+            throw new IllegalArgumentException("Expected a TripleBit API credential");
+        }
+        if (service == null || !LOCAL_ORIGIN.matcher(service.toString()).matches() || service.getPort() > 65535) {
+            throw new IllegalArgumentException("Credentials require http://127.0.0.1 with an explicit port");
+        }
+        return new TripleBitClient(service, timeout, token);
+    }
+
+    private TripleBitClient(URI service, Duration timeout, String token) {
         if (!("http".equalsIgnoreCase(service.getScheme()) || "https".equalsIgnoreCase(service.getScheme()))
                 || service.getHost() == null || service.getRawUserInfo() != null
                 || service.getRawQuery() != null || service.getRawFragment() != null) {
@@ -32,26 +60,29 @@ public final class TripleBitClient {
         }
         this.base = URI.create(service.toASCIIString().replaceAll("/+$", "") + "/v1/");
         this.timeout = Objects.requireNonNull(timeout);
-        this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(timeout).build();
+        this.token = token;
+        var builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout);
+        // Do not inherit the JVM's default proxy selector for authenticated requests.
+        if (token != null) builder.proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER);
+        this.http = builder.build();
     }
 
     public SelectResult select(String sparql) throws IOException, InterruptedException {
-        return Results.select(post("sparql", QUERY, sparql, RESULTS));
+        return decode(post("sparql", QUERY, sparql, RESULTS), Results::select);
     }
 
     /** Run SELECT against an explicit managed read dataset. */
     public SelectResult select(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
-        return Results.select(post(scopedQuery(dataset), QUERY, sparql, RESULTS));
+        return decode(post(scopedQuery(dataset), QUERY, sparql, RESULTS), Results::select);
     }
 
     public boolean ask(String sparql) throws IOException, InterruptedException {
-        return Results.ask(post("sparql", QUERY, sparql, RESULTS));
+        return decode(post("sparql", QUERY, sparql, RESULTS), Results::ask);
     }
 
     /** Run ASK against an explicit managed read dataset. */
     public boolean ask(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
-        return Results.ask(post(scopedQuery(dataset), QUERY, sparql, RESULTS));
+        return decode(post(scopedQuery(dataset), QUERY, sparql, RESULTS), Results::ask);
     }
 
     /** Run CONSTRUCT or DESCRIBE and return the UTF-8 N-Triples document. */
@@ -95,7 +126,7 @@ public final class TripleBitClient {
         }
         String route = "graphs?limit=" + limit;
         if (cursor != null) route += "&offset=" + cursor.offset() + "&version=" + cursor.version();
-        return Results.graphCatalog(boundedGet(route, "Graph catalog response"), limit, cursor);
+        return decode(boundedGet(route, "Graph catalog response"), body -> Results.graphCatalog(body, limit, cursor));
     }
 
     /** Discover neighboring resources with an eight-hop, 200-edge default budget. */
@@ -122,23 +153,83 @@ public final class TripleBitClient {
             params.add("predicate=" + URLEncoder.encode(predicate, StandardCharsets.UTF_8));
         }
         if (params.length() > 8192) throw new IllegalArgumentException("Neighborhood parameters exceed 8192 bytes");
-        return Results.neighborhood(boundedGet("neighborhood?" + params, "Neighborhood response"), root, options);
+        return decode(boundedGet("neighborhood?" + params, "Neighborhood response"),
+                body -> Results.neighborhood(body, root, options));
     }
 
     private byte[] boundedGet(String route, String description) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(base.resolve(route)).timeout(timeout)
+        var request = request(route)
                 .header("Accept", "application/json").GET().build();
+        return send(request, info -> new CatalogBody(info.statusCode(), description), "application/json");
+    }
+
+    private HttpRequest.Builder request(String route) {
+        URI uri = base.resolve(route);
+        // Before attaching a secret, verify the resolved target and current API routes.
+        if (token != null && (!"http".equals(uri.getScheme()) || !base.getRawAuthority().equals(uri.getRawAuthority())
+                || uri.getRawFragment() != null || !isApiPath(uri.getRawPath()))) {
+            throw new IllegalArgumentException("Credentials must stay on the original local API");
+        }
+        var builder = HttpRequest.newBuilder(uri).timeout(timeout);
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        return builder;
+    }
+
+    private static boolean isApiPath(String path) {
+        if (path == null) return false;
+        return switch (path) {
+            case "/v1/sparql", "/v1/explain", "/v1/graphs", "/v1/neighborhood" -> true;
+            default -> false;
+        };
+    }
+
+    private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept)
+            throws IOException, InterruptedException {
         HttpResponse<byte[]> response;
         try {
-            response = http.send(request, info -> new CatalogBody(info.statusCode(), description));
+            response = http.send(request, handler);
         } catch (IOException failure) {
-            // HttpClient can wrap an exception raised by the body subscriber.
+            // Preserve typed errors from the bounded body subscriber.
             for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ServiceException serviceFailure) throw serviceFailure;
+                if (cause instanceof ServiceException serviceFailure) throw protectedError(serviceFailure);
+            }
+            // Malformed responses can appear in underlying exception messages.
+            if (token != null) {
+                if (failure instanceof HttpConnectTimeoutException) {
+                    throw new HttpConnectTimeoutException("Authenticated API connection timed out");
+                }
+                if (failure instanceof HttpTimeoutException) {
+                    throw new HttpTimeoutException("Authenticated API request timed out");
+                }
+                throw new IOException("Authenticated API request failed");
             }
             throw failure;
         }
-        return checkedBody(response, "application/json");
+        try {
+            return checkedBody(response, accept);
+        } catch (ServiceException error) {
+            throw protectedError(error);
+        }
+    }
+
+    @FunctionalInterface
+    private interface Decoder<T> {
+        T decode(byte[] body) throws ServiceException;
+    }
+
+    private <T> T decode(byte[] body, Decoder<T> decoder) throws ServiceException {
+        try {
+            return decoder.decode(body);
+        } catch (ServiceException error) {
+            throw protectedError(error);
+        }
+    }
+
+    private ServiceException protectedError(ServiceException error) {
+        if (token == null) return error;
+        // Keep the status and public error code, but never retain untrusted exception causes.
+        return new ServiceException(error.status(), error.code().replace(token, "[redacted]"),
+                error.getMessage().replace(token, "[redacted]"));
     }
 
     private static String scopedQuery(ReadDataset dataset) {
@@ -156,15 +247,18 @@ public final class TripleBitClient {
 
     private byte[] post(String route, String contentType, String sparql, String accept)
             throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(base.resolve(route)).timeout(timeout)
+        var request = request(route)
                 .header("Content-Type", contentType)
                 .POST(HttpRequest.BodyPublishers.ofString(sparql, StandardCharsets.UTF_8));
         if (accept != null) request.header("Accept", accept);
-        return checkedBody(http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray()), accept);
+        return send(request.build(), HttpResponse.BodyHandlers.ofByteArray(), accept);
     }
 
-    private static byte[] checkedBody(HttpResponse<byte[]> response, String accept) throws ServiceException {
+    private byte[] checkedBody(HttpResponse<byte[]> response, String accept) throws ServiceException {
         int status = response.statusCode();
+        if (token != null && status >= 300 && status < 400) {
+            throw new ServiceException(status, "redirect_refused", "Authenticated API requests cannot follow redirects");
+        }
         if (status < 200 || status >= 300) throw Results.httpError(status, response.body());
         if (!"1".equals(response.headers().firstValue("X-TripleBit-API-Version").orElse(""))) {
             throw new ServiceException(status, "version_mismatch", "Expected TripleBit HTTP API v1");

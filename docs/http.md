@@ -142,8 +142,9 @@ role gets `403`. Protected responses use `Cache-Control: no-store`.
 
 All credentials cover the configured database as a whole. This is not
 graph-level authorization, tenant isolation, identity federation or an
-audit trail. Use a header-capable HTTP client or the Python SDK built
-from the same source as the service:
+audit trail. Use a header-capable HTTP client or the Python and
+[Java SDKs](../sdk/java/README.md#authenticate-to-a-local-service) built
+from the same source as the service. For example, in Python:
 
 ~~~python
 from triplebit_http import Client
@@ -154,10 +155,10 @@ answer = client.query("ASK { ?s ?p ?o }")
 ~~~
 
 Authenticated SDK connections require the numeric loopback address and
-an explicit port. The SDK does not use system proxies or follow redirects
-when a credential is set. Without a credential its existing behavior is
-unchanged. The Java client does not yet configure credentials, and the
-browser workbench remains unavailable in the protected profile.
+an explicit port. The SDKs do not use system proxies or follow redirects
+when a credential is set. Without a credential their existing connection
+behavior is unchanged. The browser workbench remains unavailable in the
+protected profile.
 
 The service is intentionally loopback-only and does not terminate TLS.
 Do not expose it remotely as if this were a complete production
