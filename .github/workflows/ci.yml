@@ -390,6 +390,17 @@ jobs:
             --tag "triplebit-source:${GITHUB_SHA}" .
       - name: Verify the isolated single-node container and persistent volumes
         run: python3 tests/container_smoke.py "triplebit-source:${GITHUB_SHA}"
+      - name: Rehearse a v0.4.0 release backup in a fresh Docker volume
+        run: |
+          set -euo pipefail
+          archive="$(mktemp "${RUNNER_TEMP}/triplebit-v040.XXXXXXXX")"
+          trap 'rm -f -- "$archive"' EXIT
+          # Pin the public release bytes in the test; no GitHub token is needed.
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --max-time 45 \
+            'https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.4.0/TripleBit-0.4.0-linux-x86_64.tar.gz' \
+            --output "$archive"
+          python3 tests/container_release_upgrade.py "$archive" --image "triplebit-source:${GITHUB_SHA}"
 
   publish-release:
     needs: [build, sanitizer, release-artifacts]
