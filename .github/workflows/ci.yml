@@ -24,6 +24,7 @@ jobs:
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+          python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - name: Verify opt-in resident source install and disk-only restart
         run: |
           opt_in="$RUNNER_TEMP/triplebit-resident"

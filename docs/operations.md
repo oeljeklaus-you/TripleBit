@@ -286,6 +286,26 @@ Run `dataset-backup-verify` and restore into a separate path as usual. Without
 either flag, `dataset-backup` still succeeds silently, and it never replaces
 an existing destination.
 
+#### Rehearse a backup-only read takeover
+
+A verified backup is a recovery point, not a live replica. Keep the
+`source_version` receipt with the corresponding backup. After the primary
+stops, verify the selected backup, restore it into a **new** catalog
+directory, and verify that catalog before starting its loopback read-only
+service. Keep the previous good backup and any prior restored catalog;
+`dataset-restore` refuses an existing destination. A successful backup
+integrity check does not establish how recently a write was captured.
+
+The [single-host drill](../tests/backup_read_takeover.py) stops a synthetic
+write-enabled service, then reads from two separately restored catalogs.
+The first backup includes committed WAL edits; the second includes a newer
+acknowledged write and is captured after a checkpoint. An acknowledged
+write after the second backup is absent from both restores. The drill also
+checks that a damaged candidate or an attempt to overwrite a restored
+catalog leaves the earlier read service usable. It does not transfer
+unbacked writes, promote a writer, automate client cutover, test separate
+machines, or establish a recovery time or data-loss guarantee.
+
 #### Verify one managed graph
 
 To isolate a problem in one managed graph without opening unrelated payloads,

@@ -184,6 +184,8 @@ or grant access to production systems.
 4. **High availability (P5):** establish replication and failover first and
    verify consistency and restore through node loss; partitioning and
    distributed query execution need their own capacity and failure tests.
+   The [local backup-only read takeover drill](operations.md#rehearse-a-backup-only-read-takeover)
+   establishes a recovery baseline, not replication or automatic failover.
 
 ## Delivery order and historical continuity
 
