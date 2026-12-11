@@ -336,6 +336,23 @@ jobs:
           SUMS
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
             --baseline-source a8c58fecfbc577b6f47c4b9b48dc3770b3a8211e --candidate-source "$GITHUB_SHA"
+      - name: Rehearse managed upgrade from the published v0.5.0 artifacts
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          baseline="$(mktemp -d "$RUNNER_TEMP/triplebit-v0.5.0.XXXXXXXX")"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.5.0"
+          for asset in TripleBit-0.5.0-linux-x86_64.tar.gz triplebit_http-0.5.0-py3-none-any.whl; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 45 "$release/$asset" -o "$baseline/$asset"
+          done
+          # The migration fixture verifies the native archive and wheel;
+          # the public release also has two Java entries.
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          f1ee0a56047d5b4ac3a62d40ba5135f936a552336436ee9035161b2551e201bf  TripleBit-0.5.0-linux-x86_64.tar.gz
+          e66ec90715de9a88b7ed37bd00ac6b6ce1fbf9867715d8332a0ef86faca2f397  triplebit_http-0.5.0-py3-none-any.whl
+          SUMS
+          python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
+            --baseline-source 5c21d8273ce64946d573e3801aa358f5defac9a4 --candidate-source "$GITHUB_SHA"
       - name: Verify installed release wheel with and without the RDF extra
         run: |
           dist="$GITHUB_WORKSPACE/dist/first"
