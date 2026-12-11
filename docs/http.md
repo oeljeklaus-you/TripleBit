@@ -178,6 +178,24 @@ The service is intentionally loopback-only and does not terminate TLS.
 Do not expose it remotely as if this were a complete production
 access-control setup.
 
+### Named local credentials
+
+Optionally set the credentials file's `version` to `2` and add a
+`principal_id` to every token entry. For example, an entry has
+`{"role":"read","sha256":"<64 lowercase hex digits>","principal_id":"reader-01"}`.
+IDs must be unique within the file and match `[a-z0-9][a-z0-9_-]{0,47}`.
+Choose opaque, non-sensitive labels, not real names, email addresses, or
+secrets. To rotate a token, replace its digest under the same ID and
+restart; the same ID cannot be used with overlapping tokens in one file.
+The version 1 format still accepts only `role` and `sha256`, as before.
+
+The server trusts only the ID configured for a verified bearer credential.
+It never accepts an identity from a request field. The ID does not change
+the credential's permissions or the HTTP API and is not sent to the client,
+ordinary service logs or metrics. This distinguishes credentials, not the
+humans who may share a token. It does not add user accounts, graph-level
+permissions, or shared/network authentication.
+
 ### Optional authorization decision audit
 
 Run the local service with both `--auth-config` and
@@ -194,8 +212,13 @@ read, write or operator authorization gate. Bare anonymous liveness,
 malformed requests that never reach a decision, and connection queue
 rejections before the handler are not recorded. Tokens (including hashes),
 graph names, addresses, URLs, bodies, query IDs and query results are not
-recorded. A role is not a user identity. An allow record is not evidence a
-query succeeded or a transaction committed.
+recorded. With a version 2 credentials file, the journal instead has
+`"version":2` and a `principal_id` field in every record. It is null if
+no credential has been verified, including invalid tokens and denied
+Host/Origin checks. Existing version 1 journals keep exactly their previous
+fields; choose a compatible reader before opting into version 2. Never
+treat a role or credential label as a verified user identity, or an allow
+record as evidence that a query succeeded or a transaction committed.
 
 The service syncs each event before continuing. A removed, replaced,
 insecure or failed sink makes protected work at those gates return 503

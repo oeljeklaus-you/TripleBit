@@ -2404,6 +2404,137 @@ def api_authorization_audit(binary, root):
     print("Authorization audit records only decisions and refuses unaudited protected work")
 
 
+def api_named_authorization_audit(binary, root):
+    import selectors
+
+    from triplebit_http.auth import AuthPolicy
+
+    work = (root / "named-auth-audit").resolve()
+    work.mkdir(mode=0o700)
+    base = work / "dataset"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    subjects = {"read-a": "audit-fixture-reader-a", "read-b": "audit-fixture-reader-b",
+                "write": "audit-fixture-writer", "operator": "audit-fixture-operator"}
+    tokens = {key: secrets.token_urlsafe(32) for key in (*subjects, "invalid")}
+    digests = {key: hashlib.sha256(value.encode("ascii")).hexdigest() for key, value in tokens.items()}
+    entries = [{"principal_id": principal, "role": key.split("-")[0], "sha256": digests[key]}
+               for key, principal in subjects.items()]
+
+    config = work / "roles.json"
+    config.touch(mode=0o600)
+    for bad in (None, 12, "A", "emoji-😃", "-bad", "a" * 49, "a\n", subjects["read-b"]):
+        config.write_text(json.dumps({"version": 2, "tokens": [
+            {**entries[0], "principal_id": bad}, entries[1]
+        ]}), encoding="utf-8")
+        try:
+            AuthPolicy.load(config)
+        except ValueError as error:
+            assert str(error) == "invalid API credentials configuration"
+        else:
+            raise AssertionError("invalid or duplicate local principal ID accepted")
+    config.write_text(json.dumps({"version": 2, "tokens": entries}), encoding="utf-8")
+    sink_path = work / "named.jsonl"
+    moved = work / "moved.jsonl"
+    secrets_in_fixture = (*subjects.values(), *tokens.values(), *digests.values(),
+                          "caller-supplied-fixture-id", "urn:fixture-principal-write", "urn:blocked-principal-write")
+    caller = {"X-Principal-ID": "caller-supplied-fixture-id", "X-Query-ID": "caller-supplied-fixture-id"}
+    ok_query = "/v1/sparql?" + urlencode({"query": "ASK { <urn:fixture-principal-write> ?p ?o }"})
+    blocked = "/v1/sparql?" + urlencode({"query": "ASK { <urn:blocked-principal-write> ?p ?o }"})
+    write_request = b"INSERT DATA { <urn:fixture-principal-write> <urn:p> <urn:ok> }"
+    never_write = b"INSERT DATA { <urn:blocked-principal-write> <urn:p> <urn:never> }"
+    update_media = {"Content-Type": "application/sparql-update"}
+
+    def call(url, status, method="GET", route=ok_query, key=None, body=None, headers=None):
+        headers = {"Connection": "close", **(headers or {})}
+        if key is not None:
+            headers["Authorization"] = "Bearer " + tokens[key]
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            conn.request(method, route, body, headers)
+            response = conn.getresponse()
+            data = response.read()
+            assert response.status == status, (method, status, response.status)
+            response_text = repr(response.getheaders()) + data.decode("utf-8")
+            assert not any(value in response_text for value in secrets_in_fixture)
+            return data
+        finally:
+            conn.close()
+
+    cmd = [sys.executable, "-m", "triplebit_http.server", base, "--binary", binary, "--dataset", "--port", "0",
+           "--allow-update", "--auth-config", config, "--auth-audit-log", sink_path]
+    cli_env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    with tempfile.TemporaryFile() as log, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log,
+                                                             text=True, env=cli_env) as process:
+        try:
+            with selectors.DefaultSelector() as ready:
+                ready.register(process.stdout, selectors.EVENT_READ)
+                assert ready.select(10), "named audit service did not become ready"
+            url = process.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            call(url, 200, route="/v1/live")
+            assert not sink_path.read_bytes()
+            call(url, 401, headers=caller)
+            call(url, 401, key="invalid", headers={**caller, "X-Principal-ID": subjects["read-b"]})
+            call(url, 403, key="read-a", headers={"Origin": "https://synthetic.invalid"})
+            assert not json.loads(call(url, 200, key="read-a", headers={
+                **caller, "X-Principal-ID": subjects["read-b"]}))["boolean"]
+            assert not json.loads(call(url, 200, key="read-b"))["boolean"]
+            call(url, 403, route="/v1/metrics", key="read-a")
+            call(url, 200, route="/v1/metrics", key="operator")
+            call(url, 403, "POST", "/v1/sparql", "read-b", write_request, update_media)
+            head = (base / "HEAD").read_bytes()
+            call(url, 400, "POST", "/v1/sparql", "write", b"INSERT DATA {", update_media)
+            assert (base / "HEAD").read_bytes() == head
+            call(url, 204, "POST", "/v1/sparql", "write", write_request, update_media)
+            assert (base / "HEAD").read_bytes() != head
+            assert json.loads(call(url, 200, key="read-a"))["boolean"]
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                queries = [pool.submit(call, url, 200, key=key)
+                           for key in ["read-a", "read-b"] * 4]
+                assert all(json.loads(result.result(timeout=10))["boolean"] for result in queries)
+
+            expected = [
+                ("authenticate", None, None, "deny", "unauthenticated"),
+                ("authenticate", None, None, "deny", "unauthenticated"),
+                ("authenticate", None, None, "deny", "invalid_origin"),
+                ("read", "read", subjects["read-a"], "allow", "authorized"),
+                ("read", "read", subjects["read-b"], "allow", "authorized"),
+                ("operator", "read", subjects["read-a"], "deny", "operator_required"),
+                ("operator", "operator", subjects["operator"], "allow", "authorized"),
+                ("write", "read", subjects["read-b"], "deny", "write_required"),
+                ("write", "write", subjects["write"], "allow", "authorized"),
+                ("write", "write", subjects["write"], "allow", "authorized"),
+                ("read", "read", subjects["read-a"], "allow", "authorized"),
+            ]
+            text = sink_path.read_text(encoding="ascii")
+            rows = [json.loads(line) for line in text.splitlines()]
+            assert all(row["version"] == 2 and set(row) == {
+                "action", "decision", "event", "principal_id", "reason", "role", "sequence", "unix_ms", "version"
+            } for row in rows)
+            assert [r["sequence"] for r in rows] == list(range(1, len(rows) + 1))
+            decisions = [tuple(row[k] for k in ("action", "role", "principal_id", "decision", "reason"))
+                         for row in rows]
+            assert decisions[:len(expected)] == expected
+            assert sorted(decisions[len(expected):]) == sorted([expected[3], expected[4]] * 4)
+            assert not any(value in text for value in secrets_in_fixture if value not in subjects.values())
+            assert sink_path.stat().st_mode & 0o777 == 0o600
+            committed = (base / "HEAD").read_bytes()
+            sink_path.rename(moved)
+            call(url, 503, "POST", "/v1/sparql", "write", never_write, update_media)
+            call(url, 503, route=blocked, key="read-b")
+            call(url, 200, route="/v1/live")
+            assert (base / "HEAD").read_bytes() == committed
+            assert not sink_path.exists() and moved.read_text(encoding="ascii") == text
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=8)
+        log.seek(0)
+        errors = log.read().decode("utf-8")
+        assert not any(value in errors for value in secrets_in_fixture)
+    print("Named authorization audit distinguishes same-role credentials without trusting caller identity")
+
+
 def sdk_loopback_credentials():
     from triplebit_http import Client, ServiceError
 
@@ -2625,6 +2756,7 @@ if __name__ == "__main__":
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
+        api_named_authorization_audit(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

@@ -397,6 +397,8 @@ class Endpoint(HTTPServer):
         self.auth_policy = auth_policy
         if auth_audit is not None and auth_policy is None:
             raise ValueError("authorization audit requires local API credentials")
+        if auth_audit is not None and auth_audit.version != auth_policy.version:
+            raise ValueError("authorization audit version must match the credentials configuration")
         self.auth_audit = auth_audit
         self.dataset = dataset
         self._service_base = service_base_prologue(service_base)
@@ -810,15 +812,16 @@ class Handler(BaseHTTPRequestHandler):
         policy = self.server.auth_policy
         if policy is None:
             return True
-        self.role = None
+        self.role = self.principal_id = None
         try:
             self.check_origin()
             # The bare liveness response contains no graph or operational data.
             if self.command == "GET" and self.path == "/v1/live":
                 return True
-            self.role = policy.authenticate(self.headers.get_all("Authorization") or [])
-            if self.role is None:
+            credential = policy.authenticate(self.headers.get_all("Authorization") or [])
+            if credential is None:
                 raise Problem(401, "unauthenticated", "a valid API credential is required")
+            self.role, self.principal_id = credential.role, credential.principal_id
             try:
                 path = urlsplit(self.path).path
             except ValueError:
@@ -857,7 +860,7 @@ class Handler(BaseHTTPRequestHandler):
         if sink is None:
             return
         try:
-            sink.record(action, self.role, decision, reason)
+            sink.record(action, self.role, decision, reason, principal_id=self.principal_id)
         except AuditUnavailable:
             raise Problem(503, "audit_unavailable", "authorization audit is unavailable") from None
 
@@ -1458,7 +1461,8 @@ def main():
         try:
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
-            audit = resources.enter_context(AuthorizationAudit(args.auth_audit_log)) if args.auth_audit_log else None
+            audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.version))
+                     if args.auth_audit_log is not None else None)
         except ValueError as error:
             parser.error(str(error))
         with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,

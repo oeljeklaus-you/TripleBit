@@ -6,6 +6,8 @@ import stat
 from threading import Lock
 import time
 
+from .auth import valid_principal_id
+
 
 class AuditUnavailable(Exception):
     """Do not continue to a protected operation when its record cannot be synced."""
@@ -14,8 +16,9 @@ class AuditUnavailable(Exception):
 class AuthorizationAudit:
     """A fresh, owner-only JSON Lines file, owned by the service caller.
 
-    This records decisions, not query text, credentials, users, or execution
-    results. The fixed event vocabulary keeps request data out of the sink.
+    This records decisions, not query text, credentials or execution results.
+    Only version 2 logs may carry an operator-assigned local principal ID.
+    The fixed event vocabulary keeps caller-supplied data out of the sink.
     """
 
     _reasons = {
@@ -28,7 +31,10 @@ class AuthorizationAudit:
     }
     _roles = frozenset((None, "read", "write", "operator"))
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, version: int = 1):
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("invalid authorization audit version")
+        self._version = version
         self._name = path.name
         self._directory = self._fd = None
         self._lock = Lock()
@@ -49,6 +55,10 @@ class AuthorizationAudit:
         except OSError:
             self.close()
             raise ValueError(error) from None
+
+    @property
+    def version(self):
+        return self._version
 
     def __enter__(self):
         return self
@@ -77,8 +87,11 @@ class AuthorizationAudit:
                 or info.st_nlink != 1 or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)):
             raise OSError("unsafe audit file")
 
-    def record(self, action: str, role: str | None, decision: str, reason: str):
-        if role not in self._roles or reason not in self._reasons.get((action, decision), ()):
+    def record(self, action: str, role: str | None, decision: str, reason: str,
+               *, principal_id: str | None = None):
+        if (role not in self._roles or reason not in self._reasons.get((action, decision), ())
+                or (self._version == 1 or role is None) and principal_id is not None
+                or self._version == 2 and role is not None and not valid_principal_id(principal_id)):
             raise ValueError("invalid authorization audit event")
         with self._lock:
             if self._broken:
@@ -87,10 +100,12 @@ class AuthorizationAudit:
                 self._check_directory()
                 self._check_file()
                 body = {
-                    "version": 1, "event": "authorization", "sequence": self._sequence + 1,
+                    "version": self._version, "event": "authorization", "sequence": self._sequence + 1,
                     "unix_ms": time.time_ns() // 1_000_000,
                     "action": action, "role": role, "decision": decision, "reason": reason,
                 }
+                if self._version == 2:
+                    body["principal_id"] = principal_id
                 line = json.dumps(body, separators=(",", ":")).encode("ascii") + b"\n"
                 # Append exactly one record; never follow a short write with
                 # another event or silently allow unaudited protected work.

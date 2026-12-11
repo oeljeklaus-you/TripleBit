@@ -270,6 +270,34 @@ def workflow(binary, launcher, root):
     assert "urn:start" not in saved_audit and "CLEAR DEFAULT" not in saved_audit
     print("Installed protected service records a private authorization audit")
 
+    # Opting into named credentials changes the audit schema, not the HTTP SDK.
+    principal = "installed-audit-reader"
+    named_config = root / "named-credentials.json"
+    named_config.touch(mode=0o600)
+    named_config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": "read", "principal_id": principal, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+    ]}), encoding="utf-8")
+    named_log = (root / "named-authorization.jsonl").resolve()
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
+                           "--auth-config", named_config, "--auth-audit-log", named_log],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as protected:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(protected.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed named audit service did not start"
+            url = protected.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            assert Client(url, timeout=5, token=token).query(query) == Table(("s", "v"), (("<urn:start>", '"ready"@en'),))
+        finally:
+            protected.terminate()
+            protected.wait(timeout=10)
+    named_text = named_log.read_text(encoding="ascii")
+    named, = map(json.loads, named_text.splitlines())
+    assert (named["version"], named["principal_id"], named["role"], named["action"], named["decision"]) == (
+        2, principal, "read", "read", "allow")
+    assert token not in named_text and "urn:start" not in named_text
+    print("Installed protected service attributes a private audit decision to a named credential")
+
     # The optional writer is exercised with the installed binary and wheel.
     bounded_db = root / "bounded-live"
     run("dataset-create", bounded_db)
