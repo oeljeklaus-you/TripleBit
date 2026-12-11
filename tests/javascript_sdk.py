@@ -1,8 +1,11 @@
 """Test the Node reader against a real managed dataset and local protocol fixtures."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import json
 import os
 from pathlib import Path
+import secrets
 import select
 import signal
 import subprocess
@@ -66,38 +69,55 @@ def check(binary, python_root=None):
             INSERT DATA { GRAPH <urn:fixture> {
                <urn:part> <urn:label> "révision 中文"@fr .
                <urn:part> <urn:n> "0007"^^<http://www.w3.org/2001/XMLSchema#integer> .
-            } }
+            } GRAPH <urn:other> { <urn:private> <urn:p> "other" . } }
         """)
         service_env = os.environ.copy()
         if python_root is not None:
             service_env["PYTHONPATH"] = str(python_root)
-        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
-                [sys.executable, "-m", "triplebit_http.server", database,
-                 "--dataset", "--binary", binary, "--port", "0"],
-                env=service_env, stdout=subprocess.PIPE, stderr=service_log, text=True) as service:
-            try:
-                ready, _, _ = select.select([service.stdout], [], [], 15)
-                address = service.stdout.readline().strip() if ready else ""
-                assert address.startswith("http://127.0.0.1:") and urlsplit(address).port
-                cases = ["proxy", "redirect", "version", "oversized", "slow", "truncated"]
-                visits = dict.fromkeys(cases, 0)
-                proxy = fixture(stack, "proxy", visits)
-                sink = f"http://127.0.0.1:{proxy}"
-                ports = [fixture(stack, kind, visits, sink + "/sink") for kind in cases[1:]]
-                node_env = dict(os.environ, NODE_USE_ENV_PROXY="1", HTTP_PROXY=sink, HTTPS_PROXY=sink,
-                                http_proxy=sink, https_proxy=sink, NO_PROXY="", no_proxy="")
-                subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
-                                *map(str, ports)], env=node_env, check=True, timeout=30)
-                assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0}, visits
-                print("Node.js SDK did not send to the local forwarding/redirect destination")
-            except Exception:
-                service_log.seek(0)
-                print(service_log.read(6000), file=sys.stderr)
-                raise
-            finally:
-                if service.poll() is None:
-                    service.send_signal(signal.SIGINT)
-                    service.wait(timeout=10)
+        token = secrets.token_urlsafe(32)
+        config = Path(work) / "scoped.json"
+        fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump({"version": 4, "tokens": [{
+                "role": "read", "principal_id": "node-fixture", "graph_iri": "urn:fixture",
+                "sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+            }]}, file)
+        address = stack.enter_context(serving(database, binary, service_env))
+        scoped = stack.enter_context(serving(database, binary, service_env, "--auth-config", config))
+        cases = ["proxy", "redirect", "version", "oversized", "slow", "truncated"]
+        visits = dict.fromkeys(cases, 0)
+        proxy = fixture(stack, "proxy", visits)
+        sink = f"http://127.0.0.1:{proxy}"
+        ports = [fixture(stack, kind, visits, sink + "/sink") for kind in cases[1:]]
+        node_env = dict(os.environ, NODE_USE_ENV_PROXY="1", HTTP_PROXY=sink, HTTPS_PROXY=sink,
+                        http_proxy=sink, https_proxy=sink, NO_PROXY="", no_proxy="",
+                        TRIPLEBIT_TEST_GRAPH_TOKEN=token)
+        subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
+                        *map(str, ports), str(urlsplit(scoped).port)],
+                       env=node_env, check=True, timeout=30)
+        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 2}, visits
+        print("Node.js SDK did not send to the local forwarding/redirect destination")
+
+
+@contextmanager
+def serving(database, binary, env, *args):
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
+            [sys.executable, "-m", "triplebit_http.server", database,
+             "--dataset", "--binary", binary, "--port", "0", *args],
+            env=env, stdout=subprocess.PIPE, stderr=service_log, text=True) as service:
+        try:
+            ready, _, _ = select.select([service.stdout], [], [], 15)
+            address = service.stdout.readline().strip() if ready else ""
+            assert address.startswith("http://127.0.0.1:") and urlsplit(address).port
+            yield address
+        except Exception:
+            service_log.seek(0)
+            print(service_log.read(6000), file=sys.stderr)
+            raise
+        finally:
+            if service.poll() is None:
+                service.send_signal(signal.SIGINT)
+                service.wait(timeout=10)
 
 
 if __name__ == "__main__":

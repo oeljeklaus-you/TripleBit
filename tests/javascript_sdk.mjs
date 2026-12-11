@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
+import {TripleBitReader, TripleBitGraphReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
 
-const [live, redirect, version, oversized, slow, truncated] = process.argv.slice(2).map(Number);
+const [live, redirect, version, oversized, slow, truncated, scopedPort] = process.argv.slice(2).map(Number);
 const reader = new TripleBitReader({port: live});
 const {variables, bindings: [row, ...rest]} = await reader.select(
   'SELECT ?s ?label ?n ?missing WHERE { GRAPH <urn:fixture> { ?s <urn:label> ?label ; <urn:n> ?n . OPTIONAL { ?s <urn:missing> ?missing } } }');
@@ -29,3 +29,29 @@ await assert.rejects(new TripleBitReader({port: slow, timeoutMs: 350}).ask(ask),
 await assert.rejects(new TripleBitReader({port: truncated}).ask(ask), hasCode('transport'));
 assert.throws(() => new TripleBitReader({port: 'http://example.invalid:7878'}), RangeError);
 console.log('Node.js SDK verified on real managed SELECT and ASK; bounded responses, timeout and loopback transport');
+
+const token = process.env.TRIPLEBIT_TEST_GRAPH_TOKEN;
+delete process.env.TRIPLEBIT_TEST_GRAPH_TOKEN;
+const scoped = new TripleBitGraphReader({port: scopedPort, token});
+const scopedSelect = 'SELECT ?s ?label ?missing WHERE { ?s <urn:label> ?label . OPTIONAL { ?s <urn:missing> ?missing } }';
+assert.equal(await scoped.selectTsv(scopedSelect), '?s\t?label\t?missing\n<urn:part>\t"révision 中文"@fr\t\n');
+assert.equal(await scoped.selectTsv('SELECT ?s WHERE { ?s <urn:missing> ?o }'), '?s\n');
+assert.equal(await scoped.ask(ask), true);
+assert.equal(await scoped.ask('ASK { <urn:private> <urn:p> ?o }'), false);
+assert.equal(await scoped.ask('ASK { GRAPH <urn:fixture> { ?s ?p ?o } }'), false);
+assert.equal(await scoped.ask('ASK { ?s <urn:missing> ?o }'), false);
+await assert.rejects(scoped.selectTsv(ask), hasCode('response_format', 200));
+await assert.rejects(scoped.ask(scopedSelect), hasCode('response_format', 200));
+await assert.rejects(scoped.ask('ASK FROM <urn:other> { ?s ?p ?o }'), hasCode('http_status', 400));
+await assert.rejects(new TripleBitGraphReader({port: live, token}).ask(ask), hasCode('http_status', 404));
+await assert.rejects(new TripleBitReader({port: scopedPort}).ask(ask), hasCode('http_status', 401));
+const otherToken = (token[0] === 'A' ? 'B' : 'A') + token.slice(1);
+const denied = status => error =>
+  hasCode('http_status', status)(error) && !String(error.stack).includes(token) &&
+  !String(error.stack).includes(otherToken);
+await assert.rejects(new TripleBitGraphReader({port: scopedPort, token: otherToken}).ask(ask), denied(401));
+await assert.rejects(new TripleBitGraphReader({port: redirect, token}).ask(ask), denied(307));
+assert.throws(() => new TripleBitGraphReader({port: live, token: token.slice(1) + '\n'}), TypeError);
+assert.throws(() => new TripleBitGraphReader({port: live}), TypeError);
+assert.equal(Object.keys(scoped).length, 0);
+console.log('Node.js graph query verified with an actual local v4 credential; exact TSV, ASK and bound graph scope');

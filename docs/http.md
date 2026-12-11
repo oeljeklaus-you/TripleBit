@@ -269,6 +269,8 @@ This profile allows only the dedicated query route and existing anonymous
 liveness. It has no operator routes, general SPARQL or Graph Store access,
 shared tenancy or writes. If an audit log is enabled, it uses the same
 fields as version 2. Authorization does not mean the query returned results.
+For Node.js 24, the [source-preview graph reader](../sdk/javascript/README.md#query-one-credential-bound-graph)
+can use this dedicated profile without changes to the service.
 
 ### Graph-append-only credentials
 

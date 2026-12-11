@@ -28,9 +28,31 @@ caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
 
-This first slice has no updates, credentials, browser/WASM client, or remote
-deployment support. A server that requires credentials will reject the
-request. Use the existing clients when that capability is needed.
+## Query one credential-bound graph
+
+For a server configured with [version 4 query-only credentials](../../docs/http.md#graph-query-only-credentials),
+use the separate reader below. Load the raw token from your application's
+secret store; give the service only its digest in the credential file.
+
+```js
+import {TripleBitGraphReader} from './sdk/javascript/client.mjs';
+
+const graph = new TripleBitGraphReader({port: 7878, token: process.env.TRIPLEBIT_GRAPH_TOKEN});
+console.log(await graph.ask('ASK { ?s ?p ?o }'));
+const tsv = await graph.selectTsv('SELECT ?s ?label WHERE { ?s <urn:label> ?label }');
+```
+
+The graph reader sends the bearer only on the fixed local query endpoint.
+The server chooses the token's sole graph as the default graph; there is no
+client-side graph selector. ASK returns a boolean. SELECT returns the exact
+UTF-8 SPARQL TSV text (including its header, RDF lexical forms and empty
+cells); it does not convert it to JSON. Both methods have the same caps and
+deadline as the uncredentialed reader. The reader does not include raw
+response bodies or credential values in errors.
+
+This source preview has no updates, general roles, browser/WASM client,
+npm package, or remote deployment support. The regular `TripleBitReader`
+does not send credentials and is unchanged.
 
 Run the actual managed dataset smoke from the repository root:
 
