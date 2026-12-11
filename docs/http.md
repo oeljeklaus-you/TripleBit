@@ -120,7 +120,11 @@ Duplicate or mixed operation parameters and malformed percent escapes
 return 400 `protocol_parameters`; invalid UTF-8 returns 400 `encoding`.
 On a managed endpoint, a read may use repeatable `default-graph-uri` and
 `named-graph-uri` parameters. Put them in the URL for GET or direct POST,
-or in the form body for URL-encoded POST. Names must be absolute IRIs already
+or in the form body for URL-encoded POST. For compatibility with the pinned
+W3C `query_post_form` wire example, a form query may also supply all graph
+selectors in the URL. The form must still carry the only query operation,
+and splitting graph selectors between URL and body returns 400
+`protocol_parameters`. Names must be absolute IRIs already
 registered in the same managed dataset; they are never fetched or read as
 files. The request accepts up to 16 selectors of up to 2048 bytes each.
 When selectors are supplied, both the eager and disk readers validate the

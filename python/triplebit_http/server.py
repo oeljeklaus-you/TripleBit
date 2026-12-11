@@ -1216,8 +1216,6 @@ class Handler(BaseHTTPRequestHandler):
             if charset not in (None, "utf-8", "utf8"):
                 raise Problem(400, "encoding", "expected UTF-8")
             update = None if form else media == "application/sparql-update"
-            if form and selectors:
-                raise Problem(400, "protocol_parameters", "form dataset selection must be in the request body")
             if update:
                 if selectors:
                     raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
@@ -1234,16 +1232,23 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 raise Problem(400, "encoding", "expected UTF-8") from None
             if form:
-                operations, selectors = parse_protocol_parameters(text)
+                operations, body_selectors = parse_protocol_parameters(text)
                 if len(operations) != 1 or not operations[0][1]:
                     raise Problem(400, "protocol_parameters", "expected exactly one query or update parameter")
                 update = operations[0][0] == "update"
                 if update:
-                    if selectors:
+                    if selectors or body_selectors:
                         raise Problem(400, "unsupported_dataset", "protocol dataset selection is not supported for updates")
                     if not self.server.updates:
                         raise Problem(403, "read_only", "updates are disabled")
                     writer = self.server.admit_writer()
+                else:
+                    # Accept URL-only graph selectors for clients following
+                    # the W3C query_post_form fixture. Never silently merge
+                    # two sources (which could broaden the selected dataset).
+                    if selectors and body_selectors:
+                        raise Problem(400, "protocol_parameters", "put all graph selectors in the URL or the form body")
+                    selectors = selectors or body_selectors
                 body = operations[0][1].encode("utf-8")
             status = self.sparql_execute(update, body, selectors)
         except Problem as err:

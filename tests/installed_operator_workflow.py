@@ -8,7 +8,8 @@ import selectors
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 
 def workflow(binary, launcher, root):
@@ -103,6 +104,12 @@ def workflow(binary, launcher, root):
             assert client.query('ASK { <urn:node> <urn:label> "ready"@en }',
                                 default_graph_uris=["urn:links"]) is True
             assert client.query(query, named_graph_uris=["urn:links"]) == Table(("s", "v"), ())
+            request = Request(url + "/v1/sparql?" + urlencode({"default-graph-uri": "urn:links"}),
+                              data=urlencode({"query": 'ASK { <urn:node> <urn:label> "ready"@en }'}).encode(),
+                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+            with urlopen(request, timeout=5) as scoped:
+                assert scoped.status == 200 and json.load(scoped)["boolean"] is True
+            print("Installed form client selects locally registered graphs from the URL")
             neighborhood = client.neighborhood("urn:start", all_graphs=True, max_hops=2, version=catalog["version"])
             assert [(edge.hop, edge.neighbor, edge.graph) for edge in neighborhood.edges] == [
                 (1, "<urn:node>", None), (2, '"ready"@en', "<urn:links>")]

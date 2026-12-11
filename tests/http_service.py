@@ -454,6 +454,8 @@ def sparql_protocol_forms(binary, directory):
         reject("?query=%FF", 400, "encoding")
         reject("?query=ASK+%7B%7D&default-graph-uri=urn%3Ag", 400, "unsupported_dataset")
         reject("?named-graph-uri=urn%3Ag", 400, "unsupported_dataset", b"ASK {}", "application/sparql-query")
+        reject("?default-graph-uri=urn%3Ag", 400, "unsupported_dataset", b"query=ASK+%7B%7D",
+               "application/x-www-form-urlencoded")
         reject("", 400, "unsupported_dataset", b"update=CLEAR+ALL&using-graph-uri=urn%3Ag",
                "application/x-www-form-urlencoded")
         reject("?using-named-graph-uri=urn%3Ag", 400, "unsupported_dataset",
@@ -571,12 +573,31 @@ def sparql_protocol_datasets(binary, directory):
             run(url, select, [(default, "urn:two"), (default, "urn:missing")],
                 error=(400, "unregistered_dataset_graph"))
             run(url, " " * (1024 * 1024), [(default, "urn:one")], "direct", (413, "request_too_large"))
-            run(url, select, mode="form", in_url=[(default, "urn:one")],
+            assert values(run(url, select, mode="form",
+                              in_url=[(default, "urn:one"), (default, "urn:two"), (default, "urn:one")]), "s") == [
+                "urn:a", "urn:b", "urn:shared"]
+            assert run(url, conflicting, mode="form",
+                       in_url=[(default, "urn:one"), (named, "urn:two")])["boolean"] is True
+            assert values(run(url, select, mode="form", in_url=[(default, "urn:encoded%2Fname")]), "s") == [
+                "urn:encoded"]
+            run(url, select, [(default, "urn:two")], "form", (400, "protocol_parameters"),
+                in_url=[(default, "urn:one")])
+            run(url, select, mode="form", in_url=[(default, "relative")],
+                error=(400, "dataset_parameters"))
+            run(url, select, mode="form", in_url=[(default, "urn:one")] * 17,
+                error=(400, "dataset_parameters"))
+            run(url, select, mode="form", in_url=[(default, "https://example.test/unregistered")],
+                error=(400, "unregistered_dataset_graph"))
+            run(url, select, mode="form", in_url=[("query", "ASK {}"), (default, "urn:one")],
                 error=(400, "protocol_parameters"))
+            before = json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"]
+            run(url, "CLEAR ALL", mode="form", content="update", in_url=[(default, "urn:one")],
+                error=(400, "unsupported_dataset"))
             run(url, "CLEAR ALL", [(named, "urn:one")], "direct", (400, "unsupported_dataset"),
                 content=update_media)
             run(url, "CLEAR ALL", [(default, "urn:one")], "form", (400, "unsupported_dataset"),
                 content="update")
+            assert json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"] == before
             run(url, "SELECT {", [(default, "urn:one")], error=(400, "invalid_sparql"))
             assert values(run(url, select), "s") == ["urn:default"]
             assert values(run(url, names), "g") == [

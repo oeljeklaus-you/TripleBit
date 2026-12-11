@@ -1,5 +1,7 @@
 """Run the in-scope pinned W3C SPARQL Protocol HTTP request sequences."""
 import argparse
+import csv
+from io import StringIO
 import http.client
 import json
 from pathlib import Path
@@ -26,12 +28,18 @@ LOCAL_QUERY_DATASETS = {
     "query_dataset_full": (1, 2, 3),
     "query_multiple_dataset": (1, 2, 3),
 }
+# The manifest does not include data0. These probes only require a
+# registered graph name for an empty ASK, a constant SELECT or a MIME
+# check of DESCRIBE; an explicitly empty local graph is sufficient.
+EMPTY_QUERY_DATASETS = {
+    "query_get", "query_post_form", "query_content_type_select",
+    "query_content_type_ask", "query_content_type_describe",
+}
+DATA0 = "http://kasei.us/2009/09/sparql/data/data0.rdf"
+RDF_RESULTS = {"application/rdf+xml": "xml", "text/turtle": "turtle", "application/n-triples": "nt"}
+RESULTS_NS = "{http://www.w3.org/2005/sparql-results#}"
 EXCLUDED = {
-    "query_post_form": "this form POST puts the graph selector in the URL, not in the form body",
-    **dict.fromkeys((
-        "query_get", "query_content_type_select", "query_content_type_ask",
-        "query_content_type_describe", "query_content_type_construct",
-    ), "data0 is not provided as a manifest-local fixture"),
+    "query_content_type_construct": "relative template IRIs need an implicit service base IRI",
     **dict.fromkeys((
         "update_dataset_default_graph",
         "update_dataset_default_graphs", "update_dataset_named_graphs", "update_dataset_full",
@@ -100,17 +108,48 @@ def request_sequence(fixture, entry, endpoint):
         assert response.status // 100 in allowed, (entry, response.status, allowed, payload[:300])
         expected_format = fixture.value(expected, MF.expectedFormat, any=False)
         if expected_format is not None:
-            assert str(expected_format) == "boolean", (entry, expected_format)
-            expected_bool = fixture.value(expected, MF.expectedBoolean, any=False).toPython()
-            if media == "application/sparql-results+json":
-                actual = json.loads(payload)["boolean"]
+            kind = str(expected_format)
+            name = str(entry).rsplit("#", 1)[1]
+            if kind == "boolean":
+                expectation = fixture.value(expected, MF.expectedBoolean, any=False)
+                if expectation is None:
+                    assert name == "query_content_type_ask" and body == b"ASK {}"
+                    expected_bool = True
+                else:
+                    expected_bool = expectation.toPython()
+                if media == "application/sparql-results+json":
+                    actual = json.loads(payload)["boolean"]
+                else:
+                    assert media == "application/sparql-results+xml", (entry, media)
+                    root = ElementTree.fromstring(payload)
+                    answer = root.find(RESULTS_NS + "boolean")
+                    assert answer is not None and answer.text in ("true", "false"), (entry, payload)
+                    actual = answer.text == "true"
+                assert actual is expected_bool, (entry, actual, expected_bool)
+            elif kind == "tabular":
+                assert name == "query_content_type_select" and body == b"SELECT (1 AS ?value) {}"
+                integer = "http://www.w3.org/2001/XMLSchema#integer"
+                if media == "application/sparql-results+json":
+                    doc = json.loads(payload)
+                    assert doc["head"]["vars"] == ["value"] and doc["results"]["bindings"] == [
+                        {"value": {"type": "literal", "value": "1", "datatype": integer}}]
+                elif media == "application/sparql-results+xml":
+                    result = ElementTree.fromstring(payload)
+                    var, = result.findall(f"{RESULTS_NS}head/{RESULTS_NS}variable")
+                    value, = result.findall(
+                        f"{RESULTS_NS}results/{RESULTS_NS}result/{RESULTS_NS}binding/{RESULTS_NS}literal")
+                    assert var.attrib["name"] == "value" and value.text == "1" and value.attrib["datatype"] == integer
+                elif media == "text/csv":
+                    assert list(csv.reader(StringIO(payload.decode()))) == [["value"], ["1"]]
+                elif media == "text/tab-separated-values":
+                    assert payload.decode().splitlines() in (["?value", "1"], ["?value", '"1"^^<' + integer + '>'])
+                else:
+                    raise AssertionError((entry, media))
             else:
-                assert media == "application/sparql-results+xml", (entry, media)
-                root = ElementTree.fromstring(payload)
-                answer = root.find("{http://www.w3.org/2005/sparql-results#}boolean")
-                assert answer is not None and answer.text in ("true", "false"), (entry, payload)
-                actual = answer.text == "true"
-            assert actual is expected_bool, (entry, actual, expected_bool)
+                assert kind == "RDF" and name == "query_content_type_describe", (entry, kind)
+                assert body == b"DESCRIBE <http://example.org/>" and media in RDF_RESULTS
+                parsed = Graph().parse(data=payload, format=RDF_RESULTS[media])
+                assert len(parsed) == 0  # The registered local graph is empty.
         count += 1
     assert count, entry
     return count
@@ -131,23 +170,28 @@ def check(binary, manifest):
                 continue
             assert not list(fixture.objects(entry, UT.data)), entry
             numbers = LOCAL_QUERY_DATASETS.get(name)
-            if numbers:
-                scoped.add(name)
-            else:
+            empty_graph = name in EMPTY_QUERY_DATASETS
+            local_graphs = bool(numbers) or empty_graph
+            if not numbers:
                 assert not list(fixture.objects(entry, UT.graphData)), entry
-            for disk in ((False, True) if numbers else (False,)):
+            if local_graphs:
+                scoped.add(name)
+            for disk in ((False, True) if local_graphs else (False,)):
                 mode = "disk" if disk else "eager"
                 db = Path(tmp) / f"{name}-{mode}"
                 subprocess.run([binary, "dataset-create", db], check=True, timeout=30, stdout=subprocess.DEVNULL)
+                if empty_graph:
+                    subprocess.run([binary, "dataset-update", db, "-"], check=True, timeout=30,
+                                   input=f"CREATE GRAPH <{DATA0}>".encode(), stderr=subprocess.DEVNULL)
                 with serving(binary, db, True, dataset=True, dataset_disk_reads=disk) as endpoint:
                     if numbers:
                         register_test_graphs(fixture, entry, numbers, manifest.parent, endpoint)
                     requests += request_sequence(fixture, entry, endpoint)
                 print(f"{name} ({mode}): passed")
             passed += 1
-        assert excluded == set(EXCLUDED) and scoped == set(LOCAL_QUERY_DATASETS)
-        assert passed == 22 and requests == 28
-        print(f"{passed} SPARQL Protocol sequences passed across {requests} requests (six on eager and disk)")
+        assert excluded == set(EXCLUDED) and scoped == set(LOCAL_QUERY_DATASETS) | EMPTY_QUERY_DATASETS
+        assert passed == 27 and requests == 38
+        print(f"{passed} SPARQL Protocol sequences passed across {requests} requests ({len(scoped)} on eager and disk)")
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ P0 已增加[托管库多轮恢复演练](../tests/managed_recovery_rounds.cpp)�
 P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可选按图限制工作区，以同一代数据流式输出 Turtle、N-Quads 或 TriG；本地还可[指定一个已有命名图](query-language.md#query-a-managed-dataset)，导出 Turtle 或通过可选扩展导出 RDF/XML、JSON-LD。原默认读法和 HTTP 限制未改。
 
 托管库的 [SPARQL HTTP 查询](http.md#protocol-v1)可通过协议参数指定已有的默认图来源和命名图范围，不会对图 IRI 发起网络请求；更新与单快照模式的协议选图仍不支持。
-新增六项 [W3C 固定用例](sparql-conformance.md#sparql-http-protocol-l2)，两种读取模式均覆盖；另验证默认图合并时，不会把不同文档中同名的空白节点误认成同一个节点。
+十一项 [W3C 固定用例](sparql-conformance.md#sparql-http-protocol-l2)覆盖两种读取模式。表单查询兼容把选图参数全放在 URL 中，拒绝混用两处来源；另验证默认图合并时，不会把不同文档中同名的空白节点误认成同一个节点。
 [Python SDK](http.md#protocol-v1)和 [Java SDK](../sdk/java/README.md#query-with-an-explicit-graph-scope)可直接指定只读图范围，无需手动拼接 URL。显式创建 Java `ReadDataset` 时至少要选一张图，否则不会发起查询。
 [托管库图目录](http.md#managed-graph-catalog)通过 HTTP、CLI、Python SDK 和 Java SDK 返回已登记的图名，也列出已登记的空图。翻页绑定同一目录版本，变更后提示从第一页重查。[本机工作台](http.md#local-graph-workbench)可直接从目录选择命名图，也可继续手输 IRI。显式按协议选图时，eager 和 disk 都只打开选中的图；不传选图参数时保持原读法。
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept URL-only graph selection for SPARQL form queries on managed
+  endpoints without mixing scope sources or permitting update selectors.
+
 - Scope SHACL reads to their data and shapes graphs. Record or require
   one committed catalog version without opening unrelated graph payloads.
 
