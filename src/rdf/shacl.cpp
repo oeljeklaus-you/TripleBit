@@ -31,6 +31,9 @@ constexpr std::size_t type_budget = 200000;
 constexpr std::size_t relationship_budget = 200000;
 constexpr std::size_t length_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t language_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t pattern_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t pattern_rule_budget = 256;
+constexpr std::size_t pattern_match_budget = 2'000'000;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -63,6 +66,7 @@ using TermSet = std::set<std::string, std::less<>>;
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype, node_kind, in_list, language_list;
+    std::string pattern, pattern_flags;
     std::optional<bool> unique_language;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
@@ -72,7 +76,7 @@ struct Shape {
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
-               !language_list.empty() || unique_language.value_or(false);
+               !language_list.empty() || unique_language.value_or(false) || !pattern.empty();
     }
 };
 
@@ -104,20 +108,24 @@ std::uint64_t bound_term(std::string_view term, std::string_view rule) {
     return count;
 }
 
-// SHACL uses STRLEN(STR(value)): count Unicode scalars of the lexical
-// form, not the UTF-8 bytes, datatype suffix, language tag or IRI brackets.
-std::optional<std::uint64_t> string_length(std::string_view term) {
+// STR(value) excludes RDF syntax and literal suffixes. Keep the decoded
+// storage in the caller so the returned view never refers to a temporary.
+std::optional<std::string_view> string_representation(std::string_view term, detail::Text& decoded) {
     using detail::RdfKind;
     const auto value = detail::rdf_value(term);
     if (value.kind == RdfKind::Blank) return std::nullopt;
     if (value.kind == RdfKind::Invalid)
-        throw std::invalid_argument("invalid RDF term in SHACL string length check");
-    auto lexical = value.lexical;
+        throw std::invalid_argument("invalid RDF term in SHACL string check");
+    if (value.lexical.find('\\') == std::string_view::npos) return value.lexical;
+    decoded = detail::unescape(value.lexical, decoded.get_allocator().resource());
+    return std::string_view(decoded);
+}
+
+std::optional<std::uint64_t> string_length(std::string_view term) {
     detail::Text decoded;
-    if (lexical.find('\\') != std::string_view::npos) {
-        decoded = detail::unescape(lexical, std::pmr::get_default_resource());
-        lexical = decoded;
-    }
+    const auto representation = string_representation(term, decoded);
+    if (!representation) return std::nullopt;
+    auto lexical = *representation;
     std::uint64_t length = 0;
     while (!lexical.empty()) {
         unsigned cp;
@@ -176,6 +184,13 @@ bool unique_language_flag(std::string_view term) {
     shape_error("sh:uniqueLang requires an xsd:boolean literal");
 }
 
+detail::Text pattern_parameter(std::string_view term, std::string_view rule) {
+    const auto value = detail::rdf_value(term);
+    if (value.kind != detail::RdfKind::String)
+        shape_error(std::string(rule) + " requires an xsd:string literal");
+    return detail::unescape(value.lexical, std::pmr::get_default_resource());
+}
+
 bool supported_datatype(std::string_view term) {
     if (!iri(term)) return false;
     const auto type = term.substr(1, term.size() - 2);
@@ -201,6 +216,7 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
 struct CompiledShapes {
     std::map<std::string, Shape> rules;
     std::map<std::string, TermSet, std::less<>> allowlists, language_ranges;
+    std::map<std::string, std::unique_ptr<detail::BoundedRegex>, std::less<>> patterns;
 };
 struct ListCell {
     std::string first, rest;
@@ -288,6 +304,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
             shape.unique_language = unique_language_flag(object);
+        } else if (value_types && (key == "pattern>" || key == "flags>")) {
+            auto& parameter = key == "pattern>" ? shape.pattern : shape.pattern_flags;
+            if (!parameter.empty()) shape_error("sh:pattern and sh:flags must be single values");
+            parameter = object;
         } else if (value_types && key == "hasValue>") {
             const auto kind = value_node_kind(object);
             // This profile cannot use a blank shapes-graph label to name
@@ -338,6 +358,17 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                 it->second.emplace(language_range(value));
             });
         }
+        if (!shape.pattern_flags.empty() && shape.pattern.empty())
+            shape_error("sh:flags requires sh:pattern");
+        if (!shape.pattern.empty()) {
+            if (result.patterns.size() == pattern_rule_budget)
+                throw std::length_error("SHACL pattern rules exceed the supported budget");
+            const auto pattern = pattern_parameter(shape.pattern, "sh:pattern");
+            const auto flags = shape.pattern_flags.empty() ? detail::Text{} :
+                pattern_parameter(shape.pattern_flags, "sh:flags");
+            // Validate rule syntax even when its targets have no values.
+            result.patterns.emplace(id, std::make_unique<detail::BoundedRegex>(pattern, flags));
+        }
         if (shape.path.empty()) {
             if (shape.unique_language) shape_error("sh:uniqueLang requires a property shape");
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
@@ -369,7 +400,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     const auto schema = compile_shapes(*shapes, value_types);
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
-    std::size_t length_bytes = 0, language_bytes = 0;
+    std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
+    std::size_t remaining_pattern_work = pattern_match_budget;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -457,6 +489,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
         const auto* ranges = shape.language_list.empty() ? nullptr : &schema.language_ranges.at(shape.language_list);
         const bool unique_language = shape.unique_language.value_or(false);
+        auto* pattern = shape.pattern.empty() ? nullptr : schema.patterns.at(id).get();
         // One count per full, lower-case tag, scoped to this focus and property.
         std::map<std::string, std::uint64_t, std::less<>> language_counts;
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
@@ -504,6 +537,16 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                     if (!length || *length > *shape.max_length)
                         append(Kind::MaxLength, 0, *shape.max_length, value, {}, length);
                 }
+            }
+            if (pattern) {
+                step();
+                if (value.size() > pattern_bytes_budget - pattern_bytes)
+                    throw std::length_error("SHACL pattern checks exceed the supported byte budget");
+                pattern_bytes += value.size();
+                detail::Text decoded;
+                const auto representation = string_representation(value, decoded);
+                if (!representation || !pattern->matches(*representation, remaining_pattern_work))
+                    append(Kind::Pattern, 0, 0, value, shape.pattern);
             }
             if (ranges || unique_language) {
                 step();

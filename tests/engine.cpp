@@ -1,6 +1,7 @@
 #include <triplebit.hpp>
 #include <triplebit_search.hpp>
 #include "sparql/syntax.hpp"
+#include "rdf/rdf_value.hpp"
 #include "storage/recovery_test.hpp"
 #include "storage/wal_dictionary.hpp"
 
@@ -5241,6 +5242,51 @@ void shacl_language_constraints_validate_and_rollback() {
     std::cout << "SHACL language constraints report duplicate tags and roll back the managed batch\n";
 }
 
+void shacl_pattern_limits_and_rollback() {
+    using namespace triplebit;
+    detail::BoundedRegex matcher("^(ab)c$", "");
+    std::size_t remaining = 1;
+    bool stopped = false;
+    try { (void)matcher.matches("abc", remaining); }
+    catch (const std::length_error&) { stopped = true; }
+    require(stopped && remaining == 0, "bounded regex raises an error instead of returning a false match");
+    remaining = 100;
+    require(matcher.matches("abc", remaining) && !matcher.matches("abd", remaining) && remaining < 100,
+            "the compiled matcher can resume under another budget after exhaustion");
+
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    Dataset initial(build(R"nt(<urn:product> <urn:sku> "AB-0001"@en .)nt"));
+    initial.add_graph("<urn:rules>", build(R"nt(
+        <urn:rule> <http://www.w3.org/ns/shacl#targetNode> <urn:product> .
+        <urn:rule> <http://www.w3.org/ns/shacl#path> <urn:sku> .
+        <urn:rule> <http://www.w3.org/ns/shacl#pattern> "^[A-Z]{2}-[0-9]{4}$" .
+        <urn:rule> <http://www.w3.org/ns/shacl#flags> "i" .
+    )nt"));
+    DatasetStore::create(db, initial);
+    const auto original = read(db / "HEAD");
+    require(validate_shacl(DatasetStore::open(db), "", "<urn:rules>").empty(),
+            "pattern sees the literal lexical text, not its RDF syntax or language suffix");
+    auto tx = DatasetStore::begin(db);
+    std::istringstream edits(R"(
+        INSERT DATA {
+            <urn:product> <urn:sku> "ab-0042", "wrong"@en .
+            GRAPH <urn:unrelated> { <urn:x> <urn:status> <urn:staged> }
+        }
+    )");
+    tx.apply_sparql(edits);
+    bool expected = false;
+    try { tx.commit_validated("", "<urn:rules>"); }
+    catch (const ShaclViolation& e) {
+        const auto& errors = e.violations();
+        expected = errors.size() == 1 && errors.front().kind == ShaclResult::Kind::Pattern &&
+            errors.front().value == "\"wrong\"@en" && errors.front().expected == "\"^[A-Z]{2}-[0-9]{4}$\"";
+    }
+    require(expected && read(db / "HEAD") == original && DatasetStore::verify(db) == 2,
+            "pattern mismatch rolls back the RDF update and the unrelated staged graph");
+    std::cout << "SHACL compiled pattern checks enforce regex budgets and roll back the managed batch\n";
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5495,6 +5541,7 @@ int main(int argc, char** argv) {
         standalone_disk_reader_replays_only_verified_suffix();
         checked_dataset_commit_is_atomic();
         shacl_language_constraints_validate_and_rollback();
+        shacl_pattern_limits_and_rollback();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

@@ -129,6 +129,8 @@ validate RDF term kinds, [allowed values](shacl.md#allowed-values) and
 and [string lengths](shacl.md#string-lengths) check Unicode code points in
 both read-only validation and guarded commits. [Language tags](shacl.md#language-tags)
 can be restricted to allowed ranges and checked for duplicates per property.
+[Bounded string patterns](shacl.md#string-patterns) validate the format of
+codes, labels and IRIs without turning a matcher error into acceptance.
 [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.

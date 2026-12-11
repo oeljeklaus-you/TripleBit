@@ -224,6 +224,37 @@ They share the existing list, check, and report budgets and a 16 MiB
 cumulative token input budget dedicated to language checks.
 
 
+### String patterns
+
+Use [`sh:pattern`](https://www.w3.org/TR/shacl/#PatternConstraintComponent)
+to check a code, identifier, label or IRI. For example:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:SupplierCode> sh:targetClass <urn:Supplier> ; sh:path <urn:code> ;
+    sh:pattern "^[A-Z]{2}-[0-9]{4}$" ; sh:flags "i" .
+```
+
+The pattern and optional flags are each a single plain or `xsd:string`
+literal. The supported flags are `s` (dot matches newline), `m` (line
+anchors), `i` (case-insensitive) and `x` (ignore layout whitespace).
+Flags are only accepted with a pattern. This uses the existing
+SPARQL PCRE2 dialect; it is not a claim of full XPath regex parity.
+Matches search the decoded string unless anchored. They use a
+literal's lexical form without its tag or datatype, or an IRI without
+angle brackets. A blank node always fails, even for an empty pattern.
+With no property values, use `sh:minCount` to require one.
+
+The constraint reports the original RDF `value` and pattern literal
+as `expected`. Invalid patterns, unsupported flags, or a resource limit
+exit 1 rather than producing a conforming report; mismatch exits 3.
+Read-only and opt-in guarded checks both compile once per pattern rule
+(at most 256). They process at most 16 MiB of input tokens and 2 million
+charged match steps per validation, with separate per-match backtracking,
+depth and heap limits. The guard publishes no edits on either errors
+or ordinary violations.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, 4 means a stale expected version, and 1 means invalid
 input, unsupported shapes, or an exceeded validation budget. All results contain the source shape, focus,
@@ -250,7 +281,11 @@ cases; Linux CI also compares their reports with Apache Jena.
 Pass `--languages` for the pinned W3C property cases
 [languageIn-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/languageIn-001.ttl)
 and [uniqueLang-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/uniqueLang-001.ttl).
-The comparison checks the required report fields and multiplicities, not
+Pass `--patterns` for the W3C property
+[pattern-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/pattern-001.ttl)
+and [pattern-002](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/pattern-002.ttl)
+reports, with plain and case-insensitive matching checked against Jena.
+For the language cases, the comparison checks the required report fields and multiplicities, not
 Jena's choice of representative value for a duplicated language.
 To additionally check the three approved `targetSubjectsOf` and
 `targetObjectsOf` cases, pass `--targets` with `tests/core/targets` from the

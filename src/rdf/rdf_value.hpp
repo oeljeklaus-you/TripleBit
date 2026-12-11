@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <string>
@@ -36,6 +37,21 @@ Text unescape(std::string_view value, std::pmr::memory_resource* memory);
 Text literal(std::string_view value, std::string_view type, std::pmr::memory_resource* memory);
 Value regex_function(std::string_view subject, std::string_view pattern, std::string_view flags,
                      std::optional<std::string_view> replacement, std::pmr::memory_resource* memory);
+// Scoped validation reuses one compiled pattern and charges all matching
+// work to one caller-owned budget. Unlike a SPARQL filter, errors are not
+// expression-false and must abort an opt-in guarded commit.
+class BoundedRegex {
+public:
+    BoundedRegex(std::string_view pattern, std::string_view flags);
+    ~BoundedRegex();
+    BoundedRegex(const BoundedRegex&) = delete;
+    BoundedRegex& operator=(const BoundedRegex&) = delete;
+    bool matches(std::string_view subject, std::size_t& remaining);
+private:
+    struct Implementation;
+    std::unique_ptr<Implementation> implementation_;
+};
+
 Value date_part(std::string_view part, const RdfValue& value, std::pmr::memory_resource* memory);
 Value digest(std::string_view algorithm, std::string_view input, std::pmr::memory_resource* memory);
 Value constructor_cast(std::string_view target, std::string_view term, std::pmr::memory_resource* memory);

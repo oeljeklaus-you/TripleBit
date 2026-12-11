@@ -981,6 +981,90 @@ def shacl_language_rules(binary, root):
     print("SHACL CLI language reports agree in eager/disk modes and enforce the guarded byte budget")
 
 
+def shacl_patterns(binary, root):
+    prefixes = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+                "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefixes + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body=r"""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:code> "SKU-123"@en, "sku-456"^^xsd:string, "SKU-12", "not a code",
+            "SKU-888\n", "0001"^^xsd:integer, [] .
+          <urn:item> <urn:link> <urn:sku:789>, <urn:not-sku> .
+          <urn:item> <urn:message> "汉\u5B57\n末" .
+          <urn:item> <urn:empty-pattern> "any string", [] .
+        }
+        GRAPH <urn:archive> { <urn:missing> <urn:code> "archived" }
+        GRAPH <urn:rules> {
+          <urn:sku-rule> sh:targetNode <urn:item>, <urn:missing> ; sh:path <urn:code> ;
+              sh:pattern "^SKU-[0-9]{3}$" ; sh:flags "i"^^xsd:string .
+          <urn:link-rule> sh:targetObjectsOf <urn:link> ; sh:pattern "^urn:sku:[0-9]+$" .
+          <urn:message-rule> sh:targetNode <urn:item> ; sh:path <urn:message> ;
+              sh:pattern "^汉字 . 末$" ; sh:flags "sx" .
+          <urn:empty-rule> sh:targetNode <urn:item> ; sh:path <urn:empty-pattern> ; sh:pattern "" .
+        }
+      }
+    """)
+    scope = ("<urn:live>", "<urn:rules>")
+    report = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    assert report == json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "1", code=3).stdout)
+    assert not report["conforms"] and len(report["results"]) == 7, report
+    sku = [r for r in report["results"] if r["shape"] == "<urn:sku-rule>"]
+    assert len(sku) == 5 and all(r["path"] == "<urn:code>" and r["constraint"] == "pattern" and
+                                 r["expected"] == '"^SKU-[0-9]{3}$"' for r in sku), sku
+    assert {r["value"] for r in sku if not r["value"].startswith("_:")} == {
+        '"SKU-12"', '"not a code"', r'"SKU-888\n"', '"0001"^^<http://www.w3.org/2001/XMLSchema#integer>',
+    }, sku
+    node, = [r for r in report["results"] if r["shape"] == "<urn:link-rule>"]
+    assert node["focus"] == node["value"] == "<urn:not-sku>" and node["path"] is None, node
+    blank, = [r for r in report["results"] if r["shape"] == "<urn:empty-rule>"]
+    assert blank["value"].startswith("_:") and blank["expected"] == '""', blank
+
+    for i, (params, message) in enumerate((
+        ('sh:pattern "x"@en', "requires an xsd:string"),
+        ('sh:pattern "x"; sh:flags 1', "requires an xsd:string"),
+        ('sh:pattern "["', "sh:pattern is invalid"),
+        ('sh:flags "i"', "requires sh:pattern"),
+        ('sh:pattern "x"; sh:flags "q"', "supports s, m, i and x"),
+        ('sh:pattern "x", "y"', "must be single values"),
+    )):
+        graph = f"<urn:malformed:{i}>"
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {graph} {{ <urn:rule> {params} . }} }}")
+        failed = call("dataset-validate", scope[0], graph, code=1)
+        assert not failed.stdout and message in failed.stderr, failed
+
+    token = '"' + 'x' * 65534 + '"'
+    assert len(token) == 65536
+    items = " ".join(f"<urn:bulk:{i}>" for i in range(256))
+    call("dataset-update", "-", body=f"""
+      INSERT DATA {{ GRAPH <urn:limit-rule> {{
+          <urn:rule> sh:targetSubjectsOf <urn:P> ; sh:path <urn:P> ; sh:pattern "^x" .
+      }} }};
+      INSERT {{ GRAPH <urn:bulk> {{ ?focus <urn:P> {token} }} }} WHERE {{ VALUES ?focus {{ {items} }} }}
+    """)
+    boundary = ("<urn:bulk>", "<urn:limit-rule>")
+    assert json.loads(call("dataset-validate", *boundary).stdout) == {"conforms": True, "results": []}
+    before = (root / "HEAD").read_bytes()
+    problem = call("dataset-update", "-", "--validate", *boundary, code=1,
+                   body=f"INSERT DATA {{ GRAPH <urn:bulk> {{ <urn:extra> <urn:P> {token} }} }}")
+    assert not problem.stdout and "pattern checks exceed the supported byte budget" in problem.stderr
+    assert (root / "HEAD").read_bytes() == before
+    rules = " ".join(f'<urn:r:{i}> sh:pattern "abc" .' for i in range(256))
+    call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH <urn:many-rules> {{ {rules} }} }}")
+    assert json.loads(call("dataset-validate", scope[0], "<urn:many-rules>").stdout)["conforms"]
+    call("dataset-update", "-", body='INSERT DATA { GRAPH <urn:many-rules> { <urn:r:256> sh:pattern "abc" } }')
+    too_many = call("dataset-validate", scope[0], "<urn:many-rules>", code=1)
+    assert not too_many.stdout and "pattern rules exceed the supported budget" in too_many.stderr
+    print("SHACL CLI patterns validate RDF strings in both modes with guarded resource limits")
+
+
 def versioned_shacl(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
     data_iri, shapes_iri = "urn:orders%2F+&北京", "urn:rules#审批"
@@ -1284,6 +1368,7 @@ if __name__ == "__main__":
         shacl_required_values(binary, Path(temp) / "required-values")
         shacl_string_lengths(binary, Path(temp) / "string-lengths")
         shacl_language_rules(binary, Path(temp) / "language-rules")
+        shacl_patterns(binary, Path(temp) / "pattern-rules")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")

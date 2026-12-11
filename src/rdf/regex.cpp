@@ -7,6 +7,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 namespace triplebit::detail {
 namespace {
@@ -36,6 +37,20 @@ struct RegexMemory {
     }
     void check() const { if (failure) std::rethrow_exception(failure); }
 };
+
+std::optional<std::uint32_t> regex_options(std::string_view flags) {
+    std::uint32_t options = PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY;
+    for (char flag : flags) {
+        switch (flag) {
+        case 's': options |= PCRE2_DOTALL; break;
+        case 'm': options |= PCRE2_MULTILINE; break;
+        case 'i': options |= PCRE2_CASELESS; break;
+        case 'x': options |= PCRE2_EXTENDED; break;
+        default: return {};
+        }
+    }
+    return options;
+}
 
 PCRE2_SPTR bytes(std::string_view value) {
     return reinterpret_cast<PCRE2_SPTR>(value.empty() ? "" : value.data());
@@ -69,18 +84,59 @@ bool expand(Text& result, std::string_view replacement, std::string_view subject
 
 }  // namespace
 
+struct BoundedRegex::Implementation {
+    std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code{nullptr, pcre2_code_free};
+    std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> data{nullptr, pcre2_match_data_free};
+    std::unique_ptr<pcre2_match_context, decltype(&pcre2_match_context_free)> context{nullptr, pcre2_match_context_free};
+
+    static int charge(pcre2_callout_block*, void* opaque) noexcept {
+        auto& remaining = *static_cast<std::size_t*>(opaque);
+        if (!remaining) return PCRE2_ERROR_CALLOUT;
+        --remaining;
+        return 0;
+    }
+};
+
+BoundedRegex::BoundedRegex(std::string_view pattern, std::string_view flags)
+    : implementation_(std::make_unique<Implementation>()) {
+    auto& state = *implementation_;
+    const auto options = regex_options(flags);
+    if (!options) throw std::invalid_argument("sh:flags supports s, m, i and x");
+    int error = 0;
+    PCRE2_SIZE offset = 0;
+    state.code.reset(pcre2_compile(bytes(pattern), pattern.size(), *options | PCRE2_AUTO_CALLOUT,
+                                  &error, &offset, nullptr));
+    if (!state.code) throw std::invalid_argument("sh:pattern is invalid or exceeds the regex engine limits");
+    state.data.reset(pcre2_match_data_create_from_pattern(state.code.get(), nullptr));
+    state.context.reset(pcre2_match_context_create(nullptr));
+    if (!state.data || !state.context) throw std::bad_alloc();
+    pcre2_set_match_limit(state.context.get(), 25'000);
+    pcre2_set_depth_limit(state.context.get(), 256);
+    pcre2_set_heap_limit(state.context.get(), 1'024);  // KiB per match.
+}
+
+BoundedRegex::~BoundedRegex() = default;
+
+bool BoundedRegex::matches(std::string_view subject, std::size_t& remaining) {
+    if (!remaining) throw std::length_error("SHACL pattern checks exceed the supported regex budget");
+    --remaining;  // Charge even matches eliminated by PCRE2's preconditions.
+    auto& state = *implementation_;
+    pcre2_set_callout(state.context.get(), Implementation::charge, &remaining);
+    const auto status = pcre2_match(state.code.get(), bytes(subject), subject.size(), 0, 0,
+                                   state.data.get(), state.context.get());
+    pcre2_set_callout(state.context.get(), nullptr, nullptr);
+    if (status >= 0) return true;
+    if (status == PCRE2_ERROR_NOMATCH) return false;
+    if (status == PCRE2_ERROR_CALLOUT || status == PCRE2_ERROR_MATCHLIMIT ||
+        status == PCRE2_ERROR_DEPTHLIMIT || status == PCRE2_ERROR_HEAPLIMIT)
+        throw std::length_error("SHACL pattern checks exceed the supported regex budget");
+    throw std::invalid_argument("SHACL pattern could not match the RDF string representation");
+}
+
 Value regex_function(std::string_view subject, std::string_view pattern, std::string_view flags,
                      std::optional<std::string_view> replacement, std::pmr::memory_resource* memory) {
-    std::uint32_t options = PCRE2_UTF | PCRE2_UCP | PCRE2_DOLLAR_ENDONLY;
-    for (char flag : flags) {
-        switch (flag) {
-        case 's': options |= PCRE2_DOTALL; break;
-        case 'm': options |= PCRE2_MULTILINE; break;
-        case 'i': options |= PCRE2_CASELESS; break;
-        case 'x': options |= PCRE2_EXTENDED; break;
-        default: return {};
-        }
-    }
+    const auto options = regex_options(flags);
+    if (!options) return {};
     RegexMemory allocator{memory, {}};
     std::unique_ptr<pcre2_general_context, decltype(&pcre2_general_context_free)> general(pcre2_general_context_create(RegexMemory::allocate, RegexMemory::release, &allocator),
                             &pcre2_general_context_free);
@@ -91,7 +147,7 @@ Value regex_function(std::string_view subject, std::string_view pattern, std::st
     if (!compile) throw std::bad_alloc();
     int error;
     PCRE2_SIZE offset;
-    std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code(pcre2_compile(bytes(pattern), pattern.size(), options, &error, &offset, compile.get()),
+    std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)> code(pcre2_compile(bytes(pattern), pattern.size(), *options, &error, &offset, compile.get()),
                          &pcre2_code_free);
     allocator.check();
     if (!code) return {};

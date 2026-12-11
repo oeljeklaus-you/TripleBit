@@ -21,6 +21,10 @@ LENGTH_FIXTURES = {
     "minLength-001.ttl": "06f286e2eeb37532f5cec662c58e5a0bb1ff32a1",
     "maxLength-001.ttl": "b6d4b48ff425b1aef5d4861d26a6273b413bd4c9",
 }
+PATTERN_FIXTURES = {
+    "pattern-001.ttl": "2c63ad801062da79a12df0b38a2afe8ab00f7737",
+    "pattern-002.ttl": "498c2a3a140d2fa34bf5f4e5d7183708c0eccfa8",
+}
 LANGUAGE_FIXTURES = {
     "languageIn-001.ttl": "00e9d98b8dce65bc33cdd95bc00e07e303cc13b5",
     "uniqueLang-001.ttl": "ffec0ff0f0a055c63846847a1eb0c3895dbd4a1c",
@@ -56,7 +60,7 @@ def project_jena_report(nt):
     results = []
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
              for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
-                          'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang')}
+                          'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang', 'Pattern')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -66,7 +70,7 @@ def project_jena_report(nt):
         constraint = names[kind]
         # UniqueLang emits one result per tag. Jena attaches a representative
         # value; the manifest does not require that field or pick a representative.
-        has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength', 'languageIn'}
+        has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength', 'languageIn', 'pattern'}
         value, = r['value'] if has_value else [None]
         if value and value.startswith('"') and '@' in value[value.rfind('"') + 1:]:
             i = value.rfind('"') + 1
@@ -78,7 +82,7 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES | LANGUAGE_FIXTURES
+    hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES | LANGUAGE_FIXTURES | PATTERN_FIXTURES
     assert blob_id == hashes[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
@@ -109,6 +113,7 @@ def expected(manifest, prefixes):
                       "NodeKindConstraintComponent>": "nodeKind", "InConstraintComponent>": "in",
                       "HasValueConstraintComponent>": "hasValue",
                       "MinLengthConstraintComponent>": "minLength", "MaxLengthConstraintComponent>": "maxLength",
+                      "PatternConstraintComponent>": "pattern",
                       "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
@@ -165,6 +170,7 @@ def main():
     parser.add_argument("--required-values", action="store_true", help="Also run pinned property/hasValue-001.ttl")
     parser.add_argument("--string-lengths", action="store_true", help="Also run the pinned property string-length cases")
     parser.add_argument("--languages", action="store_true", help="Also run the pinned property language cases")
+    parser.add_argument("--patterns", action="store_true", help="Also run the pinned property regex cases")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -291,6 +297,20 @@ def main():
             if args.jena_home:
                 compare_jena(args.jena_home, d / fixture, d / fixture, want)
         print("Two pinned W3C SHACL language cases match the expected reports")
+
+
+    if args.patterns:
+        for fixture in PATTERN_FIXTURES:
+            prefixes, text = source(d, fixture)
+            data, manifest = text.split("\n<>\n", 1)
+            shapes = "\n".join(block.strip().removesuffix("\n.") + "\n." for block in re.split(r"\n\.\n", data)
+                               if block.strip().startswith(("ex:TestShape\n", "ex:TestShape-property\n")))
+            assert shapes.count("sh:pattern") == 1 and shapes.count("rdf:type rdfs:Class ;") == 1
+            shapes = shapes.replace("rdf:type rdfs:Class ;", "sh:targetClass ex:TestShape ;")
+            want = run(args.binary, prefixes, data, shapes, manifest)
+            if args.jena_home:
+                compare_jena(args.jena_home, d / fixture, d / fixture, want)
+        print("Two pinned W3C SHACL pattern cases match the expected reports")
 
 
 if __name__ == "__main__":
