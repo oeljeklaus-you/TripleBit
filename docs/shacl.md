@@ -19,6 +19,33 @@ Bounds are non-negative base-10 `xsd:integer` values representable as
 are also supported. At most 4,096 shape triples, 4,096 distinct
 (focus, property shape) checks and 1,024 bytes per shape term are allowed.
 
+### Verify a specific catalog version
+
+The read-only command opens only the selected data and shapes graphs,
+including their committed WAL, under a single catalog pin. Use
+`--with-version` to record the catalog and the exact graph names in a
+validation report. Use `--expect-version` to validate the same catalog
+only if it is still current:
+
+```sh
+triplebit dataset-validate data '<urn:orders>' '<urn:rules>' --with-version
+triplebit dataset-validate data '<urn:orders>' '<urn:rules>' --expect-version "$version" --graph-memory-mib 8
+```
+
+Either option adds `version`, `data_graph` and `shapes_graph` to both
+conforming and violating reports. Graph names are raw IRIs; `data_graph`
+is null for the default. Without these options the JSON is unchanged.
+The workspace option applies per selected graph, while eager validation
+remains the default. An unavailable selected graph is an error; an
+unrelated damaged graph payload is not read.
+
+An outdated token exits with status 4 and no report, before looking up
+the selected graphs. This is an optimistic comparison with the current
+catalog, not historical time travel: a commit or checkpoint on any graph
+can invalidate the token. This does not change the transaction guard or
+require all writers to validate their edits. C++ clients can use
+`DatasetStore::validate_graph()` for the same pinned read.
+
 ### Relationship targets
 
 Use `sh:targetSubjectsOf` to validate the sources of a predicate and
@@ -165,8 +192,8 @@ work. A property with both bounds decodes each value once. The opt-in
 commit guard rejects the entire transaction on a violation.
 
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
-3 means violations, and 1 means invalid input, unsupported shapes, or an
-exceeded validation budget. All results contain the source shape, focus,
+3 means violations, 4 means a stale expected version, and 1 means invalid
+input, unsupported shapes, or an exceeded validation budget. All results contain the source shape, focus,
 path (null for a node-level check) and constraint kind. Cardinality
 violations add the count and bound. Datatype, class, node-kind and allowlist
 violations add the value and the expected rule IRI or list head. Limits include 4,096 subclass closure nodes

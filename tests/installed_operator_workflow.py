@@ -165,6 +165,17 @@ def workflow(binary, launcher, root):
     assert (restored / "HEAD").read_bytes() == head
     print("Installed operator enforces scoped SHACL string lengths")
 
+    audited = json.loads(run("dataset-validate", restored, *scope, "--with-version")[0])
+    assert (audited["data_graph"], audited["shapes_graph"]) == ("urn:links", "urn:rules")
+    assert audited["version"] == json.loads(run("dataset-list", restored, "--json")[0])["version"]
+    assert json.loads(run("dataset-validate", restored, *scope, "--graph-memory-mib", "1",
+                          "--expect-version", audited["version"])[0]) == audited
+    run("dataset-update", restored, "-", text="CREATE GRAPH <urn:later>")
+    stale = subprocess.run([binary, "dataset-validate", restored, *scope, "--expect-version", audited["version"]],
+                           capture_output=True, text=True, cwd=root, timeout=30)
+    assert stale.returncode == 4 and not stale.stdout, stale
+    print("Installed operator ties SHACL data and rules to a committed version")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

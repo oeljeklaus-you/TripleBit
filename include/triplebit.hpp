@@ -560,6 +560,16 @@ public:
         std::uint64_t triples = 0;
         std::size_t wal_segments = 0;
     };
+    struct GraphValidation {
+        std::string version;
+        std::vector<ShaclResult> violations;
+    };
+    // Capture only the requested data and distinct named shapes graph from
+    // one committed catalog. Empty data_graph selects the default graph.
+    // Reject a stale version before resolving or opening either graph.
+    static GraphValidation validate_graph(const std::filesystem::path& directory, std::string_view data_graph,
+                                         std::string_view shapes_graph, std::size_t graph_workspace = 0,
+                                         std::optional<std::string_view> expected_version = {});
     // Return the committed catalog token without opening graph payloads.
     static std::string committed_version(const std::filesystem::path& directory);
     struct RetrievalChanges {

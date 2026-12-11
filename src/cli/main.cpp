@@ -42,7 +42,8 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-verify <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
-        << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>' [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
+           " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> [--expect-version <token>] (turtle only)] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
@@ -724,8 +725,22 @@ void print_graph_page(int argc, char* argv[]) {
     std::cout << "}\n";
 }
 
-void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclResult>& results) {
-    out << "{\"conforms\":" << (results.empty() ? "true" : "false") << ",\"results\":[";
+struct ShaclReportScope {
+    std::string_view version, data_graph, shapes_graph;
+};
+
+void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclResult>& results,
+                        const std::optional<ShaclReportScope>& scope = {}) {
+    out << "{\"conforms\":" << (results.empty() ? "true" : "false");
+    if (scope) {
+        out << ",\"version\":";
+        json_string(out, scope->version);
+        out << ",\"data_graph\":";
+        json_graph_name(out, scope->data_graph);
+        out << ",\"shapes_graph\":";
+        json_graph_name(out, scope->shapes_graph);
+    }
+    out << ",\"results\":[";
     bool first = true;
     for (const auto& result : results) {
         if (!first) out.put(',');
@@ -763,6 +778,40 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         out.put('}');
     }
     out << "]}\n";
+}
+
+int validate_managed_shacl(int argc, char** argv) {
+    const auto [data_graph, shapes_graph] = shacl_scope(argv[3], argv[4]);
+    std::size_t workspace = 0;
+    bool with_version = false;
+    std::optional<std::string_view> expected;
+    for (int i = 5; i < argc; ++i) {
+        const std::string_view option(argv[i]);
+        if (option == "--with-version" && !with_version && !expected) {
+            with_version = true;
+            continue;
+        }
+        if (i + 1 >= argc) throw std::invalid_argument("missing SHACL option value");
+        const std::string_view value(argv[++i]);
+        if (option == "--expect-version" && !with_version && !expected &&
+            !value.empty() && !value.starts_with("--")) {
+            expected = value;
+        } else if (option == "--graph-memory-mib" && workspace == 0) {
+            constexpr std::size_t mib = 1024 * 1024;
+            workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
+                                            "expected a positive --graph-memory-mib value");
+        } else {
+            throw std::invalid_argument("expected --with-version, --expect-version <token> or --graph-memory-mib <N>; "
+                                        "unexpected, repeated, or invalid SHACL option " + std::string(option));
+        }
+    }
+    const auto report = triplebit::DatasetStore::validate_graph(argv[2], data_graph, shapes_graph, workspace, expected);
+    std::optional<ShaclReportScope> scope;
+    if (with_version || expected) scope.emplace(ShaclReportScope{report.version, data_graph, shapes_graph});
+    print_shacl_report(std::cout, report.violations, scope);
+    std::cout.flush();
+    if (!std::cout) throw std::runtime_error("output write failed");
+    return report.violations.empty() ? 0 : 3;
 }
 
 struct ExplorationVersion {
@@ -1492,18 +1541,8 @@ int main(int argc, char** argv) {
                 json_graph_name(result, name);
                 std::cout << result.str() << "}\n";
             }
-        } else if (command == "dataset-validate" && (argc == 5 || argc == 7)) {
-            const auto [data_graph, shapes_graph] = shacl_scope(argv[3], argv[4]);
-            if (argc == 7 && std::string_view(argv[5]) != "--graph-memory-mib")
-                throw std::invalid_argument("expected --graph-memory-mib");
-            const auto options = query_options(argc, argv, 5, false, false, false,
-                                               MaintenanceDetail::None, true);
-            const auto dataset = options.graph_workspace
-                ? triplebit::DatasetStore::open_disk(argv[2], options.graph_workspace)
-                : triplebit::DatasetStore::open(argv[2]);
-            const auto results = triplebit::validate_shacl(dataset, data_graph, shapes_graph);
-            print_shacl_report(std::cout, results);
-            if (!results.empty()) return 3;
+        } else if (command == "dataset-validate" && argc >= 5) {
+            return validate_managed_shacl(argc, argv);
         } else if (command == "dataset-export" && argc >= 4) {
             dataset_export(argc, argv);
         } else if (command == "dataset-update" && argc >= 4) {

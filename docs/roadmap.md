@@ -119,8 +119,9 @@ and opt-in guarded writes. [Node-kind constraints](shacl.md#node-kinds)
 validate RDF term kinds, [allowed values](shacl.md#allowed-values) and
 [required values](shacl.md#required-values) compare RDF term identity,
 and [string lengths](shacl.md#string-lengths) check Unicode code points in
-both read-only validation and guarded commits.
-This does not enable general SHACL or inference.
+both read-only validation and guarded commits. [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
+tie data and rules to the same committed catalog without opening unrelated
+graph payloads. This does not enable general SHACL or inference.
 
 ## Delivery order and historical continuity
 

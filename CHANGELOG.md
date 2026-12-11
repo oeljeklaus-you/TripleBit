@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Scope SHACL reads to their data and shapes graphs. Record or require
+  one committed catalog version without opening unrelated graph payloads.
+
 - Enforce SHACL `sh:minLength` and `sh:maxLength` on lexical forms in
   scoped checks and opt-in guarded commits, counting Unicode characters.
 

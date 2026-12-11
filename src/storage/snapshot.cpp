@@ -3153,6 +3153,43 @@ Dataset DatasetStore::open_protocol_sources(const std::filesystem::path& directo
     return result;
 }
 
+DatasetStore::GraphValidation DatasetStore::validate_graph(
+    const std::filesystem::path& directory, std::string_view data_graph, std::string_view shapes_graph,
+    std::size_t graph_workspace, std::optional<std::string_view> expected_version) {
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+    const auto data_name = detail::graph_name(data_graph), shapes_name = detail::graph_name(shapes_graph);
+    if (shapes_name.empty() || data_name == shapes_name)
+        throw std::invalid_argument("SHACL requires a separate named shapes graph");
+    auto [scoped, version] = [&]() -> std::pair<Dataset, std::string> {
+        const auto root = std::filesystem::canonical(directory);
+        const detail::DatasetReaderLock reader(root);
+        auto head = detail::read_pinned_dataset(root, reader);
+        if (expected_version && *expected_version != head.id)
+            throw StaleDatasetVersion("dataset changed; choose a current version for SHACL validation");
+        const auto data = head.graphs.find(data_name), shapes = head.graphs.find(shapes_name);
+        if (data == head.graphs.end() || shapes == head.graphs.end())
+            throw std::invalid_argument("SHACL data or shapes graph does not exist");
+        const auto open = [&](const detail::DatasetGraph& entry) {
+            auto graph = [&] {
+                if (graph_workspace) return detail::open_versioned_disk_view(root, entry, graph_workspace, {});
+                auto eager = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+                detail::Snapshot::expose_dataset_blanks(eager, entry.blanks);
+                return eager;
+            }();
+            return Store(std::make_shared<detail::Graph>(std::move(graph)));
+        };
+        // Keep both independent WAL views alive after releasing the pin.
+        // Neither validation nor the shapes graph can read unrelated graphs.
+        auto data_view = open(data->second);
+        Dataset result(data_name.empty() ? std::move(data_view) : Store{});
+        if (!data_name.empty()) result.add_graph(data_name, std::move(data_view));
+        result.add_graph(shapes_name, open(shapes->second));
+        return {std::move(result), std::move(head.id)};
+    }();
+    return {std::move(version), validate_shacl(scoped, data_name, shapes_name)};
+}
+
 std::string DatasetStore::committed_version(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

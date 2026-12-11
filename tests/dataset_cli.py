@@ -884,6 +884,106 @@ def shacl_string_lengths(binary, root):
     print("SHACL string bounds count Unicode scalars and guard commits across graphs")
 
 
+def versioned_shacl(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+    data_iri, shapes_iri = "urn:orders%2F+&北京", "urn:rules#审批"
+    data, shapes = f"<{data_iri}>", f"<{shapes_iri}>"
+
+    def call(*args, sparql=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                                text=True, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        if code not in (0, 3):
+            assert not result.stdout
+        return result
+
+    def version():
+        return json.loads(call("dataset-list", "--json").stdout)["version"]
+
+    def assets():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+    call("dataset-create")
+    default_base, = root.glob("graph-*.tb")
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {data}")
+    data_base, = set(root.glob("graph-*.tb")) - {default_base}
+    call("dataset-update", "-", sparql=f"CREATE GRAPH {shapes}")
+    shapes_base, = set(root.glob("graph-*.tb")) - {default_base, data_base}
+    call("dataset-update", "-", sparql=prefix + f'''
+        INSERT DATA {{
+          GRAPH {data} {{ <urn:order> <urn:status> "A" }}
+          GRAPH {shapes} {{
+            <urn:approval> sh:targetNode <urn:order> ; sh:path <urn:status> ; sh:hasValue "A" .
+          }}
+        }}''')
+    first = version()
+    cmd = ("dataset-validate", data, shapes)
+    legacy = {"conforms": True, "results": []}
+
+    def scoped(token, data_graph=data_iri, results=()):
+        return {"conforms": not results, "results": list(results), "version": token,
+                "data_graph": data_graph, "shapes_graph": shapes_iri}
+
+    before = assets()
+    assert json.loads(call(*cmd).stdout) == legacy
+    for mode in [(), ("--graph-memory-mib", "1")]:
+        assert json.loads(call(*cmd, "--with-version", *mode).stdout) == scoped(first)
+        assert json.loads(call(*cmd, *mode, "--expect-version", first).stdout) == scoped(first)
+    for bad in [("--expect-version",), ("--expect-version", ""), ("--with-version", "--with-version"),
+                ("--expect-version", first, "--expect-version", first), ("--with-version", "--expect-version", first),
+                ("--graph-memory-mib", "0"), ("--threads", "2")]:
+        call(*cmd, *bad, code=1)
+    call("dataset-validate", data, "<urn:missing>", "--expect-version", first, code=1)
+    call("dataset-validate", shapes, shapes, "--with-version", code=1)
+
+    # The named validation does not need the default snapshot. Ordinary
+    # reporting continues to emit exactly the original schema.
+    held = root / "held-default"
+    default_base.rename(held)
+    try:
+        assert json.loads(call(*cmd).stdout) == legacy
+        assert json.loads(call(*cmd, "--graph-memory-mib", "1", "--expect-version", first).stdout) == scoped(first)
+        call("dataset-validate", "DEFAULT", shapes, "--with-version", code=1)
+    finally:
+        held.rename(default_base)
+    assert assets() == before
+
+    # The data and policy can change together. An old report cannot silently
+    # validate either graph against the newer catalog.
+    call("dataset-update", "-", sparql=prefix + f'''
+        DELETE DATA {{ GRAPH {data} {{ <urn:order> <urn:status> "A" }}
+                       GRAPH {shapes} {{ <urn:approval> sh:hasValue "A" }} }};
+        INSERT DATA {{ GRAPH {data} {{ <urn:order> <urn:status> "B" }}
+                       GRAPH {shapes} {{ <urn:approval> sh:hasValue "B" }} }}''')
+    second = version()
+    assert second != first
+    assert json.loads(call(*cmd, "--expect-version", second).stdout) == scoped(second)
+    assert json.loads(call(*cmd, "--expect-version", second, "--graph-memory-mib", "1").stdout) == scoped(second)
+    assert "choose a current version for SHACL validation" in call(*cmd, "--expect-version", first, code=4).stderr
+    call("dataset-validate", "<urn:missing>", shapes, "--expect-version", first, code=4)
+
+    # A stale catalog must be rejected before either payload is opened.
+    for p in (data_base, shapes_base):
+        held = p.with_suffix(".held")
+        p.rename(held)
+        try:
+            for mode in [(), ("--graph-memory-mib", "1")]:
+                call(*cmd, *mode, "--expect-version", first, code=4)
+                call(*cmd, *mode, "--expect-version", second, code=1)
+        finally:
+            held.rename(p)
+
+    violation = {"shape": "<urn:approval>", "focus": "<urn:order>", "path": "<urn:status>",
+                 "constraint": "hasValue", "expected": '"B"'}
+    default = ("dataset-validate", "DEFAULT", shapes)
+    before = assets()
+    assert json.loads(call(*default, "--with-version", code=3).stdout) == scoped(second, None, [violation])
+    assert json.loads(call(*default, "--expect-version", second, "--graph-memory-mib", "1", code=3).stdout
+                      ) == scoped(second, None, [violation])
+    assert assets() == before
+    print("Versioned SHACL pins data and rules together without opening unrelated graphs")
+
+
 def multi_hop_neighbors(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -1086,6 +1186,7 @@ if __name__ == "__main__":
         shacl_allowlists(binary, Path(temp) / "allowlists")
         shacl_required_values(binary, Path(temp) / "required-values")
         shacl_string_lengths(binary, Path(temp) / "string-lengths")
+        versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
