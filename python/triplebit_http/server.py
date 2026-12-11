@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from . import __version__
+from .auth import AuthPolicy
 from .metrics import Metrics
 from .memory_explorer import MemoryExplorer
 from .rdf_export import GRAPH_SYNTAX, encode_graph
@@ -387,10 +388,11 @@ class Endpoint(HTTPServer):
                  workers=4, queue_size=16, dataset=False, dataset_disk_reads=False,
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
-                 memory_graph=None, *, service_base=None):
+                 memory_graph=None, *, service_base=None, auth_policy=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
+        self.auth_policy = auth_policy
         self.dataset = dataset
         self._service_base = service_base_prologue(service_base)
         self.evidence_indexes, self.evidence_filters = evidence_config(dataset, evidence_indexes, evidence_filters)
@@ -792,13 +794,66 @@ class Endpoint(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        policy = self.server.auth_policy
+        if policy is None:
+            return True
+        self.role = None
+        try:
+            self.check_origin()
+            # The bare liveness response contains no graph or operational data.
+            if self.command == "GET" and self.path == "/v1/live":
+                return True
+            self.role = policy.authenticate(self.headers.get_all("Authorization") or [])
+            if self.role is None:
+                raise Problem(401, "unauthenticated", "a valid API credential is required")
+            try:
+                path = urlsplit(self.path).path
+            except ValueError:
+                raise Problem(400, "request_target", "invalid request target") from None
+            # No browser token handling in this API-only profile.
+            if path in WORKBENCH_ROUTES:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries") or path.startswith("/v1/queries/")):
+                if self.role != "operator":
+                    raise Problem(403, "forbidden", "an operator credential is required")
+            return True
+        except Problem as err:
+            self.close_connection = True
+            self.server.metrics.record(0, err.status)
+            self.problem(err)
+            return False
+
+    def require_write(self):
+        if not self.server.updates:
+            raise Problem(403, "read_only", "updates are disabled")
+        if self.server.auth_policy is not None and self.role != "write":
+            raise Problem(403, "forbidden", "a write credential is required")
+
+    def log_request(self, code="-", size="-"):
+        if self.server.auth_policy is not None:
+            # Do not leak SPARQL/identifiers in URLs or untrusted request lines.
+            self.log_message("API request status=%s bytes=%s", code, size)
+        else:
+            super().log_request(code, size)
+
+    def log_error(self, format, *args):
+        if self.server.auth_policy is not None:
+            self.log_message("API request failed")
+        else:
+            super().log_error(format, *args)
+
     def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None):
         self.send_response(status)
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
             self.send_header("Content-Type", media)
-        if no_store:
+        if no_store or self.server.auth_policy is not None:
             self.send_header("Cache-Control", "no-store")
+        if status == 401:
+            self.send_header("WWW-Authenticate", 'Bearer realm="TripleBit"')
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
         if backend is not None:
@@ -983,8 +1038,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.check_origin()
             if action not in ("get", "head"):
-                if not self.server.updates:
-                    raise Problem(403, "read_only", "updates are disabled")
+                self.require_write()
                 writer = self.server.admit_writer()
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
@@ -1259,8 +1313,7 @@ class Handler(BaseHTTPRequestHandler):
                 if selectors or (using and not self.server.dataset):
                     raise Problem(400, "unsupported_dataset", "updates use USING selectors on a managed dataset only")
                 selectors = using
-                if not self.server.updates:
-                    raise Problem(403, "read_only", "updates are disabled")
+                self.require_write()
                 writer = self.server.admit_writer()
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
@@ -1280,8 +1333,7 @@ class Handler(BaseHTTPRequestHandler):
                     if selectors or body_selectors or (body_using and not self.server.dataset):
                         raise Problem(400, "unsupported_dataset", "updates use USING selectors on a managed dataset only")
                     selectors = body_using
-                    if not self.server.updates:
-                        raise Problem(403, "read_only", "updates are disabled")
+                    self.require_write()
                     writer = self.server.admit_writer()
                 else:
                     if body_using:
@@ -1323,6 +1375,8 @@ def main():
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     parser.add_argument("--port", type=int, default=7878)
     parser.add_argument("--allow-update", action="store_true")
+    parser.add_argument("--auth-config", type=Path, metavar="FILE",
+                        help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--service-base", metavar="IRI",
                         help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
@@ -1350,13 +1404,14 @@ def main():
         parser.error("--dataset-disk-reads requires --dataset")
     try:
         service_base_prologue(args.service_base)
+        policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
     except ValueError as error:
         parser.error(str(error))
     with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
                   args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
                   args.evidence_index, args.evidence_filter, args.memory_explorer,
                   args.memory_explorer_predicate, args.memory_explorer_mib,
-                  args.memory_explorer_graph, service_base=args.service_base) as server:
+                  args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         server.serve_forever()
 

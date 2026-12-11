@@ -146,6 +146,31 @@ values on the same focus in the same data graph.
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.
 
+### Product gaps to deliver in order
+
+Each item needs a separate acceptance test and can ship only within its
+tested scope. Development does not change the default loopback listener
+or grant access to production systems.
+
+1. **Single-node deployment and security (P0/P2/P3):** reproducible
+   container installation, long mixed-load and recovery checks, and
+   scoped credentials, permissions and auditing. The source-only
+   [loopback API credential profile](http.md#local-api-credentials) is a
+   first cut; graph permissions, audit and secure shared deployment
+   remain open.
+2. **Interchange and integration (P1/P3):** finish scoped Graph Store
+   behavior and client interoperability; add safe opt-in federation only
+   for explicitly configured targets, and document or add JS/WASM
+   integration as separately tested deliverables. Never enable unrestricted
+   network access by default.
+3. **Knowledge graph features (P4):** test explicit RDFS and OWL profiles,
+   ShEx validation, spatial queries and more SHACL coverage separately.
+   Broader search and change-stream connectors need bounded, repeatable
+   recovery. Existing local text and vector retrieval stay supported.
+4. **High availability (P5):** establish replication and failover first and
+   verify consistency and restore through node loss; partitioning and
+   distributed query execution need their own capacity and failure tests.
+
 ## Delivery order and historical continuity
 
 Completed for the agreed standalone scope: **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1**.

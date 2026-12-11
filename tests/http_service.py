@@ -1,10 +1,14 @@
 """Exercise the installed HTTP endpoint and public v1 client over loopback."""
 import argparse
 import fcntl
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from email.message import Message
-from io import BytesIO
+from io import BytesIO, StringIO
+from http.client import HTTPConnection
 from pathlib import Path
+import hashlib
+import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -12,7 +16,7 @@ import time
 from threading import Event, Thread
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.error import HTTPError
 from unittest.mock import patch
 import json
@@ -2055,6 +2059,162 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def api_authentication(binary, directory):
+    from triplebit_http.auth import AuthPolicy
+
+    base = directory / "auth-dataset"
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
+    config = directory / "api-auth.json"
+    # Synthetic high-entropy tokens, never printed or placed in argv.
+    token = {role: secrets.token_urlsafe(32) for role in ("read", "write", "operator")}
+    entries = [{"role": role, "sha256": hashlib.sha256(value.encode("ascii")).hexdigest()}
+               for role, value in token.items()]
+    document = {"version": 1, "tokens": entries}
+    config.write_text(json.dumps(document), encoding="utf-8")
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+
+    def fetch(url, method, path, role=None, data=None, media=None, extra=None):
+        headers = {} if extra is None else dict(extra)
+        if role is not None:
+            headers["Authorization"] = "Bearer " + token[role]
+        if media:
+            headers["Content-Type"] = media
+        request = Request(url + path, data=data, method=method, headers=headers)
+        try:
+            response = urlopen(request, timeout=4)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.headers.get("Cache-Control") == "no-store"
+            return response.status, response.headers, response.read()
+
+    def denied(*args, status, code, **kwargs):
+        actual, headers, body = fetch(*args, **kwargs)
+        assert actual == status, (actual, body)
+        if args[1] == "HEAD":
+            assert not body
+        else:
+            assert json.loads(body)["code"] == code
+        if status == 401:
+            assert headers.get("WWW-Authenticate") == 'Bearer realm="TripleBit"'
+
+    def accepts(url, role, query):
+        status, _, body = fetch(url, "POST", "/v1/sparql", role, query.encode("utf-8"),
+                                "application/sparql-query")
+        assert status == 200
+        return json.loads(body)["boolean"]
+
+    read_path = "/v1/sparql?" + urlencode({"query": "ASK { <urn:auth-probe> ?p ?o }"})
+    update = b"INSERT DATA { <urn:auth-probe> <urn:p> <urn:o> }"
+    form = urlencode({"update": update.decode("utf-8")}).encode()
+    graph_write = ("PUT", "/v1/data?graph=urn%3Aauth-created")
+    redacted = StringIO()
+    with redirect_stderr(redacted):
+        with serving(binary, base, True, dataset=True, auth_policy=policy) as url:
+            status, _, plain = fetch(url, "GET", "/v1/live")
+            assert status == 200 and json.loads(plain) == {"status": "alive"}
+            for method, path in (("GET", read_path), ("POST", "/v1/sparql"),
+                                 ("GET", "/v1/data?default"), ("HEAD", "/v1/data?default"),
+                                 ("GET", "/v1/graphs"), ("POST", "/v1/explain"), ("POST", "/v1/retrieve"),
+                                 ("GET", "/v1/metrics"), ("GET", "/v1/ready"), ("GET", "/workbench")):
+                denied(url, method, path, status=401, code="unauthenticated")
+            assert not accepts(url, "read", "ASK { ?s ?p ?o }")
+            assert fetch(url, "GET", read_path, "read")[0] == 200
+            assert fetch(url, "HEAD", "/v1/data?default", "read")[0] == 200
+            denied(url, "GET", "/workbench", "read", status=404, code="not_found")
+            denied(url, "GET", read_path, "read", extra={"Origin": "https://elsewhere.invalid"},
+                   status=403, code="origin")
+            denied(url, "GET", read_path, extra={"Authorization": "Bearer " + secrets.token_urlsafe(32)},
+                   status=401, code="unauthenticated")
+            for role in ("read", "write"):
+                for resource in ("/v1/ready", "/v1/metrics", "/v1/queries"):
+                    denied(url, "GET", resource, role, status=403, code="forbidden")
+                denied(url, "DELETE", "/v1/queries/auth-check", role, status=403, code="forbidden")
+            for resource in ("/v1/ready", "/v1/metrics", "/v1/queries"):
+                assert fetch(url, "GET", resource, "operator")[0] == 200
+
+            # Authenticate before awaiting a body; reject duplicate credentials
+            # even when both are identical and individually valid.
+            port = urlsplit(url).port
+            for headers in ([], [token["read"], token["read"]]):
+                with _http_connection(port) as wire:
+                    wire.putrequest("POST", "/v1/sparql")
+                    wire.putheader("Content-Type", "application/sparql-update")
+                    wire.putheader("Content-Length", "64")
+                    for value in headers:
+                        wire.putheader("Authorization", "Bearer " + value)
+                    wire.endheaders()
+                    with wire.getresponse() as response:
+                        assert response.status == 401 and json.load(response)["code"] == "unauthenticated"
+
+            initial = (base / "HEAD").read_bytes()
+            for role in ("read", "operator"):
+                denied(url, "POST", "/v1/sparql", role, update, "application/sparql-update",
+                       status=403, code="forbidden")
+                denied(url, "POST", "/v1/sparql", role, form, "application/x-www-form-urlencoded",
+                       status=403, code="forbidden")
+                denied(url, *graph_write, role, b"<urn:s> <urn:p> <urn:o> .", "application/n-triples",
+                       status=403, code="forbidden")
+                denied(url, "POST", "/v1/data?default", role, b"<urn:s> <urn:p> <urn:o> .",
+                       "application/n-triples", status=403, code="forbidden")
+                denied(url, "DELETE", "/v1/data?default", role, status=403, code="forbidden")
+            assert (base / "HEAD").read_bytes() == initial
+            assert fetch(url, "POST", "/v1/sparql", "write", update, "application/sparql-update")[0] == 204
+            assert accepts(url, "read", "ASK { <urn:auth-probe> <urn:p> <urn:o> }")
+            form_write = urlencode({"update": "INSERT DATA { <urn:form-write> <urn:p> <urn:o> }"}).encode()
+            assert fetch(url, "POST", "/v1/sparql", "write", form_write,
+                         "application/x-www-form-urlencoded")[0] == 204
+            assert accepts(url, "read", "ASK { <urn:form-write> <urn:p> <urn:o> }")
+            assert fetch(url, *graph_write, "write", b"<urn:g> <urn:p> <urn:o> .",
+                         "application/n-triples")[0] == 201
+            assert fetch(url, "DELETE", graph_write[1], "write")[0] == 204
+
+        with serving(binary, base, False, dataset=True, auth_policy=policy) as url:
+            denied(url, "POST", "/v1/sparql", "write", form, "application/x-www-form-urlencoded",
+                   status=403, code="read_only")
+    logs = redacted.getvalue()
+    assert "API request status=" in logs and "auth-probe" not in logs
+    assert not any(value in logs for value in token.values())
+
+    def fail_config(path, message):
+        denied_process = subprocess.run(
+            [sys.executable, "-m", "triplebit_http.server", str(base), "--dataset", "--binary", str(binary),
+             "--port", "0", "--auth-config", str(path)],
+            env={**os.environ, "PYTHONPATH": str(Path(sys.path[0]))},
+            capture_output=True, text=True, timeout=5)
+        assert denied_process.returncode == 2 and not denied_process.stdout
+        assert message in denied_process.stderr and not any(value in denied_process.stderr for value in token.values())
+
+    config.chmod(0o644)
+    fail_config(config, "owner-only file")
+    config.chmod(0o600)
+    link = directory / "api-auth-link.json"
+    link.symlink_to(config)
+    fail_config(link, "owner-only file")
+    pipe = directory / "api-auth-pipe"
+    os.mkfifo(pipe, 0o600)
+    fail_config(pipe, "owner-only file")
+    for bad in ({"version": True, "tokens": entries}, {"version": 1, "tokens": [entries[0], entries[0]]},
+                {"version": 1, "tokens": [{"role": "write", "sha256": token["write"]}]},
+                {"version": 1, "tokens": []}):
+        config.write_text(json.dumps(bad), encoding="utf-8")
+        fail_config(config, "invalid API credentials configuration")
+    for bad_file in ('{"version":1,"version":1,"tokens":[]}', " " * (16 * 1024 + 1)):
+        config.write_text(bad_file, encoding="utf-8")
+        fail_config(config, "invalid API credentials configuration")
+    print("Loopback API credentials enforce authentication, roles, no-store and write gates")
+
+
+@contextmanager
+def _http_connection(port):
+    wire = HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        yield wire
+    finally:
+        wire.close()
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -2093,6 +2253,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         check_numeric_loopback(args.binary.resolve(), Path(temp))
         exercise(args.binary.resolve(), Path(temp))
+        api_authentication(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))

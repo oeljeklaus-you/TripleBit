@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer opt-in credentials for the loopback HTTP API, with separate
+  read, write and operator roles. Keep the listener and write defaults.
+
 - Validate equal or disjoint RDF value sets with SHACL `sh:equals` and
   `sh:disjoint` in scoped reports and opt-in guarded commits.
 

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import secrets
 import selectors
 import subprocess
 import sys
@@ -218,6 +219,37 @@ def workflow(binary, launcher, root):
         "equals", '"other"@en', "<urn:confirmed-label>")
     assert (restored / "HEAD").read_bytes() == head
     print("Installed operator guards equal RDF property sets")
+
+    # Authenticate with the installed launcher and wheel, not source imports.
+    token = secrets.token_urlsafe(32)
+    credentials = root / "role-digests.json"
+    credentials.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "read", "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+    ]}), encoding="utf-8")
+    credentials.chmod(0o600)
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
+                           "--auth-config", credentials], cwd=root, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True) as protected:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(protected.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed protected service did not start"
+            url = protected.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            target = url + "/v1/sparql?" + urlencode({"query": query})
+            try:
+                urlopen(target, timeout=5)
+            except HTTPError as err:
+                with err:
+                    assert err.code == 401 and json.load(err)["code"] == "unauthenticated"
+            else:
+                raise AssertionError("installed API exposed data without credentials")
+            with urlopen(Request(target, headers={"Authorization": "Bearer " + token}), timeout=5) as data:
+                assert data.status == 200 and "ready" in data.read().decode("utf-8")
+        finally:
+            protected.terminate()
+            protected.wait(timeout=10)
+    print("Installed loopback API requires credentials when configured")
 
     audited = json.loads(run("dataset-validate", restored, *scope, "--with-version")[0])
     assert (audited["data_graph"], audited["shapes_graph"]) == ("urn:links", "urn:rules")

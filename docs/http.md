@@ -109,6 +109,45 @@ successful probe returns 200 without restarting the process. Use
 or validate all RDF payloads. Standalone snapshot mode has no
 `/v1/ready` endpoint yet.
 
+## Local API credentials
+
+With no flags the service is still local and read-only. Use
+`--auth-config /path/to/api-roles.json` to require credentials for the
+loopback API. It does not change the listener, enable updates, or add a
+browser login. The workbench is unavailable in the authenticated profile;
+ordinary loopback mode keeps it. Only bare `GET /v1/live` remains
+anonymous, and it contains no database information.
+
+Use a different high-entropy secret for each credential. Generate 32
+random bytes encoded as unpadded base64url (for example, Python
+`secrets.token_urlsafe(32)`). Give the secret to the client via its
+secret store. In the server file, store only the lowercase hex SHA-256
+digest of the **encoded token**, e.g. `hashlib.sha256(token.encode("ascii")).hexdigest()`.
+The JSON schema is `{"version":1,"tokens":[{"role":"read","sha256":"<64 lowercase hex digits>"}]}`.
+On Linux or macOS the file must be a regular file owned by the service
+account, with no group or other permissions (`chmod 600`). Invalid files
+refuse startup. Replace the file and restart the loopback service to
+rotate a credential. There may be up to 64 credentials.
+
+Send the raw token in one `Authorization: Bearer <token>` header over
+loopback; do not put it in query strings or logs. Unauthenticated requests
+return `401` with a challenge; an authenticated caller lacking the required
+role gets `403`. Protected responses use `Cache-Control: no-store`.
+
+| Credential role | May use |
+| --- | --- |
+| `read` | Read queries, graph downloads, graph catalog, exploration, explain and evidence. |
+| `write` | Everything in `read`; SPARQL Update and Graph Store mutations **only** if the service was also started with `--allow-update`. |
+| `operator` | Everything in `read`; readiness, metrics, active-query inspection and cancellation. Does not grant database writes. |
+
+All credentials cover the configured database as a whole. This is not
+graph-level authorization, tenant isolation, identity federation or an
+audit trail. The existing SDK constructors and browser workbench are not
+configured for credentials in this change. Use an HTTP client that can
+set the header. This service is intentionally loopback-only and does not
+terminate TLS. Do not expose it remotely as if this were a complete
+production access-control setup.
+
 ## Protocol v1
 
 Send a UTF-8 direct POST to `/v1/sparql` with `Content-Length`.

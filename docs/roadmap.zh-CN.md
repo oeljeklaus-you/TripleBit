@@ -71,6 +71,20 @@ P4 [多跳邻域探索](graph-exploration.md#multi-hop-neighborhood-discovery)�
 
 P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中关系的起点或终点作为校验对象，可用于只读检查和显式事务校验；[节点种类约束](shacl.md#node-kinds)、[允许值列表](shacl.md#allowed-values)、[必含值](shacl.md#required-values)和[字符长度约束](shacl.md#string-lengths)也可用于上述两种校验。[语言标签约束](shacl.md#language-tags)可限定允许的语言范围，并检测同一属性下重复使用的完整语言标签。[受限的正则校验](shacl.md#string-patterns)可检查编码、标签和 IRI 格式，遇到无效规则或超限不放行。[封闭节点形状](shacl.md#closed-node-shapes)能报告未声明的出向属性，可用于只读或显式提交校验，不默认限制写入。[数值范围](shacl.md#numeric-ranges)支持金额和数量的含边界与不含边界校验，整数和十进制按精确值比较。[属性对校验](shacl.md#property-pairs)可比较同一节点的属性集合，报告不一致或相互重叠的 RDF 值。[按版本输出只读报告](shacl.md#verify-a-specific-catalog-version)只打开所选数据图和规则图，并将两者固定到同一提交；不扩展为通用 SHACL 或推理。
 
+### 对标缺口与实施顺序
+
+每项单独实现、测试和验收，不改变现有默认本机监听，也不默认开放生产访问。
+
+1. **单机交付与安全（P0／P2／P3）**：可复现的容器安装、持续混合负载及恢复，
+   再补认证、权限和审计。[可选的本机 API 凭据](http.md#local-api-credentials)是第一步，
+   图级权限、审计和安全的共享部署仍待验证。
+2. **互操作与接入（P1／P3）**：补 Graph Store 与客户端兼容；联邦查询只支持
+   明确配置的服务并显式启用，不默认出网。JavaScript／WASM 的接入独立验收。
+3. **知识图谱能力（P4）**：分开验收 RDFS 与 OWL 的明确推理范围、ShEx、空间查询
+   和 SHACL 的剩余约束；搜索和变更流连接器需验证异常后可恢复。
+4. **高可用（P5）**：先做复制、故障切换和故障后恢复，再单独验证分片和分布式查询。
+   未经真实故障测试，不承诺集群可用性或容量。
+
 ## 交付顺序与历史连续性
 
 已按 **L0 → L1 → L2 → S6a → L3 → S5 → S6b → L4 → S4 → A1** 完成约定的单机范围。
