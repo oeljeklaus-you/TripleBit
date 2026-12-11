@@ -2224,6 +2224,7 @@ def sdk_loopback_credentials():
     from triplebit_http import Client, ServiceError
 
     token = secrets.token_urlsafe(32)
+    query = "ASK { ?s ?p ?o }"
     observation = []
     unexpected = []
 
@@ -2241,16 +2242,22 @@ def sdk_loopback_credentials():
 
     class SelectedOrigin(Quiet):
         def do_POST(self):
-            observation.append(self.headers.get("Authorization") == "Bearer " + token)
+            # Drain the POST before closing; unread bytes can reset the socket
+            # before a client finishes reading a close-delimited error response.
+            length = int(self.headers["Content-Length"])
+            body = self.rfile.read(length)
+            observation.append((self.headers.get("Authorization") == "Bearer " + token, body))
             status = self.server.response_status
+            payload = json.dumps({"code": "forbidden", "message": token}).encode("utf-8") if status == 403 else b""
             self.send_response(status)
             if status != 403:
                 self.send_header("Location", self.server.redirect_target)
             else:
                 self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            if status == 403:
-                self.wfile.write(json.dumps({"code": "forbidden", "message": token}).encode("utf-8"))
+            self.wfile.write(payload)
 
     @contextmanager
     def live(handler):
@@ -2271,22 +2278,22 @@ def sdk_loopback_credentials():
             client = Client(origin, token=token)
             for status in (301, 302, 303, 307, 308):
                 server.response_status = status
-                expect_error(lambda: client.query("ASK { ?s ?p ?o }"), status, "redirect_refused")
+                expect_error(lambda: client.query(query), status, "redirect_refused")
             server.response_status = 403
             try:
-                client.query("ASK { ?s ?p ?o }")
+                client.query(query)
             except ServiceError as error:
                 assert (error.status, error.code) == (403, "forbidden") and str(error) == "[redacted]"
             else:
                 raise AssertionError("fixture should reject the query")
             client.endpoint = other + "/v1/sparql"
             try:
-                client.query("ASK { ?s ?p ?o }")
+                client.query(query)
             except ValueError as error:
                 assert "original local API" in str(error)
             else:
                 raise AssertionError("credential left its configured origin")
-        assert observation == [True] * 6 and not unexpected
+        assert observation == [(True, query.encode("utf-8"))] * 6 and not unexpected
 
     invalid_origins = ("https://127.0.0.1:7878", "http://127.0.0.1", "http://localhost:7878",
                        "http://127.0.0.1:65536", "http://127.0.0.1:7878?query=x",
