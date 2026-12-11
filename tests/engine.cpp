@@ -5195,6 +5195,52 @@ void checked_dataset_commit_is_atomic() {
             "a valid final view commits all writes together and reopens cleanly");
 }
 
+void shacl_language_constraints_validate_and_rollback() {
+    using namespace triplebit;
+    using Kind = ShaclResult::Kind;
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    Dataset initial(build(R"nt(
+        <urn:labelled> <urn:label> "First"@EN .
+        <urn:labelled> <urn:label> "First"@en .
+        <urn:labelled> <urn:label> "First"@en-GB .
+    )nt"));
+    initial.add_graph("<urn:rules>", build(R"nt(
+        <urn:rule> <http://www.w3.org/ns/shacl#targetNode> <urn:labelled> .
+        <urn:rule> <http://www.w3.org/ns/shacl#path> <urn:label> .
+        <urn:rule> <http://www.w3.org/ns/shacl#languageIn> <urn:ranges> .
+        <urn:rule> <http://www.w3.org/ns/shacl#uniqueLang> "1"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+        <urn:ranges> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> "EN" .
+        <urn:ranges> <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+    )nt"));
+    DatasetStore::create(db, initial);
+    const auto original = read(db / "HEAD");
+    require(validate_shacl(DatasetStore::open(db), "", "<urn:rules>").empty(),
+            "language ranges accept subtags while uniqueness checks full tags and RDF-deduplicated values");
+    auto tx = DatasetStore::begin(db);
+    std::istringstream edits(R"(
+        INSERT DATA {
+            <urn:labelled> <urn:label> "Second"@en, "Third"@EN, "Plain", "Foreign"@enochian .
+            GRAPH <urn:unrelated> { <urn:never> <urn:status> <urn:staged> }
+        }
+    )");
+    tx.apply_sparql(edits);
+    bool expected = false;
+    try { tx.commit_validated("", "<urn:rules>"); }
+    catch (const ShaclViolation& error) {
+        const auto& issues = error.violations();
+        expected = issues.size() == 3 && issues[0].kind == Kind::LanguageIn &&
+            issues[0].value == "\"Foreign\"@enochian" && issues[0].expected == "<urn:ranges>" &&
+            issues[1].kind == Kind::LanguageIn && issues[1].value == "\"Plain\"" &&
+            issues[2].kind == Kind::UniqueLang && issues[2].expected == "en" &&
+            issues[2].count == 3 && issues[2].value.empty();
+    }
+    require(expected && read(db / "HEAD") == original && DatasetStore::verify(db) == 2 &&
+            !DatasetStore::open(db).ask(parse("ASK { GRAPH <urn:unrelated> { ?s ?p ?o } }")),
+            "language violations report original terms or one full tag and do not publish any staged writes");
+    std::cout << "SHACL language constraints report duplicate tags and roll back the managed batch\n";
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5448,6 +5494,7 @@ int main(int argc, char** argv) {
         standalone_disk_edit_revalidates_before_consuming_input();
         standalone_disk_reader_replays_only_verified_suffix();
         checked_dataset_commit_is_atomic();
+        shacl_language_constraints_validate_and_rollback();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

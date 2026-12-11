@@ -21,6 +21,10 @@ LENGTH_FIXTURES = {
     "minLength-001.ttl": "06f286e2eeb37532f5cec662c58e5a0bb1ff32a1",
     "maxLength-001.ttl": "b6d4b48ff425b1aef5d4861d26a6273b413bd4c9",
 }
+LANGUAGE_FIXTURES = {
+    "languageIn-001.ttl": "00e9d98b8dce65bc33cdd95bc00e07e303cc13b5",
+    "uniqueLang-001.ttl": "ffec0ff0f0a055c63846847a1eb0c3895dbd4a1c",
+}
 IN_FIXTURE = {"in-001.ttl": "cfd37cfb7e60fcf70ae14f28b6ed44312da05381"}
 NODE_KIND_FIXTURE = {"nodeKind-001.ttl": "d40515d0ee082c75b8f448315cebaf555ea63f6f"}
 TARGET_FIXTURES = {
@@ -29,7 +33,7 @@ TARGET_FIXTURES = {
     "targetObjectsOf-001.ttl": "09eeea6550e38654a449def0373d7dd0c7847373",
 }
 PREFIX = re.compile(r"^@prefix ([\w-]+):\s*<([^>]+)>\s*\.\s*$", re.M)
-TERM = r'(?:<[^>]+>|_:[\w-]+|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+)?)'
+TERM = r'(?:<[^>]+>|_:[\w-]+|[\w-]+:[\w-]+|"(?:[^"\\]|\\.)*"(?:\^\^[\w-]+:[\w-]+|@[a-zA-Z0-9-]+)?)'
 FIELDS = re.compile(rf"sh:(focusNode|resultPath|sourceShape|sourceConstraintComponent|value)\s+({TERM})")
 
 
@@ -51,7 +55,8 @@ def project_jena_report(nt):
     assert status in {f'"true"^^<{XSD}boolean>', f'"false"^^<{XSD}boolean>'}
     results = []
     names = {f'<{SH}{kind}ConstraintComponent>': kind[0].lower() + kind[1:]
-             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In', 'HasValue', 'MinLength', 'MaxLength')}
+             for kind in ('Class', 'Datatype', 'MinCount', 'MaxCount', 'NodeKind', 'In',
+                          'HasValue', 'MinLength', 'MaxLength', 'LanguageIn', 'UniqueLang')}
     for result in root.get('result', ()):
         r = subjects[result]
         shape, = r['sourceShape']
@@ -59,9 +64,13 @@ def project_jena_report(nt):
         path, = r.get('resultPath', [None])
         kind, = r['sourceConstraintComponent']
         constraint = names[kind]
-        # Value is a required comparison field for the selected type
-        # cases, not a required field on cardinality report results.
-        value, = r['value'] if constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength'} else [None]
+        # UniqueLang emits one result per tag. Jena attaches a representative
+        # value; the manifest does not require that field or pick a representative.
+        has_value = constraint in {'class', 'datatype', 'nodeKind', 'in', 'minLength', 'maxLength', 'languageIn'}
+        value, = r['value'] if has_value else [None]
+        if value and value.startswith('"') and '@' in value[value.rfind('"') + 1:]:
+            i = value.rfind('"') + 1
+            value = value[:i] + value[i:].lower()
         results.append((shape, focus, path, constraint, value))
     return (status.startswith('"true"'), sorted(results))
 
@@ -69,7 +78,7 @@ def project_jena_report(nt):
 def source(directory, name):
     data = (directory / name).read_bytes()
     blob_id = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-    hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES
+    hashes = FIXTURES | TARGET_FIXTURES | NODE_KIND_FIXTURE | IN_FIXTURE | REQUIRED_FIXTURE | LENGTH_FIXTURES | LANGUAGE_FIXTURES
     assert blob_id == hashes[name], (name, blob_id)
     text = data.decode().replace("\r\n", "\n")
     return dict(PREFIX.findall(text)), PREFIX.sub("", text).strip()
@@ -79,6 +88,9 @@ def expanded(term, prefixes):
     if term.startswith(("<", "_:")):
         return term
     if term.startswith('"'):
+        end = term.rfind('"') + 1
+        if term[end:].startswith('@'):
+            return term[:end] + term[end:].lower()
         if "^^" not in term:
             return term
         value, datatype = term.rsplit("^^", 1)
@@ -97,6 +109,7 @@ def expected(manifest, prefixes):
                       "NodeKindConstraintComponent>": "nodeKind", "InConstraintComponent>": "in",
                       "HasValueConstraintComponent>": "hasValue",
                       "MinLengthConstraintComponent>": "minLength", "MaxLengthConstraintComponent>": "maxLength",
+                      "LanguageInConstraintComponent>": "languageIn", "UniqueLangConstraintComponent>": "uniqueLang",
                       "MinCountConstraintComponent>": "minCount", "MaxCountConstraintComponent>": "maxCount"}[kind]
         rules.append((terms["sourceShape"], terms["focusNode"], terms.get("resultPath"), constraint, terms.get("value")))
     assert rules
@@ -151,6 +164,7 @@ def main():
     parser.add_argument("--allowlists", action="store_true", help="Also run pinned property/in-001.ttl")
     parser.add_argument("--required-values", action="store_true", help="Also run pinned property/hasValue-001.ttl")
     parser.add_argument("--string-lengths", action="store_true", help="Also run the pinned property string-length cases")
+    parser.add_argument("--languages", action="store_true", help="Also run the pinned property language cases")
     args = parser.parse_args()
     d = args.fixtures
     for fixture, shape in (("class-001.ttl", "TestShape"),
@@ -262,6 +276,21 @@ def main():
             if args.jena_home:
                 compare_jena(args.jena_home, d / fixture, d / fixture, want)
         print("Two pinned W3C SHACL string-length cases match the expected reports")
+
+
+    if args.languages:
+        for fixture, shape in (("languageIn-001.ttl", "NewZealandLanguagesShape"),
+                               ("uniqueLang-001.ttl", "TestShape")):
+            prefixes, text = source(d, fixture)
+            data, manifest = text.split("\n<>\n", 1)
+            shapes = "\n".join(block.strip().removesuffix("\n.") + "\n." for block in re.split(r"\n\.\n", data)
+                               if block.strip().startswith((f"ex:{shape}\n", f"ex:{shape}-")))
+            assert shapes.count(f"sh:{fixture.split('-')[0]}") == 1
+            shapes = shapes.replace("rdf:type rdfs:Class ;", f"sh:targetClass ex:{shape} ;")
+            want = run(args.binary, prefixes, data, shapes, manifest)
+            if args.jena_home:
+                compare_jena(args.jena_home, d / fixture, d / fixture, want)
+        print("Two pinned W3C SHACL language cases match the expected reports")
 
 
 if __name__ == "__main__":

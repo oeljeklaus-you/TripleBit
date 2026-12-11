@@ -764,11 +764,16 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
             if (result.length) out << *result.length;
             else out << "null";
             out << ",\"bound\":" << result.bound;
+        } else if (result.kind == Kind::UniqueLang) {
+            out << ",\"constraint\":\"uniqueLang\",\"language\":";
+            json_string(out, result.expected);
+            out << ",\"count\":" << result.count;
         } else if (result.kind == Kind::HasValue) {
             out << ",\"constraint\":\"hasValue\",\"expected\":";
             json_string(out, result.expected);
         } else {
-            const char* constraint = result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
+            const char* constraint = result.kind == Kind::LanguageIn ? "languageIn" :
+                result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Datatype ? "datatype" : "class";
             out << ",\"constraint\":\"" << constraint << "\",\"value\":";
             json_string(out, result.value);

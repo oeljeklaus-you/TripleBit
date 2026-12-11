@@ -512,7 +512,7 @@ def shacl_allowlists(binary, root):
         ("<urn:h>", "<urn:h> rdf:first 4, 5 ; rdf:rest rdf:nil .", "require single"),
         ("rdf:nil", "rdf:nil rdf:first 4 .", "rdf:nil cannot have"),
         ("([])", "", "members must be IRIs or literals"),
-        ("rdf:nil", "<urn:orphan> rdf:first 4 ; rdf:rest rdf:nil .", "must belong to a sh:in rule"),
+        ("rdf:nil", "<urn:orphan> rdf:first 4 ; rdf:rest rdf:nil .", "must belong to a sh:in or sh:languageIn rule"),
     ]
     for i, (head, body, message) in enumerate(invalid):
         graph = f"<urn:malformed:{i}>"
@@ -884,6 +884,103 @@ def shacl_string_lengths(binary, root):
     print("SHACL string bounds count Unicode scalars and guard commits across graphs")
 
 
+def shacl_language_rules(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> "
+              "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body=r"""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:label> "Name"@EN, "Name"@en, "British"@en-GB, "US"@en-US,
+              "One"@en-GB, "Two"@en-gb, "名称"@zh-Hant, "No tag", "Plain",
+              "False prefix"@eng, "Wrong range"@zh-Hans, <urn:iri>, [] .
+          <urn:second> <urn:label> "One English"@en-GB .
+          <urn:item> <urn:wild> "In any language"@es, "Untagged", 42 .
+          <urn:item> <urn:yes> "语言"@zh, "Second"@zh .
+          <urn:item> <urn:marker> "节点"@zh-Hant .
+          <urn:item> <urn:forbidden> "Not allowed"@fr .
+        }
+        GRAPH <urn:archive> { <urn:item> <urn:label> "Archive"@en . }
+        GRAPH <urn:rules> {
+          <urn:label-rule> sh:targetNode <urn:item>, <urn:second>, <urn:missing> ;
+              sh:path <urn:label> ; sh:languageIn <urn:en> ; sh:uniqueLang true .
+          <urn:en> rdf:first "e\u004E"^^xsd:string ; rdf:rest <urn:zh> .
+          <urn:zh> rdf:first "zh-Hant" ; rdf:rest rdf:nil .
+          <urn:wild-rule> sh:targetNode <urn:item> ; sh:path <urn:wild> ; sh:languageIn ("*") .
+          <urn:disabled> sh:targetNode <urn:item> ; sh:path <urn:yes> ; sh:uniqueLang " 0 "^^xsd:boolean .
+          <urn:witness> sh:targetObjectsOf <urn:marker> ; sh:languageIn <urn:en> .
+          <urn:empty> sh:targetNode <urn:item>, <urn:missing> ; sh:path <urn:forbidden> ; sh:languageIn () .
+        }
+      }
+    """)
+    scope = ("<urn:live>", "<urn:rules>")
+    report = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    assert report == json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "1", code=3).stdout)
+    assert not report["conforms"] and len(report["results"]) == 10, report
+    allowed = [r for r in report["results"] if r["constraint"] == "languageIn"]
+    rules = [r for r in allowed if r["shape"] == "<urn:label-rule>"]
+    assert len(rules) == 6 and {r["expected"] for r in rules} == {"<urn:en>"}, rules
+    assert all(r["focus"] == "<urn:item>" and r["path"] == "<urn:label>" for r in rules)
+    assert sum(r["value"].startswith("_:") for r in rules) == 1, rules
+    assert {r["value"] for r in rules if not r["value"].startswith("_:")} == {
+        '"No tag"', '"Plain"', '"False prefix"@eng', '"Wrong range"@zh-hans', '<urn:iri>',
+    }, rules
+    assert {(r["shape"], r["value"]) for r in allowed if r not in rules} == {
+        ("<urn:wild-rule>", '"Untagged"'),
+        ("<urn:wild-rule>", '"42"^^<http://www.w3.org/2001/XMLSchema#integer>'),
+        ("<urn:empty>", '"Not allowed"@fr'),
+    }, allowed
+    unique = [r for r in report["results"] if r["constraint"] == "uniqueLang"]
+    assert unique == [{"shape": "<urn:label-rule>", "focus": "<urn:item>", "path": "<urn:label>",
+                       "constraint": "uniqueLang", "language": "en-gb", "count": 3}], unique
+
+    invalid = [
+        ('sh:uniqueLang false', 'requires a property shape'),
+        ('sh:path <urn:label> ; sh:uniqueLang "true"', 'requires an xsd:boolean literal'),
+        ('sh:path <urn:label> ; sh:uniqueLang false, true', 'must be a single value'),
+        ('sh:languageIn ("en"@en)', 'must be xsd:string literals'),
+        ('sh:languageIn ("en-*")', 'requires a basic language range'),
+        ('sh:languageIn ("")', 'requires a basic language range'),
+        ('sh:languageIn (<urn:not-literal>)', 'must be xsd:string literals'),
+        ('sh:languageIn <urn:cycle> . <urn:cycle> rdf:first "en" ; rdf:rest <urn:cycle>', 'cannot contain a cycle'),
+    ]
+    for i, (rule, message) in enumerate(invalid):
+        graph = f"<urn:malformed:{i}>"
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {graph} {{ <urn:rule> {rule} . }} }}")
+        before = (root / "HEAD").read_bytes()
+        problem = call("dataset-validate", scope[0], graph, code=1)
+        assert not problem.stdout and message in problem.stderr, problem
+        assert (root / "HEAD").read_bytes() == before
+
+    # An oversized read fails before parsing or retaining the extra tag.
+    # The guard also leaves the prior HEAD untouched when this limit aborts.
+    body = '"' + 'x' * 65531 + '"@en'
+    assert len(body) == 65536
+    items = " ".join(f"<urn:bulk:{i}>" for i in range(256))
+    call("dataset-update", "-", body=f"""
+      INSERT DATA {{ GRAPH <urn:limit-rule> {{
+        <urn:rule> sh:targetSubjectsOf <urn:p> ; sh:path <urn:p> ; sh:languageIn ("en") ; sh:uniqueLang true .
+      }} }};
+      INSERT {{ GRAPH <urn:bulk> {{ ?focus <urn:p> {body} }} }} WHERE {{ VALUES ?focus {{ {items} }} }}
+    """)
+    boundary = ("<urn:bulk>", "<urn:limit-rule>")
+    assert json.loads(call("dataset-validate", *boundary).stdout) == {"conforms": True, "results": []}
+    before = (root / "HEAD").read_bytes()
+    over_limit = f"INSERT DATA {{ GRAPH <urn:bulk> {{ <urn:extra> <urn:p> {body} }} }}"
+    problem = call("dataset-update", "-", "--validate", *boundary, body=over_limit, code=1)
+    assert not problem.stdout and "language checks exceed the supported byte budget" in problem.stderr
+    assert (root / "HEAD").read_bytes() == before
+    print("SHACL CLI language reports agree in eager/disk modes and enforce the guarded byte budget")
+
+
 def versioned_shacl(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
     data_iri, shapes_iri = "urn:orders%2F+&北京", "urn:rules#审批"
@@ -1186,6 +1283,7 @@ if __name__ == "__main__":
         shacl_allowlists(binary, Path(temp) / "allowlists")
         shacl_required_values(binary, Path(temp) / "required-values")
         shacl_string_lengths(binary, Path(temp) / "string-lengths")
+        shacl_language_rules(binary, Path(temp) / "language-rules")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")

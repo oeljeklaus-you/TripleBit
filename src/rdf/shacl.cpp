@@ -30,6 +30,7 @@ constexpr std::size_t closure_budget = 4096;
 constexpr std::size_t type_budget = 200000;
 constexpr std::size_t relationship_budget = 200000;
 constexpr std::size_t length_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t language_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -61,7 +62,8 @@ using TermSet = std::set<std::string, std::less<>>;
 
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
-    std::string path, datatype, node_kind, in_list;
+    std::string path, datatype, node_kind, in_list, language_list;
+    std::optional<bool> unique_language;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values;
@@ -69,7 +71,8 @@ struct Shape {
 
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
-               !required_values.empty() || min_length || max_length;
+               !required_values.empty() || min_length || max_length ||
+               !language_list.empty() || unique_language.value_or(false);
     }
 };
 
@@ -125,6 +128,54 @@ std::optional<std::uint64_t> string_length(std::string_view term) {
     return length;
 }
 
+char ascii_lower(char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+std::string lower_language(std::string_view text) {
+    std::string lower(text);
+    std::transform(lower.begin(), lower.end(), lower.begin(), ascii_lower);
+    return lower;
+}
+
+std::string language_range(std::string_view term) {
+    const auto value = detail::rdf_value(term);
+    if (value.kind != detail::RdfKind::String)
+        shape_error("sh:languageIn list members must be xsd:string literals");
+    const auto range = lower_language(detail::unescape(value.lexical, std::pmr::get_default_resource()));
+    if (range == "*") return range;
+    // RFC 4647 basic ranges: first subtag is alphabetic; later subtags
+    // may contain digits. This is filtering syntax, not a BCP 47 registry lookup.
+    bool first = true;
+    std::size_t length = 0;
+    for (const char c : range) {
+        if (c == '-' && length) {
+            first = false;
+            length = 0;
+        } else if (((c >= 'a' && c <= 'z') || (!first && c >= '0' && c <= '9')) && length < 8) {
+            ++length;
+        } else {
+            shape_error("sh:languageIn requires a basic language range");
+        }
+    }
+    if (!length) shape_error("sh:languageIn requires a basic language range");
+    return range;
+}
+
+bool unique_language_flag(std::string_view term) {
+    const auto value = detail::rdf_value(term);
+    if (value.datatype != "http://www.w3.org/2001/XMLSchema#boolean")
+        shape_error("sh:uniqueLang requires an xsd:boolean literal");
+    const auto lexical = detail::unescape(value.lexical, std::pmr::get_default_resource());
+    const auto first = lexical.find_first_not_of(" \t\r\n");
+    const auto last = lexical.find_last_not_of(" \t\r\n");
+    const auto flag = first == std::string::npos ? std::string_view{} :
+        std::string_view(lexical).substr(first, last - first + 1);
+    if (flag == "true" || flag == "1") return true;
+    if (flag == "false" || flag == "0") return false;
+    shape_error("sh:uniqueLang requires an xsd:boolean literal");
+}
+
 bool supported_datatype(std::string_view term) {
     if (!iri(term)) return false;
     const auto type = term.substr(1, term.size() - 2);
@@ -149,7 +200,7 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
 
 struct CompiledShapes {
     std::map<std::string, Shape> rules;
-    std::map<std::string, TermSet, std::less<>> allowlists;
+    std::map<std::string, TermSet, std::less<>> allowlists, language_ranges;
 };
 struct ListCell {
     std::string first, rest;
@@ -173,9 +224,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (subject == rdf_nil) shape_error("rdf:nil cannot have rdf:first or rdf:rest");
             auto& cell = cells[std::string(subject)];
             auto& edge = p == rdf_first ? cell.first : cell.rest;
-            if (!edge.empty()) shape_error("sh:in list cells require single rdf:first and rdf:rest values");
+            if (!edge.empty()) shape_error("SHACL list cells require single rdf:first and rdf:rest values");
             if (p == rdf_rest && !shape_id(object))
-                shape_error("sh:in rdf:rest must refer to an IRI or blank list node");
+                shape_error("SHACL rdf:rest must refer to an IRI or blank list node");
             edge = object;
             return;
         }
@@ -230,6 +281,13 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (!shape.in_list.empty() || !shape_id(object))
                 shape_error("sh:in requires one RDF list");
             shape.in_list = object;
+        } else if (value_types && key == "languageIn>") {
+            if (!shape.language_list.empty() || !shape_id(object))
+                shape_error("sh:languageIn requires one RDF list");
+            shape.language_list = object;
+        } else if (value_types && key == "uniqueLang>") {
+            if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
+            shape.unique_language = unique_language_flag(object);
         } else if (value_types && key == "hasValue>") {
             const auto kind = value_node_kind(object);
             // This profile cannot use a blank shapes-graph label to name
@@ -247,33 +305,41 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     });
     std::size_t list_steps = 0;
     std::set<std::string_view> consumed;
+    const auto walk_list = [&](std::string_view node, const auto& add_member) {
+        std::set<std::string_view> visited;
+        while (node != rdf_nil) {
+            if (++list_steps > list_steps_budget)
+                throw std::length_error("SHACL list traversal exceeds the supported budget");
+            if (!visited.insert(node).second) shape_error("SHACL list cannot contain a cycle");
+            const auto cell = cells.find(node);
+            if (cell == cells.end() || cell->second.first.empty() || cell->second.rest.empty())
+                shape_error("SHACL list cells require rdf:first and rdf:rest");
+            add_member(cell->second.first);
+            consumed.insert(cell->first);
+            node = cell->second.rest;
+        }
+    };
     for (const auto& [id, shape] : result.rules) {
         if (!shape.in_list.empty()) {
             auto [it, fresh] = result.allowlists.try_emplace(shape.in_list);
-            if (fresh) {
-                std::string_view node = shape.in_list;
-                std::set<std::string_view> visited;
-                while (node != rdf_nil) {
-                    if (++list_steps > list_steps_budget)
-                        throw std::length_error("SHACL list traversal exceeds the supported budget");
-                    if (!visited.insert(node).second) shape_error("sh:in list cannot contain a cycle");
-                    const auto cell = cells.find(node);
-                    if (cell == cells.end() || cell->second.first.empty() || cell->second.rest.empty())
-                        shape_error("sh:in list cells require rdf:first and rdf:rest");
-                    const auto& value = cell->second.first;
-                    const auto kind = value_node_kind(value);
-                    // A shapes-graph blank label cannot name a value in a different
-                    // data graph in this standalone profile.
-                    if (kind != Iri && kind != Literal)
-                        shape_error("sh:in list members must be IRIs or literals in the supported subset");
-                    const auto canonical = detail::canonical_term(value);
-                    it->second.emplace(canonical ? *canonical : value);
-                    consumed.insert(cell->first);
-                    node = cell->second.rest;
-                }
-            }
+            if (fresh) walk_list(shape.in_list, [&](const std::string& value) {
+                const auto kind = value_node_kind(value);
+                // A shapes-graph blank label cannot name a value in a different
+                // data graph in this standalone profile.
+                if (kind != Iri && kind != Literal)
+                    shape_error("sh:in list members must be IRIs or literals in the supported subset");
+                const auto canonical = detail::canonical_term(value);
+                it->second.emplace(canonical ? *canonical : value);
+            });
+        }
+        if (!shape.language_list.empty()) {
+            auto [it, fresh] = result.language_ranges.try_emplace(shape.language_list);
+            if (fresh) walk_list(shape.language_list, [&](const std::string& value) {
+                it->second.emplace(language_range(value));
+            });
         }
         if (shape.path.empty()) {
+            if (shape.unique_language) shape_error("sh:uniqueLang requires a property shape");
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
                 shape_error("a property shape requires sh:path");
             for (const auto& child : shape.children) {
@@ -285,7 +351,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape_error("node shapes cannot have sh:path; nested property shapes are not supported");
         }
     }
-    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in rule");
+    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule");
     return result;
 }
 
@@ -303,7 +369,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     const auto schema = compile_shapes(*shapes, value_types);
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
-    std::size_t length_bytes = 0;
+    std::size_t length_bytes = 0, language_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -389,6 +455,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto& shape = schema.rules.at(id);
         if (!shape.minimum && !shape.maximum && !shape.constrains_values()) continue;
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
+        const auto* ranges = shape.language_list.empty() ? nullptr : &schema.language_ranges.at(shape.language_list);
+        const bool unique_language = shape.unique_language.value_or(false);
+        // One count per full, lower-case tag, scoped to this focus and property.
+        std::map<std::string, std::uint64_t, std::less<>> language_counts;
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {},
                                 std::optional<std::uint64_t> length = {}) {
@@ -435,6 +505,29 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                         append(Kind::MaxLength, 0, *shape.max_length, value, {}, length);
                 }
             }
+            if (ranges || unique_language) {
+                step();
+                if (value.size() > language_bytes_budget - language_bytes)
+                    throw std::length_error("SHACL language checks exceed the supported byte budget");
+                language_bytes += value.size();
+                const auto language = detail::rdf_value(value).language;
+                const auto tag = lower_language(language);
+                if (ranges) {
+                    bool matches = false;
+                    if (!tag.empty()) {
+                        for (const auto& range : *ranges) {
+                            step();
+                            if (range == "*" || tag == range ||
+                                (tag.starts_with(range) && tag.size() > range.size() && tag[range.size()] == '-')) {
+                                matches = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!matches) append(Kind::LanguageIn, 0, 0, value, shape.language_list);
+                }
+                if (unique_language && !tag.empty()) ++language_counts[tag];
+            }
             if (allowlist) step();
             if (!shape.required_values.empty()) step(); // Count even after all values are found.
             const bool needs_values = present.size() != shape.required_values.size();
@@ -461,6 +554,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             query.projection = {"value"};
             query.patterns.push_back({{false, node}, {false, shape.path}, {true, "value"}});
             data->select(query, [&](const Store::Row& row) { ++count; check_value(row[0]); });
+        }
+        for (const auto& [tag, occurrences] : language_counts) {
+            if (occurrences > 1) append(Kind::UniqueLang, occurrences, 0, {}, tag);
         }
         if (shape.minimum && count < *shape.minimum) append(Kind::MinCount, count, *shape.minimum);
         if (shape.maximum && count > *shape.maximum) append(Kind::MaxCount, count, *shape.maximum);

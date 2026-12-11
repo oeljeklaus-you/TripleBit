@@ -191,6 +191,39 @@ budgets still apply, plus a 16 MiB cumulative input-token budget for length
 work. A property with both bounds decodes each value once. The opt-in
 commit guard rejects the entire transaction on a violation.
 
+### Language tags
+
+Use [`sh:languageIn`](https://www.w3.org/TR/shacl/#LanguageInConstraintComponent)
+to restrict values to selected languages and
+[`sh:uniqueLang`](https://www.w3.org/TR/shacl/#UniqueLangConstraintComponent)
+to keep at most one value per full language tag on a property. For example:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+<urn:ProductLabel> sh:targetClass <urn:Product> ; sh:path <urn:label> ;
+    sh:languageIn ("en" "zh-Hant") ; sh:uniqueLang true .
+```
+
+The allowlist is a single RDF list of basic language ranges (plain or
+`xsd:string` literals). Matches ignore ASCII case and require a whole
+subtag boundary: `en` matches `en-GB` but not `eng`. A lone `*` accepts
+any nonempty tag; untagged values and non-literals still fail. An empty
+list rejects any value. On a node shape, `sh:languageIn` tests the focus
+itself; the JSON result contains the offending `value` and its list
+node as `expected`.
+
+`sh:uniqueLang` takes a single `xsd:boolean` and is property-only, even
+when set to false. `en` and `en-GB` are distinct; `EN-gb` and `en-GB`
+are the same tag. Untagged values do not count. Each duplicate tag yields
+one result with `language` (lower-case) and `count` (number of distinct RDF
+values carrying the tag), not an arbitrary offending value. A property
+with no values passes both checks; use `sh:minCount` to require a label.
+Both rules work in read-only validation and the opt-in commit guard.
+They share the existing list, check, and report budgets and a 16 MiB
+cumulative token input budget dedicated to language checks.
+
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, 4 means a stale expected version, and 1 means invalid
 input, unsupported shapes, or an exceeded validation budget. All results contain the source shape, focus,
@@ -213,7 +246,13 @@ Pass the local suite's `tests/core/property` directory as its second
 argument. Pass `--string-lengths` for the two pinned W3C property
 [`minLength-001`](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/minLength-001.ttl)
 and [`maxLength-001`](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/maxLength-001.ttl)
-cases; Linux CI also compares their reports with Apache Jena. To additionally check the three approved `targetSubjectsOf` and
+cases; Linux CI also compares their reports with Apache Jena.
+Pass `--languages` for the pinned W3C property cases
+[languageIn-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/languageIn-001.ttl)
+and [uniqueLang-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/uniqueLang-001.ttl).
+The comparison checks the required report fields and multiplicities, not
+Jena's choice of representative value for a duplicated language.
+To additionally check the three approved `targetSubjectsOf` and
 `targetObjectsOf` cases, pass `--targets` with `tests/core/targets` from the
 same pinned revision (`bbd8296379a019802b014ccf8d8597089bf8354d`).
 Pass `--node-kinds` to compare the pinned [property node-kind fixture](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/nodeKind-001.ttl);
