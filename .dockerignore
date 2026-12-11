@@ -1,0 +1,18 @@
+# Only the files needed to build the service enter Docker's build context.
+**
+!Dockerfile
+!Makefile
+!VERSION
+!include/
+!include/**
+!src/
+!src/**
+!python/
+!python/pyproject.toml
+!python/triplebit_http/
+!python/triplebit_http/**
+python/**/__pycache__/
+!packaging/
+!packaging/container/
+!packaging/container/build-tools.txt
+!packaging/container/build-wheel.sh

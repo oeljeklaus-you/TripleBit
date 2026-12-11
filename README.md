@@ -135,6 +135,8 @@ and raw results](docs/v0.2-acceptance.md#s3--single-node-comparisons).
 
 ## Documentation
 
+[Single-node container preview](docs/container.md): build from this source checkout and run with a persistent volume and no published ports.
+
 | Guide | What's inside |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Component boundaries, a two-hop query walkthrough and the mapping to the TripleBit paper |

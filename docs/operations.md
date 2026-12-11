@@ -92,6 +92,8 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
+For Docker-based single-node evaluation, use the [source container preview](container.md). It does not change the release archive or host access policies.
+
 ### Optional resident helper from current source (unreleased)
 
 On Linux or macOS, use one exact checkout for the native CLI, Python service

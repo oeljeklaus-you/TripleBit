@@ -376,6 +376,21 @@ jobs:
           path: dist/first/
           if-no-files-found: error
 
+  container:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build a digest-pinned standalone image from this revision
+        run: |
+          epoch="$(git show -s --format=%ct HEAD)"
+          docker buildx build --load --platform linux/amd64 \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+            --tag "triplebit-source:${GITHUB_SHA}" .
+      - name: Verify the isolated single-node container and persistent volumes
+        run: python3 tests/container_smoke.py "triplebit-source:${GITHUB_SHA}"
+
   publish-release:
     needs: [build, sanitizer, release-artifacts]
     if: needs.release-artifacts.outputs.publish == 'true'

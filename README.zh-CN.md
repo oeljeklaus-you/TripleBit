@@ -121,6 +121,8 @@ build/triplebit query graph.tb query.rq --timeout-ms 500
 
 `query` 和 `profile` 支持 `--timeout-ms N`。数据库打开和查询解析完成后开始计时，到期时请求取消执行。超时命令返回非零退出码，流式 `SELECT` 可能已输出部分结果。
 
+[单机容器预览](docs/container.md)：从当前源码构建，数据放在持久卷，HTTP 默认只读，不对外发布端口。
+
 ## 写入、事务与恢复
 
 | 命令 | 用途 |
