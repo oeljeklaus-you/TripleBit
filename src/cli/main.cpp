@@ -771,6 +771,9 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         } else if (result.kind == Kind::HasValue) {
             out << ",\"constraint\":\"hasValue\",\"expected\":";
             json_string(out, result.expected);
+        } else if (result.kind == Kind::Closed) {
+            out << ",\"constraint\":\"closed\",\"value\":";
+            json_string(out, result.value);
         } else {
             const char* constraint = result.kind == Kind::Pattern ? "pattern" :
                 result.kind == Kind::LanguageIn ? "languageIn" :

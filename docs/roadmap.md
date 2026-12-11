@@ -131,6 +131,8 @@ both read-only validation and guarded commits. [Language tags](shacl.md#language
 can be restricted to allowed ranges and checked for duplicates per property.
 [Bounded string patterns](shacl.md#string-patterns) validate the format of
 codes, labels and IRIs without turning a matcher error into acceptance.
+[Closed node shapes](shacl.md#closed-node-shapes) report undeclared outgoing
+properties and can reject guarded writes without imposing a default schema.
 [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.

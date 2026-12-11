@@ -5287,6 +5287,50 @@ void shacl_pattern_limits_and_rollback() {
     std::cout << "SHACL compiled pattern checks enforce regex budgets and roll back the managed batch\n";
 }
 
+void shacl_closed_shapes_and_edge_limits() {
+    using namespace triplebit;
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    constexpr std::string_view closed = "http://www.w3.org/ns/shacl#";
+    std::string rules;
+    // Fifty independently targeted rules share one declared path. Their
+    // 4,000 permitted edges reach the exact shared limit without any reports.
+    for (std::size_t i = 0; i < 50; ++i) {
+        const auto name = "<urn:shape:" + std::to_string(i) + "> ";
+        rules += name + "<" + std::string(closed) + "closed> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n";
+        rules += name + "<" + std::string(closed) + "targetNode> <urn:item> .\n";
+        rules += name + "<" + std::string(closed) + "property> <urn:field> .\n";
+    }
+    rules += "<urn:field> <http://www.w3.org/ns/shacl#path> <urn:allowed> .\n";
+    std::string statements;
+    for (std::size_t i = 0; i < 4000; ++i)
+        statements += "<urn:item> <urn:allowed> <urn:value:" + std::to_string(i) + "> .\n";
+    Dataset ds(build(statements));
+    ds.add_graph("<urn:rules>", build(rules));
+    DatasetStore::create(db, ds);
+    require(validate_shacl(DatasetStore::open(db), "", "<urn:rules>").empty(),
+            "closed shape permits all declared edges at the exact edge limit");
+    const auto before = read(db / "HEAD");
+    auto tx = DatasetStore::begin(db);
+    std::istringstream edits(R"(
+        INSERT DATA {
+            <urn:item> <urn:allowed> <urn:overflow> .
+            GRAPH <urn:staged> { <urn:a> <urn:b> <urn:c> }
+        }
+    )");
+    tx.apply_sparql(edits);
+    bool exhausted = false;
+    try { tx.commit_validated("", "<urn:rules>"); }
+    catch (const std::length_error& e) {
+        exhausted = std::string_view(e.what()).find("closed shape checks exceed") != std::string_view::npos;
+    }
+    require(exhausted && read(db / "HEAD") == before &&
+            !DatasetStore::open(db).ask(parse("ASK { <urn:item> <urn:allowed> <urn:overflow> }")) &&
+            !DatasetStore::open(db).ask(parse("ASK { GRAPH <urn:staged> { ?s ?p ?o } }")),
+            "permitted edges consume the budget and an over-budget guard publishes nothing");
+    std::cout << "SHACL closed shapes count permitted edges and abort guarded batches over the limit\n";
+}
+
 void neighbor_reads_pin_the_committed_dataset() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5542,6 +5586,7 @@ int main(int argc, char** argv) {
         checked_dataset_commit_is_atomic();
         shacl_language_constraints_validate_and_rollback();
         shacl_pattern_limits_and_rollback();
+        shacl_closed_shapes_and_edge_limits();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         std::cout << "TripleBit engine tests passed\n";

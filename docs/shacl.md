@@ -255,6 +255,34 @@ charged match steps per validation, with separate per-match backtracking,
 depth and heap limits. The guard publishes no edits on either errors
 or ordinary violations.
 
+### Closed node shapes
+
+Use [`sh:closed true`](https://www.w3.org/TR/shacl/#ClosedConstraintComponent)
+to catch misspelled or unexpected fields in the selected graph:
+
+```turtle
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+<urn:OrderShape> sh:targetClass <urn:Order> ; sh:closed true ;
+    sh:property <urn:SkuField> ; sh:ignoredProperties (rdf:type) .
+<urn:SkuField> sh:path <urn:sku> ; sh:minCount 1 .
+```
+
+Node shapes may use one `xsd:boolean` and an optional RDF list of IRIs.
+`false` leaves the shape open. A declared simple `sh:path` is allowed
+even with no value constraints. `rdf:type` is not exempt automatically.
+Incoming triples, unrelated subjects and other graphs are not checked by
+this rule. Literals have no outbound triples. This subset does not support
+closed property shapes or compound paths.
+
+Each undeclared outgoing triple produces a `closed` result with the
+offending predicate in `path` and its exact RDF object in `value`.
+The read-only validator and opt-in commit guard share a 200,000 matched
+edge and 16 MiB predicate-token budget across closed checks, including
+permitted triples. A limit breach gives an error, not a conforming
+report, and a guarded write publishes nothing.
+
 Output is JSON, not a general SHACL RDF report. Exit 0 means conforming,
 3 means violations, 4 means a stale expected version, and 1 means invalid
 input, unsupported shapes, or an exceeded validation budget. All results contain the source shape, focus,
@@ -281,6 +309,10 @@ cases; Linux CI also compares their reports with Apache Jena.
 Pass `--languages` for the pinned W3C property cases
 [languageIn-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/languageIn-001.ttl)
 and [uniqueLang-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/uniqueLang-001.ttl).
+Pass `--closed-shapes` with the pinned node fixture directory. Cases
+[closed-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/node/closed-001.ttl)
+and [closed-002](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/node/closed-002.ttl)
+cover declared paths, an explicit `rdf:type` exception and original offending triples.
 Pass `--patterns` for the W3C property
 [pattern-001](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/pattern-001.ttl)
 and [pattern-002](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/property/pattern-002.ttl)

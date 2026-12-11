@@ -34,6 +34,8 @@ constexpr std::size_t language_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t pattern_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t pattern_rule_budget = 256;
 constexpr std::size_t pattern_match_budget = 2'000'000;
+constexpr std::size_t closed_edges_budget = 200'000;
+constexpr std::size_t closed_predicate_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
@@ -66,8 +68,8 @@ using TermSet = std::set<std::string, std::less<>>;
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, datatype, node_kind, in_list, language_list;
-    std::string pattern, pattern_flags;
-    std::optional<bool> unique_language;
+    std::string pattern, pattern_flags, ignored_properties;
+    std::optional<bool> unique_language, closed;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values;
@@ -76,7 +78,7 @@ struct Shape {
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
-               !language_list.empty() || unique_language.value_or(false) || !pattern.empty();
+               !language_list.empty() || unique_language.value_or(false) || !pattern.empty() || closed.value_or(false);
     }
 };
 
@@ -170,10 +172,10 @@ std::string language_range(std::string_view term) {
     return range;
 }
 
-bool unique_language_flag(std::string_view term) {
+bool boolean_parameter(std::string_view term, std::string_view rule) {
     const auto value = detail::rdf_value(term);
     if (value.datatype != "http://www.w3.org/2001/XMLSchema#boolean")
-        shape_error("sh:uniqueLang requires an xsd:boolean literal");
+        shape_error(std::string(rule) + " requires an xsd:boolean literal");
     const auto lexical = detail::unescape(value.lexical, std::pmr::get_default_resource());
     const auto first = lexical.find_first_not_of(" \t\r\n");
     const auto last = lexical.find_last_not_of(" \t\r\n");
@@ -181,7 +183,7 @@ bool unique_language_flag(std::string_view term) {
         std::string_view(lexical).substr(first, last - first + 1);
     if (flag == "true" || flag == "1") return true;
     if (flag == "false" || flag == "0") return false;
-    shape_error("sh:uniqueLang requires an xsd:boolean literal");
+    shape_error(std::string(rule) + " requires an xsd:boolean literal");
 }
 
 detail::Text pattern_parameter(std::string_view term, std::string_view rule) {
@@ -215,7 +217,7 @@ bool matches_datatype(std::string_view term, std::string_view expected) {
 
 struct CompiledShapes {
     std::map<std::string, Shape> rules;
-    std::map<std::string, TermSet, std::less<>> allowlists, language_ranges;
+    std::map<std::string, TermSet, std::less<>> allowlists, language_ranges, closed_paths, ignored_paths;
     std::map<std::string, std::unique_ptr<detail::BoundedRegex>, std::less<>> patterns;
 };
 struct ListCell {
@@ -303,7 +305,14 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape.language_list = object;
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
-            shape.unique_language = unique_language_flag(object);
+            shape.unique_language = boolean_parameter(object, "sh:uniqueLang");
+        } else if (value_types && key == "closed>") {
+            if (shape.closed) shape_error("sh:closed must be a single value");
+            shape.closed = boolean_parameter(object, "sh:closed");
+        } else if (value_types && key == "ignoredProperties>") {
+            if (!shape.ignored_properties.empty() || !shape_id(object))
+                shape_error("sh:ignoredProperties requires one RDF list");
+            shape.ignored_properties = object;
         } else if (value_types && (key == "pattern>" || key == "flags>")) {
             auto& parameter = key == "pattern>" ? shape.pattern : shape.pattern_flags;
             if (!parameter.empty()) shape_error("sh:pattern and sh:flags must be single values");
@@ -358,6 +367,16 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                 it->second.emplace(language_range(value));
             });
         }
+        if (!shape.ignored_properties.empty()) {
+            if (!shape.closed) shape_error("sh:ignoredProperties requires sh:closed");
+            auto [it, fresh] = result.ignored_paths.try_emplace(shape.ignored_properties);
+            if (fresh) walk_list(shape.ignored_properties, [&](const std::string& value) {
+                if (!iri(value)) shape_error("sh:ignoredProperties list members must be IRIs");
+                it->second.emplace(value);
+            });
+        }
+        if (shape.closed && !shape.path.empty())
+            shape_error("sh:closed is supported only on node shapes");
         if (!shape.pattern_flags.empty() && shape.pattern.empty())
             shape_error("sh:flags requires sh:pattern");
         if (!shape.pattern.empty()) {
@@ -373,16 +392,21 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (shape.unique_language) shape_error("sh:uniqueLang requires a property shape");
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
                 shape_error("a property shape requires sh:path");
+            TermSet* allowed = nullptr;
+            if (shape.closed.value_or(false))
+                allowed = &result.closed_paths.try_emplace(id).first->second;
             for (const auto& child : shape.children) {
                 const auto property = result.rules.find(child);
                 if (property == result.rules.end() || property->second.path.empty())
                     shape_error("sh:property refers to a missing or non-property shape");
+                // A declared path is permitted even when it has no value constraints.
+                if (allowed) allowed->insert(property->second.path);
             }
         } else if (shape.kind == ShapeKind::Node || !shape.children.empty()) {
             shape_error("node shapes cannot have sh:path; nested property shapes are not supported");
         }
     }
-    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule");
+    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, or sh:ignoredProperties");
     return result;
 }
 
@@ -402,6 +426,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
     std::size_t remaining_pattern_work = pattern_match_budget;
+    std::size_t closed_edges = 0, closed_predicate_bytes = 0;
     const auto step = [&] {
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
@@ -494,14 +519,16 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         std::map<std::string, std::uint64_t, std::less<>> language_counts;
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {},
-                                std::optional<std::uint64_t> length = {}) {
+                                std::optional<std::uint64_t> length = {},
+                                std::optional<std::string_view> result_path = {}) {
+            const auto path = result_path.value_or(shape.path);
             // Check lengths before allocating copies of potentially large RDF values.
-            const std::size_t fixed = id.size() + node.size() + shape.path.size() + sizeof(ShaclResult);
+            const std::size_t fixed = id.size() + node.size() + path.size() + sizeof(ShaclResult);
             if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
                 expected.size() > report_budget - report_bytes - fixed - value.size())
                 throw std::length_error("SHACL validation report exceeds the supported budget");
             report_bytes += fixed + value.size() + expected.size();
-            violations.push_back({id, node, shape.path, count, bound, kind, std::string(value),
+            violations.push_back({id, node, std::string(path), count, bound, kind, std::string(value),
                                   std::string(expected), length});
         };
         // Only retain matches to compiled terms, never arbitrary data values.
@@ -590,6 +617,25 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         if (shape.path.empty()) {
             // On a node shape the focus is the one and only value node.
             check_value(node);
+            if (shape.closed.value_or(false) && shape_id(node)) {
+                const auto& paths = schema.closed_paths.at(id);
+                // Reuse a shared RDF list instead of copying it for every closed shape.
+                const auto* ignored = shape.ignored_properties.empty() ? nullptr
+                    : &schema.ignored_paths.at(shape.ignored_properties);
+                Query outgoing;
+                outgoing.projection = {"predicate", "value"};
+                outgoing.patterns.push_back({{false, node}, {true, "predicate"}, {true, "value"}});
+                data->select(outgoing, [&](const Store::Row& row) {
+                    const auto predicate = row[0];
+                    // Budget permitted edges too; an all-valid hub must not bypass the cap.
+                    if (++closed_edges > closed_edges_budget ||
+                        predicate.size() > closed_predicate_bytes_budget - closed_predicate_bytes)
+                        throw std::length_error("SHACL closed shape checks exceed the supported edge or byte budget");
+                    closed_predicate_bytes += predicate.size();
+                    if (!paths.contains(predicate) && (!ignored || !ignored->contains(predicate)))
+                        append(Kind::Closed, 0, 0, row[1], {}, {}, predicate);
+                });
+            }
         } else if (shape_id(node)) {
             // A literal is a legal objects-of focus but cannot have outgoing RDF
             // edges. This subset supports only forward single-predicate paths.

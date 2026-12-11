@@ -221,7 +221,11 @@ jobs:
           for fixture in class-001 minCount-001 maxCount-001 datatype-ill-formed datatype-ill-formed-data datatype-ill-formed-shapes hasValue-001 minLength-001 maxLength-001 languageIn-001 uniqueLang-001 pattern-001 pattern-002; do
             curl -fsSL --retry 3 "$base/$fixture.ttl" -o "$fixtures/$fixture.ttl"
           done
-          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures" --required-values --string-lengths --languages --patterns --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
+          mkdir -p "$fixtures/node"
+          for fixture in closed-001 closed-002; do
+            curl -fsSL --retry 3 "${base%/property}/node/$fixture.ttl" -o "$fixtures/node/$fixture.ttl"
+          done
+          python3 tests/shacl_w3c_fixtures.py build/triplebit "$fixtures" --required-values --string-lengths --languages --patterns --closed-shapes "$fixtures/node" --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"
       - name: Compare managed CLI and HTTP formats with Jena TDB2
         if: runner.os == 'Linux'
         run: |

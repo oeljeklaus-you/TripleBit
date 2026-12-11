@@ -454,7 +454,7 @@ private:
 };
 
 struct ShaclResult {
-    enum class Kind { MinCount, MaxCount, Datatype, Class, NodeKind, In, HasValue, MinLength, MaxLength, LanguageIn, UniqueLang, Pattern };
+    enum class Kind { MinCount, MaxCount, Datatype, Class, NodeKind, In, HasValue, MinLength, MaxLength, LanguageIn, UniqueLang, Pattern, Closed };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;
     Kind kind = Kind::MinCount;
@@ -462,6 +462,7 @@ struct ShaclResult {
     // UniqueLang carries the duplicate tag in expected and its multiplicity in count.
     // LanguageIn carries the language-list node in expected.
     // Pattern carries the pattern literal in expected.
+    // Closed carries the undeclared predicate in path and its object in value.
     // Other value constraints also carry the offending term in value.
     std::string value, expected;
     // For MinLength/MaxLength, bound is the parameter and length is absent

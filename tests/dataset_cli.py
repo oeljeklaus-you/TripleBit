@@ -981,6 +981,72 @@ def shacl_language_rules(binary, root):
     print("SHACL CLI language reports agree in eager/disk modes and enforce the guarded byte budget")
 
 
+def shacl_closed_shapes(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+        INSERT DATA {
+          <urn:order> <urn:sku> "AB-1"; <urn:status> <urn:open> .
+          <urn:order> a <urn:Order> .
+          <urn:outsider> <urn:incoming> <urn:order> .
+          <urn:outsider> <urn:loose> "ignored" .
+          <urn:link> <urn:label> "a legal literal focus" .
+          GRAPH <urn:unrelated> { <urn:order> <urn:unexpected> "not in the selected data" }
+          GRAPH <urn:rules> {
+            <urn:shape> a sh:NodeShape; sh:targetNode <urn:order>; sh:closed true;
+                sh:property <urn:skuShape>, <urn:statusShape>;
+                sh:ignoredProperties (<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>) .
+            <urn:skuShape> sh:path <urn:sku>; sh:minCount 1 .
+            <urn:statusShape> sh:path <urn:status> .
+            <urn:openShape> sh:targetNode <urn:outsider>; sh:closed "0"^^xsd:boolean; sh:ignoredProperties () .
+            <urn:literalShape> sh:targetObjectsOf <urn:label>; sh:closed "1"^^xsd:boolean .
+          }
+        }
+    """)
+    scope = ("DEFAULT", "<urn:rules>")
+    clean = {"conforms": True, "results": []}
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean
+    before = (root / "HEAD").read_bytes()
+    edits = """INSERT DATA {
+      <urn:order> <urn:skuTypo> "one"@en, "two" .
+      GRAPH <urn:staged> { <urn:a> <urn:b> <urn:c> }
+    }"""
+    expected = {"conforms": False, "results": [
+        {"shape": "<urn:shape>", "focus": "<urn:order>", "path": "<urn:skuTypo>",
+         "constraint": "closed", "value": '"one"@en'},
+        {"shape": "<urn:shape>", "focus": "<urn:order>", "path": "<urn:skuTypo>",
+         "constraint": "closed", "value": '"two"'},
+    ]}
+    assert json.loads(call("dataset-update", "-", "--validate", *scope, body=edits, code=3).stderr) == expected
+    assert (root / "HEAD").read_bytes() == before
+    call("dataset-update", "-", body=edits)
+    for flags in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", *scope, *flags, code=3).stdout) == expected
+    call("dataset-update", "-", "--validate", *scope, body='DELETE WHERE { <urn:order> <urn:skuTypo> ?o }')
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean
+    invalid = [
+        ('sh:closed "true"', "xsd:boolean"),
+        ('sh:closed true, false', "single value"),
+        ('sh:closed true; sh:path <urn:sku>', "only on node shapes"),
+        ('sh:closed true; sh:ignoredProperties ("not an IRI")', "must be IRIs"),
+        ('sh:closed true; sh:ignoredProperties <urn:missing>', "require rdf:first and rdf:rest"),
+        ('sh:ignoredProperties ()', "requires sh:closed"),
+    ]
+    for i, (rule, expected_error) in enumerate(invalid):
+        graph = f"<urn:invalid:{i}>"
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {graph} {{ <urn:bad> {rule} }} }}")
+        report = call("dataset-validate", "DEFAULT", graph, code=1)
+        assert not report.stdout and expected_error in report.stderr, report
+    print("SHACL CLI closed shapes report undeclared triples in eager and disk modes and roll back guarded edits")
+
+
 def shacl_patterns(binary, root):
     prefixes = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
                 "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
@@ -1369,6 +1435,7 @@ if __name__ == "__main__":
         shacl_string_lengths(binary, Path(temp) / "string-lengths")
         shacl_language_rules(binary, Path(temp) / "language-rules")
         shacl_patterns(binary, Path(temp) / "pattern-rules")
+        shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
         info_one_graph(binary, Path(temp) / "info-graph")
