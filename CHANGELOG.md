@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an opt-in local graph-export-only credential profile. Each token can
+  download one configured named graph and cannot run queries, list other graphs,
+  or write. Existing credential and journal formats keep their previous scope.
+
 ## 0.5.0
 
 This single-node milestone adds opt-in local credentials and decision audit,

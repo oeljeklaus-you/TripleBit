@@ -2535,6 +2535,174 @@ def api_named_authorization_audit(binary, root):
     print("Named authorization audit distinguishes same-role credentials without trusting caller identity")
 
 
+
+def api_graph_scoped_export(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.server import Endpoint, GRAPH_EXPORT_MAX_BYTES, GRAPH_EXPORT_ROUTE
+
+    work = (root / "scoped-export").resolve()
+    work.mkdir(mode=0o700)
+    dataset = work / "dataset"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    graph = {key: f"urn:scope-fixture:{key}" for key in ("alpha", "beta", "empty", "absent", "large")}
+    markers = {key: f"scope-fixture-value-{key}" for key in ("alpha", "beta", "default")}
+    before_beta = set(dataset.glob("graph-*.tb"))
+    subprocess.run([binary, "dataset-update", dataset, "-"],
+                   input=f'CREATE GRAPH <{graph["beta"]}>'.encode(), check=True)
+    beta_snapshot, = set(dataset.glob("graph-*.tb")) - before_beta
+    seed = f'''CREATE GRAPH <{graph["empty"]}>;
+        INSERT DATA {{ <urn:d> <urn:p> "{markers["default"]}" .
+        GRAPH <{graph["alpha"]}> {{ <urn:a> <urn:p> "{markers["alpha"]}" }}
+        GRAPH <{graph["beta"]}> {{ <urn:b> <urn:p> "{markers["beta"]}" }} }}'''
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=seed.encode(), check=True)
+    large = f'INSERT DATA {{ GRAPH <{graph["large"]}> {{\n' + "".join(
+        f'<urn:row:{i}> <urn:p> "{i}-{"x" * 220}" .\n' for i in range(GRAPH_EXPORT_MAX_BYTES // 200 + 8)
+    ) + "\n} }"
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=large.encode(), check=True)
+
+    tokens = {key: secrets.token_urlsafe(32) for key in (*graph, "invalid")}
+    entries = {key: {"role": "read", "principal_id": f"scope-reader-{key}", "graph_iri": iri,
+                     "sha256": hashlib.sha256(tokens[key].encode("ascii")).hexdigest()}
+               for key, iri in graph.items()}
+    config = work / "roles.json"
+    config.touch(mode=0o600)
+
+    def policy(version, items):
+        config.write_text(json.dumps({"version": version, "tokens": items}), encoding="utf-8")
+        return AuthPolicy.load(config)
+
+    alpha = entries["alpha"]
+    for entry in (
+        {k: v for k, v in alpha.items() if k != "graph_iri"},
+        {**alpha, "role": "write"}, {**alpha, "role": "operator"},
+        *({**alpha, "graph_iri": bad} for bad in (None, "DEFAULT", "relative", "urn:", "urn:x y", "urn:bad%xx",
+                                                  "<urn:x>", "urn:\ud800", "urn:" + "a" * 2049)),
+    ):
+        try:
+            policy(3, [entry])
+        except ValueError as err:
+            assert str(err) == "invalid API credentials configuration"
+        else:
+            raise AssertionError("invalid graph scope accepted")
+
+    scoped = policy(3, list(entries.values()))
+    assert scoped.audit_version == 2 and scoped.graph_export_only
+    for changes in ({}, {"updates": True, "dataset": True}, {"dataset": True, "service_base": "https://example.invalid/"}):
+        try:
+            Endpoint(binary, dataset, auth_policy=scoped, **changes)
+        except ValueError as err:
+            assert "read-only managed dataset" in str(err)
+        else:
+            raise AssertionError("graph credentials accepted with incompatible server settings")
+    state = (dataset / "HEAD").read_bytes()
+    no_metadata = (*graph.values(), *tokens.values(), *(entry["sha256"] for entry in entries.values()),
+                   *(entry["principal_id"] for entry in entries.values()), "caller-identity-label")
+
+    def request(url, expected, *, key=None, target=GRAPH_EXPORT_ROUTE, method="GET", body=None,
+                headers=None, error_code=None):
+        headers = {"Connection": "close", **(headers or {})}
+        if key is not None:
+            headers["Authorization"] = "Bearer " + tokens[key]
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        try:
+            conn.request(method, target, body=body, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            assert response.status == expected, (method, expected, response.status)
+            assert response.getheader("X-TripleBit-API-Version") == "1"
+            assert response.getheader("Cache-Control") == "no-store"
+            assert all("version" not in name.lower() or name.lower() == "x-triplebit-api-version"
+                       for name, _ in response.getheaders())
+            observed = repr(response.getheaders()) + data.decode("utf-8")
+            assert all(label not in observed for label in no_metadata)
+            if error_code and method != "HEAD":
+                assert json.loads(data)["code"] == error_code
+            if response.status == 200 and target == GRAPH_EXPORT_ROUTE:
+                assert response.getheader("Content-Type") == "text/turtle; charset=utf-8"
+            return data
+        finally:
+            conn.close()
+
+    journal = work / "scoped.jsonl"
+    with AuthorizationAudit(journal, version=scoped.audit_version) as audit:
+        with serving(binary, dataset, False, dataset=True, auth_policy=scoped, auth_audit=audit) as url:
+            assert json.loads(request(url, 200, target="/v1/live")) == {"status": "alive"}
+            assert not journal.read_bytes()
+            request(url, 401, error_code="unauthenticated")
+            request(url, 401, key="invalid", error_code="unauthenticated")
+            request(url, 403, key="alpha", headers={"Origin": "http://example.invalid"}, error_code="origin")
+            for key in ("alpha", "beta"):
+                payload = request(url, 200, key=key, headers={"X-Principal-ID": "caller-identity-label"})
+                assert markers[key].encode() in payload
+                assert all(value.encode() not in payload for label, value in markers.items() if label != key)
+            assert request(url, 200, key="empty") == b""
+            request(url, 503, key="absent", error_code="graph_unavailable")
+            request(url, 413, key="large", error_code="result_too_large")
+            for route in ("/v1/sparql", "/v1/graphs", "/v1/neighborhood", "/v1/data?default",
+                          "/v1/ready", "/v1/metrics", "/workbench", GRAPH_EXPORT_ROUTE + "?",
+                          GRAPH_EXPORT_ROUTE + "?graph=urn%3Ascope-fixture%3Abeta"):
+                request(url, 403, key="alpha", target=route, error_code="forbidden")
+            for method in ("HEAD", "POST", "PUT", "DELETE"):
+                request(url, 403, key="alpha", method=method, error_code="forbidden")
+            request(url, 403, key="alpha", method="GET", body=b"x", error_code="forbidden")
+            text = journal.read_text(encoding="ascii")
+            rows = list(map(json.loads, text.splitlines()))
+            assert all(row["version"] == 2 and row["event"] == "authorization" for row in rows)
+            assert [row["principal_id"] for row in rows[:8]] == (
+                [None, None, None] + [entries[key]["principal_id"] for key in graph]
+            )
+            assert all(row["decision"] == "allow" and row["action"] == "read" for row in rows[3:8])
+            assert all(row["decision"] == "deny" and row["reason"] == "graph_scope_required" for row in rows[8:])
+            assert not any(label in text for label in no_metadata if not label.startswith("scope-reader-"))
+            journal.rename(work / "scoped-sealed.jsonl")
+            request(url, 503, key="alpha", error_code="audit_unavailable")
+            request(url, 200, target="/v1/live")
+            assert not journal.exists() and (dataset / "HEAD").read_bytes() == state
+
+    # Withhold only a synthetic snapshot; reading alpha must not use it.
+    with serving(binary, dataset, False, dataset=True, auth_policy=scoped) as url:
+        alpha_before = request(url, 200, key="alpha")
+        withheld = beta_snapshot.with_suffix(".withheld")
+        beta_snapshot.rename(withheld)
+        try:
+            assert request(url, 200, key="alpha") == alpha_before
+            request(url, 503, key="beta", error_code="graph_unavailable")
+        finally:
+            withheld.rename(beta_snapshot)
+        assert markers["beta"].encode() in request(url, 200, key="beta")
+    assert (dataset / "HEAD").read_bytes() == state
+
+    # Compatibility is explicit: v1/v2 can still query the database normally
+    # but do not silently gain access to a different endpoint or journal format.
+    for version in (1, 2):
+        legacy = {k: v for k, v in alpha.items() if k not in (("graph_iri", "principal_id") if version == 1 else ("graph_iri",))}
+        old = policy(version, [legacy])
+        with serving(binary, dataset, False, dataset=True, auth_policy=old) as url:
+            request(url, 404, key="alpha", error_code="not_found")
+            result = request(url, 200, key="alpha", target="/v1/sparql?" + urlencode({"query": "ASK { ?s ?p ?o }"}))
+            assert json.loads(result)["boolean"] is True
+    with serving(binary, dataset, False, dataset=True) as url:
+        with urlopen(url + "/v1/live", timeout=5) as response:
+            assert json.load(response) == {"status": "alive"}
+        try:
+            urlopen(url + GRAPH_EXPORT_ROUTE, timeout=5)
+        except HTTPError as error:
+            assert error.code == 404
+        else:
+            raise AssertionError("export endpoint available without credentials")
+
+    # Ensure no partial RDF is sent if the read worker exceeds its deadline.
+    slow_reader = work / "slow-reader"
+    slow_reader.write_text("#!/bin/sh\nprintf '<urn:partial> <urn:p> <urn:o> .\\n'\nexec sleep 2\n", encoding="ascii")
+    slow_reader.chmod(0o700)
+    with serving(slow_reader, dataset, False, dataset=True, auth_policy=scoped, timeout_ms=100) as url:
+        payload = request(url, 504, key="alpha", error_code="timeout")
+        assert b"urn:partial" not in payload
+    print("Graph-export-only credentials select one configured graph and deny every other operation")
+
+
+
 def sdk_loopback_credentials():
     from triplebit_http import Client, ServiceError
 
@@ -2757,6 +2925,7 @@ if __name__ == "__main__":
         api_authentication(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
+        api_graph_scoped_export(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))

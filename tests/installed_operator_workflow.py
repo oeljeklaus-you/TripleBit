@@ -298,6 +298,45 @@ def workflow(binary, launcher, root):
     assert token not in named_text and "urn:start" not in named_text
     print("Installed protected service attributes a private audit decision to a named credential")
 
+    scoped_config = root / "scoped-credentials.json"
+    scoped_config.touch(mode=0o600)
+    scoped_config.write_text(json.dumps({"version": 3, "tokens": [
+        {"role": "read", "principal_id": principal, "graph_iri": "urn:links",
+         "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+    ]}), encoding="utf-8")
+    scoped_log = (root / "scoped-authorization.jsonl").resolve()
+    with subprocess.Popen([launcher, restored, "--binary", binary, "--dataset", "--port", "0",
+                           "--auth-config", scoped_config, "--auth-audit-log", scoped_log],
+                          cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as protected:
+        try:
+            with selectors.DefaultSelector() as event:
+                event.register(protected.stdout, selectors.EVENT_READ)
+                assert event.select(10), "installed graph-export-only service did not start"
+            url = protected.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            headers = {"Authorization": "Bearer " + token}
+            with urlopen(Request(url + "/v1/export-graph", headers=headers), timeout=5) as response:
+                body = response.read()
+                assert response.getheader("Content-Type") == "text/turtle; charset=utf-8"
+                assert b'<urn:node> <urn:label> "ready"@en' in body and b"urn:start" not in body
+            try:
+                urlopen(Request(url + "/v1/sparql?" + urlencode({"query": "ASK { ?s ?p ?o }"}),
+                                headers=headers), timeout=5)
+            except HTTPError as error:
+                with error:
+                    assert error.code == 403 and json.load(error)["code"] == "forbidden"
+            else:
+                raise AssertionError("installed scoped service accepted unscoped query")
+        finally:
+            protected.terminate()
+            protected.wait(timeout=10)
+    scoped_text = scoped_log.read_text(encoding="ascii")
+    scoped_rows = list(map(json.loads, scoped_text.splitlines()))
+    assert [(row["version"], row["principal_id"], row["decision"]) for row in scoped_rows] == [
+        (2, principal, "allow"), (2, principal, "deny")]
+    assert all(value not in scoped_text for value in (token, "urn:links", "ASK"))
+    print("Installed graph-export-only credentials read the bound graph and refuse an unscoped query")
+
     # The optional writer is exercised with the installed binary and wheel.
     bounded_db = root / "bounded-live"
     run("dataset-create", bounded_db)

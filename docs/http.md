@@ -155,7 +155,7 @@ role gets `403`. Protected responses use `Cache-Control: no-store`.
 | `write` | Everything in `read`; SPARQL Update and Graph Store mutations **only** if the service was also started with `--allow-update`. |
 | `operator` | Everything in `read`; readiness, metrics, active-query inspection and cancellation. Does not grant database writes. |
 
-All credentials cover the configured database as a whole. This is not
+Version 1 and 2 credentials cover the configured database as a whole. This is not
 graph-level authorization, tenant isolation or identity federation. Use a header-capable HTTP client or the Python and
 [Java SDKs](../sdk/java/README.md#authenticate-to-a-local-service) built
 from the same source as the service. For example, in Python:
@@ -195,6 +195,37 @@ the credential's permissions or the HTTP API and is not sent to the client,
 ordinary service logs or metrics. This distinguishes credentials, not the
 humans who may share a token. It does not add user accounts, graph-level
 permissions, or shared/network authentication.
+
+### Graph-export-only credentials
+
+Available in current source after v0.5.0. For a read-only managed dataset,
+select the dedicated version 3 profile. Each token must have role `read`, a
+unique opaque `principal_id`, and exactly one absolute named graph IRI:
+
+~~~json
+{"version":3,"tokens":[{"role":"read","sha256":"<64 lowercase hex digits>","principal_id":"export-reader","graph_iri":"urn:catalog"}]}
+~~~
+
+Start the service with `--dataset --auth-config /private/api-roles.json`.
+Do not combine this profile with updates, a service base, evidence settings
+or the memory helper. These credentials can only call the literal
+`GET /v1/export-graph` with a bearer header and no query parameters or body.
+The server, not the request, selects the graph. Anonymous liveness keeps
+its existing behavior. SPARQL, Graph Store, catalog, exploration, workbench,
+updates and operator routes are not available in this profile. Existing
+profiles do not gain the export route.
+
+The result is Turtle from that one graph, limited to 1 MiB and subject to
+the service deadline and per-graph workspace. An empty registered graph
+returns an empty successful response. An unavailable graph returns a
+generic `503 graph_unavailable`; the server does not return partial RDF or
+native diagnostics, and a response carries no catalog version.
+
+If configured, the private audit uses the same fields as version 2. An
+authenticated call outside this profile's route records a read denial with
+`graph_scope_required`. It never records the graph IRI or the RDF. This
+profile provides single-graph download on loopback, not shared tenancy,
+graph-scoped SPARQL or graph writes.
 
 ### Optional authorization decision audit
 

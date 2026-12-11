@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
 from . import __version__
-from .auth import AuthPolicy
+from .auth import AuthPolicy, valid_export_graph_iri
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .memory_explorer import MemoryExplorer
@@ -55,6 +55,8 @@ def engine_problem(message):
 
 
 MAX_REQUEST_BYTES = 1024 * 1024
+GRAPH_EXPORT_ROUTE = "/v1/export-graph"
+GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
 READINESS_TIMEOUT_SECONDS = 2
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -395,9 +397,12 @@ class Endpoint(HTTPServer):
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
+        check_graph_export_profile(auth_policy, dataset=dataset, updates=updates,
+                                   other_features=bool(service_base or evidence_indexes or evidence_filters
+                                                       or memory_explorer))
         if auth_audit is not None and auth_policy is None:
             raise ValueError("authorization audit requires local API credentials")
-        if auth_audit is not None and auth_audit.version != auth_policy.version:
+        if auth_audit is not None and auth_audit.version != auth_policy.audit_version:
             raise ValueError("authorization audit version must match the credentials configuration")
         self.auth_audit = auth_audit
         self.dataset = dataset
@@ -581,6 +586,13 @@ class Endpoint(HTTPServer):
     def graph_catalog(self, args, started, query_id=None):
         return self._managed_read("dataset-list", args, started, query_id=query_id)
 
+    def export_named_graph(self, graph, started):
+        # The caller supplies only the server-configured graph string, not
+        # RDF syntax. Keep the regular read queue and a capped response.
+        return self._managed_read("dataset-export",
+                                  ["turtle", "--graph", graph, "--graph-memory-mib", str(self.memory_mib)],
+                                  started)
+
     def with_service_base(self, operation):
         if not self._service_base:
             return operation
@@ -621,9 +633,11 @@ class Endpoint(HTTPServer):
     def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
+        export = command == "dataset-export"
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
-                     "dataset-list": "graph catalog"}.get(command, "graph exploration")
-        maximum = EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES
+                     "dataset-list": "graph catalog", "dataset-export": "graph export"}.get(command, "graph exploration")
+        maximum = (GRAPH_EXPORT_MAX_BYTES if export
+                   else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
         def remaining():
             budget = deadline - time.monotonic()
@@ -648,7 +662,10 @@ class Endpoint(HTTPServer):
                     if fast is not None:
                         return (fast, "memory") if report_backend else fast
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
-            with input_stream as query, tempfile.TemporaryFile() as errors:
+            # A scoped export must not preserve or expose native diagnostics,
+            # which may include graph identifiers or filesystem information.
+            errors_out = nullcontext(subprocess.DEVNULL) if export else tempfile.TemporaryFile()
+            with input_stream as query, errors_out as errors:
                 if body is not None:
                     query.write(body)
                     query.seek(0)
@@ -675,6 +692,8 @@ class Endpoint(HTTPServer):
                         code = child.wait(timeout=remaining())
                         if code == 0:
                             return (output, "disk") if report_backend else output
+                        if export:
+                            raise Problem(503, "graph_unavailable", "configured graph export is unavailable")
                         if code == 4 and evidence:
                             raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
                         if code == 4 and catalog:
@@ -803,10 +822,18 @@ class Endpoint(HTTPServer):
         child.wait()
 
 
+def check_graph_export_profile(policy, *, dataset, updates, other_features):
+    if policy is not None and policy.graph_export_only and (
+        not dataset or updates or other_features
+    ):
+        raise ValueError("graph-export-only credentials require a read-only managed dataset without other API features")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
     def parse_request(self):
+        self.export_graph_iri = None
         if not super().parse_request():
             return False
         policy = self.server.auth_policy
@@ -822,6 +849,19 @@ class Handler(BaseHTTPRequestHandler):
             if credential is None:
                 raise Problem(401, "unauthenticated", "a valid API credential is required")
             self.role, self.principal_id = credential.role, credential.principal_id
+            if policy.graph_export_only:
+                # Reject earlier than the general dispatcher. The literal
+                # target also excludes form/query selectors and normalized aliases.
+                if (self.command != "GET" or self.path != GRAPH_EXPORT_ROUTE
+                        or self.requestline.split()[1] != GRAPH_EXPORT_ROUTE
+                        or (self.headers.get_all("Content-Length") or []) not in ([], ["0"])
+                        or self.headers.get_all("Transfer-Encoding")
+                        or self.role != "read" or not valid_export_graph_iri(credential.graph_iri)):
+                    self.audit_authorization("read", "deny", "graph_scope_required")
+                    raise Problem(403, "forbidden", "credential permits only the configured graph export")
+                self.audit_authorization("read", "allow", "authorized")
+                self.export_graph_iri = credential.graph_iri
+                return True
             try:
                 path = urlsplit(self.path).path
             except ValueError:
@@ -1181,6 +1221,11 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_GET(self):
+        if self.export_graph_iri is not None:
+            # Reaching this path requires a successful scoped authorization.
+            # No other route can call the restricted export handler.
+            self.serve_graph_export()
+            return
         parsed = urlsplit(self.path)
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
             self.managed_graph_get(parsed)
@@ -1237,6 +1282,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         except Problem as err:
             self.problem(err)
+
+    def serve_graph_export(self):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.server.export_named_graph(self.export_graph_iri, started)
+            status = 200
+            self.reply(status, "text/turtle; charset=utf-8", len(body), no_store=True)
+            self.wfile.write(body)
+        except Problem as err:
+            status = err.status
+            self.problem(err)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
 
     def do_HEAD(self):
         if urlsplit(self.path).path == "/v1/data":
@@ -1461,7 +1525,10 @@ def main():
         try:
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
-            audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.version))
+            check_graph_export_profile(policy, dataset=args.dataset, updates=args.allow_update,
+                                       other_features=bool(args.service_base or args.evidence_index
+                                                           or args.evidence_filter or args.memory_explorer))
+            audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:
             parser.error(str(error))
