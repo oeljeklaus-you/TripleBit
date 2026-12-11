@@ -127,6 +127,14 @@ The ordinary release archive, standalone wheel and container still omit
 the worker. Use a fresh output directory for each build rather than mixing
 archives or components.
 
+The package CI verifies restore from the published Linux v0.6.0 CLI and
+wheel into a separate preview installation and catalog. Existing WAL
+and named graph paths survive the restore; the preview can accept writes,
+then restart on disk without losing those writes. The old installation
+and original catalog stay separate and unchanged. This demonstrates
+rollback before cutover, not transfer of new preview writes back into the
+old catalog or an in-place downgrade.
+
 ### Optional resident helper from source
 
 On Linux or macOS, use one exact checkout for the native CLI, Python service

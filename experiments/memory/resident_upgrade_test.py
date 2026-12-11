@@ -36,11 +36,11 @@ def content(payload):
     return {k: v for k, v in payload.items() if k != "version"}
 
 
-def rehearse(old, python, new, worker, root):
+def rehearse(old, python, new, worker, root, *, old_version="0.4.0", new_python=None):
     original, backup, restored = (root / x for x in ("original", "backup", "restored"))
     subprocess.run([python, "-I", "-c",
-                    "import triplebit_http; assert triplebit_http.__version__ == '0.4.0'"],
-                   check=True, timeout=10)
+                    "import sys; import triplebit_http; assert triplebit_http.__version__ == sys.argv[1]",
+                    old_version], check=True, timeout=10)
     run(old, "dataset-create", original)
     run(old, "dataset-update", original, "-", data="""
         INSERT DATA {
@@ -67,12 +67,13 @@ def rehearse(old, python, new, worker, root):
     assert "verified" in run(new, "dataset-verify", restored)
     assert run(new, "dataset-list", restored) == "DEFAULT\n<urn:links>\n"
     assert entries(new, restored) == old_entries
-    with service(new, restored) as url:
+    with service(new, restored, python=new_python) as url:
         route, restored_default = path(url)
         assert route == "disk" and content(restored_default) == content(old_path[1])
         route, expected = path(url, NAMED)
         assert route == "disk" and len(expected["edges"]) == 2
-    with service(new, restored, worker, graph=GRAPH, predicates=(PREDICATE, OTHER)) as url:
+    with service(new, restored, worker, python=new_python,
+                 graph=GRAPH, predicates=(PREDICATE, OTHER)) as url:
         warmed(url, expected, NAMED)
         assert path(url) == ("disk", restored_default)
         run(new, "dataset-update", restored, "-", data="""
@@ -83,7 +84,7 @@ def rehearse(old, python, new, worker, root):
         warmed(url, newer, NAMED)
 
     # Disabling is a same-catalog restart, so this is not a loss-of-writes rollback.
-    with service(new, restored) as url:
+    with service(new, restored, python=new_python) as url:
         assert path(url, NAMED) == ("disk", newer)
     assert entries(new, restored) == old_entries | {
         "<urn:alice> <urn:works-with> <urn:carol> <urn:links> ."}

@@ -10,15 +10,18 @@ import tempfile
 from urllib.parse import urlencode
 import venv
 
+from cross_version_managed_upgrade import package
+
 
 SOURCES = Path(__file__).resolve().parents[1]
 EXPERIMENT = SOURCES / "experiments/memory"
 sys.path.insert(0, str(EXPERIMENT))
 from installed_worker_test import PREDICATE, command, path, service, warmed
-from resident_upgrade_test import entries
+from resident_upgrade_test import entries, rehearse
 
 
 WORKER = "libexec/triplebit/memory_worker"
+V060 = "51d78ad256cfb623b86aaa50e00b25ea67db7b38"
 GRAPH, OTHER = "urn:links", "urn:works-with"
 NAMED = "/v1/shortest-path?" + urlencode({
     "source": "urn:alice", "target": "urn:carol", "graph": GRAPH,
@@ -83,7 +86,15 @@ def require_separate_outputs(temp):
         assert not folder.exists()
 
 
-def verify(standard, preview, revision, temp):
+def install_wheel(wheel, env):
+    venv.EnvBuilder(with_pip=True).create(env)
+    python = env / "bin/python"
+    subprocess.run([python, "-I", "-m", "pip", "--disable-pip-version-check", "install",
+                    "--no-index", "--no-deps", wheel], check=True, timeout=60)
+    return python
+
+
+def verify(standard, preview, revision, temp, baseline=None):
     require_separate_outputs(temp)
     ordinary, = standard.glob("TripleBit-*.tar.gz")
     optional, = preview.glob("TripleBit-*-resident-preview.tar.gz")
@@ -111,15 +122,25 @@ def verify(standard, preview, revision, temp):
     bundled_wheel = resident / wheel.name
     assert bundled_wheel.read_bytes() == wheel.read_bytes()
 
-    env = temp / "installed wheel"
-    venv.EnvBuilder(with_pip=True).create(env)
-    python = env / "bin/python"
-    subprocess.run([python, "-I", "-m", "pip", "--disable-pip-version-check", "install",
-                    "--no-index", "--no-deps", bundled_wheel], check=True, timeout=60)
+    python = install_wheel(bundled_wheel, temp / "installed wheel")
     subprocess.run([python, "-I", EXPERIMENT / "installed_worker_test.py", base, resident],
                    check=True, timeout=90, cwd=temp)
     exercise_named(resident / "bin/triplebit", worker, python, temp / "named graphs")
     print("Installed resident preview serves named paths, refreshes after WAL, and restarts on disk")
+
+    if baseline is not None:
+        old = temp / "official v0.6.0 CLI"
+        metadata = package(baseline, V060, old)
+        assert revision != V060 and metadata["version"] == "0.6.0"
+        assert metadata["target"] == old_manifest["target"]
+        old_python = install_wheel(baseline / "triplebit_http-0.6.0-py3-none-any.whl", temp / "official wheel")
+        upgrade = temp / "upgrade from release"
+        upgrade.mkdir()
+        # A release workflow may rehearse the new Git revision before bumping
+        # VERSION. Both CLI and wheel must still be from their own packages.
+        rehearse(old, old_python, resident / "bin/triplebit", worker, upgrade,
+                 old_version="0.6.0", new_python=python)
+        print("Published v0.6.0 backup restored into the installed resident preview; old catalog unchanged")
 
 
 if __name__ == "__main__":
@@ -127,6 +148,7 @@ if __name__ == "__main__":
     parser.add_argument("standard", type=Path)
     parser.add_argument("preview", type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--baseline-v060", type=Path, help="rehearse from the verified official Linux v0.6.0 pair")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="triplebit-release-resident-") as work:
-        verify(args.standard, args.preview, args.revision, Path(work))
+        verify(args.standard, args.preview, args.revision, Path(work), args.baseline_v060)

@@ -284,8 +284,19 @@ jobs:
           python tools/release.py --output dist/second --resident-preview-output dist/preview-second
           diff -r dist/first dist/second
           diff -r dist/preview-first dist/preview-second
-      - name: Verify the separate resident preview without publishing it
-        run: python tests/release_resident_preview.py dist/first dist/preview-first "$GITHUB_SHA"
+      - name: Rehearse the resident preview upgrade from published v0.6.0
+        run: |
+          set -euo pipefail
+          baseline="$(mktemp -d "$RUNNER_TEMP/triplebit-v0.6.0-resident.XXXXXXXX")"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.6.0"
+          for asset in TripleBit-0.6.0-linux-x86_64.tar.gz triplebit_http-0.6.0-py3-none-any.whl; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 45 "$release/$asset" -o "$baseline/$asset"
+          done
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          d22baed96267eb2d2025396c1fa52bd565823a1b77a35cf5df71edf64bfff4af  TripleBit-0.6.0-linux-x86_64.tar.gz
+          d5c7f27c988de7dde77f15d4f467e1a65d68af6d648ed68aba02dc16ac20f61e  triplebit_http-0.6.0-py3-none-any.whl
+          SUMS
+          python tests/release_resident_preview.py dist/first dist/preview-first "$GITHUB_SHA" --baseline-v060 "$baseline"
       - name: Verify deployment, migration, backup and restoration from the release
         run: python tests/release_operations.py dist/first "$GITHUB_SHA"
       - name: Rehearse managed upgrade from the published v0.1.0 artifacts
