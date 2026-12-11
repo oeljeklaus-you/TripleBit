@@ -95,7 +95,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
 4. **高可用（P5）**：先做复制、故障切换和故障后恢复，再单独验证分片和分布式查询。
    未经真实故障测试，不承诺集群可用性或容量。
    [本机仅从备份接管读取的演练](operations.md#rehearse-a-backup-only-read-takeover)
-   只验证恢复点边界，不代表已支持复制或自动切换。
+   只验证恢复点边界，不代表已支持复制或自动切换。恢复前可用
+   [归档编号核对回执](operations.md#pair-a-receipt-with-its-backup-archive)，不推断归档里没有记录的源版本。
 
 ## 交付顺序与历史连续性
 

@@ -186,6 +186,8 @@ or grant access to production systems.
    distributed query execution need their own capacity and failure tests.
    The [local backup-only read takeover drill](operations.md#rehearse-a-backup-only-read-takeover)
    establishes a recovery baseline, not replication or automatic failover.
+   Operators can [match an archive to its receipt](operations.md#pair-a-receipt-with-its-backup-archive)
+   before restoring, without assuming the original catalog version is stored in the backup.
 
 ## Delivery order and historical continuity
 

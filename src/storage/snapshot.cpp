@@ -2950,8 +2950,11 @@ Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGra
 
 }  // namespace
 
-DatasetHead read_dataset_backup(const std::filesystem::path& root) {
+DatasetHead read_dataset_backup(const std::filesystem::path& root,
+                                std::optional<std::string_view> expected_archive_id = {}) {
     auto head = read_dataset_head(root / "BACKUP", dataset_backup_magic);
+    if (expected_archive_id && *expected_archive_id != head.id)
+        throw StaleDatasetVersion("backup archive ID does not match");
     for (const auto& [name, entry] : head.graphs) {
         if (!entry.identity.backup() || !entry.segments.empty()) {
             invalid("expected a backup graph snapshot without WAL");
@@ -2960,16 +2963,16 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root) {
     return head;
 }
 
-DatasetStore::BackupResult write_dataset_copy(
+DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
-    std::optional<std::string_view> expected_version) {
+    std::optional<std::string_view> expected_input_id) {
     const bool restore = operation == DatasetCopy::Restore;
     std::optional<DatasetReaderLock> reader;
     if (!restore) reader.emplace(source);
-    auto input = restore ? read_dataset_backup(source) : read_pinned_dataset(source, *reader);
-    // Compare inside the reader pin, before opening any graph. Never inspect
-    // HEAD a second time: a writer may publish while the old catalog is copied.
-    if (expected_version && *expected_version != input.id)
+    auto input = restore ? read_dataset_backup(source, expected_input_id) : read_pinned_dataset(source, *reader);
+    // Compare inside the live reader pin, before opening any graph. Restore
+    // checks the same immutable archive catalog it will use to read graphs.
+    if (!restore && expected_input_id && *expected_input_id != input.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for backup");
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     DatasetHead output{dataset_id(), {}, restore};
@@ -2985,7 +2988,7 @@ DatasetStore::BackupResult write_dataset_copy(
     }
     if (restore) publish_dataset_head(staging / "HEAD", output, dir.get(), true);
     else publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
-    return {std::move(input.id), output.graphs.size()};
+    return {std::move(input.id), std::move(output.id), output.graphs.size()};
 }
 
 }  // namespace triplebit::detail
@@ -3417,12 +3420,18 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
 }
 
 std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
+    return verify_backup_archive(backup).graphs;
+}
+
+DatasetStore::BackupArchiveVerification DatasetStore::verify_backup_archive(
+    const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
     const auto root = std::filesystem::canonical(backup);
-    const auto head = detail::read_dataset_backup(root);
+    auto head = detail::read_dataset_backup(root, expected_archive_id);
     for (const auto& [name, entry] : head.graphs) {
         detail::verified_dataset_graph(root, entry);
     }
-    return head.graphs.size();
+    // The ID alone does not verify component integrity.
+    return {std::move(head.id), head.graphs.size()};
 }
 
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {

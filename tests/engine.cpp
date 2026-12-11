@@ -2604,11 +2604,15 @@ void managed_dataset_backup_restore() {
         triplebit::detail::recovery_test_hook = nullptr;
         (*commit_change)();
     };
-    const auto receipt = DatasetStore::backup_versioned(source, archive, version);
+    const auto receipt = DatasetStore::backup_with_archive_id(source, archive, version);
     commit_change = nullptr;
     require(receipt.source_version == version && receipt.graphs == 3 &&
             DatasetStore::committed_version(source) != version,
             "backup reports the pinned source even when a writer and checkpoint advance HEAD during copy");
+    const auto verified = DatasetStore::verify_backup_archive(archive, receipt.archive_id);
+    require(verified.archive_id == receipt.archive_id && verified.archive_id != receipt.source_version &&
+            verified.graphs == receipt.graphs,
+            "one receipt identifies both the pinned source and the independently verified archive");
     std::cout << "Versioned backup retains its pinned source across a concurrent write and checkpoint\n";
     require(std::filesystem::is_regular_file(archive / "BACKUP") &&
             std::distance(std::filesystem::directory_iterator(archive), std::filesystem::directory_iterator{}) == 4,

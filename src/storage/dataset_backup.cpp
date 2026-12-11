@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <system_error>
+#include <utility>
 #include <unistd.h>
 #ifdef __linux__
 #include <linux/fs.h>
@@ -28,9 +29,9 @@ void publish_directory(const fs::path& staging, const fs::path& target) {
     if (result != 0) throw std::system_error(errno, std::generic_category(), "publish new dataset directory");
 }
 
-DatasetStore::BackupResult copy_dataset(const fs::path& source, const fs::path& destination,
-                                       detail::DatasetCopy operation,
-                                       std::optional<std::string_view> expected_version = {}) {
+detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& destination,
+                                      detail::DatasetCopy operation,
+                                      std::optional<std::string_view> expected_input_id = {}) {
     const auto input = fs::canonical(source);
     auto target = fs::absolute(destination);
     if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
@@ -39,9 +40,9 @@ DatasetStore::BackupResult copy_dataset(const fs::path& source, const fs::path& 
     target = parent / target.filename();
     auto staging = (parent / ".triplebit-copy-XXXXXX").string();
     if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
-    DatasetStore::BackupResult copied{};
+    detail::DatasetCopyResult copied{};
     try {
-        copied = detail::write_dataset_copy(input, staging, operation, expected_version);
+        copied = detail::write_dataset_copy(input, staging, operation, expected_input_id);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
         publish_directory(staging, target);
     } catch (...) {
@@ -68,11 +69,25 @@ void DatasetStore::backup(const std::filesystem::path& directory, const std::fil
 DatasetStore::BackupResult DatasetStore::backup_versioned(const std::filesystem::path& directory,
                                                           const std::filesystem::path& destination,
                                                           std::optional<std::string_view> expected_version) {
-    return copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_version);
+    auto receipt = backup_with_archive_id(directory, destination, expected_version);
+    return {std::move(receipt.source_version), receipt.graphs};
+}
+
+DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
+    const std::filesystem::path& directory, const std::filesystem::path& destination,
+    std::optional<std::string_view> expected_source_version) {
+    auto copied = copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_source_version);
+    return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 
 void DatasetStore::restore(const std::filesystem::path& backup, const std::filesystem::path& destination) {
     copy_dataset(backup, destination, detail::DatasetCopy::Restore);
+}
+
+void DatasetStore::restore_with_archive_id(const std::filesystem::path& backup,
+                                           const std::filesystem::path& destination,
+                                           std::string_view expected_archive_id) {
+    copy_dataset(backup, destination, detail::DatasetCopy::Restore, expected_archive_id);
 }
 
 }  // namespace triplebit

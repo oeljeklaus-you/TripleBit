@@ -286,11 +286,38 @@ Run `dataset-backup-verify` and restore into a separate path as usual. Without
 either flag, `dataset-backup` still succeeds silently, and it never replaces
 an existing destination.
 
+#### Pair a receipt with its backup archive
+
+When creating a backup, add `--with-archive-id` (alone or after a source
+version pin) to return both the captured `source_version` and the exact
+`archive_id` once the new archive is published and synced. Save the receipt
+separately. Use its archive ID, not the live catalog version, at restore time:
+
+```sh
+bin/triplebit dataset-backup data/managed backup-001 --expect-version "$source_version" --with-archive-id
+# Save the archive_id from the receipt above as archive_id.
+bin/triplebit dataset-backup-verify backup-001 --expect-archive-id "$archive_id"
+bin/triplebit dataset-restore backup-001 data/restored-dataset --expect-archive-id "$archive_id"
+```
+
+A mismatch exits 4 without a success receipt or a new restored directory.
+Matching the ID still requires full validation of the backup's referenced
+snapshots and indexes. The ID stays the same if the archive is moved or
+copied intact; two separate backup runs get different IDs even if they
+capture the same source version. It is an opaque catalog identifier, not
+a hash, signature, or ordering rule. Keep backups immutable while checking
+or restoring them, and use receipts from a trusted source.
+
+On an existing backup, `dataset-backup-verify --with-archive-id` can report
+its ID after full validation, but cannot recover its original source
+version. The flags do not change the backup format or legacy command
+output. Bare commands still work, including when no receipt was retained.
+
 #### Rehearse a backup-only read takeover
 
 A verified backup is a recovery point, not a live replica. Keep the
-`source_version` receipt with the corresponding backup. After the primary
-stops, verify the selected backup, restore it into a **new** catalog
+`source_version` and `archive_id` [receipt](#pair-a-receipt-with-its-backup-archive) for the corresponding
+backup. After the primary stops, verify the selected backup, restore it into a **new** catalog
 directory, and verify that catalog before starting its loopback read-only
 service. Keep the previous good backup and any prior restored catalog;
 `dataset-restore` refuses an existing destination. A successful backup

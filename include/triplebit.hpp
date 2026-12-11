@@ -701,6 +701,26 @@ public:
     // Validate the backup catalog and each referenced backup snapshot and index.
     // No destination or staging directory is created. Returns the number of graphs.
     static std::size_t verify_backup(const std::filesystem::path& backup);
+    struct BackupArchiveReceipt {
+        std::string source_version;
+        std::string archive_id;
+        std::size_t graphs;
+    };
+    struct BackupArchiveVerification {
+        std::string archive_id;
+        std::size_t graphs;
+    };
+    // The archive ID is allocated when saving the backup. It identifies that
+    // archive, not the source version or a content signature.
+    static BackupArchiveReceipt backup_with_archive_id(
+        const std::filesystem::path& directory, const std::filesystem::path& destination,
+        std::optional<std::string_view> expected_source_version = {});
+    static BackupArchiveVerification verify_backup_archive(
+        const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
+    // Match the ID of the same catalog used to restore, before opening graphs.
+    static void restore_with_archive_id(const std::filesystem::path& backup,
+                                        const std::filesystem::path& destination,
+                                        std::string_view expected_archive_id);
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

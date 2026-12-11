@@ -95,12 +95,19 @@ def exercise(binary, python_root, root):
                 for line in cli("dataset-info", primary).splitlines()[1:]]
 
     def backup(destination, token):
-        receipt = json.loads(cli("dataset-backup", primary, destination, "--expect-version", token))
-        assert receipt == {"status": "backed_up", "source_version": token, "graphs": 3}
+        receipt = json.loads(cli("dataset-backup", primary, destination,
+                                 "--expect-version", token, "--with-archive-id"))
+        archive_id = receipt["archive_id"]
+        assert archive_id and archive_id != token
+        assert receipt == {"status": "backed_up", "source_version": token, "archive_id": archive_id, "graphs": 3}
         assert cli("dataset-backup-verify", destination) == "verified\t3 graphs\n"
+        verified = {"status": "verified", "archive_id": archive_id, "graphs": 3}
+        assert json.loads(cli("dataset-backup-verify", destination, "--with-archive-id")) == verified
+        assert json.loads(cli("dataset-backup-verify", destination, "--expect-archive-id", archive_id)) == verified
+        return archive_id
 
-    def restore(archive, destination, expected):
-        cli("dataset-restore", archive, destination)
+    def restore(archive, destination, expected, archive_id):
+        cli("dataset-restore", archive, destination, "--expect-archive-id", archive_id)
         assert cli("dataset-verify", destination) == "verified\t3 graphs\n"
         assert cli("dataset-list", destination).splitlines() == ["DEFAULT", "<urn:take:empty>", f"<{GRAPH}>"]
         out = cli("dataset-export", destination, "nquads").splitlines()
@@ -115,7 +122,11 @@ def exercise(binary, python_root, root):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         assert any(count > 0 for count in wal_segments())
         a = version()
-        backup(backup_a, a)
+        id_a = backup(backup_a, a)
+        duplicate = root / "duplicate-a"
+        same_version = json.loads(cli("dataset-backup", primary, duplicate, "--with-archive-id"))
+        assert same_version["source_version"] == a and same_version["archive_id"] != id_a
+        cli("dataset-backup-verify", duplicate, "--expect-archive-id", id_a, status=4)
         assert not post(port, f"INSERT DATA {{ {SECOND} }}", update=True, status=204)
         ask(port, SECOND, True)
         cli("dataset-checkpoint", primary)
@@ -124,7 +135,8 @@ def exercise(binary, python_root, root):
         assert a != b
         cli("dataset-backup", primary, stale, "--expect-version", a, status=4)
         assert not stale.exists()
-        backup(backup_b, b)
+        id_b = backup(backup_b, b)
+        assert id_b != id_a
         # This acknowledged edit belongs only to the live catalog: no third backup.
         assert not post(port, f"INSERT DATA {{ GRAPH <{GRAPH}> {{ {THIRD} }} }}", update=True, status=204)
         ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", True)
@@ -135,7 +147,15 @@ def exercise(binary, python_root, root):
     assert not primary.exists()
     untouched = {path: files(path) for path in (sealed, backup_a, backup_b)}
 
-    restore(backup_a, reader_a, first_rows)
+    # Both otherwise valid archives contain the same graph count. Do not
+    # substitute a mismatched archive even after the source is offline.
+    siblings = set(root.iterdir())
+    cli("dataset-backup-verify", backup_b, "--with-archive-id", "--expect-archive-id", id_b, status=1)
+    cli("dataset-restore", backup_b, rejected, "--expect-archive-id", "", status=1)
+    cli("dataset-backup-verify", backup_b, "--expect-archive-id", id_a, status=4)
+    cli("dataset-restore", backup_b, rejected, "--expect-archive-id", id_a, status=4)
+    assert set(root.iterdir()) == siblings
+    restore(backup_a, reader_a, first_rows, id_a)
     with service(binary, reader_a, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         ask(port, SECOND, False)
@@ -149,14 +169,17 @@ def exercise(binary, python_root, root):
         damaged = bytearray(payload.read_bytes())
         damaged[-1] ^= 1
         payload.write_bytes(damaged)
-        cli("dataset-backup-verify", corrupt, status=1)
-        cli("dataset-restore", corrupt, rejected, status=1)
+        cli("dataset-backup-verify", corrupt, "--expect-archive-id", id_b, status=1)
+        cli("dataset-restore", corrupt, rejected, "--expect-archive-id", id_b, status=1)
         assert not rejected.exists()
         cli("dataset-restore", backup_b, reader_a, status=1)
         assert files(reader_a) == a_before
         ask(port, SECOND, False)
 
-    restore(backup_b, reader_b, second_rows)
+    relocated = root / "relocated-b"
+    shutil.copytree(backup_b, relocated)
+    assert files(relocated) == files(backup_b)
+    restore(relocated, reader_b, second_rows, id_b)
     with service(binary, reader_b, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         ask(port, SECOND, True)
@@ -168,6 +191,8 @@ def exercise(binary, python_root, root):
     assert not primary.exists()
     print("Backup-only read takeover verified after primary stop: two versions, exact RDF, "
           "corrupt candidate refused and acknowledged post-backup write absent")
+    print("Installed backup archive ID pairs receipts with verified restores; "
+          "mismatched valid archives and damaged matching archives are refused")
 
 
 if __name__ == "__main__":

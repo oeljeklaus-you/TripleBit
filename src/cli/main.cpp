@@ -57,9 +57,10 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
-        << "  triplebit dataset-backup <dataset-dir> <new-backup-dir> [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-backup-verify <backup-dir>\n"
-        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir>\n"
+        << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
+           " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id|--expect-archive-id <id>]\n"
+        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
@@ -680,6 +681,12 @@ std::optional<std::string_view> catalog_receipt_options(int argc, char* argv[], 
     if (argc == first + 2 && std::string_view(argv[first]) == "--expect-version" && *argv[first + 1])
         return argv[first + 1];
     throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
+}
+
+std::string_view archive_id_expectation(int argc, char* argv[], int first) {
+    if (argc == first + 2 && std::string_view(argv[first]) == "--expect-archive-id" && *argv[first + 1])
+        return argv[first + 1];
+    throw std::invalid_argument("expected --expect-archive-id and a nonempty backup archive ID");
 }
 
 // Local graph maintenance accepts the same scope and optional pinned version.
@@ -1756,18 +1763,39 @@ int main(int argc, char** argv) {
             if (argc == 4) {
                 triplebit::DatasetStore::backup(argv[2], argv[3]);
             } else {
-                const auto expected = catalog_receipt_options(argc, argv, 4);
-                const auto backup = triplebit::DatasetStore::backup_versioned(argv[2], argv[3], expected);
-                // Emit a receipt only after the archive is published and synced.
+                const bool archive = std::string_view(argv[argc - 1]) == "--with-archive-id";
+                const int end = argc - (archive ? 1 : 0);
+                if (archive && end == 5)
+                    throw std::invalid_argument("--with-archive-id alone or after --expect-version <token>");
+                const auto expected = end == 4 ? std::optional<std::string_view>{}
+                                               : catalog_receipt_options(end, argv, 4);
+                const auto backup = triplebit::DatasetStore::backup_with_archive_id(argv[2], argv[3], expected);
+                // Emit the opt-in archive ID only after publication and sync.
                 std::cout << "{\"status\":\"backed_up\",\"source_version\":";
                 json_string(std::cout, backup.source_version);
+                if (archive) {
+                    std::cout << ",\"archive_id\":";
+                    json_string(std::cout, backup.archive_id);
+                }
                 std::cout << ",\"graphs\":" << backup.graphs << "}\n";
             }
-        } else if (command == "dataset-backup-verify" && argc == 3) {
-            const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
-            std::cout << "verified\t" << count << " graphs\n";
-        } else if (command == "dataset-restore" && argc == 4) {
-            triplebit::DatasetStore::restore(argv[2], argv[3]);
+        } else if (command == "dataset-backup-verify" && argc >= 3) {
+            if (argc == 3) {
+                const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
+                std::cout << "verified\t" << count << " graphs\n";
+            } else {
+                const auto expected = argc == 4 && std::string_view(argv[3]) == "--with-archive-id"
+                    ? std::optional<std::string_view>{}
+                    : std::optional<std::string_view>{archive_id_expectation(argc, argv, 3)};
+                const auto check = triplebit::DatasetStore::verify_backup_archive(argv[2], expected);
+                std::cout << "{\"status\":\"verified\",\"archive_id\":";
+                json_string(std::cout, check.archive_id);
+                std::cout << ",\"graphs\":" << check.graphs << "}\n";
+            }
+        } else if (command == "dataset-restore" && argc >= 4) {
+            if (argc == 4) triplebit::DatasetStore::restore(argv[2], argv[3]);
+            else triplebit::DatasetStore::restore_with_archive_id(
+                argv[2], argv[3], archive_id_expectation(argc, argv, 4));
         } else if ((command == "hybrid-search" && argc >= 6) || (command == "dataset-hybrid-search" && argc >= 7)) {
             const bool managed = command == "dataset-hybrid-search";
             const auto vector_arg = managed ? 5 : 4;
