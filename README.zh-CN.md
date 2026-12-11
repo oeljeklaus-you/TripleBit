@@ -1,13 +1,14 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.4.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.4.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[English](README.md) · [v0.5.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
 TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，也能探索路径和检索带来源、版本的证据。压缩存储、写前日志（WAL）和快照仍是权威数据。内存优先针对反复访问的图查询，不把 TripleBit 改成易失缓存或 KV 库，也不要求整库装进内存。
 
 - **数据库核心：** 嵌入式 C++、CLI、RDF 命名图、已记录范围的 SPARQL Query/Update、WAL 恢复，以及经过校验的备份与恢复。可信本机 HTTP 工作台、Python/Java SDK、部分 SHACL 和持久化全文/向量/混合检索各有[已验收范围与限制](docs/capability-evidence.md)。
-- **v0.4.0 内存预览：** 从同版本源码构建并手动开启，可加速默认图中单个谓词的最短路径查询。普通提交后无需重启或检查点即可更新索引，预热期间自动查磁盘，已受理的读保留旧版本。发行二进制不含该实验工具。见[启用说明](experiments/memory/README.md#resident-http-traversal-and-version-changes)和[端到端实测](docs/benchmarks/m1-resident-http.md)。
+- **v0.5.0 单机运维：** 可选本机凭据、私有授权决策审计、[Docker 源码预览](docs/container.md)及[独立目录备份恢复](docs/operations.md#managed-dataset-upgrade)。GitHub 提供 Linux CLI、Python wheel 和 Java SDK，不发布镜像。
+- **可选内存预览：** 从同版本源码构建并手动开启，支持一个指定图内、最多 8 个指定谓词组成的精确集合。预热或查询范围不匹配时走磁盘，已受理的读保留原版本。发行包不含该实验工具。见[启用说明](experiments/memory/README.md#resident-http-traversal-and-version-changes)和[端到端实测](docs/benchmarks/m1-resident-http.md)。
 - **早期引擎基准：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 
 项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。

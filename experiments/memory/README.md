@@ -47,7 +47,7 @@ keeps an index warm without changing the CLI's default storage path. The
 feature is off unless both worker and at least one predicate are configured. Build the
 worker from the same source tree as the Python service and start it on a small
 sample dataset. The release archive and SDK do not install the worker. The
-unreleased source also has an [explicit CMake install and disable workflow](../../docs/operations.md#optional-resident-helper-from-current-source-unreleased).
+v0.5.0 source also has an [explicit CMake install and disable workflow](../../docs/operations.md#optional-resident-helper-from-source).
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile \
@@ -91,7 +91,7 @@ predicate set in one selected graph.
 
 ### Select a named graph
 
-On current source (not v0.4.0), add `--memory-explorer-graph urn:inventory`
+On v0.5.0 or newer tagged source, add `--memory-explorer-graph urn:inventory`
 when starting the service to build the index for that graph **instead of**
 the default graph. In the workbench, choose the configured named graph and
 predicate. Direct API requests pass `graph=urn:inventory`. The same IRI may
@@ -103,7 +103,7 @@ still require the dataset version that issued them.
 
 当前源码可用 `--memory-explorer-graph urn:inventory` 选择一个命名图，替换默认图的
 内存索引。工作台仍须选中相同的图和谓词；跨图、其它图或其它谓词继续查磁盘。
-这不是 v0.4.0 发行版的新能力，也不代表支持多谓词内存查询。
+这项配置从 v0.5.0 源码提供。多谓词查询有单独的精确集合配置，见下文。
 
 ~~~sh
 make -j4 -f Makefile -f experiments/memory/Makefile build/memory_probe
@@ -135,7 +135,7 @@ fixture observed 20.6 MiB warm helper RSS and 41.4 MiB peak combined RSS at
 resource bound or a latency benchmark.
 
 
-### Select an exact predicate set (unreleased)
+### Select an exact predicate set
 
 Repeat `--memory-explorer-predicate` (up to eight distinct absolute IRIs) to
 index a set, for example `--memory-explorer-predicate urn:knows

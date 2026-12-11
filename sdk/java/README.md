@@ -1,17 +1,17 @@
 # TripleBit Java SDK
 
-A synchronous Java 17+ client for TripleBit HTTP API v1. Version 0.4.0 connects to TripleBit HTTP API v1. The integration test runs against writable and read-only managed services.
+A synchronous Java 17+ client for TripleBit HTTP API v1. The integration test runs against writable and read-only managed services.
 
 ## Install
 
-Download `triplebit-client-0.4.0.jar`, `triplebit-client-0.4.0.pom` and
-`SHA256SUMS` from the [v0.4.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.4.0).
+Download `triplebit-client-0.5.0.jar`, `triplebit-client-0.5.0.pom` and
+`SHA256SUMS` from the [v0.5.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0).
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.4.0.jar -DpomFile=triplebit-client-0.4.0.pom
+  -Dfile=triplebit-client-0.5.0.jar -DpomFile=triplebit-client-0.5.0.pom
 ```
 
 ### Install from source
@@ -22,7 +22,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 <dependency>
   <groupId>org.triplebit</groupId>
   <artifactId>triplebit-client</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
 </dependency>
 ```
 
@@ -71,8 +71,7 @@ The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeco
 
 ## Authenticate to a local service
 
-Build the SDK and service from the current source checkout. The published
-v0.4.0 bundle does not include this method. Start the service with the optional
+Use the v0.5.0 SDK and service. Start the service with the optional
 [`--auth-config` profile](../../docs/http.md#local-api-credentials).
 
 ```java
@@ -93,8 +92,7 @@ without credentials.
 
 ## Query with an explicit graph scope
 
-These overloads are available from the current source checkout, not the
-published v0.4.0 bundle. Use them with a managed service that supports
+Use these overloads with a managed service that supports
 [HTTP dataset selection](../../docs/http.md#protocol-v1).
 
 ```java
@@ -120,7 +118,7 @@ Updates and explain plans continue to use their existing methods.
 
 ## Discover registered graphs
 
-From the current sources, `listGraphs()` lists up to 50 entries from a managed
+`listGraphs()` lists up to 50 entries from a managed
 service without reading graph data. Pass 1 to 100 for a different page size.
 The returned names are raw IRIs suitable for `ReadDataset`, including empty
 registered graphs. The default graph is represented by `null` and appears first.
@@ -141,7 +139,7 @@ current at the time of that call.
 
 ## Multi-hop neighborhood discovery
 
-The current source SDK includes `neighborhood(node, options)` for managed
+The SDK includes `neighborhood(node, options)` for managed
 services with `GET /v1/neighborhood`. The result carries each original RDF
 edge, its hop, and the committed catalog version.
 
@@ -160,7 +158,7 @@ continue from a resource in that result. A blank-node label requires the
 version. On HTTP 409 `stale_dataset`, clear the old result and restart
 from an IRI; the client does not retry on a different version or switch
 to the one-hop endpoint. Set `allGraphs=true` for explicit cross-graph
-discovery. This method is not in the published v0.4.0 bundle.
+discovery.
 
 ## Integration test
 

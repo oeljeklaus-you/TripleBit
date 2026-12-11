@@ -285,7 +285,7 @@ headers, and does not change selector rules, Graph Store, or write permissions.
 The fixed BASE declaration counts toward the 1 MiB request budget. Without
 the option, the service supplies no BASE and behavior is unchanged.
 
-The current source Python SDK takes these selectors as keyword arguments
+The Python SDK takes these selectors as keyword arguments
 when talking to a managed endpoint with dataset selection support. Use a
 list or tuple of full IRI strings, without angle brackets:
 
@@ -341,7 +341,7 @@ CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.
 
 Responses include `X-TripleBit-API-Version: 1`. The Python and Java SDKs in
-v0.4.0 target API v1 and check it on successful responses. Future compatible
+v0.5.0 target API v1 and check it on successful responses. Future compatible
 versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable
@@ -550,7 +550,7 @@ for end-to-end p95 in seconds.
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Physical WAL directory file bytes, and number of transaction segment files at scrape time |
 
-### Experimental resident explorer metrics (unreleased)
+### Experimental resident explorer metrics
 
 The request series counts **admitted managed shortest-path** routing only.
 SPARQL, neighbors, errors before admission and scrapes do not increment it.

@@ -15,7 +15,7 @@ native library requirements.
 
 The optional memory-exploration worker is not in the Linux archive or installed
 by the Python wheel. Build it from the same release tag to try the
-[read-only preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.4.0/experiments/memory/README.md#resident-http-traversal-and-version-changes).
+[read-only preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.5.0/experiments/memory/README.md#resident-http-traversal-and-version-changes).
 
 ## Install and start
 
@@ -24,11 +24,11 @@ From their directory run:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.4.0
-tar xzf TripleBit-0.4.0-linux-x86_64.tar.gz -C triplebit-0.4.0
-cd triplebit-0.4.0
+mkdir triplebit-0.5.0
+tar xzf TripleBit-0.5.0-linux-x86_64.tar.gz -C triplebit-0.5.0
+cd triplebit-0.5.0
 python3 -m venv env
-env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.4.0-py3-none-any.whl
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.5.0-py3-none-any.whl
 mkdir -p data
 printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
@@ -40,7 +40,7 @@ RDF/XML and JSON-LD Graph Store support, install the same wheel with the
 `rdf` extra into a separate environment or enable it before deployment:
 
 ```sh
-env/bin/python -m pip install './triplebit_http-0.4.0-py3-none-any.whl[rdf]'
+env/bin/python -m pip install './triplebit_http-0.5.0-py3-none-any.whl[rdf]'
 ```
 
 Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`
@@ -92,9 +92,9 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
-For Docker-based single-node evaluation, use the [source container preview](container.md). It does not change the release archive or host access policies.
+For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.5.0/docs/container.md). It does not change the release archive or host access policies.
 
-### Optional resident helper from current source (unreleased)
+### Optional resident helper from source
 
 On Linux or macOS, use one exact checkout for the native CLI, Python service
 and worker. Build the installable preview into a separate prefix:
@@ -129,7 +129,7 @@ this source-install check is not cross-version rollback acceptance.
 
 Inspect `curl -fsS http://127.0.0.1:7878/v1/metrics` and the
 `X-TripleBit-Exploration-Backend` response header for a known, eligible
-shortest-path query. The [metric names](http.md#experimental-resident-explorer-metrics-unreleased)
+shortest-path query. The [metric names](http.md#experimental-resident-explorer-metrics)
 distinguish events from current state:
 
 | Observation | Operator action |

@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.4.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.4.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.5.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.5.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -16,11 +16,15 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   The optional trusted-loopback HTTP workbench, Python and Java SDKs,
   scoped SHACL, and persistent text/vector/hybrid retrieval have
   [documented limits](docs/capability-evidence.md).
-- **Optional memory preview in v0.4.0:** Build the experimental worker from
-  source to accelerate shortest paths for one predicate in the default graph.
-  The index refreshes after a commit without a restart or checkpoint. Queries
-  fall back to disk while it warms; admitted reads keep their original version.
-  The worker is not bundled in the release binaries.
+- **Single-node operations in v0.5.0:** Opt-in local credentials and private
+  authorization decision audit, [Docker from source](docs/container.md), and
+  [separate-target backup and restore](docs/operations.md#managed-dataset-upgrade).
+  Linux CLI, Python and Java downloads are on GitHub; no image is published.
+- **Optional memory preview:** Build the experimental worker from the same
+  tag. It handles shortest paths for one configured graph and an exact set of
+  up to eight predicates. Queries fall back to disk while it warms or when the
+  scope does not match; admitted reads keep their original version. The worker
+  is not bundled in the release binaries.
   [Enable the preview](experiments/memory/README.md#resident-http-traversal-and-version-changes)
   · [HTTP measurements](docs/benchmarks/m1-resident-http.md)
 - **Earlier engine benchmark:** On 10M patent citation edges, the

@@ -33,7 +33,7 @@ The final `PASS` line confirms the real browser and typed evidence client
 completed the same fixture including both deliberate stale errors.
 Linux CI runs it against the candidate's installed CLI, helper and Python
 package. For source installation, disable and recovery steps, see
-[operations](operations.md#optional-resident-helper-from-current-source-unreleased).
+[operations](operations.md#optional-resident-helper-from-source).
 
 简体中文：仅用合成装配数据。工作台验证两跳变一跳、旧结果清空；证据查询从原文引用
 r1，旧索引拒答，重建后引用 r2。停用内存助手后仍能读到最新内容。不调用模型，不连接

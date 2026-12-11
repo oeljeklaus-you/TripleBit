@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 0.5.0
+
+This single-node milestone adds opt-in local credentials and decision audit,
+a source-built container preview, and version-pinned graph exploration across
+the CLI, workbench and SDKs. The HTTP API stays at v1. The release ships the
+Linux x86-64 CLI, Python wheel and Java 17+ SDK; there is no published Docker
+image or bundled memory helper. This is not a shared or clustered service.
+
+- Attribute optional owner-only authorization decisions to distinct named
+  credentials, even when they share a role. Existing version 1 configuration
+  and audit records stay unchanged. A decision is not a transaction record.
+- Build an isolated single-node Docker preview from source. The default
+  process is non-root, loopback-only and read-only. The recovery guide opens
+  the restored directory explicitly rather than reopening the live store.
+- Verify migration from the published v0.4.0 CLI and wheel into a separate
+  target, and rehearse restoring a v0.4.0 backup in a fresh container volume.
+  Keep the original store and verified backup intact.
+- Add opt-in prepared vacuum: verify outside the exclusive phase and defer
+  without deleting files if the store is busy or the plan is stale.
+- Exercise all 34 pinned SPARQL Protocol request sequences (62 requests);
+  this does not imply full SPARQL or Graph Store conformance.
+- Offer loopback-only credentials in the Java 17+ SDK without following
+  redirects or the JVM proxy selector.
+
+中文：本版新增本机凭据、授权决策审计、单机 Docker 源码预览、独立目录升级恢复和多跳探索。
+Docker 镜像不公开分发，发行包不含常驻内存辅助进程；不提供共享权限或集群。
+
 - Let Python SDK callers explicitly supply a credential for one numeric
   loopback origin. Authenticated requests never follow redirects or use
   system proxies.
