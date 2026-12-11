@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -85,6 +86,69 @@ final class Results {
             continuation = new GraphCatalogCursor(version, next.longValue());
         }
         return new GraphCatalogPage(version, graphs, continuation);
+    }
+
+    static NeighborhoodResult neighborhood(byte[] body, String requestedRoot, NeighborhoodOptions options)
+            throws ServiceException {
+        var result = json(body, "neighborhood");
+        if (result == null || !result.isObject()) throw invalid("Expected a neighborhood object");
+        String root = result.path("root").textValue(), version = result.path("version").textValue();
+        var count = result.path("examined_edges");
+        var limited = result.path("truncated");
+        var edges = result.path("edges");
+        if (!requestedRoot.equals(root) || !GraphCatalogCursor.validVersion(version)
+                || (options.version() != null && !options.version().equals(version))
+                || !count.isIntegralNumber() || !count.canConvertToInt()
+                || count.intValue() < 0 || count.intValue() > options.maxEdges()
+                || !limited.isBoolean() || (limited.booleanValue() && count.intValue() != options.maxEdges())
+                || !edges.isArray() || edges.size() > count.intValue()) {
+            throw invalid("Invalid neighborhood scope or bounds");
+        }
+        Map<String, Integer> hops = new HashMap<>();
+        hops.put(root, 0);
+        int previousHop = 0;
+        List<NeighborhoodResult.Edge> discovered = new ArrayList<>(edges.size());
+        var utf8 = StandardCharsets.UTF_8.newEncoder();
+        for (var edge : edges) {
+            var graphNode = edge.path("graph");
+            String graph = graphNode.textValue();
+            if ((!graphNode.isNull() && (graph == null || !graph.startsWith("<") || !graph.endsWith(">")
+                    || !utf8.canEncode(graph))) || (!options.allGraphs() && !Objects.equals(graph, options.graph()))) {
+                throw invalid("Invalid neighborhood graph");
+            }
+            String subject = neighborhoodTerm(edge, "subject"), predicate = neighborhoodTerm(edge, "predicate");
+            String object = neighborhoodTerm(edge, "object"), neighbor = neighborhoodTerm(edge, "neighbor");
+            var sense = switch (edge.path("direction").asText("")) {
+                case "out" -> NeighborhoodOptions.Direction.OUT;
+                case "in" -> NeighborhoodOptions.Direction.IN;
+                default -> throw invalid("Invalid neighborhood direction");
+            };
+            var hop = edge.path("hop");
+            if ((options.direction() != NeighborhoodOptions.Direction.BOTH && options.direction() != sense)
+                    || (!options.predicates().isEmpty() && !options.predicates().contains(predicate))
+                    || !hop.isIntegralNumber() || !hop.canConvertToInt() || hop.intValue() < Math.max(1, previousHop)
+                    || hop.intValue() > options.maxHops()) {
+                throw invalid("Invalid neighborhood witness");
+            }
+            String parent = sense == NeighborhoodOptions.Direction.OUT ? subject : object;
+            String child = sense == NeighborhoodOptions.Direction.OUT ? object : subject;
+            if (!neighbor.equals(child) || !(parent.startsWith("<") || parent.startsWith("_:"))
+                    || !Integer.valueOf(hop.intValue() - 1).equals(hops.get(parent))
+                    || hops.putIfAbsent(neighbor, hop.intValue()) != null) {
+                throw invalid("Discontinuous neighborhood witness");
+            }
+            previousHop = hop.intValue();
+            discovered.add(new NeighborhoodResult.Edge(graph, subject, predicate, object, neighbor, sense, previousHop));
+        }
+        return new NeighborhoodResult(root, version, count.intValue(), limited.booleanValue(), discovered);
+    }
+
+    private static String neighborhoodTerm(JsonNode node, String field) throws ServiceException {
+        String term = node.path(field).textValue();
+        if (term == null || term.isEmpty() || term.indexOf(0) >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(term)) {
+            throw invalid("Invalid neighborhood RDF term");
+        }
+        return term;
     }
 
     static boolean ask(byte[] body) throws ServiceException {

@@ -98,6 +98,47 @@ class LiveServiceTest {
         }
     }
 
+    @Test void discoversVersionedNeighborhoodsOnRealManagedServices() throws Exception {
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        String named = "https://example.test/java-witness%2F+&name#北京";
+        writer.update("""
+                INSERT DATA {
+                  GRAPH <%s> { <urn:java-witness:a> <urn:java-witness:p> _:bridge }
+                  GRAPH <urn:java-witness:other> { _:bridge <urn:java-witness:q> "北京"@zh }
+                }
+                """.formatted(named));
+        var options = new NeighborhoodOptions(null, true, List.of("urn:java-witness:p", "urn:java-witness:q"),
+                NeighborhoodOptions.Direction.OUT, 2, 10, null);
+        String old = null;
+        for (String endpoint : List.of("triplebit.readonly", "triplebit.diskReadonly")) {
+            var reader = new TripleBitClient(URI.create(System.getProperty(endpoint)));
+            var result = reader.neighborhood("urn:java-witness:a", options);
+            old = result.version();
+            assertFalse(result.truncated(), endpoint);
+            assertEquals(2, result.examinedEdges(), endpoint);
+            assertEquals(List.of(1, 2), result.edges().stream().map(NeighborhoodResult.Edge::hop).toList(), endpoint);
+            String blank = result.edges().get(0).neighbor();
+            assertTrue(blank.startsWith("_:"), endpoint);
+            assertEquals("<" + named + ">", result.edges().get(0).graph(), endpoint);
+            var continued = reader.neighborhood(blank, options.withVersion(old));
+            assertEquals(old, continued.version(), endpoint);
+            assertEquals(List.of(new NeighborhoodResult.Edge("<urn:java-witness:other>", blank,
+                    "<urn:java-witness:q>", "\"北京\"@zh", "\"北京\"@zh", NeighborhoodOptions.Direction.OUT, 1)),
+                    continued.edges(), endpoint);
+            var narrow = new NeighborhoodOptions(named, false, List.of(), NeighborhoodOptions.Direction.OUT, 2, 10, old);
+            assertEquals(1, reader.neighborhood("urn:java-witness:a", narrow).edges().size(), endpoint);
+            var bound = new NeighborhoodOptions(null, true, List.of(), NeighborhoodOptions.Direction.OUT, 2, 1, old);
+            assertTrue(reader.neighborhood("urn:java-witness:a", bound).truncated(), endpoint);
+        }
+        writer.update("CREATE GRAPH <urn:java-witness:later>");
+        var reader = new TripleBitClient(URI.create(System.getProperty("triplebit.readonly")));
+        var stale = options.withVersion(old);
+        var error = assertThrows(ServiceException.class, () -> reader.neighborhood("urn:java-witness:a", stale));
+        assertEquals(409, error.status());
+        assertEquals("stale_dataset", error.code());
+        System.out.println("Java SDK versioned neighborhood with original edges and stale continuation passed");
+    }
+
     @Test void listsManagedGraphsAndScopesAQuery() throws Exception {
         var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
         var readers = List.of("triplebit.readonly", "triplebit.diskReadonly").stream()

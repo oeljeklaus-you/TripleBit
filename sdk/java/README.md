@@ -117,6 +117,29 @@ pages and start again without a cursor. The SDK does not silently restart the
 listing. The cursor pins the catalog only; a later SPARQL call uses the version
 current at the time of that call.
 
+## Multi-hop neighborhood discovery
+
+The current source SDK includes `neighborhood(node, options)` for managed
+services with `GET /v1/neighborhood`. The result carries each original RDF
+edge, its hop, and the committed catalog version.
+
+```java
+var options = new NeighborhoodOptions(
+        "urn:example:scene", false, List.of("urn:example:links"),
+        NeighborhoodOptions.Direction.OUT, 3, 200, null);
+var result = client.neighborhood("urn:example:start", options);
+for (var edge : result.edges()) {
+    System.out.printf("%d %s %s %s%n", edge.hop(), edge.subject(), edge.predicate(), edge.object());
+}
+```
+
+With the same filters, pass `options.withVersion(result.version())` to
+continue from a resource in that result. A blank-node label requires the
+version. On HTTP 409 `stale_dataset`, clear the old result and restart
+from an IRI; the client does not retry on a different version or switch
+to the one-hop endpoint. Set `allGraphs=true` for explicit cross-graph
+discovery. This method is not in the published v0.4.0 bundle.
+
 ## Integration test
 
 Run `python3 tests/java_sdk.py build/triplebit` with the CLI built, JDK 17+ and

@@ -332,6 +332,9 @@ retry without the requested version. Select `all_graphs=True` explicitly
 for a cross-graph traversal. The method requires a server with the
 neighborhood endpoint; it does not fall back to a one-hop read.
 
+For Java 17+, the [source SDK](../sdk/java/README.md#multi-hop-neighborhood-discovery)
+also exposes a typed, bounded neighborhood read.
+
 ### Local graph workbench
 
 Open `http://127.0.0.1:8080/workbench` while the loopback service is

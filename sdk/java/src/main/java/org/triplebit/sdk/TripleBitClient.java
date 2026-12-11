@@ -95,11 +95,42 @@ public final class TripleBitClient {
         }
         String route = "graphs?limit=" + limit;
         if (cursor != null) route += "&offset=" + cursor.offset() + "&version=" + cursor.version();
+        return Results.graphCatalog(boundedGet(route, "Graph catalog response"), limit, cursor);
+    }
+
+    /** Discover neighboring resources with an eight-hop, 200-edge default budget. */
+    public NeighborhoodResult neighborhood(String node) throws IOException, InterruptedException {
+        return neighborhood(node, NeighborhoodOptions.defaults());
+    }
+
+    /**
+     * Discover original witnesses from one committed catalog. Continue using its returned
+     * version; stale_dataset is reported to the caller instead of retrying on new data.
+     */
+    public NeighborhoodResult neighborhood(String node, NeighborhoodOptions options)
+            throws IOException, InterruptedException {
+        Objects.requireNonNull(options, "options");
+        String root = NeighborhoodOptions.root(node, options.version());
+        var params = new StringJoiner("&");
+        params.add("node=" + URLEncoder.encode(root, StandardCharsets.UTF_8))
+                .add("direction=" + options.direction().wire())
+                .add("max_hops=" + options.maxHops()).add("max_edges=" + options.maxEdges());
+        if (options.graph() != null) params.add("graph=" + URLEncoder.encode(options.graph(), StandardCharsets.UTF_8));
+        if (options.allGraphs()) params.add("scope=all");
+        if (options.version() != null) params.add("version=" + options.version());
+        for (String predicate : options.predicates()) {
+            params.add("predicate=" + URLEncoder.encode(predicate, StandardCharsets.UTF_8));
+        }
+        if (params.length() > 8192) throw new IllegalArgumentException("Neighborhood parameters exceed 8192 bytes");
+        return Results.neighborhood(boundedGet("neighborhood?" + params, "Neighborhood response"), root, options);
+    }
+
+    private byte[] boundedGet(String route, String description) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(base.resolve(route)).timeout(timeout)
                 .header("Accept", "application/json").GET().build();
         HttpResponse<byte[]> response;
         try {
-            response = http.send(request, info -> new CatalogBody(info.statusCode()));
+            response = http.send(request, info -> new CatalogBody(info.statusCode(), description));
         } catch (IOException failure) {
             // HttpClient can wrap an exception raised by the body subscriber.
             for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
@@ -107,7 +138,7 @@ public final class TripleBitClient {
             }
             throw failure;
         }
-        return Results.graphCatalog(checkedBody(response, "application/json"), limit, cursor);
+        return checkedBody(response, "application/json");
     }
 
     private static String scopedQuery(ReadDataset dataset) {

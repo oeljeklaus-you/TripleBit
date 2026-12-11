@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add typed multi-hop neighborhood discovery to the Java SDK, preserving
+  the read version and original RDF witness edges.
+
 - Add Python SDK `Client.neighborhood()` with typed RDF witnesses and
   same-version continuation.
 
