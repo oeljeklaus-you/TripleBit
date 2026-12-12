@@ -88,6 +88,10 @@ if(BUILD_TESTING)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
+        add_test(NAME local_recovery_report_json
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_read_handoff_report.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(local_recovery_report_json PROPERTIES TIMEOUT 120)
         triplebit_memory_tool(memory_probe experiments/memory/probe.cpp)
         foreach(script IN ITEMS http_worker_test version_switch_test named_graph_test predicate_subset_test metrics_test)
             add_test(NAME memory_${script}
