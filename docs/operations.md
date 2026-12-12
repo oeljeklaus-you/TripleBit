@@ -805,6 +805,18 @@ deletion are not allowed in this mode. In C++, call
 `DatasetStore::begin_graph_edits` and use `apply` with a separate transaction
 per writer. Use normal `BEGIN` for query-dependent and SPARQL transactions.
 
+To require an exact **local** starting catalog, obtain its `version` from
+`triplebit dataset-verify data --with-version` and run
+`triplebit dataset-transaction data edits.txn --expect-version TOKEN`.
+This option is only for `BEGIN GRAPH EDITS`. A mismatch stops the transaction
+with exit status 4 before any edit file is opened. The commit checks the
+same version again under the writer lock: a concurrent commit to another
+graph or a checkpoint can also cause exit 4, even for an empty batch. No
+part of the rejected batch is published. Inspect the new version before
+deciding whether to retry. In C++, use `DatasetStore::begin_graph_edits_at`.
+Tokens belong to the local catalog: do not substitute a source catalog's
+token after restoring its backup. This is not a replication cursor.
+
 For large graphs, pass `--graph-memory-mib 64` to `dataset-transaction` for
 this script form, or pass a nonzero byte budget to `begin_graph_edits`.
 Each touched graph uses its disk index rather than materializing the base.

@@ -3010,6 +3010,7 @@ struct DatasetStore::Transaction::State {
     detail::GraphOwners retired;
     bool graph_edits = false;
     std::size_t graph_workspace = 0;
+    bool require_expected_version = false;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -3981,15 +3982,26 @@ DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem:
     return begin_with_mode(directory, true, graph_workspace);
 }
 
+DatasetStore::Transaction DatasetStore::begin_graph_edits_at(const std::filesystem::path& directory,
+                                                               std::string_view expected_version,
+                                                               std::size_t graph_workspace) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    return begin_with_mode(directory, true, graph_workspace, expected_version);
+}
+
 DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
-                                                          std::size_t graph_workspace) {
+                                                          std::size_t graph_workspace,
+                                                          std::optional<std::string_view> expected_version) {
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed before graph edits began");
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits, graph_workspace}));
+        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
+                           expected_version.has_value()}));
 }
 
 DatasetStore::Transaction::Transaction(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -4284,7 +4296,7 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
 }
 
 Store::UpdateResult DatasetStore::Transaction::commit() {
-    return commit_impl(false);
+    return commit_impl(state_ && state_->require_expected_version);
 }
 
 Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view data_graph,
@@ -4349,6 +4361,10 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     if (probe) probe(ManagedWritePhase::AcquiredLock, 0);
     auto current = detail::read_pinned_dataset(state->root, state->reader);
     if (current.id != state->head.id) {
+        // A caller that supplied an exact version opted out of the disjoint
+        // graph merge below, even if its batch has no effective changes.
+        if (state->require_expected_version)
+            throw StaleDatasetVersion("dataset changed before graph edits could commit");
         if (require_current_catalog || !state->graph_edits)
             throw std::runtime_error("dataset transaction conflict: head changed after begin");
         // Raw edits cannot observe other graphs. Compare the full committed

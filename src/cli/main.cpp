@@ -52,6 +52,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token>]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
@@ -479,6 +480,7 @@ struct ManagedWriteOptions {
     std::chrono::milliseconds timeout{};
     std::size_t graph_workspace = 0;
     std::optional<std::pair<std::string, std::string>> validation;
+    std::optional<std::string_view> expected_version;
 };
 
 ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
@@ -497,6 +499,12 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
             options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
             i += 2;
+        } else if (transaction && option == "--expect-version") {
+            if (options.expected_version || i + 1 >= argc || std::string_view(argv[i + 1]).empty() ||
+                std::string_view(argv[i + 1]).starts_with("--"))
+                throw std::invalid_argument("--expect-version requires one nonempty dataset version");
+            options.expected_version = argv[i + 1];
+            i += 2;
         } else if (transaction && option == "--graph-memory-mib" && i + 1 < argc && options.graph_workspace == 0) {
             constexpr auto mib_bytes = std::size_t{1024 * 1024};
             options.graph_workspace = mib_bytes * number_option(argv[i + 1],
@@ -504,7 +512,7 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             i += 2;
         } else {
             throw std::invalid_argument(transaction ?
-                "expected --load-source, --timeout-ms, --graph-memory-mib or --validate DEFAULT|<data-iri> <shapes-iri>"
+                "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version or --validate DEFAULT|<data-iri> <shapes-iri>"
                 : "expected --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
@@ -1138,8 +1146,14 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
                     throw std::invalid_argument("--validate requires BEGIN, not BEGIN GRAPH EDITS");
                 if (options.graph_workspace && !graph_edits)
                     throw std::invalid_argument("--graph-memory-mib requires BEGIN GRAPH EDITS");
-                active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path, options.graph_workspace) :
-                                             triplebit::DatasetStore::begin(path));
+                if (options.expected_version) {
+                    if (!graph_edits) throw std::invalid_argument("--expect-version requires BEGIN GRAPH EDITS");
+                    active.emplace(triplebit::DatasetStore::begin_graph_edits_at(
+                        path, *options.expected_version, options.graph_workspace));
+                } else {
+                    active.emplace(graph_edits ? triplebit::DatasetStore::begin_graph_edits(path, options.graph_workspace) :
+                                                 triplebit::DatasetStore::begin(path));
+                }
                 continue;
             }
             if (text == "COMMIT" || text == "ROLLBACK") {
@@ -1180,6 +1194,8 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
                     if (!std::cout) throw std::runtime_error("output write failed");
                 }
             });
+        } catch (const triplebit::StaleDatasetVersion&) {
+            throw; // Keep the explicit precondition failure's exit status.
         } catch (const std::exception& error) {
             throw std::runtime_error("transaction script line " + std::to_string(line_number) + ": " + error.what());
         }

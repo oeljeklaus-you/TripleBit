@@ -787,13 +787,19 @@ public:
     // A nonzero workspace opens each edited graph through its disk index
     // under that per-graph workspace instead of loading the base into memory.
     static Transaction begin_graph_edits(const std::filesystem::path& directory, std::size_t graph_workspace = 0);
+    // Strict local precondition: reject a different catalog before opening a
+    // graph and recheck under the writer lock, even when no triples change.
+    // Both checks throw StaleDatasetVersion; the token is not portable.
+    static Transaction begin_graph_edits_at(const std::filesystem::path& directory, std::string_view expected_version,
+                                            std::size_t graph_workspace = 0);
 
 private:
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
-                                       std::size_t graph_workspace = 0);
+                                       std::size_t graph_workspace = 0,
+                                       std::optional<std::string_view> expected_version = {});
 };
 
 class DatasetStore::Transaction {

@@ -1822,6 +1822,62 @@ void managed_parallel_graph_edits() {
         DatasetStore::verify(path) == 3, "reopened catalog contains both acknowledged writes after interrupted publication");
 }
 
+void managed_version_guarded_graph_edits() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::StaleDatasetVersion;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:target>", Store{});
+    initial.add_graph("<urn:other>", Store{});
+    DatasetStore::create(root, initial);
+    const auto version = DatasetStore::committed_version(root);
+    const auto insert = [](auto& tx, std::string_view graph, const char* triples) {
+        std::istringstream input(triples);
+        return tx.apply(graph, input, Store::Edit::Insert);
+    };
+    const auto entries = [&] {
+        std::set<std::filesystem::path> names;
+        for (const auto& item : std::filesystem::directory_iterator(root))
+            names.insert(item.path().filename());
+        return names;
+    };
+
+    auto strict = DatasetStore::begin_graph_edits_at(root, version, 1024 * 1024);
+    require(insert(strict, "", "<urn:default> <urn:p> <urn:o> .") == 1 &&
+            insert(strict, "<urn:target>", "<urn:named> <urn:p> <urn:o> .") == 1, "stage writes to two graphs");
+    auto unrelated = DatasetStore::begin_graph_edits(root);
+    insert(unrelated, "<urn:other>", "<urn:winner> <urn:p> <urn:o> .");
+    require(unrelated.commit().inserted == 1, "a disjoint writer commits while the guarded batch is pinned");
+    const auto head = read(root / "HEAD");
+    const auto files = entries();
+    require_error<StaleDatasetVersion>([&] { strict.commit(); }, "guard checks the whole catalog, not just touched graphs");
+    require(read(root / "HEAD") == head && entries() == files && DatasetStore::verify(root) == 3,
+            "stale guard leaves the catalog and directory unchanged, including staged WAL cleanup");
+    {
+        const auto result = DatasetStore::open(root);
+        require(!result.ask(parse("ASK { <urn:default> <urn:p> <urn:o> }")) &&
+                !result.ask(parse("ASK { GRAPH <urn:target> { <urn:named> <urn:p> <urn:o> } }")) &&
+                result.ask(parse("ASK { GRAPH <urn:other> { <urn:winner> <urn:p> <urn:o> } }")),
+                "no partial graph changes and the other write is durable");
+    }
+    require_error<StaleDatasetVersion>([&] { DatasetStore::begin_graph_edits_at(root, version); },
+                                       "old guard also fails at begin");
+    const auto before_checkpoint = DatasetStore::committed_version(root);
+    auto noop = DatasetStore::begin_graph_edits_at(root, before_checkpoint);
+    require(DatasetStore::checkpoint(root) > 0 && DatasetStore::committed_version(root) != before_checkpoint,
+            "checkpoint moves the local catalog version without changing RDF");
+    const auto checkpoint_head = read(root / "HEAD");
+    require_error<StaleDatasetVersion>([&] { noop.commit(); }, "even an empty guarded batch checks under the lock");
+    auto current_noop = DatasetStore::begin_graph_edits_at(root, DatasetStore::committed_version(root));
+    const auto result = current_noop.commit();
+    require(result.inserted == 0 && result.deleted == 0 && read(root / "HEAD") == checkpoint_head,
+            "a matching no-op succeeds without publishing another version");
+    std::cout << "Managed version guard rejects disjoint commits and checkpoint-stale no-ops\n";
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -5674,6 +5730,7 @@ int main(int argc, char** argv) {
         managed_dataset_load();
         managed_dataset_transactions();
         managed_parallel_graph_edits();
+        managed_version_guarded_graph_edits();
         managed_dataset_sparql_updates();
         managed_protocol_update_scope();
         managed_update_sources();

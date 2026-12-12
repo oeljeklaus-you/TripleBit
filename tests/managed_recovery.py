@@ -57,8 +57,63 @@ def prepared_vacuum_cli(binary, directory):
     print("Installed prepared vacuum defers for readers and preserves the active WAL")
 
 
+def guarded_graph_edits(binary, work):
+    directory = work / "guarded-edits"
+    backup, restored = work / "guard-backup", work / "guard-restored"
+
+    def run(*args, script=None, status=0):
+        result = subprocess.run(
+            [binary, *args], cwd=work, input=script, encoding="utf-8",
+            capture_output=True, timeout=30,
+        )
+        assert result.returncode == status, (args, result)
+        return result
+
+    def current(path):
+        return json.loads(run("dataset-verify", path, "--with-version").stdout)["version"]
+
+    run("dataset-create", directory)
+    run("dataset-update", directory, "-", script="CREATE GRAPH <urn:g>")
+    initial = current(directory)
+    run("dataset-backup", directory, backup)
+    run("dataset-restore", backup, restored)
+    foreign = current(restored)
+    assert foreign != initial
+    (work / "default.nt").write_text("<urn:default> <urn:p> <urn:o> .\n", encoding="utf-8")
+    (work / "named.nt").write_text("<urn:named> <urn:p> <urn:o> .\n", encoding="utf-8")
+    edits = "BEGIN GRAPH EDITS\nINSERT DEFAULT default.nt\nINSERT <urn:g> named.nt\nCOMMIT\n"
+    cmd = ("dataset-transaction", directory, "-")
+    before = fingerprint(directory)
+    # Use a missing payload to prove the foreign token is rejected before
+    # opening any edit file, even though the restored catalog has identical RDF.
+    foreign_result = run(*cmd, "--expect-version", foreign, status=4,
+                         script=edits.replace("default.nt", "missing.nt"))
+    assert not foreign_result.stdout and "dataset changed before graph edits began" in foreign_result.stderr
+    assert fingerprint(directory) == before
+    run(*cmd, "--expect-version", status=1, script=edits)
+    run(*cmd, "--expect-version", "", status=1, script=edits)
+    run(*cmd, "--expect-version", initial, "--expect-version", initial, status=1, script=edits)
+    normal = run(*cmd, "--expect-version", initial, status=1, script="BEGIN\nCOMMIT\n")
+    assert "--expect-version requires BEGIN GRAPH EDITS" in normal.stderr
+    run("dataset-update", directory, "-", "--expect-version", initial, status=1, script="CLEAR ALL")
+    assert fingerprint(directory) == before
+
+    applied = run(*cmd, "--expect-version", initial, "--graph-memory-mib", "1", script=edits)
+    assert not applied.stdout and "inserted 2 triples" in applied.stderr
+    published = current(directory)
+    assert published != initial
+    expected = ["<urn:default> <urn:p> <urn:o> .", "<urn:named> <urn:p> <urn:o> <urn:g> ."]
+    assert sorted(run("dataset-export", directory, "nquads").stdout.splitlines()) == expected
+    after = fingerprint(directory)
+    stale = run(*cmd, "--expect-version", initial, status=4, script=edits)
+    assert not stale.stdout and "committed:" not in stale.stderr
+    assert fingerprint(directory) == after and current(directory) == published
+    print("Installed graph edits enforce the expected local catalog version without partial publication")
+
+
 def exercise(binary, work):
     prepared_vacuum_cli(binary, work / "prepared-vacuum")
+    guarded_graph_edits(binary, work)
     source, backup, restored = (work / p for p in ("managed", "backup", "restored"))
 
     def cli(*args, data=None, failure=None, limit=False):
