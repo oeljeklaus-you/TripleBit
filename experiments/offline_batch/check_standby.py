@@ -10,6 +10,7 @@ from build import read_snapshot
 from receive import StaleCatalog, read_position
 from record import JOURNAL_MAX_NAME, MAX_EVENTS, journal, pinned_graphs
 from verify import DIGEST, LABEL, iri, matches, require
+from verify_cut import make_cut
 
 
 def check_standby(args):
@@ -56,6 +57,8 @@ def check_standby(args):
     report["business_data_checked"] = True
     if left != right:
         return dict(report, status="different", reason="business_data_differ"), 1
+    if args.emit_cut:
+        return make_cut(args, right), 0
     return dict(report, status="aligned", business_graphs=len(left),
                 business_triples=sum(len(rows) for rows in left.values())), 0
 
@@ -66,6 +69,7 @@ def main():
                    "expect-target-version", "expect-stream", "expect-archive", "expect-digest"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--expect-sequence", type=int, required=True)
+    parser.add_argument("--emit-cut", action="store_true", help="emit a retained cut only after equality is verified")
     args = parser.parse_args()
     if (not iri(args.journal_graph) or len(args.journal_graph) > JOURNAL_MAX_NAME or
             not iri(args.cursor_graph) or args.journal_graph == args.cursor_graph or
@@ -81,7 +85,13 @@ def main():
     except (ValueError, OSError, RuntimeError) as error:
         print(f"offline standby check: {error}", file=sys.stderr)
         return 1
-    print(json.dumps(report, sort_keys=True))
+    if args.emit_cut:
+        if status:
+            print(f"offline standby check: no cut emitted ({report.get('reason', report['status'])})", file=sys.stderr)
+        else:
+            sys.stdout.buffer.write(report)
+    else:
+        print(json.dumps(report, sort_keys=True))
     return status
 
 

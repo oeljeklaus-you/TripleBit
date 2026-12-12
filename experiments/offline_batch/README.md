@@ -346,20 +346,34 @@ to the unchanged source.
 
 ### Read a retained cut when the source path is unavailable
 
-While the source is still usable, record the independently checked source
-position and digest, archive ID, and **the exact local version of the
-target** that passed `check_standby.py`. An operator must retain this
-evidence separately. It identifies what was replayed and last checked;
-it is not evidence that later acknowledged commits reached the target.
+While the source is still usable, rerun the aligned check above with
+`--emit-cut` and redirect its output to `retained-cut.json`.
+The option emits a cut only when both pinned catalogs are aligned and
+all business graphs and rows compared equal. The normal report is
+unchanged without it. The cut records both catalog versions, the exact
+position, the business graph roster (including empty graphs), and a
+SHA-256 over canonical business graph names and rows, not the rows
+themselves. The namespace and shape are only for this bounded experiment.
 
-If the source is unavailable, verify the retained copy with
-`dataset-verify --expect-version` and inspect its marker at that same
-target version. If either differs or cannot be checked, do not serve it
-as the retained cut, even if the marker alone looks familiar. In this
-fixture there are no concurrent writers during verification or use.
-Serve only that checked version's data with the existing read-only
-loopback service, and describe it as of the retained cut, not current.
-There is no fresh comparison to the unavailable source.
+Separately retain the SHA-256 of the exact issued bytes, including the
+final newline, while the source and comparison are trusted. Do not take
+the expected hash from the file being verified, or calculate it from
+that copy after the source is unavailable. A detached hash checks
+integrity against what the operator retained; it is not a signature.
+
+```sh
+python3 -I experiments/offline_batch/verify_cut.py \
+  --triplebit ./build/triplebit --target ./disposable-copy \
+  --expect-cut-sha256 "$trusted_cut_sha256" < retained-cut.json
+```
+
+The verifier validates the input before opening a catalog, then matches
+the target's pinned version, marker, graph roster and actual business
+data. It never opens the source, writes to a store, or starts any
+service. If it cannot verify the copy, do not serve it as the retained
+cut, even if its marker looks familiar. In this fixture there are no
+concurrent writers. Describe the results as of the retained cut, not as
+current data; there is no fresh comparison to the unavailable source.
 
 The same `offline_read_handoff.py` drill also moves the disposable
 source directory away from its original path. Two previously transferred

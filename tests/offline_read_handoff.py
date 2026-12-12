@@ -1,5 +1,6 @@
 """Rehearse a local read handoff after restoring and replaying post-backup changes."""
 from contextlib import ExitStack
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -99,11 +100,12 @@ def exercise(cli, python_root, work):
                                               f'{{ {POSITION} "{STREAM}:{archive}:0:genesis" . }} }}').encode())
         return version(path)
 
-    def check(path, target_pin, status=0):
+    def check(path, target_pin, status=0, *, emit=False):
+        mode = ["--emit-cut"] if emit else []
         return script("check_standby.py", "--source", source, "--target", path,
                       "--journal-graph", JOURNAL, "--cursor-graph", CURSOR, *trust,
                       "--expect-source-version", source_pin, "--expect-target-version", target_pin,
-                      "--expect-sequence", "2", "--expect-digest", two["sha256"], status=status)
+                      "--expect-sequence", "2", "--expect-digest", two["sha256"], *mode, status=status)
 
     def replay(path, target_pin):
         result = json.loads(script("catch_up.py", "--target", path, "--cursor-graph", CURSOR, *trust,
@@ -118,6 +120,7 @@ def exercise(cli, python_root, work):
     behind = json.loads(check(target, initial, status=3).stdout)
     assert behind["status"] == "behind" and not behind["business_data_checked"] and behind["target_sequence"] == 0
     assert fingerprint(target) == frozen_initial
+    assert not check(target, initial, status=3, emit=True).stdout
     # A matching marker alone must not justify this test's endpoint switch.
     other_pin = replay(different, restore(different))
     db("dataset-update", different, "-", data=(f"DELETE DATA {{ GRAPH <{NAMED}> {{ {triple(new[1])} }} }}; "
@@ -128,6 +131,7 @@ def exercise(cli, python_root, work):
     mismatch = json.loads(check(different, bad_pin, status=1).stdout)
     assert mismatch["reason"] == "business_data_differ" and mismatch["target_sequence"] == 2
     assert fingerprint(different) == frozen_different
+    assert not check(different, bad_pin, status=1, emit=True).stdout
 
     target_pin = replay(target, initial)
     assert not check(target, initial, status=4).stdout
@@ -160,12 +164,14 @@ def exercise(cli, python_root, work):
     assert fingerprint(target) == frozen_target and fingerprint(different) == frozen_different
     print("Offline read handoff serves acknowledged post-backup edits and withdraws to the unchanged source")
 
-    # Retain the independently checked cut before the source moves on.
-    # This JSON is fixture evidence, not a portable signed receipt or API.
+    # Generate the real cut while source is still available; keep its hash
+    # in the fixture's independent state, not from the saved input at check.
     cut_path = work / "verified-replay-cut.json"
-    cut_path.write_bytes(wire({"comparison": aligned, "archive": archive, "stream": STREAM,
-                               "sequence": two["sequence"], "digest": two["sha256"]}))
-    frozen_cut = cut_path.read_bytes()
+    frozen_cut = check(target, target_pin, emit=True).stdout
+    assert frozen_cut == check(target, target_pin, emit=True).stdout and len(frozen_cut) <= 8192
+    assert b"acknowledged-default" not in frozen_cut and b"acknowledged-named" not in frozen_cut
+    cut_path.write_bytes(frozen_cut)
+    trusted_cut = hashlib.sha256(frozen_cut).hexdigest()
     late = row("after-cut", "acknowledged-but-not-transferred")
     three = seal({"format": "triplebit-offline-ground-v1", "stream": STREAM, "archive": archive,
                   "sequence": 3, "previous": two["sha256"], "graphs": [block(NAMED, [], [late])]})
@@ -185,33 +191,53 @@ def exercise(cli, python_root, work):
     assert not source.exists() and primary.poll() is not None and returned_reader.poll() is not None
 
     cut = json.loads(cut_path.read_bytes())
-    retained_pin = cut["comparison"]["target_version"]
-    assert retained_pin == target_pin
+    retained_pin = cut["target_version"]
+    assert cut["format"] == "triplebit-offline-retained-cut-v1"
+    assert retained_pin == target_pin and cut["source_version"] == source_pin
+    assert cut["graph_names"] == [None, NAMED, EMPTY] and cut["cursor_graph"] == CURSOR
     position_row = f'{POSITION} "{cut["stream"]}:{cut["archive"]}:{cut["sequence"]}:{cut["digest"]}" .\n'
 
-    def require_cut(path, status=0):
-        result = run([cli, "dataset-verify", path, "--expect-version", retained_pin], status=status)
+    def require_cut(path, status=0, *, raw=None, trusted=trusted_cut, error=None):
+        result = script("verify_cut.py", "--target", path, "--expect-cut-sha256", trusted,
+                        data=cut_path.read_bytes() if raw is None else raw, status=status)
         if status:
-            assert not result.stdout and result.stderr, result
+            assert not result.stdout and error.encode() in result.stderr, result
             return
-        assert json.loads(result.stdout) == {"status": "verified", "scope": "dataset",
-                                             "version": retained_pin, "graphs": 4}
-        check_roster(retained_pin, path, CURSOR)
-        assert db("dataset-export", path, "turtle", "--graph", CURSOR,
-                  "--expect-version", retained_pin).decode() == position_row
+        assert json.loads(result.stdout) == {"status": "verified_cut", "source_version_at_cut": source_pin,
+                                             "target_version": retained_pin, "sequence": 2,
+                                             "digest": two["sha256"], "business_graphs": 3, "business_triples": 2}
+
+    def check_mutated(path, raw, error):
+        require_cut(path, 1, raw=raw, trusted=hashlib.sha256(raw).hexdigest(), error=error)
+
+    missing_target = work / "must-not-open-nonexistent-target"
+    # These malformed documents must be found before resolving a target path.
+    require_cut(missing_target, 2, trusted="", error="invalid independently trusted")
+    require_cut(missing_target, 1, raw=frozen_cut[:-1] + b" ", error="independently trusted SHA-256")
+    require_cut(missing_target, 1, raw=b" " * 8193, error="size bound")
+    check_mutated(missing_target, b'{"format":0,"format":1}\n', "duplicate JSON key")
+    check_mutated(missing_target, wire({**cut, "unexpected": True}) + b"\n", "canonical v1 retained cut")
+    check_mutated(missing_target, wire({**cut, "sequence": True}) + b"\n", "invalid retained cut version")
+    check_mutated(target, wire({**cut, "digest": "f" * 64}) + b"\n", "retained cut marker differs")
 
     # Copy the already verified target, make a real business edit without
     # touching its marker, and prove its previous check cannot authorize it.
     changed = work / "changed-after-verification"
     shutil.copytree(target, changed)
     require_cut(changed)
-    db("dataset-update", changed, "-", data=f"INSERT DATA {{ {triple(old[0])} }}".encode())
+    db("dataset-update", changed, "-", data=(f"DELETE DATA {{ {triple(new[0])} }}; "
+                                             f"INSERT DATA {{ {triple(old[0])} }}").encode())
     changed_pin = version(changed)
     assert changed_pin != retained_pin
     assert db("dataset-export", changed, "turtle", "--graph", CURSOR,
               "--expect-version", changed_pin).decode() == position_row
     changed_state = fingerprint(changed)
-    require_cut(changed, status=4)
+    require_cut(changed, status=4, error="local catalog version is stale")
+    # A fixture can independently name the newer pin to exercise the
+    # digest check. A real operator never updates a trusted cut this way.
+    check_mutated(changed, wire({**cut, "target_version": changed_pin}) + b"\n", "retained cut business data differs")
+    stale_roster = {**cut, "graph_names": [None, NAMED]}
+    check_mutated(target, wire(stale_roster) + b"\n", "retained cut business graph roster differs")
 
     # No fresh comparison to the missing source. Only the exact separately
     # checked copy is eligible to serve this historical cut.
@@ -231,6 +257,7 @@ def exercise(cli, python_root, work):
     assert fingerprint(archive_dir) == frozen_archive and fingerprint(target) == frozen_target
     assert fingerprint(changed) == changed_state and cut_path.read_bytes() == frozen_cut
     print("Offline read recovery serves the verified replay cut without the source path or later untransferred edits")
+    print("Offline retained cut verifies independent bytes, position and business data without the source")
 
 
 if __name__ == "__main__":
