@@ -53,6 +53,35 @@ verification procedure, exactly-once delivery, or an application tool.
 
 Run the verifier fixtures with `python3 tests/offline_batch_verify.py`.
 
+## Build the first batch from two small backups
+
+`build.py` checks two different independently supplied archive IDs, then
+restores both archives into a private temporary directory. It compares
+ground triples at pinned versions and writes the deterministic net
+batch (sequence 1, no predecessor) to stdout. Its archive field names
+the older, verified starting point.
+
+```sh
+python3 -I experiments/offline_batch/build.py \
+  --triplebit ./build/triplebit --before ./older-backup --before-id "$old_id" \
+  --after ./newer-backup --after-id "$new_id" --stream stream-A > batch.json
+```
+
+Supply the right archive order yourself: matching IDs prove neither
+lineage nor chronology. The net difference does not preserve intermediate
+commits. Each archive must be a flat directory of at most 64 regular
+files and 16 MiB, with a snapshot of at most 1,024 triples; tool replies
+are bounded. Both archives must have exactly the same graph names and
+only supported ground terms (including unchanged data). Empty differences
+and batches outside the envelope limits are rejected. The originals are
+not changed; only the temporary restores are written. Use trusted local
+files, not archives being changed concurrently or production workload
+sizes. A failed build yields no valid batch; check the exit status.
+
+See `python3 tests/offline_batch_build.py build/triplebit` for a generated,
+verified batch applied to a separate restore and compared with the newer
+archive's RDF.
+
 ## Apply one verified batch to a disposable catalog
 
 `receive.py` is a **separate**, source-only write experiment. Stop all

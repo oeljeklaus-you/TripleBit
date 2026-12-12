@@ -102,7 +102,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    不能当作可移植的重放游标。[两代备份净变更演练](operations.md#rehearse-net-edits-between-two-backups)
    仅验证同一图名集合且无空白节点的离线样例。[应用自有位点演练](operations.md#rehearse-an-application-owned-receiving-marker)
    验证本机原子提交及丢回执。[只读批次校验实验](../experiments/offline_batch/README.md)只核对封装，
-   本身不写库。另有源码级接收实验可往预先准备的临时库应用一批；不提供引擎游标、传输或自动切换。
+   本身不写库。源码实验也可从两份已验小型备份生成首批净变更，应用到预先准备的临时库；
+   不保存逐笔事务，不提供引擎游标、传输或自动切换。
 
 ## 交付顺序与历史连续性
 

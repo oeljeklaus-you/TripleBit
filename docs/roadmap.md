@@ -195,7 +195,9 @@ or grant access to production systems.
    verifies one offline, ground-only case. An [application-owned marker drill](operations.md#rehearse-an-application-owned-receiving-marker)
    tests atomic receiving and a lost receipt locally. The [read-only batch verifier](../experiments/offline_batch/README.md)
    checks an experimental envelope. The separate source-only receiver applies one trusted batch to a
-   prepared disposable catalog; no engine-managed cursor, transport, or automatic failover is provided.
+   prepared disposable catalog. A matching source-only builder generates the first net batch from
+   two verified small backups, not a history of their individual commits. No engine-managed cursor,
+   transport, or automatic failover is provided.
 
 ## Delivery order and historical continuity
 
