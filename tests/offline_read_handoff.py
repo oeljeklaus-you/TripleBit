@@ -1,0 +1,167 @@
+"""Rehearse a local read handoff after restoring and replaying post-backup changes."""
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from backup_read_takeover import ask, post, service
+from offline_replay_resume import (CURSOR, EMPTY, EXPERIMENT, JOURNAL, NAMED, POSITION, STREAM,
+                                   block, fingerprint, row, seal, triple, wire)
+
+
+def exercise(cli, python_root, work):
+    source, archive_dir, target, different = (work / name for name in ("source", "archive", "target", "different"))
+
+    def run(argv, *, data=None, status=0):
+        result = subprocess.run(argv, cwd=work, input=data, capture_output=True, timeout=40)
+        assert result.returncode == status, (argv, result)
+        return result
+
+    def db(*args, **opts):
+        return run([cli, *args], **opts).stdout
+
+    def script(name, *args, **opts):
+        return run([sys.executable, "-I", EXPERIMENT / name, "--triplebit", cli, *args], **opts)
+
+    def catalog(path, pin=None):
+        guard = ["--expect-version", pin] if pin is not None else []
+        return json.loads(db("dataset-list", path, "--json", "--limit", "16", *guard))
+
+    def version(path):
+        return catalog(path)["version"]
+
+    def check_roster(pin, path, meta):
+        listing = catalog(path, pin)
+        assert listing["version"] == pin and listing["next_offset"] is None
+        assert set(listing["graphs"]) == {None, NAMED, EMPTY, meta}
+        assert db("dataset-export", path, "turtle", "--graph", EMPTY, "--expect-version", pin) == b""
+
+    def read_http(port, values):
+        selected = []
+        for name, subject, expected in zip((None, NAMED), ("default", "named"), values):
+            pattern = f"<urn:fixture:{subject}> <urn:fixture:p> ?value ."
+            query = "SELECT ?value WHERE { " + (f"GRAPH <{name}> {{ {pattern} }}" if name else pattern) + " }"
+            bindings = json.loads(post(port, query))["results"]["bindings"]
+            assert [item["value"]["value"] for item in bindings] == [expected], bindings
+            selected.append(bindings)
+        return selected
+
+    old = row("default", "backup-default"), row("named", "backup-named")
+    new = row("default", "acknowledged-default"), row("named", "acknowledged-named")
+    db("dataset-create", source)
+    db("dataset-update", source, "-", data=(
+        f"CREATE GRAPH <{EMPTY}>; INSERT DATA {{ {triple(old[0])} GRAPH <{NAMED}> {{ {triple(old[1])} }} }}").encode())
+    backup_pin = version(source)
+    receipt = json.loads(db("dataset-backup", source, archive_dir, "--expect-version", backup_pin,
+                            "--with-archive-id"))
+    archive = receipt["archive_id"]
+    assert receipt["source_version"] == backup_pin and receipt["graphs"] == 3
+    assert json.loads(db("dataset-backup-verify", archive_dir, "--expect-archive-id", archive)) == {
+        "status": "verified", "archive_id": archive, "graphs": 3}
+    frozen_archive = fingerprint(archive_dir)
+    db("dataset-update", source, "-", data=f"CREATE GRAPH <{JOURNAL}>".encode())
+
+    trust = ("--expect-stream", STREAM, "--expect-archive", archive)
+    one = seal({"format": "triplebit-offline-ground-v1", "stream": STREAM, "archive": archive,
+                "sequence": 1, "previous": None, "graphs": [block(None, [old[0]], [new[0]])]})
+    two = seal({"format": "triplebit-offline-ground-v1", "stream": STREAM, "archive": archive,
+                "sequence": 2, "previous": one["sha256"], "graphs": [block(NAMED, [old[1]], [new[1]])]})
+    source_args = ("--source", source, "--journal-graph", JOURNAL, *trust)
+    with service(cli, source, python_root) as (primary, primary_port):
+        read_http(primary_port, ("backup-default", "backup-named"))
+        pin = version(source)
+        for event in (one, two):
+            result = json.loads(script("record.py", *source_args, "--expect-version", pin, data=wire(event)).stdout)
+            assert result["status"] == "recorded" and result["sequence"] == event["sequence"]
+            assert result["sha256"] == event["sha256"] and result["commit"]["previous_version"] == pin
+            next_pin = result["commit"]["committed_version"]
+            assert next_pin != pin and version(source) == next_pin
+            pin = next_pin
+        before_stop = read_http(primary_port, ("acknowledged-default", "acknowledged-named"))
+    assert primary.poll() is not None
+    # The experiment owns the only writer. No application process is given
+    # the source after this point; the tokens are evidence, not a writer fence.
+    source_pin = pin
+    check_roster(source_pin, source, JOURNAL)
+    frozen_source = fingerprint(source)
+    exported = script("record.py", *source_args, "--expect-version", source_pin, "--read").stdout
+    assert json.loads(exported) == {"status": "read", "observed_version": source_pin, "records": [one, two]}
+
+    def restore(path):
+        restored = json.loads(db("dataset-restore", archive_dir, path, "--expect-archive-id", archive,
+                                 "--with-receipt"))
+        assert restored["status"] == "restored" and restored["archive_id"] == archive
+        assert restored["restored_version"] == version(path) and version(path) != backup_pin
+        db("dataset-update", path, "-", data=(f"CREATE GRAPH <{CURSOR}>; INSERT DATA {{ GRAPH <{CURSOR}> "
+                                              f'{{ {POSITION} "{STREAM}:{archive}:0:genesis" . }} }}').encode())
+        return version(path)
+
+    def check(path, target_pin, status=0):
+        return script("check_standby.py", "--source", source, "--target", path,
+                      "--journal-graph", JOURNAL, "--cursor-graph", CURSOR, *trust,
+                      "--expect-source-version", source_pin, "--expect-target-version", target_pin,
+                      "--expect-sequence", "2", "--expect-digest", two["sha256"], status=status)
+
+    def replay(path, target_pin):
+        result = json.loads(script("catch_up.py", "--target", path, "--cursor-graph", CURSOR, *trust,
+                                   "--expect-version", target_pin, "--expect-digest", one["sha256"],
+                                   "--expect-digest", two["sha256"], data=exported).stdout)
+        assert result["status"] == "caught_up" and result["starting_sequence"] == 0
+        assert result["confirmed_through"] == 2 and [r["sequence"] for r in result["receipts"]] == [1, 2]
+        return result["confirmed_version"]
+
+    initial = restore(target)
+    frozen_initial = fingerprint(target)
+    behind = json.loads(check(target, initial, status=3).stdout)
+    assert behind["status"] == "behind" and not behind["business_data_checked"] and behind["target_sequence"] == 0
+    assert fingerprint(target) == frozen_initial
+    # A matching marker alone must not justify this test's endpoint switch.
+    other_pin = replay(different, restore(different))
+    db("dataset-update", different, "-", data=(f"DELETE DATA {{ GRAPH <{NAMED}> {{ {triple(new[1])} }} }}; "
+                                               f"INSERT DATA {{ GRAPH <{NAMED}> {{ {triple(old[1])} }} }}").encode())
+    bad_pin = version(different)
+    assert bad_pin != other_pin
+    frozen_different = fingerprint(different)
+    mismatch = json.loads(check(different, bad_pin, status=1).stdout)
+    assert mismatch["reason"] == "business_data_differ" and mismatch["target_sequence"] == 2
+    assert fingerprint(different) == frozen_different
+
+    target_pin = replay(target, initial)
+    assert not check(target, initial, status=4).stdout
+    aligned = json.loads(check(target, target_pin).stdout)
+    assert aligned == {"status": "aligned", "source_version": source_pin, "target_version": target_pin,
+                       "source_sequence": 2, "target_sequence": 2, "business_data_checked": True,
+                       "business_graphs": 3, "business_triples": 2}
+    check_roster(target_pin, target, CURSOR)
+    frozen_target = fingerprint(target)
+    with ExitStack() as local_services:
+        replica, port = local_services.enter_context(service(cli, target, python_root))
+        # The OS may reassign the old ephemeral port. Hold it while picking a
+        # different one: a client pointed at the old address is not switched.
+        if port == primary_port:
+            replica, port = local_services.enter_context(service(cli, target, python_root))
+        assert port != primary_port
+        assert read_http(port, ("acknowledged-default", "acknowledged-named")) == before_stop
+        ask(port, triple(old[0]), False)
+        ask(port, f"GRAPH <{NAMED}> {{ {triple(old[1])} }}", False)
+        denied = post(port, f"INSERT DATA {{ {triple(old[0])} }}", update=True, status=403)
+        assert json.loads(denied)["code"] == "read_only"
+        assert version(target) == target_pin
+        assert read_http(port, ("acknowledged-default", "acknowledged-named")) == before_stop
+    assert replica.poll() is not None and fingerprint(target) == frozen_target
+    # Withdraw the target and bring back the untouched source as a reader.
+    with service(cli, source, python_root) as (_, rollback_port):
+        assert version(source) == source_pin
+        assert read_http(rollback_port, ("acknowledged-default", "acknowledged-named")) == before_stop
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    assert fingerprint(target) == frozen_target and fingerprint(different) == frozen_different
+    print("Offline read handoff serves acknowledged post-backup edits and withdraws to the unchanged source")
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    python_root = Path(__file__).resolve().parents[1] / "python"
+    with TemporaryDirectory(prefix="triplebit-offline-read-handoff-") as directory:
+        exercise(binary, python_root, Path(directory))

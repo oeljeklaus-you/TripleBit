@@ -318,3 +318,28 @@ The check writes to neither catalog. Its result applies only to the
 two supplied versions; it does not fence writers, verify that a primary
 is stopped, grant permission to write to the copy, or perform promotion
 or failover. This remains a bounded, local source experiment.
+
+### Rehearse a local read handoff, not a writer promotion
+
+Only use this drill with dedicated disposable catalogs. Keep the verified
+anchor unchanged and retain the independently verified digests of each
+post-backup event. Stop the fixture's source service and make sure its
+writer is no longer running. Export from that pinned source, restore the
+anchor into a different directory, and bring the copy up to the trusted
+tail with `catch_up.py`. Run `check_standby.py` with both current pins.
+If it says `behind` or `different`, fails, or either pin changes, do not
+move the reader.
+
+After an `aligned` report, start the existing managed service for the
+copy in its default read-only mode on a different loopback address
+(port). Point the test client to it explicitly, check the values that
+were acknowledged after the backup, and verify that an ordinary update
+is refused with HTTP 403. To withdraw the rehearsal, stop only the
+copy's service and point the test client back to the unchanged source
+reopened read-only at its original pin. The checked journal only covers
+its own capture path. Nothing here fences other writers, redirects real
+traffic, promotes a writable node, or proves automatic recovery.
+
+The real CLI/HTTP fixture is `python3 tests/offline_read_handoff.py build/triplebit`; it exercises two committed post-backup changes, a
+behind copy, matching marker with wrong RDF, and the read-only return
+to the unchanged source.
