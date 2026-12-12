@@ -173,3 +173,22 @@ feed, a transport, a managed receiver, or failover.
 
 Run the real source fixture with
 `python3 tests/offline_source_record.py build/triplebit`.
+
+## Replay real source commits into an independent restore
+
+`python3 tests/offline_replay_resume.py build/triplebit` exercises the source
+journal, verifier and receiver together on two disposable catalogs. The
+target is restored from the verified starting archive. The drill checks the
+digest of each actual source event against independently known effective
+edits, then applies those events to the target with a separate application
+marker. The first two source commits undo each other, so the test checks
+each intermediate default and named graph as well as the final state.
+An empty named graph remains registered throughout.
+
+The target rejects out-of-order events without changing data or its marker.
+After the first commit loses its stdout receipt, the test reads the target
+independently, checkpoints it, and starts a fresh receiver process. That
+process recognizes the most recent batch without rewriting it and accepts
+the next chained event. The original source and archive are unchanged by
+the replay. This is a bounded offline drill, not ongoing replication,
+general deduplication, or automatic failover.
