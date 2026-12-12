@@ -343,3 +343,27 @@ traffic, promotes a writable node, or proves automatic recovery.
 The real CLI/HTTP fixture is `python3 tests/offline_read_handoff.py build/triplebit`; it exercises two committed post-backup changes, a
 behind copy, matching marker with wrong RDF, and the read-only return
 to the unchanged source.
+
+### Read a retained cut when the source path is unavailable
+
+While the source is still usable, record the independently checked source
+position and digest, archive ID, and **the exact local version of the
+target** that passed `check_standby.py`. An operator must retain this
+evidence separately. It identifies what was replayed and last checked;
+it is not evidence that later acknowledged commits reached the target.
+
+If the source is unavailable, verify the retained copy with
+`dataset-verify --expect-version` and inspect its marker at that same
+target version. If either differs or cannot be checked, do not serve it
+as the retained cut, even if the marker alone looks familiar. In this
+fixture there are no concurrent writers during verification or use.
+Serve only that checked version's data with the existing read-only
+loopback service, and describe it as of the retained cut, not current.
+There is no fresh comparison to the unavailable source.
+
+The same `offline_read_handoff.py` drill also moves the disposable
+source directory away from its original path. Two previously transferred
+post-backup changes remain readable, while a third acknowledged change
+left on the source is absent. This simulates an unavailable path;
+it does not simulate physical drive or host loss and is not a guarantee
+of recovery time, zero data loss, writer promotion, or failover.

@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -81,8 +82,8 @@ def exercise(cli, python_root, work):
             pin = next_pin
         before_stop = read_http(primary_port, ("acknowledged-default", "acknowledged-named"))
     assert primary.poll() is not None
-    # The experiment owns the only writer. No application process is given
-    # the source after this point; the tokens are evidence, not a writer fence.
+    # Only the fixture owns its writer, and it stays idle during handoff.
+    # Local catalog tokens are evidence, not a writer fence.
     source_pin = pin
     check_roster(source_pin, source, JOURNAL)
     frozen_source = fingerprint(source)
@@ -152,12 +153,84 @@ def exercise(cli, python_root, work):
         assert read_http(port, ("acknowledged-default", "acknowledged-named")) == before_stop
     assert replica.poll() is not None and fingerprint(target) == frozen_target
     # Withdraw the target and bring back the untouched source as a reader.
-    with service(cli, source, python_root) as (_, rollback_port):
+    with service(cli, source, python_root) as (returned_reader, rollback_port):
         assert version(source) == source_pin
         assert read_http(rollback_port, ("acknowledged-default", "acknowledged-named")) == before_stop
     assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
     assert fingerprint(target) == frozen_target and fingerprint(different) == frozen_different
     print("Offline read handoff serves acknowledged post-backup edits and withdraws to the unchanged source")
+
+    # Retain the independently checked cut before the source moves on.
+    # This JSON is fixture evidence, not a portable signed receipt or API.
+    cut_path = work / "verified-replay-cut.json"
+    cut_path.write_bytes(wire({"comparison": aligned, "archive": archive, "stream": STREAM,
+                               "sequence": two["sequence"], "digest": two["sha256"]}))
+    frozen_cut = cut_path.read_bytes()
+    late = row("after-cut", "acknowledged-but-not-transferred")
+    three = seal({"format": "triplebit-offline-ground-v1", "stream": STREAM, "archive": archive,
+                  "sequence": 3, "previous": two["sha256"], "graphs": [block(NAMED, [], [late])]})
+    committed = json.loads(script("record.py", *source_args, "--expect-version", source_pin,
+                                  data=wire(three)).stdout)
+    assert committed["status"] == "recorded" and committed["sequence"] == 3
+    assert committed["sha256"] == three["sha256"] and committed["commit"]["previous_version"] == source_pin
+    late_pin = committed["commit"]["committed_version"]
+    assert late_pin != source_pin and late_pin == version(source)
+    assert triple(late) in db("dataset-export", source, "turtle", "--graph", NAMED,
+                              "--expect-version", late_pin).decode().splitlines()
+    # Do not export or transfer position 3. Move only our synthetic catalog
+    # after both source readers have stopped, so the original path is absent.
+    frozen_late_source = fingerprint(source)
+    sealed_source = work / "source-withheld"
+    source.rename(sealed_source)
+    assert not source.exists() and primary.poll() is not None and returned_reader.poll() is not None
+
+    cut = json.loads(cut_path.read_bytes())
+    retained_pin = cut["comparison"]["target_version"]
+    assert retained_pin == target_pin
+    position_row = f'{POSITION} "{cut["stream"]}:{cut["archive"]}:{cut["sequence"]}:{cut["digest"]}" .\n'
+
+    def require_cut(path, status=0):
+        result = run([cli, "dataset-verify", path, "--expect-version", retained_pin], status=status)
+        if status:
+            assert not result.stdout and result.stderr, result
+            return
+        assert json.loads(result.stdout) == {"status": "verified", "scope": "dataset",
+                                             "version": retained_pin, "graphs": 4}
+        check_roster(retained_pin, path, CURSOR)
+        assert db("dataset-export", path, "turtle", "--graph", CURSOR,
+                  "--expect-version", retained_pin).decode() == position_row
+
+    # Copy the already verified target, make a real business edit without
+    # touching its marker, and prove its previous check cannot authorize it.
+    changed = work / "changed-after-verification"
+    shutil.copytree(target, changed)
+    require_cut(changed)
+    db("dataset-update", changed, "-", data=f"INSERT DATA {{ {triple(old[0])} }}".encode())
+    changed_pin = version(changed)
+    assert changed_pin != retained_pin
+    assert db("dataset-export", changed, "turtle", "--graph", CURSOR,
+              "--expect-version", changed_pin).decode() == position_row
+    changed_state = fingerprint(changed)
+    require_cut(changed, status=4)
+
+    # No fresh comparison to the missing source. Only the exact separately
+    # checked copy is eligible to serve this historical cut.
+    require_cut(target)
+    with service(cli, target, python_root) as (_, recovery_port):
+        assert not source.exists()
+        assert read_http(recovery_port, ("acknowledged-default", "acknowledged-named")) == before_stop
+        ask(recovery_port, triple(old[0]), False)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(old[1])} }}", False)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
+        denied = post(recovery_port, f"INSERT DATA {{ GRAPH <{NAMED}> {{ {triple(late)} }} }}",
+                      update=True, status=403)
+        assert json.loads(denied)["code"] == "read_only"
+        require_cut(target)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
+    assert not source.exists() and fingerprint(sealed_source) == frozen_late_source
+    assert fingerprint(archive_dir) == frozen_archive and fingerprint(target) == frozen_target
+    assert fingerprint(changed) == changed_state and cut_path.read_bytes() == frozen_cut
+    print("Offline read recovery serves the verified replay cut without the source path or later untransferred edits")
 
 
 if __name__ == "__main__":
