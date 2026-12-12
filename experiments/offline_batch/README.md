@@ -279,3 +279,42 @@ continuation flags for a complete prefix from genesis; supplying only one
 is an error.
 This does not increase the eight-entry source journal limit, prune
 history, move files automatically, or change per-event atomicity.
+
+### Compare a caught-up copy before relying on it
+
+A receiver receipt proves that the bounded journal reached a position; it
+does not show whether the two catalogs contain the same business data.
+After catch-up, independently retain the trusted source tail sequence and
+digest and identify each catalog's own version. Use the two pinned copies:
+
+```sh
+python3 -I experiments/offline_batch/check_standby.py \
+  --triplebit ./build/triplebit --source ./disposable-source --target ./disposable-copy \
+  --journal-graph urn:example:source-journal --cursor-graph urn:example:application-marker \
+  --expect-source-version "$source_version" --expect-target-version "$target_version" \
+  --expect-stream stream-A --expect-archive "$archive_id" \
+  --expect-sequence "$trusted_tail_sequence" --expect-digest "$trusted_tail_digest"
+```
+
+Do not infer trusted inputs from the target marker or the transported JSON.
+The source's pinned journal must end at the trusted position, not merely
+contain it. Each catalog must contain its own designated metadata graph
+and not the other's. Once the receiving marker matches the source tail,
+the check compares all other graph names, including empty graphs, and
+canonical ground triples rather than row counts. It reads at most 16
+graphs per catalog and 1,024 business triples per side using the same
+bounded export reader as the archive builder. Unsupported RDF terms,
+oversized exports and stale pins are errors; no data is silently skipped.
+
+* Exit 0, `aligned`: marker, business graph names, and RDF rows agree.
+* Exit 3, `behind`: the marker is on the checked source chain but has
+  not reached its tail. Business rows have not been compared.
+* Exit 1, `different`: marker, graph names or rows differ. An unreadable
+  or unsupported catalog instead produces an error on stderr.
+* Exit 4: a pinned version is stale. Inspect the new versions before
+  explicitly checking again; the tool never changes the pins itself.
+
+The check writes to neither catalog. Its result applies only to the
+two supplied versions; it does not fence writers, verify that a primary
+is stopped, grant permission to write to the copy, or perform promotion
+or failover. This remains a bounded, local source experiment.

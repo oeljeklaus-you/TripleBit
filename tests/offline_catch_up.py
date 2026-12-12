@@ -254,6 +254,24 @@ def exercise(cli, work):
         assert not out and b"target marker is not in the trusted journal continuation" in err
         assert fingerprint(candidate) == frozen
 
+    def standby(candidate, pin, *, source_pin=None, sequence=6, digest=suffix_digests[2],
+                journal=JOURNAL, cursor=CURSOR, **opts):
+        return script("check_standby.py", "--source", source, "--target", candidate,
+                      "--journal-graph", journal, "--cursor-graph", cursor,
+                      "--expect-source-version", source_pin or version(source), "--expect-target-version", pin,
+                      "--expect-stream", STREAM, "--expect-archive", archive, "--expect-sequence", str(sequence),
+                      "--expect-digest", digest, **opts)
+
+    frozen = fingerprint(target)
+    behind = json.loads(standby(target, end, status=3)[0])
+    assert behind == {"status": "behind", "source_version": version(source), "target_version": end,
+                      "source_sequence": 6, "target_sequence": 3, "business_data_checked": False}
+    wrong_frozen = fingerprint(wrong_base)
+    other = json.loads(standby(wrong_base, version(wrong_base), status=1)[0])
+    assert other["status"] == "different" and other["reason"] == "marker_not_on_source"
+    assert fingerprint(target) == frozen and fingerprint(wrong_base) == wrong_frozen
+    assert fingerprint(source) == frozen_source
+
     # A direct application from the base uses all three new events. Another
     # restored copy has independently confirmed the first event of this suffix.
     report = json.loads(continuation(target, end)[0])
@@ -277,6 +295,58 @@ def exercise(cli, work):
     assert fingerprint(archive_dir) == frozen_archive
     print("Offline continuation resumes from a trusted position without retransmitting or reapplying its prefix")
     print("Offline source continuation export validates its trusted pin and supplies only later records")
+
+    good = json.loads(standby(target, last)[0])
+    assert good == {"status": "aligned", "source_version": version(source), "target_version": last,
+                    "source_sequence": 6, "target_sequence": 6, "business_data_checked": True,
+                    "business_graphs": 3, "business_triples": 2}
+    assert not standby(target, end, status=4)[0]
+    assert not standby(target, last, source_pin=old_source_version, status=4)[0]
+    # A real but older source position cannot pass as the pinned source tail.
+    assert not standby(target, last, sequence=3, digest=expected[2], status=1)[0]
+    assert not standby(target, last, digest="f" * 64, status=1)[0]
+    alias = work / "source alias"
+    alias.symlink_to(source, target_is_directory=True)
+    assert not standby(alias, version(source), status=1)[0]
+    assert not standby(target, last, journal=NAMED, status=1)[0]
+    assert not standby(target, last, cursor=JOURNAL, status=2)[0]
+    assert fingerprint(target) == frozen
+
+    # Keep the genuine receiving marker and row count, but change one
+    # independent business value via the ordinary local writer.
+    alternate = row("n", "independent")
+    db("dataset-update", target, "-", data=(f"DELETE DATA {{ GRAPH <{NAMED}> {{ {triple(new[1])} }} }}; "
+                                             f"INSERT DATA {{ GRAPH <{NAMED}> {{ {triple(alternate)} }} }}").encode())
+    diverged = state(target, 6, suffix_digests[2], new[0], alternate)
+    changed = fingerprint(target)
+    other = json.loads(standby(target, diverged, status=1)[0])
+    assert other["status"] == "different" and other["reason"] == "business_data_differ"
+    assert other["business_data_checked"] and other["target_sequence"] == 6
+    assert fingerprint(target) == changed
+
+    # A graph with no rows still affects the business roster.
+    db("dataset-update", target, "-", data=b"CREATE GRAPH <urn:fixture:extra-empty>")
+    changed = fingerprint(target)
+    other = json.loads(standby(target, version(target), status=1)[0])
+    assert other["status"] == "different" and other["reason"] == "business_graphs_differ"
+    assert fingerprint(target) == changed
+
+    # On another aligned target, an unsupported term fails closed rather
+    # than treating that graph as missing or returning a comparison verdict.
+    db("dataset-update", lost_target, "-", data=b'INSERT DATA { <urn:fixture:lang> <urn:fixture:p> "text"@en . }')
+    changed = fingerprint(lost_target)
+    out, err = standby(lost_target, version(lost_target), status=1)
+    assert not out and b"unsupported RDF term" in err
+    assert fingerprint(lost_target) == changed
+    db("dataset-update", lost_target, "-", data=b'DELETE DATA { <urn:fixture:lang> <urn:fixture:p> "text"@en . }')
+    large = "".join(triple(row("extra", str(i))) for i in range(1024))
+    db("dataset-update", lost_target, "-", data=f"INSERT DATA {{ {large} }}".encode())
+    changed = fingerprint(lost_target)
+    out, err = standby(lost_target, version(lost_target), status=1)
+    assert not out and b"snapshot exceeds 1024 triples" in err
+    assert fingerprint(lost_target) == changed
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    print("Offline standby check compares pinned business data independently of the receiving marker")
 
 
 if __name__ == "__main__":
