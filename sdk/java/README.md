@@ -4,14 +4,14 @@ A synchronous Java 17+ client for TripleBit HTTP API v1. The integration test ru
 
 ## Install
 
-Download `triplebit-client-0.8.0.jar`, `triplebit-client-0.8.0.pom` and
-`SHA256SUMS` from the [v0.8.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.8.0).
+Download `triplebit-client-0.9.0.jar`, `triplebit-client-0.9.0.pom` and
+`SHA256SUMS` from the [v0.9.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0).
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.8.0.jar -DpomFile=triplebit-client-0.8.0.pom
+  -Dfile=triplebit-client-0.9.0.jar -DpomFile=triplebit-client-0.9.0.pom
 ```
 
 ### Install from source
@@ -22,7 +22,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 <dependency>
   <groupId>org.triplebit</groupId>
   <artifactId>triplebit-client</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
 </dependency>
 ```
 
@@ -71,7 +71,7 @@ The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeco
 
 ## Authenticate to a local service
 
-Use the v0.8.0 SDK and service. Start the service with the optional
+Use the v0.9.0 SDK and service. Start the service with the optional
 [`--auth-config` profile](../../docs/http.md#local-api-credentials).
 
 ```java

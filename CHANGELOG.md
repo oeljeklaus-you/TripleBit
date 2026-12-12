@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.9.0
+
+- Optionally require the exact local starting catalog version for a raw
+  graph-edit transaction. A stale version rejects the whole batch, including
+  a no-op, before it can publish changes.
+- Optionally print a successful guarded commit's previous and committed
+  versions and edit counts. A failed or rolled-back transaction has no
+  success receipt. If output is lost after publication, inspect the catalog
+  instead of blindly resubmitting.
+- Preview an offline source-only workflow: build a bounded first net-change
+  batch from two small verified backups, verify it, and apply it to a separate
+  restored catalog with an application-owned marker. It is not installed,
+  does not preserve individual commits, and does not add continuous
+  replication, automatic failover, or sharding.
+- The existing HTTP API v1, write permissions, and default-off Linux resident
+  preview are unchanged.
+
+中文：本机按图写事务可拒绝过期版本并返回本次成功提交的回执。离线批次为源码实验，
+可从两份小型备份生成、校验并接收首批净变更，不随安装包分发，不提供持续复制或自动切换。
+
 ## 0.8.0
 
 - Pair a backup receipt with its archive ID and optionally require it

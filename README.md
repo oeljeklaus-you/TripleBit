@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.8.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.8.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.9.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -42,6 +42,12 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
 - **v0.8.0 JavaScript source preview:** A dependency-free [Node.js 24 reader](sdk/javascript/README.md)
   runs ASK/SELECT against the local service, including the existing opt-in
   single-graph query profile. No writes, remote mode or npm package.
+- **v0.9.0 guarded local writes:** [Raw graph edit transactions](docs/operations.md#concurrent-managed-graph-edits)
+  can reject a stale local catalog version and return the exact successful
+  commit's version receipt. This does not change HTTP write permissions.
+- **v0.9.0 offline batch source preview:** [Build, verify and apply one batch](experiments/offline_batch/README.md)
+  from two small verified backups into an independent restored catalog.
+  This is not installed with TripleBit and is not continuous replication or failover.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
