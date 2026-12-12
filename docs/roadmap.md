@@ -190,6 +190,8 @@ or grant access to production systems.
    before restoring, without assuming the original catalog version is stored in the backup.
    A [restore receipt](operations.md#verify-the-restored-catalog-from-its-receipt)
    identifies the exact new catalog for verification before serving it.
+   [Managed WAL and restore identities](snapshot-format.md#managed-wal-is-not-a-replication-stream)
+   are not a portable replay cursor; logical batch capture is a separate gate.
 
 ## Delivery order and historical continuity
 

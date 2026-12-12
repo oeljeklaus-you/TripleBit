@@ -98,6 +98,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    只验证恢复点边界，不代表已支持复制或自动切换。恢复前可用
    [归档编号核对回执](operations.md#pair-a-receipt-with-its-backup-archive)，不推断归档里没有记录的源版本；
    [恢复回执](operations.md#verify-the-restored-catalog-from-its-receipt)可用于开启读取服务前核对新目录版本。
+   [托管 WAL 和目录版本的边界](snapshot-format.md#managed-wal-is-not-a-replication-stream)仅用于本地恢复，
+   不能当作可移植的重放游标；逻辑事务捕获和重放须另行验收。
 
 ## 交付顺序与历史连续性
 

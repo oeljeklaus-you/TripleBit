@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 
 BASE = '<urn:take:base> <urn:status> "captured"'
 NAMED = '<urn:take:review> <urn:status> "审核"@zh'
+OBSOLETE = '<urn:take:old> <urn:status> "superseded"'
 SECOND = '<urn:take:second> <urn:status> "captured-next"'
+SECOND_NAMED = '<urn:take:paired> <urn:status> "same-commit"'
 THIRD = '<urn:take:third> <urn:status> "ack-after-backup"'
 GRAPH = "urn:take:named"
 
@@ -90,9 +92,9 @@ def exercise(binary, python_root, root):
         assert result["status"] == "verified" and result["scope"] == "dataset" and result["graphs"] == 3
         return result["version"]
 
-    def wal_segments():
-        return [int(line.rsplit("\t", 1)[1])
-                for line in cli("dataset-info", primary).splitlines()[1:]]
+    def wal_segments(dataset):
+        return {name: int(count) for name, _, count in
+                (line.split("\t") for line in cli("dataset-info", dataset).splitlines()[1:])}
 
     def backup(destination, token):
         receipt = json.loads(cli("dataset-backup", primary, destination,
@@ -116,30 +118,47 @@ def exercise(binary, python_root, root):
         check = json.loads(cli("dataset-verify", destination, "--expect-version", restored_version))
         assert check == {"status": "verified", "scope": "dataset",
                          "version": restored_version, "graphs": 3}
+        # A source version cannot fence this independently restored catalog.
+        cli("dataset-verify", destination, "--expect-version", captured_version, status=4)
+        assert wal_segments(destination) == {"DEFAULT": 0, "<urn:take:empty>": 0, f"<{GRAPH}>": 0}
         assert cli("dataset-list", destination).splitlines() == ["DEFAULT", "<urn:take:empty>", f"<{GRAPH}>"]
         out = cli("dataset-export", destination, "nquads").splitlines()
         assert sorted(out) == sorted(expected), out
 
     cli("dataset-create", primary)
-    first_rows = [BASE + " .", NAMED + f" <{GRAPH}> ."]
-    second_rows = [*first_rows, SECOND + " ."]
+    first_rows = [BASE + " .", NAMED + f" <{GRAPH}> .", OBSOLETE + f" <{GRAPH}> ."]
+    second_rows = [BASE + " .", NAMED + f" <{GRAPH}> .", SECOND + " .", SECOND_NAMED + f" <{GRAPH}> ."]
     with service(binary, primary, python_root, writable=True) as (process, port):
-        seed = f"CREATE GRAPH <urn:take:empty>; INSERT DATA {{ {BASE} . GRAPH <{GRAPH}> {{ {NAMED} }} }}"
+        seed = (f"CREATE GRAPH <urn:take:empty>; INSERT DATA {{ {BASE} . "
+                f"GRAPH <{GRAPH}> {{ {NAMED} . {OBSOLETE} }} }}")
         assert not post(port, seed, update=True, status=204)
-        ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
-        assert any(count > 0 for count in wal_segments())
+        ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} . {OBSOLETE} }}", True)
+        initial_wal = wal_segments(primary)
+        assert any(count > 0 for count in initial_wal.values())
         a = version()
         id_a = backup(backup_a, a)
         duplicate = root / "duplicate-a"
         same_version = json.loads(cli("dataset-backup", primary, duplicate, "--with-archive-id"))
         assert same_version["source_version"] == a and same_version["archive_id"] != id_a
         cli("dataset-backup-verify", duplicate, "--expect-archive-id", id_a, status=4)
-        assert not post(port, f"INSERT DATA {{ {SECOND} }}", update=True, status=204)
-        ask(port, SECOND, True)
+        # One acknowledged transaction modifies the default and named graphs.
+        # A physical WAL component is per graph, not a complete transaction.
+        change = (f"DELETE DATA {{ GRAPH <{GRAPH}> {{ {OBSOLETE} }} }}; "
+                  f"INSERT DATA {{ {SECOND} . GRAPH <{GRAPH}> {{ {SECOND_NAMED} }} }}")
+        assert not post(port, change, update=True, status=204)
+        ask(port, SECOND + f" . GRAPH <{GRAPH}> {{ {SECOND_NAMED} }}", True)
+        ask(port, f"GRAPH <{GRAPH}> {{ {OBSOLETE} }}", False)
+        assert wal_segments(primary) == {**initial_wal,
+            "DEFAULT": initial_wal["DEFAULT"] + 1, f"<{GRAPH}>": initial_wal[f"<{GRAPH}>"] + 1}
+        source_commit = version()
+        assert a != source_commit
+        assert sorted(cli("dataset-export", primary, "nquads").splitlines()) == sorted(second_rows)
         cli("dataset-checkpoint", primary)
-        assert wal_segments() == [0, 0, 0]
+        assert wal_segments(primary) == dict.fromkeys(initial_wal, 0)
         b = version()
-        assert a != b
+        assert source_commit != b
+        assert sorted(cli("dataset-export", primary, "nquads").splitlines()) == sorted(second_rows)
+        cli("dataset-verify", primary, "--expect-version", source_commit, status=4)
         cli("dataset-backup", primary, stale, "--expect-version", a, status=4)
         assert not stale.exists()
         id_b = backup(backup_b, b)
@@ -167,6 +186,8 @@ def exercise(binary, python_root, root):
     with service(binary, reader_a, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
         ask(port, SECOND, False)
+        ask(port, f"GRAPH <{GRAPH}> {{ {SECOND_NAMED} }}", False)
+        ask(port, f"GRAPH <{GRAPH}> {{ {OBSOLETE} }}", True)
         ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
 
         # Change only a disposable copy. A failed candidate must not replace
@@ -190,7 +211,8 @@ def exercise(binary, python_root, root):
     restore(relocated, reader_b, second_rows, id_b, b)
     with service(binary, reader_b, python_root) as (_, port):
         ask(port, BASE + f" . GRAPH <{GRAPH}> {{ {NAMED} }}", True)
-        ask(port, SECOND, True)
+        ask(port, SECOND + f" . GRAPH <{GRAPH}> {{ {SECOND_NAMED} }}", True)
+        ask(port, f"GRAPH <{GRAPH}> {{ {OBSOLETE} }}", False)
         ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
         denied = post(port, f"INSERT DATA {{ {THIRD} }}", update=True, status=403)
         assert json.loads(denied)["code"] == "read_only"
@@ -202,6 +224,7 @@ def exercise(binary, python_root, root):
     print("Installed backup archive ID pairs receipts with verified restores; "
           "mismatched valid archives and damaged matching archives are refused")
     print("Installed restore receipt identifies the exact archive and new verified catalog after publication")
+    print("Managed recovery keeps a cross-graph commit together; checkpoint and restore do not preserve a replay cursor")
 
 
 if __name__ == "__main__":

@@ -173,3 +173,29 @@ directory from a live database can make the base appear clean because
 the committed head resides in that directory. A bare live snapshot cannot
 be restored as a backup archive. This format assumes a local filesystem
 with advisory locks, atomic rename and file and directory sync.
+
+## Managed WAL is not a replication stream
+
+A managed write may create multiple graph-specific WAL components. They
+become visible as one transaction when the dataset's committed `HEAD`
+references them together. A physical component, a per-graph sequence,
+or the presence of a file does not establish a committed cross-graph batch.
+
+[The installed recovery drill](../tests/backup_read_takeover.py) uses one
+acknowledged update touching the default graph and a named graph. Each
+graph gains one WAL component, but both changes are visible in the same
+committed catalog. A checkpoint clears the WAL counts and changes the
+catalog version while preserving the same exported RDF. Managed backups
+materialize that view; backup and restore assign new archive/catalog IDs
+and graph identities. A source version pin is rejected by the restored
+catalog even though it preserves the expected RDF. Use the restore
+receipt to verify that target's own version, not to resume source WAL.
+
+A first logical replay experiment would need a separately ordered source
+lineage and complete committed batches, not copied physical WAL. It
+must bind to a verified baseline and reject gaps, wrong predecessors, or
+unsupported graph/blank-node operations before mutation. A duplicate
+must not apply again, and interruption recovery must not advance the
+receiver's replay position without publishing the whole batch. If
+required history is gone, require a fresh verified backup. This is an
+acceptance boundary, not an available replication protocol.
