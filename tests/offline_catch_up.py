@@ -61,10 +61,10 @@ def exercise(cli, work):
     three = trusted(3, two["sha256"], block(None, [orig[0]], [final[0]]), block(NAMED, [orig[1]], [final[1]]))
     expected = [one["sha256"], two["sha256"], three["sha256"]]
 
-    def source_entry(*flags, **opts):
+    def source_entry(*flags, pinned=None, stream=STREAM, anchor=None, **opts):
         return script("record.py", "--source", source, "--journal-graph", JOURNAL,
-                      "--expect-version", version(source), "--expect-stream", STREAM,
-                      "--expect-archive", archive, *flags, **opts)[0]
+                      "--expect-version", pinned or version(source), "--expect-stream", stream,
+                      "--expect-archive", anchor or archive, *flags, **opts)[0]
 
     for payload, digest in zip((one, two, three), expected):
         receipt = json.loads(source_entry(data=wire(payload)))
@@ -196,15 +196,35 @@ def exercise(cli, work):
     five = trusted(5, four["sha256"], block(None, [later[0]], [orig[0]]), block(NAMED, [later[1]], [orig[1]]))
     six = trusted(6, five["sha256"], block(None, [orig[0]], [new[0]]), block(NAMED, [orig[1]], [new[1]]))
     suffix_digests = [four["sha256"], five["sha256"], six["sha256"]]
+    flags = ("--after-sequence", "3", "--after-digest", expected[2])
+    old_source_version = version(source)
+    first_suffix = None
     for event in (four, five, six):
         got = json.loads(source_entry(data=wire(event)))
         assert got["status"] == "recorded" and got["sha256"] == event["sha256"]
+        if event is four:
+            first_suffix = source_entry("--read", *flags)
+            assert json.loads(first_suffix)["records"] == [four]
     db("dataset-checkpoint", source)
     reopened = json.loads(source_entry("--read"))
     assert reopened["records"] == [one, two, three, four, five, six]
     frozen_source = fingerprint(source)
-    suffix = wire({**reopened, "records": reopened["records"][3:]})
-    flags = ("--after-sequence", "3", "--after-digest", expected[2])
+    suffix = source_entry("--read", *flags)
+    assert json.loads(suffix) == {**reopened, "records": [four, five, six]}
+    assert json.loads(source_entry("--read", "--after-sequence", "4", "--after-digest", suffix_digests[0])) == {
+        **reopened, "records": [five, six]}
+    assert json.loads(source_entry("--read", "--after-sequence", "6", "--after-digest", suffix_digests[2])) == {
+        **reopened, "records": []}
+    assert not source_entry("--read", *flags, pinned=old_source_version, status=4)
+    assert not source_entry("--read", *flags, stream="another-stream", status=1)
+    assert not source_entry("--read", *flags, anchor="another-archive", status=1)
+    assert not source_entry("--read", "--after-sequence", "3", "--after-digest", "f" * 64, status=1)
+    assert not source_entry("--read", "--after-sequence", "7", "--after-digest", suffix_digests[2], status=1)
+    for invalid in (flags[:2], flags[2:], ("--after-sequence", "0", *flags[2:]),
+                    ("--after-sequence", "9", *flags[2:])):
+        assert not source_entry("--read", *invalid, status=2)
+    assert not source_entry(*flags, data=wire(six), status=2)
+    assert fingerprint(source) == frozen_source
 
     def continuation(path, pin, payload=suffix, digests=suffix_digests, options=flags, **opts):
         return catch_up(path, pin, payload, digests, flags=options, **opts)
@@ -241,7 +261,6 @@ def exercise(cli, work):
     assert report["starting_sequence"] == 3 and report["confirmed_version"] == last
     assert [r["sequence"] for r in report["receipts"]] == [4, 5, 6]
     assert report["receipts"][0]["commit"]["previous_version"] == end
-    first_suffix = wire({**reopened, "records": [four]})
     report = json.loads(continuation(lost_target, recovered, first_suffix, suffix_digests[:1])[0])
     middle = state(lost_target, 4, suffix_digests[0], *later)
     assert report["confirmed_version"] == middle and report["confirmed_through"] == 4
@@ -257,6 +276,7 @@ def exercise(cli, work):
     assert fingerprint(target) == frozen and fingerprint(source) == frozen_source
     assert fingerprint(archive_dir) == frozen_archive
     print("Offline continuation resumes from a trusted position without retransmitting or reapplying its prefix")
+    print("Offline source continuation export validates its trusted pin and supplies only later records")
 
 
 if __name__ == "__main__":

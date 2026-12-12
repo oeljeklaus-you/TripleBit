@@ -233,12 +233,30 @@ production failover is provided.
 ### Send only the continuation after a trusted position
 
 After separately retaining a confirmed sequence and SHA-256 for this
-stream and archive, you can make a copy of the pinned `record.py --read`
-report that keeps its envelope and only the consecutive `records` after
-that position. Do not take the trusted position or expected digests from
-the file being received or from the target marker. For example, if the
-independently verified third event was recorded in your handoff, a copy
-with just events 4 and 5 can be used as follows:
+stream and archive, ask the pinned source to export only later records
+with `record.py --read --after-sequence N --after-digest HASH`. The source
+validates its entire journal at the given source catalog version, then
+checks that the independently supplied pair identifies an actual entry.
+Both options must be given together and are forbidden in write mode.
+Omit them to get the unchanged full report. If the pair is already at
+the end, the read report has an empty `records` array; nothing needs to
+be transferred. A stale source version or an unrelated pair is rejected.
+
+```sh
+python3 -I experiments/offline_batch/record.py --read \
+  --triplebit ./build/triplebit --source ./disposable-source \
+  --journal-graph urn:example:source-journal --expect-version "$source_version" \
+  --expect-stream stream-A --expect-archive "$archive_id" \
+  --after-sequence 3 --after-digest "$trusted_digest_3" > source-continuation.json
+```
+
+The export has the same envelope as a full read. Its inline hashes and
+source token are not independent trust evidence for the receiver. Verify
+the expected digests using a separate trusted source and do not take
+them or the starting pair from the file being received or from a target
+marker. If the verified source had five entries, the file above contains
+only events 4 and 5. Supply the separate digests and the target's own
+version on receipt:
 
 ```sh
 python3 -I experiments/offline_batch/catch_up.py \

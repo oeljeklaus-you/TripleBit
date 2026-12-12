@@ -3,6 +3,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import read_snapshot, structured
 from receive import StaleCatalog, json_reply, native, triple
-from verify import InvalidBatch, LABEL, MAX_BYTES, MAX_GRAPHS, canonical, decode_batch, iri, matches, require
+from verify import DIGEST, InvalidBatch, LABEL, MAX_BYTES, MAX_GRAPHS, canonical, decode_batch, iri, matches, require
 
 # Bound the whole journal below native()'s response cap even after RDF/base64
 # overhead. This exercise never silently expires an entry or wraps its sequence.
@@ -83,6 +84,13 @@ def capture(raw, args):
     require(args.journal_graph in names, "journal graph must already be registered")
     records = journal(cli, target, pin, args)
     if proposed is None:
+        if args.after_sequence is not None:
+            # Validate the entire pinned chain first. An observed hash is not
+            # a substitute for the caller's independent continuation position.
+            start = args.after_sequence
+            require(start <= len(records) and hmac.compare_digest(records[start - 1]["sha256"], args.after_digest),
+                    "trusted continuation position is not in the pinned source journal")
+            records = records[start:]
         return {"status": "read", "observed_version": pinned, "records": records}
 
     previous = records[-1]["sha256"] if records else None
@@ -149,10 +157,16 @@ def main():
     for option in ("triplebit", "source", "journal-graph", "expect-version", "expect-stream", "expect-archive"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--read", action="store_true", help="read the pinned journal without reading stdin or writing")
+    parser.add_argument("--after-sequence", type=int, help="with --read, omit records through this trusted sequence")
+    parser.add_argument("--after-digest", help="independently trusted SHA-256 at --after-sequence")
     args = parser.parse_args()
     if (not iri(args.journal_graph) or len(args.journal_graph) > JOURNAL_MAX_NAME or
             not all(matches(LABEL, text) for text in (args.expect_version, args.expect_stream, args.expect_archive))):
         parser.error("invalid trusted source inputs")
+    if args.after_sequence is not None or args.after_digest is not None:
+        if (not args.read or args.after_sequence is None or not 0 < args.after_sequence <= MAX_EVENTS or
+                not matches(DIGEST, args.after_digest)):
+            parser.error("a trusted continuation pair requires --read and a positive bounded sequence")
     try:
         print(json.dumps(capture(None if args.read else sys.stdin.buffer.read(MAX_BYTES + 1), args), sort_keys=True))
     except StaleCatalog as error:
