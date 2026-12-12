@@ -1,4 +1,4 @@
-"""Read-only verification of a retained cut against its exact local copy."""
+"""Verify a retained cut against its exact catalog, or compare a reconstructed copy."""
 import argparse
 import hashlib
 import hmac
@@ -65,12 +65,16 @@ def decode_cut(raw, trusted):
         raise InvalidBatch("invalid retained cut JSON") from error
 
 
-def verify_cut(raw, trusted, triplebit, target_path):
+def verify_cut(raw, trusted, triplebit, target_path, *, reconstructed_version=None):
     # Check detached trust and structure before resolving/opening any catalog.
     cut = decode_cut(raw, trusted)
+    retained_version, cursor = cut["target_version"], cut["cursor_graph"]
+    if reconstructed_version is not None:
+        require(matches(LABEL, reconstructed_version) and reconstructed_version != retained_version,
+                "reconstructed verification requires a distinct local catalog version")
+    version = retained_version if reconstructed_version is None else reconstructed_version
     cli = str(Path(triplebit).resolve(strict=True))
     target = str(Path(target_path).resolve(strict=True))
-    version, cursor = cut["target_version"], cut["cursor_graph"]
     pin = ["--expect-version", version]
     names = pinned_graphs(cli, target, pin)
     business = set(cut["graph_names"])
@@ -84,9 +88,12 @@ def verify_cut(raw, trusted, triplebit, target_path):
     observed = read_snapshot(cli, target, pin, business)
     require(hmac.compare_digest(business_digest(observed), cut["business_sha256"]),
             "retained cut business data differs")
-    return {"status": "verified_cut", "source_version_at_cut": cut["source_version"],
-            "target_version": version, "sequence": sequence, "digest": digest,
-            "business_graphs": len(observed), "business_triples": sum(len(rows) for rows in observed.values())}
+    report = {"status": "verified_cut", "source_version_at_cut": cut["source_version"],
+              "target_version": version, "sequence": sequence, "digest": digest,
+              "business_graphs": len(observed), "business_triples": sum(len(rows) for rows in observed.values())}
+    if reconstructed_version is not None:
+        report.update(status="verified_reconstructed_cut", retained_target_version=retained_version)
+    return report
 
 
 def main():
@@ -95,12 +102,17 @@ def main():
     parser.add_argument("--target", required=True)
     parser.add_argument("--expect-cut-sha256", required=True,
                         help="independently retained SHA-256 of the exact input bytes")
+    parser.add_argument("--expect-reconstructed-version",
+                        help="compare a separate reconstructed catalog at this exact local version")
     args = parser.parse_args()
     if not matches(DIGEST, args.expect_cut_sha256):
         parser.error("invalid independently trusted retained cut SHA-256")
+    if (args.expect_reconstructed_version is not None and
+            not matches(LABEL, args.expect_reconstructed_version)):
+        parser.error("invalid expected reconstructed catalog version")
     try:
         report = verify_cut(sys.stdin.buffer.read(MAX_CUT_BYTES + 1), args.expect_cut_sha256,
-                            args.triplebit, args.target)
+                            args.triplebit, args.target, reconstructed_version=args.expect_reconstructed_version)
     except StaleCatalog as error:
         print(f"offline retained cut: {error}", file=sys.stderr)
         return 4

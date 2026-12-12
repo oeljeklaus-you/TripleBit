@@ -115,8 +115,8 @@ def exercise(cli, python_root, work):
     exported = script("record.py", *source_args, "--expect-version", source_pin, "--read").stdout
     assert json.loads(exported) == {"status": "read", "observed_version": source_pin, "records": [one, two]}
 
-    def restore(path, *, stage=None):
-        restored = json.loads(measure(stage, db, "dataset-restore", archive_dir, path,
+    def restore(path, *, stage=None, source_archive=archive_dir):
+        restored = json.loads(measure(stage, db, "dataset-restore", source_archive, path,
                                       "--expect-archive-id", archive, "--with-receipt"))
         assert restored["status"] == "restored" and restored["archive_id"] == archive
         assert restored["restored_version"] == version(path) and version(path) != backup_pin
@@ -131,11 +131,11 @@ def exercise(cli, python_root, work):
                       "--expect-source-version", source_pin, "--expect-target-version", target_pin,
                       "--expect-sequence", "2", "--expect-digest", two["sha256"], *mode, status=status)
 
-    def replay(path, target_pin, *, stage=None):
+    def replay(path, target_pin, *, stage=None, journal=exported):
         result = json.loads(measure(stage, script, "catch_up.py", "--target", path, "--cursor-graph",
                                     CURSOR, *trust, "--expect-version", target_pin,
                                     "--expect-digest", one["sha256"], "--expect-digest", two["sha256"],
-                                    data=exported).stdout)
+                                    data=journal).stdout)
         assert result["status"] == "caught_up" and result["starting_sequence"] == 0
         assert result["confirmed_through"] == 2 and [r["sequence"] for r in result["receipts"]] == [1, 2]
         return result["confirmed_version"]
@@ -299,6 +299,61 @@ def exercise(cli, python_root, work):
         assert json.loads(denied)["code"] == "read_only"
         require_cut(target)
         ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
+
+    # Rebuild from transferred inputs, not a copy of a previously running catalog.
+    # Neither the original source service nor its original directory is available.
+    delivery = work / "transferred"
+    package_archive = delivery / "anchor"
+    shutil.copytree(archive_dir, package_archive)
+    package_journal, package_cut = delivery / "journal.json", delivery / "retained-cut.json"
+    package_journal.write_bytes(exported)
+    package_cut.write_bytes(frozen_cut)
+    frozen_delivery = fingerprint(delivery)
+    reconstructed = work / "reconstructed-from-anchor"
+    rebuilt_pin = replay(reconstructed, restore(reconstructed, source_archive=package_archive),
+                         journal=package_journal.read_bytes())
+    assert rebuilt_pin not in {retained_pin, restored_pin} and version(reconstructed) == rebuilt_pin
+    frozen_reconstructed = fingerprint(reconstructed)
+
+    def compare_reconstructed(path, pin, *, status=0, raw=None, error=None):
+        reply = script("verify_cut.py", "--target", path, "--expect-cut-sha256", trusted_cut,
+                       "--expect-reconstructed-version", pin,
+                       data=package_cut.read_bytes() if raw is None else raw, status=status)
+        if status:
+            assert not reply.stdout and error.encode() in reply.stderr, reply
+            return
+        return json.loads(reply.stdout)
+
+    require_cut(reconstructed, status=4, error="local catalog version is stale")
+    compare_reconstructed(reconstructed, retained_pin, status=1, error="distinct local catalog version")
+    compare_reconstructed(reconstructed, restored_pin, status=4, error="local catalog version is stale")
+    compare_reconstructed(reconstructed, rebuilt_pin, status=1, raw=frozen_cut + b" ",
+                          error="independently trusted SHA-256")
+    assert compare_reconstructed(reconstructed, rebuilt_pin) == {
+        "status": "verified_reconstructed_cut", "source_version_at_cut": source_pin,
+        "retained_target_version": retained_pin, "target_version": rebuilt_pin,
+        "sequence": 2, "digest": two["sha256"], "business_graphs": 3, "business_triples": 2}
+    with service(cli, reconstructed, python_root,
+                 options=("--dataset-disk-reads", "--fixed-catalog-version", rebuilt_pin)) as (_, rebuilt_port):
+        assert read_http(rebuilt_port, ("acknowledged-default", "acknowledged-named")) == before_stop
+        ask(rebuilt_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
+
+    changed_reconstruction = work / "changed-reconstruction"
+    shutil.copytree(reconstructed, changed_reconstruction)
+    db("dataset-update", changed_reconstruction, "-", data=(
+        f"DELETE DATA {{ {triple(new[0])} }}; INSERT DATA {{ {triple(old[0])} }}").encode())
+    changed_reconstruction_pin = version(changed_reconstruction)
+    assert changed_reconstruction_pin != rebuilt_pin
+    assert db("dataset-export", changed_reconstruction, "turtle", "--graph", CURSOR,
+              "--expect-version", changed_reconstruction_pin).decode() == position_row
+    frozen_changed_reconstruction = fingerprint(changed_reconstruction)
+    compare_reconstructed(changed_reconstruction, rebuilt_pin, status=4, error="local catalog version is stale")
+    compare_reconstructed(changed_reconstruction, changed_reconstruction_pin, status=1,
+                          error="retained cut business data differs")
+    assert fingerprint(changed_reconstruction) == frozen_changed_reconstruction
+    assert not source.exists() and fingerprint(sealed_source) == frozen_late_source
+    assert fingerprint(delivery) == frozen_delivery and fingerprint(reconstructed) == frozen_reconstructed
+    print("Offline reconstruction from transferred anchor and events matches the retained cut at a distinct local pin")
 
     def check_mutated(path, raw, error):
         require_cut(path, 1, raw=raw, trusted=hashlib.sha256(raw).hexdigest(), error=error)

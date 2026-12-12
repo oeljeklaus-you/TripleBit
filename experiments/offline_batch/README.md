@@ -421,13 +421,14 @@ concurrent writers. Describe the results as of the retained cut, not as
 current data; there is no fresh comparison to the unavailable source.
 
 A `dataset-restore` of a receiver backup creates a new local catalog
-version, even when its data and marker are identical. Do not reuse the
-old cut or its fixed service version for the restored directory. With the
-trusted source still available, compare both pinned copies again and use
-`check_standby.py --emit-cut` to obtain a new cut for the restored version.
-Retain its exact SHA-256 separately, then verify it before serving. If the
-source is unavailable, do not edit the original cut or substitute a
-different version to make it pass.
+version, even when its data and marker are identical. The old cut does
+not attest to that new catalog identity, and its fixed service version
+will not start on the restored directory. With the trusted source still
+available, compare both pinned copies again and use
+`check_standby.py --emit-cut` to obtain a new cut. Retain its exact
+SHA-256 separately, then verify it before serving. If the source is
+unavailable, keep the original cut unchanged and use the separate
+rebuilt-copy comparison below.
 
 If serving the verified copy locally, explicitly use the **target**
 version reported by the verifier, not the source's catalog version:
@@ -453,6 +454,37 @@ post-backup changes remain readable, while a third acknowledged change
 left on the source is absent. This simulates an unavailable path;
 it does not simulate physical drive or host loss and is not a guarantee
 of recovery time, zero data loss, writer promotion, or failover.
+
+### Verify a separately rebuilt copy without the original source
+
+The default verifier still requires the original local target version.
+When the source is gone, use a separately retained, verified anchor,
+the independently trusted event digests and journal prefix, and the
+unchanged retained cut with its detached hash. Restore the original
+anchor into a new directory, prepare its receiving marker, and replay
+only through the retained position using the commands above. Independently
+read the rebuilt catalog's local version. Never take that version from
+the old cut or rewrite the old cut to match the rebuilt store.
+
+```sh
+python3 -I experiments/offline_batch/verify_cut.py \
+  --triplebit ./build/triplebit --target ./disposable-rebuilt \
+  --expect-cut-sha256 "$trusted_cut_sha256" \
+  --expect-reconstructed-version "$rebuilt_version" < retained-cut.json
+```
+
+This read-only comparison requires a distinct local version. It verifies
+the catalog at that version, the exact stream/archive/position marker,
+all registered business graph names, and the digest of their canonical
+ground data. A matching marker alone is insufficient. The
+`verified_reconstructed_cut` result identifies both the retained and the
+rebuilt versions. If starting a local fixed reader, use the reported
+rebuilt `target_version`. This compares data against an earlier trusted
+observation; it neither creates a new source attestation nor proves which
+processes or storage created the supplied catalog. There is no source
+connection, promotion, transport, or automatic failover.
+
+### Produce a machine-readable report
 
 To reproduce a machine-readable report of one complete local run:
 
