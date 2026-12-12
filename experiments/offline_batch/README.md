@@ -222,8 +222,42 @@ Each event and its position commit together, not the whole prefix. If a
 commit fails or its receipt is lost, a `stopped` report identifies previous
 confirmed receipts and the attempted sequence; that final attempt might
 already have committed. Read the target marker independently before
-deciding whether to rerun. A rerun again requires the trusted full prefix
-and a freshly observed target version, not just the suffix.
+deciding whether to rerun. A rerun requires a freshly observed target
+version and either the trusted full prefix or the trusted continuation
+described below. A verified later marker in the supplied range is not
+rewritten.
 `python3 tests/offline_catch_up.py build/triplebit` exercises this path.
 No installation, authenticated transport, background follower or
 production failover is provided.
+
+### Send only the continuation after a trusted position
+
+After separately retaining a confirmed sequence and SHA-256 for this
+stream and archive, you can make a copy of the pinned `record.py --read`
+report that keeps its envelope and only the consecutive `records` after
+that position. Do not take the trusted position or expected digests from
+the file being received or from the target marker. For example, if the
+independently verified third event was recorded in your handoff, a copy
+with just events 4 and 5 can be used as follows:
+
+```sh
+python3 -I experiments/offline_batch/catch_up.py \
+  --triplebit ./build/triplebit --target ./disposable-copy \
+  --cursor-graph urn:example:application-marker --expect-version "$target_version" \
+  --expect-stream stream-A --expect-archive "$archive_id" \
+  --after-sequence 3 --after-digest "$trusted_digest_3" \
+  --expect-digest "$trusted_digest_4" --expect-digest "$trusted_digest_5" \
+  < source-continuation.json
+```
+
+The command validates the entire continuation before reading the target.
+Its first entry must follow the trusted position exactly; all later
+entries must link and have separately trusted digests. The target marker
+must match the base or a supplied entry by both sequence and digest.
+In this example a target at 3 applies 4 and 5, one at the matching 4
+applies only 5, and one at the matching 5 makes no changes. A target
+earlier than 3 or beyond 5 is rejected, not guessed or rewound. Omit both
+continuation flags for a complete prefix from genesis; supplying only one
+is an error.
+This does not increase the eight-entry source journal limit, prune
+history, move files automatically, or change per-event atomicity.

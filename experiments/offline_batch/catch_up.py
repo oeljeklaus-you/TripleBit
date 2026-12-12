@@ -1,4 +1,4 @@
-"""Apply a separately trusted, bounded journal prefix to an offline restored copy."""
+"""Apply a separately trusted, bounded journal prefix or continuation to an offline copy."""
 import argparse
 import hmac
 import json
@@ -15,7 +15,7 @@ from verify import (DIGEST, InvalidBatch, LABEL, canonical, decode_batch, iri, l
 MAX_JOURNAL_BYTES = 32 * 1024
 
 
-def checked_prefix(raw, args):
+def checked_journal(raw, args, base, previous):
     require(0 < len(raw) <= MAX_JOURNAL_BYTES, "journal input exceeds bounds or is empty")
     try:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object, parse_int=limited_int,
@@ -26,8 +26,8 @@ def checked_prefix(raw, args):
         records = document["records"]
         require(type(records) is list and len(records) == len(args.expect_digest) and
                 1 <= len(records) <= MAX_EVENTS, "journal and trusted digest counts must match within bounds")
-        prefix, graphs, previous = [], set(), None
-        for sequence, (record, expected) in enumerate(zip(records, args.expect_digest), 1):
+        entries, graphs = [], set()
+        for sequence, (record, expected) in enumerate(zip(records, args.expect_digest), base + 1):
             event = canonical(record)
             require(len(event) <= MAX_EVENT_BYTES, "journal event exceeds bounds")
             body, digest, _ = decode_batch(event)
@@ -38,29 +38,32 @@ def checked_prefix(raw, args):
             names = {block["graph"] for block in body["graphs"]}
             require(args.cursor_graph not in names, "batch must not edit the receiving marker graph")
             graphs.update(names)
-            prefix.append((event, digest))
+            entries.append((event, digest))
             previous = digest
-        return prefix, graphs
+        return entries, graphs
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise InvalidBatch("invalid UTF-8 source journal export") from error
 
 
 def catch_up(raw, args):
+    # Trust the start only from operator inputs, never from the source JSON or target.
     # A malformed final event must be found before any target read or write.
-    prefix, graphs = checked_prefix(raw, args)
+    base = args.after_sequence or 0
+    entries, graphs = checked_journal(raw, args, base, args.after_digest)
     cli = str(Path(args.triplebit).resolve(strict=True))
     target = str(Path(args.target).resolve(strict=True))
     pinned = args.expect_version
     _, position, digest = read_position(cli, target, pinned, args.cursor_graph, args.expect_stream,
                                        args.expect_archive, graphs)
-    require(position <= len(prefix) and
-            (position == 0 or hmac.compare_digest(digest, prefix[position - 1][1])),
-            "target marker is not in the trusted journal prefix")
+    offset = position - base
+    require(0 <= offset <= len(entries) and
+            hmac.compare_digest(digest, entries[offset - 1][1] if offset else (args.after_digest or "genesis")),
+            "target marker is not in the trusted journal " + ("continuation" if base else "prefix"))
 
-    report = {"status": "caught_up" if position < len(prefix) else "already_current",
+    report = {"status": "caught_up" if offset < len(entries) else "already_current",
               "starting_sequence": position, "confirmed_through": position, "confirmed_version": pinned,
               "receipts": []}
-    for sequence, (event, trusted) in enumerate(prefix[position:], position + 1):
+    for sequence, (event, trusted) in enumerate(entries[offset:], position + 1):
         try:
             commit = receive(event, SimpleNamespace(triplebit=cli, target=target, cursor_graph=args.cursor_graph,
                             expect_version=pinned, expect_stream=args.expect_stream,
@@ -84,13 +87,20 @@ def main():
     for option in ("triplebit", "target", "cursor-graph", "expect-version", "expect-stream", "expect-archive"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--expect-digest", action="append", required=True,
-                        help="separately trusted SHA-256; repeat in order starting at sequence 1")
+                        help="separately trusted SHA-256 per supplied entry, in sequence order")
+    parser.add_argument("--after-sequence", type=int,
+                        help="independently trusted sequence before the supplied entries (omit for genesis)")
+    parser.add_argument("--after-digest", help="independently trusted SHA-256 at --after-sequence")
     args = parser.parse_args()
     if (not iri(args.cursor_graph) or not all(matches(LABEL, s) for s in
             (args.expect_version, args.expect_stream, args.expect_archive)) or
             not 1 <= len(args.expect_digest) <= MAX_EVENTS or
             not all(matches(DIGEST, digest) for digest in args.expect_digest)):
         parser.error("invalid trusted catch-up inputs")
+    if args.after_sequence is not None or args.after_digest is not None:
+        if (args.after_sequence is None or not 0 < args.after_sequence < MAX_EVENTS or
+                not matches(DIGEST, args.after_digest) or args.after_sequence + len(args.expect_digest) > MAX_EVENTS):
+            parser.error("invalid trusted continuation position or journal bounds")
     try:
         report, status = catch_up(sys.stdin.buffer.read(MAX_JOURNAL_BYTES + 1), args)
     except StaleCatalog as error:

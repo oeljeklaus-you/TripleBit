@@ -82,10 +82,10 @@ def exercise(cli, work):
             f"CREATE GRAPH <{CURSOR}>; INSERT DATA {{ GRAPH <{CURSOR}> {{ {mark(seq, digest)} }} }}").encode())
         return target
 
-    def catch_up(target, pinned, payload=source_export, digests=expected, **opts):
+    def catch_up(target, pinned, payload=source_export, digests=expected, flags=(), **opts):
         inputs = [part for digest in digests for part in ("--expect-digest", digest)]
         return script("catch_up.py", "--target", target, "--cursor-graph", CURSOR, "--expect-version", pinned,
-                      "--expect-stream", STREAM, "--expect-archive", archive, *inputs, data=payload, **opts)
+                      "--expect-stream", STREAM, "--expect-archive", archive, *inputs, *flags, data=payload, **opts)
 
     # Prepare an actual applied prefix with the existing single-event receiver.
     def first_on(target):
@@ -188,6 +188,75 @@ def exercise(cli, work):
     db("dataset-verify", lost_target, "--expect-version", recovered)
     assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
     print("Offline catch-up checks the complete trusted prefix before writes and recovers a stopped receipt")
+
+    # Both independent targets first observed the real three-event prefix. Only
+    # now let the original source publish three more events and reopen its journal.
+    later = row("d", "later"), row("n", "later")
+    four = trusted(4, expected[2], block(None, [final[0]], [later[0]]), block(NAMED, [final[1]], [later[1]]))
+    five = trusted(5, four["sha256"], block(None, [later[0]], [orig[0]]), block(NAMED, [later[1]], [orig[1]]))
+    six = trusted(6, five["sha256"], block(None, [orig[0]], [new[0]]), block(NAMED, [orig[1]], [new[1]]))
+    suffix_digests = [four["sha256"], five["sha256"], six["sha256"]]
+    for event in (four, five, six):
+        got = json.loads(source_entry(data=wire(event)))
+        assert got["status"] == "recorded" and got["sha256"] == event["sha256"]
+    db("dataset-checkpoint", source)
+    reopened = json.loads(source_entry("--read"))
+    assert reopened["records"] == [one, two, three, four, five, six]
+    frozen_source = fingerprint(source)
+    suffix = wire({**reopened, "records": reopened["records"][3:]})
+    flags = ("--after-sequence", "3", "--after-digest", expected[2])
+
+    def continuation(path, pin, payload=suffix, digests=suffix_digests, options=flags, **opts):
+        return catch_up(path, pin, payload, digests, flags=options, **opts)
+
+    frozen = fingerprint(target)
+    out, err = continuation(target, end, options=("--after-sequence", "3", "--after-digest", "f" * 64), status=1)
+    assert not out and b"unexpected source stream, archive, sequence or predecessor" in err
+    out, err = continuation(target, end, wire({**reopened, "records": [four, six]}),
+                            [suffix_digests[0], suffix_digests[2]], status=1)
+    assert not out and b"unexpected source stream, archive, sequence or predecessor" in err
+    poisoned = trusted(6, five["sha256"], block(None, [orig[0]], [row("d", "poisoned")]))
+    poisoned_suffix = wire({**reopened, "records": [four, five, poisoned]})
+    for candidate in (target, work / "no such catalog"):
+        out, err = continuation(candidate, end, poisoned_suffix, status=1)
+        assert not out and b"unexpected trusted journal digest" in err
+    for invalid in (flags[:2], flags[2:], ("--after-sequence", "0", *flags[2:]),
+                    ("--after-sequence", "7", *flags[2:])):
+        out, err = continuation(target, end, options=invalid, status=2)
+        assert not out and b"invalid trusted continuation position or journal bounds" in err
+    assert fingerprint(target) == frozen and state(target, 3, expected[2], *final) == end
+
+    wrong_base = restore("wrong continuation position", 3, "f" * 64)
+    wrong_inside = restore("wrong position inside continuation", 4, "f" * 64)
+    for candidate in (genesis_target, wrong_base, wrong_inside):
+        frozen = fingerprint(candidate)
+        out, err = continuation(candidate, version(candidate), status=1)
+        assert not out and b"target marker is not in the trusted journal continuation" in err
+        assert fingerprint(candidate) == frozen
+
+    # A direct application from the base uses all three new events. Another
+    # restored copy has independently confirmed the first event of this suffix.
+    report = json.loads(continuation(target, end)[0])
+    last = state(target, 6, suffix_digests[2], *new)
+    assert report["starting_sequence"] == 3 and report["confirmed_version"] == last
+    assert [r["sequence"] for r in report["receipts"]] == [4, 5, 6]
+    assert report["receipts"][0]["commit"]["previous_version"] == end
+    first_suffix = wire({**reopened, "records": [four]})
+    report = json.loads(continuation(lost_target, recovered, first_suffix, suffix_digests[:1])[0])
+    middle = state(lost_target, 4, suffix_digests[0], *later)
+    assert report["confirmed_version"] == middle and report["confirmed_through"] == 4
+    report = json.loads(continuation(lost_target, middle)[0])
+    assert report["starting_sequence"] == 4 and [r["sequence"] for r in report["receipts"]] == [5, 6]
+    assert state(lost_target, 6, suffix_digests[2], *new) == report["confirmed_version"]
+    frozen = fingerprint(target)
+    assert json.loads(continuation(target, last)[0]) == {
+        "status": "already_current", "starting_sequence": 6, "confirmed_through": 6,
+        "confirmed_version": last, "receipts": []}
+    out, err = continuation(target, last, first_suffix, suffix_digests[:1], status=1)
+    assert not out and b"target marker is not in the trusted journal continuation" in err
+    assert fingerprint(target) == frozen and fingerprint(source) == frozen_source
+    assert fingerprint(archive_dir) == frozen_archive
+    print("Offline continuation resumes from a trusted position without retransmitting or reapplying its prefix")
 
 
 if __name__ == "__main__":
