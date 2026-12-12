@@ -122,3 +122,54 @@ concurrent writer coordination beyond the local version guard, or
 exactly-once or failover guarantee. This tool is not part of an installer,
 and is not for production databases. Exercise it with
 `python3 tests/offline_batch_receive.py build/triplebit`.
+
+## Record ordered commits on a disposable source
+
+`record.py` is a separate, source-only write experiment. Supply a disposable
+managed source that matches a verified starting archive. In that source,
+create an **empty, application-owned named graph** for the journal. Choose
+its IRI explicitly; its event subjects and predicate are derived from that
+IRI inside the same graph. This is ordinary RDF, not an engine-reserved graph.
+Keep all other writers off this exercise; changes made through other CLI
+commands, APIs, or direct graph edits are **not captured**.
+
+Obtain the source's current local version with
+`dataset-list SOURCE --json --limit 1`. Prepare a v1 ground envelope
+containing the *requested* edits. The existing schema and checksum rules
+apply. Give the chosen stream and trusted starting archive ID separately:
+
+```sh
+python3 -I experiments/offline_batch/record.py \
+  --triplebit ./build/triplebit --source ./disposable-source \
+  --journal-graph urn:example:source-journal --expect-version "$version" \
+  --expect-stream stream-A --expect-archive "$archive_id" < requested.json
+```
+
+Use sequence 1 and a null predecessor for the empty journal. Read later
+records with the same arguments and `--read` (no stdin); pass a freshly
+reopened local version to inspect current state. Use the last **recorded**
+digest as the next predecessor, not the requested envelope's digest.
+The source compares each touched graph with the same pinned catalog that
+guards the ensuing native write. It removes absent deletes and existing
+inserts from the request. When nothing remains it reports a no-op at the
+pinned version and consumes no sequence. Otherwise it writes the effective
+RDF edits and a single chained event together in one native CLI commit.
+`--read` verifies and returns the full chain in sequence order, even when
+two undoing commits leave the data equal to the original. The native
+success receipt's insert count includes the journal row.
+
+If output is lost, use an independent `--read` before retrying. The journal
+entry is durable with its data; the stdout receipt is not. A stale catalog,
+malformed journal, invalid next event or a failed native publication is not
+a successful capture. In addition to the existing term restrictions, the
+experiment allows at most 16 registered graphs, up to 1,024 existing rows
+among the graphs read, 2,048 canonical bytes per effective event and eight
+retained entries. The native read path also caps each reply at 32 KiB. The tool
+refuses to advance beyond the journal limit; there is no
+pruning or wraparound. Both archive identity and journal ownership are
+operator inputs, not authenticated lineage. Do not use production data.
+Nothing is installed or enabled by default. This is not a general commit
+feed, a transport, a managed receiver, or failover.
+
+Run the real source fixture with
+`python3 tests/offline_source_record.py build/triplebit`.
