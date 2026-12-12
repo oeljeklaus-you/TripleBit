@@ -821,6 +821,15 @@ public:
                                              const std::vector<std::string>& named);
     Dataset view() const;
     Store::UpdateResult commit();
+    struct CommitReceipt {
+        std::string previous_version;
+        std::string committed_version;
+        Store::UpdateResult changes{};
+    };
+    // Only for begin_graph_edits_at(). Both versions are captured under the
+    // writer lock; an empty successful batch returns the same local version.
+    // A receipt is returned after publication, not stored for later retries.
+    CommitReceipt commit_with_receipt();
     // Validate one staged data graph against a separate, unchanged shapes
     // graph and publish only if the captured catalog is still current.
     // Empty data_graph denotes the default; only normal transactions apply.
@@ -829,7 +838,7 @@ public:
 
 private:
     friend class DatasetStore;
-    Store::UpdateResult commit_impl(bool require_current_catalog);
+    Store::UpdateResult commit_impl(bool require_current_catalog, CommitReceipt* receipt = nullptr);
     Store::UpdateResult apply_sparql_impl(std::istream& request, const LoadSource& load,
                                           const std::vector<std::string>& defaults,
                                           const std::vector<std::string>& named,

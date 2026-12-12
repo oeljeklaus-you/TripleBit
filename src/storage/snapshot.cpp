@@ -4299,6 +4299,15 @@ Store::UpdateResult DatasetStore::Transaction::commit() {
     return commit_impl(state_ && state_->require_expected_version);
 }
 
+DatasetStore::Transaction::CommitReceipt DatasetStore::Transaction::commit_with_receipt() {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    if (!state_->require_expected_version)
+        throw std::logic_error("a commit receipt requires version-guarded graph edits");
+    CommitReceipt receipt;
+    receipt.changes = commit_impl(true, &receipt);
+    return receipt;
+}
+
 Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view data_graph,
                                                                std::string_view shapes_graph) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
@@ -4329,7 +4338,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view
     }
 }
 
-Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_catalog) {
+Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_catalog, CommitReceipt* receipt) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     const auto state = std::move(state_);
     auto owners = std::move(state->retired);
@@ -4386,8 +4395,12 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         state->head = std::move(current);
     }
     if (probe) probe(ManagedWritePhase::Validated, 0);
+    // Capture and allocate both version strings before publishing. The local
+    // receipt cannot be returned on error and never rereads a later HEAD.
+    if (receipt) receipt->previous_version = state->head.id;
+    if (!no_writes) state->head.id = detail::dataset_id();
+    if (receipt) receipt->committed_version = state->head.id;
     if (no_writes) return state->result;
-    state->head.id = detail::dataset_id();
     if (state->head.vacuumable)
         detail::remember_graph_owners(state->root, lock.parent_fd(), state->head.graphs.at("").identity, owners);
     std::size_t ordinal = 0;

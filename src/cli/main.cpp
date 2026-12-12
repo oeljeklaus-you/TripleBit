@@ -52,7 +52,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
-        << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
@@ -481,6 +481,7 @@ struct ManagedWriteOptions {
     std::size_t graph_workspace = 0;
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
+    bool with_receipt = false;
 };
 
 ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
@@ -499,6 +500,10 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
             options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
             i += 2;
+        } else if (transaction && option == "--with-receipt") {
+            if (options.with_receipt) throw std::invalid_argument("duplicate --with-receipt");
+            options.with_receipt = true;
+            ++i;
         } else if (transaction && option == "--expect-version") {
             if (options.expected_version || i + 1 >= argc || std::string_view(argv[i + 1]).empty() ||
                 std::string_view(argv[i + 1]).starts_with("--"))
@@ -512,10 +517,12 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             i += 2;
         } else {
             throw std::invalid_argument(transaction ?
-                "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version or --validate DEFAULT|<data-iri> <shapes-iri>"
+                "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version, --with-receipt or --validate DEFAULT|<data-iri> <shapes-iri>"
                 : "expected --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
+    if (options.with_receipt && !options.expected_version)
+        throw std::invalid_argument("--with-receipt requires --expect-version and BEGIN GRAPH EDITS");
     return options;
 }
 
@@ -1204,8 +1211,18 @@ void dataset_transaction(const char* path, std::istream& script, const ManagedWr
     if (!script.eof() || script.bad()) throw std::runtime_error("read transaction script failed");
     if (!commit) throw std::invalid_argument("transaction script must end with COMMIT or ROLLBACK");
     if (*commit) {
-        const auto result = commit_managed(*active, options);
-        std::cerr << "committed: deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+        if (options.with_receipt) {
+            const auto receipt = active->commit_with_receipt();
+            std::cout << "{\"status\":\"committed\",\"previous_version\":";
+            json_string(std::cout, receipt.previous_version);
+            std::cout << ",\"committed_version\":";
+            json_string(std::cout, receipt.committed_version);
+            std::cout << ",\"inserted\":" << receipt.changes.inserted
+                      << ",\"deleted\":" << receipt.changes.deleted << "}\n";
+        } else {
+            const auto result = commit_managed(*active, options);
+            std::cerr << "committed: deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
+        }
     } else {
         active->rollback();
         std::cerr << "rolled back\n";

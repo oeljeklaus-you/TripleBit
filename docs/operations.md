@@ -838,6 +838,20 @@ deciding whether to retry. In C++, use `DatasetStore::begin_graph_edits_at`.
 Tokens belong to the local catalog: do not substitute a source catalog's
 token after restoring its backup. This is not a replication cursor.
 
+Add `--with-receipt` to that guarded command to receive one JSON object on
+stdout after a successful `COMMIT`. It contains `status: "committed"`,
+`previous_version`, `committed_version`, `inserted`, and `deleted`. The versions
+come from the transaction under the writer lock, not from a later read of
+the catalog. A matching no-op returns the same version in both fields and
+zero counts. Counts are the existing transaction edit counts, not a diff.
+A rollback or rejected transaction has no success receipt. In C++, call
+`commit_with_receipt()` on the version-guarded transaction.
+
+The receipt is not stored. A process interruption or output failure after
+publication can leave a committed edit with no delivered receipt. Inspect
+the current catalog before deciding whether to retry; do not blindly
+resubmit with a newly sampled version.
+
 For large graphs, pass `--graph-memory-mib 64` to `dataset-transaction` for
 this script form, or pass a nonzero byte budget to `begin_graph_edits`.
 Each touched graph uses its disk index rather than materializing the base.

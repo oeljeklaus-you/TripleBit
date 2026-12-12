@@ -113,6 +113,65 @@ def guarded_graph_edits(binary, work):
     print("Installed graph edits enforce the expected local catalog version without partial publication")
 
 
+def graph_edit_commit_receipts(binary, work):
+    source, archive, receiver = (work / name for name in ("receipt-source", "receipt-archive", "receipt-receiver"))
+
+    def run(*args, data=None, status=0, limit=False):
+        result = subprocess.run(
+            [binary, *args], cwd=work, input=data, encoding="utf-8", capture_output=True, timeout=30,
+            preexec_fn=cap_output_file if limit else None,
+        )
+        assert result.returncode == status, (args, result)
+        if status:
+            assert not result.stdout, result
+        return result
+
+    run("dataset-create", source)
+    run("dataset-update", source, "-", data="INSERT DATA { <urn:old> <urn:p> <urn:o> }; CREATE GRAPH <urn:g>")
+    backup = json.loads(run("dataset-backup", source, archive, "--with-archive-id").stdout)
+    restored = json.loads(run("dataset-restore", archive, receiver, "--expect-archive-id",
+                              backup["archive_id"], "--with-receipt").stdout)
+    initial = restored["restored_version"]
+    verified = json.loads(run("dataset-verify", receiver, "--expect-version", initial).stdout)
+    assert verified["version"] == initial and initial != backup["source_version"]
+    (work / "drop.nt").write_text("<urn:old> <urn:p> <urn:o> .\n", encoding="utf-8")
+    (work / "add.nt").write_text("<urn:new> <urn:p> <urn:o> .\n", encoding="utf-8")
+    edit = "BEGIN GRAPH EDITS\nDELETE DEFAULT drop.nt\nINSERT <urn:g> add.nt\nCOMMIT\n"
+    cmd = ("dataset-transaction", receiver, "-")
+    flags = ("--expect-version", initial, "--with-receipt")
+    before = fingerprint(receiver)
+    run(*cmd, "--with-receipt", data=edit, status=1)
+    run(*cmd, *flags, "--with-receipt", data=edit, status=1)
+    run(*cmd, *flags, data="BEGIN\nCOMMIT\n", status=1)
+    run(*cmd, *flags, data=edit + "BEGIN GRAPH EDITS\n", status=1)
+    run(*cmd, *flags, data=edit.replace("add.nt", "missing.nt"), status=1)
+    run(*cmd, "--expect-version", backup["source_version"], "--with-receipt", data=edit, status=4)
+    rollback = run(*cmd, *flags, data=edit.replace("COMMIT", "ROLLBACK"))
+    assert not rollback.stdout and "rolled back" in rollback.stderr
+    (work / "large.nt").write_text('<urn:large> <urn:p> "' + "x" * 4096 + '" .\n', encoding="utf-8")
+    failed = run(*cmd, *flags, data=edit.replace("add.nt", "large.nt"), status=1, limit=True)
+    assert "File too large" in failed.stderr and fingerprint(receiver) == before
+
+    noop = run(*cmd, *flags, data="BEGIN GRAPH EDITS\nCOMMIT\n")
+    assert json.loads(noop.stdout) == {
+        "status": "committed", "previous_version": initial, "committed_version": initial,
+        "inserted": 0, "deleted": 0,
+    } and not noop.stderr and fingerprint(receiver) == before
+    applied = run(*cmd, *flags, data=edit)
+    result = json.loads(applied.stdout)
+    published = result["committed_version"]
+    assert result == {
+        "status": "committed", "previous_version": initial, "committed_version": published,
+        "inserted": 1, "deleted": 1,
+    } and initial != published and not applied.stderr and len(applied.stdout.splitlines()) == 1
+    assert json.loads(run("dataset-verify", receiver, "--expect-version", published).stdout)["version"] == published
+    assert run("dataset-export", receiver, "nquads").stdout == "<urn:new> <urn:p> <urn:o> <urn:g> .\n"
+    after = fingerprint(receiver)
+    run(*cmd, *flags, data=edit, status=4)
+    assert fingerprint(receiver) == after
+    print("Installed guarded graph edits return the exact commit receipt, no success on failure or rollback")
+
+
 def backup_net_edits(binary, work):
     # This drill uses known small ground fixtures, not a general RDF diff or a
     # change feed. Source and receiver are deliberately independent directories.
@@ -266,6 +325,7 @@ def backup_net_edits(binary, work):
 def exercise(binary, work):
     prepared_vacuum_cli(binary, work / "prepared-vacuum")
     guarded_graph_edits(binary, work)
+    graph_edit_commit_receipts(binary, work)
     backup_net_edits(binary, work)
     source, backup, restored = (work / p for p in ("managed", "backup", "restored"))
 

@@ -1878,6 +1878,53 @@ void managed_version_guarded_graph_edits() {
     std::cout << "Managed version guard rejects disjoint commits and checkpoint-stale no-ops\n";
 }
 
+void managed_graph_edit_commit_receipt() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::StaleDatasetVersion;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset initial(build("<urn:old> <urn:p> <urn:o> ."));
+    initial.add_graph("<urn:target>", Store{});
+    DatasetStore::create(root, initial);
+    const auto first_version = DatasetStore::committed_version(root);
+    auto first = DatasetStore::begin_graph_edits_at(root, first_version);
+    std::istringstream removal("<urn:old> <urn:p> <urn:o> .");
+    std::istringstream addition("<urn:new> <urn:p> <urn:o> .");
+    require(first.apply("", removal, Store::Edit::Delete) == 1 &&
+            first.apply("<urn:target>", addition, Store::Edit::Insert) == 1,
+            "prepare cross-graph receipt fixture");
+    auto stale = DatasetStore::begin_graph_edits_at(root, first_version);
+    const auto first_receipt = first.commit_with_receipt();
+    require(first_receipt.previous_version == first_version &&
+            first_receipt.committed_version != first_version &&
+            first_receipt.changes.inserted == 1 && first_receipt.changes.deleted == 1,
+            "receipt matches the guarded transaction");
+    require_error<StaleDatasetVersion>([&] { stale.commit_with_receipt(); },
+                                       "a stale guarded commit cannot return a receipt");
+
+    auto second = DatasetStore::begin_graph_edits_at(root, first_receipt.committed_version, 1024 * 1024);
+    std::istringstream later("<urn:later> <urn:p> <urn:o> .");
+    require(second.apply("", later, Store::Edit::Insert) == 1, "stage a later independent commit");
+    const auto second_receipt = second.commit_with_receipt();
+    require(second_receipt.previous_version == first_receipt.committed_version &&
+            DatasetStore::committed_version(root) == second_receipt.committed_version &&
+            first_receipt.committed_version != second_receipt.committed_version,
+            "the first receipt identifies its own version, not the later HEAD");
+
+    auto empty = DatasetStore::begin_graph_edits_at(root, second_receipt.committed_version);
+    const auto empty_receipt = empty.commit_with_receipt();
+    require(empty_receipt.previous_version == second_receipt.committed_version &&
+            empty_receipt.previous_version == empty_receipt.committed_version &&
+            empty_receipt.changes.inserted == 0 && empty_receipt.changes.deleted == 0 &&
+            DatasetStore::committed_version(root) == empty_receipt.committed_version,
+            "a matched no-op reports the same verified version");
+    auto ordinary = DatasetStore::begin_graph_edits(root);
+    require_error<std::logic_error>([&] { ordinary.commit_with_receipt(); }, "receipts require the explicit version guard");
+    std::cout << "Guarded graph edit receipts keep each transaction's own committed catalog version\n";
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -5731,6 +5778,7 @@ int main(int argc, char** argv) {
         managed_dataset_transactions();
         managed_parallel_graph_edits();
         managed_version_guarded_graph_edits();
+        managed_graph_edit_commit_receipt();
         managed_dataset_sparql_updates();
         managed_protocol_update_scope();
         managed_update_sources();
