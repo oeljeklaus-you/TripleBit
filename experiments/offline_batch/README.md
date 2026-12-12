@@ -453,3 +453,25 @@ post-backup changes remain readable, while a third acknowledged change
 left on the source is absent. This simulates an unavailable path;
 it does not simulate physical drive or host loss and is not a guarantee
 of recovery time, zero data loss, writer promotion, or failover.
+
+To reproduce a machine-readable report of one complete local run:
+
+```sh
+python3 tests/offline_read_handoff.py ./build/triplebit --json-report > recovery-drill.json
+```
+
+Temporary synthetic catalogs and loopback HTTP only. Standard output
+contains a single JSON report on success; progress goes to standard
+error. The report identifies the tested native executable by SHA-256.
+Elapsed milliseconds are measured with a monotonic clock, including
+local process overhead. `source_withheld_to_verified_select` begins
+after the source path is removed, includes cut verification and fixed
+reader startup, and ends when a real SELECT returns the asserted row.
+`fixed_reader_start_to_bound` alone is not a working-read check; the
+intervals overlap and should not be summed.
+
+`target_verified_through` comes from the verified cut.
+`fixture_acknowledged_not_transferred` records only the deliberately
+omitted event proven absent by ASK in this fixture. Neither field
+predicts production data loss; these timings are not recovery objectives,
+a service guarantee, or evidence of multi-host failover.

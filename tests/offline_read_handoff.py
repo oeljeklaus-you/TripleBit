@@ -1,5 +1,6 @@
 """Rehearse a local read handoff after restoring and replaying post-backup changes."""
-from contextlib import ExitStack, closing
+import argparse
+from contextlib import ExitStack, closing, redirect_stdout
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic_ns
 from urllib.parse import urlencode
 
 from backup_read_takeover import ask, post, service
@@ -19,6 +21,19 @@ from offline_replay_resume import (CURSOR, EMPTY, EXPERIMENT, JOURNAL, NAMED, PO
 
 def exercise(cli, python_root, work):
     source, archive_dir, target, different = (work / name for name in ("source", "archive", "target", "different"))
+    elapsed_ms = {}
+
+    def since(start):
+        return round((monotonic_ns() - start) / 1_000_000, 3)
+
+    def measure(stage, call, *args, **opts):
+        if stage is None:
+            return call(*args, **opts)
+        assert stage not in elapsed_ms
+        start = monotonic_ns()
+        result = call(*args, **opts)
+        elapsed_ms[stage] = since(start)
+        return result
 
     def run(argv, *, data=None, status=0):
         result = subprocess.run(argv, cwd=work, input=data, capture_output=True, timeout=40)
@@ -44,13 +59,17 @@ def exercise(cli, python_root, work):
         assert set(listing["graphs"]) == {None, NAMED, EMPTY, meta}
         assert db("dataset-export", path, "turtle", "--graph", EMPTY, "--expect-version", pin) == b""
 
-    def read_http(port, values):
+    def read_http(port, values, *, source_withheld_at=None):
         selected = []
         for name, subject, expected in zip((None, NAMED), ("default", "named"), values):
             pattern = f"<urn:fixture:{subject}> <urn:fixture:p> ?value ."
             query = "SELECT ?value WHERE { " + (f"GRAPH <{name}> {{ {pattern} }}" if name else pattern) + " }"
-            bindings = json.loads(post(port, query))["results"]["bindings"]
+            measured = source_withheld_at is not None and name is None
+            reply = measure("first_fixed_select" if measured else None, post, port, query)
+            bindings = json.loads(reply)["results"]["bindings"]
             assert [item["value"]["value"] for item in bindings] == [expected], bindings
+            if measured:
+                elapsed_ms["source_withheld_to_verified_select"] = since(source_withheld_at)
             selected.append(bindings)
         return selected
 
@@ -60,11 +79,12 @@ def exercise(cli, python_root, work):
     db("dataset-update", source, "-", data=(
         f"CREATE GRAPH <{EMPTY}>; INSERT DATA {{ {triple(old[0])} GRAPH <{NAMED}> {{ {triple(old[1])} }} }}").encode())
     backup_pin = version(source)
-    receipt = json.loads(db("dataset-backup", source, archive_dir, "--expect-version", backup_pin,
-                            "--with-archive-id"))
+    receipt = json.loads(measure("backup", db, "dataset-backup", source, archive_dir,
+                                 "--expect-version", backup_pin, "--with-archive-id"))
     archive = receipt["archive_id"]
     assert receipt["source_version"] == backup_pin and receipt["graphs"] == 3
-    assert json.loads(db("dataset-backup-verify", archive_dir, "--expect-archive-id", archive)) == {
+    assert json.loads(measure("verify_archive", db, "dataset-backup-verify", archive_dir,
+                              "--expect-archive-id", archive)) == {
         "status": "verified", "archive_id": archive, "graphs": 3}
     frozen_archive = fingerprint(archive_dir)
     db("dataset-update", source, "-", data=f"CREATE GRAPH <{JOURNAL}>".encode())
@@ -95,9 +115,9 @@ def exercise(cli, python_root, work):
     exported = script("record.py", *source_args, "--expect-version", source_pin, "--read").stdout
     assert json.loads(exported) == {"status": "read", "observed_version": source_pin, "records": [one, two]}
 
-    def restore(path):
-        restored = json.loads(db("dataset-restore", archive_dir, path, "--expect-archive-id", archive,
-                                 "--with-receipt"))
+    def restore(path, *, stage=None):
+        restored = json.loads(measure(stage, db, "dataset-restore", archive_dir, path,
+                                      "--expect-archive-id", archive, "--with-receipt"))
         assert restored["status"] == "restored" and restored["archive_id"] == archive
         assert restored["restored_version"] == version(path) and version(path) != backup_pin
         db("dataset-update", path, "-", data=(f"CREATE GRAPH <{CURSOR}>; INSERT DATA {{ GRAPH <{CURSOR}> "
@@ -111,15 +131,16 @@ def exercise(cli, python_root, work):
                       "--expect-source-version", source_pin, "--expect-target-version", target_pin,
                       "--expect-sequence", "2", "--expect-digest", two["sha256"], *mode, status=status)
 
-    def replay(path, target_pin):
-        result = json.loads(script("catch_up.py", "--target", path, "--cursor-graph", CURSOR, *trust,
-                                   "--expect-version", target_pin, "--expect-digest", one["sha256"],
-                                   "--expect-digest", two["sha256"], data=exported).stdout)
+    def replay(path, target_pin, *, stage=None):
+        result = json.loads(measure(stage, script, "catch_up.py", "--target", path, "--cursor-graph",
+                                    CURSOR, *trust, "--expect-version", target_pin,
+                                    "--expect-digest", one["sha256"], "--expect-digest", two["sha256"],
+                                    data=exported).stdout)
         assert result["status"] == "caught_up" and result["starting_sequence"] == 0
         assert result["confirmed_through"] == 2 and [r["sequence"] for r in result["receipts"]] == [1, 2]
         return result["confirmed_version"]
 
-    initial = restore(target)
+    initial = restore(target, stage="restore_receiver")
     frozen_initial = fingerprint(target)
     behind = json.loads(check(target, initial, status=3).stdout)
     assert behind["status"] == "behind" and not behind["business_data_checked"] and behind["target_sequence"] == 0
@@ -137,9 +158,9 @@ def exercise(cli, python_root, work):
     assert fingerprint(different) == frozen_different
     assert not check(different, bad_pin, status=1, emit=True).stdout
 
-    target_pin = replay(target, initial)
+    target_pin = replay(target, initial, stage="replay_verified_events")
     assert not check(target, initial, status=4).stdout
-    aligned = json.loads(check(target, target_pin).stdout)
+    aligned = json.loads(measure("compare_source_and_receiver", check, target, target_pin).stdout)
     assert aligned == {"status": "aligned", "source_version": source_pin, "target_version": target_pin,
                        "source_sequence": 2, "target_sequence": 2, "business_data_checked": True,
                        "business_graphs": 3, "business_triples": 2}
@@ -189,9 +210,11 @@ def exercise(cli, python_root, work):
         if status:
             assert not result.stdout and error.encode() in result.stderr, result
             return
-        assert json.loads(result.stdout) == {"status": "verified_cut", "source_version_at_cut": source_pin,
-                                             "target_version": expected_pin, "sequence": 2,
-                                             "digest": two["sha256"], "business_graphs": 3, "business_triples": 2}
+        observed = json.loads(result.stdout)
+        assert observed == {"status": "verified_cut", "source_version_at_cut": source_pin,
+                            "target_version": expected_pin, "sequence": 2, "digest": two["sha256"],
+                            "business_graphs": 3, "business_triples": 2}
+        return observed
 
     # Restoring a verified backup of the receiver preserves its business
     # rows and marker, but gives the new catalog a different local version.
@@ -254,7 +277,28 @@ def exercise(cli, python_root, work):
     frozen_late_source = fingerprint(source)
     sealed_source = work / "source-withheld"
     source.rename(sealed_source)
+    source_withheld_at = monotonic_ns()
     assert not source.exists() and primary.poll() is not None and returned_reader.poll() is not None
+
+    # Measure this actual source-withheld path, not the ordinary reader
+    # above or the unrelated stale-version fixtures below. Binding a port
+    # is not success: the fixed-version SELECT must return the expected row.
+    recovery = measure("verify_retained_cut_without_source", require_cut, target)
+    read_options = ("--dataset-disk-reads", "--fixed-catalog-version", recovery["target_version"])
+    reader_start = monotonic_ns()
+    with service(cli, target, python_root, options=read_options) as (_, recovery_port):
+        elapsed_ms["fixed_reader_start_to_bound"] = since(reader_start)
+        assert not source.exists()
+        assert read_http(recovery_port, ("acknowledged-default", "acknowledged-named"),
+                         source_withheld_at=source_withheld_at) == before_stop
+        ask(recovery_port, triple(old[0]), False)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(old[1])} }}", False)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
+        denied = post(recovery_port, f"INSERT DATA {{ GRAPH <{NAMED}> {{ {triple(late)} }} }}",
+                      update=True, status=403)
+        assert json.loads(denied)["code"] == "read_only"
+        require_cut(target)
+        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
 
     def check_mutated(path, raw, error):
         require_cut(path, 1, raw=raw, trusted=hashlib.sha256(raw).hexdigest(), error=error)
@@ -288,20 +332,6 @@ def exercise(cli, python_root, work):
     stale_roster = {**cut, "graph_names": [None, NAMED]}
     check_mutated(target, wire(stale_roster) + b"\n", "retained cut business graph roster differs")
 
-    # No fresh comparison to the missing source. Only the exact separately
-    # checked copy is eligible to serve this historical cut.
-    require_cut(target)
-    with service(cli, target, python_root) as (_, recovery_port):
-        assert not source.exists()
-        assert read_http(recovery_port, ("acknowledged-default", "acknowledged-named")) == before_stop
-        ask(recovery_port, triple(old[0]), False)
-        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(old[1])} }}", False)
-        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
-        denied = post(recovery_port, f"INSERT DATA {{ GRAPH <{NAMED}> {{ {triple(late)} }} }}",
-                      update=True, status=403)
-        assert json.loads(denied)["code"] == "read_only"
-        require_cut(target)
-        ask(recovery_port, f"GRAPH <{NAMED}> {{ {triple(late)} }}", False)
     assert not source.exists() and fingerprint(sealed_source) == frozen_late_source
     assert fingerprint(archive_dir) == frozen_archive and fingerprint(target) == frozen_target
     assert fingerprint(changed) == changed_state and cut_path.read_bytes() == frozen_cut
@@ -379,9 +409,34 @@ def exercise(cli, python_root, work):
     assert fingerprint(archive_dir) == frozen_archive
     print("Fixed catalog HTTP serves the verified cut and refuses reads after the target version advances")
 
+    assert set(elapsed_ms) == {"backup", "verify_archive", "restore_receiver", "replay_verified_events",
+                               "compare_source_and_receiver", "verify_retained_cut_without_source",
+                               "fixed_reader_start_to_bound", "first_fixed_select",
+                               "source_withheld_to_verified_select"}
+    assert elapsed_ms["source_withheld_to_verified_select"] >= max(
+        elapsed_ms["verify_retained_cut_without_source"], elapsed_ms["fixed_reader_start_to_bound"],
+        elapsed_ms["first_fixed_select"]) >= 0
+    assert recovery["sequence"] < committed["sequence"]
+    return {"format": "triplebit-local-recovery-drill-v1", "scope": "single_host_synthetic_loopback",
+            "service_mode": "fixed_catalog_version", "elapsed_ms": elapsed_ms,
+            "target_verified_through": recovery["sequence"],
+            "fixture_acknowledged_not_transferred": [committed["sequence"]],
+            "verified_business_graphs": recovery["business_graphs"],
+            "verified_business_triples": recovery["business_triples"]}
+
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1]).resolve(strict=True)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("binary", type=Path, help="native TripleBit executable to test")
+    parser.add_argument("--json-report", action="store_true", help="write only a successful local drill report to stdout")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
     python_root = Path(__file__).resolve().parents[1] / "python"
     with TemporaryDirectory(prefix="triplebit-offline-read-handoff-") as directory:
-        exercise(binary, python_root, Path(directory))
+        if args.json_report:
+            with redirect_stdout(sys.stderr):
+                report = exercise(binary, python_root, Path(directory))
+            report["native_cli_sha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+            print(json.dumps(report, sort_keys=True))
+        else:
+            exercise(binary, python_root, Path(directory))
