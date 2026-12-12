@@ -191,7 +191,8 @@ or grant access to production systems.
    A [restore receipt](operations.md#verify-the-restored-catalog-from-its-receipt)
    identifies the exact new catalog for verification before serving it.
    [Managed WAL and restore identities](snapshot-format.md#managed-wal-is-not-a-replication-stream)
-   are not a portable replay cursor; logical batch capture is a separate gate.
+   are not a portable replay cursor. The [two-backup net edit drill](operations.md#rehearse-net-edits-between-two-backups)
+   verifies one offline, ground-only case, not logical commit capture or replay.
 
 ## Delivery order and historical continuity
 

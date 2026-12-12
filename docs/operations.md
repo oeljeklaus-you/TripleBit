@@ -352,6 +352,22 @@ catalog leaves the earlier read service usable. It does not transfer
 unbacked writes, promote a writer, automate client cutover, test separate
 machines, or establish a recovery time or data-loss guarantee.
 
+#### Rehearse net edits between two backups
+
+The [small local test](../tests/managed_recovery.py) verifies two selected
+archives, restores them into separate catalogs, and compares the version-pinned
+exports of each graph. For its fixtures, both catalogs have the same graph
+names and no blank nodes. It applies just the added and removed ground triples
+to the restored older catalog in one version-guarded write, then compares the
+exact RDF with the newer restore. It rejects a mismatched archive, a changed
+target, different graph names, and a fixture containing a blank node. The live
+source and both archives are unchanged.
+
+This is a test of the net difference between two known snapshots, not a tool
+for arbitrary backups. It neither establishes source lineage nor preserves
+individual commits between snapshots. No production diff, replication feed,
+persistent receiving cursor, or failover is provided.
+
 #### Verify one managed graph
 
 To isolate a problem in one managed graph without opening unrelated payloads,
@@ -806,8 +822,13 @@ deletion are not allowed in this mode. In C++, call
 per writer. Use normal `BEGIN` for query-dependent and SPARQL transactions.
 
 To require an exact **local** starting catalog, obtain its `version` from
-`triplebit dataset-verify data --with-version` and run
+`triplebit dataset-list data --json --limit 1` and run
 `triplebit dataset-transaction data edits.txn --expect-version TOKEN`.
+The list reads catalog metadata, not graph contents. If the edits are based
+on data you already read, use the version of that read; a freshly sampled
+version does not make an older decision current. After restoring a backup,
+use `dataset-verify --with-version` or verify the restore receipt's token
+with `dataset-verify --expect-version TOKEN` to check graph integrity.
 This option is only for `BEGIN GRAPH EDITS`. A mismatch stops the transaction
 with exit status 4 before any edit file is opened. The commit checks the
 same version again under the writer lock: a concurrent commit to another

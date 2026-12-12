@@ -5,6 +5,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -70,11 +71,12 @@ def guarded_graph_edits(binary, work):
         return result
 
     def current(path):
-        return json.loads(run("dataset-verify", path, "--with-version").stdout)["version"]
+        return json.loads(run("dataset-list", path, "--json", "--limit", "1").stdout)["version"]
 
     run("dataset-create", directory)
     run("dataset-update", directory, "-", script="CREATE GRAPH <urn:g>")
     initial = current(directory)
+    assert initial == json.loads(run("dataset-verify", directory, "--with-version").stdout)["version"]
     run("dataset-backup", directory, backup)
     run("dataset-restore", backup, restored)
     foreign = current(restored)
@@ -111,9 +113,160 @@ def guarded_graph_edits(binary, work):
     print("Installed graph edits enforce the expected local catalog version without partial publication")
 
 
+def backup_net_edits(binary, work):
+    # This drill uses known small ground fixtures, not a general RDF diff or a
+    # change feed. Source and receiver are deliberately independent directories.
+    fixture = work / "backup-net-edits"
+    fixture.mkdir()
+    source = fixture / "source"
+    graph = "urn:net:graph"
+    empty = "urn:net:empty"
+
+    def run(*args, data=None, status=0):
+        result = subprocess.run([binary, *args], cwd=fixture, input=data, encoding="utf-8",
+                                capture_output=True, timeout=30)
+        assert result.returncode == status, (args, result)
+        if status != 0:
+            assert not result.stdout, result
+        return result.stdout
+
+    def page(path):
+        catalog = json.loads(run("dataset-list", path, "--json", "--limit", "10"))
+        assert catalog["next_offset"] is None, "this drill is only for small fixtures"
+        return catalog["version"], set(catalog["graphs"])
+
+    def archive(name):
+        version, _ = page(source)
+        path = fixture / name
+        receipt = json.loads(run("dataset-backup", source, path, "--expect-version", version, "--with-archive-id"))
+        assert receipt["source_version"] == version
+        return path, receipt["archive_id"], version
+
+    def restore(backup, name):
+        path, archive_id, source_version = backup
+        verified = json.loads(run("dataset-backup-verify", path, "--expect-archive-id", archive_id))
+        result = fixture / name
+        receipt = json.loads(run("dataset-restore", path, result, "--expect-archive-id", archive_id, "--with-receipt"))
+        assert receipt["archive_id"] == verified["archive_id"] == archive_id
+        token = receipt["restored_version"]
+        assert token != source_version and page(result)[0] == token
+        checked = json.loads(run("dataset-verify", result, "--expect-version", token))
+        assert checked["version"] == token and checked["graphs"] == receipt["graphs"]
+        return result, token
+
+    # Check only the fixture subset of the writer's one-triple-per-line output.
+    # A literal containing "_:" is ground; a blank subject or object is not.
+    iri = r"<[^\s<>]+>"
+    literal = r'"(?:[^"\\\r\n]|\\.)*"(?:@[a-zA-Z0-9-]+|\^\^' + iri + r")?"
+    ground = re.compile(iri + " " + iri + " (?:" + iri + "|" + literal + r") \.")
+
+    def rows(path, name, version):
+        out = run("dataset-export", path, "turtle", "--graph", name or "DEFAULT", "--expect-version", version)
+        lines = out.removesuffix("\n").split("\n") if out else []
+        if any(not ground.fullmatch(line) for line in lines):
+            raise ValueError("only ground fixture triples are supported")
+        assert len(lines) == len(set(lines)), lines
+        return set(lines)
+
+    def diff(left, right):
+        before, before_names = page(left)
+        after, after_names = page(right)
+        if before_names != after_names:
+            raise ValueError("graph names changed")
+        changes = {}
+        for name in sorted(before_names, key=lambda n: n or ""):
+            a, b = rows(left, name, before), rows(right, name, after)
+            if a != b:
+                changes[name] = (a - b, b - a)
+        return before, changes
+
+    def require_refusal(left, right, reason):
+        try:
+            diff(left, right)
+        except ValueError as error:
+            assert str(error) == reason, error
+        else:
+            raise AssertionError(f"missing refusal: {reason}")
+
+    keep_default = '<urn:keep-default> <urn:p> "_:literal remains ground" .'
+    keep_named = '<urn:keep-named> <urn:p> "北京"@zh .'
+    remove_default = '<urn:remove-default> <urn:p> <urn:o> .'
+    remove_named = '<urn:remove-named> <urn:p> <urn:o> .'
+    add_default = '<urn:add-default> <urn:p> <urn:o> .'
+    add_named = '<urn:add-named> <urn:p> "line\\nbreak" .'
+    run("dataset-create", source)
+    run("dataset-update", source, "-", data=(
+        f"CREATE GRAPH <{empty}>; INSERT DATA {{ {keep_default} {remove_default} "
+        f"GRAPH <{graph}> {{ {keep_named} {remove_named} }} }}"))
+    a = archive("older")
+    run("dataset-update", source, "-", data=(
+        f"DELETE DATA {{ {remove_default} GRAPH <{graph}> {{ {remove_named} }} }}; "
+        f"INSERT DATA {{ {add_default} GRAPH <{graph}> {{ {add_named} }} }}"))
+    run("dataset-checkpoint", source)
+    b = archive("newer")
+    run("dataset-update", source, "-", data="INSERT DATA { <urn:post-backup> <urn:p> <urn:o> }")
+    untouched = {path: fingerprint(path) for path in (source, a[0], b[0])}
+    run("dataset-backup-verify", b[0], "--expect-archive-id", a[1], status=4)
+    left, left_token = restore(a, "receiver")
+    right, right_token = restore(b, "reference")
+    pinned, edits = diff(left, right)
+    assert pinned == left_token and right_token != left_token
+    assert edits == {None: ({remove_default}, {add_default}), graph: ({remove_named}, {add_named})}, edits
+
+    script = ["BEGIN GRAPH EDITS"]
+    for i, (name, (removed, inserted)) in enumerate(edits.items()):
+        for verb, triples in (("DELETE", removed), ("INSERT", inserted)):
+            if not triples:
+                continue
+            path = fixture / f"edit-{i}-{verb}.nt"
+            path.write_text("\n".join(sorted(triples)) + "\n", encoding="utf-8")
+            scope = "DEFAULT" if name is None else f"<{name}>"
+            script.append(f"{verb} {scope} {path.name}")
+    script.extend(("COMMIT", ""))
+    batch = "\n".join(script)
+    # Neither source catalog version nor a different catalog's version can
+    # authorize the same bytes on the receiver.
+    before = fingerprint(left)
+    run("dataset-transaction", left, "-", "--expect-version", a[2], data=batch, status=4)
+    run("dataset-transaction", left, "-", "--expect-version", right_token, data=batch, status=4)
+    assert fingerprint(left) == before
+    run("dataset-transaction", left, "-", "--expect-version", pinned, data=batch)
+    new_token, names = page(left)
+    assert new_token != left_token and names == {None, graph, empty}
+    assert diff(left, right) == (new_token, {})
+    assert set(run("dataset-export", left, "nquads").splitlines()) == {
+        keep_default, add_default, keep_named[:-2] + f" <{graph}> .", add_named[:-2] + f" <{graph}> .",
+    }
+    after = fingerprint(left)
+    run("dataset-transaction", left, "-", "--expect-version", pinned, data=batch, status=4)
+    assert fingerprint(left) == after
+
+    conflict, conflict_token = restore(a, "conflict")
+    assert diff(conflict, right) == (conflict_token, edits)
+    run("dataset-update", conflict, "-", data=f"INSERT DATA {{ GRAPH <{empty}> {{ <urn:other> <urn:p> <urn:o> }} }}")
+    current, _ = page(conflict)
+    conflict_before = fingerprint(conflict)
+    run("dataset-transaction", conflict, "-", "--expect-version", conflict_token, data=batch, status=4)
+    assert fingerprint(conflict) == conflict_before
+    assert rows(conflict, empty, current) == {"<urn:other> <urn:p> <urn:o> ."}
+    assert rows(conflict, None, current) == {keep_default, remove_default}
+    assert rows(conflict, graph, current) == {keep_named, remove_named}
+
+    different, _ = restore(b, "different-topology")
+    run("dataset-update", different, "-", data="CREATE GRAPH <urn:net:new>")
+    require_refusal(left, different, "graph names changed")
+    blank, _ = restore(b, "blank-reference")
+    run("dataset-update", blank, "-", data=f"INSERT DATA {{ GRAPH <{graph}> {{ <urn:has-blank> <urn:p> _:node }} }}")
+    require_refusal(left, blank, "only ground fixture triples are supported")
+    assert fingerprint(left) == after
+    assert all(fingerprint(path) == saved for path, saved in untouched.items())
+    print("Installed two-backup drill reapplies only net ground RDF edits to a version-guarded restored catalog")
+
+
 def exercise(binary, work):
     prepared_vacuum_cli(binary, work / "prepared-vacuum")
     guarded_graph_edits(binary, work)
+    backup_net_edits(binary, work)
     source, backup, restored = (work / p for p in ("managed", "backup", "restored"))
 
     def cli(*args, data=None, failure=None, limit=False):
