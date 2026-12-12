@@ -194,7 +194,8 @@ or grant access to production systems.
    are not a portable replay cursor. The [two-backup net edit drill](operations.md#rehearse-net-edits-between-two-backups)
    verifies one offline, ground-only case. An [application-owned marker drill](operations.md#rehearse-an-application-owned-receiving-marker)
    tests atomic receiving and a lost receipt locally. The [read-only batch verifier](../experiments/offline_batch/README.md)
-   checks an experimental envelope; it does not receive batches or create a replication cursor.
+   checks an experimental envelope. The separate source-only receiver applies one trusted batch to a
+   prepared disposable catalog; no engine-managed cursor, transport, or automatic failover is provided.
 
 ## Delivery order and historical continuity
 

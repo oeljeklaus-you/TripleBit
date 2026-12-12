@@ -51,4 +51,45 @@ contents but does not authenticate who produced them: anyone who can change
 the body can recompute that field. This is not a signed lineage, a backup
 verification procedure, exactly-once delivery, or an application tool.
 
-Run the reproducible fixtures with `python3 tests/offline_batch_verify.py`.
+Run the verifier fixtures with `python3 tests/offline_batch_verify.py`.
+
+## Apply one verified batch to a disposable catalog
+
+`receive.py` is a **separate**, source-only write experiment. Stop all
+writers for this exercise. Restore an independently verified backup into a
+disposable directory. In that copy only, create an application-owned
+marker graph, and put exactly one triple in it:
+
+```text
+<urn:tb-offline:receiver> <urn:tb-offline:position> "stream-A:archive-01:0:genesis" .
+```
+
+Substitute the chosen stream label and **the actual verified archive ID**.
+The marker is ordinary RDF supplied by the application, not a TripleBit
+system graph. Data graphs must already exist and a batch cannot edit the
+marker graph. Read the local version after initializing the marker. Obtain
+the digest of this specific batch from a separate trusted source, then run:
+
+```sh
+python3 -I experiments/offline_batch/receive.py \
+  --triplebit ./build/triplebit --target ./disposable-copy \
+  --cursor-graph urn:example:application-marker --expect-version "$version" \
+  --expect-stream stream-A --expect-archive "$archive_id" \
+  --expect-digest "$trusted_digest" < batch.json
+```
+
+The receiver validates the bounded envelope and trusted digest before
+opening the target, then reads the catalog and marker under that version.
+It applies just the next correctly chained batch, changing the marker
+and all edits in one guarded transaction. A stale local version exits 4.
+The same most recent sequence and digest can be observed as
+`already_applied` without writing again; older history is not retained.
+The `applied` response includes the native commit receipt, not a later
+lookup of HEAD. If output is lost, independently read the marker before
+doing anything else. Do not automatically rerun with a refreshed version.
+
+There is no retained receipt history, authenticated source transport,
+concurrent writer coordination beyond the local version guard, or
+exactly-once or failover guarantee. This tool is not part of an installer,
+and is not for production databases. Exercise it with
+`python3 tests/offline_batch_receive.py build/triplebit`.

@@ -95,7 +95,8 @@ def validate_graphs(graphs):
     return count
 
 
-def verify(raw, *, stream, archive, sequence, previous, expected_digest=None):
+def decode_batch(raw):
+    """Return the validated body and the digest computed from those exact values."""
     require(0 < len(raw) <= MAX_BYTES, "batch size outside 1..65536 bytes")
     try:
         body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object, parse_int=limited_int,
@@ -115,10 +116,15 @@ def verify(raw, *, stream, archive, sequence, previous, expected_digest=None):
     del body["sha256"]
     actual = hashlib.sha256(canonical(body)).hexdigest()
     require(hmac.compare_digest(actual, claimed), "batch SHA-256 mismatch")
+    return body, actual, count
+
+
+def verify(raw, *, stream, archive, sequence, previous, expected_digest=None):
+    body, actual, count = decode_batch(raw)
     require(body["stream"] == stream and body["archive"] == archive, "unexpected stream or archive")
-    require(number == sequence and prior == previous, "unexpected sequence or predecessor")
+    require(body["sequence"] == sequence and body["previous"] == previous, "unexpected sequence or predecessor")
     require(expected_digest is None or hmac.compare_digest(actual, expected_digest), "unexpected trusted digest")
-    return {"status": "verified", "sha256": actual, "sequence": number, "graphs": len(body["graphs"]), "edits": count}
+    return {"status": "verified", "sha256": actual, "sequence": sequence, "graphs": len(body["graphs"]), "edits": count}
 
 
 def main():

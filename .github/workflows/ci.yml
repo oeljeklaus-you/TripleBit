@@ -86,6 +86,7 @@ jobs:
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
       - run: python3 tests/offline_batch_verify.py
+      - run: python3 tests/offline_batch_receive.py build/triplebit
       - run: python3 tests/bounded_result_export.py build/triplebit
       - name: Check managed RDF export formats and workspace
         run: |
