@@ -227,7 +227,12 @@ already-current target has an empty list. This path does not stage edits
 or invoke a write transaction. This is a read-only observation, not a
 commit receipt, a dry run of each transaction, or a guarantee that the
 target will stay at the reported version. The ordinary invocation retains
-its own version checks before any write.
+its own version checks before any write. Even a change in an unrelated
+business graph invalidates the preview version when the receiving marker
+is unchanged. A write invocation with the old version exits 4 without a
+receipt. Inspect the unexpected change and preview again at a freshly
+observed version before deciding whether to continue. A successful
+preview checks the receiving position, not equality of all business data.
 
 Keep a single catch-up command per receiving catalog. If two commands
 have already read the same pinned position when one advances the

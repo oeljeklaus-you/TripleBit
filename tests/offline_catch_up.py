@@ -34,13 +34,13 @@ def exercise(cli, work):
     def mark(seq, digest, stream=STREAM):
         return f'{POSITION} "{stream}:{archive}:{seq}:{digest}" .\n'
 
-    def state(path, seq, digest, default, named):
+    def state(path, seq, digest, default, named, *, extra=""):
         token = version(path)
         listing = json.loads(db("dataset-list", path, "--json", "--limit", "100", "--expect-version", token))
         assert set(listing["graphs"]) == {None, EMPTY, NAMED, CURSOR}
         assert pinned_graph(path, "DEFAULT", token) == triple(default) + "\n"
         assert pinned_graph(path, NAMED, token) == triple(named) + "\n"
-        assert pinned_graph(path, EMPTY, token) == ""
+        assert pinned_graph(path, EMPTY, token) == extra
         assert pinned_graph(path, CURSOR, token) == mark(seq, digest)
         return token
 
@@ -108,11 +108,13 @@ def exercise(cli, work):
         before = fingerprint(path)
         observed_cmds.write_text("", encoding="utf-8")
         out, err = catch_up(path, token, payload, digests, flags=(*flags, "--check-only"), executable=only_read)
-        assert not err and json.loads(out) == {
+        observed = json.loads(out)
+        assert not err and observed == {
             "status": "checked", "observed_target_version": token, "observed_through": seq,
             "pending": [{"sequence": n, "sha256": sha} for n, sha in pending]}
         assert observed_cmds.read_text().splitlines() == ["dataset-list", "dataset-export"]
         assert fingerprint(path) == before
+        return observed
 
     # Prepare an actual applied prefix with the existing single-event receiver.
     def first_on(target):
@@ -200,6 +202,36 @@ def exercise(cli, work):
     out, err = catch_up(target, end, short, expected[:1], status=1)
     assert not out and b"target marker is not in the trusted journal prefix" in err
     assert fingerprint(target) == final_snapshot
+
+    # Finish a separate preview, then commit an ordinary business write in
+    # a graph untouched by the pending events. The receiver's marker stays
+    # genuinely unchanged; the preview pin must still reject the new state.
+    drift_target = restore("changed after preview")
+    drift_pin = first_on(drift_target)
+    pending = list(enumerate(expected[1:], 2))
+    preview = preflight(drift_target, drift_pin, 1, pending)
+    extra = triple(row("independent", "local-only")) + "\n"
+    db("dataset-update", drift_target, "-", data=f"INSERT DATA {{ GRAPH <{EMPTY}> {{ {extra} }} }}".encode())
+    changed = state(drift_target, 1, expected[0], *new, extra=extra)
+    assert changed != preview["observed_target_version"]
+    after_write = fingerprint(drift_target)
+    observed_cmds.write_text("", encoding="utf-8")
+    out, err = catch_up(drift_target, preview["observed_target_version"], executable=only_read, status=4)
+    assert not out and b"local catalog version is stale" in err
+    assert observed_cmds.read_text().splitlines() == ["dataset-list"]
+    assert fingerprint(drift_target) == after_write
+    fresh = preflight(drift_target, changed, 1, pending)
+    assert fresh["pending"] == preview["pending"]
+    applied = json.loads(catch_up(drift_target, fresh["observed_target_version"])[0])
+    completed = state(drift_target, 3, expected[2], *final, extra=extra)
+    assert (applied["status"], applied["starting_sequence"],
+            applied["confirmed_through"], applied["confirmed_version"]) == ("caught_up", 1, 3, completed)
+    assert [(r["sequence"], r["sha256"]) for r in applied["receipts"]] == pending
+    assert applied["receipts"][0]["commit"]["previous_version"] == changed
+    check_clean_end(drift_target, completed)
+    db("dataset-verify", drift_target, "--expect-version", completed)
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    print("Offline catch-up rejects a stale preview after a separate business write without advancing the marker")
 
     lost_target = restore("second target")
     pinned = first_on(lost_target)
