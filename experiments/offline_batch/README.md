@@ -455,6 +455,28 @@ left on the source is absent. This simulates an unavailable path;
 it does not simulate physical drive or host loss and is not a guarantee
 of recovery time, zero data loss, writer promotion, or failover.
 
+### Check delivered materials before creating a recovery copy
+
+With the original source offline, preflight the delivered original
+anchor, full genesis-to-cut journal prefix and unchanged retained cut:
+
+```sh
+python3 -I experiments/offline_batch/check_delivery.py \
+  --triplebit ./build/triplebit --archive-dir ./delivered-anchor \
+  --journal ./delivered-journal.json --retained-cut ./retained-cut.json \
+  --expect-cut-sha256 "$trusted_cut_sha256" \
+  --expect-digest "$trusted_digest_1" --expect-digest "$trusted_digest_2"
+```
+
+The hashes must come from your own separately retained evidence, not
+from the files being checked. The journal must end exactly at the cut,
+with the same source version, stream and archive identity. This rejects
+missing or extra events, mismatched source versions and wrong archives.
+`delivery_checked` means the inputs match; it does not restore anything,
+open a source or target, prove the replayed data, or authorize serving.
+After restoring and replaying, verify the new copy as described below.
+The normal scope and existing bounds of the offline experiment apply.
+
 ### Verify a separately rebuilt copy without the original source
 
 The default verifier still requires the original local target version.

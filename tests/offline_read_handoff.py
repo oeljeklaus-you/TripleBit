@@ -310,6 +310,36 @@ def exercise(cli, python_root, work):
     package_cut.write_bytes(frozen_cut)
     frozen_delivery = fingerprint(delivery)
     reconstructed = work / "reconstructed-from-anchor"
+    def preflight(archive_path=package_archive, journal_path=package_journal, *,
+                  hashes=(one["sha256"], two["sha256"]), cut_hash=trusted_cut, status=0, error=None):
+        digests = tuple(arg for digest in hashes for arg in ("--expect-digest", digest))
+        reply = script("check_delivery.py", "--archive-dir", archive_path, "--journal", journal_path,
+                       "--retained-cut", package_cut, "--expect-cut-sha256", cut_hash, *digests, status=status)
+        if status:
+            assert not reply.stdout and error.encode() in reply.stderr, reply
+            return
+        return json.loads(reply.stdout)
+
+    # No target or source is passed to preflight. Wrong documents fail even without an archive path.
+    unchecked_archive = work / "must-not-open-unchecked-archive"
+    variant = work / "alternate-delivery-journal.json"
+    prefix = json.loads(exported)
+    for records in ([one], [one, two, three]):
+        variant.write_bytes(wire({**prefix, "records": records}))
+        preflight(unchecked_archive, variant, status=1, error="journal and trusted digest counts")
+    variant.write_bytes(wire({**prefix, "observed_version": late_pin}))
+    preflight(unchecked_archive, variant, status=1, error="journal source version does not match")
+    preflight(unchecked_archive, hashes=("0" * 64, two["sha256"]), status=1, error="unexpected trusted journal digest")
+    preflight(unchecked_archive, hashes=(one["sha256"], "0" * 64), status=1, error="trusted journal tail")
+    preflight(unchecked_archive, cut_hash="0" * 64, status=1, error="independently trusted SHA-256")
+    preflight(receiver_archive, status=1, error="backup archive does not verify")
+    assert preflight() == {"status": "delivery_checked", "scope": "pre_restore_inputs_only",
+                           "archive_id": archive, "archive_graphs": 3, "source_version_at_cut": source_pin,
+                           "stream": STREAM, "verified_through": 2, "tail_sha256": two["sha256"]}
+    assert not reconstructed.exists() and not source.exists()
+    assert fingerprint(delivery) == frozen_delivery
+    print("Offline delivery preflight verifies the archive, trusted prefix and retained cut before any restore")
+
     rebuilt_pin = replay(reconstructed, restore(reconstructed, source_archive=package_archive),
                          journal=package_journal.read_bytes())
     assert rebuilt_pin not in {retained_pin, restored_pin} and version(reconstructed) == rebuilt_pin

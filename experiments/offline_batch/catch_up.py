@@ -15,7 +15,7 @@ from verify import (DIGEST, InvalidBatch, LABEL, canonical, decode_batch, iri, l
 MAX_JOURNAL_BYTES = 32 * 1024
 
 
-def checked_journal(raw, args, base, previous):
+def checked_journal(raw, args, base, previous, *, expected_source_version=None):
     require(0 < len(raw) <= MAX_JOURNAL_BYTES, "journal input exceeds bounds or is empty")
     try:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object, parse_int=limited_int,
@@ -23,6 +23,9 @@ def checked_journal(raw, args, base, previous):
         require(type(document) is dict and set(document) == {"status", "observed_version", "records"} and
                 document["status"] == "read" and matches(LABEL, document["observed_version"]),
                 "expected a pinned source journal export")
+        if expected_source_version is not None:
+            require(document["observed_version"] == expected_source_version,
+                    "journal source version does not match the retained cut")
         records = document["records"]
         require(type(records) is list and len(records) == len(args.expect_digest) and
                 1 <= len(records) <= MAX_EVENTS, "journal and trusted digest counts must match within bounds")
