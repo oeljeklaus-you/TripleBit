@@ -368,6 +368,24 @@ for arbitrary backups. It neither establishes source lineage nor preserves
 individual commits between snapshots. No production diff, replication feed,
 persistent receiving cursor, or failover is provided.
 
+#### Rehearse an application-owned receiving marker
+
+A second [local fixture](../tests/managed_recovery.py) uses an ordinary named
+graph owned by the test to record its stream, last sequence and batch label.
+It reads the marker at a verified local catalog version and commits its
+replacement with default and named data in the same guarded transaction.
+Staging failure leaves the data and marker unchanged. When the commit
+succeeds but its output pipe is gone, reading that marker after reopening
+identifies the most recent synthetic batch without applying it again. A
+checkpoint preserves both, even though the local catalog version changes.
+
+The fixture rejects a wrong backup baseline, unexpected sequence or
+predecessor, conflicting label, and changed local catalog. This is not a
+reserved graph, system cursor, retained receipt history, or replication
+protocol. It uses app-supplied labels for trusted test batches, not digests,
+authenticated lineage, or a guarantee of exactly-once delivery. Recovery
+beyond the most recent marker is not covered.
+
 #### Verify one managed graph
 
 To isolate a problem in one managed graph without opening unrelated payloads,

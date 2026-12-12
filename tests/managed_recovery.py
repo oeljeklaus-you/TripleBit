@@ -1,5 +1,6 @@
 """Rehearse managed dataset backup, interrupted writes and restore via the installed CLI."""
 import argparse
+from dataclasses import dataclass, replace
 import fcntl
 import json
 import hashlib
@@ -322,11 +323,169 @@ def backup_net_edits(binary, work):
     print("Installed two-backup drill reapplies only net ground RDF edits to a version-guarded restored catalog")
 
 
+def atomic_receiver_marker(binary, work):
+    """A fixture-only application cursor, committed as ordinary RDF with its data."""
+    scratch = work / "receiver-marker"
+    scratch.mkdir()
+    source, backup, target = (scratch / name for name in ("source", "archive", "target"))
+    cursor, named, unrelated = "urn:rx:10-cursor", "urn:rx:20-data", "urn:rx:30-other"
+    stream = "urn:rx:fixture-stream"
+    # One ground triple stores the test stream's current sequence and batch ID.
+    # Fixture IDs are labels, not cryptographic content commitments.
+    predicate = "<urn:rx:applied>"
+    marker_shape = re.compile(r"<" + stream + r"> " + predicate + r" <urn:rx:item:(\d+):([a-z0-9-]+)> \.\n")
+
+    def marker(seq, batch_id):
+        return f"<{stream}> {predicate} <urn:rx:item:{seq}:{batch_id}> ."
+
+    def data(graph, value):
+        return f'<urn:rx:{graph}> <urn:rx:value> "{value}" .'
+
+    def run(*args, script=None, status=0, limit=False):
+        r = subprocess.run([binary, *args], cwd=scratch, input=script, encoding="utf-8",
+                           capture_output=True, timeout=30, preexec_fn=cap_output_file if limit else None)
+        assert r.returncode == status, (args, r)
+        if status:
+            assert not r.stdout, r
+        return r.stdout, r.stderr
+
+    run("dataset-create", source)
+    run("dataset-update", source, "-", script=(
+        f"CREATE GRAPH <{unrelated}>; INSERT DATA {{ {data('default', 'zero')} "
+        f"GRAPH <{named}> {{ {data('named', 'zero')} }} GRAPH <{cursor}> {{ {marker(0, 'base')} }} }}"))
+    canonical = json.loads(run("dataset-backup", source, backup, "--with-archive-id")[0])
+    archive_id = canonical["archive_id"]
+    restored = json.loads(run("dataset-restore", backup, target, "--with-receipt",
+                              "--expect-archive-id", archive_id)[0])
+    original_version = restored["restored_version"]
+    assert original_version != canonical["source_version"]
+    unchanged = {path: fingerprint(path) for path in (source, backup)}
+
+    @dataclass(frozen=True)
+    class FixtureBatch:
+        stream: str
+        anchor: str
+        seq: int
+        parent_id: str
+        batch_id: str
+        old: str
+        new: str
+
+    first = FixtureBatch(stream, archive_id, 1, "base", "one", "zero", "first")
+    second = FixtureBatch(stream, archive_id, 2, "one", "two", "first", "second")
+
+    def version():
+        return json.loads(run("dataset-list", target, "--json", "--limit", "1")[0])["version"]
+
+    def graph_at(graph, pinned):
+        return run("dataset-export", target, "turtle", "--graph", graph, "--expect-version", pinned)[0]
+
+    def received(pinned):
+        match = marker_shape.fullmatch(graph_at(cursor, pinned))
+        assert match is not None, "the application graph must contain one well-formed marker"
+        return int(match[1]), match[2]
+
+    def prepare(batch):
+        pinned = version()
+        seq, batch_id = received(pinned)
+        if batch.stream != stream or batch.anchor != archive_id:
+            return "wrong source", None
+        if batch.seq == seq and batch.batch_id == batch_id:
+            return "already applied", None
+        if batch.seq != seq + 1 or batch.parent_id != batch_id:
+            return "wrong sequence or predecessor", None
+        edits = (
+            ("DELETE", "DEFAULT", data("default", batch.old)),
+            ("INSERT", "DEFAULT", data("default", batch.new)),
+            ("DELETE", f"<{cursor}>", marker(seq, batch_id)),
+            ("INSERT", f"<{cursor}>", marker(batch.seq, batch.batch_id)),
+            ("DELETE", f"<{named}>", data("named", batch.old)),
+            ("INSERT", f"<{named}>", data("named", batch.new)),
+        )
+        script = ["BEGIN GRAPH EDITS"]
+        for i, (verb, scope, row) in enumerate(edits):
+            path = scratch / f"staged-{i}.nt"
+            path.write_text(row + "\n", encoding="utf-8")
+            script.append(f"{verb} {scope} {path.name}")
+        return "ready", (pinned, "\n".join((*script, "COMMIT", "")))
+
+    def argv(pinned):
+        return ("dataset-transaction", target, "-", "--expect-version", pinned, "--with-receipt")
+
+    def assert_state(expected_seq, tag, value):
+        pinned = version()
+        assert received(pinned) == (expected_seq, tag)
+        assert graph_at("DEFAULT", pinned) == data("default", value) + "\n"
+        assert graph_at(named, pinned) == data("named", value) + "\n"
+        return pinned
+
+    initial = fingerprint(target)
+    for invalid, reason in (
+        (second, "wrong sequence or predecessor"),
+        (replace(first, anchor="wrong-archive"), "wrong source"),
+        (replace(first, stream="urn:rx:wrong-stream"), "wrong source"),
+        (replace(first, parent_id="wrong-parent"), "wrong sequence or predecessor"),
+    ):
+        assert prepare(invalid) == (reason, None)
+        assert fingerprint(target) == initial
+    state, (pinned, script) = prepare(first)
+    assert state == "ready" and pinned == original_version
+    (scratch / "staged-5.nt").write_text(data("named", "x" * 4096) + "\n", encoding="utf-8")
+    _, error = run(*argv(pinned), script=script, status=1, limit=True)
+    assert "File too large" in error and fingerprint(target) == initial
+    assert assert_state(0, "base", "zero") == original_version
+
+    # The consumer can disappear after commit. Close the read end before
+    # starting the child, but leave its data directory and disk untouched.
+    state, (pinned, script) = prepare(first)
+    assert state == "ready"
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    with os.fdopen(write_fd, "wb") as closed_pipeline:
+        lost = subprocess.run(
+            [binary, *argv(pinned)], cwd=scratch, input=script, encoding="utf-8",
+            stdout=closed_pipeline, stderr=subprocess.PIPE, timeout=30,
+        )
+    assert lost.returncode == -signal.SIGPIPE or (
+        lost.returncode == 1 and "output write failed" in lost.stderr), lost
+    after_first = assert_state(1, "one", "first")
+    assert after_first != pinned
+    already = fingerprint(target)
+    assert prepare(first) == ("already applied", None)
+    assert prepare(replace(first, batch_id="wrong-id")) == ("wrong sequence or predecessor", None)
+    assert fingerprint(target) == already
+
+    state, (pinned, script) = prepare(second)
+    assert state == "ready" and pinned == after_first
+    run("dataset-update", target, "-", script=f"INSERT DATA {{ GRAPH <{unrelated}> {{ <urn:other> <urn:p> <urn:o> }} }}")
+    changed = fingerprint(target)
+    run(*argv(pinned), script=script, status=4)
+    assert fingerprint(target) == changed
+    assert assert_state(1, "one", "first") != pinned
+
+    state, (pinned, script) = prepare(second)
+    assert state == "ready"
+    result = json.loads(run(*argv(pinned), script=script)[0])
+    committed = assert_state(2, "two", "second")
+    assert result == {"status": "committed", "previous_version": pinned, "committed_version": committed,
+                      "inserted": 3, "deleted": 3}, result
+    run("dataset-checkpoint", target)
+    checkpointed = assert_state(2, "two", "second")
+    assert checkpointed != committed
+    assert graph_at(unrelated, checkpointed) == "<urn:other> <urn:p> <urn:o> .\n"
+    assert prepare(second) == ("already applied", None)
+    assert prepare(first) == ("wrong sequence or predecessor", None)
+    assert json.loads(run("dataset-verify", target, "--expect-version", checkpointed)[0])["graphs"] == 4
+    assert all(fingerprint(path) == original for path, original in unchanged.items())
+    print("Installed offline drill commits an application marker with cross-graph data and detects a lost receipt")
+
+
 def exercise(binary, work):
     prepared_vacuum_cli(binary, work / "prepared-vacuum")
     guarded_graph_edits(binary, work)
     graph_edit_commit_receipts(binary, work)
     backup_net_edits(binary, work)
+    atomic_receiver_marker(binary, work)
     source, backup, restored = (work / p for p in ("managed", "backup", "restored"))
 
     def cli(*args, data=None, failure=None, limit=False):

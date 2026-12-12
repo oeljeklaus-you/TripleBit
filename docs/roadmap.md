@@ -192,7 +192,8 @@ or grant access to production systems.
    identifies the exact new catalog for verification before serving it.
    [Managed WAL and restore identities](snapshot-format.md#managed-wal-is-not-a-replication-stream)
    are not a portable replay cursor. The [two-backup net edit drill](operations.md#rehearse-net-edits-between-two-backups)
-   verifies one offline, ground-only case, not logical commit capture or replay.
+   verifies one offline, ground-only case. An [application-owned marker drill](operations.md#rehearse-an-application-owned-receiving-marker)
+   tests atomic receiving and a lost receipt locally; no product replication cursor or logical stream exists.
 
 ## Delivery order and historical continuity
 

@@ -100,7 +100,8 @@ P4 [SHACL 关系目标](shacl.md#relationship-targets)支持选定数据图中�
    [恢复回执](operations.md#verify-the-restored-catalog-from-its-receipt)可用于开启读取服务前核对新目录版本。
    [托管 WAL 和目录版本的边界](snapshot-format.md#managed-wal-is-not-a-replication-stream)仅用于本地恢复，
    不能当作可移植的重放游标。[两代备份净变更演练](operations.md#rehearse-net-edits-between-two-backups)
-   仅验证同一图名集合且无空白节点的离线样例；不能捕获或重放逐笔逻辑事务。
+   仅验证同一图名集合且无空白节点的离线样例。[应用自有位点演练](operations.md#rehearse-an-application-owned-receiving-marker)
+   验证本机原子提交及丢回执；尚无产品级复制游标或逻辑事务流。
 
 ## 交付顺序与历史连续性
 
