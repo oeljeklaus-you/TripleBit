@@ -158,6 +158,16 @@ RDF edits and a single chained event together in one native CLI commit.
 two undoing commits leave the data equal to the original. The native
 success receipt's insert count includes the journal row.
 
+Use `--capacity` instead of `--read` to check how many event slots remain
+at a pinned source version. It verifies the entire journal for the supplied
+stream and archive and returns `observed_version`, `max_events`,
+`recorded_events`, and `remaining_events`. A full journal reports zero
+remaining slots. The command does not read stdin, write anything, or reserve
+a slot. It counts events, not available bytes; it does not promise that a
+later request will fit or that the source version will stay current. Its
+report does not contain journal records: use the unchanged `--read` mode
+to export events for a receiver.
+
 If output is lost, use an independent `--read` before retrying. The journal
 entry is durable with its data; the stdout receipt is not. A stale catalog,
 malformed journal, invalid next event or a failed native publication is not

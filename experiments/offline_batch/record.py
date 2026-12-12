@@ -84,6 +84,9 @@ def capture(raw, args):
     require(args.journal_graph in names, "journal graph must already be registered")
     records = journal(cli, target, pin, args)
     if proposed is None:
+        if args.capacity:
+            return {"status": "capacity", "observed_version": pinned, "max_events": MAX_EVENTS,
+                    "recorded_events": len(records), "remaining_events": MAX_EVENTS - len(records)}
         if args.after_sequence is not None:
             # Validate the entire pinned chain first. An observed hash is not
             # a substitute for the caller's independent continuation position.
@@ -156,7 +159,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for option in ("triplebit", "source", "journal-graph", "expect-version", "expect-stream", "expect-archive"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--read", action="store_true", help="read the pinned journal without reading stdin or writing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--read", action="store_true", help="read the pinned journal without reading stdin or writing")
+    mode.add_argument("--capacity", action="store_true",
+                      help="inspect event slots in the pinned journal without reading stdin or writing")
     parser.add_argument("--after-sequence", type=int, help="with --read, omit records through this trusted sequence")
     parser.add_argument("--after-digest", help="independently trusted SHA-256 at --after-sequence")
     args = parser.parse_args()
@@ -168,7 +174,8 @@ def main():
                 not matches(DIGEST, args.after_digest)):
             parser.error("a trusted continuation pair requires --read and a positive bounded sequence")
     try:
-        print(json.dumps(capture(None if args.read else sys.stdin.buffer.read(MAX_BYTES + 1), args), sort_keys=True))
+        raw = None if args.read or args.capacity else sys.stdin.buffer.read(MAX_BYTES + 1)
+        print(json.dumps(capture(raw, args), sort_keys=True))
     except StaleCatalog as error:
         print(f"offline source: {error}", file=sys.stderr)
         return 4

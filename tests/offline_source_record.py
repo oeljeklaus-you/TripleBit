@@ -67,6 +67,10 @@ def exercise(cli, work):
     def emit(data, **kwargs):
         return call(data=data, **kwargs)
 
+    def fingerprint(directory):
+        return {p.relative_to(directory): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in directory.rglob("*") if p.is_file()}
+
     # Impose the file limit only on the native writer, after the source tool
     # has staged its temporary input. The second wrapper advances the live
     # catalog after every preflight read and before the guarded native commit.
@@ -90,9 +94,23 @@ def exercise(cli, work):
         f'GRAPH <{GRAPH}> {{ <urn:fixture:named> <urn:fixture:p> "old" }} }}').encode())
     archive_id = json.loads(db("dataset-backup", source, archive, "--with-archive-id"))["archive_id"]
     assert json.loads(db("dataset-backup-verify", archive, "--expect-archive-id", archive_id))["status"] == "verified"
-    frozen = {x.name: hashlib.sha256(x.read_bytes()).hexdigest() for x in archive.iterdir()}
+    frozen = fingerprint(archive)
     initial_quads, start = quads(), pin()
     assert read() == []
+
+    no_writer = writer_wrapper("capacity-only", "sys.exit(78)")
+
+    def capacity(expected_used):
+        before, token = fingerprint(source), pin()
+        observed = json.loads(call("--capacity", token=token, executable=no_writer, data=b"not an edit envelope"))
+        assert observed == {"status": "capacity", "observed_version": token, "max_events": 8,
+                            "recorded_events": expected_used, "remaining_events": 8 - expected_used}
+        assert fingerprint(source) == before and fingerprint(archive) == frozen
+        assert not (work / "capacity-only.entered").exists()
+        return token
+
+    assert capacity(0) == start
+    call("--capacity", "--read", token=start, status=2)
 
     older = [row("default", "old"), row("named", "old")]
     newer = [row("default", '北京 "引号" \\ 😀'), row("named", "new")]
@@ -107,6 +125,7 @@ def exercise(cli, work):
     obsolete = pin()
     db("dataset-update", source, "-", data=b'CREATE GRAPH <urn:fixture:unrelated>')
     emit(first, token=obsolete, status=4)
+    call("--capacity", token=obsolete, executable=no_writer, status=4)
     assert read() == [] and quads() == initial_quads
     racer = writer_wrapper("race", (
         f'subprocess.run([{str(cli)!r}, "dataset-update", {str(source)!r}, "-"], '
@@ -161,20 +180,26 @@ def exercise(cli, work):
     restored = work / "old restore"
     db("dataset-restore", archive, restored, "--expect-archive-id", archive_id)
     assert quads(restored) == initial_quads and read(restored) == []
-    assert {x.name: hashlib.sha256(x.read_bytes()).hexdigest() for x in archive.iterdir()} == frozen
+    assert fingerprint(archive) == frozen
+    capacity(2)
 
     previous = found[-1]["sha256"]
     for sequence in range(3, 9):
         item = request(sequence, previous, block(None, [], [row(f"extra:{sequence}", "bounded")]))
         previous = json.loads(emit(item))["sha256"]
-    full = pin()
+    full = capacity(8)
     emit(request(9, previous, block(None, [], [row("too-many", "never inserted")])), status=1)
-    assert len(read()) == 8 and pin() == full
+    assert len(read()) == 8 and capacity(8) == full
     assert not any(b"too-many" in line for line in quads())
+    call("--capacity", "--after-sequence", "8", "--after-digest", previous, status=2)
 
     db("dataset-update", source, "-", data=(f'INSERT DATA {{ GRAPH <{JOURNAL}> '
         '{ <urn:fixture:extra> <urn:fixture:unexpected> "invalid" } }').encode())
     call("--read", status=1)
+    corrupted = fingerprint(source)
+    call("--capacity", executable=no_writer, status=1)
+    assert fingerprint(source) == corrupted and not (work / "capacity-only.entered").exists()
+    print("Offline source capacity reports verified empty, partial and full journals without calling a writer")
     print("Offline source journal preserves ordered effective commits across lost output, checkpoint and reopen")
 
 
