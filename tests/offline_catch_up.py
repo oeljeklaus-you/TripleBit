@@ -84,10 +84,11 @@ def exercise(cli, work):
             f"CREATE GRAPH <{CURSOR}>; INSERT DATA {{ GRAPH <{CURSOR}> {{ {mark(seq, digest)} }} }}").encode())
         return target
 
-    def catch_up(target, pinned, payload=source_export, digests=expected, flags=(), **opts):
+    def catch_up(target, pinned, payload=source_export, digests=expected, flags=(),
+                 *, stream=STREAM, archive_id=archive, **opts):
         inputs = [part for digest in digests for part in ("--expect-digest", digest)]
         return script("catch_up.py", "--target", target, "--cursor-graph", CURSOR, "--expect-version", pinned,
-                      "--expect-stream", STREAM, "--expect-archive", archive, *inputs, *flags, data=payload, **opts)
+                      "--expect-stream", stream, "--expect-archive", archive_id, *inputs, *flags, data=payload, **opts)
 
     # The preview route is allowed to call only the two existing read commands.
     # A successful check through this wrapper is stronger than a final hash alone:
@@ -138,6 +139,51 @@ def exercise(cli, work):
     first = first_on(target)
     frozen_target = fingerprint(target)
     preflight(target, first, 1, list(enumerate(expected[1:], 2)))
+
+    def position_flags(seq, digest):
+        return ("--check-position", "--after-sequence", str(seq), "--after-digest", digest)
+
+    def check_position(pinned, seq, digest, *, status=0, native_reads=("dataset-list", "dataset-export"),
+                       **opts):
+        before = fingerprint(target)
+        observed_cmds.write_text("", encoding="utf-8")
+        out, err = catch_up(target, pinned, b"not a journal", (), position_flags(seq, digest),
+                            executable=only_read, status=status, **opts)
+        assert observed_cmds.read_text().splitlines() == list(native_reads)
+        assert fingerprint(target) == before and fingerprint(archive_dir) == frozen_archive
+        return out, err
+
+    hidden_source = work / "source offline for position check"
+    source.rename(hidden_source)
+    try:
+        out, err = check_position(first, 1, expected[0])
+        assert not err and json.loads(out) == {
+            "status": "position_checked", "observed_target_version": first,
+            "observed_through": 1, "observed_digest": expected[0]}
+        assert not source.exists() and fingerprint(hidden_source) == frozen_source
+    finally:
+        hidden_source.rename(source)
+    for seq, sha in ((1, "f" * 64), (2, expected[1])):
+        out, err = check_position(first, seq, sha, status=1)
+        assert not out and b"target marker does not match the trusted position" in err
+    for identity in ({"stream": "different-stream"}, {"archive_id": "different-archive"}):
+        out, err = check_position(first, 1, expected[0], status=1, **identity)
+        assert not out and b"unexpected marker stream or archive" in err
+    for position_args, entry_digests in ((position_flags(0, expected[0]), ()),
+                                         (position_flags(9, expected[0]), ()),
+                                         (position_flags(1, expected[0]), expected[:1]),
+                                         ((*position_flags(1, expected[0]), "--check-only"), ())):
+        out, err = catch_up(target, first, b"", entry_digests, position_args, status=2)
+        assert not out and err
+    empty = wire({**export, "records": []})
+    continuation_args = ("--after-sequence", "1", "--after-digest", expected[0])
+    for mode in ((), ("--check-only",)):
+        out, err = catch_up(target, first, empty, (), (*continuation_args, *mode), status=2)
+        assert not out and b"invalid trusted catch-up inputs" in err
+        out, err = catch_up(target, first, empty, expected[1:2], (*continuation_args, *mode), status=1)
+        assert not out and b"journal and trusted digest counts must match" in err
+    assert fingerprint(target) == frozen_target and fingerprint(source) == frozen_source
+
     mutated = trusted(3, two["sha256"], block(None, [orig[0]], [row("d", "other")]))
     fork_export = wire({**export, "records": [one, two, mutated]})
     out, err = catch_up(target, first, fork_export, status=1)
@@ -177,6 +223,9 @@ def exercise(cli, work):
 
     db("dataset-checkpoint", target)
     resumed = version(target)
+    out, err = check_position(first, 1, expected[0], status=4, native_reads=("dataset-list",))
+    assert not out and b"local catalog version is stale" in err
+    print("Offline target position verifies the trusted marker without a journal, source or writer")
     out, err = catch_up(target, first, status=4)
     assert not out and b"local catalog version is stale" in err
     after_checkpoint = fingerprint(target)

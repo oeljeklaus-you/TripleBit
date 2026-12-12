@@ -244,6 +244,17 @@ receipt. Inspect the unexpected change and preview again at a freshly
 observed version before deciding whether to continue. A successful
 preview checks the receiving position, not equality of all business data.
 
+If no events are being transferred and you only need to check an exact
+receiving position, use `--check-position --after-sequence N --after-digest SHA`
+with the same target, marker graph, pinned version, stream and archive
+options. Use a separately trusted sequence (1–8) and digest. Omit
+`--expect-digest` and do not supply a journal. This command needs no source
+catalog, reads no stdin, and never writes. A `position_checked` result gives
+the observed local version, sequence and digest. It confirms only that the
+target marker matches at that version, not freshness, pending events,
+business-data equality, or permission to write. Ordinary catch-up and
+`--check-only` still require a nonempty set of separately trusted entries.
+
 Keep a single catch-up command per receiving catalog. If two commands
 have already read the same pinned position when one advances the
 catalog, the other cannot apply that event under the old version. It

@@ -45,16 +45,29 @@ def checked_journal(raw, args, base, previous):
         raise InvalidBatch("invalid UTF-8 source journal export") from error
 
 
-def catch_up(raw, args, *, check_only=False):
-    # Trust the start only from operator inputs, never from the source JSON or target.
-    # A malformed final event must be found before any target read or write.
-    base = args.after_sequence or 0
-    entries, graphs = checked_journal(raw, args, base, args.after_digest)
+def target_position(args, graphs):
     cli = str(Path(args.triplebit).resolve(strict=True))
     target = str(Path(args.target).resolve(strict=True))
     pinned = args.expect_version
     _, position, digest = read_position(cli, target, pinned, args.cursor_graph, args.expect_stream,
                                        args.expect_archive, graphs)
+    return cli, target, pinned, position, digest
+
+
+def check_position(args):
+    _, _, pinned, position, digest = target_position(args, ())
+    require(position == args.after_sequence and hmac.compare_digest(digest, args.after_digest),
+            "target marker does not match the trusted position")
+    return {"status": "position_checked", "observed_target_version": pinned,
+            "observed_through": position, "observed_digest": digest}, 0
+
+
+def catch_up(raw, args, *, check_only=False):
+    # Trust the start only from operator inputs, never from the source JSON or target.
+    # A malformed final event must be found before any target read or write.
+    base = args.after_sequence or 0
+    entries, graphs = checked_journal(raw, args, base, args.after_digest)
+    cli, target, pinned, position, digest = target_position(args, graphs)
     offset = position - base
     require(0 <= offset <= len(entries) and
             hmac.compare_digest(digest, entries[offset - 1][1] if offset else (args.after_digest or "genesis")),
@@ -94,25 +107,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for option in ("triplebit", "target", "cursor-graph", "expect-version", "expect-stream", "expect-archive"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--expect-digest", action="append", required=True,
+    parser.add_argument("--expect-digest", action="append", default=[],
                         help="separately trusted SHA-256 per supplied entry, in sequence order")
     parser.add_argument("--after-sequence", type=int,
                         help="independently trusted sequence before the supplied entries (omit for genesis)")
     parser.add_argument("--after-digest", help="independently trusted SHA-256 at --after-sequence")
-    parser.add_argument("--check-only", action="store_true",
-                        help="verify the journal and pinned target position without applying events")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-only", action="store_true",
+                      help="verify the journal and pinned target position without applying events")
+    mode.add_argument("--check-position", action="store_true",
+                      help="verify only an exact trusted target position, without reading a journal")
     args = parser.parse_args()
     if (not iri(args.cursor_graph) or not all(matches(LABEL, s) for s in
             (args.expect_version, args.expect_stream, args.expect_archive)) or
-            not 1 <= len(args.expect_digest) <= MAX_EVENTS or
             not all(matches(DIGEST, digest) for digest in args.expect_digest)):
         parser.error("invalid trusted catch-up inputs")
-    if args.after_sequence is not None or args.after_digest is not None:
+    if args.check_position:
+        if (args.expect_digest or args.after_sequence is None or not 0 < args.after_sequence <= MAX_EVENTS or
+                not matches(DIGEST, args.after_digest)):
+            parser.error("--check-position requires a trusted sequence and digest, without entry digests")
+    elif not 1 <= len(args.expect_digest) <= MAX_EVENTS:
+        parser.error("invalid trusted catch-up inputs")
+    elif args.after_sequence is not None or args.after_digest is not None:
         if (args.after_sequence is None or not 0 < args.after_sequence < MAX_EVENTS or
                 not matches(DIGEST, args.after_digest) or args.after_sequence + len(args.expect_digest) > MAX_EVENTS):
             parser.error("invalid trusted continuation position or journal bounds")
     try:
-        report, status = catch_up(sys.stdin.buffer.read(MAX_JOURNAL_BYTES + 1), args, check_only=args.check_only)
+        if args.check_position:
+            report, status = check_position(args)
+        else:
+            report, status = catch_up(sys.stdin.buffer.read(MAX_JOURNAL_BYTES + 1), args, check_only=args.check_only)
     except StaleCatalog as error:
         print(f"offline catch-up: {error}", file=sys.stderr)
         return 4
