@@ -143,6 +143,31 @@ successful probe returns 200 without restarting the process. Use
 or validate all RDF payloads. Standalone snapshot mode has no
 `/v1/ready` endpoint yet.
 
+### Fixed-version managed reads
+
+After checking the restored catalog against its expected version, start a
+separate loopback service with the **target** version from the restore
+receipt or later verification. Do not pass the source catalog's version.
+
+```sh
+triplebit-serve ./restored-catalog --binary ./bin/triplebit --port 7878 \
+  --dataset --dataset-disk-reads --fixed-catalog-version "$verified_target_version"
+```
+
+A stale version prevents startup. Each native SELECT/ASK read checks the
+same expected version when it opens the catalog. If the catalog advances,
+queries return HTTP 409 with `stale_dataset` and no results; the service
+does not follow the new version or retain an old snapshot indefinitely.
+
+Only loopback `/v1/sparql` SELECT/ASK and liveness are available in this
+mode; liveness does not report whether the catalog is still at that version.
+Writes, dataset selectors, readiness, graph export and exploration are
+unavailable. Generic local credentials still apply if configured. This
+option cannot be combined with graph-scoped credentials or resident and
+evidence modes. It does not prevent other local processes from writing,
+authorize a writer, or coordinate failover. Without the option the
+existing service behavior is unchanged.
+
 ## Local API credentials
 
 With no flags the service is still local and read-only. Use
@@ -449,7 +474,7 @@ CONSTRUCT and DESCRIBE return N-Triples text. Successful updates return
 HTTP 204. The v1 endpoint operates on the snapshot's default graph.
 
 Responses include `X-TripleBit-API-Version: 1`. The Python and Java SDKs in
-v0.5.0 through v0.9.0 target API v1 and check it on successful responses. Future compatible
+v0.5.0 through v0.10.0 target API v1 and check it on successful responses. Future compatible
 versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable

@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.9.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.10.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -48,6 +48,10 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
 - **v0.9.0 offline batch source preview:** [Build, verify and apply one batch](experiments/offline_batch/README.md)
   from two small verified backups into an independent restored catalog.
   This is not installed with TripleBit and is not continuous replication or failover.
+- **v0.10.0 fixed-version recovery reads:** The optional [loopback read mode](docs/http.md#fixed-version-managed-reads)
+  serves SELECT/ASK at the verified target version and refuses queries if
+  the catalog advances. [Ordered offline recovery and cut verification](experiments/offline_batch/README.md)
+  remain bounded source experiments, not installed replication or automatic failover.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.

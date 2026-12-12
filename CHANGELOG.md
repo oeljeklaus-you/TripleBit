@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.10.0
+
+- Optionally serve local managed SPARQL SELECT/ASK at one explicitly
+  verified catalog version. Startup and each disk read check that version.
+  After the catalog advances, valid queries return HTTP 409
+  `stale_dataset`, not newer data. Ordinary reads remain unchanged.
+- Extend the bounded source-only offline recovery experiment with capture
+  of effective ordered commits, checked continuation, and independent
+  verification of a retained read cut. Recovered reads show only the
+  changes transferred to the selected cut. These tools are not installed.
+- This is local, manual, read-only recovery. It does not provide continuous
+  replication, remote operation, automatic failover, or writable promotion.
+  HTTP API v1, backup formats, credentials and the default-off resident
+  preview retain their existing behavior.
+
+中文：可显式固定本地恢复库版本，提供只读 SELECT／ASK。版本推进后返回 HTTP 409，
+不会把新版数据当成旧结果。离线逐笔捕获、受校验的续传和恢复截点核验仍是源码实验，
+不随安装包分发，不提供跨机复制、自动故障切换或写端接管。
+
 ## 0.9.0
 
 - Optionally require the exact local starting catalog version for a raw

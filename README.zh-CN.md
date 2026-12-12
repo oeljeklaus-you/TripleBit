@@ -1,6 +1,6 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.9.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[English](README.md) · [v0.10.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
@@ -15,6 +15,7 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 - **v0.8.0 JavaScript 源码预览：** [Node.js 24 只读客户端](sdk/javascript/README.md)可在本机运行 ASK／SELECT，也可接入已有的单图查询凭据。不支持写入、远程连接或 npm 安装。
 - **v0.9.0 本机写入保护：** [按图批量增删](docs/operations.md#concurrent-managed-graph-edits)可要求本地目录版本一致，避免用过期数据写入，并返回本次成功提交的版本回执。HTTP 写入权限不变。
 - **v0.9.0 离线批次源码预览：** [从两份小型已校验备份生成、核对并接收一批净变更](experiments/offline_batch/README.md)，目标为独立恢复库。实验不随安装包分发，不提供持续复制或故障切换。
+- **v0.10.0 固定版本读取：** [本机只读模式](docs/http.md#fixed-version-managed-reads)让 SELECT／ASK 只读已核验的恢复库版本；版本推进后拒绝查询，不返回新版本的数据。[离线逐笔恢复与截点核验](experiments/offline_batch/README.md)仍是有明确大小限制的源码实验，不随包安装，不是持续复制或自动切换。
 - **早期引擎基准：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 
 项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。

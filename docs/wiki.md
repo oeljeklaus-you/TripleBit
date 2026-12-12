@@ -1,6 +1,6 @@
 # TripleBit user guide
 
-[中文快速开始](#中文快速开始) · [v0.9.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0)
+[中文快速开始](#中文快速开始) · [v0.10.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0)
 
 TripleBit is a single-node RDF database with a C++20 engine, CLI and optional
 loopback SPARQL service. A standalone snapshot holds one graph. A managed
@@ -10,6 +10,7 @@ and [bounded batch RDF upload](http.md#bounded-multipart-graph-store-post).
 Version 0.8.0 adds [verifiable restore receipts](operations.md#verify-the-restored-catalog-from-its-receipt)
 and a [local-only Node.js source preview](../sdk/javascript/README.md).
 Version 0.9.0 adds [version-guarded raw graph edits and commit receipts](operations.md#concurrent-managed-graph-edits).
+Version 0.10.0 adds optional [fixed-version loopback SELECT/ASK](http.md#fixed-version-managed-reads) for a verified local restored catalog.
 The [offline batch tools](../experiments/offline_batch/README.md) are a separate,
 unpackaged source preview, not continuous replication.
 The [local credentials](http.md#graph-export-only-credentials) introduced
@@ -23,15 +24,15 @@ described in the [operator guide](operations.md#install-and-start).
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.9.0
-tar -xzf TripleBit-0.9.0-linux-x86_64.tar.gz -C triplebit-0.9.0
-cd triplebit-0.9.0
+mkdir triplebit-0.10.0
+tar -xzf TripleBit-0.10.0-linux-x86_64.tar.gz -C triplebit-0.10.0
+cd triplebit-0.10.0
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.9.0-py3-none-any.whl
+.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.10.0-py3-none-any.whl
 ```
 
 For macOS, use a C++20 compiler, GNU Make and PCRE2. Clone or download the
-`v0.9.0` source, run `make -j4 all test` and use `build/triplebit` in the
+`v0.10.0` source, run `make -j4 all test` and use `build/triplebit` in the
 examples. Run the service from that checkout with
 `PYTHONPATH=python python3 -m triplebit_http.server`. [Build dependencies and tests](../CONTRIBUTING.md#build-and-test)
 
@@ -69,7 +70,7 @@ table = db.query("SELECT ?name WHERE { GRAPH <urn:places> { <urn:beijing> <urn:n
 print(table.rows)
 ```
 
-Java 17+ projects use `org.triplebit:triplebit-client:0.9.0`. Install the
+Java 17+ projects use `org.triplebit:triplebit-client:0.10.0`. Install the
 release JAR and POM into your Maven repository and instantiate
 `new TripleBitClient(URI.create("http://127.0.0.1:7878"))`. Use `select` for
 typed results, `ask` for boolean queries and `update` to submit SPARQL Update
@@ -104,9 +105,9 @@ passed verification and application checks. [Upgrade and recovery guide](operati
 
 ## 中文快速开始
 
-TripleBit v0.9.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
-CLI 压缩包和 Python wheel。macOS 用户从 `v0.9.0` 源码构建。托管数据集支持默认图、
-命名图和跨图原子更新。[下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.9.0)
+TripleBit v0.10.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
+CLI 压缩包和 Python wheel。macOS 用户从 `v0.10.0` 源码构建。托管数据集支持默认图、
+命名图和跨图原子更新。[下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0)
 
 1. 用 `dataset-create` 新建托管库。
 2. 用 `dataset-update` 写入 SPARQL Update，再用 `dataset-query` 查询。
