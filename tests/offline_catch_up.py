@@ -1,9 +1,11 @@
 """Exercise one-shot offline catch-up with captured source events and a real restored target."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 
 from offline_replay_resume import (CURSOR, EMPTY, EXPERIMENT, JOURNAL, NAMED, POSITION, STREAM,
                                    block, fingerprint, row, seal, triple, wire)
@@ -188,6 +190,62 @@ def exercise(cli, work):
     db("dataset-verify", lost_target, "--expect-version", recovered)
     assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
     print("Offline catch-up checks the complete trusted prefix before writes and recovers a stopped receipt")
+
+    # Both processes read the same target pin and marker. Pause the first
+    # just before its real native transaction, then publish that event with
+    # a second receiver. This isolates the checked-read-to-commit race without
+    # depending on scheduler timing or relying on concurrent operation.
+    race_target = restore("overlapping reader target")
+    race_pin = first_on(race_target)
+    race_wrapper = work / "pause before native guard"
+    arrived, release = work / "receiver checked", work / "receiver release"
+    race_wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\nfrom pathlib import Path\n"
+        f"cli = {str(cli)!r}\n"
+        'if sys.argv[1] == "dataset-transaction":\n'
+        f"    assert sys.argv[sys.argv.index('--expect-version') + 1] == {race_pin!r}\n"
+        f"    Path({str(arrived)!r}).write_text('at native transaction')\n"
+        f"    release = Path({str(release)!r})\n"
+        "    deadline = time.monotonic() + 20\n"
+        "    while not release.exists():\n"
+        "        if time.monotonic() >= deadline: sys.exit(75)\n"
+        "        time.sleep(.01)\n"
+        "os.execv(cli, [cli, *sys.argv[1:]])\n", encoding="utf-8")
+    race_wrapper.chmod(0o755)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        paused = pool.submit(catch_up, race_target, race_pin, executable=race_wrapper, status=4)
+        try:
+            deadline = monotonic() + 10
+            while not arrived.exists() and not paused.done() and monotonic() < deadline:
+                sleep(.01)
+            assert arrived.exists(), "the paused receiver never reached the guarded native transaction"
+            prefix = wire({**export, "records": [one, two]})
+            winner = json.loads(catch_up(race_target, race_pin, prefix, expected[:2])[0])
+            assert winner["confirmed_through"] == 2
+            assert [r["sequence"] for r in winner["receipts"]] == [2]
+            second = state(race_target, 2, expected[1], *orig)
+            assert winner["confirmed_version"] == second and second != race_pin
+            after_winner = fingerprint(race_target)
+        finally:
+            release.touch()
+        loser = json.loads(paused.result(timeout=12)[0])
+
+    assert loser == {"status": "stopped", "starting_sequence": 1, "confirmed_through": 1,
+                     "confirmed_version": race_pin, "receipts": [], "attempted_sequence": 2,
+                     "marker_check_required": True, "reason": "local catalog version is stale"}, loser
+    assert fingerprint(race_target) == after_winner
+    assert state(race_target, 2, expected[1], *orig) == second
+    resumed_race = json.loads(catch_up(race_target, second)[0])
+    assert resumed_race["starting_sequence"] == 2 and resumed_race["confirmed_through"] == 3
+    assert [r["sequence"] for r in resumed_race["receipts"]] == [3]
+    assert resumed_race["receipts"][0]["commit"]["previous_version"] == second
+    final_race = state(race_target, 3, expected[2], *final)
+    assert final_race == resumed_race["confirmed_version"]
+    check_clean_end(race_target, final_race)
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    print("Offline catch-up rejects an overlapping stale receiver before replaying the same event")
 
     # Both independent targets first observed the real three-event prefix. Only
     # now let the original source publish three more events and reopen its journal.

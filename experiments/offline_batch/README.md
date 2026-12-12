@@ -218,6 +218,14 @@ target writers off this drill; a changed version is rejected, not refreshed
 automatically. The only files it writes are the receiver's temporary edits
 and the caller's explicit disposable target.
 
+Keep a single catch-up command per receiving catalog. If two commands
+have already read the same pinned position when one advances the
+catalog, the other cannot apply that event under the old version. It
+reports the last position it personally confirmed and stops. Inspect
+the actual marker at a fresh local version before resuming; the next
+invocation skips entries already applied with the same trusted digest.
+This is a stale-write guard, not a concurrent replication guarantee.
+
 Each event and its position commit together, not the whole prefix. If a
 commit fails or its receipt is lost, a `stopped` report identifies previous
 confirmed receipts and the attempted sequence; that final attempt might
