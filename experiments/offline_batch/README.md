@@ -192,3 +192,38 @@ process recognizes the most recent batch without rewriting it and accepts
 the next chained event. The original source and archive are unchanged by
 the replay. This is a bounded offline drill, not ongoing replication,
 general deduplication, or automatic failover.
+
+## Catch up once from a trusted source journal prefix
+
+`catch_up.py` takes the full JSON report from `record.py --read` on stdin
+and one separately trusted `--expect-digest` per event, in sequence order
+starting at 1. Use the same stream and verified starting archive as for
+`receive.py`, but supply the **target's** current version and application
+marker graph. The source's version in the JSON is not a target token.
+
+```sh
+python3 -I experiments/offline_batch/catch_up.py \
+  --triplebit ./build/triplebit --target ./disposable-copy \
+  --cursor-graph urn:example:application-marker --expect-version "$target_version" \
+  --expect-stream stream-A --expect-archive "$archive_id" \
+  --expect-digest "$first_trusted_digest" --expect-digest "$second_trusted_digest" \
+  < source-journal.json
+```
+
+The command checks the complete one-to-eight-event prefix (32 KiB input
+and 2,048 canonical bytes per event), then the pinned target graph roster
+and marker. It starts only at genesis or at the exact sequence and digest
+within that prefix. An already-current target is not rewritten. Keep other
+target writers off this drill; a changed version is rejected, not refreshed
+automatically. The only files it writes are the receiver's temporary edits
+and the caller's explicit disposable target.
+
+Each event and its position commit together, not the whole prefix. If a
+commit fails or its receipt is lost, a `stopped` report identifies previous
+confirmed receipts and the attempted sequence; that final attempt might
+already have committed. Read the target marker independently before
+deciding whether to rerun. A rerun again requires the trusted full prefix
+and a freshly observed target version, not just the suffix.
+`python3 tests/offline_catch_up.py build/triplebit` exercises this path.
+No installation, authenticated transport, background follower or
+production failover is provided.

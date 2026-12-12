@@ -77,6 +77,27 @@ def triple(row):
     return f"<{subject}> <{predicate}> {lexical} .\n"
 
 
+def read_position(cli, target, pinned, cursor_graph, stream, archive, graphs):
+    flag = ["--expect-version", pinned]
+    catalog = json_reply(native(cli, ["dataset-list", target, "--json", "--limit", "100", *flag]))
+    require(catalog.get("version") == pinned and catalog.get("next_offset", 0) is None and
+            type(catalog.get("graphs")) is list, "expected a single pinned catalog of at most 100 graphs")
+    names = catalog["graphs"]
+    require(cursor_graph in names and all(name in names for name in graphs),
+            "marker and data graphs must already be registered")
+
+    marker = native(cli, ["dataset-export", target, "turtle", "--graph", cursor_graph, *flag])
+    position = POSITION_LINE.fullmatch(marker)
+    require(position is not None, "invalid or missing application marker")
+    found_stream, found_archive, number, previous = position.groups()
+    sequence = int(number)
+    require(number == str(sequence) and sequence <= MAX_SEQUENCE and
+            (previous == "genesis" if sequence == 0 else matches(DIGEST, previous)),
+            "invalid application marker")
+    require(found_stream == stream and found_archive == archive, "unexpected marker stream or archive")
+    return marker, sequence, previous
+
+
 def receive(raw, args):
     body, digest, _ = decode_batch(raw)
     require(body["stream"] == args.expect_stream and body["archive"] == args.expect_archive,
@@ -87,23 +108,10 @@ def receive(raw, args):
 
     cli, target = str(Path(args.triplebit).resolve(strict=True)), str(Path(args.target).resolve(strict=True))
     pinned = args.expect_version
+    stream, archive = args.expect_stream, args.expect_archive
+    marker, sequence, previous = read_position(cli, target, pinned, args.cursor_graph, stream, archive,
+                                               (block["graph"] for block in body["graphs"]))
     flag = ["--expect-version", pinned]
-    catalog = json_reply(native(cli, ["dataset-list", target, "--json", "--limit", "100", *flag]))
-    require(catalog.get("version") == pinned and catalog.get("next_offset", 0) is None and
-            type(catalog.get("graphs")) is list, "expected a single pinned catalog of at most 100 graphs")
-    names = catalog["graphs"]
-    require(args.cursor_graph in names and all(block["graph"] in names for block in body["graphs"]),
-            "marker and data graphs must already be registered")
-
-    marker = native(cli, ["dataset-export", target, "turtle", "--graph", args.cursor_graph, *flag])
-    position = POSITION_LINE.fullmatch(marker)
-    require(position is not None, "invalid or missing application marker")
-    stream, archive, number, previous = position.groups()
-    sequence = int(number)
-    require(number == str(sequence) and sequence <= MAX_SEQUENCE and
-            (previous == "genesis" if sequence == 0 else matches(DIGEST, previous)),
-            "invalid application marker")
-    require(stream == args.expect_stream and archive == args.expect_archive, "unexpected marker stream or archive")
     if body["sequence"] == sequence and hmac.compare_digest(digest, previous):
         return {"status": "already_applied", "sequence": sequence, "sha256": digest, "observed_version": pinned}
     require(body["sequence"] == sequence + 1 and body["previous"] == (previous if sequence else None),
