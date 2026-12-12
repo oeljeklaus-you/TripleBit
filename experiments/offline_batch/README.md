@@ -218,6 +218,17 @@ target writers off this drill; a changed version is rejected, not refreshed
 automatically. The only files it writes are the receiver's temporary edits
 and the caller's explicit disposable target.
 
+To preview without applying, add `--check-only` to the same command.
+It uses the same full checks on the trusted input, graph roster and pinned
+target marker, for either a complete prefix or a trusted continuation.
+A `checked` report gives `observed_target_version`, `observed_through`,
+and an ordered `pending` list of sequence numbers and SHA-256 digests. An
+already-current target has an empty list. This path does not stage edits
+or invoke a write transaction. This is a read-only observation, not a
+commit receipt, a dry run of each transaction, or a guarantee that the
+target will stay at the reported version. The ordinary invocation retains
+its own version checks before any write.
+
 Keep a single catch-up command per receiving catalog. If two commands
 have already read the same pinned position when one advances the
 catalog, the other cannot apply that event under the old version. It

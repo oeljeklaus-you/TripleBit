@@ -89,6 +89,31 @@ def exercise(cli, work):
         return script("catch_up.py", "--target", target, "--cursor-graph", CURSOR, "--expect-version", pinned,
                       "--expect-stream", STREAM, "--expect-archive", archive, *inputs, *flags, data=payload, **opts)
 
+    # The preview route is allowed to call only the two existing read commands.
+    # A successful check through this wrapper is stronger than a final hash alone:
+    # it proves no native writer or temporary edit execution was requested.
+    only_read = work / "preview read-only cli"
+    observed_cmds = work / "preview native calls"
+    only_read.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\nfrom pathlib import Path\n"
+        f"cli = {str(cli)!r}\n"
+        f"with Path({str(observed_cmds)!r}).open('a', encoding='utf-8') as log:\n"
+        "    log.write(sys.argv[1] + chr(10))\n"
+        "if sys.argv[1] not in ('dataset-list', 'dataset-export'): sys.exit(78)\n"
+        "os.execv(cli, [cli, *sys.argv[1:]])\n", encoding="utf-8")
+    only_read.chmod(0o755)
+
+    def preflight(path, token, seq, pending, *, payload=source_export, digests=expected, flags=()):
+        before = fingerprint(path)
+        observed_cmds.write_text("", encoding="utf-8")
+        out, err = catch_up(path, token, payload, digests, flags=(*flags, "--check-only"), executable=only_read)
+        assert not err and json.loads(out) == {
+            "status": "checked", "observed_target_version": token, "observed_through": seq,
+            "pending": [{"sequence": n, "sha256": sha} for n, sha in pending]}
+        assert observed_cmds.read_text().splitlines() == ["dataset-list", "dataset-export"]
+        assert fingerprint(path) == before
+
     # Prepare an actual applied prefix with the existing single-event receiver.
     def first_on(target):
         start = state(target, 0, "genesis", *orig)
@@ -100,6 +125,7 @@ def exercise(cli, work):
 
     genesis_target = restore("genesis target")
     genesis = state(genesis_target, 0, "genesis", *orig)
+    preflight(genesis_target, genesis, 0, list(enumerate(expected, 1)))
     short = wire({**export, "records": [one]})
     genesis_report = json.loads(catch_up(genesis_target, genesis, short, expected[:1])[0])
     assert genesis_report["starting_sequence"] == 0 and genesis_report["confirmed_through"] == 1
@@ -109,10 +135,14 @@ def exercise(cli, work):
     target = restore("normal target")
     first = first_on(target)
     frozen_target = fingerprint(target)
+    preflight(target, first, 1, list(enumerate(expected[1:], 2)))
     mutated = trusted(3, two["sha256"], block(None, [orig[0]], [row("d", "other")]))
     fork_export = wire({**export, "records": [one, two, mutated]})
     out, err = catch_up(target, first, fork_export, status=1)
     assert not out and b"unexpected trusted journal digest" in err
+    observed_cmds.write_text("", encoding="utf-8")
+    out, err = catch_up(target, first, fork_export, flags=("--check-only",), executable=only_read, status=1)
+    assert not out and b"unexpected trusted journal digest" in err and not observed_cmds.read_bytes()
     wrong_link = trusted(3, "f" * 64, block(None, [orig[0]], [final[0]]))
     out, err = catch_up(target, first, wire({**export, "records": [one, two, wrong_link]}),
                         [*expected[:2], wrong_link["sha256"]], status=1)
@@ -130,6 +160,10 @@ def exercise(cli, work):
     wrong_snapshot = fingerprint(wrong)
     out, err = catch_up(wrong, version(wrong), status=1)
     assert not out and b"target marker is not in the trusted journal prefix" in err
+    observed_cmds.write_text("", encoding="utf-8")
+    out, err = catch_up(wrong, version(wrong), flags=("--check-only",), executable=only_read, status=1)
+    assert not out and b"target marker is not in the trusted journal prefix" in err
+    assert observed_cmds.read_text().splitlines() == ["dataset-list", "dataset-export"]
     assert fingerprint(wrong) == wrong_snapshot
 
     def check_clean_end(path, token):
@@ -143,6 +177,12 @@ def exercise(cli, work):
     resumed = version(target)
     out, err = catch_up(target, first, status=4)
     assert not out and b"local catalog version is stale" in err
+    after_checkpoint = fingerprint(target)
+    observed_cmds.write_text("", encoding="utf-8")
+    out, err = catch_up(target, first, flags=("--check-only",), executable=only_read, status=4)
+    assert not out and b"local catalog version is stale" in err
+    assert observed_cmds.read_text().splitlines() == ["dataset-list"]
+    assert fingerprint(target) == after_checkpoint
     assert state(target, 1, expected[0], *new) == resumed
     report = json.loads(catch_up(target, resumed)[0])
     end = state(target, 3, expected[2], *final)
@@ -155,6 +195,7 @@ def exercise(cli, work):
     assert last["committed_version"] == end
     assert middle["deleted"] == middle["inserted"] == last["deleted"] == last["inserted"] == 3
     check_clean_end(target, end)
+    preflight(target, end, 3, [])
     final_snapshot = fingerprint(target)
     out, err = catch_up(target, end, short, expected[:1], status=1)
     assert not out and b"target marker is not in the trusted journal prefix" in err
@@ -283,6 +324,11 @@ def exercise(cli, work):
         assert not source_entry("--read", *invalid, status=2)
     assert not source_entry(*flags, data=wire(six), status=2)
     assert fingerprint(source) == frozen_source
+
+    preflight(target, end, 3, list(enumerate(suffix_digests, 4)),
+              payload=suffix, digests=suffix_digests, flags=flags)
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    print("Offline catch-up preflight lists only remaining trusted events without calling a writer")
 
     def continuation(path, pin, payload=suffix, digests=suffix_digests, options=flags, **opts):
         return catch_up(path, pin, payload, digests, flags=options, **opts)
