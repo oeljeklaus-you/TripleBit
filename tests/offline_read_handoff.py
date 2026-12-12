@@ -176,6 +176,68 @@ def exercise(cli, python_root, work):
     assert b"acknowledged-default" not in frozen_cut and b"acknowledged-named" not in frozen_cut
     cut_path.write_bytes(frozen_cut)
     trusted_cut = hashlib.sha256(frozen_cut).hexdigest()
+    cut = json.loads(cut_path.read_bytes())
+    retained_pin = cut["target_version"]
+    assert cut["format"] == "triplebit-offline-retained-cut-v1"
+    assert retained_pin == target_pin and cut["source_version"] == source_pin
+    assert cut["graph_names"] == [None, NAMED, EMPTY] and cut["cursor_graph"] == CURSOR
+    position_row = f'{POSITION} "{cut["stream"]}:{cut["archive"]}:{cut["sequence"]}:{cut["digest"]}" .\n'
+
+    def require_cut(path, status=0, *, raw=None, trusted=trusted_cut, error=None, expected_pin=retained_pin):
+        result = script("verify_cut.py", "--target", path, "--expect-cut-sha256", trusted,
+                        data=cut_path.read_bytes() if raw is None else raw, status=status)
+        if status:
+            assert not result.stdout and error.encode() in result.stderr, result
+            return
+        assert json.loads(result.stdout) == {"status": "verified_cut", "source_version_at_cut": source_pin,
+                                             "target_version": expected_pin, "sequence": 2,
+                                             "digest": two["sha256"], "business_graphs": 3, "business_triples": 2}
+
+    # Restoring a verified backup of the receiver preserves its business
+    # rows and marker, but gives the new catalog a different local version.
+    receiver_archive = work / "receiver-archive"
+    restored_receiver = work / "restored-receiver"
+    backup = json.loads(db("dataset-backup", target, receiver_archive, "--expect-version", target_pin,
+                           "--with-archive-id"))
+    receiver_archive_id = backup["archive_id"]
+    assert backup["source_version"] == target_pin and backup["graphs"] == 4
+    assert receiver_archive_id != archive
+    assert json.loads(db("dataset-backup-verify", receiver_archive, "--expect-archive-id", receiver_archive_id)) == {
+        "status": "verified", "archive_id": receiver_archive_id, "graphs": 4}
+    receiver_archive_state = fingerprint(receiver_archive)
+    receipt = json.loads(db("dataset-restore", receiver_archive, restored_receiver, "--expect-archive-id",
+                            receiver_archive_id, "--with-receipt"))
+    restored_pin = version(restored_receiver)
+    assert receipt["status"] == "restored" and receipt["archive_id"] == receiver_archive_id
+    assert receipt["restored_version"] == restored_pin and restored_pin != target_pin
+    check_roster(restored_pin, restored_receiver, CURSOR)
+    assert db("dataset-export", restored_receiver, "turtle", "--graph", CURSOR,
+              "--expect-version", restored_pin).decode() == position_row
+    restored_rows = db("dataset-export", restored_receiver, "nquads").splitlines()
+    assert sorted(restored_rows) == sorted(db("dataset-export", target, "nquads").splitlines())
+    restored_state = fingerprint(restored_receiver)
+    require_cut(restored_receiver, status=4, error="local catalog version is stale")
+    old_service = [sys.executable, "-m", "triplebit_http.server", restored_receiver, "--binary", cli,
+                   "--dataset", "--port", "0", "--dataset-disk-reads", "--fixed-catalog-version", retained_pin]
+    refused = subprocess.run(old_service, env={**os.environ, "PYTHONPATH": str(python_root)},
+                             capture_output=True, timeout=10)
+    assert refused.returncode == 2 and not refused.stdout
+    assert b"fixed catalog version is no longer available" in refused.stderr, refused
+    assert fingerprint(restored_receiver) == restored_state
+    fresh_cut = check(restored_receiver, restored_pin, emit=True).stdout
+    assert json.loads(fresh_cut) == {**cut, "target_version": restored_pin}
+    fresh_hash = hashlib.sha256(fresh_cut).hexdigest()
+    assert fresh_hash != trusted_cut
+    require_cut(restored_receiver, raw=fresh_cut, trusted=fresh_hash, expected_pin=restored_pin)
+    with service(cli, restored_receiver, python_root,
+                 options=("--dataset-disk-reads", "--fixed-catalog-version", restored_pin)) as (_, restored_port):
+        assert read_http(restored_port, ("acknowledged-default", "acknowledged-named")) == before_stop
+    require_cut(target)
+    assert fingerprint(source) == frozen_source and fingerprint(archive_dir) == frozen_archive
+    assert fingerprint(target) == frozen_target and cut_path.read_bytes() == frozen_cut
+    assert fingerprint(receiver_archive) == receiver_archive_state and fingerprint(restored_receiver) == restored_state
+    print("Offline receiver archive restore requires a newly verified local cut even with identical rows and marker")
+
     late = row("after-cut", "acknowledged-but-not-transferred")
     three = seal({"format": "triplebit-offline-ground-v1", "stream": STREAM, "archive": archive,
                   "sequence": 3, "previous": two["sha256"], "graphs": [block(NAMED, [], [late])]})
@@ -193,23 +255,6 @@ def exercise(cli, python_root, work):
     sealed_source = work / "source-withheld"
     source.rename(sealed_source)
     assert not source.exists() and primary.poll() is not None and returned_reader.poll() is not None
-
-    cut = json.loads(cut_path.read_bytes())
-    retained_pin = cut["target_version"]
-    assert cut["format"] == "triplebit-offline-retained-cut-v1"
-    assert retained_pin == target_pin and cut["source_version"] == source_pin
-    assert cut["graph_names"] == [None, NAMED, EMPTY] and cut["cursor_graph"] == CURSOR
-    position_row = f'{POSITION} "{cut["stream"]}:{cut["archive"]}:{cut["sequence"]}:{cut["digest"]}" .\n'
-
-    def require_cut(path, status=0, *, raw=None, trusted=trusted_cut, error=None):
-        result = script("verify_cut.py", "--target", path, "--expect-cut-sha256", trusted,
-                        data=cut_path.read_bytes() if raw is None else raw, status=status)
-        if status:
-            assert not result.stdout and error.encode() in result.stderr, result
-            return
-        assert json.loads(result.stdout) == {"status": "verified_cut", "source_version_at_cut": source_pin,
-                                             "target_version": retained_pin, "sequence": 2,
-                                             "digest": two["sha256"], "business_graphs": 3, "business_triples": 2}
 
     def check_mutated(path, raw, error):
         require_cut(path, 1, raw=raw, trusted=hashlib.sha256(raw).hexdigest(), error=error)

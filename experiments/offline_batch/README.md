@@ -420,6 +420,15 @@ cut, even if its marker looks familiar. In this fixture there are no
 concurrent writers. Describe the results as of the retained cut, not as
 current data; there is no fresh comparison to the unavailable source.
 
+A `dataset-restore` of a receiver backup creates a new local catalog
+version, even when its data and marker are identical. Do not reuse the
+old cut or its fixed service version for the restored directory. With the
+trusted source still available, compare both pinned copies again and use
+`check_standby.py --emit-cut` to obtain a new cut for the restored version.
+Retain its exact SHA-256 separately, then verify it before serving. If the
+source is unavailable, do not edit the original cut or substitute a
+different version to make it pass.
+
 If serving the verified copy locally, explicitly use the **target**
 version reported by the verifier, not the source's catalog version:
 
