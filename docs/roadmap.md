@@ -193,7 +193,8 @@ or grant access to production systems.
    [Managed WAL and restore identities](snapshot-format.md#managed-wal-is-not-a-replication-stream)
    are not a portable replay cursor. The [two-backup net edit drill](operations.md#rehearse-net-edits-between-two-backups)
    verifies one offline, ground-only case. An [application-owned marker drill](operations.md#rehearse-an-application-owned-receiving-marker)
-   tests atomic receiving and a lost receipt locally; no product replication cursor or logical stream exists.
+   tests atomic receiving and a lost receipt locally. The [read-only batch verifier](../experiments/offline_batch/README.md)
+   checks an experimental envelope; it does not receive batches or create a replication cursor.
 
 ## Delivery order and historical continuity
 
