@@ -1464,8 +1464,11 @@ struct ProtocolDataset {
 };
 
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
-                     bool bounded_data_writes = false) {
+                     bool bounded_data_writes = false,
+                     std::optional<std::string_view> expected_version = {}) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
+    if (expected_version && (!managed || bounded_data_writes || !options.graph_workspace))
+        throw std::invalid_argument("fixed catalog version requires read-only managed disk queries");
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
@@ -1480,6 +1483,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             std::istringstream request(std::move(body));
             std::string output;
             ProtocolResult result{"-", 0, 0};
+            if (expected_version && header[0] != 'Q')
+                throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
             if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
@@ -1502,6 +1507,9 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     selection.emplace(request);
                 }
                 auto query = triplebit::parse_query(request);
+                if (expected_version && query.form != triplebit::Query::Form::Select &&
+                    query.form != triplebit::Query::Form::Ask)
+                    throw std::invalid_argument("fixed catalog requires SELECT or ASK");
                 std::optional<triplebit::Dataset> dataset;
                 if (!managed) dataset.emplace(reader->view());
                 else if (!options.graph_workspace && !selection) dataset.emplace(triplebit::DatasetStore::open(path));
@@ -1510,6 +1518,14 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
                             path, selection->defaults, selection->named, options.graph_workspace, stop));
                         std::move(*selection).apply(query);
+                    } else if (expected_version) {
+                        // Compare and open the same snapshot under the native reader pin.
+                        try {
+                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk(
+                                path, options.graph_workspace, expected_version, stop).first);
+                        } catch (const triplebit::StaleDatasetVersion&) {
+                            throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
+                        }
                     } else if (!dataset) {
                         dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
                     }
@@ -1565,9 +1581,19 @@ int main(int argc, char** argv) {
             const bool managed = command == "dataset-protocol-worker";
             const bool bounded_data_writes = managed && argc > 3 &&
                 std::string_view(argv[3]) == "--bounded-data-writes";
-            protocol_worker(argv[2], query_options(argc, argv, bounded_data_writes ? 4 : 3,
-                                                    true, false, false, MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes);
+            int first = bounded_data_writes ? 4 : 3;
+            std::optional<std::string_view> expected;
+            if (managed && argc > first && std::string_view(argv[first]) == "--expect-version") {
+                if (argc <= first + 1 || !*argv[first + 1] ||
+                    std::string_view(argv[first + 1]).size() > 128 ||
+                    std::string_view(argv[first + 1]).starts_with("--"))
+                    throw std::invalid_argument("--expect-version requires a catalog version");
+                expected = argv[first + 1];
+                first += 2;
+            }
+            protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
+                                                   MaintenanceDetail::None, managed),
+                            managed, bounded_data_writes, expected);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

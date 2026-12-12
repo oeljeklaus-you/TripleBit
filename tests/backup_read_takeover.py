@@ -29,11 +29,12 @@ def files(root):
 
 
 @contextmanager
-def service(binary, dataset, python_root, *, writable=False):
+def service(binary, dataset, python_root, *, writable=False, options=()):
     command = [sys.executable, "-m", "triplebit_http.server", dataset,
                "--binary", binary, "--dataset", "--port", "0"]
     if writable:
         command.append("--allow-update")
+    command.extend(options)
     with subprocess.Popen(command, env={**os.environ, "PYTHONPATH": str(python_root)},
                           stdout=subprocess.PIPE, text=True) as process:
         try:

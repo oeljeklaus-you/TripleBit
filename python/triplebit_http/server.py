@@ -41,6 +41,10 @@ class Problem(Exception):
 def engine_problem(message):
     if message.startswith("line "):
         return Problem(400, "invalid_sparql", message)
+    if message == "fixed catalog version is stale":
+        return Problem(409, "stale_dataset", "fixed catalog version is no longer available")
+    if message == "fixed catalog requires SELECT or ASK":
+        return Problem(400, "query_form", message)
     if "transaction conflict" in message:
         return Problem(409, "conflict", "snapshot changed during update")
     if message in ("query cancelled", "query timed out"):
@@ -399,11 +403,18 @@ class Endpoint(HTTPServer):
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
-                 auth_audit=None):
+                 auth_audit=None, fixed_catalog_version=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
+        self.fixed_catalog_version = fixed_catalog_version
+        validate_fixed_catalog_mode(fixed_catalog_version, dataset=dataset, disk=dataset_disk_reads,
+                                    updates=updates,
+                                    other_features=(evidence_indexes or evidence_filters or
+                                                    memory_explorer or memory_predicate or memory_graph or
+                                                    dataset_bounded_data_writes),
+                                    graph_scoped=bool(auth_policy is not None and auth_policy.graph_scoped))
         check_graph_scoped_profile(auth_policy, dataset=dataset, updates=updates,
                                    other_features=bool(service_base or evidence_indexes or evidence_filters
                                                        or memory_explorer),
@@ -445,6 +456,20 @@ class Endpoint(HTTPServer):
             raise ValueError("memory and time budgets must be positive")
         self.memory_mib = memory_mib
         self.timeout_ms = timeout_ms
+        if fixed_catalog_version is not None:
+            # Startup preflight is not the request guard; the native worker
+            # reopens the versioned disk snapshot on each query.
+            try:
+                pinned = subprocess.run(
+                    [self.binary, "dataset-list", self.snapshot, "--json", "--limit", "1",
+                     "--expect-version", fixed_catalog_version], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=READINESS_TIMEOUT_SECONDS)
+                if pinned.returncode == 4:
+                    raise ValueError("fixed catalog version is no longer available")
+                if pinned.returncode or json.loads(pinned.stdout).get("version") != fixed_catalog_version:
+                    raise ValueError("cannot open the fixed catalog version")
+            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError) as error:
+                raise ValueError("cannot open the fixed catalog version") from error
         if workers < 1 or queue_size < 0:
             raise ValueError("workers must be positive and queue size nonnegative")
         # Keep two bounded control connections available while every query
@@ -839,6 +864,11 @@ class Endpoint(HTTPServer):
             return queries
 
     def _dispatch(self, update, body, output, control, scoped):
+        if self.fixed_catalog_version is not None:
+            if update:
+                raise Problem(403, "read_only", "fixed catalog service is read only")
+            if scoped:
+                raise Problem(400, "unsupported_dataset", "fixed catalog does not accept protocol dataset selectors")
         if update:
             with self._writers:
                 if scoped:
@@ -862,6 +892,8 @@ class Endpoint(HTTPServer):
                         str(self.snapshot)]
                 if self.dataset_bounded_data_writes:
                     args.append("--bounded-data-writes")
+                if self.fixed_catalog_version is not None:
+                    args.extend(("--expect-version", self.fixed_catalog_version))
                 args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
@@ -918,6 +950,15 @@ class Endpoint(HTTPServer):
         child.wait()
 
 
+def validate_fixed_catalog_mode(version, *, dataset, disk, updates, other_features, graph_scoped):
+    if version is None:
+        return
+    if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", version):
+        raise ValueError("invalid fixed catalog version")
+    if not dataset or not disk or updates or other_features or graph_scoped:
+        raise ValueError("fixed catalog requires read-only managed disk queries without other data modes")
+
+
 def check_graph_scoped_profile(policy, *, dataset, updates, other_features, bounded_data_writes=False):
     if policy is None or not policy.graph_scoped:
         return
@@ -937,7 +978,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         policy = self.server.auth_policy
         if policy is None:
-            return True
+            return self.fixed_query_route()
         self.role = self.principal_id = None
         try:
             self.check_origin()
@@ -993,7 +1034,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit_authorization("read", "allow", "authorized")
             # Mutations and SPARQL POSTs record their decision only once
             # their specific operation has been classified.
-            return True
+            return self.fixed_query_route()
         except Problem as err:
             denial = {"host": "invalid_host", "origin": "invalid_origin", "unauthenticated": "unauthenticated"}
             if err.code in denial:
@@ -1005,6 +1046,17 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err)
             return False
+
+    def fixed_query_route(self):
+        if self.server.fixed_catalog_version is None:
+            return True
+        # Do not expose a data route that bypasses the pinned native worker.
+        if ((self.command in ("GET", "POST") and self.path.partition("?")[0] == "/v1/sparql")
+                or (self.command == "GET" and self.path == "/v1/live")):
+            return True
+        self.close_connection = True
+        self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
+        return False
 
     def audit_authorization(self, action, decision, reason):
         sink = self.server.auth_audit
@@ -1045,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-TripleBit-API-Version", "1")
         if media:
             self.send_header("Content-Type", media)
-        if no_store or self.server.auth_policy is not None:
+        if no_store or self.server.auth_policy is not None or self.server.fixed_catalog_version is not None:
             self.send_header("Cache-Control", "no-store")
         if status == 401:
             self.send_header("WWW-Authenticate", 'Bearer realm="TripleBit"')
@@ -1726,6 +1778,8 @@ def main():
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     parser.add_argument("--dataset-disk-reads", action="store_true",
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
+    parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
+                        help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
                         help="opt in to bounded disk views for simple single-graph DATA writes")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
@@ -1756,18 +1810,31 @@ def main():
                                        other_features=bool(args.service_base or args.evidence_index
                                                            or args.evidence_filter or args.memory_explorer),
                                        bounded_data_writes=args.dataset_bounded_data_writes)
+            validate_fixed_catalog_mode(args.fixed_catalog_version, dataset=args.dataset,
+                                        disk=args.dataset_disk_reads, updates=args.allow_update,
+                                        other_features=(args.evidence_index or args.evidence_filter or
+                                                        args.memory_explorer or args.memory_explorer_predicate or
+                                                        args.memory_explorer_graph or args.dataset_bounded_data_writes),
+                                        graph_scoped=bool(policy is not None and policy.graph_scoped))
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:
             parser.error(str(error))
-        with Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
-                      args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
-                      args.evidence_index, args.evidence_filter, args.memory_explorer,
-                      args.memory_explorer_predicate, args.memory_explorer_mib,
-                      args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy, auth_audit=audit,
-                      dataset_bounded_data_writes=args.dataset_bounded_data_writes) as server:
+        try:
+            endpoint = Endpoint(args.binary, args.snapshot, args.port, args.allow_update, args.memory_mib,
+                                args.timeout_ms, args.workers, args.queue_size, args.dataset, args.dataset_disk_reads,
+                                args.evidence_index, args.evidence_filter, args.memory_explorer,
+                                args.memory_explorer_predicate, args.memory_explorer_mib,
+                                args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
+                                auth_audit=audit, dataset_bounded_data_writes=args.dataset_bounded_data_writes,
+                                fixed_catalog_version=args.fixed_catalog_version)
+        except ValueError as error:
+            if args.fixed_catalog_version is None:
+                raise
+            parser.error(str(error))
+        with endpoint as server:
             print(f"http://127.0.0.1:{server.server_port}", flush=True)
             server.serve_forever()
 

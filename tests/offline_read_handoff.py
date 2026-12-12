@@ -1,12 +1,16 @@
 """Rehearse a local read handoff after restoring and replaying post-backup changes."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import hashlib
+from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import urlencode
 
 from backup_read_takeover import ask, post, service
 from offline_replay_resume import (CURSOR, EMPTY, EXPERIMENT, JOURNAL, NAMED, POSITION, STREAM,
@@ -258,6 +262,77 @@ def exercise(cli, python_root, work):
     assert fingerprint(changed) == changed_state and cut_path.read_bytes() == frozen_cut
     print("Offline read recovery serves the verified replay cut without the source path or later untransferred edits")
     print("Offline retained cut verifies independent bytes, position and business data without the source")
+
+
+    # A one-time audit is not sufficient to hold a version across HTTP
+    # calls. Demonstrate independently changing a disposable, pinned copy.
+    serving_copy = work / "fixed-service-copy"
+    shutil.copytree(target, serving_copy)
+    require_cut(serving_copy)
+    options = ("--dataset-disk-reads", "--fixed-catalog-version", retained_pin)
+    live_query = "SELECT ?v { <urn:fixture:default> <urn:fixture:p> ?v }"
+
+    def http(port, path, *, method="GET", body=None, token=None):
+        headers = {}
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
+        if body is not None:
+            headers["Content-Type"] = "application/sparql-query"
+        with closing(HTTPConnection("127.0.0.1", port, timeout=10)) as connection:
+            connection.request(method, path, body, headers)
+            response = connection.getresponse()
+            assert response.getheader("X-TripleBit-API-Version") == "1"
+            return response.status, response.getheader("Cache-Control"), response.read()
+
+    with service(cli, serving_copy, python_root, options=options) as (_, fixed_port):
+        assert read_http(fixed_port, ("acknowledged-default", "acknowledged-named")) == before_stop
+        ask(fixed_port, f"GRAPH <{NAMED}> {{ {triple(new[1])} }}", True)
+        assert json.loads(post(fixed_port, f"INSERT DATA {{ {triple(late)} }}", update=True,
+                               status=403))["code"] == "read_only"
+        assert json.loads(post(fixed_port, "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+                               status=400))["code"] == "query_form"
+        assert http(fixed_port, "/v1/data?default")[0] == 404
+        assert http(fixed_port, "/v1/ready")[0] == 404
+        assert http(fixed_port, "/v1/live")[0] == 200
+        get_query = "/v1/sparql?" + urlencode({"query": live_query})
+        assert http(fixed_port, get_query)[0] == 200
+        assert http(fixed_port, get_query + "&named-graph-uri=" + NAMED)[0] == 400
+        db("dataset-update", serving_copy, "-", data=(f"DELETE DATA {{ {triple(new[0])} }}; "
+                                                     f"INSERT DATA {{ {triple(old[0])} }}").encode())
+        assert version(serving_copy) != retained_pin
+        for query in (live_query, f"ASK {{ GRAPH <{NAMED}> {{ {triple(new[1])} }} }}"):
+            status, cache, payload = http(fixed_port, "/v1/sparql", method="POST", body=query)
+            assert status == 409 and cache == "no-store"
+            assert json.loads(payload) == {"code": "stale_dataset", "message": "fixed catalog version is no longer available"}
+            assert b"bindings" not in payload and b"boolean" not in payload
+        status, cache, payload = http(fixed_port, get_query)
+        assert status == 409 and cache == "no-store" and json.loads(payload)["code"] == "stale_dataset"
+
+    # Startup at the stale pin fails closed. Without the option the old
+    # service contract still returns the current snapshot.
+    base = [sys.executable, "-m", "triplebit_http.server", serving_copy, "--binary", cli, "--dataset", "--port", "0"]
+    env = {**os.environ, "PYTHONPATH": str(python_root)}
+    for flags, error in ((options, "fixed catalog version is no longer available"),
+                         ((*options, "--allow-update"), "requires read-only managed disk queries"),
+                         (options[1:], "requires read-only managed disk queries")):
+        result = subprocess.run([*base, *flags], env=env, capture_output=True, timeout=10)
+        assert result.returncode == 2 and not result.stdout and error.encode() in result.stderr, result
+    with service(cli, serving_copy, python_root, options=("--dataset-disk-reads",)) as (_, ordinary_port):
+        read_http(ordinary_port, ("backup-default", "acknowledged-named"))
+
+    # The operator option does not turn off existing API authentication.
+    token = secrets.token_urlsafe(32)
+    config = work / "fixed-reader-auth.json"
+    config.write_bytes(wire({"version": 1, "tokens": [
+        {"role": "read", "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}]}))
+    config.chmod(0o600)
+    with service(cli, target, python_root, options=(*options, "--auth-config", config)) as (_, auth_port):
+        assert http(auth_port, "/v1/sparql", method="POST", body=live_query)[0] == 401
+        status, cache, payload = http(auth_port, "/v1/sparql", method="POST", body=live_query, token=token)
+        assert status == 200 and cache == "no-store" and b"acknowledged-default" in payload
+    assert fingerprint(target) == frozen_target and fingerprint(sealed_source) == frozen_late_source
+    assert fingerprint(archive_dir) == frozen_archive
+    print("Fixed catalog HTTP serves the verified cut and refuses reads after the target version advances")
 
 
 if __name__ == "__main__":

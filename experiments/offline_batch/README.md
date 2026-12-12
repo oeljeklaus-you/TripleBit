@@ -375,6 +375,24 @@ cut, even if its marker looks familiar. In this fixture there are no
 concurrent writers. Describe the results as of the retained cut, not as
 current data; there is no fresh comparison to the unavailable source.
 
+If serving the verified copy locally, explicitly use the **target**
+version reported by the verifier, not the source's catalog version:
+
+```sh
+triplebit-serve ./disposable-copy --binary ./build/triplebit --port 7878 \
+  --dataset --dataset-disk-reads --fixed-catalog-version "$verified_target_version"
+```
+
+Both startup and every native SELECT/ASK read check that version. Once
+the target changes, valid queries fail with HTTP 409 (`stale_dataset`),
+not a result from the new version. This opt-in service only exposes
+SPARQL SELECT/ASK and liveness, not writes, scoped protocol selectors,
+graph export, or exploration. Liveness does not validate the version.
+Generic API credentials still apply if configured; restricted graph
+profiles are not supported in this mode. It neither holds a catalog
+open indefinitely nor fences an independent local writer. Without the
+option, the local service retains its existing behavior.
+
 The same `offline_read_handoff.py` drill also moves the disposable
 source directory away from its original path. Two previously transferred
 post-backup changes remain readable, while a third acknowledged change
