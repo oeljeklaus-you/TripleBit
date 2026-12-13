@@ -96,6 +96,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_managed_http_mix.py"
                          "$<TARGET_FILE:triplebit>" --smoke)
         set_tests_properties(managed_http_mixed_workload PROPERTIES TIMEOUT 120)
+        add_test(NAME managed_http_fixed_load
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_managed_http_mix.py"
+                         "$<TARGET_FILE:triplebit>" --smoke --reads-per-client-second 4 --writes-per-second 4)
+        set_tests_properties(managed_http_fixed_load PROPERTIES TIMEOUT 120)
         triplebit_memory_tool(memory_probe experiments/memory/probe.cpp)
         foreach(script IN ITEMS http_worker_test version_switch_test named_graph_test predicate_subset_test metrics_test)
             add_test(NAME memory_${script}

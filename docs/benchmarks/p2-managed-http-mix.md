@@ -42,3 +42,43 @@ The test deliberately imposes no performance pass/fail thresholds.
 
 CTest's managed_http_mixed_workload invokes the tiny real loopback
 --smoke fixture. It tests correctness in both profiles, not speed.
+
+## Equal offered load
+
+The saturated probe above can produce different WAL depths and read query
+arrival patterns because each client waits for its previous request. To
+compare latency at the same offered rates instead, run:
+
+    python3 tests/benchmark_managed_http_mix.py ./build/triplebit \
+      --seconds 15 --readers 4 --reads-per-client-second 12 --writes-per-second 4
+
+Run again with `--reverse`. In that example each profile offers 48 reads
+per second (12 per reader) and four durable batches per second in the
+mixed phase; both begin with the same verified RDF and an empty WAL.
+The idle phase offers the same reads and no writes. The per-reader
+point sequence and the writer's edits are deterministic when all slots
+complete. No checkpoint is scheduled during either phase.
+
+Each thread has a fixed staggered sequence of due slots, independent of
+earlier responses. A slot that cannot start by its next interval, or
+before the window closes, is counted as missed before dispatch. There is
+no catch-up burst or unbounded client queue. The report distinguishes
+offered slots, missed slots, actual HTTP attempts, server-busy refusals and
+successful responses. Unknown outcomes fail the experiment; updates are
+never replayed after an unknown outcome. Successful end-to-end latency
+starts at the scheduled slot, not when the HTTP request gets dispatched.
+Separate timings show dispatch delay, the HTTP round trip, and how long
+in-flight requests took to drain. The fixed-load report omits percentile
+values when samples are insufficient (at least 2 for p50, 100 for p95 and
+1,000 for p99).
+
+Only compare the reported successful-response tails as matched-load
+results when `comparison.matched_load` is true: both profiles completed
+every offered request and reopened with the same RDF digest and WAL depth.
+The start check also verifies identical RDF and zero WAL. Equal initial
+and final depth do not mean that every individual read saw the same
+number of segments; commit completion can still differ between profiles.
+This mode does not establish a saturated limit, remove transport overhead,
+or compare with a second engine. CTest's `managed_http_fixed_load` uses
+the tiny real loopback fixture to check slot accounting and recovery,
+not to enforce a performance SLA.
