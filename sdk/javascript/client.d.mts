@@ -45,6 +45,33 @@ export interface GraphCatalogOptions {
   cursor?: GraphCatalogCursor | null;
 }
 
+export type NeighborhoodOptions = {
+  predicates?: readonly string[];
+  direction?: 'out' | 'in' | 'both';
+  maxHops?: number;
+  maxEdges?: number;
+  version?: string;
+} & (
+  | {graph?: string | null; allGraphs?: false}
+  | {graph?: null; allGraphs: true}
+);
+
+export interface NeighborhoodEdge extends RdfWitness {
+  /** Original RDF graph term, or null for the default graph. */
+  graph: string | null;
+  neighbor: string;
+  direction: 'out' | 'in';
+  hop: number;
+}
+
+export interface NeighborhoodResult {
+  root: string;
+  version: string;
+  examinedEdges: number;
+  truncated: boolean;
+  edges: NeighborhoodEdge[];
+}
+
 interface EvidenceOptions {
   /** Absolute graph IRI without brackets, or null for the default graph. */
   graph: string | null;
@@ -111,6 +138,7 @@ export class TripleBitReader {
   select(sparql: string, dataset?: ReadDataset): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset): Promise<boolean>;
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
+  neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
   retrieveKeyword(options: KeywordOptions): Promise<EvidenceResult<KeywordHit>>;
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }

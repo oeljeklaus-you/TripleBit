@@ -101,6 +101,38 @@ against a different version. This is a read-only catalog listing, not an
 integrity check, and its cursor does not pin a later SPARQL query.
 Credential-bound `TripleBitGraphReader` does not expose this method.
 
+## Explore a committed neighborhood
+
+Use `TripleBitReader.neighborhood(node, options)` on a managed service.
+The result retains original RDF terms, graph, direction and hop of each
+first-discovery edge. This is a bounded traversal, not every edge between
+the returned nodes.
+
+```js
+const view = await db.neighborhood('urn:start', {
+  graph: 'urn:scene', predicates: ['urn:links'], direction: 'out',
+  maxHops: 3, maxEdges: 200,
+});
+for (const {hop, graph, subject, predicate, object} of view.edges) {
+  console.log(hop, graph, subject, predicate, object);
+}
+const unchangedView = await db.neighborhood(view.root, {
+  graph: 'urn:scene', version: view.version, maxHops: 2,
+});
+```
+
+Use an absolute IRI (bare or bracketed), or a returned blank node paired
+with its original `version`. Default scope is the default graph; specify
+one named `graph` or set `allGraphs: true`, never both. Supply up to eight
+distinct predicate IRIs. The direction is `out`, `in` or `both`. The defaults
+are 8 hops and 200 examined edges (maximum 64 and 1,000). Check
+`examinedEdges` and `truncated` before treating a view as complete. Response
+and timeout limits are unchanged. The reader checks scope, version and
+witness continuity. On `409 stale_dataset`, discard the stale view and
+start again from an IRI, not a blank label. The client does not retry or
+follow redirects. The credential-bound `TripleBitGraphReader` cannot use
+this endpoint.
+
 ## Retrieve keyword evidence
 
 Use `retrieveKeyword` on `TripleBitReader` with a managed service that has

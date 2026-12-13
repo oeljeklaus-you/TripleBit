@@ -115,9 +115,15 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
   return requestRead({port, timeoutMs, path, media, headers}, body);
 }
 
-function requestRead({port, timeoutMs, path, media, headers, method = 'POST', catalog = false}, body) {
+const localJson = {
+  evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
+  catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
+  neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
+};
+
+function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence'}, body) {
   const jsonService = media === JSON_MEDIA;
-  const formatMessage = jsonService ? (catalog ? 'Expected graph catalog JSON' : 'Expected evidence JSON')
+  const formatMessage = jsonService ? localJson[jsonKind][0]
     : media === RESULTS ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV';
   return new Promise((resolve, reject) => {
     // Do not inherit a process-wide proxy or reuse its sockets. node:http
@@ -163,9 +169,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', ca
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: media === TSV}).decode(Buffer.concat(parts));
           const decoded = media === TSV ? text : JSON.parse(text);
           if (staleCandidate) {
-            const code = catalog ? 'stale_dataset' : 'stale_evidence';
-            const message = catalog ? 'The graph catalog changed; restart from the first page'
-              : 'Rebuild evidence indexes for the committed dataset';
+            const [, code, message] = localJson[jsonKind];
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
@@ -353,6 +357,105 @@ function decodeCatalog(result, {limit, cursor}) {
   return {version, graphs, nextCursor: nextOffset === null ? null : {version, offset: nextOffset}};
 }
 
+const neighborhoodFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
+
+function explorationTerm(input, allowBlank = false) {
+  if (!wireString(input) || input.length > IRI_LIMIT || Buffer.byteLength(input, 'utf8') > IRI_LIMIT) {
+    throw new TypeError('Expected an RDF resource up to 2048 UTF-8 bytes');
+  }
+  if (allowBlank && input.startsWith('_:') && input.length > 2 &&
+      !/[\s\u0000-\u0020\u007F-\u0085<>]/u.test(input.slice(2))) return input;
+  const iri = input.startsWith('<') && input.endsWith('>') ? input.slice(1, -1) : input;
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(iri) || /[\s\u0000-\u0020\u007F-\u0085<>"{}|^\x60\\]/u.test(iri)) {
+    throw new TypeError('Expected an absolute IRI or a blank node with its committed version');
+  }
+  return '<' + iri + '>';
+}
+
+function neighborhoodParameters(node, options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(key => !neighborhoodFields.includes(key))) {
+    throw new TypeError('Expected neighborhood options');
+  }
+  const get = (name, fallback) => {
+    const value = own(options, name) ? options[name] : undefined;
+    return value === undefined ? fallback : value;
+  };
+  const allGraphs = get('allGraphs', false);
+  const selected = get('graph', null);
+  if (typeof allGraphs !== 'boolean' || (allGraphs && selected !== null)) {
+    throw new TypeError('Select a named graph or all graphs, not both');
+  }
+  const version = get('version');
+  if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid dataset version');
+  const root = explorationTerm(node, version !== undefined);
+  const graph = selected === null ? null : explorationTerm(selected);
+  const direction = get('direction', 'out');
+  const maxHops = get('maxHops', 8);
+  const maxEdges = get('maxEdges', 200);
+  if (!['out', 'in', 'both'].includes(direction)) throw new TypeError('Expected direction out, in or both');
+  if (!Number.isInteger(maxHops) || maxHops < 1 || maxHops > 64 ||
+      !Number.isInteger(maxEdges) || maxEdges < 1 || maxEdges > 1000) {
+    throw new RangeError('Neighborhood needs 1–64 hops and 1–1000 examined edges');
+  }
+  const list = get('predicates', []);
+  if (!Array.isArray(list)) throw new TypeError('Expected an array of predicate IRIs');
+  const count = list.length;
+  if (!Number.isInteger(count) || count < 0 || count > 8) throw new RangeError('Expected up to eight predicate IRIs');
+  const predicates = new Set();
+  for (let i = 0; i < count; i++) {
+    if (!own(list, i)) throw new TypeError('Expected a predicate IRI at each index');
+    const value = explorationTerm(list[i]);
+    if (predicates.has(value)) throw new TypeError('Expected distinct predicate IRIs');
+    predicates.add(value);
+  }
+  const params = new URLSearchParams({node: root, direction, max_hops: String(maxHops), max_edges: String(maxEdges)});
+  if (graph !== null) params.set('graph', graph);
+  else if (allGraphs) params.set('scope', 'all');
+  if (version !== undefined) params.set('version', version);
+  for (const predicate of predicates) params.append('predicate', predicate);
+  const query = params.toString();
+  if (query.length > 8192) throw new RangeError('Neighborhood parameters exceed 8192 bytes');
+  return {query, root, graph, allGraphs, direction, maxHops, maxEdges, version, predicates};
+}
+
+const originalResource = value => wireString(value) &&
+  ((value.startsWith('<') && value.endsWith('>') && value.length > 2) ||
+   (value.startsWith('_:') && value.length > 2));
+
+function decodeNeighborhood(data, requested) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid neighborhood witness', 200);
+  if (!isRecord(data)) throw invalid();
+  const {root, version, examined_edges: examinedEdges, truncated, edges} = data;
+  if (root !== requested.root || !catalogVersion(version) ||
+      (requested.version !== undefined && version !== requested.version) ||
+      !Number.isInteger(examinedEdges) || examinedEdges < 0 || examinedEdges > requested.maxEdges ||
+      typeof truncated !== 'boolean' || (truncated && examinedEdges !== requested.maxEdges) ||
+      !Array.isArray(edges) || edges.length > examinedEdges) throw invalid();
+
+  const visited = new Map([[root, 0]]);
+  let lastHop = 0;
+  const witnesses = edges.map(row => {
+    if (!isRecord(row)) throw invalid();
+    const {graph, subject, predicate, object, neighbor, direction, hop} = row;
+    if ((graph !== null && (!originalResource(graph) || !graph.startsWith('<'))) ||
+        (!requested.allGraphs && graph !== requested.graph) ||
+        !originalResource(subject) || !originalResource(predicate) || !predicate.startsWith('<') ||
+        !wireString(object) || !object || !wireString(neighbor) || !neighbor ||
+        (requested.predicates.size && !requested.predicates.has(predicate)) ||
+        !['out', 'in'].includes(direction) || (requested.direction !== 'both' && direction !== requested.direction) ||
+        !Number.isInteger(hop) || hop < Math.max(1, lastHop) || hop > requested.maxHops) throw invalid();
+    const parent = direction === 'out' ? subject : object;
+    const child = direction === 'out' ? object : subject;
+    if (!originalResource(parent) || child !== neighbor || visited.has(child) || visited.get(parent) !== hop - 1) {
+      throw invalid();
+    }
+    visited.set(child, hop);
+    lastHop = hop;
+    return {graph, subject, predicate, object, neighbor, direction, hop};
+  });
+  return {root, version, examinedEdges, truncated, edges: witnesses};
+}
+
 export class TripleBitReader {
   #address;
 
@@ -371,8 +474,15 @@ export class TripleBitReader {
   async listGraphs(options = {}) {
     const catalog = catalogParameters(options);
     const result = await requestRead({...this.#address, path: '/v1/graphs?' + catalog.params,
-      media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', catalog: true});
+      media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', jsonKind: 'catalog'});
     return decodeCatalog(result, catalog);
+  }
+
+  async neighborhood(node, options = {}) {
+    const scope = neighborhoodParameters(node, options);
+    const data = await requestRead({...this.#address, path: '/v1/neighborhood?' + scope.query,
+      media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', jsonKind: 'neighborhood'});
+    return decodeNeighborhood(data, scope);
   }
 
   async retrieveKeyword(options) {

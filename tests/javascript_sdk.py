@@ -13,7 +13,7 @@ import sys
 import tempfile
 from threading import Thread
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +33,39 @@ def fixture_handler(kind, visits, destination):
                     self.send_header("Location", destination)
                 self.end_headers()
                 return
-            assert kind == "catalog-format"
             target = urlsplit(self.path)
+            if kind == "neighborhood-format":
+                assert target.path == "/v1/neighborhood"
+                params = parse_qs(target.query)
+                bucket = int(params["max_edges"][0])
+                assert params["node"] == ["<urn:start>"]
+                edge = {"graph": None, "subject": "<urn:start>", "predicate": "<urn:chain>",
+                        "object": "<urn:witness>", "neighbor": "<urn:witness>", "direction": "out", "hop": 1}
+                payload = {"root": "<urn:start>", "version": "1-2", "examined_edges": 1,
+                           "truncated": False, "edges": [edge]}
+                status = 200
+                if bucket == 1:
+                    edge["graph"] = "<urn:outside>"
+                elif bucket == 2:
+                    assert params["version"] == ["1-2"]
+                    payload["version"] = "1-3"
+                elif bucket == 3:
+                    edge["subject"] = "<urn:unseen-parent>"
+                elif bucket == 4:
+                    payload["examined_edges"] = 5
+                elif bucket == 5:
+                    status, payload = 409, {"code": "stale_evidence"}
+                elif bucket == 6:
+                    edge["direction"] = "in"
+                else:
+                    assert bucket == 7 and params["predicate"] == ["<urn:chosen>"]
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("X-TripleBit-API-Version", "1")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+                return
+            assert kind == "catalog-format"
             assert target.path == "/v1/graphs"
             responses = {
                 "limit=1": (200, {"version": "1-2", "graphs": [None], "next_offset": 2}),
@@ -145,15 +176,24 @@ def check_catalog(binary, python_root):
             return subprocess.check_output([binary, *args], input=data, timeout=20)
 
         cli("dataset-create", database)
-        seed = ("CREATE GRAPH <urn:empty>; "
-                f'INSERT DATA {{ GRAPH <{iri}> {{ <urn:part> <urn:label> "visible" }} }}')
+        seed = f"""CREATE GRAPH <urn:empty>; INSERT DATA {{
+            <urn:start> <urn:chain> <urn:default-child> .
+            <urn:up> <urn:back> <urn:start> .
+            GRAPH <{iri}> {{
+              <urn:part> <urn:label> "visible" .
+              <urn:start> <urn:chain> _:middle .
+              _:middle <urn:chain> "leaf"@en .
+              <urn:start> <urn:side> <urn:excluded> .
+            }}
+        }}"""
         cli("dataset-update", database, "-", data=seed.encode())
         old = (database / "HEAD").read_bytes()
-        visits = dict.fromkeys(("proxy", "redirect", "catalog-format"), 0)
+        visits = dict.fromkeys(("proxy", "redirect", "catalog-format", "neighborhood-format"), 0)
         proxy = fixture(stack, "proxy", visits)
         sink = f"http://127.0.0.1:{proxy}"
         redirect = fixture(stack, "redirect", visits, sink + "/sink")
         invalid = fixture(stack, "catalog-format", visits)
+        invalid_neighborhood = fixture(stack, "neighborhood-format", visits)
         address = stack.enter_context(serving(database, binary, service_env))
         disk = stack.enter_context(serving(database, binary, service_env, "--dataset-disk-reads"))
         node_env = dict(os.environ, NODE_USE_ENV_PROXY="1", HTTP_PROXY=sink, HTTPS_PROXY=sink,
@@ -161,7 +201,8 @@ def check_catalog(binary, python_root):
 
         def node(phase):
             subprocess.run(["node", ROOT / "tests/javascript_catalog.mjs", phase, str(state), iri,
-                            str(urlsplit(address).port), str(urlsplit(disk).port), str(redirect), str(invalid)],
+                            str(urlsplit(address).port), str(urlsplit(disk).port), str(redirect), str(invalid),
+                            str(invalid_neighborhood)],
                            env=node_env, check=True, timeout=22)
 
         node("initial")
@@ -171,8 +212,9 @@ def check_catalog(binary, python_root):
         assert old != new
         node("stale")
         assert (database / "HEAD").read_bytes() == new
-        assert visits == {"proxy": 0, "redirect": 1, "catalog-format": 5}, visits
+        assert visits == {"proxy": 0, "redirect": 2, "catalog-format": 5, "neighborhood-format": 7}, visits
         print("Node.js graph catalog preserves empty graphs and raw IRIs, pins pages and rejects stale cursors")
+        print("Node.js neighborhood preserves original RDF edges and rejects stale versions and invalid witnesses")
 
 
 def check_evidence(binary, python_root):

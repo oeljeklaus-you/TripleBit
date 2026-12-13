@@ -1,5 +1,5 @@
 import {TripleBitGraphReader, TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
-import type {EvidenceSource, GraphCatalogPage, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
+import type {EvidenceSource, GraphCatalogPage, NeighborhoodResult, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
 
 // Strict compile-only fixture. Server I/O is covered by javascript_sdk.py.
 const db = new TripleBitReader();
@@ -36,6 +36,15 @@ if (graphs.nextCursor !== null) {
 await db.listGraphs({cursor: {offset: 1}});
 // @ts-expect-error The version needs an explicit offset.
 await db.listGraphs({cursor: {version: '1-2'}});
+
+const neighborhood: NeighborhoodResult = await db.neighborhood('urn:start',
+  {graph: 'urn:local', predicates: ['urn:edge'] as const, maxHops: 2, direction: 'both', version: graphs.version});
+const hop: number | undefined = neighborhood.edges[0]?.hop;
+const across: NeighborhoodResult = await db.neighborhood('urn:start', {allGraphs: true});
+// @ts-expect-error Graph scopes are exclusive.
+await db.neighborhood('urn:start', {allGraphs: true, graph: 'urn:local'});
+// @ts-expect-error Only out, in and both are valid.
+await db.neighborhood('urn:start', {direction: 'sideways'});
 
 const vector = [0.3, 0.7] as const;
 const ranked = await db.retrieve({graph: 'urn:local', vector, limit: 7});
@@ -83,5 +92,7 @@ await graphReader.selectTsv('SELECT * WHERE { ?s ?p ?o }', dataset);
 await graphReader.retrieveKeyword({graph: null, text: 'bearing'});
 // @ts-expect-error Graph credentials do not expose the catalog.
 await graphReader.listGraphs();
+// @ts-expect-error Bound credentials do not expose traversal endpoints.
+await graphReader.neighborhood('urn:start');
 // @ts-expect-error This is a read-only SDK.
 await db.update('INSERT DATA {}');
