@@ -47,7 +47,7 @@ constexpr std::size_t pair_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
-enum class ForwardPath { None, Sequence, Alternative };
+enum class ForwardPath { None, Sequence, Alternative, OneOrMore };
 enum NodeKindMask : unsigned { BlankNode = 1, Iri = 2, Literal = 4 };
 
 unsigned node_kind_mask(std::string_view term) {
@@ -270,7 +270,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     query.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
     CompiledShapes result;
     std::map<std::string, ListCell, std::less<>> cells;
-    std::map<std::string, std::string, std::less<>> inverse_paths, alternative_paths;
+    std::map<std::string, std::string, std::less<>> inverse_paths, alternative_paths, repeating_paths;
     TermSet annotated_blanks;
     std::size_t rows = 0;
     source.select(query, [&](const Store::Row& row) {
@@ -309,6 +309,12 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                 shape_error("sh:alternativePath requires a blank node with one blank list operand");
             return;
         }
+        if (value_types && p == "<http://www.w3.org/ns/shacl#oneOrMorePath>") {
+            if (detail::rdf_value(subject).kind != detail::RdfKind::Blank || !iri(object) ||
+                !repeating_paths.try_emplace(std::string(subject), object).second)
+                shape_error("sh:oneOrMorePath requires a blank node with one IRI operand");
+            return;
+        }
         auto& shape = result.rules[std::string(subject)];
         if (p == rdf_type) {
             const auto kind = object == "<http://www.w3.org/ns/shacl#NodeShape>" ? ShapeKind::Node :
@@ -345,7 +351,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (key == "path>") {
             const bool complex_path = value_types && detail::rdf_value(object).kind == detail::RdfKind::Blank;
             if ((!iri(object) && !complex_path) || !shape.path.empty())
-                shape_error("sh:path requires a predicate, single inverse, two-predicate sequence or two-predicate alternative");
+                shape_error("sh:path requires a predicate, single inverse, two-predicate sequence, two-predicate alternative or single-predicate repetition");
             shape.path = object;
         } else if (key == "minCount>" || key == "maxCount>") {
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
@@ -420,11 +426,11 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape_error(p);
         }
     });
-    std::set<std::string_view> used_inverse_paths, used_alternative_paths, consumed;
+    std::set<std::string_view> used_inverse_paths, used_alternative_paths, used_repeating_paths, consumed;
     std::size_t list_steps = 0;
     const auto plain_blank = [&](const std::string& id) {
         return detail::rdf_value(id).kind == detail::RdfKind::Blank &&
-               !inverse_paths.contains(id) && !alternative_paths.contains(id) &&
+               !inverse_paths.contains(id) && !alternative_paths.contains(id) && !repeating_paths.contains(id) &&
                !result.rules.contains(id) && !annotated_blanks.contains(id);
     };
     const auto read_forward_pair = [&](const std::string& id, std::string_view error) {
@@ -446,9 +452,16 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         if (shape.path.empty() || iri(shape.path)) continue;
         const auto inverse = inverse_paths.find(shape.path);
         const auto alternative = alternative_paths.find(shape.path);
+        const auto repetition = repeating_paths.find(shape.path);
         const bool is_list = cells.contains(shape.path);
         const bool annotated = result.rules.contains(shape.path) || annotated_blanks.contains(shape.path);
-        if (alternative != alternative_paths.end()) {
+        if (repetition != repeating_paths.end()) {
+            if (alternative != alternative_paths.end() || inverse != inverse_paths.end() || is_list || annotated)
+                shape_error("a repeating path blank node requires exactly one sh:oneOrMorePath triple");
+            shape.forward_path = ForwardPath::OneOrMore;
+            shape.forward_predicates[0] = repetition->second;
+            used_repeating_paths.emplace(repetition->first);
+        } else if (alternative != alternative_paths.end()) {
             if (inverse != inverse_paths.end() || is_list || annotated)
                 shape_error("an alternative path blank node requires exactly one sh:alternativePath triple");
             shape.forward_predicates = read_forward_pair(alternative->second,
@@ -470,6 +483,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         shape_error("sh:inversePath node must be the path of a property shape");
     if (used_alternative_paths.size() != alternative_paths.size())
         shape_error("sh:alternativePath node must be the path of a property shape");
+    if (used_repeating_paths.size() != repeating_paths.size())
+        shape_error("sh:oneOrMorePath node must be the path of a property shape");
     const auto walk_list = [&](std::string_view node, const auto& add_member) {
         std::set<std::string_view> visited;
         while (node != rdf_nil) {
@@ -831,22 +846,25 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             }
         } else if (shape.forward_path != ForwardPath::None) {
             const bool sequence = shape.forward_path == ForwardPath::Sequence;
+            const bool repetition = shape.forward_path == ForwardPath::OneOrMore;
             const auto charge = [&](std::string_view term) {
                 // Charge each matched edge, even duplicate terminal values.
                 if (++forward_path_edges > forward_path_edges_budget ||
                     term.size() > forward_path_value_bytes_budget - forward_path_value_bytes)
                     throw std::length_error(sequence
                         ? "SHACL sequence path checks exceed the supported edge or byte budget"
+                        : repetition ? "SHACL repeating path checks exceed the supported edge or byte budget"
                         : "SHACL alternative path checks exceed the supported edge or byte budget");
                 forward_path_value_bytes += term.size();
             };
             TermSet terminals;
-            const auto terminal = [&](std::string_view term) {
+            const auto terminal = [&](std::string_view term) -> const std::string* {
                 charge(term);
-                if (terminals.emplace(term).second) {
-                    ++count;
-                    check_value(term);
-                }
+                const auto [at, fresh] = terminals.emplace(term);
+                if (!fresh) return nullptr;
+                ++count;
+                check_value(term);
+                return &*at;
             };
             if (sequence) {
                 std::vector<std::string> intermediates;
@@ -856,6 +874,19 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 });
                 for (const auto& intermediate : intermediates)
                     read_path(intermediate, shape.forward_predicates[1], false, terminal);
+            } else if (repetition) {
+                // Expand the focus first, but count it only if an actual edge
+                // leads back to it. Set entries remain stable until this traversal ends.
+                std::vector<std::string_view> pending{node};
+                while (!pending.empty()) {
+                    const auto current = pending.back();
+                    pending.pop_back();
+                    read_path(current, shape.forward_predicates[0], false, [&](std::string_view term) {
+                        const auto* reached = terminal(term);
+                        if (reached && *reached != node && shape_id(*reached))
+                            pending.emplace_back(*reached);
+                    });
+                }
             } else {
                 for (const auto& predicate : shape.forward_predicates)
                     read_path(node, predicate, false, terminal);

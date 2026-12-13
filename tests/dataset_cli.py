@@ -1672,6 +1672,134 @@ def shacl_alternative_paths(binary, root):
     print("SHACL two-predicate alternatives preserve RDF identity, graph scope and guarded rollback")
 
 
+def shacl_repeating_path(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    live, rules = "<urn:live>", "<urn:rules>"
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:a> <urn:link> <urn:b>, <urn:c> .
+          <urn:b> <urn:link> _:shared .
+          <urn:c> <urn:link> _:shared .
+          _:shared <urn:link> <urn:a>, "leaf" .
+          <urn:z> <urn:link> "terminal" .
+          <urn:signal> <urn:marks> "literal focus" .
+        }
+        GRAPH <urn:archive> {
+          <urn:a> <urn:link> <urn:archive-only> .
+          <urn:b> <urn:link> <urn:archive-only> .
+        }
+        GRAPH <urn:rules> {
+          <urn:main> sh:targetNode <urn:a>; sh:path _:reach; sh:minCount 5; sh:maxCount 5;
+                     sh:hasValue <urn:a>, "leaf" .
+          _:reach sh:oneOrMorePath <urn:link> .
+          <urn:terminal> sh:targetNode <urn:z>; sh:path _:reach;
+                         sh:maxCount 1; sh:hasValue "terminal" .
+          <urn:empty> sh:targetNode <urn:absent>; sh:path _:reach; sh:maxCount 0 .
+          <urn:literal> sh:targetObjectsOf <urn:marks>; sh:path _:reach; sh:maxCount 0 .
+        }
+        GRAPH <urn:closed-repeat> {
+          <urn:closed> sh:targetNode <urn:a>; sh:closed true; sh:property <urn:repeating> .
+          <urn:repeating> sh:path [sh:oneOrMorePath <urn:link>]; sh:minCount 5 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for opts in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", live, rules, *opts).stdout) == clean
+    closed = json.loads(call("dataset-validate", live, "<urn:closed-repeat>", code=3).stdout)
+    assert not closed["conforms"] and len(closed["results"]) == 2
+    assert all(r["constraint"] == "closed" and r["path"] == "<urn:link>" for r in closed["results"])
+
+    before = (root / "HEAD").read_bytes()
+    rdf = call("dataset-export", "nquads").stdout
+    rejected = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      DELETE DATA { GRAPH <urn:live> { <urn:a> <urn:link> <urn:c> } };
+      INSERT DATA { GRAPH <urn:unpublished> { <urn:uncommitted> <urn:in> <urn:txn> } }
+    """)
+    assert not rejected.stdout
+    report = json.loads(rejected.stderr)
+    assert not report["conforms"] and len(report["results"]) == 1
+    violation, = report["results"]
+    assert violation["constraint"] == "minCount" and violation["focus"] == "<urn:a>"
+    assert violation["count"] == 4 and violation["bound"] == 5 and violation["path"].startswith("_:")
+    assert "inverse_predicate" not in violation
+    assert (root / "HEAD").read_bytes() == before and call("dataset-export", "nquads").stdout == rdf
+    call("dataset-update", "-", "--validate", live, rules, body="""
+      INSERT DATA { GRAPH <urn:elsewhere> { <urn:z> <urn:link> <urn:ignored> } }
+    """)
+
+    invalid_paths = [
+        '[sh:oneOrMorePath "literal"]',
+        "[sh:oneOrMorePath [sh:oneOrMorePath <urn:link>]]",
+        "[sh:oneOrMorePath <urn:link>, <urn:second>]",
+        "[sh:oneOrMorePath <urn:link>; sh:inversePath <urn:link>]",
+        "[sh:oneOrMorePath <urn:link>; sh:alternativePath (<urn:link> <urn:second>)]",
+        "[sh:oneOrMorePath <urn:link>; rdf:first <urn:link>; rdf:rest rdf:nil]",
+        "[sh:oneOrMorePath <urn:link>; a sh:PropertyShape]",
+        "<urn:named> . <urn:named> sh:oneOrMorePath <urn:link>",
+        "[sh:oneOrMorePath <urn:link>] . _:unused sh:oneOrMorePath <urn:link>",
+        "_:self . _:self sh:oneOrMorePath _:self",
+    ]
+    for n, path in enumerate(invalid_paths):
+        graph = f"<urn:invalid-repeating:{n}>"
+        call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {graph} {{
+          <urn:rule> sh:targetNode <urn:a>; sh:minCount 0; sh:path {path} .
+        }} }}""")
+        invalid = call("dataset-validate", live, graph, code=1)
+        assert not invalid.stdout and "unsupported or invalid SHACL" in invalid.stderr
+
+    # Each witness path reaches the same literal twice. Charge all four
+    # matched edges, even though the two copies collapse to one RDF value.
+    scope = ("<urn:repeat-bytes>", "<urn:repeat-byte-rules>")
+    value = '"' + ("x" * 65498) + '"'
+    byte_rules = "\n".join(f"<urn:r:{i}> sh:targetNode <urn:hub>; sh:path _:reach; sh:minCount 3; sh:maxCount 3 ."
+                           for i in range(128))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{
+        <urn:hub> <urn:link> <urn:left>, <urn:right> .
+        <urn:left> <urn:link> {value} .
+        <urn:right> <urn:link> {value} .
+      }}
+      GRAPH {scope[1]} {{ _:reach sh:oneOrMorePath <urn:link> . {byte_rules} }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8").stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1, body=f"""
+      INSERT DATA {{ GRAPH {scope[0]} {{ <urn:hub> <urn:link> {value} . }} }}
+    """)
+    assert not exhausted.stdout and "repeating path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
+    assert (root / "HEAD").read_bytes() == old_head
+
+    # 500 shapes each match 400 non-expandable, short literal endpoints.
+    # One extra matched edge per shape passes cardinality but would exceed the edge budget.
+    scope = ("<urn:repeat-edges>", "<urn:repeat-edge-rules>")
+    leaves = ", ".join(f'"v{i}"' for i in range(400))
+    edge_rules = "\n".join(f"<urn:r:{i}> sh:targetNode <urn:hub>; sh:path _:reach; sh:minCount 400 ."
+                           for i in range(500))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{ <urn:hub> <urn:link> {leaves} . }}
+      GRAPH {scope[1]} {{ _:reach sh:oneOrMorePath <urn:link> . {edge_rules} }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1, body=f"""
+      INSERT DATA {{ GRAPH {scope[0]} {{ <urn:hub> <urn:link> "extra" . }} }}
+    """)
+    assert not exhausted.stdout and "repeating path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
+    assert (root / "HEAD").read_bytes() == old_head
+    print("SHACL repeating paths preserve cycle reachability, graph scope and guarded rollback")
+
+
 def shacl_inverse_paths(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
 
@@ -2344,6 +2472,7 @@ if __name__ == "__main__":
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
         shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
         shacl_alternative_paths(binary, Path(temp) / "alternative-paths")
+        shacl_repeating_path(binary, Path(temp) / "repeating-path")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")

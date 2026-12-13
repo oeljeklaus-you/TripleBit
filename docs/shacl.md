@@ -14,8 +14,9 @@ Neither archived graphs nor triples in the shapes graph can satisfy a data
 constraint. The supported subset includes IRI and literal [`sh:targetNode` targets](#explicit-node-targets),
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
 one predicate IRI, a [single inverse path](#single-inverse-paths), a
-[two-predicate sequence](#two-predicate-sequences) or a
-[two-predicate alternative](#two-predicate-alternatives), and single
+[two-predicate sequence](#two-predicate-sequences), a
+[two-predicate alternative](#two-predicate-alternatives), or a
+[single-predicate repetition](#single-predicate-repetition), and single
 `sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
 64-bit unsigned integers. Optional shape types and label/comment annotations
@@ -80,7 +81,7 @@ This profile requires a plain, two-cell blank RDF list with two IRI operands;
 nested paths, longer lists and path operators inside a sequence are rejected.
 The report retains the list head's RDF blank term as its path. The CLI
 read-only validator and the opt-in final-state commit guard share this
-behavior. Sequence and alternative paths share a per-validation budget of
+behavior. Sequence, alternative and repeating paths share a per-validation budget of
 200,000 matched edges and 16 MiB of RDF term tokens. Both steps are charged,
 including duplicate terminals and literal intermediates. Exceeding a bound
 is an error, not conformance.
@@ -104,8 +105,37 @@ implicitly permitted by a closed parent shape. A guarded write sees its
 staged data and rolls back the whole transaction if validation fails.
 
 Only a blank path node with one alternative declaration and a plain
-two-cell blank list of predicate IRIs is supported. Longer lists, nested
-paths and repetition are not supported by this profile.
+two-cell blank list of predicate IRIs is supported. Longer lists are not
+supported, and branches cannot contain nested paths or repetition.
+
+### Single-predicate repetition
+
+Use the [SHACL one-or-more path](https://www.w3.org/TR/shacl/#property-path-one-or-more)
+to check all terms reached by one or more outgoing edges with the same
+predicate in the selected data graph:
+
+    <urn:ReachableParts> sh:targetNode <urn:assembly> ;
+        sh:path [ sh:oneOrMorePath <urn:contains> ] ;
+        sh:minCount 1 .
+
+Multiple routes to the same RDF term count once. An IRI or blank node can
+be an intermediate. A literal is a terminal only. The focus itself counts
+only if a nonempty cycle reaches it. The report keeps the original blank
+path node. The constructor must have one IRI operand and no additional
+triples on the path node. Nested operands and other repetition operators
+are not supported, and the repeated predicate is not implicitly allowed
+by a closed parent shape.
+
+The read-only validator and the opt-in guarded write share the forward-path
+limit of 200,000 matched edges and 16 MiB of matched RDF term bytes per
+validation. Duplicate witnesses and edges whose value was already visited
+still consume the limit. Exceeding it fails the operation and does not
+commit staged changes. The compatibility C++ cardinality-only profile
+still accepts predicate paths only.
+
+The [pinned W3C one-or-more case](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path/path-oneOrMore-001.ttl)
+and Apache Jena agree on both cardinality failures when imported as the
+explicit data and shapes graphs.
 
 ### Verify a specific catalog version
 
