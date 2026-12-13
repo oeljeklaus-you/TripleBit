@@ -133,6 +133,34 @@ start again from an IRI, not a blank label. The client does not retry or
 follow redirects. The credential-bound `TripleBitGraphReader` cannot use
 this endpoint.
 
+## Find an unweighted shortest path
+
+Use `TripleBitReader.shortestPath(source, target, options)` with the
+managed service's [shortest-path endpoint](../../docs/http.md#managed-graph-exploration).
+It shares the neighborhood graph, direction, predicate, hop and work limits.
+
+```js
+const path = await db.shortestPath('urn:start', 'urn:target', {
+  allGraphs: true, predicates: ['urn:links'], maxHops: 4,
+});
+if (path.status === 'found') {
+  for (const {graph, subject, predicate, object, direction} of path.edges) {
+    console.log(graph, subject, predicate, object, direction);
+  }
+}
+```
+
+Edges are ordered from source to target but retain their original
+subject, object, graph and direction. An existing node can have a
+zero-edge path to itself. `unreachable` is distinct from `hop_limit` and
+`edge_limit`, which report incomplete searches with no path. The reader
+checks the returned chain and scope; it does not independently search
+the graph to prove optimality. Use the returned catalog version for a
+later read with a blank endpoint, never reuse a blank label on another
+version. The reader surfaces `409 stale_dataset` without retry, retains
+the same loopback and response limits, and does not expose shortest paths
+on credential-bound `TripleBitGraphReader`.
+
 ## Retrieve keyword evidence
 
 Use `retrieveKeyword` on `TripleBitReader` with a managed service that has

@@ -34,6 +34,56 @@ def fixture_handler(kind, visits, destination):
                 self.end_headers()
                 return
             target = urlsplit(self.path)
+            if kind == "shortest-format":
+                assert target.path == "/v1/shortest-path"
+                params = parse_qs(target.query)
+                bucket = int(params["max_edges"][0])
+                assert params["source"] == ["<urn:start>"] and params["target"] == ["<urn:target>"]
+                edge = {"graph": None, "subject": "<urn:start>", "predicate": "<urn:step>",
+                        "object": "<urn:target>", "neighbor": "<urn:target>", "direction": "out"}
+                payload = {"version": "1-2", "status": "found", "examined_edges": 1, "edges": [edge]}
+                status = 200
+                if bucket == 1:
+                    edge["graph"] = "<urn:outside>"
+                elif bucket == 2:
+                    assert params["version"] == ["1-2"]
+                    payload["version"] = "1-3"
+                elif bucket == 3:
+                    edge["subject"] = "<urn:unexpected-start>"
+                elif bucket == 4:
+                    payload["examined_edges"] = 5
+                elif bucket == 5:
+                    status, payload = 409, {"code": "stale_evidence"}
+                elif bucket == 6:
+                    edge["direction"] = "in"
+                elif bucket == 7:
+                    assert params["predicate"] == ["<urn:chosen>"]
+                elif bucket == 8:
+                    edge["object"] = edge["neighbor"] = "<urn:wrong-target>"
+                elif bucket == 9:
+                    payload["status"] = "hop_limit"
+                elif bucket == 10:
+                    payload.update(status="edge_limit", edges=[])
+                elif bucket == 11:
+                    # Contains a closed walk before finally arriving.
+                    out = dict(edge, object="<urn:turn>", neighbor="<urn:turn>")
+                    back = dict(edge, subject="<urn:turn>", object="<urn:start>", neighbor="<urn:start>")
+                    payload.update(edges=[out, back, edge], examined_edges=3)
+                elif bucket == 12:
+                    edge["object"] = edge["neighbor"] = '"literal"'
+                elif bucket == 13:
+                    payload["status"] = "unverified"
+                elif bucket == 14:
+                    payload["edges"] = []
+                else:
+                    assert bucket == 15
+                    status, payload = 409, {"code": "stale_dataset"}
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("X-TripleBit-API-Version", "1")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+                return
             if kind == "neighborhood-format":
                 assert target.path == "/v1/neighborhood"
                 params = parse_qs(target.query)
@@ -217,6 +267,60 @@ def check_catalog(binary, python_root):
         print("Node.js neighborhood preserves original RDF edges and rejects stale versions and invalid witnesses")
 
 
+def check_shortest_path(binary, python_root):
+    with tempfile.TemporaryDirectory(prefix="triplebit-node-path-") as scratch, ExitStack() as stack:
+        work = Path(scratch)
+        database = work / "dataset"
+        state = work / "path-version.json"
+        iri = "https://example.invalid/café?name=a+b&keep=%2B#路径"
+        env = dict(os.environ, PYTHONPATH=str(python_root))
+
+        def cli(*args, data=None):
+            return subprocess.check_output([binary, *args], input=data, timeout=20)
+
+        cli("dataset-create", database)
+        seed = f"""INSERT DATA {{
+            <urn:start> <urn:default> <urn:default-end> .
+            GRAPH <{iri}> {{
+              <urn:start> <urn:step> _:middle ; <urn:ignore> <urn:target> .
+              _:middle <urn:step> <urn:target> ; <urn:caption> "not a vertex" .
+            }}
+            GRAPH <urn:next> {{
+              _:middle <urn:step> <urn:end> .
+              <urn:hook> <urn:step> <urn:end> .
+            }}
+        }}"""
+        cli("dataset-update", database, "-", data=seed.encode())
+        head = database / "HEAD"
+        before = head.read_bytes()
+        rdf = cli("dataset-export", database, "nquads")
+        visits = dict.fromkeys(("proxy", "redirect", "shortest-format"), 0)
+        proxy = fixture(stack, "proxy", visits)
+        sink = f"http://127.0.0.1:{proxy}"
+        redirect = fixture(stack, "redirect", visits, sink + "/path")
+        invalid = fixture(stack, "shortest-format", visits)
+        eager = stack.enter_context(serving(database, binary, env))
+        disk = stack.enter_context(serving(database, binary, env, "--dataset-disk-reads"))
+        node_env = dict(os.environ, NODE_USE_ENV_PROXY="1", HTTP_PROXY=sink, HTTPS_PROXY=sink,
+                        http_proxy=sink, https_proxy=sink, NO_PROXY="", no_proxy="")
+
+        def node(phase):
+            subprocess.run(["node", ROOT / "tests/javascript_paths.mjs", phase, str(state), iri,
+                            str(urlsplit(eager).port), str(urlsplit(disk).port), str(redirect), str(invalid)],
+                           env=node_env, check=True, timeout=22)
+
+        node("initial")
+        assert head.read_bytes() == before and cli("dataset-export", database, "nquads") == rdf
+        cli("dataset-update", database, "-", data=b"CREATE GRAPH <urn:new>")
+        after = head.read_bytes()
+        updated_rdf = cli("dataset-export", database, "nquads")
+        assert after != before
+        node("stale")
+        assert head.read_bytes() == after and cli("dataset-export", database, "nquads") == updated_rdf
+        assert visits == {"proxy": 0, "redirect": 1, "shortest-format": 15}, visits
+        print("Node.js shortest path preserves original RDF chains and distinguishes bounded and stale results")
+
+
 def check_evidence(binary, python_root):
     with tempfile.TemporaryDirectory(prefix="triplebit-node-evidence-") as scratch:
         work = Path(scratch)
@@ -308,3 +412,4 @@ if __name__ == "__main__":
     check(binary, python_root)
     check_evidence(binary, python_root)
     check_catalog(binary, python_root)
+    check_shortest_path(binary, python_root)

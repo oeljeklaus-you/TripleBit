@@ -72,6 +72,21 @@ export interface NeighborhoodResult {
   edges: NeighborhoodEdge[];
 }
 
+export type ShortestPathOptions = NeighborhoodOptions;
+
+export type ShortestPathEdge = Omit<NeighborhoodEdge, 'hop'>;
+
+export type ShortestPathResult = {
+  /** Normalized endpoints of the request, as original RDF resource terms. */
+  source: string;
+  target: string;
+  version: string;
+  examinedEdges: number;
+} & (
+  | {status: 'found'; edges: ShortestPathEdge[]}
+  | {status: 'unreachable' | 'hop_limit' | 'edge_limit'; edges: []}
+);
+
 interface EvidenceOptions {
   /** Absolute graph IRI without brackets, or null for the default graph. */
   graph: string | null;
@@ -139,6 +154,7 @@ export class TripleBitReader {
   ask(sparql: string, dataset?: ReadDataset): Promise<boolean>;
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
   neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
+  shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
   retrieveKeyword(options: KeywordOptions): Promise<EvidenceResult<KeywordHit>>;
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }

@@ -119,6 +119,7 @@ const localJson = {
   evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
+  shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence'}, body) {
@@ -357,7 +358,7 @@ function decodeCatalog(result, {limit, cursor}) {
   return {version, graphs, nextCursor: nextOffset === null ? null : {version, offset: nextOffset}};
 }
 
-const neighborhoodFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
+const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
 
 function explorationTerm(input, allowBlank = false) {
   if (!wireString(input) || input.length > IRI_LIMIT || Buffer.byteLength(input, 'utf8') > IRI_LIMIT) {
@@ -372,9 +373,9 @@ function explorationTerm(input, allowBlank = false) {
   return '<' + iri + '>';
 }
 
-function neighborhoodParameters(node, options) {
-  if (!isRecord(options) || Reflect.ownKeys(options).some(key => !neighborhoodFields.includes(key))) {
-    throw new TypeError('Expected neighborhood options');
+function explorationParameters(endpoints, options, name) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(key => !explorationFields.includes(key))) {
+    throw new TypeError('Expected ' + name.toLowerCase() + ' options');
   }
   const get = (name, fallback) => {
     const value = own(options, name) ? options[name] : undefined;
@@ -387,7 +388,8 @@ function neighborhoodParameters(node, options) {
   }
   const version = get('version');
   if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid dataset version');
-  const root = explorationTerm(node, version !== undefined);
+  const terms = Object.fromEntries(Object.entries(endpoints).map(([key, value]) =>
+    [key, explorationTerm(value, version !== undefined)]));
   const graph = selected === null ? null : explorationTerm(selected);
   const direction = get('direction', 'out');
   const maxHops = get('maxHops', 8);
@@ -395,7 +397,7 @@ function neighborhoodParameters(node, options) {
   if (!['out', 'in', 'both'].includes(direction)) throw new TypeError('Expected direction out, in or both');
   if (!Number.isInteger(maxHops) || maxHops < 1 || maxHops > 64 ||
       !Number.isInteger(maxEdges) || maxEdges < 1 || maxEdges > 1000) {
-    throw new RangeError('Neighborhood needs 1–64 hops and 1–1000 examined edges');
+    throw new RangeError(name + ' needs 1–64 hops and 1–1000 examined edges');
   }
   const list = get('predicates', []);
   if (!Array.isArray(list)) throw new TypeError('Expected an array of predicate IRIs');
@@ -408,14 +410,14 @@ function neighborhoodParameters(node, options) {
     if (predicates.has(value)) throw new TypeError('Expected distinct predicate IRIs');
     predicates.add(value);
   }
-  const params = new URLSearchParams({node: root, direction, max_hops: String(maxHops), max_edges: String(maxEdges)});
+  const params = new URLSearchParams({...terms, direction, max_hops: String(maxHops), max_edges: String(maxEdges)});
   if (graph !== null) params.set('graph', graph);
   else if (allGraphs) params.set('scope', 'all');
   if (version !== undefined) params.set('version', version);
   for (const predicate of predicates) params.append('predicate', predicate);
   const query = params.toString();
-  if (query.length > 8192) throw new RangeError('Neighborhood parameters exceed 8192 bytes');
-  return {query, root, graph, allGraphs, direction, maxHops, maxEdges, version, predicates};
+  if (query.length > 8192) throw new RangeError(name + ' parameters exceed 8192 bytes');
+  return {query, ...terms, graph, allGraphs, direction, maxHops, maxEdges, version, predicates};
 }
 
 const originalResource = value => wireString(value) &&
@@ -426,7 +428,7 @@ function decodeNeighborhood(data, requested) {
   const invalid = () => new TripleBitReadError('response_format', 'Invalid neighborhood witness', 200);
   if (!isRecord(data)) throw invalid();
   const {root, version, examined_edges: examinedEdges, truncated, edges} = data;
-  if (root !== requested.root || !catalogVersion(version) ||
+  if (root !== requested.node || !catalogVersion(version) ||
       (requested.version !== undefined && version !== requested.version) ||
       !Number.isInteger(examinedEdges) || examinedEdges < 0 || examinedEdges > requested.maxEdges ||
       typeof truncated !== 'boolean' || (truncated && examinedEdges !== requested.maxEdges) ||
@@ -456,6 +458,52 @@ function decodeNeighborhood(data, requested) {
   return {root, version, examinedEdges, truncated, edges: witnesses};
 }
 
+function pathResource(value, allowBlank = true) {
+  if (!originalResource(value)) return false;
+  if (value.startsWith('_:')) return allowBlank && !/[\s\u0000-\u0020\u007F-\u0085<>]/u.test(value.slice(2));
+  const iri = value.slice(1, -1);
+  return /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(iri) && !/[\s\u0000-\u0020\u007F-\u0085<>"{}|^\x60\\]/u.test(iri);
+}
+
+function decodeShortestPath(data, requested) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid shortest path witness', 200);
+  if (!isRecord(data)) throw invalid();
+  const {status, version, examined_edges: examinedEdges, edges} = data;
+  const {source, target, maxHops, maxEdges} = requested;
+  const same = source === target;
+  if (!['found', 'unreachable', 'hop_limit', 'edge_limit'].includes(status) ||
+      !catalogVersion(version) || (requested.version !== undefined && version !== requested.version) ||
+      !Number.isInteger(examinedEdges) || examinedEdges < 0 || examinedEdges > maxEdges ||
+      !Array.isArray(edges) || edges.length > Math.min(maxHops, examinedEdges)) throw invalid();
+  if (status !== 'found') {
+    if (edges.length || (same && status !== 'unreachable') ||
+        (status === 'edge_limit' && examinedEdges !== maxEdges) ||
+        (status === 'hop_limit' && examinedEdges < maxHops)) throw invalid();
+    return {source, target, status, version, examinedEdges, edges: []};
+  }
+  if (same !== (edges.length === 0)) throw invalid();
+  let current = source;
+  const visited = new Set([source]);
+  const witnesses = edges.map(row => {
+    if (!isRecord(row)) throw invalid();
+    const {graph, subject, predicate, object, neighbor, direction} = row;
+    if ((graph !== null && !pathResource(graph, false)) || (!requested.allGraphs && graph !== requested.graph) ||
+        !pathResource(subject) || !pathResource(predicate, false) || !pathResource(object) ||
+        (requested.predicates.size && !requested.predicates.has(predicate)) ||
+        !['out', 'in'].includes(direction) || (requested.direction !== 'both' && direction !== requested.direction)) {
+      throw invalid();
+    }
+    const from = direction === 'out' ? subject : object;
+    const to = direction === 'out' ? object : subject;
+    if (from !== current || to !== neighbor || visited.has(to)) throw invalid();
+    current = to;
+    visited.add(to);
+    return {graph, subject, predicate, object, neighbor, direction};
+  });
+  if (current !== target) throw invalid();
+  return {source, target, status, version, examinedEdges, edges: witnesses};
+}
+
 export class TripleBitReader {
   #address;
 
@@ -479,10 +527,17 @@ export class TripleBitReader {
   }
 
   async neighborhood(node, options = {}) {
-    const scope = neighborhoodParameters(node, options);
+    const scope = explorationParameters({node}, options, 'Neighborhood');
     const data = await requestRead({...this.#address, path: '/v1/neighborhood?' + scope.query,
       media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', jsonKind: 'neighborhood'});
     return decodeNeighborhood(data, scope);
+  }
+
+  async shortestPath(source, target, options = {}) {
+    const scope = explorationParameters({source, target}, options, 'Shortest path');
+    const data = await requestRead({...this.#address, path: '/v1/shortest-path?' + scope.query,
+      media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', jsonKind: 'shortestPath'});
+    return decodeShortestPath(data, scope);
   }
 
   async retrieveKeyword(options) {

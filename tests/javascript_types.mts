@@ -1,5 +1,5 @@
 import {TripleBitGraphReader, TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
-import type {EvidenceSource, GraphCatalogPage, NeighborhoodResult, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
+import type {EvidenceSource, GraphCatalogPage, NeighborhoodResult, RdfWitness, SelectResult, ShortestPathResult} from '../sdk/javascript/client.mjs';
 
 // Strict compile-only fixture. Server I/O is covered by javascript_sdk.py.
 const db = new TripleBitReader();
@@ -45,6 +45,21 @@ const across: NeighborhoodResult = await db.neighborhood('urn:start', {allGraphs
 await db.neighborhood('urn:start', {allGraphs: true, graph: 'urn:local'});
 // @ts-expect-error Only out, in and both are valid.
 await db.neighborhood('urn:start', {direction: 'sideways'});
+
+const path: ShortestPathResult = await db.shortestPath('urn:start', 'urn:end',
+  {allGraphs: true, predicates: ['urn:edge'] as const, direction: 'in', version: graphs.version});
+if (path.status === 'found') {
+  const graphOfFirstEdge: string | null | undefined = path.edges[0]?.graph;
+  const direction: 'in' | 'out' | undefined = path.edges[0]?.direction;
+} else {
+  const empty: [] = path.edges;
+}
+// @ts-expect-error Both endpoint arguments are required.
+await db.shortestPath('urn:start');
+// @ts-expect-error Named and all-graphs scope are mutually exclusive.
+await db.shortestPath('urn:start', 'urn:end', {graph: 'urn:local', allGraphs: true});
+// @ts-expect-error Path endpoint arguments must be strings.
+await db.shortestPath('urn:start', 3);
 
 const vector = [0.3, 0.7] as const;
 const ranked = await db.retrieve({graph: 'urn:local', vector, limit: 7});
@@ -94,5 +109,7 @@ await graphReader.retrieveKeyword({graph: null, text: 'bearing'});
 await graphReader.listGraphs();
 // @ts-expect-error Bound credentials do not expose traversal endpoints.
 await graphReader.neighborhood('urn:start');
+// @ts-expect-error Bound credentials do not expose shortest paths.
+await graphReader.shortestPath('urn:start', 'urn:end');
 // @ts-expect-error This is a read-only SDK.
 await db.update('INSERT DATA {}');
