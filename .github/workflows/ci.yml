@@ -280,6 +280,14 @@ jobs:
         run: |
           PYTHONPATH=python "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/jena_http_formats.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
 
+      - name: Check skewed predicate binding fixture with Apache Jena
+        if: runner.os == 'Linux'
+        run: |
+          python3 tests/benchmark_predicate_binding.py build/triplebit \
+            --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin" \
+            --subjects 256 --samples 1 > "$RUNNER_TEMP/predicate-binding-smoke.json"
+          echo "Skewed predicate joins preserve exact bag multiplicity in Jena, eager and disk reads"
+
   sanitizer:
     runs-on: ubuntu-latest
     steps:

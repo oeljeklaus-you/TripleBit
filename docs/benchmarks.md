@@ -694,6 +694,56 @@ semantics. The fixture checks the exact sum and the number of typed lanes.
 | Eager, grouped | 939,940 | 1,531,352 | 32.26 / 32.32 MiB |
 | Disk, grouped | 285,182 | 355,891 | 12.88 / 12.88 MiB |
 
+
+## Skewed joins with a variable predicate
+
+Use [benchmark_predicate_binding.py](../tests/benchmark_predicate_binding.py)
+with the same Jena 5.4.0 distribution pinned by CI:
+
+```sh
+taskset -c 0 python3 tests/benchmark_predicate_binding.py build/triplebit \
+  --jena-bin /path/to/apache-jena-5.4.0/bin \
+  --subjects 4096 16384 --samples 30 --work-dir /path/to/ext4
+```
+
+Each subject has one group edge, the same hot predicate and one of 15 rare
+predicates. A group edge selects one subject in 16. Each query binds the
+predicate either inline or with a variable and a `sameTerm` filter. Both shapes
+return the same bag for a given predicate, including repeated output IRIs.
+The fixture generator calculates the expected bags independently, checks eager
+TripleBit and Jena TDB2 once per shape, then checks every profiled disk result.
+Queries use one checkpointed managed default graph, a 1 MiB graph workspace
+and one CPU; the runner checks that all reads left the committed version unchanged.
+The runner skips four warmup pairs and alternates execution order in the 30
+measured pairs for each case. The timing is native query-plus-output time
+after opening the database. It excludes process and database-open latency.
+The JSON includes raw samples, cache-block-read counts, query text, binary
+and input hashes, and child peak RSS. Cache-block reads are not physical
+device reads; the graph workspace is not an RSS cap.
+
+On one Linux x86-64 CPU (AMD EPYC 9V45, ext4), two runs in opposite dataset
+size order produced the ranges below. Every pair is **constant / variable**,
+and times are in milliseconds.
+
+| Triples | Predicate | Solutions | p50 ms | p95 ms | Scan opens | Records yielded by scans | Cache-block reads |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12,288 | hot | 256 | 2.31–2.51 / 14.64–15.32 | 2.62–2.70 / 19.26–22.94 | 257 / 257 | 512 / 1,024 | 5 / 769 |
+| 12,288 | rare | 17 | 0.91–0.95 / 14.42–14.51 | 1.01–1.27 / 14.78–17.30 | 18 / 257 | 273 / 1,024 | 2 / 769 |
+| 49,152 | hot | 1,024 | 10.41–10.73 / 76.62–79.07 | 10.95–11.85 / 81.42–87.24 | 1,025 / 1,025 | 2,048 / 4,096 | 17 / 3,073 |
+| 49,152 | rare | 68 | 3.91–4.01 / 76.08–76.63 | 4.16–4.51 / 79.26–81.43 | 69 / 1,025 | 1,092 / 4,096 | 3 / 3,073 |
+
+The constant form took the indexed-join path; the variable form used algebra
+and scanned the same pattern candidates for both predicates before applying
+the filter. The rare predicate is the clearest case: at 49,152 triples and
+68 output rows, the constant query opened 69 scans while the variable form
+opened 1,025. This is a measured gap, not an engine optimization or evidence
+that the same rewrite is safe in arbitrary queries.
+
+This isolates the cost of how a predicate enters one selective join. It is
+not a Jena performance comparison, a cold-cache test, or evidence about
+arbitrary SPARQL predicate discovery. CI runs the same bag checks at 256
+subjects without a timing threshold.
+
 ## Concurrent aggregate queries
 
 Build `triplebit_parallel_bench` and run
