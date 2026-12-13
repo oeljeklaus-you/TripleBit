@@ -20,17 +20,20 @@ def read_bounded(path, limit):
         return stream.read(limit + 1)
 
 
-def preflight(args):
+def preflight(args, *, raw_cut=None, raw_journal=None):
     # The detached cut hash and per-event digests are independent operator inputs.
     # Inspect both envelopes before resolving the archive or invoking the native CLI.
-    cut = decode_cut(read_bounded(args.retained_cut, MAX_CUT_BYTES), args.expect_cut_sha256)
+    if raw_cut is None:
+        raw_cut = read_bounded(args.retained_cut, MAX_CUT_BYTES)
+    cut = decode_cut(raw_cut, args.expect_cut_sha256)
     require(len(args.expect_digest) == cut["sequence"], "trusted journal digests must cover the entire retained prefix")
     require(hmac.compare_digest(args.expect_digest[-1], cut["digest"]),
             "trusted journal tail does not match the retained cut")
     expected = SimpleNamespace(expect_stream=cut["stream"], expect_archive=cut["archive"],
                                expect_digest=args.expect_digest, cursor_graph=cut["cursor_graph"])
-    entries, graphs = checked_journal(read_bounded(args.journal, MAX_JOURNAL_BYTES), expected, 0, None,
-                                      expected_source_version=cut["source_version"])
+    if raw_journal is None:
+        raw_journal = read_bounded(args.journal, MAX_JOURNAL_BYTES)
+    entries, graphs = checked_journal(raw_journal, expected, 0, None, expected_source_version=cut["source_version"])
     require(graphs <= set(cut["graph_names"]), "journal edits a graph outside the retained business roster")
     try:
         archive = str(args.archive_dir.resolve(strict=True))
@@ -46,17 +49,26 @@ def preflight(args):
             "stream": cut["stream"], "verified_through": len(entries), "tail_sha256": entries[-1][1]}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def delivery_parser(description):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
     for name in ("triplebit", "archive-dir", "journal", "retained-cut"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--expect-cut-sha256", required=True, help="independently retained SHA-256 of the cut bytes")
     parser.add_argument("--expect-digest", action="append", required=True,
                         help="separately trusted SHA-256 for each event, from genesis in order")
+    return parser
+
+
+def parse_delivery(parser):
     args = parser.parse_args()
     if (not matches(DIGEST, args.expect_cut_sha256) or not 1 <= len(args.expect_digest) <= MAX_EVENTS
             or not all(matches(DIGEST, digest) for digest in args.expect_digest)):
         parser.error("invalid trusted delivery hashes or event count")
+    return args
+
+
+def main():
+    args = parse_delivery(delivery_parser(__doc__))
     try:
         report = preflight(args)
     except (InvalidBatch, UnicodeError, OSError) as error:

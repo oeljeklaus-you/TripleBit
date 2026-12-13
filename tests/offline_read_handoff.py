@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -309,7 +310,12 @@ def exercise(cli, python_root, work):
     package_journal.write_bytes(exported)
     package_cut.write_bytes(frozen_cut)
     frozen_delivery = fingerprint(delivery)
-    reconstructed = work / "reconstructed-from-anchor"
+    restore_outputs = work / "rebuilt-catalogs"
+    restore_outputs.mkdir()
+    unrelated = restore_outputs / "keep-existing"
+    unrelated.write_bytes(b"existing operator data")
+    before_rebuild = fingerprint(restore_outputs)
+
     def preflight(archive_path=package_archive, journal_path=package_journal, *,
                   hashes=(one["sha256"], two["sha256"]), cut_hash=trusted_cut, status=0, error=None):
         digests = tuple(arg for digest in hashes for arg in ("--expect-digest", digest))
@@ -336,12 +342,45 @@ def exercise(cli, python_root, work):
     assert preflight() == {"status": "delivery_checked", "scope": "pre_restore_inputs_only",
                            "archive_id": archive, "archive_graphs": 3, "source_version_at_cut": source_pin,
                            "stream": STREAM, "verified_through": 2, "tail_sha256": two["sha256"]}
-    assert not reconstructed.exists() and not source.exists()
+    assert fingerprint(restore_outputs) == before_rebuild and not source.exists()
     assert fingerprint(delivery) == frozen_delivery
     print("Offline delivery preflight verifies the archive, trusted prefix and retained cut before any restore")
 
-    rebuilt_pin = replay(reconstructed, restore(reconstructed, source_archive=package_archive),
-                         journal=package_journal.read_bytes())
+    def rebuild(*, parent=restore_outputs, cut_file=package_cut, cut_hash=trusted_cut,
+                status=0, error=None):
+        reply = script("rebuild_delivery.py", "--archive-dir", package_archive, "--journal", package_journal,
+                       "--retained-cut", cut_file, "--expect-cut-sha256", cut_hash,
+                       "--expect-digest", one["sha256"], "--expect-digest", two["sha256"],
+                       "--output-parent", parent, status=status)
+        if status:
+            assert not reply.stdout and error.encode() in reply.stderr, reply
+            return
+        return json.loads(reply.stdout)
+
+    rebuild(cut_hash="0" * 64, status=1, error="independently trusted SHA-256")
+    rebuild(parent=package_archive, status=1, error="outside the backup archive")
+    # The pinned material passes preflight, but the actual business bytes
+    # disagree with this independently named cut: reject after replay and clean up.
+    different_cut = work / "cut-with-different-business-data.json"
+    different_cut_bytes = wire({**cut, "business_sha256": "0" * 64}) + b"\n"
+    different_cut.write_bytes(different_cut_bytes)
+    rebuild(cut_file=different_cut, cut_hash=hashlib.sha256(different_cut_bytes).hexdigest(),
+            status=1, error="retained cut business data differs")
+    assert list(restore_outputs.iterdir()) == [unrelated]
+    assert fingerprint(restore_outputs) == before_rebuild and fingerprint(delivery) == frozen_delivery
+
+    rebuilt = rebuild()
+    reconstructed = Path(rebuilt["catalog"])
+    rebuilt_pin = rebuilt["target_version"]
+    assert rebuilt == {"status": "delivery_rebuilt", "archive_id": archive, "catalog": str(reconstructed),
+                       "source_version_at_cut": source_pin, "retained_target_version": retained_pin,
+                       "target_version": rebuilt_pin, "sequence": 2, "digest": two["sha256"],
+                       "business_graphs": 3, "business_triples": 2}
+    assert reconstructed.parent.parent == restore_outputs.resolve() and reconstructed.name == "catalog"
+    assert stat.S_IMODE(reconstructed.parent.stat().st_mode) == 0o700
+    assert sorted(p.name for p in restore_outputs.iterdir()) == sorted((unrelated.name, reconstructed.parent.name))
+    assert unrelated.read_bytes() == b"existing operator data" and not source.exists()
+    print("Offline delivery rebuild returns only a verified new local copy and cleans rejected restores")
     assert rebuilt_pin not in {retained_pin, restored_pin} and version(reconstructed) == rebuilt_pin
     frozen_reconstructed = fingerprint(reconstructed)
 

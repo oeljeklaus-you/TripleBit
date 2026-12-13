@@ -506,6 +506,37 @@ observation; it neither creates a new source attestation nor proves which
 processes or storage created the supplied catalog. There is no source
 connection, promotion, transport, or automatic failover.
 
+### Rebuild a new private copy from the delivery in one step
+
+When the original source is absent, the same retained anchor, journal
+prefix and independent digests can rebuild a new local catalog and verify
+it against the exact unchanged cut in one command:
+
+```sh
+python3 -I experiments/offline_batch/rebuild_delivery.py \
+  --triplebit ./build/triplebit --archive-dir ./delivered-anchor \
+  --journal ./journal.json --retained-cut ./retained-cut.json \
+  --expect-cut-sha256 "$trusted_cut_sha256" \
+  --expect-digest "$trusted_event_1" --expect-digest "$trusted_event_2" \
+  --output-parent ./existing-private-recovery-parent
+```
+
+The output parent must already exist, be under the operator's control, and
+be outside the archive. Preflight runs before creating a new private child.
+The command restores only inside that child, seeds a fresh genesis marker,
+replays the checked prefix, then verifies the actual catalog data, stream
+position and version. Success emits one JSON object with
+`status: delivery_rebuilt`, the new `catalog` path and its `target_version`.
+Use that path and version if manually starting a fixed local reader. No
+existing catalog is opened as a target or overwritten. Original inputs are
+untouched.
+
+Rejected runs remove their own incomplete child and emit no success
+receipt. An interrupted process or host crash may leave an unreported
+copy; do not serve it. The same small, ground-only experiment bounds
+apply. Use local, immutable recovery materials. No promotion, source
+connection, service startup, or production failover is performed.
+
 ### Produce a machine-readable report
 
 To reproduce a machine-readable report of one complete local run:
