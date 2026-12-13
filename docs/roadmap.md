@@ -150,6 +150,8 @@ for counts and amounts with exact integer/decimal comparisons.
 values on the same focus in the same data graph.
 [Single inverse paths](shacl.md#single-inverse-paths) allow a property shape
 to validate incoming subjects in the selected RDF graph with bounded work.
+[Explicit literal targets](shacl.md#explicit-node-targets) retain the RDF
+term even when it is absent from the selected data graph.
 [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
 tie data and rules to the same committed catalog without opening unrelated
 graph payloads. This does not enable general SHACL or inference.

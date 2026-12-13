@@ -11,7 +11,7 @@ triplebit dataset-validate data '<urn:current>' '<urn:shapes>' --graph-memory-mi
 
 The data and the named shapes graph are selected from one committed catalog.
 Neither archived graphs nor triples in the shapes graph can satisfy a data
-constraint. The supported subset includes IRI `sh:targetNode` and
+constraint. The supported subset includes IRI and literal [`sh:targetNode` targets](#explicit-node-targets),
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
 one predicate IRI or [single inverse path](#single-inverse-paths), and single
 `sh:minCount` / `sh:maxCount` bounds.
@@ -86,6 +86,26 @@ can invalidate the token. This does not change the transaction guard or
 require all writers to validate their edits. C++ clients can use
 `DatasetStore::validate_graph()` for the same pinned read.
 
+### Explicit node targets
+
+A [`sh:targetNode` rule](https://www.w3.org/TR/shacl/#targetNode)
+selects an IRI or literal even if the term does not occur in the data graph.
+Use a literal directly, rather than adding a relationship just to select it:
+
+    <urn:ReviewRule> sh:targetNode "Review"@en ;
+        sh:path [ sh:inversePath <urn:label> ] ;
+        sh:minCount 1 .
+
+This requires at least one selected-graph subject with the exact label
+`"Review"@en`. A literal has no outgoing values, but it can have incoming
+edges. The original RDF term is the report focus: numeric lexical forms
+such as `"01"^^xsd:integer` and `"1"^^xsd:integer` remain distinct.
+Explicit and relationship targets that select the same term share a check.
+Blank-node identifiers are not accepted as explicit targets; relationship
+targets can still select blank data nodes. The general read-only validator
+and opt-in write guard share this behavior. The legacy C++ cardinality
+wrapper still accepts only IRI targets.
+
 ### Relationship targets
 
 Use `sh:targetSubjectsOf` to validate the sources of a predicate and
@@ -133,8 +153,7 @@ instances of the specified class or a subclass **in the data graph**,
 including blank-node instances; it does not read class hierarchies or
 instance memberships from other graphs. Class targets union with IRI
 `sh:targetNode` targets and overlapping shape/focus checks are deduplicated.
-Implicit class targets, literal `sh:targetNode` targets, and custom targets
-are not supported.
+Implicit class targets and custom targets are not supported.
 
 ### Node kinds
 

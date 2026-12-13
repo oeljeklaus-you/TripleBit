@@ -1228,6 +1228,77 @@ def shacl_property_pairs(binary, root):
     print("SHACL property pair reports agree across eager/disk readers and charge both sides of checks")
 
 
+def shacl_literal_targets(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+      CREATE GRAPH <urn:empty>;
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:first> <urn:answer> "01"^^xsd:integer .
+          <urn:marker> <urn:marked> "01"^^xsd:integer .
+          <urn:not-same-term> <urn:answer> 1 .
+        }
+        GRAPH <urn:archived> { <urn:wrong-scope> <urn:answer> "01"^^xsd:integer . }
+        GRAPH <urn:ordered-rules> {
+          <urn:by-number> sh:targetNode "01"^^xsd:integer ; sh:targetObjectsOf <urn:marked> ;
+            sh:path [ sh:inversePath <urn:answer> ] ; sh:minCount 2 .
+        }
+        GRAPH <urn:absent-rules> {
+          <urn:node> sh:targetNode "révision"@FR ; sh:nodeKind sh:IRI .
+          <urn:outgoing> sh:targetNode "not linked" ; sh:path <urn:outgoing-predicate> ; sh:minCount 1 .
+          <urn:lexical> sh:targetNode "not-a-number"^^xsd:integer ; sh:datatype xsd:integer .
+          <urn:custom> sh:targetNode "opaque"^^<urn:custom-type> ; sh:nodeKind sh:Literal .
+        }
+        GRAPH <urn:invalid-rule> { <urn:rule> sh:targetNode _:local ; sh:nodeKind sh:IRI . }
+      }
+    """)
+    initial = {"conforms": True, "results": []}
+    literal = '"01"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    order_scope = ("<urn:live>", "<urn:ordered-rules>")
+    read_report = json.loads(call("dataset-validate", *order_scope, code=3).stdout)
+    assert not read_report["conforms"] and len(read_report["results"]) == 1, read_report
+    one, = read_report["results"]
+    assert one["path"].startswith("_:")
+    assert one == {"path": one["path"], "shape": "<urn:by-number>", "focus": literal, "constraint": "minCount",
+                   "count": 1, "bound": 2, "inverse_predicate": "<urn:answer>"}, read_report
+    for options in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", *order_scope, *options, code=3).stdout) == read_report
+        absent = json.loads(call("dataset-validate", "<urn:empty>", "<urn:absent-rules>", *options,
+                                 code=3).stdout)
+        rows = {r["shape"]: r for r in absent["results"]}
+        assert not absent["conforms"] and len(absent["results"]) == len(rows) == 3, absent
+        assert rows["<urn:node>"]["focus"] == rows["<urn:node>"]["value"] == '"révision"@fr'
+        assert rows["<urn:node>"]["constraint"] == "nodeKind"
+        assert rows["<urn:outgoing>"]["focus"] == '"not linked"' and rows["<urn:outgoing>"]["count"] == 0
+        assert rows["<urn:outgoing>"]["constraint"] == "minCount"
+        bad_number = '"not-a-number"^^<http://www.w3.org/2001/XMLSchema#integer>'
+        assert rows["<urn:lexical>"]["focus"] == rows["<urn:lexical>"]["value"] == bad_number
+        assert rows["<urn:lexical>"]["constraint"] == "datatype"
+        bad = call("dataset-validate", "<urn:empty>", "<urn:invalid-rule>", *options, code=1)
+        assert not bad.stdout and "sh:targetNode requires an IRI or literal" in bad.stderr
+
+    call("dataset-update", "-", "--validate", *order_scope, body="""
+      INSERT DATA { GRAPH <urn:live> { <urn:second> <urn:answer> "01"^^xsd:integer } }
+    """)
+    assert json.loads(call("dataset-validate", *order_scope).stdout) == initial
+    before = (root / "HEAD").read_bytes(), call("dataset-export", "trig").stdout
+    rejected = call("dataset-update", "-", "--validate", *order_scope, body="""
+      DELETE DATA { GRAPH <urn:live> { <urn:second> <urn:answer> "01"^^xsd:integer } };
+      INSERT DATA { GRAPH <urn:must-not-publish> { <urn:extra> <urn:answer> "01"^^xsd:integer } }
+    """, code=3)
+    assert not rejected.stdout and json.loads(rejected.stderr) == read_report
+    assert ((root / "HEAD").read_bytes(), call("dataset-export", "trig").stdout) == before
+    print("SHACL explicit literal targets preserve term identity, empty-graph focus, deduplication and guarded rollback")
+
+
 def shacl_inverse_paths(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
 
@@ -1870,6 +1941,7 @@ if __name__ == "__main__":
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
+        shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

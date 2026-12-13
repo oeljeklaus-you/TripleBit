@@ -306,7 +306,13 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         const auto key = p.substr(sh.size());
         const auto* numeric = value_types ? numeric_constraint(key) : nullptr;
         if (key == "targetNode>") {
-            if (!iri(object)) shape_error("sh:targetNode must be an IRI in the supported subset");
+            const auto kind = value_node_kind(object);
+            if (!value_types && kind != Iri)
+                shape_error("sh:targetNode must be an IRI in the supported subset");
+            if (kind != Iri && kind != Literal)
+                shape_error("sh:targetNode requires an IRI or literal");
+            // Explicit targets need not exist in the selected data graph.
+            // Preserve their RDF tokens; do not coerce numeric spellings.
             shape.targets.emplace(object);
         } else if (value_types && key == "targetClass>") {
             if (!iri(object)) shape_error("sh:targetClass requires an IRI");

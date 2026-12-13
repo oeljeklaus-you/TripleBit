@@ -5475,6 +5475,23 @@ void shacl_closed_shapes_and_edge_limits() {
     std::cout << "SHACL closed shapes count permitted edges and abort guarded batches over the limit\n";
 }
 
+void shacl_literal_targets_keep_cardinality_compatibility() {
+    using namespace triplebit;
+    Dataset data(Store{});
+    data.add_graph("<urn:explicit>", build(R"nt(
+        <urn:rule> <http://www.w3.org/ns/shacl#targetNode> "not-in-data" .
+        <urn:rule> <http://www.w3.org/ns/shacl#path> <urn:edge> .
+        <urn:rule> <http://www.w3.org/ns/shacl#minCount> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+    )nt"));
+    const auto errors = validate_shacl(data, "", "<urn:explicit>");
+    require(errors.size() == 1 && errors.front().focus_node == "\"not-in-data\"" &&
+            errors.front().kind == ShaclResult::Kind::MinCount && errors.front().count == 0,
+            "general validation checks a literal even if it is absent from the data graph");
+    require_error<std::invalid_argument>([&] {
+        (void)validate_shacl_cardinality(data, "", "<urn:explicit>");
+    }, "original cardinality API still rejects literal targets");
+}
+
 void shacl_numeric_ranges_and_rollback() {
     using namespace triplebit;
     const TempDirectory temp;
@@ -5828,6 +5845,7 @@ int main(int argc, char** argv) {
         shacl_language_constraints_validate_and_rollback();
         shacl_pattern_limits_and_rollback();
         shacl_closed_shapes_and_edge_limits();
+        shacl_literal_targets_keep_cardinality_compatibility();
         shacl_numeric_ranges_and_rollback();
         shacl_property_pairs_and_rollback();
         standalone_checkpoint_handoff_recovers();
