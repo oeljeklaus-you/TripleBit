@@ -1414,6 +1414,130 @@ def shacl_literal_targets(binary, root):
     print("SHACL explicit literal targets preserve term identity, empty-graph focus, deduplication and guarded rollback")
 
 
+
+def shacl_sequence_paths(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    live, rules = "<urn:live>", "<urn:rules>"
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:via> _:contact, <urn:also>, <urn:archived>, "not a subject" .
+          _:contact <urn:email> "valid" .
+          <urn:also> <urn:email> "valid" .
+          <urn:item> <urn:email> "wrong" .
+          <urn:item> <urn:expected> "valid" .
+          <urn:item> <urn:signal> "literal focus" .
+        }
+        GRAPH <urn:history> { <urn:archived> <urn:email> "wrong" . }
+        GRAPH <urn:rules> {
+          <urn:parent> sh:targetNode <urn:item>; sh:property <urn:contact-rule> .
+          <urn:contact-rule> sh:path (<urn:via> <urn:email>);
+              sh:minCount 1; sh:maxCount 1; sh:equals <urn:expected>; sh:hasValue "valid" .
+          <urn:literal-rule> sh:targetObjectsOf <urn:signal>;
+              sh:path (<urn:via> <urn:email>); sh:maxCount 0 .
+        }
+        GRAPH <urn:closed-rules> {
+          <urn:closed> sh:targetNode <urn:item>; sh:closed true;
+              sh:ignoredProperties (<urn:email> <urn:expected> <urn:signal>);
+              sh:property <urn:seq> .
+          <urn:seq> sh:path (<urn:via> <urn:email>); sh:minCount 1 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for opts in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", live, rules, *opts).stdout) == clean
+    closed = json.loads(call("dataset-validate", live, "<urn:closed-rules>", code=3).stdout)
+    assert not closed["conforms"] and len(closed["results"]) == 4
+    assert all(r["constraint"] == "closed" and r["path"] == "<urn:via>" for r in closed["results"])
+
+    # One duplicate route may disappear without invalidating cardinality.
+    call("dataset-update", "-", "--validate", live, rules,
+         body='DELETE DATA { GRAPH <urn:live> { <urn:also> <urn:email> "valid" } }')
+    before = (root / "HEAD").read_bytes()
+    before_rdf = call("dataset-export", "nquads").stdout
+    guarded = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      INSERT DATA {
+        GRAPH <urn:live> { <urn:also> <urn:email> "different" . }
+        GRAPH <urn:unpublished> { <urn:other> <urn:in> <urn:transaction> . }
+      }
+    """)
+    report = json.loads(guarded.stderr)
+    assert not guarded.stdout and not report["conforms"]
+    assert len(report["results"]) == 2
+    seq = next(r for r in report["results"] if r["constraint"] == "maxCount")
+    assert seq["shape"] == "<urn:contact-rule>" and seq["focus"] == "<urn:item>"
+    assert seq["count"] == 2 and seq["bound"] == 1 and seq["path"].startswith("_:")
+    eq = next(r for r in report["results"] if r["constraint"] == "equals")
+    assert eq["value"] == '"different"' and eq["expected"] == "<urn:expected>" and eq["path"] == seq["path"]
+    assert (root / "HEAD").read_bytes() == before and call("dataset-export", "nquads").stdout == before_rdf
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    pinned = json.loads(call("dataset-validate", live, rules, "--expect-version", version).stdout)
+    assert pinned == {**clean, "version": version, "data_graph": "urn:live", "shapes_graph": "urn:rules"}
+
+    invalid_paths = [
+        "(<urn:via>)",
+        "(<urn:via> <urn:email> <urn:extra>)",
+        '(<urn:via> "email")',
+        "(<urn:via> [sh:inversePath <urn:email>])",
+        "_:head . _:head rdf:first <urn:via>; rdf:rest _:head",
+        "_:head . _:head rdf:first <urn:via>; rdf:rest <urn:tail> . "
+        "<urn:tail> rdf:first <urn:email>; rdf:rest rdf:nil",
+    ]
+    for n, path in enumerate(invalid_paths):
+        graph = f"<urn:invalid-sequence:{n}>"
+        call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {graph} {{
+          <urn:rule> sh:targetNode <urn:item>; sh:minCount 0; sh:path {path} .
+        }} }}""")
+        invalid = call("dataset-validate", live, graph, code=1)
+        assert not invalid.stdout and "require exactly two predicate IRIs" in invalid.stderr
+
+    # Charge all matches even when each focus conforms and all use the same
+    # source RDF term. Include intermediate tokens in the fixed byte budget.
+    foci = [f"<urn:sequence-focus:{i}>" for i in range(256)]
+    long_value = '"' + ("x" * 65528) + '"'
+    scope = ("<urn:sequence-budget>", "<urn:sequence-budget-rules>")
+    edges = "\n".join(f"{focus} <urn:via> <urn:hub> ." for focus in foci[:-1])
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{ {edges} <urn:hub> <urn:email> {long_value} . }}
+      GRAPH {scope[1]} {{
+        <urn:budget> sh:targetSubjectsOf <urn:via>; sh:path (<urn:via> <urn:email>); sh:minCount 1 .
+      }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8").stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1,
+                     body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {foci[-1]} <urn:via> <urn:hub> }} }}")
+    assert not exhausted.stdout and "sequence path checks exceed the supported edge or byte budget" in exhausted.stderr
+    assert (root / "HEAD").read_bytes() == old_head
+    # Use short terms so the edge limit, not the byte limit, is reached first.
+    scope = ("<urn:edge-budget>", "<urn:edge-budget-rules>")
+    subjects = "\n".join(f"<urn:focus:{i}> <urn:via> <urn:hub> ." for i in range(446))
+    terminals = ", ".join(f"<urn:term:{i}>" for i in range(447))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{ {subjects} <urn:hub> <urn:email> {terminals} . }}
+      GRAPH {scope[1]} {{
+        <urn:budget> sh:targetSubjectsOf <urn:via>; sh:path (<urn:via> <urn:email>); sh:minCount 1 .
+      }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean  # 446 * 448 edges
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1,
+                     body=f"INSERT DATA {{ GRAPH {scope[0]} {{ <urn:focus:446> <urn:via> <urn:hub> }} }}")
+    assert not exhausted.stdout and "sequence path checks exceed the supported edge or byte budget" in exhausted.stderr
+    assert (root / "HEAD").read_bytes() == old_head
+    print("SHACL two-predicate sequences count distinct terminals and guard graph scope and budgets")
+
+
 def shacl_inverse_paths(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
 
@@ -2057,6 +2181,7 @@ if __name__ == "__main__":
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
+        shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")

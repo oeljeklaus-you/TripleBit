@@ -2,6 +2,7 @@
 #include "rdf_value.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <map>
@@ -37,6 +38,8 @@ constexpr std::size_t pattern_rule_budget = 256;
 constexpr std::size_t pattern_match_budget = 2'000'000;
 constexpr std::size_t inverse_edges_budget = 200000;
 constexpr std::size_t inverse_value_bytes_budget = 16 * 1024 * 1024;
+constexpr std::size_t sequence_edges_budget = 200000;
+constexpr std::size_t sequence_value_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t closed_edges_budget = 200'000;
 constexpr std::size_t closed_predicate_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t numeric_bytes_budget = 16 * 1024 * 1024;
@@ -97,6 +100,7 @@ struct NumericBound {
 struct Shape {
     ShapeKind kind = ShapeKind::Unknown;
     std::string path, inverse_predicate, datatype, node_kind, in_list, language_list;
+    std::array<std::string, 2> sequence_predicates;
     std::string pattern, pattern_flags, ignored_properties;
     std::optional<bool> unique_language, closed;
     unsigned allowed_node_kinds = 0;
@@ -104,6 +108,8 @@ struct Shape {
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths;
     std::vector<NumericBound> numeric_bounds;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
+
+    bool has_sequence() const { return !sequence_predicates[0].empty(); }
 
     bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
 
@@ -330,9 +336,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (!shape_id(object)) shape_error("sh:property must refer to a property shape");
             shape.children.emplace(object);
         } else if (key == "path>") {
-            const bool inverse_node = value_types && detail::rdf_value(object).kind == detail::RdfKind::Blank;
-            if ((!iri(object) && !inverse_node) || !shape.path.empty())
-                shape_error("sh:path requires one supported predicate or single inverse path");
+            const bool complex_path = value_types && detail::rdf_value(object).kind == detail::RdfKind::Blank;
+            if ((!iri(object) && !complex_path) || !shape.path.empty())
+                shape_error("sh:path requires one supported predicate, single inverse path or two-predicate sequence");
             shape.path = object;
         } else if (key == "minCount>" || key == "maxCount>") {
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
@@ -407,22 +413,40 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape_error(p);
         }
     });
-    std::set<std::string_view> used_inverse_paths;
+    std::set<std::string_view> used_inverse_paths, consumed;
+    std::size_t list_steps = 0;
+    const auto plain_sequence_cell = [&](const std::string& id) {
+        return detail::rdf_value(id).kind == detail::RdfKind::Blank &&
+               !inverse_paths.contains(id) && !result.rules.contains(id) && !annotated_blanks.contains(id);
+    };
     for (auto& [id, shape] : result.rules) {
         if (shape.orders_values() && shape.path.empty())
             shape_error("sh:lessThan and sh:lessThanOrEquals require a property shape");
         if (shape.path.empty() || iri(shape.path)) continue;
         const auto definition = inverse_paths.find(shape.path);
-        if (definition == inverse_paths.end() || cells.contains(shape.path) ||
-            result.rules.contains(shape.path) || annotated_blanks.contains(shape.path))
-            shape_error("an inverse path blank node requires exactly one sh:inversePath triple");
-        shape.inverse_predicate = definition->second;
-        used_inverse_paths.emplace(definition->first);
+        const auto head = cells.find(shape.path);
+        if (definition != inverse_paths.end() || head == cells.end()) {
+            if (definition == inverse_paths.end() || head != cells.end() ||
+                result.rules.contains(shape.path) || annotated_blanks.contains(shape.path))
+                shape_error("an inverse path blank node requires exactly one sh:inversePath triple");
+            shape.inverse_predicate = definition->second;
+            used_inverse_paths.emplace(definition->first);
+        } else {
+            const auto tail = cells.find(head->second.rest);
+            if (!plain_sequence_cell(head->first) || tail == cells.end() ||
+                !plain_sequence_cell(tail->first) || tail->second.rest != rdf_nil ||
+                !iri(head->second.first) || !iri(tail->second.first))
+                shape_error("SHACL sequence paths require exactly two predicate IRIs in a plain blank RDF list");
+            list_steps += 2;
+            if (list_steps > list_steps_budget)
+                throw std::length_error("SHACL list traversal exceeds the supported budget");
+            shape.sequence_predicates = {head->second.first, tail->second.first};
+            consumed.emplace(head->first);
+            consumed.emplace(tail->first);
+        }
     }
     if (used_inverse_paths.size() != inverse_paths.size())
         shape_error("sh:inversePath node must be the path of a property shape");
-    std::size_t list_steps = 0;
-    std::set<std::string_view> consumed;
     const auto walk_list = [&](std::string_view node, const auto& add_member) {
         std::set<std::string_view> visited;
         while (node != rdf_nil) {
@@ -488,16 +512,16 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                 const auto property = result.rules.find(child);
                 if (property == result.rules.end() || property->second.path.empty())
                     shape_error("sh:property refers to a missing or non-property shape");
-                // sh:closed limits outgoing predicates only. An incoming path
-                // does not authorise the same IRI as an outgoing edge.
-                if (allowed && property->second.inverse_predicate.empty())
+                // Only a direct predicate path authorises an outgoing edge.
+                if (allowed && iri(property->second.path))
                     allowed->insert(property->second.path);
             }
         } else if (shape.kind == ShapeKind::Node || !shape.children.empty()) {
             shape_error("node shapes cannot have sh:path; nested property shapes are not supported");
         }
     }
-    if (consumed.size() != cells.size()) shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, or sh:ignoredProperties");
+    if (consumed.size() != cells.size())
+        shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, or sh:ignoredProperties, or a sequence path");
     return result;
 }
 
@@ -517,6 +541,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
     std::size_t inverse_edges = 0, inverse_value_bytes = 0;
+    std::size_t sequence_edges = 0, sequence_value_bytes = 0;
     std::size_t remaining_pattern_work = pattern_match_budget;
     std::size_t closed_edges = 0, closed_predicate_bytes = 0, numeric_bytes = 0, pair_bytes = 0;
     const auto step = [&] {
@@ -645,12 +670,12 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             if (canonical) terms.emplace(*canonical);
             else terms.emplace(value);
         };
-        const auto read_path = [&](std::string_view predicate, bool inverse, const auto& visit) {
+        const auto read_path = [&](std::string_view from, std::string_view predicate, bool inverse, const auto& visit) {
             // A literal cannot be an RDF subject, but can be an inverse focus.
-            if (!inverse && !shape_id(node)) return;
+            if (!inverse && !shape_id(from)) return;
             Query query;
             query.projection = {"value"};
-            const Query::Term focus{false, node}, value{true, "value"};
+            const Query::Term focus{false, std::string(from)}, value{true, "value"};
             query.patterns.push_back({inverse ? value : focus, {false, std::string(predicate)},
                                       inverse ? focus : value});
             data->select(query, [&](const Store::Row& row) {
@@ -781,16 +806,40 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                         append(Kind::Closed, 0, 0, row[1], {}, {}, predicate);
                 });
             }
+        } else if (shape.has_sequence()) {
+            const auto charge = [&](std::string_view term) {
+                // Count all matches, including terminal duplicates and
+                // literal intermediates which cannot be RDF subjects.
+                if (++sequence_edges > sequence_edges_budget ||
+                    term.size() > sequence_value_bytes_budget - sequence_value_bytes)
+                    throw std::length_error("SHACL sequence path checks exceed the supported edge or byte budget");
+                sequence_value_bytes += term.size();
+            };
+            std::vector<std::string> intermediates;
+            read_path(node, shape.sequence_predicates[0], false, [&](std::string_view term) {
+                charge(term);
+                if (shape_id(term)) intermediates.emplace_back(term);
+            });
+            TermSet terminals;
+            for (const auto& intermediate : intermediates) {
+                read_path(intermediate, shape.sequence_predicates[1], false, [&](std::string_view term) {
+                    charge(term);
+                    if (terminals.emplace(term).second) {
+                        ++count;
+                        check_value(term);
+                    }
+                });
+            }
         } else {
             const bool inverse = !shape.inverse_predicate.empty();
-            read_path(inverse ? shape.inverse_predicate : shape.path, inverse,
+            read_path(node, inverse ? shape.inverse_predicate : shape.path, inverse,
                       [&](std::string_view value) { ++count; check_value(value); });
         }
         const auto compare_property = [&](const std::string& predicate, Kind kind) {
             step(); // Also charge comparisons between empty sets.
             TermSet other_terms;
             if (predicate != shape.path) {
-                read_path(predicate, false, [&](std::string_view value) { retain_pair_term(other_terms, value); });
+                read_path(node, predicate, false, [&](std::string_view value) { retain_pair_term(other_terms, value); });
             }
             const auto& other = predicate == shape.path ? value_terms : other_terms;
             // Equals reports the symmetric difference, disjoint the intersection.
@@ -814,7 +863,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             if (value_terms.empty()) return;
             TermSet other_terms;
             if (predicate != shape.path)
-                read_path(predicate, false, [&](std::string_view value) { retain_pair_term(other_terms, value); });
+                read_path(node, predicate, false, [&](std::string_view value) { retain_pair_term(other_terms, value); });
             const auto& other = predicate == shape.path ? value_terms : other_terms;
             const bool inclusive = kind == Kind::LessThanOrEquals;
             for (const auto& value : value_terms) {

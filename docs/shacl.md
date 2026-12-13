@@ -13,7 +13,8 @@ The data and the named shapes graph are selected from one committed catalog.
 Neither archived graphs nor triples in the shapes graph can satisfy a data
 constraint. The supported subset includes IRI and literal [`sh:targetNode` targets](#explicit-node-targets),
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
-one predicate IRI or [single inverse path](#single-inverse-paths), and single
+one predicate IRI, a [single inverse path](#single-inverse-paths) or a
+[two-predicate sequence](#two-predicate-sequences), and single
 `sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
 64-bit unsigned integers. Optional shape types and label/comment annotations
@@ -38,8 +39,7 @@ supply values. A focus reached by an objects-of target can be a literal;
 blank nodes and IRIs can be the incoming subjects.
 
 The path node must be blank and its single triple must give one IRI
-operand. Sequence, nested inverse, alternatives and repetition are not
-supported. In a property-pair rule, an inverse path still compares against
+operand. Nested inverse, alternatives and repetition are not supported. In a property-pair rule, an inverse path still compares against
 the separately declared outgoing comparison property. An inverse child
 does not grant an outgoing property permission in a closed parent shape.
 Existing value constraints and cardinality apply to the resulting value
@@ -58,6 +58,30 @@ original predicate-path profile.
 The [pinned W3C inverse-path case](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path/path-inverse-001.ttl)
 also agrees on the focus, inverse predicate, source shape and cardinality
 results when its explicit shapes are passed in the separate shapes graph.
+
+### Two-predicate sequences
+
+A property shape may follow exactly two outgoing predicate IRIs in order
+within the same selected data graph:
+
+    <urn:OrderEmail> sh:targetSubjectsOf <urn:contact> ;
+        sh:path ( <urn:contact> <urn:email> ) ;
+        sh:minCount 1 ; sh:maxCount 1 .
+
+The constraint checks the terminal values, not the intermediate contacts.
+Two routes ending at the same RDF term count as one value. A literal may be
+a terminal, but it cannot begin either step. The shapes graph and other
+data graphs cannot supply either step. A sequence does not authorise its first
+predicate on a closed node shape; declare that predicate separately if needed.
+
+This profile requires a plain, two-cell blank RDF list with two IRI operands;
+nested paths, longer lists and path operators inside a sequence are rejected.
+The report retains the list head's RDF blank term as its path. The CLI
+read-only validator and the opt-in final-state commit guard share this
+behavior. Across one validation, both steps together may emit at most 200,000
+edges and 16 MiB of matched RDF term tokens, including duplicate terminals
+and literal intermediates. Exceeding a bound is an error, not conformance.
+The legacy cardinality-only C++ entry point remains unchanged.
 
 ### Verify a specific catalog version
 
