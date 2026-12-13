@@ -12,6 +12,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      JENA_ARCHIVE: apache-jena-5.4.0.tar.gz
+      JENA_SHA512: 0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -240,15 +243,45 @@ jobs:
             org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
             -Dmdep.outputFile="$RUNNER_TEMP/rdf4j.classpath"
           PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$RUNNER_TEMP/rdf4j.classpath"
+      - name: Cache the pinned Apache Jena distribution
+        if: runner.os == 'Linux'
+        id: jena-dist
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-jena-archives/${{ env.JENA_ARCHIVE }}
+          key: triplebit-jena-${{ runner.os }}-${{ env.JENA_SHA512 }}
+      - name: Verify and unpack the pinned Apache Jena distribution
+        if: runner.os == 'Linux'
+        env:
+          JENA_CACHE_HIT: ${{ steps.jena-dist.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/triplebit-jena-archives"
+          mkdir -p "$dir"
+          test ! -L "$dir"
+          archive="$dir/$JENA_ARCHIVE"
+          if [ "$JENA_CACHE_HIT" = true ]; then
+            echo "Checking the cached Apache Jena archive (offline)"
+            candidate="$archive"
+          else
+            echo "Downloading the pinned Jena archive from the Apache archive"
+            candidate=$(mktemp "$dir/.jena.XXXXXXXX")
+            trap 'rm -f -- "$candidate"' EXIT
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+              --retry-max-time 90 --connect-timeout 12 --max-time 60 \
+              "https://archive.apache.org/dist/jena/binaries/$JENA_ARCHIVE" -o "$candidate"
+          fi
+          test -f "$candidate"
+          test ! -L "$candidate"
+          printf '%s  %s\n' "$JENA_SHA512" "$candidate" | sha512sum -c -
+          if [ "$candidate" != "$archive" ]; then
+            mv -fT -- "$candidate" "$archive"
+          fi
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "Pinned Apache Jena archive verified and unpacked"
       - name: Compare LUBM and RDF semantics with Jena TDB2
         if: runner.os == 'Linux'
         run: |
-          archive=apache-jena-5.4.0.tar.gz
-          curl -fsSL --retry 3 "https://archive.apache.org/dist/jena/binaries/$archive" -o "$RUNNER_TEMP/$archive"
-          cd "$RUNNER_TEMP"
-          echo "0d1d13dd8bb098b28996ffd9871f3a42f54984ac276c10dab0c0d2ccd8c66d69737f20bc3fc05f1ee3a2ceeacba318ef5f1a1f4fd2cba19041210675fac245ed  $archive" | sha512sum -c -
-          tar -xzf "$archive"
-          cd "$GITHUB_WORKSPACE"
           python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/lubm_scale.py build/triplebit build/lubm_scale --smoke --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
