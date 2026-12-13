@@ -39,6 +39,17 @@ def main():
     hold_read, entered, resume = Event(), Event(), Event()
     allow_publish = Event()
     allow_publish.set()
+    forced_busy = Event()
+    original_admission = memory_explorer.MemoryExplorer.query
+
+    def admission_with_contention(explorer, args, deadline, control):
+        if hold_read.is_set() and not forced_busy.is_set():
+            forced_busy.set()
+            # Exercise the real nonblocking admission failure, not a fake
+            # response. The HTTP handler must use its version-pinned disk path.
+            with explorer._lock:
+                return original_admission(explorer, args, deadline, control)
+        return original_admission(explorer, args, deadline, control)
 
     class ObservedWorker(memory_explorer._Worker):
         def __init__(self, command):
@@ -60,7 +71,8 @@ def main():
                     raise TimeoutError
             return response
 
-    with TemporaryDirectory() as tmp, patch.object(memory_explorer, "_Worker", ObservedWorker):
+    with (TemporaryDirectory() as tmp, patch.object(memory_explorer, "_Worker", ObservedWorker),
+          patch.object(memory_explorer.MemoryExplorer, "query", admission_with_contention)):
         graph = Path(tmp) / "graph"
         subprocess.run([probe, "verify", graph], check=True)
         with (serving(cli, graph, False, dataset=True) as disk,
@@ -72,9 +84,23 @@ def main():
             a = workers[0]
             assert ask(fast, version="1-1")[0] == 409 and a.child.poll() is None
             hold_read.set()
-            pending = pool.submit(ask, fast, version=expected_a["version"])
             try:
-                assert entered.wait(2), "old read did not pin A"
+                # Contention may decline an otherwise-warm helper. Retry only
+                # a completed, correct disk fallback for exactly A, not an
+                # admitted read, an error, or a changed version.
+                deadline = time.monotonic() + 4
+                fallbacks = 0
+                while True:
+                    assert time.monotonic() < deadline, "old read did not pin A"
+                    pending = pool.submit(ask, fast, version=expected_a["version"])
+                    while not entered.wait(0.01) and not pending.done():
+                        assert time.monotonic() < deadline, "old read did not pin A"
+                    if entered.is_set():
+                        assert not pending.done(), "admitted read did not keep its lease"
+                        break
+                    assert pending.result() == (200, "disk", expected_a)
+                    fallbacks += 1
+                assert forced_busy.is_set() and fallbacks > 0
                 allow_publish.clear()
                 update(cli, graph, f"INSERT DATA {{ <urn:a> <{PRED}> <urn:d> . }}")
                 wait_for(lambda: len(workers) == 2)
@@ -141,7 +167,8 @@ def main():
             expect_warm_payload(fast, expected_c)
             assert workers[-1] is not c and workers[-1].child.poll() is None
         assert all(w.child.poll() is not None for w in workers)
-    print(f"PASS: A/B/C snapshots, builder and active exits, rollback, quiet retirement, {checked} WAL path comparisons")
+    print(f"PASS: version-pinned busy fallback then admitted read; A/B/C snapshots, builder and active exits, "
+          f"rollback, quiet retirement, {checked} WAL path comparisons")
 
 
 if __name__ == "__main__":
