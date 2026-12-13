@@ -181,31 +181,72 @@ function postRead({port, timeoutMs, path, media, headers}, body) {
   });
 }
 
-const evidenceFields = ['graph', 'text', 'filter', 'limit'];
+const keywordFields = ['graph', 'text', 'filter', 'limit'];
+const rankingFields = [...keywordFields, 'vector', 'candidates', 'vectorBudget'];
+const FLOAT_MAX = 3.4028234663852886e38;
 const wireString = s => typeof s === 'string' && s.isWellFormed() && !s.includes('\0');
 
-function keywordRequest(options) {
-  if (!isRecord(options) || !own(options, 'graph') || !own(options, 'text') ||
-      Reflect.ownKeys(options).some(key => !evidenceFields.includes(key))) {
-    throw new TypeError('Expected keyword evidence options with graph and text');
+function evidenceVector(input) {
+  if (!Array.isArray(input)) throw new TypeError('Expected a vector array');
+  const dimensions = input.length;
+  if (dimensions < 1 || dimensions > 4096) throw new RangeError('Expected 1–4096 vector dimensions');
+  const vector = [];
+  let nonzero = false;
+  for (let i = 0; i < dimensions; i++) {
+    const v = input[i];
+    if (!own(input, i) || !Number.isFinite(v) || Math.abs(v) > FLOAT_MAX || (v !== 0 && Math.fround(v) === 0)) {
+      throw new TypeError('Expected numeric vector entries representable at float precision');
+    }
+    vector.push(v);
+    nonzero ||= v !== 0;
   }
-  const {graph, text} = options;
-  const filter = own(options, 'filter') ? options.filter : undefined;
-  const limit = own(options, 'limit') && options.limit !== undefined ? options.limit : 10;
+  if (!nonzero) throw new RangeError('Expected a nonzero vector');
+  if (Buffer.byteLength(JSON.stringify(vector), 'utf8') > 120 * 1024) throw new RangeError('Vector exceeds 120 KiB');
+  return vector;
+}
+
+function evidenceRequest(options, keywordOnly) {
+  const fields = keywordOnly ? keywordFields : rankingFields;
+  if (!isRecord(options) || !own(options, 'graph') ||
+      Reflect.ownKeys(options).some(key => !fields.includes(key))) {
+    throw new TypeError('Expected evidence options with a graph');
+  }
+  const option = (name, fallback) => {
+    const value = own(options, name) ? options[name] : undefined;
+    return value === undefined ? fallback : value;
+  };
+  const graph = options.graph;
+  const text = option('text', keywordOnly ? undefined : '');
+  const vectorInput = option('vector');
+  const vector = vectorInput === undefined ? undefined : evidenceVector(vectorInput);
+  const filter = option('filter');
+  const limit = option('limit', 10);
+  const candidates = option('candidates', 32);
+  const budget = option('vectorBudget', 0);
   if (graph !== null && (!wireString(graph) || Buffer.byteLength(graph, 'utf8') > IRI_LIMIT ||
       !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(graph) || /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(graph))) {
     throw new TypeError('Expected null or an absolute graph IRI up to 2048 UTF-8 bytes');
   }
-  if (!wireString(text) || !text.trim()) throw new TypeError('Expected a nonempty Unicode keyword query');
+  if (!wireString(text) || (!text.trim() && (text !== '' || vector === undefined))) {
+    throw new TypeError('Expected nonblank Unicode keywords or a vector');
+  }
   if (Buffer.byteLength(text, 'utf8') > 8192) throw new RangeError('Keyword query exceeds 8192 UTF-8 bytes');
   if (!Number.isInteger(limit) || limit < 0 || limit > 32) throw new RangeError('Evidence limit must be 0–32');
+  if (!Number.isInteger(candidates) || candidates < limit || candidates > 128) {
+    throw new RangeError('Evidence candidates must be between limit and 128');
+  }
+  if (!Number.isInteger(budget) || budget < 0 || budget > 100000 || (vector === undefined && budget !== 0)) {
+    throw new RangeError('Evidence vector budget must be 0–100000 and requires a vector when positive');
+  }
   if (filter !== undefined && (typeof filter !== 'string' || !filter || filter.length > 64 ||
       /[^A-Za-z0-9_-]/u.test(filter))) throw new TypeError('Expected a registered filter alias');
-  return {graph, text, filter, limit, candidates: 32};
+  const request = {graph, text, filter, limit, candidates};
+  if (vector !== undefined) Object.assign(request, {vector, vector_budget: budget});
+  return request;
 }
 
 function invalidEvidence() {
-  return new TripleBitReadError('response_format', 'Invalid keyword evidence result', 200);
+  return new TripleBitReadError('response_format', 'Invalid ranked evidence result', 200);
 }
 
 function decodeSource(source) {
@@ -225,26 +266,40 @@ function decodeSource(source) {
   return {state, reason, document, revision, representation, start, end, quote};
 }
 
-function decodeKeyword(result, {graph, limit, candidates}) {
+function decodeWitness(witness, resource, rank) {
+  if (rank === 0) {
+    if (witness !== null) throw invalidEvidence();
+    return null;
+  }
+  if (!isRecord(witness) || witness.subject !== resource || witness.depth !== 0 ||
+      !wireString(witness.predicate) || !witness.predicate || !wireString(witness.object) || !witness.object) {
+    throw invalidEvidence();
+  }
+  return {subject: witness.subject, predicate: witness.predicate, object: witness.object};
+}
+
+function decodeEvidence(result, {graph, limit, candidates, text: query, vector}, keywordOnly) {
   if (!isRecord(result) || typeof result.version !== 'string' ||
       !/^[0-9]{1,20}-[0-9]{1,20}$/u.test(result.version) || /[^0-9-]/.test(result.version) ||
       result.graph !== (graph === null ? null : `<${graph}>`) ||
       !Array.isArray(result.hits) || result.hits.length > limit) throw invalidEvidence();
   const seen = new Set();
+  const validRank = rank => Number.isInteger(rank) && rank >= 0 && rank <= candidates;
   const hits = result.hits.map(hit => {
     if (!isRecord(hit)) throw invalidEvidence();
-    const {resource, score, text_rank, text} = hit;
-    if (!wireString(resource) || !resource || seen.has(resource) ||
-        !Number.isFinite(score) || !Number.isInteger(text_rank) || text_rank < 1 || text_rank > candidates ||
-        !isRecord(text) || text.subject !== resource || text.depth !== 0 ||
-        !wireString(text.predicate) || !text.predicate || !wireString(text.object) || !text.object ||
-        hit.vector_rank !== 0 || hit.embedding !== null || hit.cosine !== null ||
+    const {resource, score, text_rank: textRank, vector_rank: vectorRank, cosine} = hit;
+    if (!wireString(resource) || !resource || seen.has(resource) || !Number.isFinite(score) ||
+        !validRank(textRank) || !validRank(vectorRank) || (textRank === 0 && vectorRank === 0) ||
+        (textRank > 0 && !query) || (vectorRank > 0 && vector === undefined) ||
+        (vectorRank === 0 ? cosine !== null : !Number.isFinite(cosine) || Math.abs(cosine) > 1) ||
         !Array.isArray(hit.edges) || hit.edges.length !== 0 ||
         !Array.isArray(hit.paths) || hit.paths.length !== 0) throw invalidEvidence();
     seen.add(resource);
-    return {resource, score, textRank: text_rank,
-            text: {subject: text.subject, predicate: text.predicate, object: text.object},
-            source: decodeSource(hit.source)};
+    const text = decodeWitness(hit.text, resource, textRank);
+    const embedding = decodeWitness(hit.embedding, resource, vectorRank);
+    const source = decodeSource(hit.source);
+    return keywordOnly ? {resource, score, textRank, text, source}
+      : {resource, score, textRank, vectorRank, cosine, text, embedding, source};
   });
   return {graph: result.graph, version: result.version, hits};
 }
@@ -265,12 +320,22 @@ export class TripleBitReader {
   }
 
   async retrieveKeyword(options) {
-    const query = keywordRequest(options);
+    return this.#retrieve(options, true);
+  }
+
+  async retrieve(options) {
+    return this.#retrieve(options, false);
+  }
+
+  async #retrieve(options, keywordOnly) {
+    const query = evidenceRequest(options, keywordOnly);
     const body = JSON.stringify(query);
+    const size = Buffer.byteLength(body, 'utf8');
+    if (size > 128 * 1024) throw new RangeError('Evidence request exceeds 128 KiB');
     const headers = {'Accept': JSON_MEDIA, 'Content-Type': `${JSON_MEDIA}; charset=utf-8`,
-                     'Content-Length': Buffer.byteLength(body, 'utf8')};
+                     'Content-Length': size};
     const result = await postRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
-    return decodeKeyword(result, query);
+    return decodeEvidence(result, query, keywordOnly);
   }
 }
 

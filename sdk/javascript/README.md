@@ -79,9 +79,32 @@ Unicode code-point span. Incomplete sources do not invent a quote. A
 operator must refresh the indexes before querying the new catalog. The
 reader does not retry and does not forward remote error messages.
 
-Keyword evidence is localhost-only and uncredentialed. It is not available
-through `TripleBitGraphReader`, and does not add vector/hybrid queries, graph
-expansion, or writes to this Node.js preview.
+Evidence retrieval is localhost-only and uncredentialed. It is not available
+through `TripleBitGraphReader` and does not add graph expansion or writes to
+this Node.js preview.
+
+### Vector and hybrid evidence
+
+Use `retrieve` for vectors alone or combine them with keywords. It uses the
+same opt-in endpoint and source checks as `retrieveKeyword`:
+
+```js
+const vector = [0.8, 0.6]; // Use the dimension and model of your indexed vectors.
+const similar = await db.retrieve({graph: 'urn:docs', vector, limit: 5});
+const hybrid = await db.retrieve({graph: 'urn:docs', text: 'pump bearing',
+  vector, filter: 'published', candidates: 24, limit: 5});
+```
+
+Use a regular array of 1–4,096 finite float-range numbers, matching the
+index's dimension; zero vectors and numbers that round to zero at float
+precision are rejected. `candidates` is at least `limit` and at most 128
+(default 32). Exact vector search is the default (`vectorBudget: 0`). A
+positive budget up to 100,000 requests bounded search; it is not an exact
+recall guarantee. The server applies any registered filter before ranking.
+Results also contain `vectorRank`, `cosine` and the original `embedding` RDF
+witness. A modality without a witness has rank 0 and a null witness (with
+null cosine when no vector matched). `retrieveKeyword` retains its original
+result shape. Neither method refreshes indexes or retries on stale evidence.
 
 ## Query one credential-bound graph
 

@@ -55,6 +55,7 @@ const unopened = new TripleBitReader({port: redirect});
 await assert.rejects(unopened.ask(ask, choose), hasCode('http_status', 307));
 const evidence = {graph: 'urn:fixture', text: 'bearing'};
 await assert.rejects(unopened.retrieveKeyword(evidence), hasCode('http_status', 307));
+await assert.rejects(unopened.retrieve({graph: evidence.graph, vector: [1, 0]}), hasCode('http_status', 307));
 for (const invalid of [null, {text: 'bearing'}, {...evidence, graph: '<urn:fixture>'},
   {...evidence, text: '\uD800'}, {...evidence, text: 'a\0b'}, {...evidence, filter: 'bad\n'},
   {...evidence, vector: [1]}, {...evidence, expand: 'urn:p'}, {...evidence, token: 'never sent'}]) {

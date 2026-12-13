@@ -101,7 +101,7 @@ def check(binary, python_root=None):
         subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
                         *map(str, ports), str(urlsplit(scoped).port), str(urlsplit(disk).port)],
                        env=node_env, check=True, timeout=30)
-        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 4}, visits
+        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 5}, visits
         print("Node.js SDK did not send to the local forwarding/redirect destination")
 
 
@@ -138,9 +138,11 @@ def check_evidence(binary, python_root):
                 <urn:embedding> "[0,1]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
             GRAPH <urn:evidence> {
               <urn:hit> <urn:label> "bearing" ; <urn:published> true ;
-                  <urn:embedding> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> ;
+                  <urn:embedding> "[0.8,0.6]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> ;
                   e:representation <urn:rep> ; e:start 1 ; e:end 3 .
               <urn:missing> <urn:label> "bearing" .
+              <urn:nearest> <urn:label> "unrelated" ;
+                  <urn:embedding> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
               <urn:rep> e:document <urn:doc> ; e:revision "r1" ; e:content "a😀轴尾" .
             }
             GRAPH <urn:unregistered> { <urn:private> <urn:label> "bearing" . }
@@ -164,6 +166,7 @@ def check_evidence(binary, python_root):
             node(address, "refreshed", second)
             assert version() == second
         print("Node.js keyword evidence verified on registered and default graphs, stale and refreshed indexes, and unchanged RDF")
+        print("Node.js exact vector and filtered hybrid evidence verified with real modality witnesses and unchanged RDF")
 
 
 @contextmanager
