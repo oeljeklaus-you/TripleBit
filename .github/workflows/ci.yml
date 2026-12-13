@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     strategy:
+      # A Linux-only upstream dependency failure must not erase macOS evidence.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -191,10 +193,13 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 tests/benchmark_disk.py build/triplebit
       - uses: actions/setup-java@v4
+        id: rdf4j-java
         if: runner.os == 'Linux'
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: tests/rdf4j-pom.xml
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -219,9 +224,19 @@ jobs:
         run: PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
       - name: Verify the unmodified RDF4J Java client
         if: runner.os == 'Linux'
+        env:
+          RDF4J_MAVEN_CACHE_HIT: ${{ steps.rdf4j-java.outputs.cache-hit }}
         run: |
+          # Resolve from the pinned cache offline, but still run the real client.
+          if [ "$RDF4J_MAVEN_CACHE_HIT" = true ]; then
+            echo "Resolving pinned RDF4J dependencies from the Maven cache (offline)"
+            set -- --offline
+          else
+            echo "Resolving pinned RDF4J dependencies from Maven Central"
+            set --
+          fi
           # Keep this coordinate aligned with rdf4j-pom.xml; avoid repository prefix metadata.
-          mvn -q -f tests/rdf4j-pom.xml \
+          mvn -q "$@" -f tests/rdf4j-pom.xml \
             org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
             -Dmdep.outputFile="$RUNNER_TEMP/rdf4j.classpath"
           PYTHONPATH=python python3 tests/rdf4j_client.py build/triplebit "$RUNNER_TEMP/rdf4j.classpath"
