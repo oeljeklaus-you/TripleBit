@@ -88,3 +88,51 @@ This mode does not establish a saturated limit, remove transport overhead,
 or compare with a second engine. CTest's `managed_http_fixed_load` uses
 the tiny real loopback fixture to check slot accounting and recovery,
 not to enforce a performance SLA.
+
+## One timed checkpoint amidst fixed HTTP traffic
+
+To check the same two paths while maintenance runs, opt into a single
+native checkpoint in the mixed phase of each profile:
+
+    python3 tests/benchmark_managed_http_mix.py ./build/triplebit \
+      --seconds 8 --items 65536 --readers 3 --reads-per-client-second 12 \
+      --writes-per-second 8 --checkpoint-at 4.16
+
+The flag schedules the command from the same monotonic start as the clients.
+The control window still has no writer or checkpoint. Only the disposable
+catalog for the current profile is checkpointed. It uses the existing
+`dataset-checkpoint --timing` output. If the server explicitly reports a
+publication conflict (HTTP 409, code `conflict`), this mode counts that
+failed slot without replaying it. The next slot proposes a new epoch from
+the last acknowledged epoch. An unknown update outcome or a failed
+checkpoint aborts the run. Afterward it independently checks the
+acknowledged edits and full recovered RDF as above.
+
+The report distinguishes the native process's wall interval (which
+includes launching the process) from its engine phase timings. It counts
+only successful HTTP requests whose dispatch-to-response interval crosses
+that CLI interval. These counts are not evidence of simultaneous lock
+holding, and whole-window latencies are not checkpoint-only percentiles.
+A no-op, a checkpoint finishing beyond the window, or no successful
+overlap with either type of request makes the observation inconclusive.
+Compare equal offered loads only when `matched_load` is true; checkpoints
+can leave different remaining WAL depths even when recovered RDF agrees.
+Reversing the profile order does not replace independent repeats.
+
+### Reproduction result
+
+Two orders (standard then bounded, and bounded then standard) on Linux,
+one CPU and an ext4 temporary workspace used the command above with the
+Release CLI from [d4eeee4](https://github.com/oeljeklaus-you/TripleBit/commit/d4eeee4e5700f29baefed9fb633f135a3c0f47cd).
+Each mixed phase completed all 288 reads; each maintenance process
+compacted one graph. The native process overlapped 8–9 successful reads
+and one acknowledged write in the standard path, and three reads and
+one acknowledged write in the bounded path. The two standard runs
+acknowledged 61 and 63 of 64 offered writes (one explicit conflict and
+two missed slots in the first; one missed slot in the second). The
+bounded path acknowledged 64 writes both times. Both orders reopened at
+the same final epoch and verified 65,544 exact quads, the registered
+empty graph, and the catalog. The first pair reopened at different WAL
+depths (29 vs. 31); the second pair both had 31. Both pairs correctly
+reported `matched_load: false`, so these measurements do not establish
+a latency or throughput advantage for either write path.

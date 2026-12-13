@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Thread
 from time import perf_counter_ns
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 HOT, EMPTY = "<urn:mix:hot>", "<urn:mix:registered-empty>"
@@ -90,6 +91,10 @@ class Busy(Exception):
     """The server refused this request before execution."""
 
 
+class WriteConflict(RuntimeError):
+    """The server explicitly rejected publishing this update."""
+
+
 class ReadTransportLoss(Exception):
     """The connection closed without a confirmed query response."""
 
@@ -109,6 +114,8 @@ def http(port, operation, sparql):
         if response.status == 503 and json.loads(content).get("code") == "busy":
             raise Busy()
         if operation == "update":
+            if response.status == 409 and json.loads(content).get("code") == "conflict":
+                raise WriteConflict("the catalog changed before the update could commit")
             if response.status != 204 or content:
                 raise RuntimeError(f"update not acknowledged: HTTP {response.status}, {content[:200]!r}")
             return None
@@ -143,7 +150,24 @@ def read(port, i, batch):
     return int(epoch[len(prefix):])
 
 
-def phase(port, options, *, writable):
+class WorkResult(NamedTuple):
+    samples: list[int]
+    busy: int
+    attempts: int
+    highest_epoch: int
+    finished: int
+    missed: int
+    service: list[int]
+    dispatch: list[int]
+    transport_loss: int
+    intervals: list[tuple[int, int]]
+    conflict_epochs: list[int]
+    acknowledged_or_observed_epochs: set[int]
+
+    last_epoch: int
+
+
+def phase(port, options, *, writable, checkpoint=None):
     start = {}
     cancelled = Event()
     fixed = options.reads_per_client_second is not None
@@ -153,11 +177,30 @@ def phase(port, options, *, writable):
         start["ns"] = perf_counter_ns()
         start["deadline"] = start["ns"] + span
 
-    sync = Barrier(options.readers + int(writable), action=begin_window, timeout=25)
+    n = options.readers + int(writable) + int(checkpoint is not None)
+    sync = Barrier(n, action=begin_window, timeout=25)
+
+    def maintain():
+        sync.wait()
+        scheduled = start["ns"] + round(options.checkpoint_at * NS)
+        while (remaining := scheduled - perf_counter_ns()) > 0:
+            if cancelled.wait(remaining / NS):
+                raise RuntimeError("checkpoint cancelled before dispatch")
+        if cancelled.is_set() or perf_counter_ns() >= start["deadline"]:
+            raise RuntimeError("checkpoint missed the measurement window")
+        begin = perf_counter_ns()
+        try:
+            timing = checkpoint()
+        except BaseException:
+            cancelled.set()
+            raise
+        return begin, perf_counter_ns(), timing
 
     def work(kind, index):
-        samples, service, dispatch = [], [], []
-        busy, attempts, observed, missed, ordinal, transport_loss = 0, 0, 0, 0, 0, 0
+        samples, service, dispatch, intervals = [], [], [], []
+        busy, attempts, observed, missed, ordinal, transport_loss = (0,) * 6
+        conflict_epochs, witnesses = [], set()
+        last_epoch = 0
         rate = options.reads_per_client_second if kind == "read" else options.writes_per_second
         offered = span * rate // NS if fixed else None
         sync.wait()
@@ -195,15 +238,26 @@ def phase(port, options, *, writable):
                         if seen < observed or (not writable and seen != 0):
                             raise AssertionError("reader moved backward or saw a read-only phase write")
                         observed = seen
+                        if checkpoint is not None:
+                            witnesses.add(seen)
                     else:
-                        k = len(samples)
-                        update = (graph_update("DELETE", edits(options.batch, k)) + ";\n" +
-                                  graph_update("INSERT", edits(options.batch, k + 1)))
-                        # No retry: use the last acknowledged epoch even if
-                        # the server explicitly refuses an unexecuted request.
+                        # Each checkpoint-mode slot has a unique epoch. On an
+                        # explicit refusal, a later slot starts from the last
+                        # acknowledged epoch but does not replay this update.
+                        target_epoch = slot + 1 if checkpoint is not None else last_epoch + 1
+                        update = (graph_update("DELETE", edits(options.batch, last_epoch)) + ";\n" +
+                                  graph_update("INSERT", edits(options.batch, target_epoch)))
                         http(port, "update", update)
+                        last_epoch = target_epoch
+                        if checkpoint is not None:
+                            witnesses.add(last_epoch)
                 except Busy:
                     busy += 1
+                    continue
+                except WriteConflict:
+                    if checkpoint is None or kind != "write":
+                        raise
+                    conflict_epochs.append(target_epoch)
                     continue
                 except ReadTransportLoss:
                     if kind != "read":
@@ -211,6 +265,8 @@ def phase(port, options, *, writable):
                     transport_loss += 1
                     continue
                 completed = perf_counter_ns()
+                if checkpoint is not None:
+                    intervals.append((attempt_started, completed))
                 samples.append(completed - scheduled)
                 if fixed:
                     service.append(completed - attempt_started)
@@ -218,40 +274,48 @@ def phase(port, options, *, writable):
         except BaseException:
             cancelled.set()
             raise
-        if not cancelled.is_set() and (attempts != len(samples) + busy + transport_loss
+        if not cancelled.is_set() and (attempts != len(samples) + busy + transport_loss + len(conflict_epochs)
                                        or (fixed and attempts + missed != offered)):
             raise AssertionError("workload did not account for every attempt or fixed slot")
-        return samples, busy, attempts, observed, perf_counter_ns(), missed, service, dispatch, transport_loss
+        return WorkResult(samples, busy, attempts, observed, perf_counter_ns(), missed,
+                          service, dispatch, transport_loss, intervals, conflict_epochs, witnesses, last_epoch)
 
-    n = options.readers + int(writable)
     with ThreadPoolExecutor(max_workers=n) as pool:
         reads = [pool.submit(work, "read", i) for i in range(options.readers)]
         writer = pool.submit(work, "write", 0) if writable else None
+        maintenance = pool.submit(maintain) if checkpoint is not None else None
+        # Read workload failures before the maintenance future so an aborted
+        # window still reports the original HTTP error.
         outcomes = [job.result() for job in reads]
-        written = writer.result() if writer else ([], 0, 0, 0, start["ns"], 0, [], [], 0)
+        written = writer.result() if writer else WorkResult([], 0, 0, 0, start["ns"], 0, [], [], 0, [], [], set(), 0)
+        observed_checkpoint = maintenance.result() if maintenance else None
     if fixed:
         while (remaining := start["deadline"] - perf_counter_ns()) > 0:
             cancelled.wait(remaining / NS)
-    if any(not result[0] for result in outcomes):
+    if any(not result.samples for result in outcomes):
         raise AssertionError("a read client never completed")
-    if writable and len(written[0]) < 2:
+    if writable and len(written.samples) < 2:
         raise AssertionError("mixed phase did not acknowledge two transactions")
-    acknowledgments = len(written[0])
-    read_samples = [sample for row in outcomes for sample in row[0]]
-    top = max(x[3] for x in outcomes)
-    if top > acknowledgments:
+    acknowledgments = len(written.samples)
+    read_samples = [sample for row in outcomes for sample in row.samples]
+    top = max(x.highest_epoch for x in outcomes)
+    if top > written.last_epoch:
         raise AssertionError("reader observed an unacknowledged final commit")
-    last_completed = max(written[4], *(x[4] for x in outcomes))
+    if checkpoint is not None:
+        acknowledged = written.acknowledged_or_observed_epochs | {0}
+        if any(not row.acknowledged_or_observed_epochs <= acknowledged for row in outcomes):
+            raise AssertionError("reader observed an epoch that was never acknowledged")
+    last_completed = max(written.finished, *(x.finished for x in outcomes))
     elapsed = (max(last_completed, start["deadline"]) - start["ns"]) / NS if fixed else (last_completed - start["ns"]) / NS
     result = {
         "wall_seconds": round(elapsed, 6),
-        "read": {"attempts": sum(x[2] for x in outcomes), "completed": len(read_samples),
-                 "busy": sum(x[1] for x in outcomes), "transport_loss": sum(x[8] for x in outcomes),
+        "read": {"attempts": sum(x.attempts for x in outcomes), "completed": len(read_samples),
+                 "busy": sum(x.busy for x in outcomes), "transport_loss": sum(x.transport_loss for x in outcomes),
                  "latency": measure_ms(read_samples, fixed=fixed),
                  "per_second": round(len(read_samples) / elapsed, 3),
                  "highest_observed_commit": top},
-        "write": {"attempts": written[2], "commits": acknowledgments, "busy": written[1],
-                  "latency": measure_ms(written[0], fixed=fixed),
+        "write": {"attempts": written.attempts, "commits": acknowledgments, "busy": written.busy,
+                  "latency": measure_ms(written.samples, fixed=fixed),
                   "commits_per_second": round(acknowledgments / elapsed, 3),
                   "inserted_triples_per_second": round(acknowledgments * options.batch / elapsed, 3),
                   "deleted_triples_per_second": round(acknowledgments * options.batch / elapsed, 3)},
@@ -263,11 +327,32 @@ def phase(port, options, *, writable):
         ):
             group = result[kind]
             group["offered_per_second"] = rate
-            group["missed_before_dispatch"] = sum(row[5] for row in rows)
+            group["missed_before_dispatch"] = sum(row.missed for row in rows)
             group["offered"] = group["attempts"] + group["missed_before_dispatch"]
-            group["dispatch_to_completion"] = measure_ms([n for row in rows for n in row[6]], fixed=True)
-            group["scheduled_to_dispatch"] = measure_ms([n for row in rows for n in row[7]], fixed=True)
+            group["dispatch_to_completion"] = measure_ms([n for row in rows for n in row.service], fixed=True)
+            group["scheduled_to_dispatch"] = measure_ms([n for row in rows for n in row.dispatch], fixed=True)
         result["drain_ms"] = round(max(0, last_completed - start["deadline"]) / 1e6, 3)
+    if observed_checkpoint is not None:
+        result["write"]["conflicts"] = len(written.conflict_epochs)
+        result["write"]["conflicted_epochs"] = written.conflict_epochs
+        result["write"]["last_acknowledged_epoch"] = written.last_epoch
+        begin, end, timing = observed_checkpoint
+        groups = {
+            "read": [interval for row in outcomes for interval in row.intervals],
+            "write": written.intervals,
+        }
+        overlapping = {kind: sum(a < end and b > begin for a, b in intervals)
+                       for kind, intervals in groups.items()}
+        result["checkpoint"] = {
+            "start_offset_ms": round((begin - start["ns"]) / 1e6, 3),
+            "cli_wall_ms": round((end - begin) / 1e6, 3),
+            "ended_in_window": end <= start["deadline"],
+            "timing": timing,
+            "successful_requests_overlapping_cli": overlapping,
+            "observed_read_and_write_overlap": (timing["compacted_graphs"] > 0
+                                                and end <= start["deadline"]
+                                                and all(overlapping.values())),
+        }
     return result
 
 
@@ -294,8 +379,13 @@ def run_profile(binary, work, name, options):
         if read(port, 0, options.batch) != 0:
             raise AssertionError("unexpected fixture version")
         idle = phase(port, options, writable=False)
-        mixed = phase(port, options, writable=True)
-        last = mixed["write"]["commits"]
+        def checkpoint():
+            return json.loads(native(binary, "dataset-checkpoint", db, "--memory-mib", "64", "--timing"))
+
+        mixed = phase(port, options, writable=True,
+                      checkpoint=checkpoint if options.checkpoint_at is not None else None)
+        commits = mixed["write"]["commits"]
+        last = mixed["write"].get("last_acknowledged_epoch", commits)
         if read(port, 0, options.batch) != last:
             raise AssertionError("last acknowledged write is not visible before restart")
     # This is a graceful service stop, not a power-loss simulation. A new native
@@ -316,7 +406,7 @@ def run_profile(binary, work, name, options):
     expected = sorted(f"{line} {HOT} ." for line in static + edits(options.batch, last))
     if actual != expected:
         raise AssertionError("reopened quads differ from acknowledged synthetic edits")
-    verified = {"quads": len(actual), "commits": last, "starting_wal_segments": initial_wal,
+    verified = {"quads": len(actual), "commits": commits, "starting_wal_segments": initial_wal,
                 "reopened_wal_segments": recovered_wal, "sorted_rdf_sha256": digest_quads(actual)}
     if fixed:
         verified["starting_rdf_sha256"] = digest_quads(starting)
@@ -356,6 +446,8 @@ def main():
     p.add_argument("--smoke", action="store_true", help="tiny real loopback correctness run, not a performance result")
     p.add_argument("--reads-per-client-second", type=int, help="fixed offered reads per second per reader")
     p.add_argument("--writes-per-second", type=int, help="fixed offered durable write batches per second")
+    p.add_argument("--checkpoint-at", type=float, metavar="SECONDS",
+                   help="schedule one native checkpoint in each fixed-load mixed window")
     options = p.parse_args()
     fixed = options.reads_per_client_second is not None
     if fixed != (options.writes_per_second is not None):
@@ -371,6 +463,12 @@ def main():
     if fixed and (not 1 <= options.reads_per_client_second <= 250 or not 1 <= options.writes_per_second <= 100
                   or round(options.seconds * NS) * min(options.reads_per_client_second, options.writes_per_second) < 2 * NS):
         p.error("fixed rates must be 1..250 reads per client and 1..100 writes, with at least two slots per active client")
+    if options.checkpoint_at is not None:
+        if not fixed or options.smoke or not math.isfinite(options.checkpoint_at):
+            p.error("--checkpoint-at requires fixed offered rates and is not supported by --smoke")
+        min_margin = 2 / options.writes_per_second
+        if not min_margin <= options.checkpoint_at <= options.seconds - min_margin:
+            p.error("--checkpoint-at must leave time for two offered writes on either side")
     binary = options.binary.resolve(strict=True)
     sys.path.insert(0, str(ROOT / "python"))
     profiles = ("bounded", "standard") if options.reverse else ("standard", "bounded")
@@ -388,6 +486,17 @@ def main():
         report["reads_per_client_second"] = options.reads_per_client_second
         report["writes_per_second"] = options.writes_per_second
         report["comparison"] = compare_fixed(report["profiles"])
+        if options.checkpoint_at is not None:
+            report["format"] = "triplebit-managed-http-fixed-checkpoint-v1"
+            report["checkpoint_at_seconds"] = options.checkpoint_at
+            comparison = report["comparison"]
+            comparison["same_recovered_rdf"] = len({
+                profile["verified"]["sorted_rdf_sha256"] for profile in report["profiles"].values()
+            }) == 1
+            comparison["both_profiles_observed_overlap"] = all(
+                profile["mixed"]["checkpoint"]["observed_read_and_write_overlap"]
+                for profile in report["profiles"].values())
+            comparison["matched_load"] &= comparison["both_profiles_observed_overlap"]
         print("Fixed offered HTTP load checked: scheduled slots, refusal accounting, checkpoint and recovered RDF",
               file=sys.stderr)
     print(json.dumps(report, sort_keys=True))
