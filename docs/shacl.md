@@ -133,9 +133,16 @@ still consume the limit. Exceeding it fails the operation and does not
 commit staged changes. The compatibility C++ cardinality-only profile
 still accepts predicate paths only.
 
-The [pinned W3C one-or-more case](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path/path-oneOrMore-001.ttl)
-and Apache Jena agree on both cardinality failures when imported as the
-explicit data and shapes graphs.
+#### Pinned W3C path reports
+
+The Linux interoperability check runs three [pinned W3C cases](https://github.com/w3c/data-shapes/tree/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path):
+`path-sequence-001`, `path-alternative-001`, and `path-oneOrMore-001`.
+It compares conformance, focus, shape, cardinality constraint and ordered
+path structure against both the original manifest and Apache Jena. Eager
+and bounded TripleBit reads use explicit data and shapes graphs, keep the
+original path term, and leave the stored graphs and catalog unchanged.
+This is evidence for the three supported forms, not full SHACL path
+conformance.
 
 ### Verify a specific catalog version
 
