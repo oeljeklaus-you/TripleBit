@@ -174,7 +174,7 @@ S5 已按[单机 SHACL 子集验收](shacl.md#s5-acceptance-evidence)：四个 W
 
 知识图谱以 RDF 存储和 SPARQL 为底座，补齐图探索、失败整笔回滚的 SHACL 校验，
 以及同一提交代次的来源与版本：保留原始 RDF 边、图名、来源或文档标识、
-版本和可用的位置，来源缺失须显式标记。RDFS/OWL 按实际需求单独验收。
+版本和可用的位置，来源缺失须显式标记。[子类类型实验](../experiments/rdfs_type/README.md)用普通 SPARQL 验证指定图内的成员关系，并与 Jena 对照；引擎级 RDFS/OWL 仍待单独验收。
 
 ### 多线程读写
 

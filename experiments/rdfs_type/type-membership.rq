@@ -1,0 +1,16 @@
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?entity ?class
+WHERE {
+  {
+    GRAPH <urn:slice:data> { ?entity rdf:type ?class . }
+    FILTER (isIRI(?entity) && isIRI(?class))
+  }
+  UNION
+  {
+    GRAPH <urn:slice:data> { ?entity rdf:type ?direct . }
+    GRAPH <urn:slice:schema> { ?direct rdfs:subClassOf+ ?class . }
+    FILTER (isIRI(?entity) && isIRI(?direct) && isIRI(?class))
+  }
+}
+ORDER BY ?entity ?class

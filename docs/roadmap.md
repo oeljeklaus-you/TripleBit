@@ -299,7 +299,9 @@ The knowledge-graph baseline is RDF storage and SPARQL. Delivery adds
 graph exploration, SHACL validation with whole-transaction rollback, and
 same-generation provenance: original RDF edges and graph, source/document
 ID, version and available source locations. Missing provenance is explicit.
-RDFS/OWL profiles remain a later, separately tested scope.
+A [source experiment](../experiments/rdfs_type/README.md) checks scoped subclass type membership
+against Jena and refuses stale pinned reads. It uses ordinary SPARQL; engine-level RDFS/OWL
+profiles remain a separate scope, not a feature of this experiment.
 
 ### Concurrent reads and writes
 
