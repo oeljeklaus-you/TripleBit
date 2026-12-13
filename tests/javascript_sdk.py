@@ -24,6 +24,34 @@ def fixture_handler(kind, visits, destination):
         def log_message(self, *_):
             pass
 
+        def do_GET(self):
+            visits[kind] += 1
+            assert self.headers.get("Authorization") is None
+            if kind in {"redirect", "proxy"}:
+                self.send_response(307 if kind == "redirect" else 502)
+                if kind == "redirect":
+                    self.send_header("Location", destination)
+                self.end_headers()
+                return
+            assert kind == "catalog-format"
+            target = urlsplit(self.path)
+            assert target.path == "/v1/graphs"
+            responses = {
+                "limit=1": (200, {"version": "1-2", "graphs": [None], "next_offset": 2}),
+                "limit=2": (200, {"version": "1-2", "graphs": ["urn:no-default"], "next_offset": None}),
+                "limit=3&version=1-2&offset=1": (200, {"version": "1-3", "graphs": ["urn:name"],
+                                                       "next_offset": None}),
+                "limit=4&version=1-2&offset=1": (200, {"version": "1-2", "graphs": [None],
+                                                       "next_offset": None}),
+                "limit=5&version=1-2&offset=1": (409, {"code": "stale_evidence"}),
+            }
+            status, payload = responses[target.query]
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-TripleBit-API-Version", "1")
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
         def do_POST(self):
             visits[kind] += 1
             if kind == "proxy":
@@ -103,6 +131,48 @@ def check(binary, python_root=None):
                        env=node_env, check=True, timeout=30)
         assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 5}, visits
         print("Node.js SDK did not send to the local forwarding/redirect destination")
+
+
+def check_catalog(binary, python_root):
+    with tempfile.TemporaryDirectory(prefix="triplebit-node-catalog-") as scratch, ExitStack() as stack:
+        work = Path(scratch)
+        database = work / "dataset"
+        state = work / "first-page.json"
+        iri = "https://example.invalid/café?a=+&b=%2B#片"
+        service_env = dict(os.environ, PYTHONPATH=str(python_root))
+
+        def cli(*args, data=None):
+            return subprocess.check_output([binary, *args], input=data, timeout=20)
+
+        cli("dataset-create", database)
+        seed = ("CREATE GRAPH <urn:empty>; "
+                f'INSERT DATA {{ GRAPH <{iri}> {{ <urn:part> <urn:label> "visible" }} }}')
+        cli("dataset-update", database, "-", data=seed.encode())
+        old = (database / "HEAD").read_bytes()
+        visits = dict.fromkeys(("proxy", "redirect", "catalog-format"), 0)
+        proxy = fixture(stack, "proxy", visits)
+        sink = f"http://127.0.0.1:{proxy}"
+        redirect = fixture(stack, "redirect", visits, sink + "/sink")
+        invalid = fixture(stack, "catalog-format", visits)
+        address = stack.enter_context(serving(database, binary, service_env))
+        disk = stack.enter_context(serving(database, binary, service_env, "--dataset-disk-reads"))
+        node_env = dict(os.environ, NODE_USE_ENV_PROXY="1", HTTP_PROXY=sink, HTTPS_PROXY=sink,
+                        http_proxy=sink, https_proxy=sink, NO_PROXY="", no_proxy="")
+
+        def node(phase):
+            subprocess.run(["node", ROOT / "tests/javascript_catalog.mjs", phase, str(state), iri,
+                            str(urlsplit(address).port), str(urlsplit(disk).port), str(redirect), str(invalid)],
+                           env=node_env, check=True, timeout=22)
+
+        node("initial")
+        assert (database / "HEAD").read_bytes() == old
+        cli("dataset-update", database, "-", data=b"DROP GRAPH <urn:empty>; CREATE GRAPH <urn:new>")
+        new = (database / "HEAD").read_bytes()
+        assert old != new
+        node("stale")
+        assert (database / "HEAD").read_bytes() == new
+        assert visits == {"proxy": 0, "redirect": 1, "catalog-format": 5}, visits
+        print("Node.js graph catalog preserves empty graphs and raw IRIs, pins pages and rejects stale cursors")
 
 
 def check_evidence(binary, python_root):
@@ -195,3 +265,4 @@ if __name__ == "__main__":
     python_root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "python"
     check(binary, python_root)
     check_evidence(binary, python_root)
+    check_catalog(binary, python_root)

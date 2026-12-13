@@ -80,6 +80,27 @@ graph. The client uses the existing form POST protocol and the same
 query, response and timeout limits. This selects data, not permissions.
 The credential-bound reader below rejects a supplied dataset.
 
+## List the managed graph catalog
+
+`TripleBitReader.listGraphs()` lists registered graphs, including empty named
+graphs, from one committed catalog version. The first entry is `null` for the
+default graph. Other entries are raw graph IRIs: use them directly in
+`defaultGraphUris` or `namedGraphUris`.
+
+```js
+const first = await db.listGraphs({limit: 20});
+const second = first.nextCursor === null
+  ? null : await db.listGraphs({limit: 20, cursor: first.nextCursor});
+```
+
+The default limit is 50 and the maximum is 100. Pass `nextCursor` unchanged;
+it contains the version and offset together. A `TripleBitReadError` with
+status 409 and code `stale_dataset` means the catalog changed. Discard any
+accumulated pages and start again without a cursor. The reader never retries
+against a different version. This is a read-only catalog listing, not an
+integrity check, and its cursor does not pin a later SPARQL query.
+Credential-bound `TripleBitGraphReader` does not expose this method.
+
 ## Retrieve keyword evidence
 
 Use `retrieveKeyword` on `TripleBitReader` with a managed service that has

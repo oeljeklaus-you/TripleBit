@@ -112,13 +112,13 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
   const headers = {'Accept': media, 'Content-Type': dataset === undefined ? QUERY_MEDIA : FORM_MEDIA,
                    'Content-Length': Buffer.byteLength(body, 'utf8')};
   if (token !== undefined) headers.Authorization = 'Bearer ' + token;
-  return postRead({port, timeoutMs, path, media, headers}, body);
+  return requestRead({port, timeoutMs, path, media, headers}, body);
 }
 
-function postRead({port, timeoutMs, path, media, headers}, body) {
-  const evidence = media === JSON_MEDIA;
-  const formatMessage = evidence ? 'Expected evidence JSON' : media === RESULTS
-    ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV';
+function requestRead({port, timeoutMs, path, media, headers, method = 'POST', catalog = false}, body) {
+  const jsonService = media === JSON_MEDIA;
+  const formatMessage = jsonService ? (catalog ? 'Expected graph catalog JSON' : 'Expected evidence JSON')
+    : media === RESULTS ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV';
   return new Promise((resolve, reject) => {
     // Do not inherit a process-wide proxy or reuse its sockets. node:http
     // exposes redirects as responses and never follows them automatically.
@@ -128,14 +128,14 @@ function postRead({port, timeoutMs, path, media, headers}, body) {
       ? new TripleBitReadError('timeout', 'Query deadline exceeded')
       : new TripleBitReadError('transport', 'Query connection failed');
     const req = request({
-      hostname: '127.0.0.1', port, path, method: 'POST', agent, signal, headers
+      hostname: '127.0.0.1', port, path, method, agent, signal, headers
     }, res => {
       res.on('error', () => reject(connectionError()));
       const rejectResponse = (code, message) => {
         reject(new TripleBitReadError(code, message, res.statusCode));
         res.destroy();
       };
-      const staleCandidate = evidence && res.statusCode === 409;
+      const staleCandidate = jsonService && res.statusCode === 409;
       if (res.statusCode !== 200 && !staleCandidate) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
@@ -163,15 +163,18 @@ function postRead({port, timeoutMs, path, media, headers}, body) {
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: media === TSV}).decode(Buffer.concat(parts));
           const decoded = media === TSV ? text : JSON.parse(text);
           if (staleCandidate) {
-            reject(isRecord(decoded) && decoded.code === 'stale_evidence'
-              ? new TripleBitReadError('stale_evidence', 'Rebuild evidence indexes for the committed dataset', 409)
+            const code = catalog ? 'stale_dataset' : 'stale_evidence';
+            const message = catalog ? 'The graph catalog changed; restart from the first page'
+              : 'Rebuild evidence indexes for the committed dataset';
+            reject(isRecord(decoded) && decoded.code === code
+              ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
           } else {
             resolve(decoded);
           }
         } catch {
-          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format', evidence
-            ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV', evidence ? res.statusCode : null));
+          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format', jsonService
+            ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV', jsonService ? res.statusCode : null));
         }
       });
     });
@@ -304,6 +307,52 @@ function decodeEvidence(result, {graph, limit, candidates, text: query, vector},
   return {graph: result.graph, version: result.version, hits};
 }
 
+const catalogVersion = v => typeof v === 'string' &&
+  /^[0-9]{1,20}-[0-9]{1,20}$/u.test(v) && !/[^0-9-]/u.test(v);
+
+function catalogParameters(options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['limit', 'cursor'].includes(key))) {
+    throw new TypeError('Expected graph catalog options with a limit and/or cursor');
+  }
+  const requestedLimit = own(options, 'limit') ? options.limit : undefined;
+  const limit = requestedLimit === undefined ? 50 : requestedLimit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new RangeError('Graph catalog limit must be 1–100');
+  }
+  const cursor = own(options, 'cursor') ? options.cursor : undefined;
+  const params = new URLSearchParams({limit: String(limit)});
+  if (cursor === null || cursor === undefined) return {limit, cursor: null, params};
+  if (!isRecord(cursor) || !own(cursor, 'version') || !own(cursor, 'offset') ||
+      Reflect.ownKeys(cursor).some(key => !['version', 'offset'].includes(key))) {
+    throw new TypeError('Expected a graph catalog cursor with version and offset');
+  }
+  const {version, offset} = cursor;
+  if (!catalogVersion(version) || !Number.isSafeInteger(offset) || offset < 1) {
+    throw new TypeError('Expected a catalog version token and positive safe integer offset');
+  }
+  params.set('version', version);
+  params.set('offset', String(offset));
+  return {limit, cursor: {version, offset}, params};
+}
+
+function decodeCatalog(result, {limit, cursor}) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid graph catalog page', 200);
+  if (!isRecord(result)) throw invalid();
+  const {version, graphs, next_offset: nextOffset} = result;
+  if (!catalogVersion(version) || (cursor !== null && version !== cursor.version) ||
+      !Array.isArray(graphs) || graphs.length > limit || (cursor === null && graphs[0] !== null) ||
+      new Set(graphs).size !== graphs.length) throw invalid();
+  for (const [i, graph] of graphs.entries()) {
+    if (cursor === null && i === 0) continue;
+    if (!wireString(graph) || !/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(graph) ||
+        /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(graph)) throw invalid();
+  }
+  const offset = cursor?.offset ?? 0;
+  if (nextOffset !== null && (!Number.isSafeInteger(nextOffset) ||
+      graphs.length !== limit || nextOffset !== offset + graphs.length)) throw invalid();
+  return {version, graphs, nextCursor: nextOffset === null ? null : {version, offset: nextOffset}};
+}
+
 export class TripleBitReader {
   #address;
 
@@ -317,6 +366,13 @@ export class TripleBitReader {
 
   async ask(sparql, dataset) {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
+  }
+
+  async listGraphs(options = {}) {
+    const catalog = catalogParameters(options);
+    const result = await requestRead({...this.#address, path: '/v1/graphs?' + catalog.params,
+      media: JSON_MEDIA, headers: {'Accept': JSON_MEDIA}, method: 'GET', catalog: true});
+    return decodeCatalog(result, catalog);
   }
 
   async retrieveKeyword(options) {
@@ -334,7 +390,7 @@ export class TripleBitReader {
     if (size > 128 * 1024) throw new RangeError('Evidence request exceeds 128 KiB');
     const headers = {'Accept': JSON_MEDIA, 'Content-Type': `${JSON_MEDIA}; charset=utf-8`,
                      'Content-Length': size};
-    const result = await postRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
+    const result = await requestRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
     return decodeEvidence(result, query, keywordOnly);
   }
 }

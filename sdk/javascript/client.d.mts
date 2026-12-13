@@ -28,6 +28,23 @@ export interface SelectResult {
   bindings: Array<Record<string, RdfTerm | undefined>>;
 }
 
+export interface GraphCatalogCursor {
+  version: string;
+  offset: number;
+}
+
+export interface GraphCatalogPage {
+  version: string;
+  /** Raw graph IRIs in catalog order; null is the default graph. */
+  graphs: Array<string | null>;
+  nextCursor: GraphCatalogCursor | null;
+}
+
+export interface GraphCatalogOptions {
+  limit?: number;
+  cursor?: GraphCatalogCursor | null;
+}
+
 interface EvidenceOptions {
   /** Absolute graph IRI without brackets, or null for the default graph. */
   graph: string | null;
@@ -93,6 +110,7 @@ export class TripleBitReader {
   constructor(options?: ReaderOptions);
   select(sparql: string, dataset?: ReadDataset): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset): Promise<boolean>;
+  listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
   retrieveKeyword(options: KeywordOptions): Promise<EvidenceResult<KeywordHit>>;
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }

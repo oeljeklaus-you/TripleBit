@@ -539,7 +539,9 @@ version. The cursor pins the listing, not a later SPARQL request; later queries
 read the then-current version of the selected graph.
 
 The source-tree [Java SDK](../sdk/java/README.md#discover-registered-graphs)
-also exposes version-pinned pages through `TripleBitClient.listGraphs()`.
+also exposes version-pinned pages through `TripleBitClient.listGraphs()`. The
+[source-preview Node.js reader](../sdk/javascript/README.md#list-the-managed-graph-catalog)
+uses the same protocol through `TripleBitReader.listGraphs()`.
 
 The equivalent local command is
 `triplebit dataset-list data --json --limit 2`; use `--offset` and

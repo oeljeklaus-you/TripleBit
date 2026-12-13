@@ -1,5 +1,5 @@
 import {TripleBitGraphReader, TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
-import type {EvidenceSource, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
+import type {EvidenceSource, GraphCatalogPage, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
 
 // Strict compile-only fixture. Server I/O is covered by javascript_sdk.py.
 const db = new TripleBitReader();
@@ -26,6 +26,16 @@ for (const hit of result.hits) {
   // @ts-expect-error Keyword-only results do not have vector metadata.
   hit.vectorRank;
 }
+
+const graphs: GraphCatalogPage = await db.listGraphs({limit: 1});
+const firstGraph: string | null | undefined = graphs.graphs[0];
+if (graphs.nextCursor !== null) {
+  const next: GraphCatalogPage = await db.listGraphs({cursor: graphs.nextCursor, limit: 25});
+}
+// @ts-expect-error An offset must carry its version token.
+await db.listGraphs({cursor: {offset: 1}});
+// @ts-expect-error The version needs an explicit offset.
+await db.listGraphs({cursor: {version: '1-2'}});
 
 const vector = [0.3, 0.7] as const;
 const ranked = await db.retrieve({graph: 'urn:local', vector, limit: 7});
@@ -71,5 +81,7 @@ new TripleBitReader({token: 'compile-only'});
 await graphReader.selectTsv('SELECT * WHERE { ?s ?p ?o }', dataset);
 // @ts-expect-error The bound reader does not expose evidence endpoints.
 await graphReader.retrieveKeyword({graph: null, text: 'bearing'});
+// @ts-expect-error Graph credentials do not expose the catalog.
+await graphReader.listGraphs();
 // @ts-expect-error This is a read-only SDK.
 await db.update('INSERT DATA {}');
