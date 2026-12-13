@@ -101,8 +101,69 @@ def check(binary, python_root=None):
         subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
                         *map(str, ports), str(urlsplit(scoped).port), str(urlsplit(disk).port)],
                        env=node_env, check=True, timeout=30)
-        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 3}, visits
+        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 4}, visits
         print("Node.js SDK did not send to the local forwarding/redirect destination")
+
+
+def check_evidence(binary, python_root):
+    with tempfile.TemporaryDirectory(prefix="triplebit-node-evidence-") as scratch:
+        work = Path(scratch)
+        database = work / "evidence"
+        service_env = dict(os.environ, PYTHONPATH=str(python_root))
+
+        def cli(*args, data=None):
+            return subprocess.check_output([binary, *args], input=data, timeout=20)
+
+        def version():
+            return json.loads(cli("dataset-verify", database, "--with-version"))["version"]
+
+        def node(address, phase, expected, *ports):
+            subprocess.run(["node", ROOT / "tests/javascript_evidence.mjs", str(urlsplit(address).port),
+                            phase, expected, *ports], check=True, timeout=20)
+
+        def evidence_indexes(suffix):
+            args = []
+            for graph, scope, label in [("urn:evidence", ("--graph", "<urn:evidence>"), "named"),
+                                        ("-", (), "default")]:
+                text, vectors = work / f"{suffix}-{label}.text", work / f"{suffix}-{label}.vectors"
+                cli("dataset-text-index", database, text, *scope, "--predicate", "<urn:label>")
+                cli("dataset-vector-index", database, vectors, "<urn:embedding>", *scope)
+                args.extend(("--evidence-index", graph, text, vectors))
+            return [*args, "--evidence-filter", "urn:evidence", "published", where]
+
+        cli("dataset-create", database)
+        cli("dataset-update", database, "-", data='''PREFIX e: <urn:triplebit:evidence:>
+          INSERT DATA {
+            <urn:default> <urn:label> "bearing" ;
+                <urn:embedding> "[0,1]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+            GRAPH <urn:evidence> {
+              <urn:hit> <urn:label> "bearing" ; <urn:published> true ;
+                  <urn:embedding> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> ;
+                  e:representation <urn:rep> ; e:start 1 ; e:end 3 .
+              <urn:missing> <urn:label> "bearing" .
+              <urn:rep> e:document <urn:doc> ; e:revision "r1" ; e:content "a😀轴尾" .
+            }
+            GRAPH <urn:unregistered> { <urn:private> <urn:label> "bearing" . }
+          }'''.encode("utf-8"))
+        where = work / "published.rq"
+        where.write_text("SELECT ?resource WHERE { ?resource <urn:published> true }", encoding="utf-8")
+        first = version()
+        with (serving(database, binary, service_env) as disabled,
+              serving(database, binary, service_env, *evidence_indexes("before")) as address):
+            node(address, "initial", first, str(urlsplit(disabled).port))
+            assert version() == first
+            cli("dataset-update", database, "-", data='''PREFIX e: <urn:triplebit:evidence:>
+              DELETE DATA { GRAPH <urn:evidence> { <urn:rep> e:revision "r1" ; e:content "a😀轴尾" . } };
+              INSERT DATA { GRAPH <urn:evidence> { <urn:rep> e:revision "r2" ; e:content "a😀泵尾" . } }
+            '''.encode("utf-8"))
+            second = version()
+            assert second != first
+            node(address, "stale", second)
+            assert version() == second
+        with serving(database, binary, service_env, *evidence_indexes("after")) as address:
+            node(address, "refreshed", second)
+            assert version() == second
+        print("Node.js keyword evidence verified on registered and default graphs, stale and refreshed indexes, and unchanged RDF")
 
 
 @contextmanager
@@ -127,4 +188,7 @@ def serving(database, binary, env, *args):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]).resolve(), (Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "python"))
+    binary = Path(sys.argv[1]).resolve()
+    python_root = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "python"
+    check(binary, python_root)
+    check_evidence(binary, python_root)

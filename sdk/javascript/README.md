@@ -52,6 +52,37 @@ graph. The client uses the existing form POST protocol and the same
 query, response and timeout limits. This selects data, not permissions.
 The credential-bound reader below rejects a supplied dataset.
 
+## Retrieve keyword evidence
+
+Use `retrieveKeyword` on `TripleBitReader` with a managed service that has
+[opted in to evidence retrieval](../../docs/http.md#read-only-evidence-retrieval)
+for the requested graph. This method works with the v0.11.0 HTTP service;
+the Node.js reader itself is source-only.
+
+```js
+const {graph, version, hits} = await db.retrieveKeyword({
+  graph: 'urn:docs', text: 'pump bearing', filter: 'published', limit: 5,
+});
+for (const {resource, text, source} of hits) {
+  console.log(resource, text.object, source.state === 'complete' ? source.quote : source.reason);
+}
+```
+
+Supply an absolute graph IRI without brackets or explicitly pass `null` for
+the default graph. The optional filter is a server-registered alias, not raw
+SPARQL. Keyword text is limited to 8 KiB in UTF-8, and `limit` is 0–32 (default
+10). The 1 MiB response cap and total timeout still apply. The result keeps the
+catalog `version`, graph term, original RDF text witness and source state.
+Complete sources include document, revision, representation and a half-open
+Unicode code-point span. Incomplete sources do not invent a quote. A
+`TripleBitReadError` with status `409` and code `stale_evidence` means the
+operator must refresh the indexes before querying the new catalog. The
+reader does not retry and does not forward remote error messages.
+
+Keyword evidence is localhost-only and uncredentialed. It is not available
+through `TripleBitGraphReader`, and does not add vector/hybrid queries, graph
+expansion, or writes to this Node.js preview.
+
 ## Query one credential-bound graph
 
 For a server configured with [version 4 query-only credentials](../../docs/http.md#graph-query-only-credentials),

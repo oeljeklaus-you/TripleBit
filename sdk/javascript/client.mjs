@@ -2,6 +2,7 @@ import {Agent, request} from 'node:http';
 
 const RESULTS = 'application/sparql-results+json';
 const TSV = 'text/tab-separated-values';
+const JSON_MEDIA = 'application/json';
 const QUERY_LIMIT = 64 * 1024;
 const GRAPH_LIMIT = 16;
 const IRI_LIMIT = 2048;
@@ -111,7 +112,13 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
   const headers = {'Accept': media, 'Content-Type': dataset === undefined ? QUERY_MEDIA : FORM_MEDIA,
                    'Content-Length': Buffer.byteLength(body, 'utf8')};
   if (token !== undefined) headers.Authorization = 'Bearer ' + token;
+  return postRead({port, timeoutMs, path, media, headers}, body);
+}
 
+function postRead({port, timeoutMs, path, media, headers}, body) {
+  const evidence = media === JSON_MEDIA;
+  const formatMessage = evidence ? 'Expected evidence JSON' : media === RESULTS
+    ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV';
   return new Promise((resolve, reject) => {
     // Do not inherit a process-wide proxy or reuse its sockets. node:http
     // exposes redirects as responses and never follows them automatically.
@@ -128,13 +135,15 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
         reject(new TripleBitReadError(code, message, res.statusCode));
         res.destroy();
       };
-      if (res.statusCode !== 200) return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
+      const staleCandidate = evidence && res.statusCode === 409;
+      if (res.statusCode !== 200 && !staleCandidate) {
+        return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
+      }
       if (res.headers['x-triplebit-api-version'] !== '1') {
         return rejectResponse('version_mismatch', 'Expected TripleBit HTTP API v1');
       }
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== media) {
-        return rejectResponse('response_format', media === RESULTS
-          ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV');
+        return rejectResponse('response_format', formatMessage);
       }
       if (Number(res.headers['content-length']) > REPLY_LIMIT) {
         return rejectResponse('response_too_large', 'Response exceeds 1 MiB');
@@ -152,10 +161,17 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
       res.on('end', () => {
         try {
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: media === TSV}).decode(Buffer.concat(parts));
-          resolve(media === RESULTS ? JSON.parse(text) : text);
+          const decoded = media === TSV ? text : JSON.parse(text);
+          if (staleCandidate) {
+            reject(isRecord(decoded) && decoded.code === 'stale_evidence'
+              ? new TripleBitReadError('stale_evidence', 'Rebuild evidence indexes for the committed dataset', 409)
+              : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
+          } else {
+            resolve(decoded);
+          }
         } catch {
-          reject(media === RESULTS ? invalidResponse()
-            : new TripleBitReadError('response_format', 'Invalid UTF-8 in SPARQL Results TSV'));
+          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format', evidence
+            ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV', evidence ? res.statusCode : null));
         }
       });
     });
@@ -163,6 +179,74 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
     req.on('close', () => agent.destroy());
     req.end(body, 'utf8');
   });
+}
+
+const evidenceFields = ['graph', 'text', 'filter', 'limit'];
+const wireString = s => typeof s === 'string' && s.isWellFormed() && !s.includes('\0');
+
+function keywordRequest(options) {
+  if (!isRecord(options) || !own(options, 'graph') || !own(options, 'text') ||
+      Reflect.ownKeys(options).some(key => !evidenceFields.includes(key))) {
+    throw new TypeError('Expected keyword evidence options with graph and text');
+  }
+  const {graph, text} = options;
+  const filter = own(options, 'filter') ? options.filter : undefined;
+  const limit = own(options, 'limit') && options.limit !== undefined ? options.limit : 10;
+  if (graph !== null && (!wireString(graph) || Buffer.byteLength(graph, 'utf8') > IRI_LIMIT ||
+      !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(graph) || /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(graph))) {
+    throw new TypeError('Expected null or an absolute graph IRI up to 2048 UTF-8 bytes');
+  }
+  if (!wireString(text) || !text.trim()) throw new TypeError('Expected a nonempty Unicode keyword query');
+  if (Buffer.byteLength(text, 'utf8') > 8192) throw new RangeError('Keyword query exceeds 8192 UTF-8 bytes');
+  if (!Number.isInteger(limit) || limit < 0 || limit > 32) throw new RangeError('Evidence limit must be 0–32');
+  if (filter !== undefined && (typeof filter !== 'string' || !filter || filter.length > 64 ||
+      /[^A-Za-z0-9_-]/u.test(filter))) throw new TypeError('Expected a registered filter alias');
+  return {graph, text, filter, limit, candidates: 32};
+}
+
+function invalidEvidence() {
+  return new TripleBitReadError('response_format', 'Invalid keyword evidence result', 200);
+}
+
+function decodeSource(source) {
+  if (!isRecord(source)) throw invalidEvidence();
+  const {state, reason, document, revision, representation, start, end, quote} = source;
+  if ([reason, document, revision, representation, quote].some(s => s !== null && !wireString(s))) {
+    throw invalidEvidence();
+  }
+  if (state === 'complete') {
+    if (reason !== null || !document || !revision || !representation || !quote ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 ||
+        end - start !== [...quote].length) throw invalidEvidence();
+  } else if (!['missing', 'partial', 'invalid'].includes(state) || !reason ||
+      start !== null || end !== null || quote !== null) {
+    throw invalidEvidence();
+  }
+  return {state, reason, document, revision, representation, start, end, quote};
+}
+
+function decodeKeyword(result, {graph, limit, candidates}) {
+  if (!isRecord(result) || typeof result.version !== 'string' ||
+      !/^[0-9]{1,20}-[0-9]{1,20}$/u.test(result.version) || /[^0-9-]/.test(result.version) ||
+      result.graph !== (graph === null ? null : `<${graph}>`) ||
+      !Array.isArray(result.hits) || result.hits.length > limit) throw invalidEvidence();
+  const seen = new Set();
+  const hits = result.hits.map(hit => {
+    if (!isRecord(hit)) throw invalidEvidence();
+    const {resource, score, text_rank, text} = hit;
+    if (!wireString(resource) || !resource || seen.has(resource) ||
+        !Number.isFinite(score) || !Number.isInteger(text_rank) || text_rank < 1 || text_rank > candidates ||
+        !isRecord(text) || text.subject !== resource || text.depth !== 0 ||
+        !wireString(text.predicate) || !text.predicate || !wireString(text.object) || !text.object ||
+        hit.vector_rank !== 0 || hit.embedding !== null || hit.cosine !== null ||
+        !Array.isArray(hit.edges) || hit.edges.length !== 0 ||
+        !Array.isArray(hit.paths) || hit.paths.length !== 0) throw invalidEvidence();
+    seen.add(resource);
+    return {resource, score, textRank: text_rank,
+            text: {subject: text.subject, predicate: text.predicate, object: text.object},
+            source: decodeSource(hit.source)};
+  });
+  return {graph: result.graph, version: result.version, hits};
 }
 
 export class TripleBitReader {
@@ -178,6 +262,15 @@ export class TripleBitReader {
 
   async ask(sparql, dataset) {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
+  }
+
+  async retrieveKeyword(options) {
+    const query = keywordRequest(options);
+    const body = JSON.stringify(query);
+    const headers = {'Accept': JSON_MEDIA, 'Content-Type': `${JSON_MEDIA}; charset=utf-8`,
+                     'Content-Length': Buffer.byteLength(body, 'utf8')};
+    const result = await postRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
+    return decodeKeyword(result, query);
   }
 }
 
