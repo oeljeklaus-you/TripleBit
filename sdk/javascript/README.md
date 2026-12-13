@@ -29,6 +29,34 @@ caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
 
+## Use from a TypeScript ESM project
+
+Keep both `client.mjs` and `client.d.mts` together, and import `client.mjs`
+from an ESM TypeScript file (for example, `.mts` with `module: "NodeNext"`).
+The declarations come from this source checkout and add no runtime
+dependencies. The compiler distinguishes an unbound variable from a bound
+RDF term, keyword from ranked evidence, and a complete source from a source
+without quote text:
+
+```ts
+import {TripleBitReader} from './sdk/javascript/client.mjs';
+
+const db = new TripleBitReader();
+const result = await db.retrieveKeyword({graph: 'urn:docs', text: 'bearing'});
+for (const {source} of result.hits) {
+  console.log(source.state === 'complete' ? source.quote : source.reason);
+}
+```
+
+String formats, numeric ranges and vector dimensions are still checked at
+runtime. From the repository root, use TypeScript 5.9.3 to compile the strict
+fixture. It checks both valid inferences and calls that must be rejected:
+
+```sh
+tsc --noEmit --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess \
+  --target ES2022 --module NodeNext tests/javascript_types.mts
+```
+
 ## Select a managed read dataset
 
 Pass a dataset as the second argument to `ask` or `select` on the

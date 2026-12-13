@@ -198,6 +198,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Compile the strict TypeScript SDK fixture
+        run: |
+          tsc_dir=$(mktemp -d "$RUNNER_TEMP/triplebit-typescript.XXXXXX")
+          trap 'rm -rf "$tsc_dir"' EXIT
+          curl -fsSL --retry 3 --max-time 30 https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz -o "$tsc_dir/tsc.tgz"
+          node -e '
+            const {readFileSync} = require("node:fs");
+            const {createHash} = require("node:crypto");
+            const integrity = createHash("sha512").update(readFileSync(process.argv[1])).digest("base64");
+            if (integrity !== "jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==") {
+              throw new Error("TypeScript compiler archive digest mismatch");
+            }
+          ' "$tsc_dir/tsc.tgz"
+          tar -xzf "$tsc_dir/tsc.tgz" -C "$tsc_dir" package/lib package/bin/tsc package/package.json
+          node "$tsc_dir/package/bin/tsc" --noEmit --strict --exactOptionalPropertyTypes \
+            --noUncheckedIndexedAccess --target ES2022 --module NodeNext tests/javascript_types.mts
+          echo "TypeScript SDK declarations pass the strict NodeNext fixture"
       - name: Verify the Node.js reader against a real managed dataset
         run: PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
       - name: Verify the unmodified RDF4J Java client

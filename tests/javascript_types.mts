@@ -1,0 +1,75 @@
+import {TripleBitGraphReader, TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
+import type {EvidenceSource, RdfWitness, SelectResult} from '../sdk/javascript/client.mjs';
+
+// Strict compile-only fixture. Server I/O is covered by javascript_sdk.py.
+const db = new TripleBitReader();
+const dataset = {defaultGraphUris: ['urn:local']} as const;
+const selected: SelectResult = await db.select('SELECT * WHERE { ?s ?p ?o }', dataset);
+const ask: boolean = await db.ask('ASK { ?s ?p ?o }', {namedGraphUris: ['urn:local']});
+const label = selected.bindings[0]?.label;
+const language: string | undefined = label?.type === 'literal' ? label['xml:lang'] : undefined;
+
+const result = await db.retrieveKeyword({graph: null, text: 'bearing'});
+for (const hit of result.hits) {
+  const original: string = hit.text.object;
+  const source: EvidenceSource = hit.source;
+  if (source.state === 'complete') {
+    const quote: string = source.quote;
+    const from: number = source.start;
+    const reason: null = source.reason;
+  } else {
+    const quote: null = source.quote;
+    const reason: string = source.reason;
+    // @ts-expect-error Incomplete sources do not have quote text.
+    source.quote.trim();
+  }
+  // @ts-expect-error Keyword-only results do not have vector metadata.
+  hit.vectorRank;
+}
+
+const vector = [0.3, 0.7] as const;
+const ranked = await db.retrieve({graph: 'urn:local', vector, limit: 7});
+await db.retrieve({graph: null, text: 'bearing', vector, candidates: 20, vectorBudget: 100});
+await db.retrieve({graph: null, text: 'bearing', vectorBudget: 0});
+for (const hit of ranked.hits) {
+  if (hit.embedding === null) {
+    const cosine: null = hit.cosine;
+    const text: RdfWitness = hit.text;
+  } else {
+    const cosine: number = hit.cosine;
+    const term: string = hit.embedding.object;
+  }
+}
+
+const graphReader = new TripleBitGraphReader({token: 'compile-only'});
+const raw: string = await graphReader.selectTsv('SELECT * WHERE { ?s ?p ?o }');
+const allowed: boolean = await graphReader.ask('ASK { ?s ?p ?o }', undefined);
+try {
+  await graphReader.ask('ASK { ?s ?p ?o }');
+} catch (err: unknown) {
+  if (err instanceof TripleBitReadError) {
+    const code: string = err.code;
+    const status: number | null = err.status;
+  }
+}
+
+// @ts-expect-error Projection variables can be absent.
+const alwaysBound: string = selected.bindings[0].s.value;
+// @ts-expect-error An explicit dataset must select a graph.
+await db.select('SELECT * WHERE { ?s ?p ?o }', {});
+// @ts-expect-error The keyword-only method rejects vector options.
+await db.retrieveKeyword({graph: null, text: 'bearing', vector});
+// @ts-expect-error A ranked request needs text or a vector.
+await db.retrieve({graph: null});
+// @ts-expect-error A positive vector budget requires a vector.
+await db.retrieve({graph: null, text: 'bearing', vectorBudget: 150});
+// @ts-expect-error A graph-bound reader requires a token.
+new TripleBitGraphReader({port: 7878});
+// @ts-expect-error The uncredentialed reader has no token option.
+new TripleBitReader({token: 'compile-only'});
+// @ts-expect-error The credential fixes the graph.
+await graphReader.selectTsv('SELECT * WHERE { ?s ?p ?o }', dataset);
+// @ts-expect-error The bound reader does not expose evidence endpoints.
+await graphReader.retrieveKeyword({graph: null, text: 'bearing'});
+// @ts-expect-error This is a read-only SDK.
+await db.update('INSERT DATA {}');
