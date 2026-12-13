@@ -30,10 +30,13 @@ struct JoinOperand {
     bool variable;
 };
 using JoinPattern = std::array<JoinOperand, 3>;
+// The join calls this only after a row is bound and before starting the next
+// scan. Zero denotes an unbound slot; introduced contains just this step's slots.
+using JoinGuard = std::function<bool(std::span<const Id>, std::span<const std::size_t>)>;
 
 bool execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                         const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
-                        QueryProfile::Scan* probe);
+                        QueryProfile::Scan* probe, const JoinGuard* guard = nullptr);
 
 void execute_algebra(const Graph& graph, const Query& query, const std::function<void(const Store::Row&)>& emit,
                      QueryPlan* plan, QueryProfile* profile, std::stop_token stop,

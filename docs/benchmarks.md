@@ -373,6 +373,31 @@ operator causes the timing difference. It is not a benchmark score for
 the full suite, cold-cache latency, concurrent throughput, or a change to
 engine behavior.
 
+### Checking integer ranges before the next Q5 join probe
+
+The disk reader can precheck a strict window of the form
+`?value < (?center + high) && ?value > (?center - low)` once both
+variables have bindings in one mandatory basic graph pattern. The
+precheck uses only signed 32-bit integer values and offsets, widened
+before arithmetic. Other values stay on the ordinary filter path. It
+does not move across OPTIONAL or volatile filters, and passing rows
+still go through the original evaluator. Bag and strict-boundary
+semantics remain intact.
+
+Before/after `c24bf36`, using the same frozen snapshots, pinned CPU,
+64 MiB disk path and one worker. Each of two rounds ran 30 alternating
+warm pairs after five warmups. Every HTTP result matched the complete
+Jena bag and label order. Native profile time excludes CLI startup.
+
+| Products | Disk scan opens | BGP rows before final filters | Native p50 ms before → after | HTTP p50 ms before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 438 → 354 | 137 → 28 | 5.484–5.811 → 4.610–4.813 | 6.474–7.087 → 5.512–6.119 |
+| 1,000 | 1,345 → 983 | 439 → 32 | 19.568–19.642 → 15.047–15.419 | 21.459–21.873 → 16.662–16.867 |
+
+Physical reads remained 13 and 55, respectively. Q1/Q2/Q8/Q11 control
+bags and scan counts did not change. HTTP p95 moved in both directions,
+so the two rounds do not support a tail-latency or full-suite claim.
+
 ## Serial multi-predicate reads at two scales
 
 The native driver measures a repeated query on one opened snapshot, not repeated

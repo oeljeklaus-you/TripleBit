@@ -15,6 +15,7 @@
 #include <mutex>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_set>
 
 namespace triplebit {
@@ -350,9 +351,9 @@ public:
         return done;
     }
 
-    template<class Emit>
+    template<class Emit, class Guard = std::nullptr_t>
     bool run(Emit& emit, const Groups* groups = nullptr, std::stop_token stop = {}, std::size_t first = 0,
-             std::optional<std::size_t> first_pattern = {}) {
+             std::optional<std::size_t> first_pattern = {}, Guard guard = nullptr) {
         if (stop.stop_requested()) return true;
         if (!start(frames_[first], groups, first_pattern)) return false;
         auto depth = first;
@@ -367,6 +368,9 @@ public:
                 continue;
             }
             if (!bind(frame, triple)) continue;
+            if constexpr (!std::is_same_v<Guard, std::nullptr_t>) {
+                if (!guard(bindings, std::span(frame.introduced).first(frame.introduced_count))) continue;
+            }
             if (depth + 1 == frames_.size()) {
                 if (emit()) return true;
             } else {
@@ -953,12 +957,14 @@ void check_workers(std::size_t workers) {
 
 bool detail::execute_index_join(const Graph& graph, const std::vector<JoinPattern>& patterns, std::size_t slots,
                                 const std::function<bool(std::span<const Id>)>& consume, std::stop_token stop,
-                                QueryProfile::Scan* probe) {
+                                QueryProfile::Scan* probe, const JoinGuard* guard) {
     const Domains domains;
     JoinState join(graph, patterns, slots, domains, nullptr, probe);
     auto emit = [&] { return consume(join.bindings); };
     const auto pair = costed_pair(graph, patterns);
-    const bool done = join.run(emit, nullptr, stop, 0, pair ? std::optional{pair->first} : std::nullopt);
+    const auto first = pair ? std::optional{pair->first} : std::nullopt;
+    const bool done = guard ? join.run(emit, nullptr, stop, 0, first, std::cref(*guard))
+                            : join.run(emit, nullptr, stop, 0, first);
     check_cancelled(stop);
     return done;
 }

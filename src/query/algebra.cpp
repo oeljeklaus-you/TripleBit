@@ -588,6 +588,10 @@ public:
         }
         const auto early = apply_filters && !source.correlation && source.graph.on_disk()
             ? required_language_filter_boundary(group) : group.steps.size();
+        const bool range_filters = apply_filters && source.graph.on_disk() && !source.correlation &&
+            !group.has_anonymous && group.steps.size() >= 3 && !group.filters.empty() &&
+            group.filters.size() <= 4 &&
+            std::any_of(group.filters.begin(), group.filters.end(), [](const auto& filter) { return filter.op == Op::And; });
         const auto finish = [&](const Binding& matched) {
             if (apply_filters && early == group.steps.size() && !passes(source, group, matched)) return false;
             if (!group.has_anonymous) return emit(matched);
@@ -603,10 +607,10 @@ public:
                 Binding seed(row, memory_);
                 seed.try_emplace(probe->variable, name(source, probe->value));
                 if (profile_) ++profile_->algebra.filter_index_bindings;
-                return walk(source, group, 0, seed, finish, single_optional, early);
+                return walk(source, group, 0, seed, finish, single_optional, early, range_filters);
             }
         }
-        return walk(source, group, 0, row, finish, single_optional, early);
+        return walk(source, group, 0, row, finish, single_optional, early, range_filters);
     }
 
 private:
@@ -739,7 +743,52 @@ private:
         return false;
     }
 
-    bool disk_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit) {
+    struct RangeGuard {
+        std::size_t value_slot, center_slot;
+        std::int32_t upper_offset, lower_offset;
+    };
+
+    static std::optional<std::int32_t> small_integer(std::string_view term) {
+        const auto value = rdf_value(term);
+        if (value.kind != RdfKind::Integer) return std::nullopt;
+        auto lexical = value.lexical;
+        if (lexical.starts_with('+')) lexical.remove_prefix(1);
+        std::int32_t result;
+        const auto [end, ec] = std::from_chars(lexical.data(), lexical.data() + lexical.size(), result);
+        if (ec != std::errc{} || end != lexical.data() + lexical.size()) return std::nullopt;
+        return result;
+    }
+
+    static bool variable(const Query::Expression& x) {
+        return x.op == Op::Term && x.term.variable;
+    }
+
+    static std::optional<RangeGuard> compile_range(const Query::Expression& filter,
+                                                    const std::vector<std::string_view>& columns) {
+        if (filter.op != Op::And || filter.args.size() != 2) return std::nullopt;
+        const auto& hi = filter.args[0];
+        const auto& lo = filter.args[1];
+        const auto part = [](const auto& e, Op cmp, Op math) -> std::optional<std::int32_t> {
+            if (e.op != cmp || e.args.size() != 2 || !variable(e.args[0])) return std::nullopt;
+            const auto& r = e.args[1];
+            if (r.op != math || r.args.size() != 2 || !variable(r.args[0])) return std::nullopt;
+            const auto& n = r.args[1];
+            return n.op == Op::Term && !n.term.variable ? small_integer(n.term.text) : std::nullopt;
+        };
+        const auto upper = part(hi, Op::Less, Op::Add);
+        const auto lower = part(lo, Op::Greater, Op::Subtract);
+        if (!upper || !lower ||
+            hi.args[0].term.text != lo.args[0].term.text ||
+            hi.args[1].args[0].term.text != lo.args[1].args[0].term.text) return std::nullopt;
+        const auto value = std::find(columns.begin(), columns.end(), hi.args[0].term.text);
+        const auto center = std::find(columns.begin(), columns.end(), hi.args[1].args[0].term.text);
+        if (value == columns.end() || center == columns.end() || value == center) return std::nullopt;
+        return RangeGuard{static_cast<std::size_t>(value - columns.begin()),
+                          static_cast<std::size_t>(center - columns.begin()), *upper, *lower};
+    }
+
+    bool disk_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit,
+                    const Query::Group* filtered) {
         std::vector<JoinPattern> patterns;
         std::vector<std::string_view> columns;
         patterns.reserve(steps.size());
@@ -760,6 +809,41 @@ private:
             }
             patterns.push_back(pattern);
         }
+        // Only deterministic range windows in one mandatory BGP. Do not
+        // move across left joins or skip another filter with volatile effects.
+        std::array<RangeGuard, 4> ranges{};
+        std::size_t range_count = 0;
+        if (filtered) {
+            for (const auto& filter : filtered->filters) {
+                if (const auto range = compile_range(filter, columns)) {
+                    ranges[range_count++] = *range;
+                } else if ((filter.op != Op::Equal && filter.op != Op::NotEqual) ||
+                           filter.args.size() != 2 || filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) {
+                    range_count = 0;
+                    break;
+                }
+            }
+        }
+        JoinGuard guard;
+        if (range_count) guard = [&](std::span<const Id> bound_ids, std::span<const std::size_t> introduced) {
+            const auto new_binding = [&](auto slot) {
+                return std::find(introduced.begin(), introduced.end(), slot) != introduced.end();
+            };
+            for (std::size_t i = 0; i < range_count; ++i) {
+                const auto& range = ranges[i];
+                if (!bound_ids[range.value_slot] || !bound_ids[range.center_slot] ||
+                    (!new_binding(range.value_slot) && !new_binding(range.center_slot))) continue;
+                auto work = clock_.measure(Phase::Filter);
+                const auto value = small_integer(name(source, bound_ids[range.value_slot]));
+                const auto center = small_integer(name(source, bound_ids[range.center_slot]));
+                // Widen before arithmetic; out-of-profile terms still reach
+                // the ordinary final evaluator, which sees all passing rows.
+                if (value && center &&
+                    (*value >= static_cast<std::int64_t>(*center) + range.upper_offset ||
+                     *value <= static_cast<std::int64_t>(*center) - range.lower_offset)) return false;
+            }
+            return true;
+        };
         if (profile_) ++profile_->bgp_subplans;
         return execute_index_join(source.graph, patterns, columns.size(), [&](std::span<const Id> matched) {
             if (profile_) ++profile_->bgp_rows;
@@ -768,11 +852,12 @@ private:
                 next.try_emplace(columns[i], name(source, matched[i]));
             }
             return emit(next);
-        }, stop_, scan_stats());
+        }, stop_, scan_stats(), range_count ? &guard : nullptr);
     }
 
-    bool basic_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit) {
-        if (source.graph.on_disk()) return disk_group(source, steps, row, emit);
+    bool basic_group(Source source, std::span<const Query::Step> steps, const Binding& row, const Emit& emit,
+                     const Query::Group* filtered = nullptr) {
+        if (source.graph.on_disk()) return disk_group(source, steps, row, emit, filtered);
         Query plan;
         std::vector<std::string_view> columns;
         plan.patterns.reserve(steps.size());
@@ -1090,7 +1175,8 @@ public:
 
 private:
     bool walk(Source source, const Query::Group& parent, std::size_t i, const Binding& row, const Emit& emit,
-              bool single_optional = false, std::size_t early_filter = std::numeric_limits<std::size_t>::max()) {
+              bool single_optional = false, std::size_t early_filter = std::numeric_limits<std::size_t>::max(),
+              bool range_filters = false) {
         check();
         if (depth_ == 512) throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         struct Depth { std::size_t& value; ~Depth() { --value; } } guard{depth_};
@@ -1113,7 +1199,8 @@ private:
                 if (end - i > 1) {
                     auto work = clock_.measure(Phase::Join);
                     return basic_group(source, std::span(parent.steps).subspan(i, end - i), row,
-                                       [&](const Binding& next) { return resume(end, next); });
+                                       [&](const Binding& next) { return resume(end, next); },
+                                       range_filters && i == 0 && end == parent.steps.size() ? &parent : nullptr);
                 }
             }
             auto work = clock_.measure(step.has_path() ? Phase::Path : Phase::Scan);

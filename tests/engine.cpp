@@ -4624,6 +4624,63 @@ void disk_queries() {
     require_error([&] { damaged.select(point, [](const auto&) {}); }, "disk query rejects corrupted chunk payload");
 }
 
+void bounded_disk_range_guards() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "range-guards.tb";
+    constexpr std::string_view xsd = "http://www.w3.org/2001/XMLSchema#";
+    std::ostringstream data;
+    const auto typed = [&](const char* node, std::string_view value, std::string_view datatype) {
+        data << "<urn:" << node << "> <urn:score> \"" << value << "\"^^<" << xsd << datatype << "> .\n";
+    };
+    const auto features = [&](const char* node) {
+        data << "<urn:" << node << "> <urn:feature> <urn:a> .\n"
+             << "<urn:" << node << "> <urn:feature> <urn:b> .\n"
+             << "<urn:" << node << "> <urn:label> \"" << node << "\" .\n";
+    };
+    features("seed");
+    typed("seed", "2147483647", "integer");
+    for (auto node : {"good", "wide", "decimal", "boundary", "below", "error"}) features(node);
+    typed("good", "+2147483646", "integer");
+    typed("wide", "2147483648", "integer");
+    typed("decimal", "2147483647.25", "decimal");
+    typed("boundary", "2147483637", "integer");
+    typed("below", "8", "integer");
+    typed("error", "not-an-integer", "integer");
+
+    const auto eager = build(data.str());
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const std::string body =
+        "<urn:seed> <urn:feature> ?feature . ?s <urn:feature> ?feature . "
+        "<urn:seed> <urn:score> ?original . ?s <urn:score> ?v . ?s <urn:label> ?label . "
+        "FILTER(?s != <urn:seed>) ";
+    const auto query = parse("SELECT ?s { " + body +
+        "FILTER(?v < (?original + 10) && ?v > (?original - 10)) } ORDER BY ?s");
+    // Reversing the conjuncts preserves this deterministic filter but
+    // deliberately bypasses the narrow optimization.
+    const auto control = parse("SELECT ?s { " + body +
+        "FILTER(?v > (?original - 10) && ?v < (?original + 10)) } ORDER BY ?s");
+    const Rows want{{"<urn:decimal>"}, {"<urn:decimal>"}, {"<urn:good>"},
+                    {"<urn:good>"}, {"<urn:wide>"}, {"<urn:wide>"}};
+    Rows observed, unpruned;
+    const auto optimized = disk.profile(query, [&](const auto& row) { observed.emplace_back(row.begin(), row.end()); });
+    const auto baseline = disk.profile(control, [&](const auto& row) { unpruned.emplace_back(row.begin(), row.end()); });
+    require(observed == want && unpruned == want && run(eager, query) == want &&
+            optimized.bgp_rows < baseline.bgp_rows,
+            "bounded integer range precheck preserves arithmetic, bag, errors and wider fallback");
+
+    // This filter inside OPTIONAL must be evaluated with the final joined
+    // row; it may not consume the left row when the range does not pass.
+    const auto optional = parse("SELECT ?s ?label { VALUES ?s { <urn:below> <urn:good> } OPTIONAL { " + body +
+        "FILTER(?v < (?original + 10) && ?v > (?original - 10)) } } ORDER BY ?s");
+    const auto eager_optional = run(eager, optional);
+    require(run(disk, optional) == eager_optional && eager_optional.size() == 3 &&
+            eager_optional[0] == Rows::value_type{"<urn:below>", ""},
+            "numeric range precheck preserves left-join fallback");
+    std::cout << "Disk integer range precheck preserves bags, arithmetic and optional fallback\n";
+}
+
 void bounded_writes() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -5908,6 +5965,7 @@ int main(int argc, char** argv) {
         numeric_aggregate_batches();
         lexical_aggregate_batches();
         disk_queries();
+        bounded_disk_range_guards();
         indexed_disk_posting_degree();
         bounded_builds();
         disk_distinct_aggregates();
