@@ -1228,6 +1228,131 @@ def shacl_property_pairs(binary, root):
     print("SHACL property pair reports agree across eager/disk readers and charge both sides of checks")
 
 
+def shacl_inverse_paths(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    scope = ("<urn:live>", "<urn:rules>")
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:alice> <urn:reports> <urn:manager> .
+          <urn:manager> <urn:reports> <urn:outsider> .
+          <urn:pair-target> <urn:reports> <urn:pair-focus> .
+          <urn:pair-focus> <urn:reports> <urn:different> .
+          <urn:doc1> <urn:reports> "Review" .
+          <urn:signal> <urn:mark> "Review" .
+        }
+        GRAPH <urn:archived> { <urn:bob> <urn:reports> <urn:manager> . }
+        GRAPH <urn:rules> {
+          <urn:closed> sh:targetNode <urn:manager>; sh:closed true; sh:property <urn:incoming> .
+          <urn:incoming> sh:path _:incomingPath; sh:minCount 2; sh:maxCount 2 .
+          <urn:pair> sh:targetNode <urn:pair-focus>; sh:path _:incomingPath; sh:equals <urn:reports> .
+          <urn:literal> sh:targetObjectsOf <urn:mark>; sh:path _:incomingPath; sh:minCount 2 .
+          _:incomingPath sh:inversePath <urn:reports> .
+        }
+      }
+    """)
+    a = json.loads(call("dataset-validate", *scope, code=3).stdout)
+    b = json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8", code=3).stdout)
+    assert a == b and not a["conforms"]
+    reports = a["results"]
+    assert len(reports) == 5
+    path_ids = {r["path"] for r in reports if r["constraint"] != "closed"}
+    assert len(path_ids) == 1 and next(iter(path_ids)).startswith("_:")
+    assert all(r.get("inverse_predicate") == "<urn:reports>" for r in reports if r["constraint"] != "closed")
+    assert next(r for r in reports if r["constraint"] == "closed") == {
+        "shape": "<urn:closed>", "focus": "<urn:manager>", "path": "<urn:reports>",
+        "constraint": "closed", "value": "<urn:outsider>",
+    }
+    assert {(r["focus"], r["count"], r["bound"]) for r in reports if r["constraint"] == "minCount"} == {
+        ("<urn:manager>", 1, 2), ('"Review"', 1, 2),
+    }
+    assert {(r["focus"], r["value"], r["expected"]) for r in reports if r["constraint"] == "equals"} == {
+        ("<urn:pair-focus>", "<urn:pair-target>", "<urn:reports>"),
+        ("<urn:pair-focus>", "<urn:different>", "<urn:reports>"),
+    }
+
+    # Prove the inverse path reads the staged selected graph, not the
+    # archived copy or the outgoing comparison predicate by accident.
+    call("dataset-update", "-", "--validate", *scope, body="""
+      DELETE DATA { GRAPH <urn:live> {
+        <urn:manager> <urn:reports> <urn:outsider> .
+        <urn:pair-focus> <urn:reports> <urn:different> .
+      } };
+      INSERT DATA { GRAPH <urn:live> {
+        <urn:bob> <urn:reports> <urn:manager> .
+        <urn:pair-focus> <urn:reports> <urn:pair-target> .
+        _:doc2 <urn:reports> "Review" .
+      } }
+    """)
+    clean = {"conforms": True, "results": []}
+    for opts in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", *scope, *opts).stdout) == clean
+    before = (root / "HEAD").read_bytes()
+    before_rdf = call("dataset-export", "nquads").stdout
+    rejected = call("dataset-update", "-", "--validate", *scope, code=3, body="""
+      DELETE DATA { GRAPH <urn:live> { <urn:bob> <urn:reports> <urn:manager> } };
+      INSERT DATA { GRAPH <urn:must-not-publish> { <urn:extra> <urn:kind> <urn:staged> } }
+    """)
+    rejected_report = json.loads(rejected.stderr)
+    assert not rejected.stdout and rejected_report == {"conforms": False, "results": [{
+        "shape": "<urn:incoming>", "focus": "<urn:manager>", "path": next(iter(path_ids)),
+        "inverse_predicate": "<urn:reports>", "constraint": "minCount", "count": 1, "bound": 2,
+    }]}
+    assert (root / "HEAD").read_bytes() == before and call("dataset-export", "nquads").stdout == before_rdf
+    committed_version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    pinned = json.loads(call("dataset-validate", *scope, "--expect-version", committed_version).stdout)
+    assert pinned == {**clean, "version": committed_version, "data_graph": "urn:live", "shapes_graph": "urn:rules"}
+
+    invalid = [
+        ("<urn:s> sh:path _:missing; sh:minCount 1 .", "exactly one sh:inversePath triple"),
+        ("<urn:named> sh:inversePath <urn:reports> .", "one IRI operand"),
+        ("_:path sh:inversePath <urn:reports>, <urn:second> .", "one IRI operand"),
+        ("_:path sh:inversePath [ sh:inversePath <urn:reports> ] .", "one IRI operand"),
+        ("_:path sh:inversePath <urn:reports> .", "must be the path of a property shape"),
+        ("""<urn:s> sh:path _:path . _:path sh:inversePath <urn:reports>;
+          <http://www.w3.org/2000/01/rdf-schema#label> "extra" .""", "exactly one sh:inversePath triple"),
+        ("<urn:s> sh:path _:path . _:path sh:inversePath <urn:reports>; sh:minCount 1 .",
+         "exactly one sh:inversePath triple"),
+    ]
+    for i, (rule, reason) in enumerate(invalid):
+        graph = f"<urn:invalid-inverse:{i}>"
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {graph} {{ {rule} }} }}")
+        result = call("dataset-validate", *scope[:1], graph, code=1)
+        assert not result.stdout and reason in result.stderr, result.stderr
+
+    # Reuse one long term across small focus identifiers, charging its
+    # matched size even when every cardinality check succeeds.
+    long_subject = "<urn:" + "x" * (65536 - len("<urn:>")) + ">"
+    targets = " ".join(f"<urn:inverse-focus:{i}>" for i in range(256))
+    limit_scope = ("<urn:inverse-budget-data>", "<urn:inverse-budget-rules>")
+    call("dataset-update", "-", body=f"""
+       INSERT DATA {{ GRAPH <urn:inverse-budget-rules> {{
+          <urn:count> sh:targetObjectsOf <urn:budget>; sh:path [ sh:inversePath <urn:budget> ]; sh:minCount 1 .
+       }} }};
+       INSERT {{ GRAPH <urn:inverse-budget-data> {{ {long_subject} <urn:budget> ?focus }} }}
+       WHERE {{ VALUES ?focus {{ {targets} }} }}
+    """)
+    assert json.loads(call("dataset-validate", *limit_scope).stdout) == clean
+    before = (root / "HEAD").read_bytes()
+    over_limit = call("dataset-update", "-", "--validate", *limit_scope, code=1, body=f"""
+       INSERT DATA {{
+          GRAPH <urn:inverse-budget-data> {{ {long_subject} <urn:budget> <urn:extra-focus> }}
+          GRAPH <urn:must-not-publish> {{ <urn:extra> <urn:kind> <urn:staged> }}
+       }}
+    """)
+    assert not over_limit.stdout and "inverse path checks exceed the supported edge or byte budget" in over_limit.stderr
+    assert (root / "HEAD").read_bytes() == before
+    print("SHACL inverse paths preserve incoming RDF identity, graph scope, closed rules, guarded rollback and byte bounds")
+
+
 def shacl_closed_shapes(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
 
@@ -1744,6 +1869,7 @@ if __name__ == "__main__":
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
+        shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

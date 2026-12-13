@@ -785,6 +785,10 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
         out << ",\"path\":";
         if (result.path.empty()) out << "null";
         else json_string(out, result.path);
+        if (!result.inverse_predicate.empty()) {
+            out << ",\"inverse_predicate\":";
+            json_string(out, result.inverse_predicate);
+        }
         using Kind = triplebit::ShaclResult::Kind;
         if (result.kind == Kind::MinCount || result.kind == Kind::MaxCount) {
             out << ",\"constraint\":\"" << (result.kind == Kind::MinCount ? "minCount" : "maxCount")

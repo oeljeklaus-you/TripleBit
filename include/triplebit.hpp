@@ -474,6 +474,8 @@ struct ShaclResult {
     // For MinLength/MaxLength, bound is the parameter and length is absent
     // for a blank node, which cannot satisfy either string length constraint.
     std::optional<std::uint64_t> length = std::nullopt;
+    // An inverse path retains its shapes-graph blank term in path.
+    std::string inverse_predicate{};
 };
 
 using CardinalityViolation = ShaclResult;

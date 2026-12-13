@@ -13,11 +13,51 @@ The data and the named shapes graph are selected from one committed catalog.
 Neither archived graphs nor triples in the shapes graph can satisfy a data
 constraint. The supported subset includes IRI `sh:targetNode` and
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
-one IRI `sh:path`, and single `sh:minCount` / `sh:maxCount` bounds.
+one predicate IRI or [single inverse path](#single-inverse-paths), and single
+`sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
 64-bit unsigned integers. Optional shape types and label/comment annotations
 are also supported. At most 4,096 shape triples, 4,096 distinct
 (focus, property shape) checks and 1,024 bytes per shape term are allowed.
+
+### Single inverse paths
+
+A property shape may use an incoming predicate with the
+[SHACL inverse path](https://www.w3.org/TR/shacl/#property-path-inverse)
+form:
+
+    <urn:ManagerShape> sh:targetNode <urn:manager> ;
+        sh:property <urn:ReportsShape> .
+    <urn:ReportsShape> sh:path [ sh:inversePath <urn:reportsTo> ] ;
+        sh:minCount 2 .
+
+This shape counts subjects of triples that point to the focus through
+the chosen predicate in the selected data graph. A triple from the focus
+in the opposite direction does not count, and other graphs cannot
+supply values. A focus reached by an objects-of target can be a literal;
+blank nodes and IRIs can be the incoming subjects.
+
+The path node must be blank and its single triple must give one IRI
+operand. Sequence, nested inverse, alternatives and repetition are not
+supported. In a property-pair rule, an inverse path still compares against
+the separately declared outgoing comparison property. An inverse child
+does not grant an outgoing property permission in a closed parent shape.
+Existing value constraints and cardinality apply to the resulting value
+nodes. The selected graph and committed version stay pinned in read-only
+validation; opt-in write validation sees only the same transaction's
+staged graph and rejects the entire transaction on a violation or limit.
+
+Inverse results report the original blank RDF term in path and additionally
+name its stored IRI in inverse_predicate. Ordinary predicate-path report
+fields are unchanged. Across a validation, inverse paths consume at most
+200,000 matched edges and 16 MiB of returned subject tokens, including
+successful checks. Budget exhaustion is an error, not conformance.
+The compatibility C++ cardinality validator remains limited to its
+original predicate-path profile.
+
+The [pinned W3C inverse-path case](https://github.com/w3c/data-shapes/blob/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path/path-inverse-001.ttl)
+also agrees on the focus, inverse predicate, source shape and cardinality
+results when its explicit shapes are passed in the separate shapes graph.
 
 ### Verify a specific catalog version
 
@@ -99,7 +139,7 @@ are not supported.
 ### Node kinds
 
 Use [`sh:nodeKind`](https://www.w3.org/TR/shacl/#NodeKindConstraintComponent)
-to require a node-level focus or each value on an IRI property path to be
+to require a node-level focus or each value on a supported property path to be
 an IRI, a blank node, a literal, or one of the three pairwise combinations.
 A shape may specify at most one of `sh:IRI`, `sh:BlankNode`, `sh:Literal`,
 `sh:BlankNodeOrIRI`, `sh:BlankNodeOrLiteral` and `sh:IRIOrLiteral`.
@@ -330,7 +370,8 @@ to catch misspelled or unexpected fields in the selected graph:
 
 Node shapes may use one `xsd:boolean` and an optional RDF list of IRIs.
 `false` leaves the shape open. A declared simple `sh:path` is allowed
-even with no value constraints. `rdf:type` is not exempt automatically.
+even with no value constraints. An inverse path never authorizes an outgoing
+predicate. `rdf:type` is not exempt automatically.
 Incoming triples, unrelated subjects and other graphs are not checked by
 this rule. Literals have no outbound triples. This subset does not support
 closed property shapes or compound paths.
