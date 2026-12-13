@@ -134,6 +134,86 @@ python3 tests/lubm.py build/triplebit --jena-bin /path/to/apache-jena/bin --data
 
 [LUBM query definitions](https://swat.cse.lehigh.edu/projects/lubm/queries-sparql.txt)
 
+## Official UBA data: asserted LUBM queries
+
+This opt-in run uses the [Lehigh University UBA 1.7 generator](https://swat.cse.lehigh.edu/projects/lubm/),
+not the small LUBM-shaped fixture. It generates one and two universities
+with starting index and seed both zero. It checks the complete result bags
+for the published Q1, Q2, Q3 and Q14. The only query edits fix two missing
+IRI brackets and comma-separated SELECT variables in the source text.
+
+Apache Jena TDB2 5.4.0 loads the same frozen N-Triples as TripleBit and
+serves as a correctness oracle, not a timed competitor. At one university
+the bags must also match Lehigh's [published answers](https://swat.cse.lehigh.edu/projects/lubm/answers.htm)
+for all four queries. Q2 has no matches at either measured size, so it tests
+the empty result of a cyclic join, not the cost of emitting cyclic matches.
+The synthetic Q2 and Q9 fixtures below still cover positive cyclic matches.
+No ontology is loaded and no reasoning is applied. This is not a complete
+LUBM score or a BSBM result.
+
+Use the Jena 5.4.0 distribution verified with the SHA-512 already pinned in
+[CI](../.github/workflows/ci.yml). Use a Jena-compatible Java installation,
+Python 3 and a POSIX sort. Download the official inputs to a scratch
+directory; the driver checks their fixed SHA-256 digests before using them.
+It does not download or execute other tools from the network. Do not place
+the external archive or answer copies in the source tree.
+
+```sh
+set -e
+inputs=/path/to/scratch/lubm-uba-inputs
+mkdir -p "$inputs" /path/to/scratch/lubm-uba-work
+source_url=https://swat.cse.lehigh.edu/projects/lubm
+for file in uba1.7.zip queries-sparql.txt answers_query1.txt answers_query2.txt answers_query3.txt answers_query14.txt; do
+  curl -fLSs "$source_url/$file" -o "$inputs/$file"
+done
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target triplebit lubm_scale
+TMPDIR=/path/to/scratch/lubm-uba-work \
+  python3 tests/lubm_uba.py build/triplebit build/lubm_scale \
+  --inputs "$inputs" --jena-bin /path/to/apache-jena-5.4.0/bin \
+  --disk-mib 1 --samples 20
+```
+
+The driver gives each generated RDF/XML document a deterministic base URI
+on a temporary copy, so relative ontology header subjects keep separate
+identities without incorporating temporary paths. RIOT then converts
+the files to N-Triples and byte-sorts and deduplicates them. Both the unique
+triple count and the input SHA-256 must match the expected values;
+both readers open the same built snapshot and its SHA-256 must survive
+the measurements.
+
+The native sampler warms each open snapshot once, then measures full
+lexical result delivery with eager-first and disk-first orders. JSON
+records load and open times separately, p50/p95/p99, bytes and peak process
+RSS. Output printing and result checking are outside measured execution.
+Disk workspace is not the process RSS; warmed reads do not describe cold
+storage or concurrent workloads. The number of universities and exact
+input digest, not just the benchmark name, identify the dataset.
+
+### Sample: one CPU, two official generated scales
+
+This run used Linux x86-64 (AMD EPYC 9V45, one pinned logical CPU),
+GCC 14.2 Release, ext4, 20 warm samples in each mode order and a
+1 MiB configured disk workspace. The 100,573- and 230,129-triple
+snapshots were 5,951,341 and 13,535,847 bytes respectively. Ranges
+span the two mode orders, not confidence intervals.
+
+| Universities | Query | Rows | p95 ms, eager / disk | Peak MiB RSS, eager / disk |
+| ---: | :--- | ---: | ---: | ---: |
+| 1 | Q1 | 4 | 0.004 / 0.151–0.152 | 17.53–17.59 / 4.32–4.33 |
+| 1 | Q2 | 0 | 0.019–0.025 / 0.583–0.694 | 17.59 / 4.32–4.34 |
+| 1 | Q3 | 6 | 0.004 / 0.194–0.244 | 17.59 / 4.32–4.33 |
+| 1 | Q14 | 5,916 | 0.301–0.309 / 3.427–3.443 | 18.54–18.57 / 5.90–5.91 |
+| 2 | Q1 | 4 | 0.004 / 0.137–0.279 | 33.69 / 4.33–4.34 |
+| 2 | Q2 | 0 | 0.248–0.282 / 9.668–12.079 | 33.64–33.70 / 4.37–4.39 |
+| 2 | Q3 | 6 | 0.004–0.011 / 0.193–0.196 | 33.69 / 4.32 |
+| 2 | Q14 | 13,559 | 0.793–0.821 / 7.490–7.845 | 36.20–36.26 / 8.13–8.14 |
+
+The joins with fixed course or author (Q1/Q3) return only a few rows.
+Q14 shows the different trade-off for a much larger result: at two
+universities disk mode used less driver memory, with higher warm
+latency. Neither statement ranks engines or sets service expectations.
+
 ## Serial multi-predicate reads at two scales
 
 The native driver measures a repeated query on one opened snapshot, not repeated

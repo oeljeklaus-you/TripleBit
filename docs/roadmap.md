@@ -129,7 +129,10 @@ scan budget on a committed graph version in the CLI, C++ API, local HTTP, browse
 The [serial multi-predicate benchmark](benchmarks.md#serial-multi-predicate-reads-at-two-scales)
 extends small LUBM-shaped correctness to scalable skewed data, checking exact
 bags before comparing eager and disk reads within a workload. It does not
-replace a benchmark on generated LUBM/BSBM data or against another engine.
+replace a full benchmark or cross-engine timing. The [official UBA run](benchmarks.md#official-uba-data-asserted-lubm-queries)
+adds two generated scales for four asserted LUBM queries, verified against
+published answers and Jena TDB2. Full reasoning, BSBM and comparable
+cross-engine timings remain open.
 
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.

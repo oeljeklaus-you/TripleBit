@@ -65,7 +65,9 @@ P2 的[单图探索](graph-exploration.md#continue-exploration-on-one-committed-
 
 P2 [多谓词串行读基准](benchmarks.md#serial-multi-predicate-reads-at-two-scales)
 用可扩展的偏斜数据复现 LUBM 式查询，核对完整结果及重复行，再对照常驻内存和磁盘读。
-它不替代正式 LUBM/BSBM 数据或跨数据库比较。
+它不替代完整基准或跨数据库计时。[官方 UBA 数据](benchmarks.md#official-uba-data-asserted-lubm-queries)
+补了两档生成规模、四条显式 RDF 查询，并用官方答案及 Jena TDB2 对照；
+完整推理、BSBM 和跨引擎可比计时仍未验收。
 
 P2 新增[并发读写基线](benchmarks/p2-managed-contention.md)，对比单写者、多个写者同图和分图时的提交吞吐、冲突重试和点查长尾。这里只测嵌入式事务，未改持久发布；HTTP 排队、检查点压力和持续大负载另行验收。可选的[提交分阶段测量](benchmarks/p2-managed-write-phases.md)按 WAL 段数区间对照成功和冲突尝试的重放、同步、锁获取和发布开销。[同图准入对照](benchmarks/p2-managed-admission.md)直接测试实际的 [C++ 源码实验入口](../experiments/write_admission/README.md)，固定起始 WAL 段数和读到达率，把排队算入逻辑写延迟。队列支持同进程单图限额和等待取消，不默认安装，不改引擎和 HTTP 的默认行为。
 
