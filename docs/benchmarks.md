@@ -721,8 +721,8 @@ The JSON includes raw samples, cache-block-read counts, query text, binary
 and input hashes, and child peak RSS. Cache-block reads are not physical
 device reads; the graph workspace is not an RSS cap.
 
-On one Linux x86-64 CPU (AMD EPYC 9V45, ext4), two runs in opposite dataset
-size order produced the ranges below. Every pair is **constant / variable**,
+Before disk predicate prebinding, two runs on a single Linux x86-64 CPU
+(AMD EPYC 9V45, ext4) in opposite dataset size order produced these ranges. Every pair is **constant / variable**,
 and times are in milliseconds.
 
 | Triples | Predicate | Solutions | p50 ms | p95 ms | Scan opens | Records yielded by scans | Cache-block reads |
@@ -743,6 +743,36 @@ This isolates the cost of how a predicate enters one selective join. It is
 not a Jena performance comparison, a cold-cache test, or evidence about
 arbitrary SPARQL predicate discovery. CI runs the same bag checks at 256
 subjects without a timing threshold.
+
+
+### Disk predicate prebinding
+
+For an input-free group of at least two mandatory plain triple patterns, a
+single exact `sameTerm(?predicate, <iri>)` filter can now seed
+the disk join with an existing predicate dictionary entry. The ordinary
+filter still runs, and the bound column retains the dictionary term rather
+than the query literal spelling. Missing dictionary entries, multiple or
+compound filters, correlated inputs, OPTIONAL joins, and non-basic groups
+keep their prior path. A named graph uses its own dictionary and committed
+WAL. The optimization does not change eager execution or query syntax.
+
+The comparison below uses exactly the same variable-predicate query and
+checkpoint for both binaries, with the same CPU, ext4 and 1 MiB workspace as
+above. Each of two runs checks 30 alternating pairs after four warmup pairs;
+the second run reverses dataset size, predicate and starting binary. Jena
+checks the expected bag and both binaries match it on every measured
+execution. Timings are **previous / prebound**, in native milliseconds.
+
+| Triples | Predicate | Solutions | p50 ms | p95 ms | Scan opens | Cache-block reads |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 12,288 | hot | 256 | 13.91–14.40 / 2.42–2.51 | 14.89–15.64 / 3.08–3.53 | 257 / 257 | 769 / 5 |
+| 12,288 | rare | 17 | 14.01–15.24 / 0.91–1.15 | 14.88–18.61 / 1.00–1.38 | 257 / 18 | 769 / 2 |
+| 49,152 | hot | 1,024 | 76.04–77.00 / 11.62–11.63 | 84.20–107.00 / 15.63–16.36 | 1,025 / 1,025 | 3,073 / 17 |
+| 49,152 | rare | 68 | 76.29–76.80 / 4.16–4.42 | 85.30–97.30 / 5.05–5.31 | 1,025 / 69 | 3,073 / 3 |
+
+For the larger rare-predicate case, prebinding changes the probes from 1,025
+to 69 without changing the 68 results. The still-executed filter and
+projection are included in timing; these are not HTTP or disk-device speeds.
 
 ## Concurrent aggregate queries
 

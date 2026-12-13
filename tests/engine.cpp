@@ -4681,6 +4681,52 @@ void bounded_disk_range_guards() {
     std::cout << "Disk integer range precheck preserves bags, arithmetic and optional fallback\n";
 }
 
+void bounded_disk_predicate_filter() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "predicate-filter.tb";
+    const auto eager = build(R"(
+        <urn:a> <urn:group> <urn:chosen> .
+        <urn:b> <urn:group> <urn:chosen> .
+        <urn:c> <urn:group> <urn:chosen> .
+        <urn:a> <urn:p> <urn:out> .
+        <urn:b> <urn:\u0070> <urn:out> .
+        <urn:a> <urn:q> <urn:noise> .
+        <urn:c> <urn:q> <urn:noise> .
+        <urn:p> <urn:group> <urn:chosen> .
+        <urn:p> <urn:p> <urn:self> .
+    )");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const auto body = "?s <urn:group> <urn:chosen> . ?s ?edge ?out . ";
+    const auto query = parse(std::string("SELECT ?edge ?out { ") + body +
+        R"(FILTER(sameTerm(<urn:\u0070>, ?edge)) } ORDER BY ?out)");
+    // For a matched predicate, BOUND is always true. It deliberately keeps
+    // the control out of the single-filter optimization.
+    const auto control = parse(std::string("SELECT ?edge ?out { ") + body +
+        "FILTER(sameTerm(?edge, <urn:p>) && BOUND(?edge)) } ORDER BY ?out");
+    const Rows want{{"<urn:p>", "<urn:out>"}, {"<urn:p>", "<urn:out>"}, {"<urn:p>", "<urn:self>"}};
+    Rows observed, unpruned;
+    const auto optimized = disk.profile(query, [&](const auto& r) { observed.emplace_back(r.begin(), r.end()); });
+    const auto baseline = disk.profile(control, [&](const auto& r) { unpruned.emplace_back(r.begin(), r.end()); });
+    require(observed == want && unpruned == want && run(eager, query) == want &&
+            optimized.algebra.filter_index_bindings == 1 && baseline.algebra.filter_index_bindings == 0 &&
+            optimized.algebra.scans.rows < baseline.algebra.scans.rows,
+            "exact predicate prebinding keeps the projected term and multiplicity with less scan work");
+    const auto repeated = parse("SELECT ?edge ?out { ?edge <urn:group> <urn:chosen> . ?edge ?edge ?out . "
+                                "FILTER(sameTerm(?edge, <urn:p>)) }");
+    require(run(disk, repeated) == Rows{{"<urn:p>", "<urn:self>"}} &&
+            run(disk, repeated) == run(eager, repeated), "predicate bindings constrain repeated positions");
+    const auto absent = parse(std::string("SELECT ?out { ") + body + "FILTER(sameTerm(?edge, <urn:absent>)) }");
+    require(run(disk, absent).empty() && run(eager, absent).empty(), "missing predicate has no rows");
+    const auto optional = parse("SELECT ?s ?edge { VALUES ?s { <urn:a> <urn:c> } OPTIONAL { " +
+        std::string(body) + "FILTER(sameTerm(?edge, <urn:p>)) } } ORDER BY ?s");
+    const Rows left{{"<urn:a>", "<urn:p>"}, {"<urn:c>", ""}};
+    require(run(disk, optional) == left && run(eager, optional) == left,
+            "predicate filter leaves OPTIONAL's unbound fallback intact");
+    std::cout << "Disk exact predicate prebinding preserves RDF terms, bags and OPTIONAL fallback\n";
+}
+
 void bounded_writes() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -5966,6 +6012,7 @@ int main(int argc, char** argv) {
         lexical_aggregate_batches();
         disk_queries();
         bounded_disk_range_guards();
+        bounded_disk_predicate_filter();
         indexed_disk_posting_degree();
         bounded_builds();
         disk_distinct_aggregates();

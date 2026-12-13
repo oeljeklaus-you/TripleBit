@@ -2296,10 +2296,37 @@ def append_ground_graph(binary, root):
 
 
 
+def predicate_same_term(binary, root):
+    def call(*args, query=None):
+        return subprocess.run([binary, args[0], root, *args[1:]], input=query,
+                              text=True, capture_output=True, check=True, timeout=30)
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""INSERT DATA {
+      <urn:a> <urn:group> <urn:chosen> . <urn:a> <urn:p> <urn:default> .
+      GRAPH <urn:g> { <urn:a> <urn:group> <urn:chosen> . <urn:a> <urn:q> <urn:noise> . }
+      GRAPH <urn:other> { <urn:a> <urn:group> <urn:chosen> . <urn:a> <urn:p> <urn:other> . }
+    }""")
+    call("dataset-checkpoint", "--memory-mib", "1")
+    call("dataset-update", "-", query="INSERT DATA { GRAPH <urn:g> { <urn:a> <urn:p> <urn:wal> } }")
+    head = (root / "HEAD").read_bytes()
+    query = """SELECT ?g ?edge ?value { GRAPH ?g {
+        ?s <urn:group> <urn:chosen> . ?s ?edge ?value .
+        FILTER(sameTerm(?edge, <urn:p>))
+    } } ORDER BY ?g"""
+    expected = "<urn:g>\t<urn:p>\t<urn:wal>\n<urn:other>\t<urn:p>\t<urn:other>\n"
+    assert call("dataset-query", "-", query=query).stdout == expected
+    profiled = call("dataset-profile", "-", "--graph-memory-mib", "1", query=query)
+    assert profiled.stdout == expected and "filter_index_bindings=2 " in profiled.stderr, profiled
+    assert (root / "HEAD").read_bytes() == head
+    print("Managed disk predicate prebinding preserves graph scope, WAL visibility and HEAD")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
+        predicate_same_term(binary, Path(temp) / "predicate-filter")
         append_ground_graph(binary, Path(temp) / "ground-append")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")

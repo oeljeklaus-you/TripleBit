@@ -602,6 +602,17 @@ public:
             return emit(visible);
         };
         if (apply_filters && !source.correlation) {
+            if (source.graph.on_disk() && row.empty()) {
+                if (const auto constraint = required_predicate_filter(group)) {
+                    check();
+                    if (const auto term = id(source, constraint->second)) {
+                        Binding seed(memory_);
+                        seed.try_emplace(constraint->first, name(source, term));
+                        if (profile_) ++profile_->algebra.filter_index_bindings;
+                        return walk(source, group, 0, seed, finish, single_optional, early, range_filters);
+                    }
+                }
+            }
             const auto probe = filter_probe(source.graph, group);
             if (probe && !bound(row, probe->variable)) {
                 Binding seed(row, memory_);
@@ -1075,6 +1086,29 @@ private:
         return std::all_of(pattern.steps.begin(), pattern.steps.end(), [](const auto& step) {
             return step.kind == Query::Step::Kind::Triple && !step.has_path();
         });
+    }
+
+    // One deterministic exact IRI constraint on a mandatory predicate.
+    // Keep the FILTER and return the dictionary spelling of the binding.
+    // Do not seed rows around additional operators or filters.
+    static std::optional<std::pair<std::string_view, std::string_view>>
+    required_predicate_filter(const Query::Group& group) {
+        if (group.has_anonymous || group.steps.size() < 2 || group.filters.size() != 1) return {};
+        const auto& filter = group.filters.front();
+        if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
+            filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) return {};
+        const auto& a = filter.args[0].term;
+        const auto& b = filter.args[1].term;
+        if (a.variable == b.variable) return {};
+        const auto& variable = a.variable ? a.text : b.text;
+        const auto& constant = a.variable ? b.text : a.text;
+        if (rdf_value(constant).kind != RdfKind::Iri || !plain_triples(group)) return {};
+        const auto in_predicate = std::any_of(group.steps.begin(), group.steps.end(), [&](const auto& step) {
+            const auto& term = step.pattern.predicate;
+            return term.variable && term.text == variable;
+        });
+        if (!in_predicate) return {};
+        return std::pair<std::string_view, std::string_view>{variable, constant};
     }
 
     static std::size_t required_language_filter_boundary(const Query::Group& group) {
