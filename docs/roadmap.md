@@ -126,6 +126,11 @@ P4 [multi-hop neighborhood discovery](graph-exploration.md#multi-hop-neighborhoo
 returns first-witness RDF edges with their hop distances and one shared
 scan budget on a committed graph version in the CLI, C++ API, local HTTP, browser workbench and Python/Java SDKs.
 
+The [serial multi-predicate benchmark](benchmarks.md#serial-multi-predicate-reads-at-two-scales)
+extends small LUBM-shaped correctness to scalable skewed data, checking exact
+bags before comparing eager and disk reads within a workload. It does not
+replace a benchmark on generated LUBM/BSBM data or against another engine.
+
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.
 It measures rather than changes the existing durable publication path. HTTP

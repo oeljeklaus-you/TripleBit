@@ -85,6 +85,12 @@ if(BUILD_TESTING)
     add_test(NAME embedded_graph_write_admission COMMAND triplebit_embedded_admission)
     set_tests_properties(embedded_graph_write_admission PROPERTIES TIMEOUT 60)
     if(Python3_Interpreter_FOUND)
+        add_executable(lubm_scale tests/lubm_scale.cpp)
+        target_link_libraries(lubm_scale PRIVATE triplebit_core)
+        add_test(NAME lubm_scale_correctness
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/lubm_scale.py"
+                         "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:lubm_scale>" --smoke)
+        set_tests_properties(lubm_scale_correctness PROPERTIES TIMEOUT 120)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

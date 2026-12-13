@@ -134,6 +134,63 @@ python3 tests/lubm.py build/triplebit --jena-bin /path/to/apache-jena/bin --data
 
 [LUBM query definitions](https://swat.cse.lehigh.edu/projects/lubm/queries-sparql.txt)
 
+## Serial multi-predicate reads at two scales
+
+The native driver measures a repeated query on one opened snapshot, not repeated
+CLI startup or HTTP. It builds a deterministic, skewed synthetic dataset based
+on the LUBM Q1, Q2 and Q9 shapes, including a hot course, nonmatching links and
+a duplicate input assertion. It also checks Q9 projected multiplicity with and
+without DISTINCT. The data are asserted triples in one graph, not official LUBM
+generator output and not an OWL entailment or BSBM result.
+
+```sh
+make all build/lubm_scale
+python3 tests/lubm_scale.py build/triplebit build/lubm_scale \
+  --departments 16 --students-per-department 128 --samples 100 --disk-mib 1
+python3 tests/lubm_scale.py build/triplebit build/lubm_scale \
+  --departments 32 --students-per-department 256 --samples 100 --disk-mib 1
+```
+
+Each scale builds one snapshot, measures both mode orders on that exact file,
+and checks the file hash after each order. For every sample the runner checks
+the complete SELECT bag against the first run, and the
+harness then checks that bag against the fixture answers. Append
+`--jena-bin /path/to/apache-jena/bin` to verify the same bags in Jena TDB2;
+Jena is an optional correctness oracle, not timed here. Use `--smoke` for
+a quick correctness run.
+
+JSON includes input/snapshot bytes and SHA-256, build duration, the
+separate snapshot-open duration, peak native-driver RSS, and nearest-rank
+p50/p95/p99 in nanoseconds. The first query warms each open store. The timed
+region includes serial execution and copying full lexical bindings, but
+excludes parsing, sorting the parity check, opening the store, and output.
+Linux RSS is the executable's VmHWM; on macOS it uses getrusage. The explicit
+disk workspace is not a process RSS ceiling. Small sample counts make the
+highest percentile a maximum; runner results are not capacity or latency
+promises. The benchmark doesn't flush OS caches, exercise concurrent writes,
+or measure cold-storage or remote-service latency. Set `TMPDIR` to an
+existing directory on the filesystem you want to measure; the OS default
+temporary directory may be memory-backed.
+
+### Example: warm reads on ext4
+
+On one Linux x86-64 cloud CPU (GCC 14.2, CMake Release), we ran the two
+sizes above with a 1 MiB disk workspace and 20 warm samples per shape and
+mode order. Ranges are the two observed orders on each identical snapshot,
+not confidence bounds. The larger snapshot was 2,219,310 bytes; all five
+larger result bags also matched Jena 5.4.0 on the same asserted input.
+
+| Triples | Shape | Result rows | p95 ms, eager / disk | Peak MiB RSS, eager / disk |
+| ---: | :--- | ---: | ---: | ---: |
+| 15,013 | Q2 | 1,312 | 6.96–7.62 / 176.36–180.65 | 6.39–6.44 / 5.16–5.21 |
+| 15,013 | Q9 | 512 | 10.74–16.09 / 362.57–477.86 | 5.95–5.98 / 4.70–4.77 |
+| 58,697 | Q2 | 5,280 | 22.10–24.46 / 1150.85–1510.57 | 11.84–11.86 / 7.45–7.55 |
+| 58,697 | Q9 | 2,048 | 21.84–45.74 / 902.95–1410.54 | 10.18 / 5.67 |
+
+For these repeated multi-predicate queries, eager execution traded a higher
+RSS for much lower warm latency. This is a baseline for inspecting the disk
+join path, not an optimization result or a case for changing the default.
+
 ## Bounded disk queries
 
 ```sh

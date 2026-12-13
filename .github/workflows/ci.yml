@@ -218,6 +218,7 @@ jobs:
           tar -xzf "$archive"
           cd "$GITHUB_WORKSPACE"
           python3 tests/lubm.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
+          python3 tests/lubm_scale.py build/triplebit build/lubm_scale --smoke --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/rdf_semantics.py build/triplebit --jena-bin "$RUNNER_TEMP/apache-jena-5.4.0/bin"
           python3 tests/w3c_updates.py build/triplebit_tests build/w3c-rdf-tests/sparql/sparql11 --riot "$RUNNER_TEMP/apache-jena-5.4.0/bin/riot"
           suite=build/w3c-rdf-tests/sparql/sparql11/bindings

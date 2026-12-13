@@ -85,3 +85,8 @@ $(BUILD)/s3_read: $(OBJECTS) $(BUILD)/tests/s3_read.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 -include $(BUILD)/tests/s3_read.d
+
+$(BUILD)/lubm_scale: $(OBJECTS) $(BUILD)/tests/lubm_scale.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+-include $(BUILD)/tests/lubm_scale.d
