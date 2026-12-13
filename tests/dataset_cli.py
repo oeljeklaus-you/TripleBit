@@ -1228,6 +1228,121 @@ def shacl_property_pairs(binary, root):
     print("SHACL property pair reports agree across eager/disk readers and charge both sides of checks")
 
 
+def shacl_property_order(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    live = ("<urn:live>", "<urn:order-rules>")
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+        INSERT DATA {
+          GRAPH <urn:live> {
+            <urn:item> <urn:lo> 9007199254740992, 9007199254740993;
+                <urn:hi> 9007199254740992.0, 9007199254740993.0 .
+            <urn:incomparable> <urn:lo> <urn:iri>, "NaN"^^xsd:double; <urn:hi> 2 .
+            <urn:missing-right> <urn:lo> "one" .
+            <urn:missing-left> <urn:hi> 2 .
+            <urn:date> <urn:lo> "2026-01-02T02:00:00+02:00"^^xsd:dateTime;
+                <urn:hi> "2026-01-02T00:00:00Z"^^xsd:dateTime,
+                         "2026-01-02T01:00:00Z"^^xsd:dateTime .
+            <urn:text> <urn:lo> "ar"; <urn:hi> "az" .
+            <urn:inverse> <urn:hi> 2 .
+            <urn:source> <urn:incoming> <urn:inverse> .
+          }
+          GRAPH <urn:unrelated> { <urn:missing-right> <urn:hi> 0 . }
+          GRAPH <urn:order-rules> {
+            <urn:strict> sh:targetNode <urn:item>, <urn:incomparable>, <urn:missing-right>,
+                <urn:missing-left>, <urn:date>, <urn:text>;
+                sh:path <urn:lo>; sh:lessThan <urn:hi> .
+            <urn:inclusive> sh:targetNode <urn:item>, <urn:date>;
+                sh:path <urn:lo>; sh:lessThanOrEquals <urn:hi> .
+            <urn:self> sh:targetNode <urn:missing-left>; sh:path <urn:hi>;
+                sh:lessThan <urn:hi>; sh:lessThanOrEquals <urn:hi> .
+            <urn:inverse-rule> sh:targetNode <urn:inverse>;
+                sh:path _:incoming; sh:lessThan <urn:hi> .
+            _:incoming sh:inversePath <urn:incoming> .
+          }
+          GRAPH <urn:guard> { <urn:entry> <urn:lo> 1; <urn:hi> 2 . }
+          GRAPH <urn:guard-rules> {
+            <urn:entry-rule> sh:targetNode <urn:entry>;
+                sh:path <urn:lo>; sh:lessThan <urn:hi> .
+          }
+        }
+    """)
+    eager = json.loads(call("dataset-validate", *live, code=3).stdout)
+    assert eager == json.loads(call("dataset-validate", *live, "--graph-memory-mib", "8", code=3).stdout)
+    xsd = "http://www.w3.org/2001/XMLSchema#"
+    def typed(lexical, datatype):
+        return f'"{lexical}"^^<{xsd}{datatype}>'
+    i0, i1 = (typed(n, "integer") for n in ("9007199254740992", "9007199254740993"))
+    d0, d1 = (typed(n, "decimal") for n in ("9007199254740992.0", "9007199254740993.0"))
+    two = typed("2", "integer")
+    rows = {(r["shape"], r["focus"], r["constraint"], r["value"], r["comparison_value"])
+            for r in eager["results"]}
+    assert not eager["conforms"] and len(rows) == len(eager["results"]) == 9, eager
+    assert rows == {
+        ("<urn:strict>", "<urn:item>", "lessThan", i0, d0),
+        ("<urn:strict>", "<urn:item>", "lessThan", i1, d0),
+        ("<urn:strict>", "<urn:item>", "lessThan", i1, d1),
+        ("<urn:inclusive>", "<urn:item>", "lessThanOrEquals", i1, d0),
+        ("<urn:strict>", "<urn:incomparable>", "lessThan", "<urn:iri>", two),
+        ("<urn:strict>", "<urn:incomparable>", "lessThan", typed("NaN", "double"), two),
+        ("<urn:strict>", "<urn:date>", "lessThan", typed("2026-01-02T02:00:00+02:00", "dateTime"),
+         typed("2026-01-02T00:00:00Z", "dateTime")),
+        ("<urn:self>", "<urn:missing-left>", "lessThan", two, two),
+        ("<urn:inverse-rule>", "<urn:inverse>", "lessThan", "<urn:source>", two),
+    }, eager
+    assert all(r["expected"] == "<urn:hi>" for r in eager["results"])
+    inverse = next(r for r in eager["results"] if r["shape"] == "<urn:inverse-rule>")
+    assert inverse["inverse_predicate"] == "<urn:incoming>"
+
+    for rule, error in (("sh:path <urn:lo>; sh:lessThan 3", "comparison property IRI"),
+                        ("sh:lessThanOrEquals <urn:hi>", "require a property shape")):
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH <urn:bad> {{ <urn:r> {rule} }} }}")
+        rejected = call("dataset-validate", "<urn:live>", "<urn:bad>", code=1)
+        assert not rejected.stdout and error in rejected.stderr
+        call("dataset-update", "-", body="DROP GRAPH <urn:bad>")
+
+    guard = ("<urn:guard>", "<urn:guard-rules>")
+    head = (root / "HEAD").read_bytes()
+    data = call("dataset-export", "nquads").stdout
+    rejected = call("dataset-update", "-", "--validate", *guard, code=3, body="""
+        INSERT DATA { GRAPH <urn:guard> { <urn:entry> <urn:lo> 3 }
+                      GRAPH <urn:unpublished> { <urn:a> <urn:b> <urn:c> } }""")
+    assert not rejected.stdout and json.loads(rejected.stderr)["results"][0]["comparison_value"] == two
+    assert (root / "HEAD").read_bytes() == head
+    assert call("dataset-export", "nquads").stdout == data
+    assert json.loads(call("dataset-validate", *guard).stdout) == {"conforms": True, "results": []}
+    call("dataset-update", "-", "--validate", *guard, body="INSERT DATA { GRAPH <urn:guard> { <urn:entry> <urn:lo> 0 } }")
+    assert (root / "HEAD").read_bytes() != head
+
+    # Every focus conforms, but both retained terms and each comparison's two
+    # operands must be charged. 128 x 4 x 32 KiB consumes exactly 16 MiB.
+    low, high = ('"' + c * (32768 - 2) + '"' for c in "az")
+    nodes = " ".join(f"<urn:ordered:{i}>" for i in range(128))
+    cap = ("<urn:bulk>", "<urn:guard-rules>")
+    call("dataset-update", "-", body=f"""
+        INSERT {{ GRAPH <urn:bulk> {{ <urn:entry> <urn:has> ?s . ?s <urn:lo> {low}; <urn:hi> {high} }} }}
+        WHERE {{ VALUES ?s {{ {nodes} }} }};
+        INSERT DATA {{ GRAPH <urn:guard-rules> {{
+            <urn:r> sh:targetObjectsOf <urn:has>; sh:path <urn:lo>; sh:lessThan <urn:hi> . }} }}
+    """)
+    assert json.loads(call("dataset-validate", *cap).stdout) == {"conforms": True, "results": []}
+    head = (root / "HEAD").read_bytes()
+    too_much = call("dataset-update", "-", "--validate", *cap, code=1, body=f"""
+        INSERT DATA {{ GRAPH <urn:bulk> {{
+            <urn:entry> <urn:has> <urn:new> . <urn:new> <urn:lo> {low}; <urn:hi> {high} . }} }}""")
+    assert not too_much.stdout and "property pair checks exceed the supported byte budget" in too_much.stderr
+    assert (root / "HEAD").read_bytes() == head
+    print("SHACL ordering reports each failing property pair and preserves precision, graph scope, guarded rollback and byte bounds")
+
+
 def shacl_literal_targets(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
 
@@ -1940,6 +2055,7 @@ if __name__ == "__main__":
         shacl_closed_shapes(binary, Path(temp) / "closed-rules")
         shacl_numeric_ranges(binary, Path(temp) / "numeric-rules")
         shacl_property_pairs(binary, Path(temp) / "property-pairs")
+        shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")

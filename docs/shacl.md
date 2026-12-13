@@ -338,9 +338,37 @@ shared term as `value` and the comparison property's IRI as `expected`.
 
 Read-only validation and opt-in guarded commits both count the work on
 conforming inputs, with a cumulative 16 MiB RDF term budget and the
-shared bound on value checks. Ordering comparisons between properties
-(`sh:lessThan`, `sh:lessThanOrEquals`) is not supported
-by this feature.
+shared bound on value checks.
+
+### Property ordering
+
+On a property shape, use [`sh:lessThan` or `sh:lessThanOrEquals`](https://www.w3.org/TR/shacl/#LessThanConstraintComponent)
+to compare two fields on the same focus. For example, every start date
+must precede every end date:
+
+```turtle
+ex:ScheduleCheck sh:targetSubjectsOf ex:start ;
+    sh:path ex:start ; sh:lessThan ex:end .
+```
+
+The right operand is a property IRI, not a constant. Both sides come
+from the selected data graph. When either side is missing, no pair is
+compared; add `sh:minCount` to require either field. Comparisons use
+the engine's SPARQL ordering for comparable numeric values, strings,
+booleans, and same-type dates or date-times with compatible timezone
+presence. Integer and decimal comparisons are exact. Values of
+incompatible types, unsupported orderings and unordered NaN do not
+satisfy the constraint. This is not a general SHACL or custom datatype
+validator.
+
+Each failing pair reports the left value in `value`, the right value
+in `comparison_value`, and the right property in `expected`, without
+turning RDF values into strings or changing their lexical form. The
+shared 16 MiB property-pair budget charges retained terms and both
+operands of every attempted comparison, including successful comparisons.
+Exceeding the byte, work or report budget fails validation rather than
+returning a partial result. Read-only checks and opt-in guarded commits
+use the same rules; a rejected guard publishes no changes.
 
 ### Numeric ranges
 

@@ -460,7 +460,7 @@ struct ShaclResult {
     enum class Kind {
         MinCount, MaxCount, Datatype, Class, NodeKind, In, HasValue, MinLength, MaxLength,
         LanguageIn, UniqueLang, Pattern, Closed, MinInclusive, MaxInclusive, MinExclusive, MaxExclusive,
-        Equals, Disjoint
+        Equals, Disjoint, LessThan, LessThanOrEquals
     };
     std::string source_shape, focus_node, path;
     std::uint64_t count = 0, bound = 0;
@@ -471,7 +471,7 @@ struct ShaclResult {
     // Pattern carries the pattern literal in expected.
     // Closed carries the undeclared predicate in path and its object in value.
     // Inclusive/exclusive numeric limits carry the original limit literal in expected.
-    // Equals/Disjoint carry the comparison property IRI in expected.
+    // Property pair rules carry the comparison property IRI in expected.
     // Other value constraints also carry the offending term in value.
     std::string value, expected;
     // For MinLength/MaxLength, bound is the parameter and length is absent
@@ -479,6 +479,8 @@ struct ShaclResult {
     std::optional<std::uint64_t> length = std::nullopt;
     // An inverse path retains its shapes-graph blank term in path.
     std::string inverse_predicate{};
+    // Ordering rules identify the other RDF value in each failing pair.
+    std::string comparison_value{};
 };
 
 using CardinalityViolation = ShaclResult;

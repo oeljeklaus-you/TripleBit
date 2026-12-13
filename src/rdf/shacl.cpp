@@ -101,15 +101,18 @@ struct Shape {
     std::optional<bool> unique_language, closed;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
-    TermSet required_values, equal_paths, disjoint_paths;
+    TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths;
     std::vector<NumericBound> numeric_bounds;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
+
+    bool orders_values() const { return !strict_order_paths.empty() || !inclusive_order_paths.empty(); }
 
     bool constrains_values() const {
         return !datatype.empty() || !classes.empty() || allowed_node_kinds || !in_list.empty() ||
                !required_values.empty() || min_length || max_length ||
                !language_list.empty() || unique_language.value_or(false) || !pattern.empty() ||
-               closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() || !disjoint_paths.empty();
+               closed.value_or(false) || !numeric_bounds.empty() || !equal_paths.empty() ||
+               !disjoint_paths.empty() || orders_values();
     }
 };
 
@@ -353,6 +356,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (!iri(object)) shape_error("sh:equals and sh:disjoint require a comparison property IRI");
             auto& paths = key == "equals>" ? shape.equal_paths : shape.disjoint_paths;
             paths.emplace(object);
+        } else if (value_types && (key == "lessThan>" || key == "lessThanOrEquals>")) {
+            if (!iri(object)) shape_error("sh:lessThan and sh:lessThanOrEquals require a comparison property IRI");
+            auto& paths = key == "lessThan>" ? shape.strict_order_paths : shape.inclusive_order_paths;
+            paths.emplace(object);
         } else if (value_types && key == "datatype>") {
             if (!shape.datatype.empty() || !supported_datatype(object))
                 shape_error("sh:datatype requires one supported datatype IRI");
@@ -402,6 +409,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     });
     std::set<std::string_view> used_inverse_paths;
     for (auto& [id, shape] : result.rules) {
+        if (shape.orders_values() && shape.path.empty())
+            shape_error("sh:lessThan and sh:lessThanOrEquals require a property shape");
         if (shape.path.empty() || iri(shape.path)) continue;
         const auto definition = inverse_paths.find(shape.path);
         if (definition == inverse_paths.end() || cells.contains(shape.path) ||
@@ -603,28 +612,33 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {},
                                 std::optional<std::uint64_t> length = {},
-                                std::optional<std::string_view> result_path = {}) {
+                                std::optional<std::string_view> result_path = {},
+                                std::string_view comparison = {}) {
             const auto path = result_path.value_or(shape.path);
             // Check lengths before allocating copies of potentially large RDF values.
             const auto inverse = result_path ? std::string_view{} : std::string_view(shape.inverse_predicate);
             const std::size_t fixed = id.size() + node.size() + path.size() + inverse.size() + sizeof(ShaclResult);
             if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
-                expected.size() > report_budget - report_bytes - fixed - value.size())
+                expected.size() > report_budget - report_bytes - fixed - value.size() ||
+                comparison.size() > report_budget - report_bytes - fixed - value.size() - expected.size())
                 throw std::length_error("SHACL validation report exceeds the supported budget");
-            report_bytes += fixed + value.size() + expected.size();
+            report_bytes += fixed + value.size() + expected.size() + comparison.size();
             violations.push_back({id, node, std::string(path), count, bound, kind, std::string(value),
-                                  std::string(expected), length, std::string(inverse)});
+                                  std::string(expected), length, std::string(inverse), std::string(comparison)});
         };
         // Only retain matches to compiled terms, never arbitrary data values.
         // The views refer to immutable strings in the compiled rules.
         std::set<std::string_view, std::less<>> present;
-        const bool pair_rules = !shape.equal_paths.empty() || !shape.disjoint_paths.empty();
+        const bool pair_rules = !shape.equal_paths.empty() || !shape.disjoint_paths.empty() || shape.orders_values();
         TermSet value_terms;
-        const auto retain_pair_term = [&](TermSet& terms, std::string_view value) {
-            step();
+        const auto charge_pair_term = [&](std::string_view value) {
             if (value.size() > pair_bytes_budget - pair_bytes)
                 throw std::length_error("SHACL property pair checks exceed the supported byte budget");
             pair_bytes += value.size();
+        };
+        const auto retain_pair_term = [&](TermSet& terms, std::string_view value) {
+            step();
+            charge_pair_term(value);
             // Compare RDF term identity, including blank nodes in this data graph,
             // not SPARQL numeric/string value equality or any shape-graph label.
             const auto canonical = detail::canonical_term(value);
@@ -795,6 +809,28 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         };
         for (const auto& predicate : shape.equal_paths) compare_property(predicate, Kind::Equals);
         for (const auto& predicate : shape.disjoint_paths) compare_property(predicate, Kind::Disjoint);
+        const auto compare_order = [&](const std::string& predicate, Kind kind) {
+            step();
+            if (value_terms.empty()) return;
+            TermSet other_terms;
+            if (predicate != shape.path)
+                read_path(predicate, false, [&](std::string_view value) { retain_pair_term(other_terms, value); });
+            const auto& other = predicate == shape.path ? value_terms : other_terms;
+            const bool inclusive = kind == Kind::LessThanOrEquals;
+            for (const auto& value : value_terms) {
+                // Check every pair, even with a conforming first match.
+                for (const auto& limit : other) {
+                    step();
+                    charge_pair_term(value);
+                    charge_pair_term(limit);
+                    const auto order = detail::compare_values(value, limit, false, std::pmr::get_default_resource());
+                    if (!order || (*order != -1 && !(inclusive && *order == 0)))
+                        append(kind, 0, 0, value, predicate, {}, {}, limit);
+                }
+            }
+        };
+        for (const auto& predicate : shape.strict_order_paths) compare_order(predicate, Kind::LessThan);
+        for (const auto& predicate : shape.inclusive_order_paths) compare_order(predicate, Kind::LessThanOrEquals);
         for (const auto& [tag, occurrences] : language_counts) {
             if (occurrences > 1) append(Kind::UniqueLang, occurrences, 0, {}, tag);
         }
@@ -806,8 +842,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         }
     }
     std::sort(violations.begin(), violations.end(), [](const auto& a, const auto& b) {
-        return std::tie(a.source_shape, a.focus_node, a.path, a.kind, a.value, a.expected)
-             < std::tie(b.source_shape, b.focus_node, b.path, b.kind, b.value, b.expected);
+        return std::tie(a.source_shape, a.focus_node, a.path, a.kind, a.value, a.expected, a.comparison_value)
+             < std::tie(b.source_shape, b.focus_node, b.path, b.kind, b.value, b.expected, b.comparison_value);
     });
     return violations;
 }

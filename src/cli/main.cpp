@@ -823,6 +823,8 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
                 result.kind == Kind::MaxExclusive ? "maxExclusive" :
                 result.kind == Kind::Equals ? "equals" :
                 result.kind == Kind::Disjoint ? "disjoint" :
+                result.kind == Kind::LessThan ? "lessThan" :
+                result.kind == Kind::LessThanOrEquals ? "lessThanOrEquals" :
                 result.kind == Kind::LanguageIn ? "languageIn" :
                 result.kind == Kind::In ? "in" : result.kind == Kind::NodeKind ? "nodeKind" :
                 result.kind == Kind::Datatype ? "datatype" : "class";
@@ -830,6 +832,10 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
             json_string(out, result.value);
             out << ",\"expected\":";
             json_string(out, result.expected);
+            if (!result.comparison_value.empty()) {
+                out << ",\"comparison_value\":";
+                json_string(out, result.comparison_value);
+            }
         }
         out.put('}');
     }

@@ -158,6 +158,8 @@ properties and can reject guarded writes without imposing a default schema.
 for counts and amounts with exact integer/decimal comparisons.
 [Property-pair checks](shacl.md#property-pairs) report differing or shared RDF
 values on the same focus in the same data graph.
+[Property ordering](shacl.md#property-ordering) checks each pair and
+reports both RDF values for inconsistent dates or quantities.
 [Single inverse paths](shacl.md#single-inverse-paths) allow a property shape
 to validate incoming subjects in the selected RDF graph with bounded work.
 [Explicit literal targets](shacl.md#explicit-node-targets) retain the RDF
