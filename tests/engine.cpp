@@ -8,6 +8,7 @@
 #include "query/parallel/query_workers.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <latch>
 #include <array>
@@ -2905,10 +2906,12 @@ void managed_checkpoint_allows_concurrent_commits() {
         const bool fallback = double_wave && !no_locked_rebuild;
         unsigned retries = 0, restages = 0, deferrals = 0;
         std::string last_writer_head;
-        const auto append_wave = [&](const char* marker) {
+        std::atomic<unsigned> writer_progress{0};
+        const auto append_wave = [&](const char* marker, std::atomic<unsigned>* progress = nullptr) {
             for (unsigned i = 0; i < suffix; ++i) {
                 if (edit("", marker, i % 2 == 0 ? Store::Edit::Insert : Store::Edit::Delete) != 1)
                     return false;
+                if (progress) progress->fetch_add(1, std::memory_order_relaxed);
             }
             return true;
         };
@@ -2941,14 +2944,42 @@ void managed_checkpoint_allows_concurrent_commits() {
         auto writer = std::async(std::launch::async, [&] {
             if (!vacuum_busy(root)) return false;
             constexpr auto marker = "<urn:new> <urn:p> <urn:value> .";
-            if (!same_graph && edit("<urn:other>", marker) != 1) return false;
-            if (!append_wave(marker)) return false;
+            if (!same_graph) {
+                if (edit("<urn:other>", marker) != 1) return false;
+                writer_progress.fetch_add(1, std::memory_order_relaxed);
+            }
+            if (!append_wave(marker, &writer_progress)) return false;
             return DatasetStore::open_disk(root, 1024 * 1024).ask(query);
         });
-        const bool completed_while_staged = writer.wait_for(5s) == std::future_status::ready;
+        // The 257-commit wave can exceed five seconds on instrumented storage.
+        // Watch for a stalled writer, not total time spent making progress.
+        const auto hard_deadline = std::chrono::steady_clock::now() + 2min;
+        auto idle_deadline = std::chrono::steady_clock::now() + 5s;
+        auto observed = 0U;
+        bool completed_while_staged = false;
+        while (true) {
+            if (writer.wait_for(50ms) == std::future_status::ready) {
+                completed_while_staged = true;
+                break;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            const auto count = writer_progress.load(std::memory_order_relaxed);
+            if (count != observed) {
+                observed = count;
+                idle_deadline = now + 5s;
+            }
+            if (now >= idle_deadline || now >= hard_deadline) break;
+        }
         release.set_value();
-        require(writer.get() && completed_while_staged,
-                "a managed writer and reader finish before checkpoint publication");
+        if (!completed_while_staged) {
+            // Once the checkpoint is released for cleanup, a late writer may
+            // legitimately conflict; keep the earlier stalled-progress error.
+            writer.wait();
+            checkpoint.wait();
+            throw std::runtime_error("managed writer did not finish while checkpoint was staged (" +
+                                     std::to_string(observed) + " commits, suffix " + std::to_string(suffix) + ")");
+        }
+        require(writer.get(), "a managed writer and reader finish before checkpoint publication");
         const auto result = checkpoint.get();
         const auto& timing = result.timing;
         require(result.deferred == deferred && deferrals == static_cast<unsigned>(deferred) &&
@@ -3000,6 +3031,7 @@ void managed_checkpoint_allows_concurrent_commits() {
             require(!entry.path().filename().string().starts_with(".triplebit-"),
                     "retry and success both clean their temporary snapshots");
     }
+    std::cout << "Managed checkpoint progress watchdog preserves concurrent writer and reader assertions\n";
 }
 
 void managed_wal_only_compaction() {
