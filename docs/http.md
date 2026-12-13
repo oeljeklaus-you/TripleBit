@@ -143,6 +143,21 @@ successful probe returns 200 without restarting the process. Use
 or validate all RDF payloads. Standalone snapshot mode has no
 `/v1/ready` endpoint yet.
 
+### Scope eligible disk reads to the default graph
+
+For a managed dataset with many named graphs, add
+`--dataset-scope-default-reads` to `--dataset --dataset-disk-reads` to
+open only the default graph for simple SELECT and ASK over a plain triple
+conjunction, without dataset clauses or expressions. Each read acquires a
+new pin on one committed catalog, so later commits remain visible. Graph
+clauses, expression queries, ORDER BY, aggregates, explicit protocol
+selectors and graph-producing queries keep their existing paths.
+A missing default payload still fails the query; a missing unrelated
+payload does not block an eligible default-only read. Readiness still
+checks the complete catalog. No graph permissions, write behavior, or
+default mode changes. Not compatible with fixed-catalog mode or
+graph-scoped credentials. See the [paired loopback measurements](benchmarks/p2-default-disk-scope.md).
+
 ### Fixed-version managed reads
 
 After checking the restored catalog against its expected version, start a

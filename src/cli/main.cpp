@@ -1471,12 +1471,27 @@ struct ProtocolDataset {
     }
 };
 
+bool can_scope_default_read(const triplebit::Query& query) {
+    using Form = triplebit::Query::Form;
+    // Only the lowered, expression-free triple conjunction is known to access
+    // no named graphs. Expressions can reference GRAPH through EXISTS, even
+    // in projection or ordering; leave richer queries on the ordinary path.
+    return (query.form == Form::Select || query.form == Form::Ask) &&
+        !query.has_dataset_clause() && !query.group && !query.patterns.empty() &&
+        query.order.empty() && query.aggregates.empty() && query.group_by.empty() &&
+        query.having.empty() && query.select_expressions.empty() &&
+        query.group_expressions.empty() && !query.trailing_values;
+}
+
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
                      bool bounded_data_writes = false,
-                     std::optional<std::string_view> expected_version = {}) {
+                     std::optional<std::string_view> expected_version = {},
+                     bool scope_default_reads = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     if (expected_version && (!managed || bounded_data_writes || !options.graph_workspace))
         throw std::invalid_argument("fixed catalog version requires read-only managed disk queries");
+    if (scope_default_reads && (!managed || !options.graph_workspace || expected_version))
+        throw std::invalid_argument("default graph read scoping requires managed disk reads without a fixed catalog");
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
@@ -1534,6 +1549,11 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         } catch (const triplebit::StaleDatasetVersion&) {
                             throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
                         }
+                    } else if (scope_default_reads && can_scope_default_read(query)) {
+                        // Open this graph under the same committed catalog pin.
+                        // Acquire a new pin for every read; do not cache a view across a write.
+                        dataset.emplace(triplebit::DatasetStore::open_versioned_disk_graph(
+                            path, "", options.graph_workspace, {}, stop).first);
                     } else if (!dataset) {
                         dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
                     }
@@ -1599,9 +1619,12 @@ int main(int argc, char** argv) {
                 expected = argv[first + 1];
                 first += 2;
             }
+            const bool scope_default_reads = managed && argc > first &&
+                std::string_view(argv[first]) == "--scope-default-reads";
+            if (scope_default_reads) ++first;
             protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
                                                    MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes, expected);
+                            managed, bounded_data_writes, expected, scope_default_reads);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

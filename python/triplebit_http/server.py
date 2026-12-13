@@ -403,12 +403,15 @@ class Endpoint(HTTPServer):
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
-                 auth_audit=None, fixed_catalog_version=None):
+                 auth_audit=None, fixed_catalog_version=None, dataset_scope_default_reads=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
         self.fixed_catalog_version = fixed_catalog_version
+        validate_default_read_scope(dataset_scope_default_reads, dataset=dataset, disk=dataset_disk_reads,
+                                    fixed_catalog=fixed_catalog_version, auth_policy=auth_policy)
+        self.dataset_scope_default_reads = dataset_scope_default_reads
         validate_fixed_catalog_mode(fixed_catalog_version, dataset=dataset, disk=dataset_disk_reads,
                                     updates=updates,
                                     other_features=(evidence_indexes or evidence_filters or
@@ -900,6 +903,8 @@ class Endpoint(HTTPServer):
                     args.append("--bounded-data-writes")
                 if self.fixed_catalog_version is not None:
                     args.extend(("--expect-version", self.fixed_catalog_version))
+                if self.dataset_scope_default_reads:
+                    args.append("--scope-default-reads")
                 args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
@@ -954,6 +959,13 @@ class Endpoint(HTTPServer):
             pass
         child.stdout.close()
         child.wait()
+
+
+def validate_default_read_scope(enabled, *, dataset, disk, fixed_catalog, auth_policy):
+    if enabled and (not dataset or not disk or fixed_catalog is not None
+                    or (auth_policy is not None and auth_policy.graph_scoped)):
+        raise ValueError("default graph read scoping requires managed disk reads without "
+                         "fixed-catalog or graph-scoped credentials")
 
 
 def validate_fixed_catalog_mode(version, *, dataset, disk, updates, other_features, graph_scoped):
@@ -1784,6 +1796,8 @@ def main():
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
     parser.add_argument("--dataset-disk-reads", action="store_true",
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
+    parser.add_argument("--dataset-scope-default-reads", action="store_true",
+                        help="open only the default graph for eligible simple SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
@@ -1812,6 +1826,9 @@ def main():
         try:
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
+            validate_default_read_scope(args.dataset_scope_default_reads, dataset=args.dataset,
+                                        disk=args.dataset_disk_reads, fixed_catalog=args.fixed_catalog_version,
+                                        auth_policy=policy)
             check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
                                                            or args.evidence_filter or args.memory_explorer),
@@ -1835,7 +1852,8 @@ def main():
                                 args.memory_explorer_predicate, args.memory_explorer_mib,
                                 args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
                                 auth_audit=audit, dataset_bounded_data_writes=args.dataset_bounded_data_writes,
-                                fixed_catalog_version=args.fixed_catalog_version)
+                                fixed_catalog_version=args.fixed_catalog_version,
+                                dataset_scope_default_reads=args.dataset_scope_default_reads)
         except ValueError as error:
             if args.fixed_catalog_version is None:
                 raise

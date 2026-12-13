@@ -877,6 +877,49 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     assert (db / "HEAD").read_bytes() == head
     print("Explicit protocol dataset opens only the selected graphs in eager and disk modes")
 
+    from triplebit_http.server import Endpoint
+    for options in (dict(dataset=False, dataset_disk_reads=True),
+                    dict(dataset=True, dataset_disk_reads=False),
+                    dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version="test-token")):
+        try:
+            with Endpoint(binary, db, dataset_scope_default_reads=True, **options):
+                raise AssertionError("invalid fast-path mode started")
+        except ValueError as error:
+            assert "default graph read scoping requires managed disk reads" in str(error)
+
+    point = "SELECT ?s { ?s <urn:p> <urn:o> }"
+    named = "ASK { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } }"
+    nested = "ASK { FILTER EXISTS { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } } }"
+    from_graph = "ASK FROM <urn:noise> { <urn:unrelated> <urn:p> <urn:o> }"
+    with serving(binary, db, True, dataset=True, dataset_disk_reads=True,
+                 dataset_scope_default_reads=True, workers=2) as url:
+        client = Client(url)
+        assert client.query(point).rows == (("<urn:ordinary-default>",),)
+        assert client.query(named) and client.query(nested) and client.query(from_graph)
+        assert client.query(select, **explicit) == expected
+        with urlopen(url + "/v1/ready", timeout=5) as ready:
+            assert json.load(ready)["status"] == "ready"
+        with withhold(unrelated_payload, unrelated_wal):
+            try:
+                with urlopen(url + "/v1/ready", timeout=5):
+                    raise AssertionError("scoped reads must not weaken readiness")
+            except HTTPError as error:
+                with error:
+                    assert error.code == 503 and json.load(error)["reason"] == "metadata_unavailable"
+            assert client.query(point).rows == (("<urn:ordinary-default>",),)
+            assert client.query("ASK { <urn:ordinary-default> <urn:p> <urn:o> }")
+            assert not client.query("ASK { <urn:unrelated> <urn:p> <urn:o> }")
+            assert client.query(select, **explicit) == expected
+            for fallback in (named, nested, from_graph, select):
+                expect_error(lambda: client.query(fallback), 500, "engine_error")
+        with withhold(default_payload):
+            expect_error(lambda: client.query(point), 500, "engine_error")
+        assert (db / "HEAD").read_bytes() == head
+        client.update("INSERT DATA { <urn:fresh-default> <urn:p> <urn:o> }")
+        assert client.query("ASK { <urn:fresh-default> <urn:p> <urn:o> }")
+        assert client.query(named)
+    print("Opt-in default disk reads skip unrelated graph payloads, preserve fallback and see later commits")
+
 
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table

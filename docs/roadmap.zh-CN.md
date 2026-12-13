@@ -57,6 +57,8 @@ P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可�
 
 P3 补了[单图完整性检查](operations.md#managed-datasets)：核验所选图的快照、索引和 WAL，不打开其他图的数据；可指定目录版本。恢复验收仍须查整库。也可[只刷新单图的优化器统计](operations.md#managed-datasets)，不更新目录或 RDF 数据。
 
+P2 的[可选默认图磁盘直读](http.md#scope-eligible-disk-reads-to-the-default-graph)让托管 HTTP 的简单 SELECT／ASK 不打开无关命名图。每次读取重新获取提交版本，复杂查询维持原路径；默认关闭，不改变写入或授权。
+
 P2 的[托管查询诊断](query-language.md#query-a-managed-dataset)现在对照内存模式下单三元组索引扫描的候选行上界和实际输出。仅统计真正执行的扫描，不估算 JOIN，不改计划、HTTP 或存储默认行为。
 
 P2 的[单图探索](graph-exploration.md#continue-exploration-on-one-committed-dataset)仅打开所选图的索引和 WAL，仍校验整个提交版本。[回环对照样本](benchmarks/p2-single-graph-exploration.md)逐条比较了结果并测量了耗时。

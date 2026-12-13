@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Managed HTTP disk reads can optionally open just the default graph for
+  simple SELECT/ASK. Complex and explicitly scoped requests retain their
+  existing execution paths; the option is off by default.
+
 - Managed eager `dataset-profile` reports candidate-row upper bounds beside
   actual output counts for reached single-triple indexed scans. Query results,
   optimizer decisions, disk profiling and HTTP execution remain unchanged.
