@@ -107,6 +107,11 @@ whole-dataset verification. [Scoped planner statistics refresh](operations.md#ma
 updates just one graph's estimates without changing the catalog version. The same
 scoping and optional version check can isolate a graph's triple and WAL counts.
 
+P2 [managed eager query profiling](query-language.md#query-a-managed-dataset)
+now compares actual outputs with per-binding index candidate bounds at
+reached single-triple scans. It does not estimate joins or change HTTP
+execution, planning or default storage modes.
+
 P2's [versioned single-graph exploration](graph-exploration.md#continue-exploration-on-one-committed-dataset)
 avoids opening other graphs' indexes and WAL without relaxing the
 catalog-version check. A [paired loopback sample](benchmarks/p2-single-graph-exploration.md)

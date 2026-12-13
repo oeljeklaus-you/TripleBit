@@ -146,13 +146,30 @@ def checked(binary, root):
     assert run("dataset-profile", "data", "-", "--threads", "2", "--timeout-ms", "5000",
                data=cross_graph, diagnostics=("scope=managed-dataset", "actual_strategy=algebra",
                    "output_rows=1", "algebra_scan_rows=", "graph_operator_details=available",
-                   "algebra_operator_estimates=unavailable", "query_elapsed_ns=",
-                   "operator_node=1 parent=0 access_path=indexed-scan estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
+                   "algebra_operator_estimates=indexed-scans-only", "query_elapsed_ns=",
+                   "operator_node=1 parent=0 access_path=indexed-scan estimated_rows=1 input_rows=1 actual_rows=1 elapsed_ns=",
                    "operator_node=2 parent=0 access_path=named-graph estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
-                   "operator_node=3 parent=2 access_path=indexed-scan estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=",
+                   "operator_node=3 parent=2 access_path=indexed-scan estimated_rows=1 input_rows=1 actual_rows=1 elapsed_ns=",
+                   "estimate_kind=scan-candidate-upper-bound",
                    "operator_node=4 parent=0 access_path=named-graph estimated_rows=unavailable input_rows=1 actual_rows=1 elapsed_ns=")) == "<urn:x>\t<urn:z>\n"
     assert run("dataset-profile", "data", "-", data=cross_graph + " LIMIT 0",
-               diagnostics=("output_rows=0", "input_rows=0 actual_rows=0 elapsed_ns=0")) == ""
+               diagnostics=("output_rows=0", "algebra_operator_estimates=unavailable",
+                            "estimated_rows=unavailable input_rows=0 actual_rows=0 elapsed_ns=0")) == ""
+    # Each input binding contributes separately, including duplicate inputs.
+    # The absent predicate contributes zero, and equality removes both candidates.
+    repeated = "SELECT ?same WHERE { VALUES ?p { <urn:p> <urn:absent> <urn:p> } ?same ?p ?same }"
+    assert run("dataset-query", "data", "-", data=repeated) == ""
+    assert run("dataset-profile", "data", "-", data=repeated,
+               diagnostics=("access_path=values estimated_rows=unavailable input_rows=1 actual_rows=3",
+                            "access_path=indexed-scan estimated_rows=2 input_rows=3 actual_rows=0",
+                            "estimate_kind=scan-candidate-upper-bound")) == ""
+    missing = "ASK { GRAPH <urn:g> { <urn:absent> <urn:label> ?value } }"
+    assert run("dataset-profile", "data", "-", data=missing,
+               diagnostics=("access_path=indexed-scan estimated_rows=0 input_rows=1 actual_rows=0",)) == "false\n"
+    assert run("dataset-profile", "data", "-", "--graph-memory-mib", "64", data=cross_graph,
+               diagnostics=("algebra_operator_estimates=unavailable", "graph_operator_details=unavailable")) == "<urn:x>\t<urn:z>\n"
+    assert (root / "data" / "HEAD").read_bytes() == before_plan
+    print("Managed PROFILE separates eager scan candidate bounds from actual binding counts")
     assert run("dataset-profile", "data", "-", data="ASK { GRAPH <urn:empty> { ?s ?p ?o } }",
                diagnostics=("output_rows=0", "input_rows=1 actual_rows=0 elapsed_ns=")) == "false\n"
     assert run("dataset-profile", "data", "-", data=cross_graph.replace(

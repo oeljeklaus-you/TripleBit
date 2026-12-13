@@ -57,6 +57,8 @@ P1 的[托管 RDF 导出](sparql-conformance.md#bounded-managed-rdf-export)可�
 
 P3 补了[单图完整性检查](operations.md#managed-datasets)：核验所选图的快照、索引和 WAL，不打开其他图的数据；可指定目录版本。恢复验收仍须查整库。也可[只刷新单图的优化器统计](operations.md#managed-datasets)，不更新目录或 RDF 数据。
 
+P2 的[托管查询诊断](query-language.md#query-a-managed-dataset)现在对照内存模式下单三元组索引扫描的候选行上界和实际输出。仅统计真正执行的扫描，不估算 JOIN，不改计划、HTTP 或存储默认行为。
+
 P2 的[单图探索](graph-exploration.md#continue-exploration-on-one-committed-dataset)仅打开所选图的索引和 WAL，仍校验整个提交版本。[回环对照样本](benchmarks/p2-single-graph-exploration.md)逐条比较了结果并测量了耗时。
 
 P2 新增[并发读写基线](benchmarks/p2-managed-contention.md)，对比单写者、多个写者同图和分图时的提交吞吐、冲突重试和点查长尾。这里只测嵌入式事务，未改持久发布；HTTP 排队、检查点压力和持续大负载另行验收。可选的[提交分阶段测量](benchmarks/p2-managed-write-phases.md)按 WAL 段数区间对照成功和冲突尝试的重放、同步、锁获取和发布开销。[同图准入对照](benchmarks/p2-managed-admission.md)直接测试实际的 [C++ 源码实验入口](../experiments/write_admission/README.md)，固定起始 WAL 段数和读到达率，把排队算入逻辑写延迟。队列支持同进程单图限额和等待取消，不默认安装，不改引擎和 HTTP 的默认行为。

@@ -216,9 +216,13 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
         for (std::size_t i = 0; i < profile.operators.size(); ++i) {
             const auto& node = profile.operators[i];
             out << "operator_node=" << i + 1 << " parent=" << node.parent
-                << " access_path=" << node.access_path << " estimated_rows=unavailable"
-                << " input_rows=" << node.input_rows << " actual_rows=" << node.output_rows
-                << " elapsed_ns=" << node.elapsed_ns << '\n';
+                << " access_path=" << node.access_path << " estimated_rows=";
+            if (node.scan_candidate_upper_bound) out << *node.scan_candidate_upper_bound;
+            else out << "unavailable";
+            out << " input_rows=" << node.input_rows << " actual_rows=" << node.output_rows
+                << " elapsed_ns=" << node.elapsed_ns;
+            if (node.scan_candidate_upper_bound) out << " estimate_kind=scan-candidate-upper-bound";
+            out << '\n';
         }
         if (query.form == triplebit::Query::Form::Describe) {
             const auto print_spill = [&](std::string_view prefix, const auto& spill) {
@@ -2234,7 +2238,11 @@ int main(int argc, char** argv) {
                             if (managed) {
                                 std::cerr << "scope=managed-dataset query_executed=true\n";
                                 if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
-                                    std::cerr << "algebra_operator_estimates=unavailable graph_operator_details="
+                                    const auto has_estimates = std::any_of(profile.operators.begin(), profile.operators.end(),
+                                        [](const auto& node) { return node.scan_candidate_upper_bound.has_value(); });
+                                    std::cerr << "algebra_operator_estimates="
+                                              << (has_estimates ? "indexed-scans-only" : "unavailable")
+                                              << " graph_operator_details="
                                               << (profile.operators.empty() ? "unavailable" : "available")
                                               << " projection_operator_details=unavailable\n";
                                 } else {

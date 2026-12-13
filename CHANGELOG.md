@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Managed eager `dataset-profile` reports candidate-row upper bounds beside
+  actual output counts for reached single-triple indexed scans. Query results,
+  optimizer decisions, disk profiling and HTTP execution remain unchanged.
+
 ## 0.10.0
 
 - Optionally serve local managed SPARQL SELECT/ASK at one explicitly

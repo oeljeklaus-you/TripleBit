@@ -249,6 +249,9 @@ struct QueryProfile {
         std::string_view access_path;  // Static operator label.
         std::size_t parent = 0;  // One-based diagnostic node ID; zero denotes the root.
         std::uint64_t input_rows = 0, output_rows = 0, elapsed_ns = 0;
+        // Sum of the eager index candidate bounds for reached simple scans, before
+        // repeated-variable equality, downstream algebra or early termination.
+        std::optional<std::uint64_t> scan_candidate_upper_bound = std::nullopt;
     };
     AlgebraProfile algebra;
     std::vector<OperatorProfile> operators;

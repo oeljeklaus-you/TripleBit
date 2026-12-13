@@ -733,12 +733,20 @@ The profile additionally emits numbered graph-pattern nodes with parent ID,
 input bindings, output bindings and elapsed nanoseconds. A node's elapsed
 time includes work in its nested graph pattern but excludes the continuation
 after yielding a row, so do not sum parent and child times. Scans grouped
-into one basic graph pattern count as one node. Standalone profile and
-HTTP query execution do not opt into these measurements. Per-node estimates,
-projection and aggregate node detail, subquery internals, and specialized
-count-scan node detail are not reported. Use the phase timing and aggregate
-counters for these cases. Snapshot overrides and forced join strategies are
-not supported.
+into one basic graph pattern count as one node.
+
+For a reached single-triple indexed scan in the eager algebra profile,
+`estimated_rows` sums index candidate upper bounds across the actual input
+bindings. A bound term missing from the graph contributes zero. The
+`estimate_kind=scan-candidate-upper-bound` label distinguishes this from a
+predicted output cardinality: unbound repeated variables, an early LIMIT,
+or other constraints can yield fewer `actual_rows`. The reported time
+includes collecting this diagnostic. An unreached operator has an unavailable
+estimate, not zero. Join, path and projection estimates, operator internals
+for aggregates/subqueries/count scans, and detailed bounded/disk operator traces
+are not reported. EXPLAIN does not run the query or produce these enhanced
+estimates. Standalone profile and HTTP execution do not opt into them.
+Snapshot overrides and forced join strategies are not supported.
 
 Run `triplebit dataset-analyze data` to collect optional planner statistics
 from committed triples, including WAL changes. It reads one graph at a time

@@ -526,6 +526,15 @@ public:
     }
     ~OperatorSample() { pause(); }
 
+    void estimate_scan(const Graph& graph, const Triple& values, bool missing_term = false) {
+        if (!output_) return;
+        // Do not open another cursor or collect any estimates on ordinary queries.
+        const auto candidates = missing_term ? 0 : graph.estimate(values[0], values[1], values[2]);
+        auto& total = output_->scan_candidate_upper_bound;
+        const auto previous = total.value_or(0);
+        total = previous + std::min(candidates, std::numeric_limits<std::uint64_t>::max() - previous);
+    }
+
     void yield() {
         if (output_) ++output_->output_rows;
         pause();
@@ -654,15 +663,20 @@ private:
         return text;
     }
 
-    bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit) {
+    bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit,
+              OperatorSample& sample) {
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
         Triple values{};
         for (std::size_t i = 0; i < terms.size(); ++i) {
             if (const auto term = resolve(*terms[i], row, source.correlation)) {
                 values[i] = id(source, *term);
-                if (values[i] == 0) return false;
+                if (values[i] == 0) {
+                    sample.estimate_scan(source.graph, values, true);
+                    return false;
+                }
             }
         }
+        sample.estimate_scan(source.graph, values);
         Graph::Cursor cursor;
         cursor.reset(source.graph, values, false, scan_stats());
         Triple triple;
@@ -1022,7 +1036,7 @@ private:
                 }
             }
             auto work = clock_.measure(step.has_path() ? Phase::Path : Phase::Scan);
-            return step.has_path() ? path(source, step, row, proceed) : scan(source, step.pattern, row, proceed);
+            return step.has_path() ? path(source, step, row, proceed) : scan(source, step.pattern, row, proceed, sample);
         }
         if (step.kind == Query::Step::Kind::Graph) {
             auto work = clock_.measure(Phase::Graph);

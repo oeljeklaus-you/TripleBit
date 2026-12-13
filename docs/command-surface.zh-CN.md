@@ -34,7 +34,7 @@
 | `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | 可选每图工作区的磁盘读取；Turtle 可用 `--graph DEFAULT` 或 `--graph <绝对 IRI>` 显式导出单图，并用 `--expect-version <版本>` 固定目录版本。整个数据集导出时，N-Quads 不表示空图，TriG 保留空图。 |
 | `dataset-query` | `triplebit dataset-query data query.rq` | 默认在内存打开托管数据集；可用 `--graph-memory-mib <N>` 启用磁盘索引读取。SELECT 可用 `--format csv` 或 `tsv`；SELECT/ASK 可用 `json` 或 `xml`。 |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | 在同一已提交代次上生成计划，不执行 SPARQL 查询；计划写 stdout。 |
-| `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr。 |
+| `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr；内存模式已执行的单三元组索引扫描另报候选行上界。 |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 可用 `--validate` 对提交做 SHACL 子集校验。 |
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | 单脚本内显式 BEGIN、文件式 SPARQL 更新和暂存查询、COMMIT 或 ROLLBACK；提交前校验脚本结束。 也支持[按图直接写入，可核对本地目录版本并输出提交回执](operations.md#concurrent-managed-graph-edits)。 |
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 |
@@ -74,7 +74,7 @@
 | 图管理和增删改查 | CLI、C++ 和 HTTP/SDK 可执行 SELECT/ASK/CONSTRUCT/出边 DESCRIBE。托管图 CREATE/CLEAR/DROP/ADD/COPY/MOVE/LOAD 及 INSERT/DELETE/MODIFY 用 `dataset-update` 或 C++ `DatasetStore::Transaction::apply_sparql()`。用 `dataset-list` 列图，`dataset-info` 查看计数，`dataset-verify` 校验已提交图。 | LOAD 通过解析器映射，CLI 须显式绑定本地来源，不任意下载远端内容；已测范围见 [SPARQL 一致性](sparql-conformance.md)。 |
 | 事务与运维 | C++ 的 `Store::begin()`、`DatasetStore::begin()` 可查看暂存数据并提交或回滚。HTTP/Python 一次更新请求对应一笔事务，例如 `client.update("INSERT DATA { <urn:s> <urn:p> <urn:o> }")`。 | 托管 CLI 事务脚本支持暂存查询；HTTP/Python 暂无跨请求事务、备份恢复和健康接口。托管 CLI 的计划和剖析命令不能混用单快照参数。 |
 | 导入导出 | 原生 N-Triples 建库；托管 CLI 导出 Turtle/N-Quads/TriG；安装 RDF 扩展后可导入本地 TriG/N-Quads 数据集或 N-Triples/Turtle/RDF/XML/JSON-LD 图。见[导入说明](query-language.md#import-rdf-documents)。托管 Graph Store 提供 HTTP 图读写。 | HTTP SELECT 默认 TSV，也可通过 Accept 请求标准 JSON、XML 或有损 CSV；ASK 支持 JSON/XML，图查询返回 N-Triples。Graph Store 上传支持 N-Triples 和若干扩展解析格式，不等同完整协议一致性或原生批量 RDF 导入。 |
-| 查询控制 | 快照 CLI 有 `explain`/`profile`，托管 CLI 有 `dataset-explain`/`dataset-profile`，C++ 有 `Dataset::explain()`/`profile()`。本地 HTTP 可查看、取消在途 SPARQL 读及获取指标，Python 用 `client.list_queries()` 和 `client.cancel("my_query")`。 | 不支持撤销已提交的写。托管 PROFILE 为图模式节点提供访问路径、实际行数和耗时；逐节点估算及投影、聚合等仍使用阶段与合计诊断。HTTP 提供状态和稳定编码，如 403 `read_only`、415 `content_type`、409 `query_cancelled`。 |
+| 查询控制 | 快照 CLI 有 `explain`/`profile`，托管 CLI 有 `dataset-explain`/`dataset-profile`，C++ 有 `Dataset::explain()`/`profile()`。本地 HTTP 可查看、取消在途 SPARQL 读及获取指标，Python 用 `client.list_queries()` 和 `client.cancel("my_query")`。 | 不支持撤销已提交的写。托管内存 PROFILE 为图模式节点提供访问路径、实际行数和耗时，并为已执行的单三元组索引扫描提供候选行上界；不估算 JOIN、投影或聚合。HTTP 提供状态和稳定编码，如 403 `read_only`、415 `content_type`、409 `query_cancelled`。 |
 | 图质量与 AI | CLI 和 C++ 已有全文、向量、混合检索及 SPARQL 属性路径的端点匹配。 | 提交时 SHACL 校验、返回原始边的最短路径和工作台待 S5/S6；同代次持久化检索和 Python/HTTP 证据检索待 S4/A1。此关卡不做 Cypher、集群和通用 OWL 推理。 |
 
 运行 `python3 tests/command_surface.py build/triplebit`。有 Python 3 时 CTest
