@@ -4825,6 +4825,59 @@ void large_wal_batch() {
     require(Store::verify(path) == 1800, "checkpoint streamed WAL batch");
 }
 
+void indexed_disk_posting_degree() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    constexpr std::size_t budget = 128 * 1024;
+    const std::string data =
+        "<urn:a> <urn:p> <urn:x> .\n<urn:a> <urn:p> <urn:y> .\n<urn:a> <urn:r> <urn:x> .\n"
+        "<urn:b> <urn:q> <urn:x> .\n<urn:c> <urn:q> <urn:y> .\n<urn:y> <urn:q> <urn:a> .\n";
+    const auto expected = build(data);
+    const auto ordinary = temp.path / "ordinary.tb";
+    const auto bulk = temp.path / "bulk.tb";
+    expected.save(ordinary);
+    std::istringstream source(data);
+    require(Store::build_snapshot(source, bulk, budget) == 6, "posting fixture bulk build");
+    const auto check_clean = [&](const auto& path, const Store& eager, bool changed) {
+        const auto disk = Store::open_disk(path, budget);
+        const auto check = [&](const char* text, std::uint64_t count) {
+            const auto query = parse(text);
+            require(run(disk, query) == run(eager, query), "posting exact probe preserves eager RDF results");
+            const auto stats = disk.profile(query, [](const auto&) {});
+            require(stats.output_rows == count && stats.plan.patterns[0].estimated_rows == count,
+                    "exact disk degree agrees with the result for one bound endpoint");
+        };
+        check("SELECT ?o { <urn:a> <urn:p> ?o }", changed ? 1 : 2);
+        check("SELECT ?o { <urn:a> <urn:q> ?o }", changed ? 1 : 0);
+        check("SELECT ?o { <urn:x> <urn:q> ?o }", 0);
+        check("SELECT ?s { ?s <urn:p> <urn:x> }", changed ? 0 : 1);
+        check("SELECT ?s { ?s <urn:q> <urn:x> }", 1);
+        check("SELECT ?s { ?s <urn:r> <urn:y> }", 0);
+        check("SELECT ?s { ?s <urn:p> <urn:a> }", 0);
+        const auto unbound = parse("SELECT * { <urn:a> ?p ?o }");
+        require(run(disk, unbound) == run(eager, unbound), "predicate-unbound posting interval remains intact");
+    };
+    check_clean(ordinary, expected, false);
+    check_clean(bulk, expected, false);
+    std::istringstream remove("<urn:a> <urn:p> <urn:x> .");
+    std::istringstream insert("<urn:a> <urn:q> <urn:y> .");
+    auto edit = Store::begin_disk(bulk, budget);
+    edit.apply(remove, Store::Edit::Delete);
+    edit.apply(insert, Store::Edit::Insert);
+    edit.commit();
+    const auto changed = Store::open(bulk);
+    const auto pinned = Store::open_disk(bulk, budget);
+    for (const auto text : {"SELECT ?o { <urn:a> <urn:p> ?o }", "SELECT ?o { <urn:a> <urn:q> ?o }",
+                            "SELECT ?s { ?s <urn:q> <urn:y> }", "SELECT ?s { ?s <urn:p> <urn:x> }"}) {
+        const auto query = parse(text);
+        require(run(pinned, query) == run(changed, query), "posting exact probe preserves overlay results");
+    }
+    Store::checkpoint(bulk, budget);
+    require(Store::verify(bulk) == 6, "checkpointed posting indexes fully verify");
+    check_clean(bulk, changed, true);
+    std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";
+}
+
 void bounded_builds() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -5855,6 +5908,7 @@ int main(int argc, char** argv) {
         numeric_aggregate_batches();
         lexical_aggregate_batches();
         disk_queries();
+        indexed_disk_posting_degree();
         bounded_builds();
         disk_distinct_aggregates();
         fitted_chunks();

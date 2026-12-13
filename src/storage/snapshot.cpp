@@ -2528,11 +2528,18 @@ std::pair<std::uint64_t, std::uint64_t> Graph::Disk::postings(bool incoming, Id 
 
 std::uint64_t Graph::Disk::degree(bool incoming, Id id, Id predicate) const {
     const auto table = incoming ? Incoming : Outgoing;
-    const auto [first, last] = postings(incoming, id);
-    const auto index = lower(table, first, last, 1, predicate);
-    if (index == last) return 0;
-    const auto entry = record(table, index);
-    return entry[1] == predicate ? entry[2] : 0;
+    // All indexed writers emit one record per (endpoint, predicate) in
+    // lexicographic order. A known predicate needs one exact probe, not the
+    // endpoint's full posting interval followed by a second search.
+    std::uint64_t first = 0, last = count(table);
+    while (first < last) {
+        const auto middle = first + (last - first) / 2;
+        const auto entry = record(table, middle);
+        if (entry[0] == id && entry[1] == predicate) return entry[2];
+        if (entry[0] < id || (entry[0] == id && entry[1] < predicate)) first = middle + 1;
+        else last = middle;
+    }
+    return 0;
 }
 
 Graph::Disk::Record Graph::Disk::bucket(Id predicate) const {

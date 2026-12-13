@@ -191,6 +191,33 @@ For these repeated multi-predicate queries, eager execution traded a higher
 RSS for much lower warm latency. This is a baseline for inspecting the disk
 join path, not an optimization result or a case for changing the default.
 
+### Exact disk posting probes
+
+When an endpoint and predicate are both known, the disk reader can search
+the existing sorted (endpoint, predicate) key directly. This removes the
+two searches for an endpoint's full posting range; scans without a known
+predicate still use that range. The index format, workspace and defaults
+are unchanged.
+
+On the same 58,697-triple fixture, compare the prior reader at
+commit 3e9d98191a10e16941a5e88bec2e47588e2679a3 with the single-probe reader.
+Both opened the same ext4 snapshot on one Linux x86-64 CPU, with a 1 MiB
+disk workspace and CMake Release. Each run warmed once, then measured
+20 native reads; the order was prior/new/new/prior. Full result bags
+matched the independent fixture on every round. A separate Linux build
+with a link-time pread counter measured read calls from the start of a
+query to result delivery, including index and result-term lookup but
+excluding snapshot open. Counts are system calls, not physical disk reads.
+
+| Shape (result rows) | Read calls, prior → new | Warm p95 ms, prior → new (ranges of two runs) |
+| :--- | ---: | :--- |
+| Q1 (192) | 35,755 → 18,758 | 11.94–15.21 → 6.82–7.43 |
+| Q2 (5,280) | 2,531,142 → 1,271,683 | 948.02–1148.76 → 591.29–926.86 |
+| Q9 (2,048) | 2,338,904 → 1,160,209 | 858.87–1044.83 → 580.64–620.60 |
+
+These are warm native observations for one synthetic snapshot. They are not
+cold-storage, HTTP, competing-engine, or production comparisons.
+
 ## Bounded disk queries
 
 ```sh
