@@ -127,6 +127,15 @@ Jena rejects the malformed query; TripleBit exposes that rejection as a
 stable HTTP 400 error. This is a semantic comparison, not a claim that
 the Jena CLI exposes the same HTTP status or media negotiation.
 
+The same Linux fixture also connects Jena's actual `rsparql` and `rupdate`
+clients to the loopback endpoint. It checks ordered SELECT bindings (including
+duplicates and an unbound column), forced POST ASK in both managed read modes,
+and a rejected update that leaves the catalog and RDF unchanged. For the
+disposable write-enabled service it accepts one ground named-graph insert:
+a restarted disk-backed reader sees it only in that graph, and an independent
+CLI export verifies that no other quads changed. The check does not require a
+new server option, and is not a shared-deployment or federation test.
+
 ## Bounded managed RDF export
 
 [The native CLI regression](../tests/bounded_dataset_export.py) compares eager

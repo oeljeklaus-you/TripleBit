@@ -67,6 +67,49 @@ def result(payload, fmt):
     return parsed.vars, parsed.bindings
 
 
+def check_remote_client(binary, jena, db, tmp, oracle):
+    """Use Jena's real SPARQL Protocol clients, not our HTTP request builder."""
+    base = "https://example.org/interop/"
+    marker = f'<{base}remote> <{base}status> "confirmed"'
+    insert = tmp / "remote-insert.ru"
+    insert.write_text(f"INSERT DATA {{ GRAPH <{GRAPH}> {{ {marker} }} }}\n", encoding="utf-8")
+    before = set(checked(binary, "dataset-export", db, "nquads").splitlines())
+    head = checked(binary, "dataset-verify", db, "--with-version")
+    expected_quad = f"{marker} <{GRAPH}> .".encode("utf-8")
+    assert expected_quad not in before
+
+    def remote(url, query, *, force_post=False):
+        source = tmp / "remote-query.rq"
+        source.write_text(query, encoding="utf-8")
+        post = ("--post",) if force_post else ()
+        return result(checked(jena / "rsparql", "--service", url + "/v1/sparql",
+                              "--query", source, "--results=JSON", *post), "json")
+
+    def update_command(url):
+        return jena / "rupdate", "--service", url + "/v1/sparql", "--update", insert
+
+    for disk in (False, True):
+        with serving(binary, db, False, dataset=True, dataset_disk_reads=disk) as url:
+            assert remote(url, SELECT) == oracle
+            assert remote(url, f"ASK {{ GRAPH <{GRAPH}> {{ <{base}c> ?p ?o }} }}",
+                          force_post=True) is True
+            assert remote(url, f"ASK {{ <{base}c> ?p ?o }}", force_post=True) is False
+            denied = subprocess.run(update_command(url), capture_output=True, timeout=45)
+            assert denied.returncode != 0 and b"403" in denied.stderr, (disk, denied)
+        assert checked(binary, "dataset-verify", db, "--with-version") == head
+        assert set(checked(binary, "dataset-export", db, "nquads").splitlines()) == before
+
+    with serving(binary, db, True, dataset=True) as url:
+        checked(*update_command(url))
+    assert checked(binary, "dataset-verify", db, "--with-version") != head
+    assert set(checked(binary, "dataset-export", db, "nquads",
+                       "--graph-memory-mib", "1").splitlines()) == before | {expected_quad}
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        assert remote(url, f"ASK {{ GRAPH <{GRAPH}> {{ {marker} }} }}", force_post=True) is True
+        assert remote(url, f"ASK {{ {marker} }}", force_post=True) is False
+    print("Jena remote clients preserve bindings and write scope; exact named update survives reopen")
+
+
 def check(binary, jena, tmp):
     source = tmp / "dataset.trig"
     source.write_text(DATASET, encoding="utf-8")
@@ -127,6 +170,8 @@ def check(binary, jena, tmp):
         else:
             raise AssertionError("invalid SPARQL was accepted")
         print("Jena rejects malformed syntax; TripleBit rejects it with HTTP 400 invalid_sparql")
+
+    check_remote_client(binary, jena, db, tmp, result(jena_query(SELECT, "JSON"), "json"))
 
 
 if __name__ == "__main__":
