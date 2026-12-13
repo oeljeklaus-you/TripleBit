@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
 from urllib.parse import quote, urlencode, urlsplit
@@ -3421,6 +3421,97 @@ def metrics_test(binary, directory):
     print("Service latency, request/error, workspace/RSS, spill and WAL metrics passed")
 
 
+def protocol_worker_stage_metrics(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    db = directory / "stage-dataset"
+    subprocess.run([binary, "dataset-create", db], check=True, timeout=15)
+    writer_entered, reads_queued, release = Event(), Event(), Event()
+
+    class HeldEndpoint(Endpoint):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            submit = self._engines.submit
+            reads = 0
+            observe_lock = Lock()
+
+            def observe(func, *params):
+                nonlocal reads
+                job = submit(func, *params)
+                if func == self._dispatch and not params[0]:
+                    # Both read requests are now admitted to the real executor.
+                    with observe_lock:
+                        reads += 1
+                        if reads == 2:
+                            reads_queued.set()
+                return job
+
+            self._engines.submit = observe
+
+        def _execute(self, update, body, output, control):
+            if update and body.startswith(b"# staged-test"):
+                writer_entered.set()
+                assert release.wait(8), "test writer was never released"
+            return super()._execute(update, body, output, control)
+
+    def scrape(url):
+        with urlopen(url + "/v1/metrics", timeout=4) as response:
+            raw = response.read().decode("ascii")
+        assert all(secret not in raw for secret in ("queue-sensitive", "urn:phase-secret", "stage-dataset"))
+        return {sample: float(value) for line in raw.splitlines()
+                if not line.startswith("#") for sample, value in [line.split()]}
+
+    def samples(stats, stage, sample, operation):
+        return stats[f'triplebit_protocol_worker_{stage}_seconds_{sample}{{operation="{operation}"}}']
+
+    with serving(binary, db, True, HeldEndpoint, dataset=True, workers=1, queue_size=2) as url:
+        client = Client(url)
+        with ThreadPoolExecutor(max_workers=3) as callers:
+            writer = callers.submit(client.update, "# staged-test\nINSERT DATA { <urn:phase-secret> <urn:p> <urn:o> }")
+            try:
+                assert writer_entered.wait(4), "managed writer did not start"
+                reader = callers.submit(client.query, "ASK { <urn:phase-secret> <urn:p> <urn:o> }",
+                                        query_id="queue-sensitive")
+                cancelled = callers.submit(client.query, "ASK {}", query_id="queue-sensitive-cancelled")
+                assert reads_queued.wait(4), "reads did not enter the worker queue"
+                assert {row.state for row in client.list_queries()} == {"queued"}
+                expect_error(lambda: client.query("ASK {}"), 503, "busy")
+                client.cancel("queue-sensitive-cancelled")
+                before = scrape(url)
+                for operation in ("read", "update"):
+                    for stage in ("queue", "duration"):
+                        assert samples(before, stage, "count", operation) == 0
+                # Hold both intervals open long enough to land outside the
+                # 25 ms bucket regardless of the relative start ordering.
+                time.sleep(0.08)
+            finally:
+                release.set()
+            writer.result(timeout=8)
+            assert reader.result(timeout=8) is True
+            expect_error(lambda: cancelled.result(timeout=8), 409, "query_cancelled")
+        stats = scrape(url)
+        for operation in ("read", "update"):
+            for stage in ("queue", "duration"):
+                assert samples(stats, stage, "count", operation) == 1
+                assert samples(stats, stage, "sum", operation) >= 0
+                prefix = f"triplebit_protocol_worker_{stage}_seconds_bucket"
+                buckets = [v for k, v in stats.items() if k.startswith(f'{prefix}{{operation="{operation}",')]
+                assert buckets == sorted(buckets) and buckets[-1] == 1
+        assert samples(stats, "queue", "sum", "read") >= 0.05
+        assert samples(stats, "duration", "sum", "update") >= 0.05
+        assert stats['triplebit_protocol_worker_queue_seconds_bucket{operation="read",le="0.025"}'] == 0
+        assert stats['triplebit_protocol_worker_duration_seconds_bucket{operation="update",le="0.025"}'] == 0
+        # Native parse failure counts as a worker call, but not a write.
+        expect_error(lambda: client.query("SELECT {"), 400, "invalid_sparql")
+        after = scrape(url)
+        for stage in ("queue", "duration"):
+            assert samples(after, stage, "count", "read") == 2
+            assert samples(after, stage, "count", "update") == 1
+        assert stats["triplebit_rejected_connections_total"] == 1
+    print("Protocol-worker queue and duration histograms separate staged read and update service time")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -3441,6 +3532,7 @@ if __name__ == "__main__":
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
+        protocol_worker_stage_metrics(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))
         resident_engine(args.binary.resolve(), Path(temp))
         client_cancellation(args.binary.resolve(), Path(temp))

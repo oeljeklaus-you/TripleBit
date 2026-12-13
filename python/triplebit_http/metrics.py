@@ -8,26 +8,56 @@ import sys
 import time
 
 
-class Metrics:
+class _Histogram:
     bounds = (0.001, 0.005, 0.025, 0.1, 0.5, 1, 5, 30)
 
+    def __init__(self):
+        self.count = 0
+        self.total = 0.0
+        self.buckets = [0] * len(self.bounds)
+
+    def observe(self, elapsed):
+        self.count += 1
+        self.total += elapsed
+        for i, bound in enumerate(self.bounds):
+            self.buckets[i] += elapsed <= bound
+
+    def samples(self, prefix, operation=None):
+        # The only labels supplied here are the server-owned read/update enums.
+        labels = "" if operation is None else f'operation="{operation}"'
+        suffix = "" if not labels else "{" + labels + "}"
+        bucket_labels = "" if not labels else labels + ","
+        for bound, count in zip(self.bounds, self.buckets):
+            yield f'{prefix}_bucket{{{bucket_labels}le="{bound}"}} {count}'
+        yield f'{prefix}_bucket{{{bucket_labels}le="+Inf"}} {self.count}'
+        yield f"{prefix}_sum{suffix} {self.total}"
+        yield f"{prefix}_count{suffix} {self.count}"
+
+
+class Metrics:
     def __init__(self):
         self._lock = Lock()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
         self.child_peak = 0
         self.rejected_connections = 0
-        self.duration = 0.0
+        self.request_duration = _Histogram()
+        self.worker_queue = {operation: _Histogram() for operation in ("read", "update")}
+        self.worker_duration = {operation: _Histogram() for operation in ("read", "update")}
         self.memory_requests = Counter()
-        self.buckets = [0] * len(self.bounds)
 
     def record(self, elapsed, status):
         with self._lock:
             self.requests += 1
             self.errors += status >= 400
-            self.duration += elapsed
-            for i, bound in enumerate(self.bounds):
-                self.buckets[i] += elapsed <= bound
+            self.request_duration.observe(elapsed)
+
+    def protocol_worker_stats(self, update, queued, duration):
+        operation = "update" if update else "read"
+        # A scrape sees both observations for a finished worker invocation.
+        with self._lock:
+            self.worker_queue[operation].observe(queued)
+            self.worker_duration[operation].observe(duration)
 
     def reject_connection(self):
         with self._lock:
@@ -79,10 +109,12 @@ class Metrics:
             lines.extend([f"# TYPE triplebit_{name} {kind}", f"triplebit_{name} {value}"])
         prefix = "triplebit_request_duration_seconds"
         lines.append(f"# TYPE {prefix} histogram")
-        for bound, count in zip(self.bounds, self.buckets):
-            lines.append(f'{prefix}_bucket{{le="{bound}"}} {count}')
-        lines.extend([f'{prefix}_bucket{{le="+Inf"}} {self.requests}', f"{prefix}_sum {self.duration}",
-                      f"{prefix}_count {self.requests}"])
+        lines.extend(self.request_duration.samples(prefix))
+        for stage, histograms in (("queue", self.worker_queue), ("duration", self.worker_duration)):
+            prefix = f"triplebit_protocol_worker_{stage}_seconds"
+            lines.append(f"# TYPE {prefix} histogram")
+            for operation, histogram in histograms.items():
+                lines.extend(histogram.samples(prefix, operation))
         # Fixed label values only; never attach paths, terms, graph names or version tokens.
         memory = memory or {"state": "disabled", "budget": 0, "helpers": {}, "builds": {}, "retirements": {}}
         mem = "triplebit_memory_explorer"

@@ -607,7 +607,8 @@ class Endpoint(HTTPServer):
                 self._queries[query_id] = control
         try:
             pool = self._write_engine if update and self._write_engine is not None else self._engines
-            return pool.submit(self._dispatch, update, body, output, control, scoped).result()
+            queued_at = time.monotonic()
+            return pool.submit(self._dispatch, update, body, output, control, scoped, queued_at).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -863,7 +864,7 @@ class Endpoint(HTTPServer):
                 queries.append({"id": query_id, "state": state, "elapsed_ms": elapsed_ms})
             return queries
 
-    def _dispatch(self, update, body, output, control, scoped):
+    def _dispatch(self, update, body, output, control, scoped, queued_at):
         if self.fixed_catalog_version is not None:
             if update:
                 raise Problem(403, "read_only", "fixed catalog service is read only")
@@ -871,14 +872,19 @@ class Endpoint(HTTPServer):
                 raise Problem(400, "unsupported_dataset", "fixed catalog does not accept protocol dataset selectors")
         if update:
             with self._writers:
-                if scoped:
-                    return self._execute(True, body, output, None, scoped=True)
-                return self._execute(update, body, output, None)
+                return self._execute_measured(True, body, output, None, scoped, queued_at)
         if control is not None:
             control.start()
-        if scoped:
-            return self._execute(False, body, output, control, scoped=True)
-        return self._execute(update, body, output, control)
+        return self._execute_measured(False, body, output, control, scoped, queued_at)
+
+    def _execute_measured(self, update, body, output, control, scoped, queued_at):
+        started = time.monotonic()
+        try:
+            if scoped:
+                return self._execute(update, body, output, control, scoped=True)
+            return self._execute(update, body, output, control)
+        finally:
+            self.metrics.protocol_worker_stats(update, started - queued_at, time.monotonic() - started)
 
     def _execute(self, update, body, output, control, *, scoped=False):
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.

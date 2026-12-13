@@ -683,6 +683,30 @@ for end-to-end p95 in seconds.
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Physical WAL directory file bytes, and number of transaction segment files at scrape time |
 
+### Native protocol-worker stages
+
+Two additional Prometheus histograms use only the fixed `operation` values
+`read` and `update`:
+
+- `triplebit_protocol_worker_queue_seconds`: from engine submission until
+  dispatch starts the worker call, including any wait for the service writer
+  lock. This does not cover connection admission or time reading the body.
+- `triplebit_protocol_worker_duration_seconds`: from dispatch until the worker
+  call finishes, including process setup, native processing, and copying its
+  result to the server buffer. HTTP formatting and sending the response are
+  outside this stage.
+
+Both count finished calls to the persistent native protocol worker, including
+worker errors. Rejections and cancellations before worker dispatch, metrics
+scrapes, and one-shot or graph-scoped subprocesses do not contribute. Graph
+Store operations routed through the same protocol worker may make multiple
+calls and are included. No request IDs, graph names, query text or credential
+names are labels. Metrics access and the loopback listener are unchanged.
+Use, for example, `histogram_quantile(0.95, sum by (le, operation)
+(rate(triplebit_protocol_worker_queue_seconds_bucket[5m])))` for p95 queue
+time by operation. Compare it with the worker duration rather than subtracting
+aggregate percentiles from the end-to-end latency.
+
 ### Experimental resident explorer metrics
 
 The request series counts **admitted managed shortest-path** routing only.
