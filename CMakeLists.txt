@@ -98,6 +98,8 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_read_handoff_report.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(local_recovery_report_json PROPERTIES TIMEOUT 120)
+        add_test(NAME managed_http_transport_accounting
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_http_transport_accounting.py")
         add_test(NAME managed_http_mixed_workload
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_managed_http_mix.py"
                          "$<TARGET_FILE:triplebit>" --smoke)

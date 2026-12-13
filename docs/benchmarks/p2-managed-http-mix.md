@@ -23,12 +23,16 @@ benchmarks. Both profiles start with the same checkpointed graph.
 Each profile measures two closed-loop windows, first with no client writes
 and then with one writer and the same reader count. The reported wall time
 includes draining already-issued requests. There are no retries of an
-ambiguous update. The explicit busy rejection is counted, not treated as
-work completed. The JSON includes read and write p50/p95/p99 for completed
-requests, counts, throughput, observed commit witnesses, WAL segment counts before and after, and the exact CLI
-fingerprint. Client HTTP round trips include the connection and result
-decoding; these are not engine-only SIMD or memory measurements. Very
-small samples do not support a tail latency comparison.
+ambiguous update. An explicit busy rejection is counted, not treated as
+work completed. A query with a closed connection and no confirmed response
+is counted separately as `read.transport_loss`, without a latency sample or
+a retry of that request. Malformed responses and unknown update outcomes
+still fail; each reader must complete at least one checked response. The
+JSON includes read and write p50/p95/p99 for completed requests, counts,
+throughput, observed commit witnesses, WAL segment counts before and after,
+and the exact CLI fingerprint. Client HTTP round trips include connection
+and result decoding; these are not engine-only SIMD or memory measurements.
+Very small samples do not support a tail latency comparison.
 
 Each point read checks a stable triple and two atomic commit witnesses in
 one JSON result. The probe confirms the last acknowledgment over HTTP,
@@ -63,10 +67,12 @@ Each thread has a fixed staggered sequence of due slots, independent of
 earlier responses. A slot that cannot start by its next interval, or
 before the window closes, is counted as missed before dispatch. There is
 no catch-up burst or unbounded client queue. The report distinguishes
-offered slots, missed slots, actual HTTP attempts, server-busy refusals and
-successful responses. Unknown outcomes fail the experiment; updates are
-never replayed after an unknown outcome. Successful end-to-end latency
-starts at the scheduled slot, not when the HTTP request gets dispatched.
+offered slots, missed slots, actual HTTP attempts, server-busy refusals,
+unconfirmed query transport losses and successful responses. A missed,
+refused, or unconfirmed read prevents a matched-load comparison. An unknown
+update outcome still fails the experiment; updates are never replayed.
+Successful end-to-end latency starts at the scheduled slot, not when the
+HTTP request gets dispatched.
 Separate timings show dispatch delay, the HTTP round trip, and how long
 in-flight requests took to drain. The fixed-load report omits percentile
 values when samples are insufficient (at least 2 for p50, 100 for p95 and

@@ -90,6 +90,10 @@ class Busy(Exception):
     """The server refused this request before execution."""
 
 
+class ReadTransportLoss(Exception):
+    """The connection closed without a confirmed query response."""
+
+
 def http(port, operation, sparql):
     connection = HTTPConnection("127.0.0.1", port, timeout=20)
     try:
@@ -111,6 +115,13 @@ def http(port, operation, sparql):
         if response.status != 200 or response.getheader("Content-Type", "").split(";")[0] != "application/sparql-results+json":
             raise RuntimeError(f"query response differs: HTTP {response.status}, {content[:200]!r}")
         return json.loads(content)
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as error:
+        # Some peers close while the client is still sending the request.
+        # A missing query response is not a proven busy refusal or a sample.
+        # A missing update response leaves durability unknown: abort, never retry.
+        if operation == "query":
+            raise ReadTransportLoss() from error
+        raise
     finally:
         connection.close()
 
@@ -146,7 +157,7 @@ def phase(port, options, *, writable):
 
     def work(kind, index):
         samples, service, dispatch = [], [], []
-        busy, attempts, observed, missed, ordinal = 0, 0, 0, 0, 0
+        busy, attempts, observed, missed, ordinal, transport_loss = 0, 0, 0, 0, 0, 0
         rate = options.reads_per_client_second if kind == "read" else options.writes_per_second
         offered = span * rate // NS if fixed else None
         sync.wait()
@@ -194,6 +205,11 @@ def phase(port, options, *, writable):
                 except Busy:
                     busy += 1
                     continue
+                except ReadTransportLoss:
+                    if kind != "read":
+                        raise
+                    transport_loss += 1
+                    continue
                 completed = perf_counter_ns()
                 samples.append(completed - scheduled)
                 if fixed:
@@ -202,16 +218,17 @@ def phase(port, options, *, writable):
         except BaseException:
             cancelled.set()
             raise
-        if fixed and not cancelled.is_set() and (attempts + missed != offered or attempts != len(samples) + busy):
-            raise AssertionError("fixed schedule did not account for every offered slot")
-        return samples, busy, attempts, observed, perf_counter_ns(), missed, service, dispatch
+        if not cancelled.is_set() and (attempts != len(samples) + busy + transport_loss
+                                       or (fixed and attempts + missed != offered)):
+            raise AssertionError("workload did not account for every attempt or fixed slot")
+        return samples, busy, attempts, observed, perf_counter_ns(), missed, service, dispatch, transport_loss
 
     n = options.readers + int(writable)
     with ThreadPoolExecutor(max_workers=n) as pool:
         reads = [pool.submit(work, "read", i) for i in range(options.readers)]
         writer = pool.submit(work, "write", 0) if writable else None
         outcomes = [job.result() for job in reads]
-        written = writer.result() if writer else ([], 0, 0, 0, start["ns"], 0, [], [])
+        written = writer.result() if writer else ([], 0, 0, 0, start["ns"], 0, [], [], 0)
     if fixed:
         while (remaining := start["deadline"] - perf_counter_ns()) > 0:
             cancelled.wait(remaining / NS)
@@ -229,7 +246,8 @@ def phase(port, options, *, writable):
     result = {
         "wall_seconds": round(elapsed, 6),
         "read": {"attempts": sum(x[2] for x in outcomes), "completed": len(read_samples),
-                 "busy": sum(x[1] for x in outcomes), "latency": measure_ms(read_samples, fixed=fixed),
+                 "busy": sum(x[1] for x in outcomes), "transport_loss": sum(x[8] for x in outcomes),
+                 "latency": measure_ms(read_samples, fixed=fixed),
                  "per_second": round(len(read_samples) / elapsed, 3),
                  "highest_observed_commit": top},
         "write": {"attempts": written[2], "commits": acknowledgments, "busy": written[1],
