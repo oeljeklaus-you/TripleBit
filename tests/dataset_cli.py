@@ -1538,6 +1538,140 @@ def shacl_sequence_paths(binary, root):
     print("SHACL two-predicate sequences count distinct terminals and guard graph scope and budgets")
 
 
+def shacl_alternative_paths(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    live, rules = "<urn:live>", "<urn:rules>"
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:a> <urn:email> "same"; <urn:backup> "same"; <urn:expected> "same" .
+          <urn:b> <urn:backup> "other"; <urn:expected> "other" .
+          <urn:c> <urn:email> _:contact; <urn:backup> _:contact; <urn:expected> _:contact .
+          <urn:d> <urn:signal> "literal" .
+          <urn:n> <urn:email> "01"^^<http://www.w3.org/2001/XMLSchema#integer>;
+                  <urn:backup> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+        }
+        GRAPH <urn:archive> { <urn:a> <urn:email> "archive" . }
+        GRAPH <urn:rules> {
+          <urn:main> sh:targetNode <urn:a>, <urn:b>, <urn:c>;
+              sh:path _:choice; sh:minCount 1; sh:maxCount 1; sh:equals <urn:expected> .
+          _:choice sh:alternativePath (<urn:email> <urn:backup>) .
+          <urn:literal> sh:targetObjectsOf <urn:signal>; sh:path _:choice; sh:maxCount 0 .
+          <urn:numbers> sh:targetNode <urn:n>; sh:path _:choice; sh:minCount 2; sh:maxCount 2 .
+        }
+        GRAPH <urn:closed-rules> {
+          <urn:parent> sh:targetNode <urn:a>; sh:closed true;
+              sh:ignoredProperties (<urn:expected>); sh:property <urn:contact> .
+          <urn:contact> sh:path [sh:alternativePath (<urn:email> <urn:backup>)]; sh:minCount 1 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for opts in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", live, rules, *opts).stdout) == clean
+    closed = json.loads(call("dataset-validate", live, "<urn:closed-rules>", code=3).stdout)
+    assert not closed["conforms"] and len(closed["results"]) == 2
+    assert {r["path"] for r in closed["results"] if r["constraint"] == "closed"} == {
+        "<urn:email>", "<urn:backup>"}
+
+    call("dataset-update", "-", "--validate", live, rules,
+         body='DELETE DATA { GRAPH <urn:live> { <urn:a> <urn:email> "same" } }')
+    before = (root / "HEAD").read_bytes()
+    before_rdf = call("dataset-export", "nquads").stdout
+    rejected = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      INSERT DATA {
+        GRAPH <urn:live> { <urn:a> <urn:email> "new" . }
+        GRAPH <urn:unpublished> { <urn:uncommitted> <urn:in> <urn:transaction> . }
+      }
+    """)
+    assert not rejected.stdout
+    report = json.loads(rejected.stderr)
+    assert not report["conforms"] and len(report["results"]) == 2
+    cardinality = next(r for r in report["results"] if r["constraint"] == "maxCount")
+    assert cardinality["path"].startswith("_:") and "inverse_predicate" not in cardinality
+    assert cardinality["count"] == 2 and cardinality["bound"] == 1 and cardinality["focus"] == "<urn:a>"
+    pair = next(r for r in report["results"] if r["constraint"] == "equals")
+    assert pair["path"] == cardinality["path"] and pair["value"] == '"new"'
+    assert (root / "HEAD").read_bytes() == before and call("dataset-export", "nquads").stdout == before_rdf
+    missing = call("dataset-update", "-", "--validate", live, rules, code=3,
+                   body='DELETE DATA { GRAPH <urn:live> { <urn:a> <urn:backup> "same" } }')
+    assert any(r["constraint"] == "minCount" and r["count"] == 0 for r in json.loads(missing.stderr)["results"])
+    assert (root / "HEAD").read_bytes() == before
+
+    invalid_paths = [
+        "[sh:alternativePath (<urn:email>)]",
+        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third>)]",
+        '[sh:alternativePath (<urn:email> "literal")]',
+        "[sh:alternativePath (<urn:email> [sh:inversePath <urn:backup>])]",
+        "[sh:alternativePath (<urn:email> <urn:backup>); sh:inversePath <urn:email>]",
+        "[sh:alternativePath (<urn:email> <urn:backup>); a sh:PropertyShape]",
+        "<urn:named> . <urn:named> sh:alternativePath (<urn:email> <urn:backup>)",
+        "_:path . _:path sh:alternativePath _:cycle . _:cycle rdf:first <urn:email>; rdf:rest _:cycle",
+        "[sh:alternativePath (<urn:email> <urn:backup>), (<urn:backup> <urn:email>)]",
+        "[sh:alternativePath (<urn:email> <urn:backup>)] . _:unused sh:alternativePath (<urn:s> <urn:t>)",
+    ]
+    for n, path in enumerate(invalid_paths):
+        graph = f"<urn:invalid-alternative:{n}>"
+        call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {graph} {{
+          <urn:rule> sh:targetNode <urn:a>; sh:minCount 0; sh:path {path} .
+        }} }}""")
+        invalid = call("dataset-validate", live, graph, code=1)
+        assert not invalid.stdout and "unsupported or invalid SHACL" in invalid.stderr
+
+    # 128 foci x 2 branches x 65530 bytes; the same literal on both branches
+    # still consumes two matched edges, although it is one cardinality value.
+    scope = ("<urn:alternative-budget>", "<urn:alternative-budget-rules>")
+    value = '"' + ("x" * 65528) + '"'
+    def two_edges(i):
+        return f"<urn:budget:{i}> <urn:p> {value}; <urn:q> {value} ."
+    # Store each branch incrementally to avoid parser size limits.
+    for start in range(0, 128, 8):
+        batch = "\n".join(two_edges(i) for i in range(start, start + 8))
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {batch} }} }}")
+    call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {scope[1]} {{
+      <urn:budget> sh:targetSubjectsOf <urn:p>; sh:path [sh:alternativePath (<urn:p> <urn:q>)];
+                   sh:minCount 1; sh:maxCount 1 .
+    }} }}""")
+    assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8").stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1,
+                     body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {two_edges(128)} }} }}")
+    assert not exhausted.stdout and "alternative path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
+    assert (root / "HEAD").read_bytes() == old_head
+    # 449 shapes each see 445 short edges. One extra edge, traversed by
+    # all 449 shapes, exceeds the edge cap without adding a distinct term.
+    scope = ("<urn:alternative-edges>", "<urn:alternative-edge-rules>")
+    p_values = ", ".join(f"<urn:v:{i}>" for i in range(225))
+    q_values = ", ".join(f"<urn:v:{i}>" for i in range(220))
+    def rule(i):
+        return f"<urn:shared:{i}> sh:targetNode <urn:hub>; sh:path _:choice; sh:minCount 225 ."
+    rules_449 = "\n".join(rule(i) for i in range(449))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{ <urn:hub> <urn:p> {p_values}; <urn:q> {q_values} . }}
+      GRAPH {scope[1]} {{
+        _:choice sh:alternativePath (<urn:p> <urn:q>) .
+        {rules_449}
+      }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    exhausted = call("dataset-update", "-", "--validate", *scope, code=1, body=f"""
+      INSERT DATA {{ GRAPH {scope[0]} {{ <urn:hub> <urn:q> <urn:v:220> . }} }}
+    """)
+    assert not exhausted.stdout and "alternative path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
+    assert (root / "HEAD").read_bytes() == old_head
+    print("SHACL two-predicate alternatives preserve RDF identity, graph scope and guarded rollback")
+
+
 def shacl_inverse_paths(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
 
@@ -2182,6 +2316,7 @@ if __name__ == "__main__":
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
         shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
+        shacl_alternative_paths(binary, Path(temp) / "alternative-paths")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")

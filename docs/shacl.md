@@ -13,8 +13,9 @@ The data and the named shapes graph are selected from one committed catalog.
 Neither archived graphs nor triples in the shapes graph can satisfy a data
 constraint. The supported subset includes IRI and literal [`sh:targetNode` targets](#explicit-node-targets),
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
-one predicate IRI, a [single inverse path](#single-inverse-paths) or a
-[two-predicate sequence](#two-predicate-sequences), and single
+one predicate IRI, a [single inverse path](#single-inverse-paths), a
+[two-predicate sequence](#two-predicate-sequences) or a
+[two-predicate alternative](#two-predicate-alternatives), and single
 `sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
 64-bit unsigned integers. Optional shape types and label/comment annotations
@@ -39,7 +40,8 @@ supply values. A focus reached by an objects-of target can be a literal;
 blank nodes and IRIs can be the incoming subjects.
 
 The path node must be blank and its single triple must give one IRI
-operand. Nested inverse, alternatives and repetition are not supported. In a property-pair rule, an inverse path still compares against
+operand. Nested or repeated inverse paths are not supported. In a
+property-pair rule, an inverse path still compares against
 the separately declared outgoing comparison property. An inverse child
 does not grant an outgoing property permission in a closed parent shape.
 Existing value constraints and cardinality apply to the resulting value
@@ -78,10 +80,32 @@ This profile requires a plain, two-cell blank RDF list with two IRI operands;
 nested paths, longer lists and path operators inside a sequence are rejected.
 The report retains the list head's RDF blank term as its path. The CLI
 read-only validator and the opt-in final-state commit guard share this
-behavior. Across one validation, both steps together may emit at most 200,000
-edges and 16 MiB of matched RDF term tokens, including duplicate terminals
-and literal intermediates. Exceeding a bound is an error, not conformance.
+behavior. Sequence and alternative paths share a per-validation budget of
+200,000 matched edges and 16 MiB of RDF term tokens. Both steps are charged,
+including duplicate terminals and literal intermediates. Exceeding a bound
+is an error, not conformance.
 The legacy cardinality-only C++ entry point remains unchanged.
+
+### Two-predicate alternatives
+
+A property shape may accept values from either of two outgoing predicate
+IRIs in the same selected data graph, using a
+[SHACL alternative path](https://www.w3.org/TR/shacl/#property-path-alternative):
+
+    <urn:ContactEmail> sh:targetNode <urn:contact> ;
+        sh:path [ sh:alternativePath ( <urn:email> <urn:backupEmail> ) ] ;
+        sh:minCount 1 .
+
+The validator checks the union of the two branches, counting the same
+RDF term only once. Both branches still consume the shared forward-path
+edge and byte budget. RDF term identity is not numeric value equality.
+The report retains the original blank path node. Neither branch is
+implicitly permitted by a closed parent shape. A guarded write sees its
+staged data and rolls back the whole transaction if validation fails.
+
+Only a blank path node with one alternative declaration and a plain
+two-cell blank list of predicate IRIs is supported. Longer lists, nested
+paths and repetition are not supported by this profile.
 
 ### Verify a specific catalog version
 
