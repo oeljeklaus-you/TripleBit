@@ -180,6 +180,60 @@ def check_optional_reuse(cli, base):
     print("small disk OPTIONAL: exact bags, bound/missing, capacity, and graph isolation")
 
 
+def check_language_filter_placement(cli, base):
+    path = base / "language-optional.tb"
+    data = """
+<urn:a> <urn:text> "first"@en .
+<urn:b> <urn:text> "second"@en-US .
+<urn:c> <urn:text> "third"@fr .
+<urn:d> <urn:text> <urn:nonliteral> .
+<urn:a> <urn:marker> <urn:m1> .
+<urn:a> <urn:marker> <urn:m2> .
+<urn:b> <urn:marker> <urn:m1> .
+<urn:c> <urn:marker> <urn:m1> .
+<urn:d> <urn:marker> <urn:m1> .
+<urn:a> <urn:rating> "one"@en .
+<urn:a> <urn:rating> "two"@fr .
+<urn:c> <urn:rating> "three"@en .
+<urn:d> <urn:rating> "four"@en .
+"""
+    subprocess.run([cli, "build", "-", path], input=data, text=True, check=True, capture_output=True)
+    required = "?s <urn:text> ?text . ?s <urn:marker> ?m . "
+    opt = "OPTIONAL { ?s <urn:rating> ?r } "
+    predicate = 'FILTER(langMatches(lang(?text), "EN"))'
+    cases = [
+        # The mandatory rows produce duplicates, and b survives fall-back with
+        # an unbound rating. The French and IRI text must stop before Optional.
+        ("required text", required + opt + predicate,
+         ['<urn:a>\t"one"@en', '<urn:a>\t"two"@fr'] * 2 + ['<urn:b>\t'], 4),
+        # A term bound only at the OPTIONAL cannot be tested early.
+        ("optional rating", required + opt + 'FILTER(langMatches(lang(?r), "en"))',
+         ['<urn:a>\t"one"@en'] * 2 + ['<urn:c>\t"three"@en','<urn:d>\t"four"@en'], 6),
+        # Ordinary group-level filtering must leave an inner LeftJoin condition untouched.
+        ("inner predicate", required + 'OPTIONAL { ?s <urn:rating> ?r FILTER(langMatches(lang(?r), "en")) } ' + predicate,
+         ['<urn:a>\t"one"@en'] * 2 + ['<urn:b>\t'], 4),
+        ("multiple filters", required + opt + predicate + " FILTER(BOUND(?r))",
+         ['<urn:a>\t"one"@en', '<urn:a>\t"two"@fr'] * 2, 6),
+        ("mandatory type error", required + opt + 'FILTER(langMatches(lang(?s), "en"))', [], 0),
+        # Sharing the required text variable in the optional triple must only
+        # match the existing value, not bind it to a rating or create copies.
+        ("shared required term", required + "OPTIONAL { ?s <urn:rating> ?text } " + predicate,
+         ['<urn:a>\t', '<urn:a>\t', '<urn:b>\t'], 0),
+    ]
+    for name, group, answers, matches in cases:
+        query = "SELECT ?s ?r { " + group + " }"
+        for flags in ([], ["--memory-mib", "1"]):
+            run = subprocess.run([cli, "profile", path, "-", *flags], input=query, text=True,
+                                 capture_output=True, check=True)
+            if Counter(run.stdout.splitlines()) != Counter(answers):
+                raise AssertionError((name, flags, run.stdout, answers))
+            observed = re.search(r"optional_matches=(\d+)", run.stderr)
+            expected = 6 if name in ("required text", "mandatory type error") and not flags else matches
+            if not observed or int(observed[1]) != expected:
+                raise AssertionError((name, flags, expected, run.stderr))
+    print("required language filter: preserves bags, unbound, and fallback in both readers")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -190,6 +244,7 @@ def main():
         check_algorithm(args.cli, Path(work))
         check_filter(args.cli, Path(work))
         check_optional_reuse(args.cli, Path(work))
+        check_language_filter_placement(args.cli, Path(work))
 
 
 if __name__ == "__main__":

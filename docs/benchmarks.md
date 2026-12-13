@@ -320,6 +320,31 @@ The Q1, Q8 and Q11 controls retained identical scan counts and result
 bags, with mixed small median changes and variable tails. This is an
 isolated Q2 result, not a whole-suite speedup or an updated Oxigraph comparison.
 
+### Language filtering before optional ratings in Q8
+
+For the disk reader, a mandatory plain triple prefix can reject rows based
+on one deterministic `LANGMATCHES(LANG(?variable), constant)` test before
+its simple single-triple OPTIONAL suffix. The prefix must bind the variable
+in every solution. An OPTIONAL cannot replace that value. This leaves
+error, bag, and unbound behavior unchanged; multiple filters, optional-only
+bindings, correlations, paths, and more general groups keep the original
+filter placement.
+
+Compared with `d73e7aa` on the same files, pinned CPU, one worker, and
+64 MiB workspace as above. In two rounds of 30 alternating warm pairs
+after five warmups, all four HTTP queries matched Jena's complete RDF
+bindings on every read, including the Q8 review date order. Typical
+after-versus-before latency for Q8:
+
+| Products | Q8 rows | Disk scan opens | Physical reads | Native median ms | Loopback median ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 3 | 46 → 38 | 19 → 13 | 1.44–1.49 → 1.10–1.14 | 2.43 → 2.05–2.09 |
+| 1,000 | 3 | 46 → 38 | 34 → 29 | 1.89–1.90 → 1.52–1.54 | 2.89–2.96 → 2.51–2.65 |
+
+Q1, Q2, and Q11 retained their scan counts and result bags. Tails were
+variable. This is a narrow Q8 comparison and not a new engine-wide score
+or a rerun of the two-engine comparison above.
+
 ## Serial multi-predicate reads at two scales
 
 The native driver measures a repeated query on one opened snapshot, not repeated

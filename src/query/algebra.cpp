@@ -586,8 +586,10 @@ public:
         if (group.steps.size() > 256) {
             throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         }
+        const auto early = apply_filters && !source.correlation && source.graph.on_disk()
+            ? required_language_filter_boundary(group) : group.steps.size();
         const auto finish = [&](const Binding& matched) {
-            if (apply_filters && !passes(source, group, matched)) return false;
+            if (apply_filters && early == group.steps.size() && !passes(source, group, matched)) return false;
             if (!group.has_anonymous) return emit(matched);
             Binding visible(memory_);
             for (const auto& [key, value] : matched) {
@@ -601,10 +603,10 @@ public:
                 Binding seed(row, memory_);
                 seed.try_emplace(probe->variable, name(source, probe->value));
                 if (profile_) ++profile_->algebra.filter_index_bindings;
-                return walk(source, group, 0, seed, finish);
+                return walk(source, group, 0, seed, finish, single_optional, early);
             }
         }
-        return walk(source, group, 0, row, finish, single_optional);
+        return walk(source, group, 0, row, finish, single_optional, early);
     }
 
 private:
@@ -990,6 +992,41 @@ private:
         });
     }
 
+    static std::size_t required_language_filter_boundary(const Query::Group& group) {
+        const auto end = group.steps.size();
+        if (end < 2 || group.has_anonymous || group.filters.size() != 1) return end;
+
+        // Only the deterministic LANGMATCHES(LANG(?term), constant) shape. An
+        // unbound term, expression depending on optional output, volatile
+        // expression, or additional filter keeps the original placement.
+        const auto& filter = group.filters.front();
+        if (filter.op != Op::LangMatches || filter.args.size() != 2) return end;
+        const auto& lang = filter.args[0];
+        const auto& range = filter.args[1];
+        if (lang.op != Op::Lang || lang.args.size() != 1 || range.op != Op::Term ||
+            range.term.variable || lang.args[0].op != Op::Term || !lang.args[0].term.variable) return end;
+        const auto& variable = lang.args[0].term.text;
+
+        std::size_t boundary = 0;
+        bool always_bound = false;
+        for (; boundary < end; ++boundary) {
+            const auto& step = group.steps[boundary];
+            if (step.kind != Query::Step::Kind::Triple || step.has_path()) break;
+            for (const auto* term : {&step.pattern.subject, &step.pattern.predicate, &step.pattern.object}) {
+                always_bound |= term->variable && term->text == variable;
+            }
+        }
+        if (!always_bound || boundary == end) return end;
+        for (auto i = boundary; i < end; ++i) {
+            const auto& step = group.steps[i];
+            if (step.kind != Query::Step::Kind::Optional || !step.group || step.group->has_anonymous ||
+                !step.group->filters.empty() || step.group->steps.size() != 1 || !plain_triples(*step.group)) return end;
+        }
+        // The mandatory BGP binds the term, and plain left joins cannot replace
+        // a binding. Pass, false, and error therefore apply to the same bag.
+        return boundary;
+    }
+
     bool excluded(Source source, const Query::Group& right, const Binding& left) {
         if (left.empty()) return false;
         Binding seed(memory_);
@@ -1053,18 +1090,19 @@ public:
 
 private:
     bool walk(Source source, const Query::Group& parent, std::size_t i, const Binding& row, const Emit& emit,
-              bool single_optional = false) {
+              bool single_optional = false, std::size_t early_filter = std::numeric_limits<std::size_t>::max()) {
         check();
         if (depth_ == 512) throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         struct Depth { std::size_t& value; ~Depth() { --value; } } guard{depth_};
         ++depth_;
         if (i == parent.steps.size()) return emit(row);
+        if (i == early_filter && !passes(source, parent, row)) return false;
         const auto& step = parent.steps[i];
         OperatorSample sample(trace_ ? trace_->find(step) : nullptr);
         const auto resume = [&](std::size_t at, const Binding& next) {
             auto downstream = clock_.measure(Phase::Other);
             sample.yield();
-            const auto done = walk(source, parent, at, next, emit);
+            const auto done = walk(source, parent, at, next, emit, false, early_filter);
             sample.resume();
             return done;
         };
