@@ -1,7 +1,7 @@
 # TripleBit Node.js reader (source preview)
 
 This is a dependency-free ESM client for Node.js 24. Import it from this
-`v0.9.0` source checkout; it is not published to npm or included in the
+source checkout; it is not published to npm or included in the
 separate native/Python release assets.
 
 Start the trusted-local TripleBit service in its default, read-only mode:
@@ -29,6 +29,29 @@ caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
 
+## Select a managed read dataset
+
+Pass a dataset as the second argument to `ask` or `select` on the
+ordinary `TripleBitReader`:
+
+```js
+const dataset = {defaultGraphUris: ['urn:inventory'], namedGraphUris: ['urn:suppliers']};
+const inventory = await db.select('SELECT ?s WHERE { ?s a <urn:Item> }', dataset);
+const hasSuppliers = await db.ask('ASK { GRAPH <urn:suppliers> { ?s ?p ?o } }', dataset);
+```
+
+The server merges the `defaultGraphUris` sources into the default graph
+and exposes only `namedGraphUris` as named graphs. It uses locally
+registered RDF graph names, not resources to fetch, and the explicit
+dataset replaces any `FROM` or `FROM NAMED` in the query. Supply up to
+16 absolute IRI strings of at most 2,048 UTF-8 bytes each, without angle
+brackets. Omit either array when it is unused. An explicit empty dataset
+is rejected before a request; omit the second argument to retain the
+ordinary dataset behavior. A named-only dataset has an empty default
+graph. The client uses the existing form POST protocol and the same
+query, response and timeout limits. This selects data, not permissions.
+The credential-bound reader below rejects a supplied dataset.
+
 ## Query one credential-bound graph
 
 For a server configured with [version 4 query-only credentials](../../docs/http.md#graph-query-only-credentials),
@@ -53,7 +76,7 @@ response bodies or credential values in errors.
 
 This source preview has no updates, general roles, browser/WASM client,
 npm package, or remote deployment support. The regular `TripleBitReader`
-does not send credentials and is unchanged.
+does not send credentials.
 
 Run the actual managed dataset smoke from the repository root:
 

@@ -69,7 +69,12 @@ def check(binary, python_root=None):
             INSERT DATA { GRAPH <urn:fixture> {
                <urn:part> <urn:label> "révision 中文"@fr .
                <urn:part> <urn:n> "0007"^^<http://www.w3.org/2001/XMLSchema#integer> .
-            } GRAPH <urn:other> { <urn:private> <urn:p> "other" . } }
+            } GRAPH <urn:other> { <urn:private> <urn:p> "other" . }
+              GRAPH <https://example.invalid/café?q=a+b&keep=%2B#片> {
+                <urn:encoded> <urn:label> "encoded" .
+              }
+              <urn:fallback> <urn:label> "ordinary default" .
+            }
         """)
         service_env = os.environ.copy()
         if python_root is not None:
@@ -83,6 +88,7 @@ def check(binary, python_root=None):
                 "sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
             }]}, file)
         address = stack.enter_context(serving(database, binary, service_env))
+        disk = stack.enter_context(serving(database, binary, service_env, "--dataset-disk-reads"))
         scoped = stack.enter_context(serving(database, binary, service_env, "--auth-config", config))
         cases = ["proxy", "redirect", "version", "oversized", "slow", "truncated"]
         visits = dict.fromkeys(cases, 0)
@@ -93,9 +99,9 @@ def check(binary, python_root=None):
                         http_proxy=sink, https_proxy=sink, NO_PROXY="", no_proxy="",
                         TRIPLEBIT_TEST_GRAPH_TOKEN=token)
         subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
-                        *map(str, ports), str(urlsplit(scoped).port)],
+                        *map(str, ports), str(urlsplit(scoped).port), str(urlsplit(disk).port)],
                        env=node_env, check=True, timeout=30)
-        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 2}, visits
+        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 3}, visits
         print("Node.js SDK did not send to the local forwarding/redirect destination")
 
 

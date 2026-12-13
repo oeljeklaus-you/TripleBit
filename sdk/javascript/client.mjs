@@ -3,6 +3,10 @@ import {Agent, request} from 'node:http';
 const RESULTS = 'application/sparql-results+json';
 const TSV = 'text/tab-separated-values';
 const QUERY_LIMIT = 64 * 1024;
+const GRAPH_LIMIT = 16;
+const IRI_LIMIT = 2048;
+const QUERY_MEDIA = 'application/sparql-query; charset=utf-8';
+const FORM_MEDIA = 'application/x-www-form-urlencoded; charset=utf-8';
 const REPLY_LIMIT = 1024 * 1024;
 const own = (x, key) => Object.prototype.hasOwnProperty.call(x, key);
 const isRecord = x => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -66,13 +70,46 @@ function decodeAsk(data) {
   return data.boolean;
 }
 
-function query({port, timeoutMs, path, media, token}, sparql) {
+function scopedForm(sparql, dataset) {
+  const fields = ['defaultGraphUris', 'namedGraphUris'];
+  if (!isRecord(dataset) || Reflect.ownKeys(dataset).some(key => !fields.includes(key))) {
+    throw new TypeError('Expected a dataset with defaultGraphUris and/or namedGraphUris arrays');
+  }
+  const params = new URLSearchParams();
+  let count = 0;
+  for (const [field, parameter] of [[fields[0], 'default-graph-uri'], [fields[1], 'named-graph-uri']]) {
+    if (!own(dataset, field)) continue;
+    const iris = dataset[field];
+    if (!Array.isArray(iris)) throw new TypeError('Expected arrays of graph IRI strings');
+    const length = iris.length;
+    if (length > GRAPH_LIMIT - count) throw new RangeError('Expected at most 16 graph selectors');
+    for (let i = 0; i < length; i++) {
+      const iri = iris[i];
+      if (typeof iri !== 'string' || iri.length > IRI_LIMIT ||
+          Buffer.byteLength(iri, 'utf8') > IRI_LIMIT || !iri.isWellFormed() ||
+          !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ||
+          /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(iri)) {
+        throw new TypeError('Expected an absolute graph IRI up to 2048 UTF-8 bytes');
+      }
+      params.append(parameter, iri);
+      count++;
+    }
+  }
+  // Omitting parameters would run against the ordinary dataset, not an empty view.
+  if (!count) throw new RangeError('Choose at least one graph for an explicit read dataset');
+  if (!sparql.isWellFormed()) throw new TypeError('Expected a Unicode SPARQL query string');
+  params.append('query', sparql);
+  return params.toString();
+}
+
+function query({port, timeoutMs, path, media, token, dataset}, sparql) {
   if (typeof sparql !== 'string') throw new TypeError('Expected a SPARQL query string');
   const size = Buffer.byteLength(sparql, 'utf8');
   if (size === 0 || size > QUERY_LIMIT) throw new RangeError('Query must be 1–65536 UTF-8 bytes');
 
-  const headers = {'Accept': media, 'Content-Type': 'application/sparql-query; charset=utf-8',
-                   'Content-Length': size};
+  const body = dataset === undefined ? sparql : scopedForm(sparql, dataset);
+  const headers = {'Accept': media, 'Content-Type': dataset === undefined ? QUERY_MEDIA : FORM_MEDIA,
+                   'Content-Length': Buffer.byteLength(body, 'utf8')};
   if (token !== undefined) headers.Authorization = 'Bearer ' + token;
 
   return new Promise((resolve, reject) => {
@@ -124,7 +161,7 @@ function query({port, timeoutMs, path, media, token}, sparql) {
     });
     req.on('error', () => reject(connectionError()));
     req.on('close', () => agent.destroy());
-    req.end(sparql, 'utf8');
+    req.end(body, 'utf8');
   });
 }
 
@@ -135,12 +172,12 @@ export class TripleBitReader {
     this.#address = localAddress(port, timeoutMs);
   }
 
-  async select(sparql) {
-    return decodeSelect(await query({...this.#address, path: '/v1/sparql', media: RESULTS}, sparql));
+  async select(sparql, dataset) {
+    return decodeSelect(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
   }
 
-  async ask(sparql) {
-    return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS}, sparql));
+  async ask(sparql, dataset) {
+    return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
   }
 }
 
@@ -156,17 +193,18 @@ export class TripleBitGraphReader {
     this.#token = token;
   }
 
-  async ask(sparql) {
-    return decodeAsk(await this.#query(RESULTS, sparql));
+  async ask(sparql, dataset) {
+    return decodeAsk(await this.#query(RESULTS, sparql, dataset));
   }
 
   // The v4 protocol returns SPARQL TSV for SELECT. Keep escaped RDF terms
   // and empty cells intact rather than guessing a conversion to JSON.
-  async selectTsv(sparql) {
-    return this.#query(TSV, sparql);
+  async selectTsv(sparql, dataset) {
+    return this.#query(TSV, sparql, dataset);
   }
 
-  #query(media, sparql) {
+  #query(media, sparql, dataset) {
+    if (dataset !== undefined) throw new TypeError('The credential fixes the graph; do not pass a dataset');
     // The service, not the client, chooses the token's sole graph view.
     return query({...this.#address, path: '/v1/query-graph', media, token: this.#token}, sparql);
   }

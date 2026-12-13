@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {TripleBitReader, TripleBitGraphReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
 
-const [live, redirect, version, oversized, slow, truncated, scopedPort] = process.argv.slice(2).map(Number);
+const [live, redirect, version, oversized, slow, truncated, scopedPort, diskPort] = process.argv.slice(2).map(Number);
 const reader = new TripleBitReader({port: live});
 const {variables, bindings: [row, ...rest]} = await reader.select(
   'SELECT ?s ?label ?n ?missing WHERE { GRAPH <urn:fixture> { ?s <urn:label> ?label ; <urn:n> ?n . OPTIONAL { ?s <urn:missing> ?missing } } }');
@@ -30,6 +30,42 @@ await assert.rejects(new TripleBitReader({port: truncated}).ask(ask), hasCode('t
 assert.throws(() => new TripleBitReader({port: 'http://example.invalid:7878'}), RangeError);
 console.log('Node.js SDK verified on real managed SELECT and ASK; bounded responses, timeout and loopback transport');
 
+const encoded = 'https://example.invalid/café?q=a+b&keep=%2B#片';
+const choose = {defaultGraphUris: ['urn:fixture', encoded], namedGraphUris: ['urn:other']};
+for (const port of [live, diskPort]) {
+  const managed = new TripleBitReader({port});
+  // An HTTP-shaped local graph name must round-trip exactly, not be resolved
+  // externally or split on its form delimiters.
+  const result = await managed.select('SELECT ?s ?label WHERE { ?s <urn:label> ?label } ORDER BY ?s', choose);
+  assert.deepEqual(result.bindings, [
+    {s: {type: 'uri', value: 'urn:encoded'}, label: {type: 'literal', value: 'encoded'}},
+    {s: {type: 'uri', value: 'urn:part'}, label: {type: 'literal', value: 'révision 中文', 'xml:lang': 'fr'}},
+  ]);
+  assert.equal(await managed.ask('ASK { GRAPH <urn:other> { <urn:private> <urn:p> ?o } }', choose), true);
+  assert.equal(await managed.ask('ASK { GRAPH <urn:fixture> { ?s ?p ?o } }', choose), false);
+  assert.equal(await managed.ask('ASK FROM <urn:other> { <urn:part> <urn:label> ?o }', choose), true);
+  assert.equal(await managed.ask('ASK FROM NAMED <urn:fixture> { GRAPH <urn:fixture> { ?s ?p ?o } }', choose), false);
+  assert.equal(await managed.ask('ASK { <urn:fallback> ?p ?o }', {namedGraphUris: ['urn:other']}), false);
+  assert.equal(await managed.ask('ASK { <urn:fallback> ?p ?o }'), true);
+  assert.equal(await managed.ask(ask, {defaultGraphUris: Array(16).fill('urn:fixture')}), true);
+  assert.equal(await managed.ask(ask + '\n#' + 'é'.repeat(32000), choose), true);
+  await assert.rejects(managed.ask(ask, {defaultGraphUris: ['urn:missing']}), hasCode('http_status', 400));
+}
+const unopened = new TripleBitReader({port: redirect});
+await assert.rejects(unopened.ask(ask, choose), hasCode('http_status', 307));
+for (const bad of [null, [], {namedGraphURI: ['urn:fixture']}, {defaultGraphUris: 'urn:fixture'},
+  {defaultGraphUris: [1]}, {defaultGraphUris: Array(1)}, {namedGraphUris: ['relative']},
+  {namedGraphUris: ['urn:x\nurn:y']}, {namedGraphUris: ['urn:x\uD800']},
+  {namedGraphUris: ['urn:' + 'é'.repeat(1023)]}]) {
+  await assert.rejects(unopened.ask(ask, bad), TypeError);
+}
+for (const bad of [{}, {defaultGraphUris: [], namedGraphUris: []},
+  {defaultGraphUris: Array(16).fill('urn:fixture'), namedGraphUris: ['urn:other']}]) {
+  await assert.rejects(unopened.ask(ask, bad), RangeError);
+}
+await assert.rejects(unopened.ask('\uD800', choose), TypeError);
+console.log('Node.js scoped SELECT and ASK preserve exact graph names, override FROM, and reject invalid scopes before transport');
+
 const token = process.env.TRIPLEBIT_TEST_GRAPH_TOKEN;
 delete process.env.TRIPLEBIT_TEST_GRAPH_TOKEN;
 const scoped = new TripleBitGraphReader({port: scopedPort, token});
@@ -37,6 +73,8 @@ const scopedSelect = 'SELECT ?s ?label ?missing WHERE { ?s <urn:label> ?label . 
 assert.equal(await scoped.selectTsv(scopedSelect), '?s\t?label\t?missing\n<urn:part>\t"révision 中文"@fr\t\n');
 assert.equal(await scoped.selectTsv('SELECT ?s WHERE { ?s <urn:missing> ?o }'), '?s\n');
 assert.equal(await scoped.ask(ask), true);
+await assert.rejects(scoped.ask(ask, choose), TypeError);
+await assert.rejects(scoped.selectTsv(scopedSelect, choose), TypeError);
 assert.equal(await scoped.ask('ASK { <urn:private> <urn:p> ?o }'), false);
 assert.equal(await scoped.ask('ASK { GRAPH <urn:fixture> { ?s ?p ?o } }'), false);
 assert.equal(await scoped.ask('ASK { ?s <urn:missing> ?o }'), false);
@@ -45,6 +83,7 @@ await assert.rejects(scoped.ask(scopedSelect), hasCode('response_format', 200));
 await assert.rejects(scoped.ask('ASK FROM <urn:other> { ?s ?p ?o }'), hasCode('http_status', 400));
 await assert.rejects(new TripleBitGraphReader({port: live, token}).ask(ask), hasCode('http_status', 404));
 await assert.rejects(new TripleBitReader({port: scopedPort}).ask(ask), hasCode('http_status', 401));
+await assert.rejects(new TripleBitReader({port: scopedPort}).ask(ask, choose), hasCode('http_status', 401));
 const otherToken = (token[0] === 'A' ? 'B' : 'A') + token.slice(1);
 const denied = status => error =>
   hasCode('http_status', status)(error) && !String(error.stack).includes(token) &&
