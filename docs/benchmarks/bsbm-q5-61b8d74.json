@@ -1,0 +1,343 @@
+{
+  "environment": {
+    "triplebit_source": "61b8d74d37ae39c6894c3f95144a27760cbe312c",
+    "oxigraph_version": "0.5.4",
+    "hardware": "AMD EPYC 9V45, Linux 6.18.64, ext4, logical CPU 0",
+    "build": "GCC 14.2.0, CMake Release",
+    "query": "original BSBM Explore Q5; ProductXYZ=Product42",
+    "run_scope": "one loopback client, new HTTP connection per request, reversed engine orders"
+  },
+  "dataset": "BSBM Tools v0.2, POST SELECT-only Explore subset, generator -fc",
+  "oracle": "Jena TDB2 5.4.0 from identical data",
+  "samples_per_engine_order": 20,
+  "scales": [
+    {
+      "products": 100,
+      "triples": 40377,
+      "input_sha256": "47f3d504d7600d665da07cc475514a5e46240f5f1c1ac97fb22bd1a6c0fdf748",
+      "input_bytes": 10216303,
+      "snapshot_bytes": 4815724,
+      "cases": {
+        "5": {
+          "rows": 2,
+          "query_sha256": "3d061d26b2d461c73e4c4b6e03c195f0bf688cb961769f2fac6e0eab9358fe35"
+        }
+      },
+      "runs": [
+        {
+          "order": [
+            "triplebit",
+            "oxigraph"
+          ],
+          "latency_ns": {
+            "triplebit": {
+              "5": [
+                6603332,
+                6507078,
+                6413790,
+                8800895,
+                9725021,
+                10532412,
+                23550586,
+                6971390,
+                6973603,
+                6465808,
+                6951490,
+                6363436,
+                6321983,
+                6451487,
+                6307361,
+                6295003,
+                6438437,
+                6417455,
+                6347321,
+                6301433
+              ]
+            },
+            "oxigraph": {
+              "5": [
+                1430800,
+                1434927,
+                1443079,
+                1318173,
+                1390150,
+                1413805,
+                1365793,
+                1365403,
+                1323881,
+                1296250,
+                1357912,
+                1398883,
+                1565961,
+                1521145,
+                1676997,
+                1370441,
+                1418582,
+                1267917,
+                1433644,
+                1511210
+              ]
+            }
+          },
+          "percentiles_ns": {
+            "triplebit": {
+              "5": {
+                "p50_ns": 6451487,
+                "p95_ns": 10532412
+              }
+            },
+            "oxigraph": {
+              "5": {
+                "p50_ns": 1398883,
+                "p95_ns": 1565961
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "oxigraph",
+            "triplebit"
+          ],
+          "latency_ns": {
+            "oxigraph": {
+              "5": [
+                1767101,
+                1410010,
+                1318153,
+                1282950,
+                1412342,
+                1380476,
+                1391542,
+                1390661,
+                1720642,
+                1479333,
+                1428006,
+                1384772,
+                1441997,
+                1379895,
+                1390690,
+                1304773,
+                1373465,
+                1374066,
+                1381297,
+                1415227
+              ]
+            },
+            "triplebit": {
+              "5": [
+                6592276,
+                6811442,
+                6951531,
+                6536282,
+                6443655,
+                6946854,
+                6552917,
+                6489021,
+                6530865,
+                6386979,
+                6547920,
+                6361452,
+                6555941,
+                6396183,
+                6257127,
+                6238159,
+                6294462,
+                6843841,
+                6375132,
+                6286180
+              ]
+            }
+          },
+          "percentiles_ns": {
+            "oxigraph": {
+              "5": {
+                "p50_ns": 1390661,
+                "p95_ns": 1720642
+              }
+            },
+            "triplebit": {
+              "5": {
+                "p50_ns": 6489021,
+                "p95_ns": 6946854
+              }
+            }
+          }
+        }
+      ],
+      "separate_triplebit_native_profile": {
+        "algebra_scan_opens": 438,
+        "algebra_scan_rows": 574,
+        "algebra_disk_reads": 13,
+        "decoded_bytes": 79492,
+        "distinct_input_rows": 4,
+        "distinct_unique_rows": 2,
+        "peak_workspace_bytes": 2188
+      }
+    },
+    {
+      "products": 1000,
+      "triples": 374911,
+      "input_sha256": "6f19f6aeba949d0869434b582c8c9ee503b5c7de90b5ec80fae0a1bb0612912f",
+      "input_bytes": 95715671,
+      "snapshot_bytes": 43489133,
+      "cases": {
+        "5": {
+          "rows": 2,
+          "query_sha256": "3d061d26b2d461c73e4c4b6e03c195f0bf688cb961769f2fac6e0eab9358fe35"
+        }
+      },
+      "runs": [
+        {
+          "order": [
+            "triplebit",
+            "oxigraph"
+          ],
+          "latency_ns": {
+            "triplebit": {
+              "5": [
+                22844449,
+                21692220,
+                21585471,
+                21414066,
+                21507003,
+                21988912,
+                20670206,
+                21925548,
+                22067329,
+                23690922,
+                21146876,
+                21302668,
+                22959480,
+                22135602,
+                21701163,
+                20444248,
+                21341698,
+                20712097,
+                20925726,
+                20779219
+              ]
+            },
+            "oxigraph": {
+              "5": [
+                3786308,
+                3886238,
+                3787860,
+                3661792,
+                3603526,
+                3572990,
+                3576045,
+                3976573,
+                4289910,
+                3776894,
+                3668283,
+                3635113,
+                6154741,
+                3791445,
+                3705498,
+                3607652,
+                3777655,
+                3466511,
+                3466361,
+                3523176
+              ]
+            }
+          },
+          "percentiles_ns": {
+            "triplebit": {
+              "5": {
+                "p50_ns": 21507003,
+                "p95_ns": 22959480
+              }
+            },
+            "oxigraph": {
+              "5": {
+                "p50_ns": 3668283,
+                "p95_ns": 4289910
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "oxigraph",
+            "triplebit"
+          ],
+          "latency_ns": {
+            "oxigraph": {
+              "5": [
+                3798156,
+                3671146,
+                3521313,
+                3634271,
+                3746650,
+                3567662,
+                3652639,
+                3496085,
+                3463026,
+                3414183,
+                3476456,
+                3434764,
+                3602274,
+                3550536,
+                3419502,
+                3550697,
+                3520061,
+                3466541,
+                3509645,
+                3859517
+              ]
+            },
+            "triplebit": {
+              "5": [
+                20438149,
+                21437039,
+                20930604,
+                20761681,
+                20506991,
+                20652239,
+                23911631,
+                20483406,
+                20302958,
+                20345721,
+                20170019,
+                20939127,
+                20363007,
+                20609919,
+                20582968,
+                27705698,
+                20550189,
+                20216742,
+                20265406,
+                20247279
+              ]
+            }
+          },
+          "percentiles_ns": {
+            "oxigraph": {
+              "5": {
+                "p50_ns": 3521313,
+                "p95_ns": 3798156
+              }
+            },
+            "triplebit": {
+              "5": {
+                "p50_ns": 20506991,
+                "p95_ns": 23911631
+              }
+            }
+          }
+        }
+      ],
+      "separate_triplebit_native_profile": {
+        "algebra_scan_opens": 1345,
+        "algebra_scan_rows": 1783,
+        "algebra_disk_reads": 55,
+        "decoded_bytes": 515028,
+        "distinct_input_rows": 7,
+        "distinct_unique_rows": 2,
+        "peak_workspace_bytes": 2759
+      }
+    }
+  ]
+}

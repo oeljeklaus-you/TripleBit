@@ -345,6 +345,34 @@ Q1, Q2, and Q11 retained their scan counts and result bags. Tails were
 variable. This is a narrow Q8 comparison and not a new engine-wide score
 or a rerun of the two-engine comparison above.
 
+### Similar-product selection with numeric ranges (Q5)
+
+Append `--query5-only` to the runner above to measure a separate
+fixed case: the original Q5 template with `Product42` at both scales.
+The default Q1/Q2/Q8/Q11 set is unchanged. Q5 traverses shared product
+features, compares two numeric properties to values on the seed product,
+then deduplicates and orders the result. Both engines matched the full
+Jena TDB2 result, including the RDF term values and label order, on every
+warm sample. Both sizes returned two distinct products.
+
+This [sample and raw nanosecond timings](benchmarks/bsbm-q5-61b8d74.json)
+use `61b8d74`, Oxigraph 0.5.4, Linux ext4, one pinned logical CPU, 20
+warm observations per engine in each of the two reversed engine orders:
+
+| Products | TripleBit p50 / p95 ms | Oxigraph p50 / p95 ms |
+| ---: | :--- | :--- |
+| 100 | 6.451–6.489 / 6.947–10.532 | 1.391–1.399 / 1.566–1.721 |
+| 1,000 | 20.507–21.507 / 22.959–23.912 | 3.521–3.668 / 3.798–4.290 |
+
+A separate native `profile` of the same query on rebuilt snapshots counted
+438 → 1,345 TripleBit scan opens and 13 → 55 physical reads from the
+smaller to the larger dataset. `DISTINCT` reduced 4 and 7 candidate
+rows, respectively, to two. This makes the correlated numeric-range
+join a useful optimization target; these counts do not establish which
+operator causes the timing difference. It is not a benchmark score for
+the full suite, cold-cache latency, concurrent throughput, or a change to
+engine behavior.
+
 ## Serial multi-predicate reads at two scales
 
 The native driver measures a repeated query on one opened snapshot, not repeated

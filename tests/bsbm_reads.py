@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a four-query BSBM Explore slice through loopback HTTP."""
+"""Measure a BSBM Explore read-only slice through loopback HTTP."""
 
 import argparse
 from collections import Counter
@@ -25,11 +25,13 @@ INST = "http://www4.wiwiss.fu-berlin.de/bizer/bsbm/v01/instances/"
 XSD = "http://www.w3.org/2001/XMLSchema#"
 RDF_LANG = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
 IDS = (1, 2, 8, 11)
+Q5 = (5,)
+PRODUCT_BY_QUERY = {5: 42, 8: 9}
 FIXTURES = {
     100: (40377, "47f3d504d7600d665da07cc475514a5e46240f5f1c1ac97fb22bd1a6c0fdf748", 11, 416, 418),
     1000: (374911, "6f19f6aeba949d0869434b582c8c9ee503b5c7de90b5ec80fae0a1bb0612912f", 89, 2719, 2721),
 }
-ORDER_KEY = {1: "label", 8: "reviewDate"}
+ORDER_KEY = {1: "label", 5: "productLabel", 8: "reviewDate"}
 MEDIA = "application/sparql-results+json"
 COUNT_QUERY = b"SELECT (COUNT(*) AS ?count) WHERE { ?s ?p ?o }"
 
@@ -116,8 +118,8 @@ def prepare(source, scale_dir, count, templates):
         "OfferXYZ": f"<{INST}dataFromVendor1/Offer1>",
     }
     queries = {}
-    for query_id in IDS:
-        product = 9 if query_id == 8 else 1
+    for query_id in templates:
+        product = PRODUCT_BY_QUERY.get(query_id, 1)
         bindings = {**values, "ProductXYZ": f"<{INST}dataFromProducer1/Product{product}>"}
         text = re.sub(r"%([A-Za-z0-9]+)%", lambda match: bindings[match[1]], templates[query_id])
         query = scale_dir / f"q{query_id}.rq"
@@ -126,7 +128,7 @@ def prepare(source, scale_dir, count, templates):
     return data, queries
 
 
-def compare(work, archive, cli, ox, jena, samples):
+def compare(work, archive, cli, ox, jena, samples, query_ids=IDS):
     require(archive, ARCHIVE_SHA)
     require(ox, OX_SHA)
     if run(ox, "--version").strip() != "oxigraph 0.5.4" or "5.4.0" not in run(jena / "riot", "--version"):
@@ -135,7 +137,7 @@ def compare(work, archive, cli, ox, jena, samples):
         for name in ("givennames.txt", "titlewords.txt", "lib/bsbm.jar", "lib/ssj.jar"):
             (work / Path(name).name).write_bytes(bundle.read("bsbmtools-0.2/" + name))
         templates = {n: bundle.read(f"bsbmtools-0.2/queries/explore/query{n}.txt").decode()
-                     for n in IDS}
+                     for n in query_ids}
     reports = []
     opener = build_opener(ProxyHandler({}))
     for scale, spec in FIXTURES.items():
@@ -201,12 +203,15 @@ def main():
     parser.add_argument("--oxigraph", type=Path, required=True, help="official Linux x86-64 CLI 0.5.4")
     parser.add_argument("--jena-bin", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=20)
+    parser.add_argument("--query5-only", action="store_true",
+                        help="use original similar-products Q5 with Product42 instead of the default four queries")
     args = parser.parse_args()
     if not 1 <= args.samples <= 100:
         parser.error("samples must be 1–100 per mode order")
     with TemporaryDirectory(prefix="triplebit-bsbm-") as temp:
         reports = compare(Path(temp), args.archive.resolve(), args.triplebit.resolve(),
-                          args.oxigraph.resolve(), args.jena_bin.resolve(), args.samples)
+                          args.oxigraph.resolve(), args.jena_bin.resolve(), args.samples,
+                          Q5 if args.query5_only else IDS)
     print(json.dumps({"dataset": "BSBM Tools v0.2, POST SELECT-only Explore subset, generator -fc",
                       "oracle": "Jena TDB2 5.4.0 from identical data",
                       "samples_per_engine_order": args.samples, "scales": reports}, indent=2))
