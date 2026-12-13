@@ -131,8 +131,9 @@ extends small LUBM-shaped correctness to scalable skewed data, checking exact
 bags before comparing eager and disk reads within a workload. It does not
 replace a full benchmark or cross-engine timing. The [official UBA run](benchmarks.md#official-uba-data-asserted-lubm-queries)
 adds two generated scales for four asserted LUBM queries, verified against
-published answers and Jena TDB2. Full reasoning, BSBM and comparable
-cross-engine timings remain open.
+published answers and Jena TDB2. The [BSBM Explore slice](benchmarks.md#bsbm-explore-read-only-slice-on-loopback)
+adds one paired loopback comparison with Oxigraph on identical generated
+data. Full reasoning and the standard BSBM mixed workload remain open.
 
 P2 now has a [managed contention baseline](benchmarks/p2-managed-contention.md)
 for one writer, a shared hot graph and disjoint graphs under point reads.

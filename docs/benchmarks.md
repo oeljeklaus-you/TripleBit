@@ -214,6 +214,87 @@ Q14 shows the different trade-off for a much larger result: at two
 universities disk mode used less driver memory, with higher warm
 latency. Neither statement ranks engines or sets service expectations.
 
+## BSBM Explore read-only slice on loopback
+
+This test generates 100 and 1,000 products using the pinned
+[BSBM Tools v0.2 release archive](https://sourceforge.net/projects/bsbmtools/files/bsbmtools/bsbmtools-0.2/bsbmtools-v0.2.zip/download).
+The original generator writes N-Triples with `-fc` (materialized product
+types); both engines receive the same bytes and perform no runtime
+inference. Product search (Q1), product details (Q2), English reviews
+(Q8) and offer links (Q11) come from the archive's original Explore
+templates. The script binds one fixed case per template and scale. Q1
+uses a type and two features of Product1 with a threshold of 500;
+Q2 uses Product1, Q8 Product9, and Q11 Offer1. It does not use the
+official mixed query driver or select the cases by timing.
+
+The two HTTP servers must match [Jena TDB2](https://jena.apache.org/documentation/tdb2/tdb2_cmds.html)
+on the complete RDF result bags before timing. Each engine's count must
+also match the exact generated file; every warm sample is checked again.
+Term type, lexical form, datatype, language and unbound values stay
+distinct, except equivalent RDF 1.1 plain-string and language spellings.
+For ordered queries the ordering-key sequence must also match; rows
+with identical keys may be permuted. Jena is an untimed oracle.
+
+For the supplied Linux x86-64 runner, use Java 21, Python 3 and verified
+Apache Jena 5.4.0 (see the hash in [CI](../.github/workflows/ci.yml)).
+Get the pinned archive and the matching
+[Oxigraph release binary](https://github.com/oxigraph/oxigraph/releases/tag/v0.5.4).
+The local runner checks both SHA-256 digests before use and does not fetch
+external dependencies. An ext4 scratch directory avoids the OS's
+potentially memory-backed default temporary directory.
+
+```sh
+set -e
+work=/path/to/ext4/bsbm-work
+mkdir -p "$work"
+curl -fLSs 'https://downloads.sourceforge.net/project/bsbmtools/bsbmtools/bsbmtools-0.2/bsbmtools-v0.2.zip' \
+  -o "$work/bsbmtools-v0.2.zip"
+curl -fLSs 'https://github.com/oxigraph/oxigraph/releases/download/v0.5.4/oxigraph_v0.5.4_x86_64_linux_gnu' \
+  -o "$work/oxigraph"
+printf '439261bc61c033e3c7621ce7d6071ac4679541eb8024fff0ae310cd72fb46fa2  %s\n' "$work/oxigraph" \
+  | sha256sum -c -
+chmod 0700 "$work/oxigraph"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target triplebit
+TMPDIR="$work" taskset -c 0 python3 tests/bsbm_reads.py "$work/bsbmtools-v0.2.zip" \
+  --triplebit build/triplebit --oxigraph "$work/oxigraph" \
+  --jena-bin /path/to/apache-jena-5.4.0/bin --samples 20
+```
+
+This measures POST through JSON parsing, using one serial client on
+loopback and a new connection per request. TripleBit uses its standalone
+disk-reader path with one worker and a 64 MiB workspace. Oxigraph uses
+a newly loaded read-only disk store with no manual optimization step.
+Each mode starts a fresh server, reads the count, and warms each query
+once before collecting samples. The measurement orders are reversed;
+there is no OS-cache flush. It is not an official BSBM score, update,
+throughput, cold-storage, memory, or production comparison.
+
+### Sample: one serial client on ext4
+
+Both servers and the client ran on the same pinned logical CPU
+(AMD EPYC 9V45, Linux x86-64; TripleBit GCC 14.2 Release). The pinned
+inputs contained 40,377 and 374,911 triples. These are warm p95
+ranges across two orders, with 20 samples per engine per order. Raw
+nanosecond samples and p50 are in the runner's JSON output.
+
+| Products | Query | Rows | TripleBit p95 ms | Oxigraph p95 ms |
+| ---: | :--- | ---: | ---: | ---: |
+| 100 | Q1 | 1 | 1.039–1.384 | 0.433–0.466 |
+| 100 | Q2 | 19 | 4.774–4.911 | 0.916–1.100 |
+| 100 | Q8 | 3 | 2.176–2.341 | 0.590–0.629 |
+| 100 | Q11 | 10 | 0.921–1.019 | 0.387–0.428 |
+| 1,000 | Q1 | 1 | 1.435–7.243 | 0.486–0.507 |
+| 1,000 | Q2 | 23 | 5.790–5.858 | 0.959–1.041 |
+| 1,000 | Q8 | 3 | 2.803–2.908 | 0.618–0.697 |
+| 1,000 | Q11 | 10 | 0.930–1.209 | 0.336–0.444 |
+
+Oxigraph was faster for each selected shape in this run. The product
+details query (Q2) is a useful follow-up because it gathers many required
+and optional properties of a single product, rather than returning a
+large result. The reported latency includes server and client overhead;
+it does not isolate the join implementation or predict other workloads.
+
 ## Serial multi-predicate reads at two scales
 
 The native driver measures a repeated query on one opened snapshot, not repeated
