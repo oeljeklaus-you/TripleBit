@@ -20,8 +20,17 @@ final class EvidenceJson {
                 .put("graph", query.graph())
                 .put("text", query.text())
                 .put("limit", query.limit())
+                .put("candidates", query.candidates())
                 .put("edges", query.edges())
                 .put("depth", query.depth());
+        if (query.vector() != null) {
+            var vector = body.putArray("vector");
+            for (double value : query.vector()) vector.add(value);
+            if (JSON.writeValueAsBytes(vector).length > 120 * 1024) {
+                throw new IllegalArgumentException("Evidence vector exceeds 120 KiB");
+            }
+            body.put("vector_budget", query.vectorBudget());
+        }
         if (query.filter() != null) body.put("filter", query.filter());
         if (query.expand() != null) body.put("expand", query.expand());
         byte[] bytes = JSON.writeValueAsBytes(body);
@@ -56,14 +65,19 @@ final class EvidenceJson {
 
     private static EvidenceResult.Hit hit(JsonNode obj, EvidenceQuery query) throws ServiceException {
         String resource = term(obj, "resource");
-        int rank = positive(obj, "text_rank");
-        if (integer(obj, "vector_rank") != 0 || !obj.path("cosine").isNull() || !obj.path("embedding").isNull()) {
-            throw invalid("Unexpected vector evidence for a keyword query");
+        int textRank = integer(obj, "text_rank"), vectorRank = integer(obj, "vector_rank");
+        if ((textRank == 0 && vectorRank == 0) || (textRank > 0 && query.text().isEmpty())
+                || (vectorRank > 0 && query.vector() == null)
+                || textRank > query.candidates() || vectorRank > query.candidates()) {
+            throw invalid("Unexpected evidence rank for the requested modalities");
         }
-        var score = obj.path("score");
-        if (!score.isNumber() || !Double.isFinite(score.doubleValue())) throw invalid("Invalid evidence score");
-        var text = edge(obj.path("text"));
-        if (!text.subject().equals(resource) || text.depth() != 0) throw invalid("Invalid keyword witness");
+        double score = number(obj.path("score"), "score");
+        var text = rankedWitness(obj.path("text"), resource, textRank);
+        var embedding = rankedWitness(obj.path("embedding"), resource, vectorRank);
+        var cosineValue = obj.path("cosine");
+        if (vectorRank == 0 && !cosineValue.isNull()) throw invalid("Unexpected evidence cosine");
+        Double cosine = vectorRank == 0 ? null : number(cosineValue, "cosine");
+        if (cosine != null && Math.abs(cosine) > 1.0) throw invalid("Evidence cosine is outside -1..1");
 
         var edges = new ArrayList<EvidenceResult.Edge>();
         String expectedPredicate = "<" + query.expand() + ">";
@@ -100,7 +114,23 @@ final class EvidenceJson {
             if (!target.equals(last)) throw invalid("Wrong evidence path target");
             paths.add(new EvidenceResult.Path(target, positions, selected));
         }
-        return new EvidenceResult.Hit(resource, score.doubleValue(), rank, text, edges, paths, source(obj.path("source")));
+        return new EvidenceResult.Hit(resource, score, textRank, text, edges, paths, source(obj.path("source")),
+                vectorRank, cosine, embedding);
+    }
+
+    private static EvidenceResult.Edge rankedWitness(JsonNode value, String resource, int rank) throws ServiceException {
+        if (rank == 0) {
+            if (!value.isNull()) throw invalid("Unexpected evidence modality witness");
+            return null;
+        }
+        var witness = edge(value);
+        if (!witness.subject().equals(resource) || witness.depth() != 0) throw invalid("Invalid ranked evidence witness");
+        return witness;
+    }
+
+    private static double number(JsonNode node, String key) throws ServiceException {
+        if (!node.isNumber() || !Double.isFinite(node.doubleValue())) throw invalid("Invalid evidence " + key);
+        return node.doubleValue();
     }
 
     private static EvidenceResult.Source source(JsonNode obj) throws ServiceException {
@@ -137,12 +167,6 @@ final class EvidenceJson {
         var v = obj.path(key);
         if (!v.isIntegralNumber() || !v.canConvertToInt() || v.intValue() < 0) throw invalid("Invalid " + key);
         return v.intValue();
-    }
-
-    private static int positive(JsonNode obj, String key) throws ServiceException {
-        int n = integer(obj, key);
-        if (n == 0) throw invalid("Expected positive " + key);
-        return n;
     }
 
     private static String string(JsonNode obj, String key) throws ServiceException {

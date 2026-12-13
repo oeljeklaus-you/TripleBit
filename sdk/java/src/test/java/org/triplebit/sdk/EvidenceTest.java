@@ -9,6 +9,9 @@ import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -63,6 +66,73 @@ final class EvidenceTest {
             var ex = assertThrows(ServiceException.class, () -> read(wrong), wrong);
             assertEquals("response_format", ex.code());
         }
+    }
+
+    @Test void preservesIndependentModalitiesAndRejectsFabricatedRanks() throws Exception {
+        String embedding = """
+                {"subject":"<urn:example:hit>","predicate":"<urn:example:embedding>","object":"orig","depth":0}""";
+        String hybridWire = RESPONSE.replace("\"vector_rank\":0", "\"vector_rank\":1")
+                .replace("\"cosine\":null", "\"cosine\":0.75")
+                .replace("\"embedding\":null", "\"embedding\":" + embedding);
+        var hybrid = EvidenceQuery.hybrid(QUERY.graph(), QUERY.text(), List.of(1.0, 0.0));
+        var expand = new EvidenceQuery(hybrid.graph(), hybrid.text(), null, QUERY.expand(), 1, 4, 2,
+                hybrid.vector(), 1, 0);
+        var h = EvidenceJson.read(hybridWire.getBytes(StandardCharsets.UTF_8), expand).hits().get(0);
+        assertEquals(1, h.textRank());
+        assertEquals(1, h.vectorRank());
+        assertEquals(0.75, h.cosine());
+        assertEquals("<urn:example:embedding>", h.embedding().predicate());
+
+        // A hybrid result may contain a vector-only hit. A vector-only request
+        // must not present one with a text rank, even if the RDF text is known.
+        String vectorOnly = hybridWire.lines()
+                .map(line -> line.stripLeading().startsWith("\"text\":") ? "\"text\":null," : line)
+                .reduce((a, b) -> a + "\n" + b).orElseThrow().replace("\"text_rank\":1", "\"text_rank\":0");
+        var v = EvidenceJson.read(vectorOnly.getBytes(StandardCharsets.UTF_8), expand).hits().get(0);
+        assertNull(v.text());
+        assertEquals(0, v.textRank());
+        var vectorQuery = new EvidenceQuery(QUERY.graph(), "", null, QUERY.expand(), 1, 4, 2,
+                List.of(1.0, 0.0), 1, 0);
+        assertEquals(1, EvidenceJson.read(vectorOnly.getBytes(StandardCharsets.UTF_8), vectorQuery)
+                .hits().get(0).vectorRank());
+        assertThrows(ServiceException.class, () -> EvidenceJson.read(hybridWire.getBytes(StandardCharsets.UTF_8), vectorQuery));
+
+        for (String wrong : List.of(hybridWire.replace("\"vector_rank\":1", "\"vector_rank\":2"),
+                hybridWire.replace("\"cosine\":0.75", "\"cosine\":1e400"),
+                hybridWire.replace("\"cosine\":0.75", "\"cosine\":1.25"),
+                hybridWire.replace("\"embedding\":" + embedding, "\"embedding\":null"),
+                hybridWire.replace("\"embedding\":" + embedding,
+                        "\"embedding\":" + embedding.replace("<urn:example:hit>", "<urn:example:other>")),
+                hybridWire.replace("\"vector_rank\":1", "\"vector_rank\":0"))) {
+            var error = assertThrows(ServiceException.class,
+                    () -> EvidenceJson.read(wrong.getBytes(StandardCharsets.UTF_8), expand), wrong);
+            assertEquals("response_format", error.code());
+        }
+    }
+
+    @Test void boundsAndSnapshotsVectorRequestsBeforeTheyReachTransport() throws Exception {
+        var source = new ArrayList<>(List.of(1.0, 0.0));
+        var request = new EvidenceQuery(null, "", "eligible", null, 2, 0, 0, source, 16, 500);
+        source.set(0, 9.0);
+        assertEquals(List.of(1.0, 0.0), request.vector());
+        assertThrows(UnsupportedOperationException.class, () -> request.vector().clear());
+        String wire = new String(EvidenceJson.request(request), StandardCharsets.UTF_8);
+        assertTrue(wire.contains("\"vector\":[1.0,0.0]"));
+        assertTrue(wire.contains("\"candidates\":16"));
+        assertTrue(wire.contains("\"vector_budget\":500"));
+        for (List<Double> invalid : List.of(List.<Double>of(), List.of(0.0, -0.0),
+                List.of(Double.NaN), List.of(Double.POSITIVE_INFINITY), List.of(Double.MAX_VALUE),
+                List.of(Double.MIN_VALUE), List.of(1.0, Double.MIN_VALUE), Arrays.asList(1.0, null),
+                Collections.nCopies(4097, 1.0))) {
+            assertThrows(IllegalArgumentException.class, () -> EvidenceQuery.vector(null, invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> EvidenceQuery.vector(null, null));
+        assertThrows(IllegalArgumentException.class, () -> EvidenceQuery.hybrid(null, " ", List.of(1.0)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new EvidenceQuery(null, "x", null, null, 2, 0, 0, List.of(1.0), 1, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new EvidenceQuery(null, "", null, null, 1, 0, 0, List.of(1.0), 1, 100_001));
+        assertFalse(new String(EvidenceJson.request(QUERY), StandardCharsets.UTF_8).contains("\"vector\""));
     }
 
     @Test void validatesLocalRequestAndPreservesDefaultGraphNull() throws Exception {

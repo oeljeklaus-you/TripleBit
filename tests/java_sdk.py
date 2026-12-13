@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 
 
-def keyword_evidence(binary, work, classpath, sdk):
+def ranked_evidence(binary, work, classpath, sdk):
     dataset = work / "evidence-db"
     subprocess.run([binary, "dataset-create", dataset], check=True)
 
@@ -31,6 +31,8 @@ def keyword_evidence(binary, work, classpath, sdk):
             <urn:evidence:selected> <urn:evidence:yes> ; <urn:evidence:related> <urn:evidence:link> ;
             e:representation <urn:evidence:rep> ; e:start 1 ; e:end 3 .
           <urn:evidence:missing> <urn:evidence:label> "bearing" .
+          <urn:evidence:vector> <urn:evidence:label> "different" ;
+            <urn:evidence:embedding> "[1,0]"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
           <urn:evidence:link> <urn:evidence:related> <urn:evidence:last> .
           <urn:evidence:rep> e:document <urn:evidence:doc> ; e:revision "r1" ; e:content "a😀轴尾" .
         } GRAPH <urn:evidence:unregistered> {
@@ -110,7 +112,7 @@ def run(binary):
                             str(sdk / "src/test/fixtures/InstalledCredentials.java"), writable, readonly],
                            env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
-        keyword_evidence(binary, work, package_classpath, sdk)
+        ranked_evidence(binary, work, package_classpath, sdk)
 
 
 if __name__ == "__main__":

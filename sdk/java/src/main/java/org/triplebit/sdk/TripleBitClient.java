@@ -158,7 +158,7 @@ public final class TripleBitClient {
                 body -> Results.neighborhood(body, root, options));
     }
 
-    /** Read keyword evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
+    /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
     public EvidenceResult retrieve(EvidenceQuery query) throws IOException, InterruptedException {
         Objects.requireNonNull(query, "query");
         if (token != null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()

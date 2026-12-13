@@ -2,15 +2,22 @@ package org.triplebit.sdk;
 
 import java.util.List;
 
-/** Keyword hits and original RDF witnesses from one committed catalog generation. */
+/** Ranked hits and original RDF witnesses from one committed catalog generation. */
 public record EvidenceResult(String version, String graph, List<Hit> hits) {
     public EvidenceResult { hits = List.copyOf(hits); }
 
+    /** A rank of zero means the hit did not appear in that modality's candidate window. */
     public record Hit(String resource, double score, int textRank, Edge text, List<Edge> edges, List<Path> paths,
-                      Source source) {
+                      Source source, int vectorRank, Double cosine, Edge embedding) {
         public Hit {
             edges = List.copyOf(edges);
             paths = List.copyOf(paths);
+        }
+
+        /** Construct a keyword-only hit. */
+        public Hit(String resource, double score, int textRank, Edge text, List<Edge> edges, List<Path> paths,
+                   Source source) {
+            this(resource, score, textRank, text, edges, paths, source, 0, null, null);
         }
     }
 

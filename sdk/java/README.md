@@ -170,7 +170,7 @@ methods. The Java SDK workflow also packages the JAR and its Maven POM.
 
 [HTTP protocol and Python SDK](../../docs/http.md)
 
-## Read keyword evidence (source preview)
+## Read ranked evidence (source preview)
 
 An operator must [explicitly configure an evidence graph and its indexes](../../docs/http.md#read-only-evidence-retrieval).
 Use an unauthenticated service at `http://127.0.0.1:<port>`; this SDK
@@ -180,7 +180,7 @@ Existing authenticated and remote SDK methods are unchanged.
 ```java
 var client = new TripleBitClient(URI.create("http://127.0.0.1:7878"));
 var request = new EvidenceQuery("urn:docs", "pump bearing", "published",
-        "urn:related", 5, 8, 2);
+        "urn:related", 5, 8, 2, List.of(0.8, 0.6), 20, 0);
 var evidence = client.retrieve(request);
 for (var hit : evidence.hits()) {
     System.out.println(hit.resource() + " @ " + evidence.version());
@@ -190,15 +190,22 @@ for (var hit : evidence.hits()) {
 }
 ```
 
-For an unfiltered keyword search without expansion, use
-`EvidenceQuery.keyword("urn:docs", "pump bearing")`. A null graph selects
-the explicitly registered default graph; other graph and predicate names
-are raw IRIs without angle brackets. Filters must be registered aliases.
-The response preserves the committed catalog version, original RDF terms,
-complete path witnesses and the source state for each hit. Source offsets
-count Unicode code points, not UTF-16 units. An incomplete source is not
-given an invented quote or offsets. A disabled route, unavailable graph,
-or stale sidecars expose the service's status and error code. On
+Import `java.util.List` in the example. Without filtering or expansion, use
+`EvidenceQuery.keyword(graph, text)`, `EvidenceQuery.vector(graph, vector)`,
+or `EvidenceQuery.hybrid(graph, text, vector)`. Pass embeddings with the
+registered index's dimensions. In the full constructor, specify the
+candidate window (up to 128, no lower than the result limit) and the
+vector budget (zero for exact search, up to 100,000 for bounded search).
+The service applies the registered filter before ranking each modality.
+A null graph selects the registered default graph. Pass raw IRIs without
+angle brackets, and use registered aliases for filters.
+
+A hit's text or vector rank is zero if it was absent from that modality's
+candidate window; the corresponding witness, and cosine for an absent
+vector match, are null. The response preserves the committed catalog
+version, original RDF terms, path witnesses and the source state for each
+hit. Source offsets count Unicode code points, not UTF-16 units.
+Incomplete sources have no invented quote or offsets. On
 `409/stale_evidence`, refresh both sidecars before requesting again; the SDK
-does not silently retry. Only keyword retrieval is included here, not
-vector or hybrid ranking, a remote endpoint, or an SDK release artifact.
+does not silently retry or switch modes. This is not a remote endpoint
+or a published SDK artifact.
