@@ -171,6 +171,10 @@ def phase(port, options, *, writable, checkpoint=None):
     start = {}
     cancelled = Event()
     fixed = options.reads_per_client_second is not None
+    # This gate checks real concurrent requests and durable outcomes, not
+    # saturated connection churn. The ordinary and fixed benchmarks do
+    # not use this work bound.
+    smoke_attempts = 2 if not fixed and getattr(options, "smoke", False) else None
     span = round(options.seconds * NS)
 
     def begin_window():
@@ -227,7 +231,10 @@ def phase(port, options, *, writable, checkpoint=None):
                         continue
                 else:
                     attempt_started = perf_counter_ns()
-                    if attempts >= 2 and attempt_started >= start["deadline"]:
+                    if smoke_attempts is not None:
+                        if attempts >= smoke_attempts:
+                            break
+                    elif attempts >= 2 and attempt_started >= start["deadline"]:
                         break
                     slot, scheduled = attempts, attempt_started
                 attempts += 1
@@ -480,6 +487,8 @@ def main():
               "python": platform.python_version(), "cli_sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
     with TemporaryDirectory(prefix="triplebit-managed-http-mix-") as directory:
         report["profiles"] = {name: run_profile(binary, Path(directory), name, options) for name in profiles}
+    if options.smoke and not fixed:
+        report["smoke_attempts_per_client"] = 2
     if fixed:
         report["format"] = "triplebit-managed-http-fixed-load-v1"
         report["latency_clock"] = "scheduled_slot_to_successful_response"

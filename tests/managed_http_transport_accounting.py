@@ -42,6 +42,22 @@ class TransportAccounting(TestCase):
         self.assertFalse(comparison["matched_load"])
         self.assertFalse(comparison["all_offered_completed"])
 
+    def test_closed_loop_smoke_bounds_work_without_hiding_unknown_writes(self):
+        options = SimpleNamespace(reads_per_client_second=None, writes_per_second=None, seconds=60,
+                                  readers=2, items=32, batch=4, smoke=True)
+        with (patch("benchmark_managed_http_mix.read", return_value=0) as read,
+              patch("benchmark_managed_http_mix.http", return_value=None) as write):
+            report = phase(0, options, writable=True)
+        self.assertEqual(read.call_count, 4)
+        self.assertEqual(write.call_count, 2)
+        self.assertEqual(report["read"]["completed"], 4)
+        self.assertEqual(report["write"]["commits"], 2)
+        with (patch("benchmark_managed_http_mix.read", return_value=0),
+              patch("benchmark_managed_http_mix.http", side_effect=BrokenPipeError()) as write):
+            with self.assertRaises(BrokenPipeError):
+                phase(0, options, writable=True)
+        write.assert_called_once()
+
     def test_unknown_write_fails_without_resending(self):
         for step in ("request", "getresponse"):
             with self.subTest(step=step):

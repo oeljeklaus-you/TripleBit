@@ -45,7 +45,11 @@ checkpoint during the measured workload; growing WAL may affect latency.
 The test deliberately imposes no performance pass/fail thresholds.
 
 CTest's managed_http_mixed_workload invokes the tiny real loopback
---smoke fixture. It tests correctness in both profiles, not speed.
+`--smoke` fixture. It runs two attempts per active client instead of
+churning connections for the timing window. It still validates both
+write paths, exact acknowledged RDF and a fresh reopen. An unknown
+write outcome still aborts without retry. This fixture is a correctness
+check, not a speed measurement; ordinary runs still use the timing window.
 
 ## Equal offered load
 
