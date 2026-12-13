@@ -294,6 +294,31 @@ details query (Q2) is a useful follow-up because it gathers many required
 and optional properties of a single product, rather than returning a
 large result. The reported latency includes server and client overhead;
 it does not isolate the join implementation or predict other workloads.
+The table above is from before the OPTIONAL change below.
+
+### Small fixed OPTIONAL scans in Q2
+
+The disk algebra evaluator now reuses a complete one-triple OPTIONAL scan
+when the subject and predicate are fixed and the object is still unbound.
+It keeps at most eight fully read probes of up to eight object IDs each, in
+the same evaluator and graph. Empty scans are reusable; broad or partially
+read scans are not. Each input row still performs its own binding checks,
+filters and unmatched-row fallback.
+
+Before/after against `46ac8b8`, same two files, one worker, 64 MiB disk path
+and one pinned CPU. Each pair alternated the two builds; 30 warm pairs per
+shape after five warmups. The complete HTTP bags matched the same Jena
+TDB2 oracle on every read. Native profile time excludes CLI startup.
+
+| Products | Q2 rows | Disk scans before → after | Native median ms | Loopback HTTP p50 ms | Loopback HTTP p95 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 19 | 87 → 33 | 2.787 → 1.139 | 4.666 → 3.115 | 5.368 → 3.543 |
+| 1,000 | 23 | 103 → 37 | 3.507 → 1.367 | 5.644 → 3.575 | 6.036 → 3.975 |
+
+Physical reads fell from 31 to 13 and from 36 to 14 respectively.
+The Q1, Q8 and Q11 controls retained identical scan counts and result
+bags, with mixed small median changes and variable tails. This is an
+isolated Q2 result, not a whole-suite speedup or an updated Oxigraph comparison.
 
 ## Serial multi-predicate reads at two scales
 

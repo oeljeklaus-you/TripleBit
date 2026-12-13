@@ -128,6 +128,58 @@ def check_filter(cli, base):
     print("filter placement: 7 cases in both readers, selective filter evaluations 152 -> 2")
 
 
+def check_optional_reuse(cli, base):
+    path, other = base / "optional.tb", base / "other-graph.tb"
+    data = ("<urn:fixed> <urn:p> <urn:a> .\n"
+            "<urn:fixed> <urn:p> <urn:b> .\n"
+            "<urn:empty> <urn:q> <urn:d> .\n" +
+            "".join(f"<urn:large> <urn:p> <urn:o{i}> .\n" for i in range(9)))
+    for destination, triples in (
+        (path, data), (other, "<urn:fixed> <urn:p> <urn:c> .\n"),
+    ):
+        subprocess.run([cli, "build", "-", destination], input=triples,
+                       text=True, check=True, capture_output=True)
+
+    def profile(query, expected, *, flags=(), scan_opens=None):
+        run = subprocess.run([cli, "profile", path, "-", "--memory-mib", "1", *flags],
+                             input=query, capture_output=True, text=True, check=True)
+        actual = Counter(run.stdout.splitlines())
+        c = re.search(r"algebra_scan_opens=(\d+)", run.stderr)
+        if actual != Counter(expected) or (scan_opens is not None and (not c or int(c[1]) != scan_opens)):
+            raise AssertionError((query, actual, run.stderr))
+
+    # Reuse complete small scans and misses, but apply each outer filter to
+    # every left row and preserve both duplicate bindings and unbound results.
+    profile("SELECT ?k ?v { VALUES ?k { <urn:a> <urn:a> <urn:z> } "
+            "OPTIONAL { <urn:fixed> <urn:p> ?v FILTER(?k = ?v) } }",
+            ["<urn:a>\t<urn:a>"] * 2 + ["<urn:z>\t"], scan_opens=1)
+    profile("SELECT ?k ?v { VALUES ?k { <urn:a> <urn:a> <urn:a> } "
+            "OPTIONAL { <urn:empty> <urn:p> ?v } }",
+            ["<urn:a>\t"] * 3, scan_opens=1)
+    profile("SELECT ?v { VALUES ?k { <urn:a> <urn:a> <urn:a> } "
+            "OPTIONAL { <urn:fixed> <urn:p> ?v } }",
+            ["<urn:a>", "<urn:b>"] * 3, scan_opens=1)
+    profile("SELECT ?v { VALUES ?v { UNDEF <urn:b> UNDEF <urn:z> } "
+            "OPTIONAL { <urn:fixed> <urn:p> ?v } }",
+            ["<urn:a>", "<urn:b>"] * 2 + ["<urn:b>", "<urn:z>"])
+    profile("SELECT ?v { VALUES ?k { <urn:a> <urn:a> <urn:a> } "
+            "OPTIONAL { <urn:large> <urn:p> ?v } }",
+            [f"<urn:o{i}>" for i in range(9)] * 3, scan_opens=3)
+    # The same syntactic probe occurs in two graphs with colliding local ID
+    # ranges, and must not share a cached result across graph identities.
+    profile("SELECT ?g ?v { GRAPH ?g { VALUES ?k { <urn:a> <urn:a> } "
+            "OPTIONAL { <urn:fixed> <urn:p> ?v } } }",
+            ["<urn:first>\t<urn:a>", "<urn:first>\t<urn:b>", "<urn:second>\t<urn:c>"] * 2,
+            flags=("--named-graph", "<urn:first>", path, "--named-graph", "<urn:second>", other), scan_opens=2)
+
+    probes = " ".join(f"OPTIONAL {{ <urn:empty> <urn:p> ?o{i} }}" for i in range(9))
+    profile(f"SELECT ?k {{ VALUES ?k {{ <urn:a> <urn:a> <urn:a> }} {probes} }}",
+            ["<urn:a>"] * 3, scan_opens=11)
+    profile("SELECT ?v { VALUES ?k { <urn:a> <urn:a> <urn:a> } "
+            "OPTIONAL { <urn:fixed> <urn:p> ?v } } LIMIT 1", ["<urn:a>"])
+    print("small disk OPTIONAL: exact bags, bound/missing, capacity, and graph isolation")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
@@ -137,6 +189,7 @@ def main():
             check(args.cli, Path(work), skew)
         check_algorithm(args.cli, Path(work))
         check_filter(args.cli, Path(work))
+        check_optional_reuse(args.cli, Path(work))
 
 
 if __name__ == "__main__":

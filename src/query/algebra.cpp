@@ -582,7 +582,7 @@ public:
     }
 
     bool group(Source source, const Query::Group& group, const Binding& row, const Emit& emit,
-               bool apply_filters = true) {
+               bool apply_filters = true, bool single_optional = false) {
         if (group.steps.size() > 256) {
             throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         }
@@ -604,7 +604,7 @@ public:
                 return walk(source, group, 0, seed, finish);
             }
         }
-        return walk(source, group, 0, row, finish);
+        return walk(source, group, 0, row, finish, single_optional);
     }
 
 private:
@@ -663,8 +663,37 @@ private:
         return text;
     }
 
+    // Cache only tiny fixed-subject/predicate OPTIONAL scans on disk. Cache
+    // raw IDs, not bindings: join compatibility, blank-node scope, filters and
+    // OPTIONAL fallback still run on every input row.
+    static constexpr std::size_t optional_scan_objects = 8;
+    struct OptionalScan {
+        const Graph* graph;
+        const Query::Pattern* pattern;
+        Triple values;
+        std::array<Id, optional_scan_objects> objects;
+        std::size_t count;
+    };
+
     bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit,
-              OperatorSample& sample) {
+              OperatorSample& sample, bool single_optional) {
+        const bool reusable = single_optional && source.graph.on_disk() && !pattern.subject.variable &&
+                              !pattern.subject.text.starts_with("_:") && !pattern.predicate.variable &&
+                              pattern.object.variable &&
+                              !bound(row, pattern.object.text, source.correlation);
+        if (reusable) {
+            for (std::size_t i = 0; i < optional_scan_count_; ++i) {
+                const auto& entry = optional_scans_[i];
+                if (entry.graph != &source.graph || entry.pattern != &pattern) continue;
+                sample.estimate_scan(source.graph, entry.values);
+                for (std::size_t j = 0; j < entry.count; ++j) {
+                    check();
+                    Binding next(row, memory_);
+                    if (bind(source, next, pattern.object, name(source, entry.objects[j])) && emit(next)) return true;
+                }
+                return false;
+            }
+        }
         const std::array terms{&pattern.subject, &pattern.predicate, &pattern.object};
         Triple values{};
         for (std::size_t i = 0; i < terms.size(); ++i) {
@@ -680,8 +709,16 @@ private:
         Graph::Cursor cursor;
         cursor.reset(source.graph, values, false, scan_stats());
         Triple triple;
+        std::optional<OptionalScan> candidate;
+        if (reusable && optional_scan_count_ < optional_scans_.size()) {
+            candidate.emplace(OptionalScan{&source.graph, &pattern, values, {}, 0});
+        }
         while (cursor.next(triple)) {
             check();
+            if (candidate) {
+                if (candidate->count == candidate->objects.size()) candidate.reset();
+                else candidate->objects[candidate->count++] = triple[2];
+            }
             Binding next(row, memory_);
             bool compatible = true;
             for (std::size_t i = 0; i < terms.size(); ++i) {
@@ -691,6 +728,11 @@ private:
                 }
             }
             if (compatible && emit(next)) return true;
+        }
+        // An early stop never publishes a partial result. Entries are never
+        // evicted, including while a downstream callback re-enters the evaluator.
+        if (candidate && optional_scan_count_ < optional_scans_.size()) {
+            optional_scans_[optional_scan_count_++] = *candidate;
         }
         return false;
     }
@@ -1010,7 +1052,8 @@ public:
     }
 
 private:
-    bool walk(Source source, const Query::Group& parent, std::size_t i, const Binding& row, const Emit& emit) {
+    bool walk(Source source, const Query::Group& parent, std::size_t i, const Binding& row, const Emit& emit,
+              bool single_optional = false) {
         check();
         if (depth_ == 512) throw std::runtime_error("algebra graph pattern exceeds the execution nesting limit");
         struct Depth { std::size_t& value; ~Depth() { --value; } } guard{depth_};
@@ -1036,7 +1079,8 @@ private:
                 }
             }
             auto work = clock_.measure(step.has_path() ? Phase::Path : Phase::Scan);
-            return step.has_path() ? path(source, step, row, proceed) : scan(source, step.pattern, row, proceed, sample);
+            return step.has_path() ? path(source, step, row, proceed)
+                                   : scan(source, step.pattern, row, proceed, sample, single_optional);
         }
         if (step.kind == Query::Step::Kind::Graph) {
             auto work = clock_.measure(Phase::Graph);
@@ -1127,7 +1171,7 @@ private:
             matched = true;
             if (optional && profile_) ++profile_->algebra.optional_matches;
             return proceed(joined);
-        }, !optional)) return true;
+        }, !optional, flat && step.group->steps.size() == 1)) return true;
         if (!optional || matched) return false;
         if (profile_) ++profile_->algebra.optional_fallbacks;
         return proceed(row);
@@ -1140,6 +1184,8 @@ private:
     QueryProfile* profile_;
     ProfileClock& clock_;
     OperatorTrace* trace_;
+    std::array<OptionalScan, 8> optional_scans_;
+    std::size_t optional_scan_count_ = 0;
     std::size_t depth_ = 0;
 };
 
