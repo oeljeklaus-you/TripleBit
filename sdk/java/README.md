@@ -169,3 +169,36 @@ results and errors, graph selection and the unchanged unscoped read and write
 methods. The Java SDK workflow also packages the JAR and its Maven POM.
 
 [HTTP protocol and Python SDK](../../docs/http.md)
+
+## Read keyword evidence (source preview)
+
+An operator must [explicitly configure an evidence graph and its indexes](../../docs/http.md#read-only-evidence-retrieval).
+Use an unauthenticated service at `http://127.0.0.1:<port>`; this SDK
+method does not send a bearer token, use a proxy, or follow redirects.
+Existing authenticated and remote SDK methods are unchanged.
+
+```java
+var client = new TripleBitClient(URI.create("http://127.0.0.1:7878"));
+var request = new EvidenceQuery("urn:docs", "pump bearing", "published",
+        "urn:related", 5, 8, 2);
+var evidence = client.retrieve(request);
+for (var hit : evidence.hits()) {
+    System.out.println(hit.resource() + " @ " + evidence.version());
+    if (hit.source().state().equals("complete")) {
+        System.out.println(hit.source().quote());
+    }
+}
+```
+
+For an unfiltered keyword search without expansion, use
+`EvidenceQuery.keyword("urn:docs", "pump bearing")`. A null graph selects
+the explicitly registered default graph; other graph and predicate names
+are raw IRIs without angle brackets. Filters must be registered aliases.
+The response preserves the committed catalog version, original RDF terms,
+complete path witnesses and the source state for each hit. Source offsets
+count Unicode code points, not UTF-16 units. An incomplete source is not
+given an invented quote or offsets. A disabled route, unavailable graph,
+or stale sidecars expose the service's status and error code. On
+`409/stale_evidence`, refresh both sidecars before requesting again; the SDK
+does not silently retry. Only keyword retrieval is included here, not
+vector or hybrid ranking, a remote endpoint, or an SDK release artifact.

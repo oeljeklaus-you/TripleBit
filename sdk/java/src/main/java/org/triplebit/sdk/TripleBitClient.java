@@ -27,6 +27,7 @@ public final class TripleBitClient {
     private final Duration timeout;
     private final HttpClient http;
     private final String token;
+    private HttpClient evidenceTransport;
 
     public TripleBitClient(URI service) {
         this(service, DEFAULT_TIMEOUT);
@@ -157,6 +158,31 @@ public final class TripleBitClient {
                 body -> Results.neighborhood(body, root, options));
     }
 
+    /** Read keyword evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
+    public EvidenceResult retrieve(EvidenceQuery query) throws IOException, InterruptedException {
+        Objects.requireNonNull(query, "query");
+        if (token != null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
+            throw new IllegalArgumentException("Evidence requires unauthenticated http://127.0.0.1 with an explicit port");
+        }
+        var request = request("retrieve")
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(EvidenceJson.request(query)))
+                .build();
+        byte[] body = send(request, info -> new CatalogBody(info.statusCode(), "Evidence response"),
+                "application/json", localEvidenceTransport());
+        return EvidenceJson.read(body, query);
+    }
+
+    private synchronized HttpClient localEvidenceTransport() {
+        if (evidenceTransport == null) {
+            evidenceTransport = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
+                    .proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).build();
+        }
+        return evidenceTransport;
+    }
+
     private byte[] boundedGet(String route, String description) throws IOException, InterruptedException {
         var request = request(route)
                 .header("Accept", "application/json").GET().build();
@@ -185,9 +211,14 @@ public final class TripleBitClient {
 
     private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept)
             throws IOException, InterruptedException {
+        return send(request, handler, accept, http);
+    }
+
+    private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept,
+                        HttpClient transport) throws IOException, InterruptedException {
         HttpResponse<byte[]> response;
         try {
-            response = http.send(request, handler);
+            response = transport.send(request, handler);
         } catch (IOException failure) {
             // Preserve typed errors from the bounded body subscriber.
             for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
