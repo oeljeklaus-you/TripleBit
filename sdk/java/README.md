@@ -4,14 +4,14 @@ A synchronous Java 17+ client for TripleBit HTTP API v1. The integration test ru
 
 ## Install
 
-Download `triplebit-client-0.10.0.jar`, `triplebit-client-0.10.0.pom` and
-`SHA256SUMS` from the [v0.10.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0).
+Download `triplebit-client-0.11.0.jar`, `triplebit-client-0.11.0.pom` and
+`SHA256SUMS` from the [v0.11.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.11.0).
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.10.0.jar -DpomFile=triplebit-client-0.10.0.pom
+  -Dfile=triplebit-client-0.11.0.jar -DpomFile=triplebit-client-0.11.0.pom
 ```
 
 ### Install from source
@@ -22,7 +22,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 <dependency>
   <groupId>org.triplebit</groupId>
   <artifactId>triplebit-client</artifactId>
-  <version>0.10.0</version>
+  <version>0.11.0</version>
 </dependency>
 ```
 
@@ -71,7 +71,7 @@ The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeco
 
 ## Authenticate to a local service
 
-Use the v0.10.0 SDK and service. Start the service with the optional
+Use the v0.11.0 SDK and service. Start the service with the optional
 [`--auth-config` profile](../../docs/http.md#local-api-credentials).
 
 ```java
@@ -170,7 +170,7 @@ methods. The Java SDK workflow also packages the JAR and its Maven POM.
 
 [HTTP protocol and Python SDK](../../docs/http.md)
 
-## Read ranked evidence (source preview)
+## Read ranked evidence
 
 An operator must [explicitly configure an evidence graph and its indexes](../../docs/http.md#read-only-evidence-retrieval).
 Use an unauthenticated service at `http://127.0.0.1:<port>`; this SDK
@@ -207,5 +207,5 @@ version, original RDF terms, path witnesses and the source state for each
 hit. Source offsets count Unicode code points, not UTF-16 units.
 Incomplete sources have no invented quote or offsets. On
 `409/stale_evidence`, refresh both sidecars before requesting again; the SDK
-does not silently retry or switch modes. This is not a remote endpoint
-or a published SDK artifact.
+does not silently retry or switch modes. It does not enable a remote
+evidence endpoint or add permissions to authenticated clients.

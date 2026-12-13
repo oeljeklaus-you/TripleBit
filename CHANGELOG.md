@@ -2,13 +2,30 @@
 
 ## Unreleased
 
+## 0.11.0
+
+- The Java 17 SDK can now retrieve keyword, vector, and hybrid evidence with
+  the existing opt-in endpoint. Typed results retain catalog version, graph
+  scope, original RDF witnesses, and provenance with Unicode code-point
+  offsets. Stale indexes and incomplete provenance stay explicit. The
+  retrieval client uses unauthenticated numeric loopback with no proxy or
+  redirects; it does not widen existing credentials or enable the server.
 - Managed HTTP disk reads can optionally open just the default graph for
   simple SELECT/ASK. Complex and explicitly scoped requests retain their
   existing execution paths; the option is off by default.
+- Managed eager query profiles now show candidate-row upper bounds for
+  single-triple indexed scans. The disk evaluator reduces duplicated work
+  for narrowly eligible OPTIONAL lookups and an already-bound language
+  filter. These are measured query shapes, not a general speed claim.
+- Add or extend reproducible asserted LUBM, BSBM Explore and concurrent
+  checkpoint probes. The graph-scoped subclass query and checked offline
+  recovery remain source experiments, not a general entailment regime or HA.
+- The existing HTTP API v1, backup formats, local credentials, and default-off
+  resident worker retain their compatibility boundaries.
 
-- Managed eager `dataset-profile` reports candidate-row upper bounds beside
-  actual output counts for reached single-triple indexed scans. Query results,
-  optimizer decisions, disk profiling and HTTP execution remain unchanged.
+中文：Java SDK 支持关键词、向量和混合证据检索，保留原始 RDF、目录版本和出处。
+本版增加可选的默认图磁盘直读、候选行诊断和特定查询形状的优化，不改默认设置、
+备份格式或本机权限。类层级与离线恢复仍是源码实验，不代表完整推理或高可用。
 
 ## 0.10.0
 

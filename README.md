@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.10.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.10.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.11.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.11.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -52,6 +52,10 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   serves SELECT/ASK at the verified target version and refuses queries if
   the catalog advances. [Ordered offline recovery and cut verification](experiments/offline_batch/README.md)
   remain bounded source experiments, not installed replication or automatic failover.
+- **v0.11.0 ranked Java evidence:** The [Java 17 SDK](sdk/java/README.md#read-ranked-evidence)
+  reads keyword, vector and hybrid evidence, including original RDF, graph,
+  catalog version and source spans. It uses an existing opt-in loopback
+  endpoint; service defaults and credentials are unchanged.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
