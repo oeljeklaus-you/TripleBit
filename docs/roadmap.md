@@ -127,6 +127,10 @@ optimistic retries with the actual [source-only C++ wrapper](../experiments/writ
 It counts queue wait in end-to-end logical write latency at matching WAL
 depth and offered read rate. The bounded, cancellable queue remains opt-in
 for cooperating embedded callers; default storage and HTTP policy are unchanged.
+A [managed HTTP mixed-workload probe](benchmarks/p2-managed-http-mix.md) now compares
+standard and optional bounded writes on matched durable, disk-read profiles. It
+checks point reads during sustained updates and verifies every quad after reopening.
+It does not establish production throughput, multi-writer scaling or a checkpoint cadence.
 
 P4 [SHACL relationship targets](shacl.md#relationship-targets) now choose
 focus nodes by predicate from the selected data graph for read-only checks
