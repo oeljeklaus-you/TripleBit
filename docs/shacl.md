@@ -122,9 +122,9 @@ Multiple routes to the same RDF term count once. An IRI or blank node can
 be an intermediate. A literal is a terminal only. The focus itself counts
 only if a nonempty cycle reaches it. The report keeps the original blank
 path node. The constructor must have one IRI operand and no additional
-triples on the path node. Nested operands and other repetition operators
-are not supported, and the repeated predicate is not implicitly allowed
-by a closed parent shape.
+triples on the path node. Nested operands and `sh:zeroOrMorePath` are not
+supported, and the repeated predicate is not implicitly allowed by a
+closed parent shape.
 
 The read-only validator and the opt-in guarded write share the forward-path
 limit of 200,000 matched edges and 16 MiB of matched RDF term bytes per
@@ -133,15 +133,31 @@ still consume the limit. Exceeding it fails the operation and does not
 commit staged changes. The compatibility C++ cardinality-only profile
 still accepts predicate paths only.
 
+Use [SHACL zero-or-one](https://www.w3.org/TR/shacl/#property-path-zero-or-one)
+for the focus and its direct values under one outgoing predicate:
+
+    <urn:OptionalLink> sh:targetNode <urn:assembly> ;
+        sh:path [ sh:zeroOrOnePath <urn:contains> ] ;
+        sh:maxCount 2 .
+
+The focus itself counts even if it is absent from the selected data
+graph or is a literal. A self-loop contributes work but not a second
+value; a two-hop value is never traversed. The one-IRI, plain blank
+constructor and report-path rules are the same as for one-or-more.
+The zero-length match consumes no edge; actual matching edges share
+the existing budget, including self-loops. The property does not
+automatically allow its predicate under a closed parent shape.
+
 #### Pinned W3C path reports
 
-The Linux interoperability check runs three [pinned W3C cases](https://github.com/w3c/data-shapes/tree/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path):
-`path-sequence-001`, `path-alternative-001`, and `path-oneOrMore-001`.
+The Linux interoperability check runs four [pinned W3C cases](https://github.com/w3c/data-shapes/tree/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path):
+`path-sequence-001`, `path-alternative-001`, `path-oneOrMore-001` and
+`path-zeroOrOne-001`.
 It compares conformance, focus, shape, cardinality constraint and ordered
 path structure against both the original manifest and Apache Jena. Eager
 and bounded TripleBit reads use explicit data and shapes graphs, keep the
 original path term, and leave the stored graphs and catalog unchanged.
-This is evidence for the three supported forms, not full SHACL path
+This is evidence for these specific forms, not full SHACL path
 conformance.
 
 ### Verify a specific catalog version

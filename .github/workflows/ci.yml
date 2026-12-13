@@ -315,7 +315,7 @@ jobs:
           mkdir -p "$fixtures"
           revision=bbd8296379a019802b014ccf8d8597089bf8354d
           base="https://raw.githubusercontent.com/w3c/data-shapes/$revision/data-shapes-test-suite/tests/core/path"
-          for fixture in path-sequence-001 path-alternative-001 path-oneOrMore-001; do
+          for fixture in path-sequence-001 path-alternative-001 path-oneOrMore-001 path-zeroOrOne-001; do
             curl -fsSL --retry 3 "$base/$fixture.ttl" -o "$fixtures/$fixture.ttl"
           done
           python3 tests/shacl_w3c_paths.py build/triplebit "$fixtures" --jena-home "$RUNNER_TEMP/apache-jena-5.4.0"

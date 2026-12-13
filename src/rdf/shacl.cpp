@@ -47,7 +47,7 @@ constexpr std::size_t pair_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
-enum class ForwardPath { None, Sequence, Alternative, OneOrMore };
+enum class ForwardPath { None, Sequence, Alternative, OneOrMore, ZeroOrOne };
 enum NodeKindMask : unsigned { BlankNode = 1, Iri = 2, Literal = 4 };
 
 unsigned node_kind_mask(std::string_view term) {
@@ -270,7 +270,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     query.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
     CompiledShapes result;
     std::map<std::string, ListCell, std::less<>> cells;
-    std::map<std::string, std::string, std::less<>> inverse_paths, alternative_paths, repeating_paths;
+    std::map<std::string, std::string, std::less<>> inverse_paths, alternative_paths;
+    std::map<std::string, std::pair<ForwardPath, std::string>, std::less<>> repeating_paths;
     TermSet annotated_blanks;
     std::size_t rows = 0;
     source.select(query, [&](const Store::Row& row) {
@@ -309,10 +310,14 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                 shape_error("sh:alternativePath requires a blank node with one blank list operand");
             return;
         }
-        if (value_types && p == "<http://www.w3.org/ns/shacl#oneOrMorePath>") {
+        if (value_types && (p == "<http://www.w3.org/ns/shacl#oneOrMorePath>" ||
+                            p == "<http://www.w3.org/ns/shacl#zeroOrOnePath>")) {
+            const bool optional = p == "<http://www.w3.org/ns/shacl#zeroOrOnePath>";
+            const auto kind = optional ? ForwardPath::ZeroOrOne : ForwardPath::OneOrMore;
             if (detail::rdf_value(subject).kind != detail::RdfKind::Blank || !iri(object) ||
-                !repeating_paths.try_emplace(std::string(subject), object).second)
-                shape_error("sh:oneOrMorePath requires a blank node with one IRI operand");
+                !repeating_paths.try_emplace(std::string(subject), kind, object).second)
+                shape_error(optional ? "sh:zeroOrOnePath requires a blank node with one IRI operand"
+                                     : "sh:oneOrMorePath requires a blank node with one IRI operand");
             return;
         }
         auto& shape = result.rules[std::string(subject)];
@@ -457,9 +462,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         const bool annotated = result.rules.contains(shape.path) || annotated_blanks.contains(shape.path);
         if (repetition != repeating_paths.end()) {
             if (alternative != alternative_paths.end() || inverse != inverse_paths.end() || is_list || annotated)
-                shape_error("a repeating path blank node requires exactly one sh:oneOrMorePath triple");
-            shape.forward_path = ForwardPath::OneOrMore;
-            shape.forward_predicates[0] = repetition->second;
+                shape_error("a repeating path blank node requires exactly one repetition triple");
+            shape.forward_path = repetition->second.first;
+            shape.forward_predicates[0] = repetition->second.second;
             used_repeating_paths.emplace(repetition->first);
         } else if (alternative != alternative_paths.end()) {
             if (inverse != inverse_paths.end() || is_list || annotated)
@@ -484,7 +489,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     if (used_alternative_paths.size() != alternative_paths.size())
         shape_error("sh:alternativePath node must be the path of a property shape");
     if (used_repeating_paths.size() != repeating_paths.size())
-        shape_error("sh:oneOrMorePath node must be the path of a property shape");
+        shape_error("a repeating path node must be the path of a property shape");
     const auto walk_list = [&](std::string_view node, const auto& add_member) {
         std::set<std::string_view> visited;
         while (node != rdf_nil) {
@@ -846,14 +851,15 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             }
         } else if (shape.forward_path != ForwardPath::None) {
             const bool sequence = shape.forward_path == ForwardPath::Sequence;
-            const bool repetition = shape.forward_path == ForwardPath::OneOrMore;
+            const bool repeat = shape.forward_path == ForwardPath::OneOrMore;
+            const bool optional = shape.forward_path == ForwardPath::ZeroOrOne;
             const auto charge = [&](std::string_view term) {
                 // Charge each matched edge, even duplicate terminal values.
                 if (++forward_path_edges > forward_path_edges_budget ||
                     term.size() > forward_path_value_bytes_budget - forward_path_value_bytes)
                     throw std::length_error(sequence
                         ? "SHACL sequence path checks exceed the supported edge or byte budget"
-                        : repetition ? "SHACL repeating path checks exceed the supported edge or byte budget"
+                        : (repeat || optional) ? "SHACL repeating path checks exceed the supported edge or byte budget"
                         : "SHACL alternative path checks exceed the supported edge or byte budget");
                 forward_path_value_bytes += term.size();
             };
@@ -874,7 +880,17 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 });
                 for (const auto& intermediate : intermediates)
                     read_path(intermediate, shape.forward_predicates[1], false, terminal);
-            } else if (repetition) {
+            } else if (optional) {
+                // The zero-length value is the focus itself, even without a
+                // triple in the data graph or when the focus is a literal.
+                // Do not store or charge a fictitious matched edge for it.
+                count = 1;
+                check_value(node);
+                read_path(node, shape.forward_predicates[0], false, [&](std::string_view term) {
+                    if (term == node) charge(term); // An actual self-edge still consumes the budget.
+                    else terminal(term);
+                });
+            } else if (repeat) {
                 // Expand the focus first, but count it only if an actual edge
                 // leads back to it. Set entries remain stable until this traversal ends.
                 std::vector<std::string_view> pending{node};

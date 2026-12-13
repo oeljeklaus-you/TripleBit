@@ -1,6 +1,7 @@
 """Check the public CLI against a catalog containing default, named and empty graphs."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -1800,6 +1801,135 @@ def shacl_repeating_path(binary, root):
     print("SHACL repeating paths preserve cycle reachability, graph scope and guarded rollback")
 
 
+def shacl_optional_path(binary, root):
+    prefix = ("PREFIX sh: <http://www.w3.org/ns/shacl#> "
+              "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> "
+              "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> ")
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    live, rules = "<urn:live>", "<urn:rules>"
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:a> <urn:step> <urn:a>, <urn:next>, "leaf" .
+          <urn:next> <urn:step> <urn:not-one-hop> .
+          <urn:anchor> <urn:points> _:other .
+          _:other <urn:step> "blank's terminal" .
+        }
+        GRAPH <urn:archive> {
+          <urn:a> <urn:step> <urn:archive-only> .
+          <urn:absent> <urn:step> <urn:archived-next> .
+        }
+        GRAPH <urn:rules> {
+          <urn:rule> sh:path _:optional; sh:targetNode <urn:a>; sh:minCount 3; sh:maxCount 3;
+                    sh:hasValue <urn:a>, "leaf" .
+          _:optional sh:zeroOrOnePath <urn:step> .
+          <urn:missing> sh:path _:optional; sh:targetNode <urn:absent>; sh:minCount 1; sh:maxCount 1;
+                       sh:hasValue <urn:absent> .
+          <urn:literal> sh:path _:optional; sh:targetNode "isolated literal"; sh:minCount 1; sh:maxCount 1;
+                       sh:hasValue "isolated literal"; sh:nodeKind sh:Literal .
+          <urn:blank> sh:path _:optional; sh:targetObjectsOf <urn:points>; sh:minCount 2; sh:maxCount 2;
+                     sh:hasValue "blank's terminal"; sh:nodeKind sh:BlankNodeOrLiteral .
+        }
+        GRAPH <urn:closed-rules> {
+          <urn:closed> sh:targetNode <urn:a>; sh:closed true; sh:property <urn:child> .
+          <urn:child> sh:path [sh:zeroOrOnePath <urn:step>]; sh:minCount 3 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for opts in ((), ("--graph-memory-mib", "8")):
+        assert json.loads(call("dataset-validate", live, rules, *opts).stdout) == clean
+    closed = json.loads(call("dataset-validate", live, "<urn:closed-rules>", code=3).stdout)
+    assert len(closed["results"]) == 3
+    assert all(r["constraint"] == "closed" and r["path"] == "<urn:step>" for r in closed["results"])
+
+    old_head = (root / "HEAD").read_bytes()
+    before = call("dataset-export", "nquads").stdout
+    trace = re.search(r"<urn:rule> <http://www[.]w3[.]org/ns/shacl#path> (_:\S+) <urn:rules> [.]",
+                      before)
+    assert trace, before
+    failed = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      DELETE DATA { GRAPH <urn:live> { <urn:a> <urn:step> <urn:next> } };
+      INSERT DATA { GRAPH <urn:not-published> { <urn:write> <urn:kind> <urn:staged> } }
+    """)
+    assert not failed.stdout
+    assert json.loads(failed.stderr) == {"conforms": False, "results": [{
+        "shape": "<urn:rule>", "focus": "<urn:a>", "path": trace[1],
+        "constraint": "minCount", "count": 2, "bound": 3,
+    }]}
+    assert (root / "HEAD").read_bytes() == old_head and call("dataset-export", "nquads").stdout == before
+    # Removing a self-loop preserves the zero-hop value; changing the archive
+    # cannot fill or alter the explicit selected data graph.
+    call("dataset-update", "-", "--validate", live, rules, body="""
+      DELETE DATA { GRAPH <urn:live> { <urn:a> <urn:step> <urn:a> } };
+      INSERT DATA { GRAPH <urn:archive> { <urn:a> <urn:step> <urn:other> } }
+    """, code=0)
+    assert json.loads(call("dataset-validate", live, rules).stdout) == clean
+
+    for n, invalid in enumerate([
+        '[sh:zeroOrOnePath "literal"]',
+        "[sh:zeroOrOnePath [sh:inversePath <urn:step>]]",
+        "[sh:zeroOrOnePath <urn:step>, <urn:other>]",
+        "[sh:zeroOrOnePath <urn:step>; sh:oneOrMorePath <urn:step>]",
+        "[sh:zeroOrOnePath <urn:step>; sh:alternativePath (<urn:step> <urn:other>)]",
+        "[sh:zeroOrOnePath <urn:step>; rdf:first <urn:step>; rdf:rest rdf:nil]",
+        '[sh:zeroOrOnePath <urn:step>; rdfs:label "extra"]',
+        "<urn:named> . <urn:named> sh:zeroOrOnePath <urn:step>",
+        "[sh:zeroOrOnePath <urn:step>] . _:unused sh:zeroOrOnePath <urn:step>",
+        "[sh:zeroOrMorePath <urn:step>]",
+    ]):
+        graph = f"<urn:invalid-optional:{n}>"
+        call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {graph} {{
+          <urn:s> sh:targetNode <urn:a>; sh:minCount 1; sh:path {invalid} .
+        }} }}""")
+        rejected = call("dataset-validate", live, graph, code=1)
+        assert not rejected.stdout and "unsupported or invalid SHACL" in rejected.stderr
+
+    # 500 checks match 400 edges each, including the self-loop. Zero-hop
+    # does not consume an edge; the added real edge exceeds the common cap.
+    edge_scope = ("<urn:opt-edges>", "<urn:opt-edge-rules>")
+    endpoints = ", ".join(["<urn:hub>"] + [f'"v{i}"' for i in range(399)])
+    witnesses = "\n".join(f"<urn:r{i}> sh:targetNode <urn:hub>; sh:path _:o; sh:minCount 400 ."
+                          for i in range(500))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {edge_scope[0]} {{ <urn:hub> <urn:step> {endpoints} . }}
+      GRAPH {edge_scope[1]} {{ _:o sh:zeroOrOnePath <urn:step> . {witnesses} }}
+    }}""")
+    assert json.loads(call("dataset-validate", *edge_scope).stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    failed = call("dataset-update", "-", "--validate", *edge_scope, code=1, body=f"""
+        INSERT DATA {{ GRAPH {edge_scope[0]} {{ <urn:hub> <urn:step> "extra" . }} }}
+    """)
+    assert not failed.stdout and "repeating path checks exceed the supported edge or byte budget" in failed.stderr
+    assert (root / "HEAD").read_bytes() == old_head
+
+    # 256 checks each scan one exactly 65,536-byte RDF term. Even a
+    # self-loop with no new value must be charged after reaching that limit.
+    byte_scope = ("<urn:opt-bytes>", "<urn:opt-byte-rules>")
+    value = '"' + "x" * 65534 + '"'
+    witnesses = "\n".join(f"<urn:r{i}> sh:targetNode <urn:hub>; sh:path _:o; sh:minCount 2; sh:maxCount 2 ."
+                          for i in range(256))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {byte_scope[0]} {{ <urn:hub> <urn:step> {value} . }}
+      GRAPH {byte_scope[1]} {{ _:o sh:zeroOrOnePath <urn:step> . {witnesses} }}
+    }}""")
+    assert json.loads(call("dataset-validate", *byte_scope, "--graph-memory-mib", "8").stdout) == clean
+    old_head = (root / "HEAD").read_bytes()
+    failed = call("dataset-update", "-", "--validate", *byte_scope, code=1, body=f"""
+        INSERT DATA {{ GRAPH {byte_scope[0]} {{ <urn:hub> <urn:step> <urn:hub> . }} }}
+    """)
+    assert not failed.stdout and "repeating path checks exceed the supported edge or byte budget" in failed.stderr
+    assert (root / "HEAD").read_bytes() == old_head
+    print("SHACL zero-or-one paths preserve focus identity, graph scope and guarded rollback")
+
+
 def shacl_inverse_paths(binary, root):
     prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
 
@@ -2473,6 +2603,7 @@ if __name__ == "__main__":
         shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
         shacl_alternative_paths(binary, Path(temp) / "alternative-paths")
         shacl_repeating_path(binary, Path(temp) / "repeating-path")
+        shacl_optional_path(binary, Path(temp) / "optional-path")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")

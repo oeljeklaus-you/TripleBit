@@ -1,4 +1,4 @@
-"""Compare three pinned W3C SHACL path reports with Jena and TripleBit."""
+"""Compare pinned W3C SHACL path reports with Jena and TripleBit."""
 import argparse
 from collections import Counter
 import hashlib
@@ -15,6 +15,9 @@ FIXTURES = {
     "path-alternative-001.ttl": "ea2676478e01e974341d93f18c8ae13d8671ebb6",
     "path-oneOrMore-001.ttl": "97d4e0301475c61a49e14bf9229efd7447f416d7",
 }
+
+OPTIONAL_FIXTURE = "path-zeroOrOne-001.ttl"
+OPTIONAL_BLOB = "2e4e34f51ae9a3d8dccda0307aab1d098bd1dade"
 
 SH = "http://www.w3.org/ns/shacl#"
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -68,11 +71,12 @@ def path(rows, node):
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
         return ("alternative", *pair(rows, operand))
-    assert operator == term(SH, "oneOrMorePath") and operand.startswith("<"), (operator, operand)
-    return ("oneOrMore", operand)
+    forms = {term(SH, "oneOrMorePath"): "oneOrMore", term(SH, "zeroOrOnePath"): "zeroOrOne"}
+    assert operator in forms and operand.startswith("<"), (operator, operand)
+    return (forms[operator], operand)
 
 
-def report(rows, root):
+def report(rows, root, violations):
     assert objects(rows, root, term(SH, "conforms")) == ['"false"^^<http://www.w3.org/2001/XMLSchema#boolean>']
     results = Counter()
     for node in objects(rows, root, term(SH, "result")):
@@ -83,7 +87,7 @@ def report(rows, root):
         focus, = objects(rows, node, term(SH, "focusNode"))
         route, = objects(rows, node, term(SH, "resultPath"))
         results[(shape, focus, path(rows, route))] += 1
-    assert len(results) == sum(results.values()) == 2, results
+    assert len(results) == sum(results.values()) == violations, results
     return results
 
 
@@ -102,20 +106,20 @@ def split_scope(rows, shape):
     return data, rows - data
 
 
-def fixture(cli, jena, file, digest, work):
+def fixture(cli, jena, file, digest, work, violations=2):
     source = file.read_bytes()
     assert hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest() == digest, file
     riot = jena / "bin" / "riot"
     original = parse(run(riot, "--output=nt", file))
     root, = [obj for _, predicate, obj in original if predicate == MF_RESULT]
-    want = report(original, root)
+    want = report(original, root, violations)
     shape, = {row[0] for row in want}
 
     raw_jena = run("java", "--class-path", str(jena / "lib" / "*"),
                    Path(__file__).with_name("ShaclReference.java"), file, file, timeout=45)
     jena_rows = parse(raw_jena)
     jena_root, = [s for s, p, _ in jena_rows if p == term(SH, "conforms")]
-    assert report(jena_rows, jena_root) == want, file
+    assert report(jena_rows, jena_root, violations) == want, file
 
     data_only, separator, _ = source.decode().partition("\n<>\n")
     assert separator, file
@@ -148,7 +152,8 @@ def fixture(cli, jena, file, digest, work):
         assert got == want, (file, flags, got, want)
         assert (db / "HEAD").read_bytes() == head
         assert run(cli, "dataset-export", db, "nquads") == original_rdf
-    print(f"{file.name}: manifest, Jena and both TripleBit readers agree on 2 violations and exact path structure")
+    label = "violation" if violations == 1 else "violations"
+    print(f"{file.name}: manifest, Jena and both TripleBit readers agree on {violations} {label} and exact path structure")
 
 
 def main():
@@ -163,7 +168,9 @@ def main():
         for name, digest in FIXTURES.items():
             fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / name).resolve(),
                     digest, Path(tmp))
-    print("Three pinned W3C SHACL path reports match Jena and TripleBit with exact path structure")
+        print("Three pinned W3C SHACL path reports match Jena and TripleBit with exact path structure")
+        fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / OPTIONAL_FIXTURE).resolve(),
+                OPTIONAL_BLOB, Path(tmp), violations=1)
 
 
 if __name__ == "__main__":
