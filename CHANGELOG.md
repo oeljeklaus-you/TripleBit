@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.12.0
+
+- Managed-dataset SHACL validates two-predicate sequences and alternatives,
+  and one-predicate one-or-more, zero-or-one and zero-or-more outgoing paths.
+  Checks retain the original report path, respect the selected data graph
+  and preserve guarded rollback on violations or resource limits. Five
+  pinned W3C cases agree with Apache Jena; nested or longer constructors and
+  full SHACL conformance are not claimed.
+- The read-only Node.js 24 source SDK adds strict TypeScript ESM declarations,
+  keyword and ranked vector/hybrid evidence, pinned graph catalog pages and
+  versioned neighborhood/shortest-path witnesses. It retains original RDF and
+  provenance, stays on numeric loopback and is not published to npm or
+  bundled in the native/Python assets.
+- Managed disk joins can prebind a provably exact mandatory predicate and
+  avoid scans when a supported integer range cannot match. The improvements
+  apply to specific shapes; exact term identity, bag results and the fallback
+  semantics are unchanged for the tested queries.
+- CI checks the bounded paths in Linux and macOS CLI tests and compares
+  pinned SHACL and named-graph fixtures with real Java tools on Linux.
+  No service defaults, storage formats or credential capabilities change.
+
 ## 0.11.0
 
 - The Java 17 SDK can now retrieve keyword, vector, and hybrid evidence with

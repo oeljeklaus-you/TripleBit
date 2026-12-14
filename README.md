@@ -1,6 +1,6 @@
 # TripleBit
 
-[简体中文](README.zh-CN.md) · [v0.11.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.11.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[简体中文](README.zh-CN.md) · [v0.12.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0) · [User guide](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **A durable RDF graph database, moving toward memory-first graph exploration.**
 
@@ -56,6 +56,11 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
   reads keyword, vector and hybrid evidence, including original RDF, graph,
   catalog version and source spans. It uses an existing opt-in loopback
   endpoint; service defaults and credentials are unchanged.
+- **v0.12.0 SHACL paths and Node.js reader:** [Bounded SHACL paths](docs/shacl.md)
+  extend read-only validation and guarded writes. The read-only
+  [Node.js source SDK](sdk/javascript/README.md) adds TypeScript types,
+  ranked evidence, graph catalog and versioned traversal. There is no npm
+  package, remote mode or broader SHACL conformance claim.
 - **Earlier engine benchmark:** On 10M patent citation edges, the
   read-only adjacency prototype reduced warm 2–4-hop traversal p95 from
   **0.288 ms to 0.105 ms (2.7×)** versus the existing loaded traversal.
