@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -148,7 +149,8 @@ void run() {
 
 class GatedSource : public std::streambuf {
 public:
-    GatedSource(std::string data, std::barrier<>& gate) : data_(std::move(data)), gate_(gate) {}
+    GatedSource(std::string data, std::function<void()> begin_read)
+        : data_(std::move(data)), begin_read_(std::move(begin_read)) {}
     bool entered = false;
 
 private:
@@ -156,12 +158,12 @@ private:
         if (entered) return traits_type::eof();
         entered = true;
         // The update has already pinned HEAD, but no bytes have been parsed.
-        gate_.arrive_and_wait();
+        begin_read_();
         setg(data_.data(), data_.data(), data_.data() + data_.size());
         return traits_type::to_int_type(*gptr());
     }
     std::string data_;
-    std::barrier<>& gate_;
+    std::function<void()> begin_read_;
 };
 
 void bounded_data() {
@@ -218,7 +220,8 @@ void bounded_data() {
     std::barrier<> gate(2);
     std::array<int, 2> outcomes{};
     const auto contender = [&](unsigned n) {
-        GatedSource source("INSERT DATA { <urn:writer" + std::to_string(n) + "> <urn:race> <urn:o> }", gate);
+        GatedSource source("INSERT DATA { <urn:writer" + std::to_string(n) + "> <urn:race> <urn:o> }",
+                           [&] { gate.arrive_and_wait(); });
         try {
             std::istream input(&source);
             const auto receipt = DatasetStore::update_preferring_disk_data(path, input, workspace);
@@ -237,6 +240,92 @@ void bounded_data() {
           "only one conflicting write survived");
     std::cout << "Bounded managed DATA preserves recovery, read isolation and commit conflicts\n";
 }
+void bounded_catalog_interleavings() {
+    const FixtureDirectory tmp;
+    const std::string target = "<urn:a>", other = "<urn:b>", empty = "<urn:empty>";
+    const std::vector<std::string> graphs{"", target, other, empty};
+    const auto create = [&](const auto& path) {
+        Dataset initial(Store{});
+        for (const auto& graph : {target, other, empty})
+            initial.add_graph(graph, Store{});
+        DatasetStore::create(path, initial);
+    };
+    const auto edit = [&](const auto& path, const std::string& graph, const std::string& subject) {
+        auto tx = DatasetStore::begin_graph_edits(path, workspace);
+        std::istringstream input(subject + " <urn:p> <urn:o> .");
+        check(tx.apply(graph, input, Store::Edit::Insert) == 1 && tx.commit().inserted == 1,
+              "external write committed exactly one triple");
+    };
+    const auto verify = [&](const auto& path, const Rows& expected, std::size_t wal) {
+        const auto version = DatasetStore::committed_version(path);
+        check(DatasetStore::list_graphs(path) == graphs && DatasetStore::verify(path) == graphs.size() &&
+              DatasetStore::health(path).wal_segments == wal, "reopened graph roster, indexes and WAL match");
+        const auto disk = DatasetStore::open_disk(path, workspace);
+        const auto eager = DatasetStore::open(path);
+        for (const auto* view : {&disk, &eager}) {
+            check(rows(*view, "SELECT ?s ?p ?o { ?s ?p ?o }").empty(), "default graph remains empty");
+            check(rows(*view, "SELECT ?g ?s ?p ?o { GRAPH ?g { ?s ?p ?o } }") == expected,
+                  "only confirmed changes survive reopen");
+        }
+        check(DatasetStore::committed_version(path) == version, "reopen did not publish");
+    };
+
+    for (const bool raw : {false, true}) {
+        const auto path = tmp.path / (raw ? "raw-checkpoint" : "bounded-checkpoint");
+        create(path);
+        edit(path, other, "<urn:retained>");
+        const auto pinned = DatasetStore::committed_version(path);
+        std::string checkpointed;
+        const auto checkpoint = [&] {
+            check(DatasetStore::checkpoint(path, workspace) == 1, "checkpoint only the dirty unrelated graph");
+            checkpointed = DatasetStore::committed_version(path);
+            check(checkpointed != pinned && DatasetStore::health(path).wal_segments == 0,
+                  "unrelated checkpoint changed HEAD, not RDF");
+        };
+        Rows expected{{other, "<urn:retained>", "<urn:p>", "<urn:o>"}};
+        if (raw) {
+            auto tx = DatasetStore::begin_graph_edits(path, workspace);
+            std::istringstream prepared("<urn:attempt> <urn:p> <urn:o> .");
+            check(tx.apply(target, prepared, Store::Edit::Insert) == 1, "raw edit staged before checkpoint");
+            checkpoint();
+            check(tx.commit().inserted == 1 && DatasetStore::committed_version(path) != checkpointed,
+                  "raw edit merges with a checkpoint of a different graph");
+            expected.insert(expected.begin(), {target, "<urn:attempt>", "<urn:p>", "<urn:o>"});
+        } else {
+            GatedSource source("INSERT DATA { GRAPH <urn:a> { <urn:attempt> <urn:p> <urn:o> } }", checkpoint);
+            std::istream request(&source);
+            request.exceptions(std::ios::badbit);
+            bool conflict = false;
+            try { DatasetStore::update_preferring_disk_data(path, request, workspace); }
+            catch (const std::runtime_error& error) {
+                conflict = std::string_view(error.what()) == "dataset transaction conflict: head changed after begin";
+                if (!conflict) throw;
+            }
+            check(conflict && source.entered && !checkpointed.empty() &&
+                  DatasetStore::committed_version(path) == checkpointed,
+                  "effective bounded DATA still rejects a changed catalog even when another graph checkpointed");
+        }
+        verify(path, expected, raw ? 1 : 0);
+    }
+
+    const auto path = tmp.path / "bounded-noop";
+    create(path);
+    std::string external;
+    GatedSource source("DELETE DATA { GRAPH <urn:a> { <urn:late> <urn:p> <urn:o> } }", [&] {
+        edit(path, target, "<urn:late>");
+        external = DatasetStore::committed_version(path);
+    });
+    std::istream request(&source);
+    request.exceptions(std::ios::badbit);
+    const auto result = DatasetStore::update_preferring_disk_data(path, request, workspace);
+    check(source.entered && !external.empty() && result.used_bounded_data &&
+          result.changes.inserted == 0 && result.changes.deleted == 0 &&
+          DatasetStore::committed_version(path) == external,
+          "bounded no-op on the pinned graph neither consumes the newer triple nor publishes");
+    verify(path, {{target, "<urn:late>", "<urn:p>", "<urn:o>"}}, 1);
+    std::cout << "Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics\n";
+}
+
 // Test-only subprocess entry point used by the synthetic loopback harness.
 // Reject other paths and confirm that the selected catalog is our synthetic fixture.
 [[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
@@ -271,6 +360,7 @@ int main(int argc, char** argv) {
         check(argc == 1, "unexpected managed recovery test arguments");
         run();
         bounded_data();
+        bounded_catalog_interleavings();
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
