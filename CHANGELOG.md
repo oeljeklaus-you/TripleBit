@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.13.0
+
+- The Python and Java 17 SDKs expose version-pinned shortest-path results
+  through the existing read API. They return the original RDF edges and
+  provenance and distinguish a stale catalog, a reached search bound and
+  the absence of a path. No write permission or HTTP endpoint is added.
+- Managed SHACL validates flat sequences and alternatives with up to four
+  branches or steps, including simple inverse predicates. Guarded writes
+  still roll back on a violation. These are bounded path shapes, not full
+  SHACL conformance.
+- Managed disk reads can bind a provably exact object early and reuse
+  resolved RDF terms while replaying WAL records. These optimizations
+  target particular queries and replay workloads; they do not change
+  durability, storage formats or the default execution settings.
+- The release workflow checks a backup made with the published v0.12.0
+  standard CLI against the new package, preserving the original catalog
+  and its backup. Native archives, source installs and the container carry
+  the Unicode data notice. The Linux resident helper remains opt-in.
+  The Node.js reader remains source-only; this is a single-node release.
+
+中文：Python 和 Java 17 SDK 可查询带目录版本的最短路径，返回原始 RDF 边；
+托管校验扩展了有限的 SHACL 路径。发布流程验证从 v0.12.0 恢复备份，保留旧库和备份。
+不改变存储格式、默认设置或授权范围，仍是单节点版本。
+
 ## 0.12.0
 
 - Managed-dataset SHACL validates two-predicate sequences and alternatives,
