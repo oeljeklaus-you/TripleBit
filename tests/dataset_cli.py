@@ -1658,7 +1658,8 @@ def shacl_alternative_paths(binary, root):
 
     invalid_paths = [
         "[sh:alternativePath (<urn:email>)]",
-        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third>)]",
+        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third> <urn:fourth> <urn:fifth>)]",
+        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third> [sh:inversePath <urn:fourth>])]",
         '[sh:alternativePath (<urn:email> "literal")]',
         "[sh:alternativePath (<urn:email> [sh:inversePath <urn:backup>])]",
         "[sh:alternativePath (<urn:email> <urn:backup>); sh:inversePath <urn:email>]",
@@ -1676,24 +1677,71 @@ def shacl_alternative_paths(binary, root):
         invalid = call("dataset-validate", live, graph, code=1)
         assert not invalid.stdout and "unsupported or invalid SHACL" in invalid.stderr
 
-    # 128 foci x 2 branches x 65530 bytes; the same literal on both branches
-    # still consumes two matched edges, although it is one cardinality value.
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:a> <urn:third> "same"; <urn:fourth> "same" .
+          <urn:onlyThird> <urn:third> _:contact .
+          <urn:onlyFourth> <urn:fourth> "词"@zh .
+          <urn:all> <urn:email> "same"; <urn:backup> "same"; <urn:third> "same"; <urn:fourth> "same" .
+        }
+        GRAPH <urn:archive> { <urn:a> <urn:third> "archive-only"; <urn:fourth> "archive-only" . }
+        GRAPH <urn:many-rules> {
+          <urn:three> sh:targetNode <urn:a>, <urn:onlyThird>;
+              sh:path [sh:alternativePath (<urn:email> <urn:backup> <urn:third>)]; sh:minCount 1; sh:maxCount 1 .
+          <urn:four> sh:targetNode <urn:a>, <urn:onlyFourth>;
+              sh:path _:long; sh:minCount 1; sh:maxCount 1 .
+          _:long sh:alternativePath (<urn:email> <urn:backup> <urn:third> <urn:fourth>) .
+        }
+        GRAPH <urn:many-closed-rules> {
+          <urn:closed> sh:targetNode <urn:all>; sh:closed true; sh:property <urn:contact> .
+          <urn:contact> sh:path [sh:alternativePath (<urn:email> <urn:backup> <urn:third> <urn:fourth>)]; sh:minCount 1 .
+        }
+      }
+    """)
+    many = "<urn:many-rules>"
+    many_head = (root / "HEAD").read_bytes()
+    many_rdf = call("dataset-export", "nquads").stdout
+    for opts in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call("dataset-validate", live, many, *opts).stdout) == clean
+        closed = json.loads(call("dataset-validate", live, "<urn:many-closed-rules>", *opts, code=3).stdout)
+        assert not closed["conforms"] and len(closed["results"]) == 4
+        assert {r["path"] for r in closed["results"] if r["constraint"] == "closed"} == {
+            "<urn:email>", "<urn:backup>", "<urn:third>", "<urn:fourth>"}
+    denied = call("dataset-update", "-", "--validate", live, many, code=3, body="""
+      INSERT DATA {
+        GRAPH <urn:live> { <urn:a> <urn:fourth> "extra" . }
+        GRAPH <urn:unpublished> { <urn:uncommitted> <urn:in> <urn:transaction> . }
+      }
+    """)
+    bad = json.loads(denied.stderr)
+    assert not denied.stdout and not bad["conforms"]
+    r, = bad["results"]
+    original_path = next(line.split()[2] for line in many_rdf.splitlines()
+                         if line.startswith("<urn:four> <http://www.w3.org/ns/shacl#path> "))
+    assert (r["shape"], r["focus"], r["path"], r["constraint"], r["count"], r["bound"]) == (
+        "<urn:four>", "<urn:a>", original_path, "maxCount", 2, 1)
+    assert (root / "HEAD").read_bytes() == many_head and call("dataset-export", "nquads").stdout == many_rdf
+    print("SHACL flat three- and four-branch alternatives preserve set union, closed scope and guarded rollback")
+
+    # 64 foci x 4 branches x 65530 bytes; the same literal on every branch
+    # still consumes four matched edges, although it is one cardinality value.
     scope = ("<urn:alternative-budget>", "<urn:alternative-budget-rules>")
     value = '"' + ("x" * 65528) + '"'
-    def two_edges(i):
-        return f"<urn:budget:{i}> <urn:p> {value}; <urn:q> {value} ."
+    def four_edges(i):
+        return f"<urn:budget:{i}> <urn:p> {value}; <urn:q> {value}; <urn:r> {value}; <urn:s> {value} ."
     # Store each branch incrementally to avoid parser size limits.
-    for start in range(0, 128, 8):
-        batch = "\n".join(two_edges(i) for i in range(start, start + 8))
+    for start in range(0, 64, 8):
+        batch = "\n".join(four_edges(i) for i in range(start, start + 8))
         call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {batch} }} }}")
     call("dataset-update", "-", body=f"""INSERT DATA {{ GRAPH {scope[1]} {{
-      <urn:budget> sh:targetSubjectsOf <urn:p>; sh:path [sh:alternativePath (<urn:p> <urn:q>)];
+      <urn:budget> sh:targetSubjectsOf <urn:p>; sh:path [sh:alternativePath (<urn:p> <urn:q> <urn:r> <urn:s>)];
                    sh:minCount 1; sh:maxCount 1 .
     }} }}""")
     assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8").stdout) == clean
     old_head = (root / "HEAD").read_bytes()
     exhausted = call("dataset-update", "-", "--validate", *scope, code=1,
-                     body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {two_edges(128)} }} }}")
+                     body=f"INSERT DATA {{ GRAPH {scope[0]} {{ {four_edges(64)} }} }}")
     assert not exhausted.stdout and "alternative path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
     assert (root / "HEAD").read_bytes() == old_head
     # 449 shapes each see 445 short edges. One extra edge, traversed by

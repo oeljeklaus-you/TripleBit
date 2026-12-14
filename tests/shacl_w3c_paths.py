@@ -72,20 +72,27 @@ def flat_iri_list(rows, head, limit):
     return values
 
 
-def jena_sequence(rows, node):
-    # Jena serializes a flat n-step input as left-associated binary Seq
-    # lists in its report. Compare predicate order while checking that
-    # TripleBit points at the original flat list independently.
+def jena_flat_path(rows, node, kind):
+    # The reference report may use nested binary paths for a flat input.
+    # Flatten only the same operator; the TripleBit report must independently
+    # point at the original, non-nested stored RDF path.
+    alternative = term(SH, "alternativePath")
+
     def flatten(item, ancestors):
         if item.startswith("<"):
             return (item,)
         assert item not in ancestors and len(ancestors) < 4, item
-        operands = list_members(rows, item, 4)
+        if kind == "sequence":
+            head = item
+        else:
+            assert kind == "alternative" and predicates(rows, item) == {alternative}, item
+            head, = objects(rows, item, alternative)
+        operands = list_members(rows, head, 4)
         out = tuple(iri for part in operands for iri in flatten(part, ancestors | {item}))
         assert 2 <= len(out) <= 4, out
         return out
 
-    return ("sequence", *flatten(node, set()))
+    return (kind, *flatten(node, set()))
 
 
 
@@ -97,7 +104,7 @@ def path(rows, node):
     operator, = properties
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
-        return ("alternative", *flat_iri_list(rows, operand, 2))
+        return ("alternative", *flat_iri_list(rows, operand, 4))
     forms = {term(SH, f"{kind}Path"): kind for kind in ("oneOrMore", "zeroOrOne", "zeroOrMore")}
     assert operator in forms and operand.startswith("<"), (operator, operand)
     return (forms[operator], operand)
@@ -183,33 +190,19 @@ def fixture(cli, jena, file, digest, work, violations=2):
     print(f"{file.name}: manifest, Jena and both TripleBit readers agree on {violations} {label} and exact path structure")
 
 
-def bounded_flat_sequences(cli, jena, work):
-    data = """
-    <urn:a> <urn:p> <urn:b>, <urn:b2> .
-    <urn:b> <urn:q> <urn:c> .
-    <urn:b2> <urn:q> <urn:c> .
-    <urn:c> <urn:loop> <urn:c>; <urn:r> "terminal" .
-    """
-    shapes = """
-    <urn:rule3> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:r>); sh:minCount 2 .
-    <urn:rule4> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:loop> <urn:r>); sh:minCount 2 .
-    """
-    d, s = work / "flat-data.ttl", work / "flat-shapes.ttl"
+def synthetic_min_counts(cli, jena, work, name, data, shapes, ignored, want, kind):
+    d, s = work / f"{name}-data.ttl", work / f"{name}-shapes.ttl"
     d.write_text(data, encoding="utf-8")
     s.write_text(f"@prefix sh: <{SH}> .\n" + shapes, encoding="utf-8")
-    want = Counter({
-        ("<urn:rule3>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:r>")): 1,
-        ("<urn:rule4>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:loop>", "<urn:r>")): 1,
-    })
     actual = parse(run("java", "--class-path", str(jena / "lib" / "*"),
                        Path(__file__).with_name("ShaclReference.java"), s, d, timeout=45))
     root, = [subject for subject, p, _ in actual if p == term(SH, "conforms")]
-    assert report(actual, root, 2, read_path=jena_sequence) == want
-    dataset = work / "flat-sequences"
+    assert report(actual, root, len(want), read_path=lambda rows, route: jena_flat_path(rows, route, kind)) == want
+    dataset = work / name
     run(cli, "dataset-create", dataset)
     run(cli, "dataset-update", dataset, "-", stdin=(
         f"PREFIX sh: <{SH}> INSERT DATA {{ GRAPH {DATA} {{ {data} }} "
-        f"GRAPH {SHAPES} {{ {shapes} }} GRAPH <urn:ignored> {{ <urn:c> <urn:r> \"ignored\" }} }}"
+        f"GRAPH {SHAPES} {{ {shapes} }} GRAPH <urn:ignored> {{ {ignored} }} }}"
     ))
     before_head = (dataset / "HEAD").read_bytes()
     before_rdf = run(cli, "dataset-export", dataset, "nquads")
@@ -225,7 +218,46 @@ def bounded_flat_sequences(cli, jena, work):
         assert observed == want
         assert (dataset / "HEAD").read_bytes() == before_head
         assert run(cli, "dataset-export", dataset, "nquads") == before_rdf
+
+
+def bounded_flat_sequences(cli, jena, work):
+    data = """
+    <urn:a> <urn:p> <urn:b>, <urn:b2> .
+    <urn:b> <urn:q> <urn:c> .
+    <urn:b2> <urn:q> <urn:c> .
+    <urn:c> <urn:loop> <urn:c>; <urn:r> "terminal" .
+    """
+    shapes = """
+    <urn:rule3> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:r>); sh:minCount 2 .
+    <urn:rule4> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:loop> <urn:r>); sh:minCount 2 .
+    """
+    want = Counter({
+        ("<urn:rule3>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:r>")): 1,
+        ("<urn:rule4>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:loop>", "<urn:r>")): 1,
+    })
+    synthetic_min_counts(cli, jena, work, "flat-sequences", data, shapes,
+                         '<urn:c> <urn:r> "ignored" .', want, "sequence")
     print("Synthetic flat SHACL paths of three and four predicates agree with Jena and both TripleBit readers")
+
+
+def bounded_flat_alternatives(cli, jena, work):
+    data = """
+    <urn:a> <urn:p> "shared"; <urn:q> "shared"; <urn:r> "shared" .
+    <urn:b> <urn:s> <urn:last> .
+    """
+    shapes = """
+    <urn:alt3> sh:targetNode <urn:a>;
+        sh:path [sh:alternativePath (<urn:p> <urn:q> <urn:r>)]; sh:minCount 2 .
+    <urn:alt4> sh:targetNode <urn:b>;
+        sh:path [sh:alternativePath (<urn:p> <urn:q> <urn:r> <urn:s>)]; sh:minCount 2 .
+    """
+    want = Counter({
+        ("<urn:alt3>", "<urn:a>", ("alternative", "<urn:p>", "<urn:q>", "<urn:r>")): 1,
+        ("<urn:alt4>", "<urn:b>", ("alternative", "<urn:p>", "<urn:q>", "<urn:r>", "<urn:s>")): 1,
+    })
+    synthetic_min_counts(cli, jena, work, "flat-alternatives", data, shapes,
+                         '<urn:a> <urn:r> "ignored" . <urn:b> <urn:s> <urn:ignored> .', want, "alternative")
+    print("Synthetic flat SHACL alternatives with three and four predicates agree with Jena and both TripleBit readers")
 
 
 
@@ -246,6 +278,7 @@ def main():
             fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / name).resolve(),
                     digest, Path(tmp), violations=1)
         bounded_flat_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
+        bounded_flat_alternatives(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

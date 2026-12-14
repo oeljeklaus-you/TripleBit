@@ -25,7 +25,7 @@ constexpr std::string_view rdfs_comment = "<http://www.w3.org/2000/01/rdf-schema
 constexpr std::string_view xsd_integer = "http://www.w3.org/2001/XMLSchema#integer";
 constexpr std::size_t shape_budget = 4096;
 constexpr std::size_t list_steps_budget = 16384;
-constexpr std::size_t sequence_predicate_limit = 4;
+constexpr std::size_t flat_path_predicate_limit = 4;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
 constexpr std::size_t closure_budget = 4096;
@@ -360,7 +360,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (key == "path>") {
             const bool complex_path = value_types && detail::rdf_value(object).kind == detail::RdfKind::Blank;
             if ((!iri(object) && !complex_path) || !shape.path.empty())
-                shape_error("sh:path requires a predicate, single inverse, bounded flat sequence, two-predicate alternative or single-predicate repetition");
+                shape_error("sh:path requires a predicate, single inverse, bounded flat sequence or alternative or single-predicate repetition");
             shape.path = object;
         } else if (key == "minCount>" || key == "maxCount>") {
             auto& bound = key == "minCount>" ? shape.minimum : shape.maximum;
@@ -477,8 +477,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (alternative != alternative_paths.end()) {
             if (inverse != inverse_paths.end() || is_list || annotated)
                 shape_error("an alternative path blank node requires exactly one sh:alternativePath triple");
-            shape.forward_predicates = read_flat_path(alternative->second, 2,
-                "SHACL alternative paths require exactly two predicate IRIs in a plain blank RDF list");
+            shape.forward_predicates = read_flat_path(alternative->second, flat_path_predicate_limit,
+                "SHACL alternative paths require two to four predicate IRIs in a plain blank RDF list");
             shape.forward_path = ForwardPath::Alternative;
             used_alternative_paths.emplace(alternative->first);
         } else if (inverse != inverse_paths.end() || !is_list) {
@@ -487,7 +487,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape.inverse_predicate = inverse->second;
             used_inverse_paths.emplace(inverse->first);
         } else {
-            shape.forward_predicates = read_flat_path(shape.path, sequence_predicate_limit,
+            shape.forward_predicates = read_flat_path(shape.path, flat_path_predicate_limit,
                 "SHACL sequence paths require two to four predicate IRIs in a plain blank RDF list");
             shape.forward_path = ForwardPath::Sequence;
         }

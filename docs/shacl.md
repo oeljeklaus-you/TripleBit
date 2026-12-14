@@ -15,7 +15,7 @@ constraint. The supported subset includes IRI and literal [`sh:targetNode` targe
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
 one predicate IRI, a [single inverse path](#single-inverse-paths), a
 [bounded flat sequence](#bounded-flat-sequences), a
-[two-predicate alternative](#two-predicate-alternatives), or a
+[bounded flat alternative](#bounded-flat-alternatives), or a
 [single-predicate repetition](#single-predicate-repetition), and single
 `sh:minCount` / `sh:maxCount` bounds.
 Bounds are non-negative base-10 `xsd:integer` values representable as
@@ -94,26 +94,31 @@ against Apache Jena, normalizing its nested report representation. Both
 managed readers retain the original flat list head. The legacy cardinality-only C++ entry
 point remains unchanged.
 
-### Two-predicate alternatives
+<a id="two-predicate-alternatives"></a>
 
-A property shape may accept values from either of two outgoing predicate
-IRIs in the same selected data graph, using a
+### Bounded flat alternatives
+
+A property shape may take the union of two to four outgoing predicate IRIs
+in the same selected data graph, using a
 [SHACL alternative path](https://www.w3.org/TR/shacl/#property-path-alternative):
 
     <urn:ContactEmail> sh:targetNode <urn:contact> ;
-        sh:path [ sh:alternativePath ( <urn:email> <urn:backupEmail> ) ] ;
+        sh:path [ sh:alternativePath ( <urn:email> <urn:backupEmail> <urn:workEmail> ) ] ;
         sh:minCount 1 .
 
-The validator checks the union of the two branches, counting the same
-RDF term only once. Both branches still consume the shared forward-path
-edge and byte budget. RDF term identity is not numeric value equality.
-The report retains the original blank path node. Neither branch is
-implicitly permitted by a closed parent shape. A guarded write sees its
-staged data and rolls back the whole transaction if validation fails.
+All branches are checked, not just the first branch with a value. Equal RDF
+terms count once even when reached through several branches, but every
+matched edge is charged to the shared forward-path budget. RDF term identity
+is not numeric value equality. The report retains the original blank path
+node. None of the branches is implicitly permitted by a closed parent shape.
+A guarded write sees its staged data and rejects the whole transaction on a
+violation or when validation cannot complete within the budget.
 
-Only a blank path node with one alternative declaration and a plain
-two-cell blank list of predicate IRIs is supported. Longer lists are not
-supported, and branches cannot contain nested paths or repetition.
+This subset requires one blank alternative path node and a plain blank RDF
+list of two to four predicate IRIs. Longer lists, malformed cells, cyclic
+lists and nested path operators are rejected. A synthetic fixture checks the
+three- and four-branch union and original report path against Apache Jena and
+both managed readers. The legacy cardinality-only C++ entry is unchanged.
 
 ### Single-predicate repetition
 
