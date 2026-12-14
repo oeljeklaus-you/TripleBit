@@ -819,6 +819,8 @@ For the rare target at 102,523 triples, scan rows went from 13,328 to 155
 without changing the 16 solutions. For the common target at the same scale,
 scan rows also dropped but cache-block reads and scan opens did not. This
 is evidence for these selective queries, not a general latency claim.
+The [paired loopback HTTP follow-up](benchmarks/p2-http-object-prebinding.md)
+checks how much of this gain survives HTTP transport and contrasts SELECT with ASK.
 
 ## Concurrent aggregate queries
 
