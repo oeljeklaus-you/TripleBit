@@ -76,3 +76,30 @@ queue. The idle p95 also varied, so the result does not imply that mixed
 traffic is faster than idle. This experiment gives the split workers an
 additional execution CPU; it does not isolate all memory or filesystem
 effects, establish a throughput limit, or recommend a production layout.
+
+## Checkpoint timing with split workers
+
+Two follow-up diagnostics used the released v0.13.0 native executable and
+Python wheel on the same kind of local Linux/ext4 synthetic fixture. The
+reader and writer stayed on separate guest CPUs throughout. The commands
+above do not run these two diagnostics.
+
+- **Checkpoint before measuring:** Both cases started with the same RDF.
+  One retained 512 WAL segments; a normal checkpoint compacted the other
+  to zero before any timed traffic. In two opposite orders, each 30-second
+  window completed all 180 reads and all 30 durable writes. Reopen verified
+  the same 16,426 quads and all acknowledged writes. Read p95 fell from
+  21.925 to 6.772 ms and from 21.305 to 6.460 ms. The checkpoint also rewrote
+  the base, and its own cost is outside these numbers.
+- **Checkpoint during traffic:** Both cases started with 512 WAL segments,
+  and all 360 reads completed in each 60-second window. Each control
+  confirmed all 60 writes. In both orders, the checkpoint crossed one write
+  request, which returned HTTP 409 `conflict`; 59 writes were confirmed and
+  all 59 survived reopen. The checkpoints took 177 and 210 ms of CLI wall
+  time. Only one successful read crossed each checkpoint, too few for an
+  overlap p95. Because the cases confirmed different numbers of writes,
+  their latency distributions are not an equal-completion comparison.
+
+The [timed checkpoint probe](p2-managed-http-mix.md#one-timed-checkpoint-amidst-fixed-http-traffic)
+documents how the harness accounts for conflict and recovery. These local
+samples do not establish a production maintenance schedule.
