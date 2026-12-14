@@ -137,6 +137,32 @@ pages and start again without a cursor. The SDK does not silently restart the
 listing. The cursor pins the catalog only; a later SPARQL call uses the version
 current at the time of that call.
 
+## Versioned shortest-path reads
+
+Use `shortestPath(source, target, options)` for a bounded unweighted path on
+the managed v1 reader. It supports default, named or all graphs (via
+`NeighborhoodOptions`), predicate filters, traversal direction and hop/edge
+budgets. The two-argument call defaults to the default graph, eight outgoing
+hops and 200 examined edges. Exact original RDF edges retain their graph
+(`null` for default), direction and term order.
+
+```java
+var options = new NeighborhoodOptions(null, true, List.of("urn:connects"),
+        NeighborhoodOptions.Direction.BOTH, 8, 200, null);
+var path = client.shortestPath("urn:a", "urn:b", options);
+```
+
+`FOUND` includes a zero-edge path from an existing node to itself. Distinguish
+`UNREACHABLE`, `HOP_LIMIT` and `EDGE_LIMIT`; reaching a budget is not proof of
+disconnection. This method checks the witness chain, not optimality outside
+the reported search. Reuse `options.withVersion(path.version())` for blank-node
+labels. A stale version gives `ServiceException(409, "stale_dataset", …)`
+without silently reading a newer snapshot.
+
+This source feature uses unauthenticated `http://127.0.0.1` with an explicit
+port, bypasses JVM proxies and follows no redirects. It does not alter other
+SDK operations or the service's read/authentication policy.
+
 ## Multi-hop neighborhood discovery
 
 The SDK includes `neighborhood(node, options)` for managed

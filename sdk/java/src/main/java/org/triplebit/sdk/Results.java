@@ -151,6 +151,86 @@ final class Results {
         return term;
     }
 
+    static ShortestPathResult shortestPath(byte[] body, String start, String end, NeighborhoodOptions options)
+            throws ServiceException {
+        var result = json(body, "shortest path");
+        if (result == null || !result.isObject()) throw invalid("Expected a shortest path object");
+        String version = result.path("version").textValue();
+        var count = result.path("examined_edges");
+        var rows = result.path("edges");
+        var status = switch (result.path("status").asText("")) {
+            case "found" -> ShortestPathResult.Status.FOUND;
+            case "unreachable" -> ShortestPathResult.Status.UNREACHABLE;
+            case "hop_limit" -> ShortestPathResult.Status.HOP_LIMIT;
+            case "edge_limit" -> ShortestPathResult.Status.EDGE_LIMIT;
+            default -> throw invalid("Unknown shortest path status");
+        };
+        if (!GraphCatalogCursor.validVersion(version)
+                || (options.version() != null && !options.version().equals(version))
+                || !count.isIntegralNumber() || !count.canConvertToInt() || count.intValue() < 0
+                || count.intValue() > options.maxEdges() || !rows.isArray()
+                || rows.size() > Math.min(count.intValue(), options.maxHops())) {
+            throw invalid("Invalid shortest path version or bounds");
+        }
+        boolean same = start.equals(end);
+        int examined = count.intValue();
+        if (status != ShortestPathResult.Status.FOUND) {
+            if (!rows.isEmpty() || (same && status != ShortestPathResult.Status.UNREACHABLE)
+                    || (status == ShortestPathResult.Status.EDGE_LIMIT && examined != options.maxEdges())
+                    || (status == ShortestPathResult.Status.HOP_LIMIT && examined < options.maxHops())) {
+                throw invalid("Unexpected bounded or unreachable path");
+            }
+            return new ShortestPathResult(start, end, status, version, examined, List.of());
+        }
+        if (same != rows.isEmpty()) throw invalid("Unexpected zero-edge path");
+        String current = start;
+        Set<String> visited = new HashSet<>();
+        visited.add(start);
+        List<ShortestPathResult.Edge> edges = new ArrayList<>(rows.size());
+        for (var row : rows) {
+            String graph = row.path("graph").isNull() ? null : pathResource(row, "graph", false);
+            String subject = pathResource(row, "subject", true), predicate = pathResource(row, "predicate", false);
+            String object = pathResource(row, "object", true), neighbor = pathResource(row, "neighbor", true);
+            var direction = switch (row.path("direction").asText("")) {
+                case "out" -> NeighborhoodOptions.Direction.OUT;
+                case "in" -> NeighborhoodOptions.Direction.IN;
+                default -> throw invalid("Invalid shortest path direction");
+            };
+            if ((!options.allGraphs() && !Objects.equals(graph, options.graph()))
+                    || (!options.predicates().isEmpty() && !options.predicates().contains(predicate))
+                    || (options.direction() != NeighborhoodOptions.Direction.BOTH && options.direction() != direction)) {
+                throw invalid("Unexpected shortest path scope");
+            }
+            boolean outgoing = direction == NeighborhoodOptions.Direction.OUT;
+            if (!current.equals(outgoing ? subject : object) || !neighbor.equals(outgoing ? object : subject)
+                    || !visited.add(neighbor)) {
+                throw invalid("Discontinuous or cyclic shortest path");
+            }
+            edges.add(new ShortestPathResult.Edge(graph, subject, predicate, object, neighbor, direction));
+            current = neighbor;
+        }
+        if (!end.equals(current)) throw invalid("Shortest path does not reach the requested endpoint");
+        return new ShortestPathResult(start, end, status, version, examined, edges);
+    }
+
+    private static String pathResource(JsonNode row, String field, boolean allowBlank) throws ServiceException {
+        String term = row.path(field).textValue();
+        if (term == null || !StandardCharsets.UTF_8.newEncoder().canEncode(term)) {
+            throw invalid("Invalid shortest path RDF resource");
+        }
+        boolean blank = allowBlank && term.startsWith("_:") && term.length() > 2;
+        boolean iri = term.length() > 2 && term.startsWith("<") && term.endsWith(">")
+                && IRI_SCHEME.matcher(term.substring(1, term.length() - 1)).lookingAt();
+        if (!blank && !iri) throw invalid("Expected a shortest path RDF resource");
+        String raw = blank ? term.substring(2) : term.substring(1, term.length() - 1);
+        String forbidden = blank ? "<>" : "<>\"{}|^\u0060\\";
+        if (raw.codePoints().anyMatch(ch -> Character.isWhitespace(ch) || Character.isSpaceChar(ch)
+                || ch <= 0x20 || (ch >= 0x7f && ch <= 0x85) || forbidden.indexOf(ch) >= 0)) {
+            throw invalid("Invalid shortest path RDF resource");
+        }
+        return term;
+    }
+
     static boolean ask(byte[] body) throws ServiceException {
         JsonNode value = json(body, "SPARQL Results").path("boolean");
         if (!value.isBoolean()) throw invalid("Expected an ASK boolean");

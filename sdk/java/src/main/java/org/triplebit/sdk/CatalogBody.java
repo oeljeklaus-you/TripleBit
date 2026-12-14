@@ -12,6 +12,7 @@ import java.util.concurrent.Flow;
 final class CatalogBody implements HttpResponse.BodySubscriber<byte[]> {
     private static final int MAX_BYTES = 1024 * 1024;
     private final int status;
+    private final int maxBytes;
     private final String description;
     private final CompletableFuture<byte[]> result = new CompletableFuture<>();
     private final ByteArrayOutputStream body = new ByteArrayOutputStream();
@@ -19,7 +20,12 @@ final class CatalogBody implements HttpResponse.BodySubscriber<byte[]> {
     private Flow.Subscription subscription;
 
     CatalogBody(int status, String description) {
+        this(status, description, MAX_BYTES);
+    }
+
+    CatalogBody(int status, String description, int maxBytes) {
         this.status = status;
+        this.maxBytes = maxBytes;
         this.description = description;
     }
 
@@ -32,9 +38,9 @@ final class CatalogBody implements HttpResponse.BodySubscriber<byte[]> {
 
     @Override public void onNext(List<ByteBuffer> chunks) {
         for (ByteBuffer chunk : chunks) {
-            if (chunk.remaining() > MAX_BYTES - body.size()) {
+            if (chunk.remaining() > maxBytes - body.size()) {
                 result.completeExceptionally(new ServiceException(status, "response_too_large",
-                        description + " exceeds 1 MiB"));
+                        description + (maxBytes == MAX_BYTES ? " exceeds 1 MiB" : " exceeds " + maxBytes + " bytes")));
                 subscription.cancel();
                 return;
             }

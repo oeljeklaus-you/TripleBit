@@ -154,6 +154,58 @@ class LiveServiceTest {
         System.out.println("Java SDK versioned neighborhood with original edges and stale continuation passed");
     }
 
+    @Test void followsOriginalBoundedShortestPathsOnRealManagedReaders() throws Exception {
+        String a = "urn:j-path:a", b = "urn:j-path:b", p = "urn:j-path:p";
+        String graph = "https://example.test/j-path%2F+&graph#北京";
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        writer.update("""
+                INSERT DATA {
+                  GRAPH <%s> { <%s> <%s> _:bridge }
+                  GRAPH <urn:j-path:other> { <%s> <%s> _:bridge }
+                }
+                """.formatted(graph, a, p, b, p));
+        var both = NeighborhoodOptions.Direction.BOTH;
+        var options = new NeighborhoodOptions(null, true, List.of(p), both, 3, 20, null);
+        var readers = List.of("triplebit.readonly", "triplebit.diskReadonly").stream()
+                .map(property -> new TripleBitClient(URI.create(System.getProperty(property)))).toList();
+        String version = readers.get(0).listGraphs().version();
+        var pinned = options.withVersion(version);
+        for (var reader : readers) {
+            var path = reader.shortestPath(a, b, pinned);
+            assertEquals(ShortestPathResult.Status.FOUND, path.status());
+            assertEquals(version, path.version());
+            assertEquals(2, path.edges().size());
+            String blank = path.edges().get(0).neighbor();
+            assertTrue(blank.startsWith("_:"));
+            assertEquals(List.of(
+                    new ShortestPathResult.Edge("<" + graph + ">", "<" + a + ">", "<" + p + ">", blank, blank,
+                            NeighborhoodOptions.Direction.OUT),
+                    new ShortestPathResult.Edge("<urn:j-path:other>", "<" + b + ">", "<" + p + ">", blank, "<" + b + ">",
+                            NeighborhoodOptions.Direction.IN)
+            ), path.edges());
+            assertEquals(List.of(path.edges().get(1)), reader.shortestPath(blank, b, pinned).edges());
+            var same = reader.shortestPath(a, a, pinned);
+            assertEquals(ShortestPathResult.Status.FOUND, same.status());
+            assertTrue(same.edges().isEmpty());
+            assertEquals(ShortestPathResult.Status.UNREACHABLE, reader.shortestPath(a, b).status());
+            assertEquals(ShortestPathResult.Status.UNREACHABLE,
+                    reader.shortestPath(a, b, new NeighborhoodOptions(graph, false, List.of(p), both, 3, 20, version)).status());
+            assertEquals(ShortestPathResult.Status.EDGE_LIMIT,
+                    reader.shortestPath(a, b, new NeighborhoodOptions(null, true, List.of(p), both, 3, 1, version)).status());
+            assertEquals(ShortestPathResult.Status.HOP_LIMIT,
+                    reader.shortestPath(a, b, new NeighborhoodOptions(null, true, List.of(p), both, 1, 20, version)).status());
+            assertEquals(version, reader.listGraphs().version(), "path reads do not change HEAD");
+            assertTrue(reader.ask("ASK { GRAPH <" + graph + "> { <" + a + "> <" + p + "> ?blank } }"));
+        }
+        writer.update("CREATE GRAPH <urn:j-path:later>");
+        for (var reader : readers) {
+            var error = assertThrows(ServiceException.class, () -> reader.shortestPath(a, b, pinned));
+            assertEquals(409, error.status());
+            assertEquals("stale_dataset", error.code());
+        }
+        System.out.println("Java SDK shortest path preserves exact RDF edges and distinguishes stale and bounded results");
+    }
+
     @Test void listsManagedGraphsAndScopesAQuery() throws Exception {
         var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
         var readers = List.of("triplebit.readonly", "triplebit.diskReadonly").stream()

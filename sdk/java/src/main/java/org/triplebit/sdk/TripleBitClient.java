@@ -27,7 +27,7 @@ public final class TripleBitClient {
     private final Duration timeout;
     private final HttpClient http;
     private final String token;
-    private HttpClient evidenceTransport;
+    private HttpClient localReadTransport;
 
     public TripleBitClient(URI service) {
         this(service, DEFAULT_TIMEOUT);
@@ -144,8 +144,15 @@ public final class TripleBitClient {
         Objects.requireNonNull(options, "options");
         String root = NeighborhoodOptions.root(node, options.version());
         var params = new StringJoiner("&");
-        params.add("node=" + URLEncoder.encode(root, StandardCharsets.UTF_8))
-                .add("direction=" + options.direction().wire())
+        params.add("node=" + URLEncoder.encode(root, StandardCharsets.UTF_8));
+        explorationFilters(params, options);
+        if (params.length() > 8192) throw new IllegalArgumentException("Neighborhood parameters exceed 8192 bytes");
+        return decode(boundedGet("neighborhood?" + params, "Neighborhood response"),
+                body -> Results.neighborhood(body, root, options));
+    }
+
+    private static void explorationFilters(StringJoiner params, NeighborhoodOptions options) {
+        params.add("direction=" + options.direction().wire())
                 .add("max_hops=" + options.maxHops()).add("max_edges=" + options.maxEdges());
         if (options.graph() != null) params.add("graph=" + URLEncoder.encode(options.graph(), StandardCharsets.UTF_8));
         if (options.allGraphs()) params.add("scope=all");
@@ -153,9 +160,35 @@ public final class TripleBitClient {
         for (String predicate : options.predicates()) {
             params.add("predicate=" + URLEncoder.encode(predicate, StandardCharsets.UTF_8));
         }
-        if (params.length() > 8192) throw new IllegalArgumentException("Neighborhood parameters exceed 8192 bytes");
-        return decode(boundedGet("neighborhood?" + params, "Neighborhood response"),
-                body -> Results.neighborhood(body, root, options));
+    }
+
+    /** Read a bounded unweighted path using the default graph and outgoing edges. */
+    public ShortestPathResult shortestPath(String source, String target) throws IOException, InterruptedException {
+        return shortestPath(source, target, NeighborhoodOptions.defaults());
+    }
+
+    /**
+     * Read original path witnesses from one committed catalog via numeric loopback.
+     * Reuse the returned version for blank nodes. Stale data is reported without retrying.
+     */
+    public ShortestPathResult shortestPath(String source, String target, NeighborhoodOptions options)
+            throws IOException, InterruptedException {
+        if (token != null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
+            throw new IllegalArgumentException("Shortest path requires unauthenticated http://127.0.0.1 with an explicit port");
+        }
+        Objects.requireNonNull(options, "options");
+        String start = NeighborhoodOptions.root(source, options.version());
+        String end = NeighborhoodOptions.root(target, options.version());
+        var params = new StringJoiner("&");
+        params.add("source=" + URLEncoder.encode(start, StandardCharsets.UTF_8))
+                .add("target=" + URLEncoder.encode(end, StandardCharsets.UTF_8));
+        explorationFilters(params, options);
+        if (params.length() > 8192) throw new IllegalArgumentException("Shortest path parameters exceed 8192 bytes");
+        var req = request("shortest-path?" + params).header("Accept", "application/json").GET().build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Shortest path response",
+                info.statusCode() == 200 ? 1024 * 1024 : 8192), "application/json", localReadTransport(), true);
+        return Results.shortestPath(body, start, end, options);
     }
 
     /** Read ranked evidence via an explicitly enabled, unauthenticated numeric-loopback service. */
@@ -171,16 +204,16 @@ public final class TripleBitClient {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(EvidenceJson.request(query)))
                 .build();
         byte[] body = send(request, info -> new CatalogBody(info.statusCode(), "Evidence response"),
-                "application/json", localEvidenceTransport());
+                "application/json", localReadTransport());
         return EvidenceJson.read(body, query);
     }
 
-    private synchronized HttpClient localEvidenceTransport() {
-        if (evidenceTransport == null) {
-            evidenceTransport = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
+    private synchronized HttpClient localReadTransport() {
+        if (localReadTransport == null) {
+            localReadTransport = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
                     .proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).build();
         }
-        return evidenceTransport;
+        return localReadTransport;
     }
 
     private byte[] boundedGet(String route, String description) throws IOException, InterruptedException {
@@ -216,6 +249,11 @@ public final class TripleBitClient {
 
     private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept,
                         HttpClient transport) throws IOException, InterruptedException {
+        return send(request, handler, accept, transport, false);
+    }
+
+    private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept,
+                        HttpClient transport, boolean strictLocalRead) throws IOException, InterruptedException {
         HttpResponse<byte[]> response;
         try {
             response = transport.send(request, handler);
@@ -237,6 +275,7 @@ public final class TripleBitClient {
             throw failure;
         }
         try {
+            if (strictLocalRead && response.statusCode() >= 300) throw localReadError(response);
             return checkedBody(response, accept);
         } catch (ServiceException error) {
             throw protectedError(error);
@@ -283,6 +322,19 @@ public final class TripleBitClient {
                 .POST(HttpRequest.BodyPublishers.ofString(sparql, StandardCharsets.UTF_8));
         if (accept != null) request.header("Accept", accept);
         return send(request.build(), HttpResponse.BodyHandlers.ofByteArray(), accept);
+    }
+
+    private static ServiceException localReadError(HttpResponse<byte[]> response) {
+        int status = response.statusCode();
+        if (status < 400) return new ServiceException(status, "redirect_refused", "Local path reads cannot follow redirects");
+        var headers = response.headers();
+        if ("1".equals(headers.firstValue("X-TripleBit-API-Version").orElse(""))
+                && "application/json".equalsIgnoreCase(
+                        headers.firstValue("Content-Type").orElse("").split(";", 2)[0].trim())) {
+            var error = Results.httpError(status, response.body());
+            if ((status == 409) == "stale_dataset".equals(error.code())) return error;
+        }
+        return new ServiceException(status, "http_error", "HTTP " + status);
     }
 
     private byte[] checkedBody(HttpResponse<byte[]> response, String accept) throws ServiceException {
