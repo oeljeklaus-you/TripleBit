@@ -103,3 +103,32 @@ above do not run these two diagnostics.
 The [timed checkpoint probe](p2-managed-http-mix.md#one-timed-checkpoint-amidst-fixed-http-traffic)
 documents how the harness accounts for conflict and recovery. These local
 samples do not establish a production maintenance schedule.
+
+## What the write-side sync calls explain
+
+A separate traced run repeated the checkpoint-before-measuring setup on the
+same v0.13.0 Linux/ext4 fixture. The two opposite-order pairs held the read,
+write and control CPU assignments fixed. Each 30-second window completed
+180 reads and 30 acknowledged durable writes. Reopen matched all receipts,
+three graphs (including the empty graph), and 16,426 quads in every window.
+The retained and compacted cases finished at 542 and 30 WAL segments.
+
+| Order | HTTP write median, retained / compacted (ms) | Median sum of sync calls per write, retained / compacted (ms) |
+| --- | ---: | ---: |
+| Retained first | 127.574 / 12.793 | 7.088 / 6.963 |
+| Compacted first | 123.798 / 14.191 | 6.804 / 7.537 |
+
+A local call tracer around the released native worker's libc `fsync` and
+`flock` calls recorded one successful exclusive lock call followed by four
+sync calls (two files, two directory syncs) for each of the 120 writes.
+Median exclusive lock call time was below 0.002 ms in every window. The
+four measured sync calls and the exclusive lock call do not account for the
+observed HTTP median difference in this single-writer fixture. Do not
+subtract medians to assign the remainder to catalog validation or WAL
+replay: neither was measured directly here.
+
+The tracer forwarded the same calls in both arms and can add overhead.
+This is separate from the [embedded phase probe](p2-managed-write-phases.md)
+and is not run by the command above. A checkpoint changes both base layout
+and WAL depth; these measurements do not isolate either effect or predict
+results on a different filesystem or with contested writers.
