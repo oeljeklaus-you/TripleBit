@@ -1,21 +1,23 @@
 name: Java SDK
 on:
   push:
-    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml']
+    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml', '.github/scripts/java-maven-cache-key.py']
   pull_request:
-    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml']
+    paths: ['sdk/java/**', 'tests/java_sdk.py', 'tests/http_service.py', 'python/triplebit_http/**', '.github/workflows/java-sdk.yml', '.github/scripts/java-maven-cache-key.py']
 
 jobs:
   integration:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare the Java SDK Maven cache input
+        run: python3 .github/scripts/java-maven-cache-key.py sdk/java/pom.xml tests/java_sdk.py .triplebit-ci/java-maven-cache.xml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
-          cache-dependency-path: sdk/java/pom.xml
+          cache-dependency-path: .triplebit-ci/java-maven-cache.xml
       - name: Build the engine
         run: make -j2 all
       - name: Exercise the SDK against real managed datasets and package the client
