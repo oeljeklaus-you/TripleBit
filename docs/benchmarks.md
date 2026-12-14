@@ -482,6 +482,49 @@ excluding snapshot open. Counts are system calls, not physical disk reads.
 These are warm native observations for one synthetic snapshot. They are not
 cold-storage, HTTP, competing-engine, or production comparisons.
 
+### Reusing immutable predicate counts during indexed joins
+
+In a disk join with three to 32 patterns and fixed predicates, the planner
+reads each pattern's immutable base bucket count at most once. It still reads
+the actual bound endpoint degrees, accounts for the current WAL overlay and
+chooses candidates with the same rule and tie order. The cache belongs to one
+join on one pinned graph, not to the catalog or service. Two-pattern joins and
+variable predicates keep the existing path.
+
+Build the exact baseline `3bc584878125be1dbee7bff374a875011d74e967` and the
+candidate in Release mode. On Linux, select one available CPU and run both
+orders with [the managed join harness](../tests/benchmark_managed_join_counts.py):
+
+```sh
+taskset -c 1 python3 tests/benchmark_managed_join_counts.py /path/to/base/triplebit build/triplebit --jena-bin /path/to/jena/bin
+taskset -c 1 python3 tests/benchmark_managed_join_counts.py /path/to/base/triplebit build/triplebit --jena-bin /path/to/jena/bin --reverse
+```
+
+A paired probe on one AMD EPYC 7763 logical CPU and ext4 used the same
+baseline-built checkpoint per size, 1 MiB disk workspace, six warmup pairs and
+60 alternating measured pairs per shape in each of two opposite orders.
+It checks every complete result bag and preserves the original catalog and
+snapshot bytes. These are asserted, synthetic LUBM-shaped triples with a Jena
+TDB2 correctness oracle, not an official LUBM score or a Jena timing comparison.
+
+| Triples / shape | Rows | Forward native p95, base → candidate | Reverse native p95, base → candidate |
+| --- | ---: | ---: | ---: |
+| 982 / Q1 control | 48 | 1.23 → 1.42 ms | 1.17 → 1.18 ms |
+| 982 / Q2 | 82 | 4.71 → 4.27 ms | 5.87 → 5.55 ms |
+| 982 / Q9 | 32 | 3.10 → 2.75 ms | 3.51 → 4.10 ms |
+| 18,597 / Q1 control | 120 | 3.90 → 3.75 ms | 3.81 → 3.77 ms |
+| 18,597 / Q2 | 1,648 | 124.58 → 103.67 ms | 118.29 → 108.78 ms |
+| 18,597 / Q9 | 640 | 119.26 → 125.33 ms | 110.44 → 104.95 ms |
+
+Native timing includes returning the results but excludes CLI startup and
+dataset open. In the large fixture, a separate link-time `pread` probe
+showed 53,983 → 24,127 predicate bucket record reads for Q2 and
+57,123 → 21,507 for Q9; bound endpoint record counts and actual scan opens
+were unchanged. These are file-read calls, not physical I/O. Q2 improved p95
+in both orders; Q9 median improved (about 102 → 93 ms) but its tail did
+not improve consistently. Q1 is deliberately outside the optimized shape.
+This does not change the default mode or imply a universal tail improvement.
+
 ## Bounded disk queries
 
 ```sh

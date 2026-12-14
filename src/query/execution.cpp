@@ -123,7 +123,8 @@ struct Candidate {
 
 Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patterns,
                          const std::vector<bool>& chosen, const std::vector<Id>& bindings,
-                         const std::vector<std::vector<Triple>>* groups) {
+                         const std::vector<std::vector<Triple>>* groups,
+                         std::span<std::optional<std::uint64_t>> base_predicate_rows = {}) {
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -136,7 +137,16 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
             values[j] = operand.variable ? bindings[operand.slot] : operand.constant;
             bound += values[j] != 0;
         }
-        const auto count = groups == nullptr ? estimate(storage, values) : (*groups)[i].size();
+        std::uint64_t count;
+        if (groups) {
+            count = (*groups)[i].size();
+        } else if (!base_predicate_rows.empty()) {
+            auto& base = base_predicate_rows[i];
+            if (!base) base = storage.disk_base_predicate_rows(values[1]);
+            count = storage.estimate(values[0], values[1], values[2], base);
+        } else {
+            count = estimate(storage, values);
+        }
         if (count == 0) return {patterns.size()};
         if (candidate.pattern == patterns.size() || count < best ||
             (count == best && bound > best_bound)) {
@@ -330,7 +340,18 @@ public:
               std::size_t slots, const Domains& domains, PatternStats* stats,
               QueryProfile::Scan* probe = nullptr)
         : bindings(slots), storage_(storage), patterns_(patterns), domains_(domains),
-          stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {}
+          stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {
+        // Fixed predicate counts belong to the pinned base snapshot, so the
+        // planner can use the same count for every binding in this join.
+        // Subject/object degrees and the WAL adjustment are still estimated
+        // on every branch. Bound the auxiliary state; no cache crosses joins.
+        if (storage.on_disk() && patterns.size() >= 3 && patterns.size() <= 32 &&
+            std::all_of(patterns.begin(), patterns.end(), [](const Pattern& pattern) {
+                return !pattern[1].variable && pattern[1].constant != 0;
+            })) {
+            base_predicate_rows_.resize(patterns.size());
+        }
+    }
 
     std::vector<Id> bindings;
 
@@ -392,7 +413,9 @@ private:
     };
 
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
-        const auto [index, values] = first ? Candidate{*first, constants(patterns_[*first])} : choose_pattern(storage_, patterns_, chosen_, bindings, groups);
+        const auto [index, values] = first
+            ? Candidate{*first, constants(patterns_[*first])}
+            : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_);
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
@@ -440,6 +463,7 @@ private:
     QueryProfile::Scan* probe_;
     std::vector<bool> chosen_;
     std::vector<Frame> frames_;
+    std::vector<std::optional<std::uint64_t>> base_predicate_rows_;
 };
 
 constexpr std::size_t join_seed_batch = 32;

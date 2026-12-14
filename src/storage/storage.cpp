@@ -565,9 +565,16 @@ const Graph::PredicateStats* Graph::statistics(Id predicate) const {
     return pos != statistics_.end() && pos->predicate == predicate ? &*pos : nullptr;
 }
 
-std::uint64_t Graph::estimate(Id subject, Id predicate, Id object) const {
+std::uint64_t Graph::disk_base_predicate_rows(Id predicate) const {
+    return disk_->bucket(predicate)[1];
+}
+
+std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
+                              std::optional<std::uint64_t> base_predicate_rows) const {
     if (disk_) {
-        auto count = predicate != 0 ? disk_->bucket(predicate)[1] : disk_->triples;
+        auto count = predicate != 0
+            ? (base_predicate_rows ? *base_predicate_rows : disk_base_predicate_rows(predicate))
+            : disk_->triples;
         if (subject != 0 && predicate != 0) count = std::min(count, disk_->degree(false, subject, predicate));
         if (object != 0 && predicate != 0) count = std::min(count, disk_->degree(true, object, predicate));
         if (predicate == 0 && subject != 0) {

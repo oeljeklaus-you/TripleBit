@@ -3034,12 +3034,65 @@ def object_same_term(binary, root):
     print("Managed disk object prebinding preserves graph-local dictionaries, WAL visibility and HEAD")
 
 
+def fixed_predicate_join_counts(binary, root):
+    def call(command, *options, query=None):
+        return subprocess.run([binary, command, root, *options], input=query, text=True,
+                              capture_output=True, check=True, timeout=30).stdout
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""INSERT DATA {
+      GRAPH <urn:join> {
+        <urn:s1> <urn:member> <urn:d> . <urn:s2> <urn:member> <urn:d> .
+        <urn:s1> <urn:label> "Color"@en . <urn:s2> <urn:label> "Color"@en .
+        <urn:d> <urn:belongs> <urn:u> .
+      }
+      GRAPH <urn:other> {
+        <urn:s1> <urn:member> <urn:d> . <urn:s1> <urn:label> "Farbe"@de .
+        <urn:d> <urn:belongs> <urn:u> .
+      }
+    }""")
+    call("dataset-checkpoint", "--memory-mib", "1")
+    query = """SELECT ?out WHERE { GRAPH <urn:join> {
+      ?s <urn:member> ?d . ?s <urn:label> ?out . ?d <urn:belongs> <urn:u> .
+    }} ORDER BY ?out"""
+    fresh_predicate = query.replace("<urn:member>", "<urn:new-predicate>")
+    variable = query.replace("?s <urn:member> ?d .",
+                             "?s ?edge ?d . FILTER(sameTerm(?edge, <urn:member>))")
+    two_patterns = query.replace(" ?d <urn:belongs> <urn:u> .", "")
+    named_other = query.replace("<urn:join>", "<urn:other>")
+    disk = ("--graph-memory-mib", "1")
+    baseline = '"Color"@en\n"Color"@en\n'
+    assert call("dataset-query", "-", *disk, query=query) == baseline
+    assert not call("dataset-query", "-", *disk, query=fresh_predicate)
+    old_head = (root / "HEAD").read_bytes()
+    call("dataset-update", "-", query="""DELETE DATA { GRAPH <urn:join> {
+      <urn:s1> <urn:label> "Color"@en .
+    }}; INSERT DATA { GRAPH <urn:join> {
+      <urn:s1> <urn:label> "Colour"@en . <urn:s1> <urn:new-predicate> <urn:d> .
+    }}""")
+    new_head = (root / "HEAD").read_bytes()
+    assert new_head != old_head
+    expected = '"Color"@en\n"Colour"@en\n'
+    for flags in ((), disk):
+        for form in (query, variable, two_patterns):
+            assert call("dataset-query", "-", *flags, query=form) == expected
+        assert call("dataset-query", "-", *flags, query=fresh_predicate) == '"Colour"@en\n'
+        assert call("dataset-query", "-", *flags, query=named_other) == '"Farbe"@de\n'
+    assert (root / "HEAD").read_bytes() == new_head
+    call("dataset-checkpoint", "--memory-mib", "1")
+    assert call("dataset-query", "-", *disk, query=query) == expected
+    assert call("dataset-query", "-", *disk, query=fresh_predicate) == '"Colour"@en\n'
+    print("Managed disk fixed-predicate joins retain bags, graph scope and WAL-adjusted counts")
+
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
         predicate_same_term(binary, Path(temp) / "predicate-filter")
         object_same_term(binary, Path(temp) / "object-filter")
+        fixed_predicate_join_counts(binary, Path(temp) / "join-counts")
         append_ground_graph(binary, Path(temp) / "ground-append")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")

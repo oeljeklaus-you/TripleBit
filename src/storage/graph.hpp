@@ -28,7 +28,11 @@ public:
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
     void read_term(Id id, std::pmr::string& term) const;
-    std::uint64_t estimate(Id subject, Id predicate, Id object) const;
+    // The optional bound is the base snapshot's bucket count for this
+    // predicate, not a WAL-adjusted estimate. Valid only for this graph view.
+    std::uint64_t estimate(Id subject, Id predicate, Id object,
+                           std::optional<std::uint64_t> base_predicate_rows = {}) const;
+    std::uint64_t disk_base_predicate_rows(Id predicate) const;
     struct EndpointStats {
         Id distinct = 0;
         Id mode = 0;
