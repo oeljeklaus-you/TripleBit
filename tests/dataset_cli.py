@@ -3086,6 +3086,52 @@ def fixed_predicate_join_counts(binary, root):
 
 
 
+def buffered_disk_wal_lexing(binary, root):
+    def call(command, *options, query=None, check=True):
+        return subprocess.run([binary, command, root, *options], input=query, text=True,
+                              capture_output=True, timeout=30, check=check)
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""INSERT DATA {
+      GRAPH <urn:hot> { <urn:s> <urn:value> "old"@en . }
+      GRAPH <urn:other> { <urn:s> <urn:value> "unrelated"@en . }
+    }""")
+    call("dataset-checkpoint", "--memory-mib", "1")
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    old_segments = set(root.glob("*.txn"))
+    literal = "1234567890" * 900
+    call("dataset-update", "-", query="""DELETE DATA {
+      GRAPH <urn:hot> { <urn:s> <urn:value> "old"@en . }
+    }; INSERT DATA { GRAPH <urn:hot> {
+      <urn:s> <urn:value> "Café"@FR .
+      <urn:s> <urn:value> "%s" .
+    }}""" % literal)
+    segment, = set(root.glob("*.txn")) - old_segments
+    first = segment.read_bytes()
+    assert len(first) > 4096, "WAL must exceed the internal batch buffer length"
+    call("dataset-update", "-", query='INSERT DATA { GRAPH <urn:hot> { <urn:x> <urn:value> "new" } }')
+    query = "SELECT ?o { GRAPH <urn:hot> { ?s <urn:value> ?o } } ORDER BY ?o"
+    disk = ("--graph-memory-mib", "1")
+    expected = ['"' + literal + '"', '"Café"@fr', '"new"']
+    head = (root / "HEAD").read_bytes()
+    for options in ((), disk):
+        assert sorted(call("dataset-query", "-", *options, query=query).stdout.splitlines()) == expected
+    stale = call("dataset-verify", "--graph", "<urn:hot>", "--expect-version", version, check=False)
+    assert stale.returncode != 0 and not stale.stdout and "dataset changed" in stale.stderr
+    try:
+        for damaged in (first[:-1] + bytes([first[-1] ^ 1]), first[:-1], first + b"x"):
+            segment.write_bytes(damaged)
+            refused = call("dataset-query", "-", *disk, query=query, check=False)
+            assert refused.returncode != 0 and not refused.stdout, refused
+            assert (root / "HEAD").read_bytes() == head
+    finally:
+        segment.write_bytes(first)
+    assert sorted(call("dataset-query", "-", *disk, query=query).stdout.splitlines()) == expected
+    assert (root / "HEAD").read_bytes() == head
+    print("Managed buffered WAL lexing keeps exact terms, version and corruption checks")
+
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -3093,6 +3139,7 @@ if __name__ == "__main__":
         predicate_same_term(binary, Path(temp) / "predicate-filter")
         object_same_term(binary, Path(temp) / "object-filter")
         fixed_predicate_join_counts(binary, Path(temp) / "join-counts")
+        buffered_disk_wal_lexing(binary, Path(temp) / "buffered-wal-lexing")
         append_ground_graph(binary, Path(temp) / "ground-append")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")

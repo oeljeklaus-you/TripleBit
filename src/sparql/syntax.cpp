@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <deque>
 #include <stdexcept>
+#include <streambuf>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -25,7 +26,11 @@ public:
     explicit Lexer(std::istream& input, bool sparql = false,
                    std::size_t max_token = std::numeric_limits<std::size_t>::max(),
                    std::size_t update_workspace = std::numeric_limits<std::size_t>::max())
-        : input_(input), sparql_(sparql), max_token_(max_token), update_workspace_(update_workspace) {}
+        : input_(&input), sparql_(sparql), max_token_(max_token), update_workspace_(update_workspace) {}
+
+    explicit Lexer(std::streambuf& bounded_wal)
+        : bounded_wal_(&bounded_wal), sparql_(false), max_token_(std::numeric_limits<std::size_t>::max()),
+          update_workspace_(std::numeric_limits<std::size_t>::max()) {}
 
     std::string next(std::size_t limit) {
         max_token_ = limit;
@@ -153,8 +158,11 @@ private:
     }
 
     int pull() {
-        const int ch = input_.get();
-        if (input_.bad() || (input_.fail() && !input_.eof())) fail("input read failed");
+        // The internal WAL streambuf is already length-delimited. Its
+        // read failures throw; do not construct an istream sentry per byte.
+        if (bounded_wal_) return bounded_wal_->sbumpc();
+        const int ch = input_->get();
+        if (input_->bad() || (input_->fail() && !input_->eof())) fail("input read failed");
         // Budget token storage, syntax nodes and transient copies conservatively.
         if (ch != EOF) charge_update(1, 64);
         return ch;
@@ -237,7 +245,8 @@ private:
         }
     }
 
-    std::istream& input_;
+    std::istream* input_ = nullptr;
+    std::streambuf* bounded_wal_ = nullptr;
     std::deque<unsigned char> pending_;
     std::size_t line_ = 1;
     bool sparql_;
@@ -266,11 +275,8 @@ Query::Term term(Lexer& lexer, std::string token, bool allow_variable, bool allo
     return {false, std::move(token)};
 }
 
-}  // namespace
-
-void detail::parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
+void parse_lexical_triples(Lexer& lexer, const std::function<void(const detail::LexicalTriple&)>& emit,
                            std::size_t max_token, const std::function<std::size_t()>& triple_byte_limit) {
-    Lexer lexer(input, false, max_token);
     for (;;) {
         auto available = triple_byte_limit ? triple_byte_limit() : std::numeric_limits<std::size_t>::max();
         const auto next = [&] {
@@ -280,7 +286,7 @@ void detail::parse_triples(std::istream& input, const std::function<void(const L
         };
         auto subject = next();
         if (subject.empty()) return;
-        const LexicalTriple triple{
+        const detail::LexicalTriple triple{
             term(lexer, std::move(subject), false, false).text,
             term(lexer, next(), false, false).text,
             term(lexer, next(), false, true).text
@@ -288,6 +294,20 @@ void detail::parse_triples(std::istream& input, const std::function<void(const L
         if (next() != ".") lexer.fail("expected '.' after triple");
         emit(triple);
     }
+}
+
+}  // namespace
+
+void detail::parse_triples(std::istream& input, const std::function<void(const LexicalTriple&)>& emit,
+                           std::size_t max_token, const std::function<std::size_t()>& triple_byte_limit) {
+    Lexer lexer(input, false, max_token);
+    parse_lexical_triples(lexer, emit, max_token, triple_byte_limit);
+}
+
+void detail::parse_buffered_wal_triples(std::streambuf& buffer, const std::function<void(const LexicalTriple&)>& emit,
+                                       const std::function<std::size_t()>& triple_byte_limit) {
+    Lexer lexer(buffer);
+    parse_lexical_triples(lexer, emit, std::numeric_limits<std::size_t>::max(), triple_byte_limit);
 }
 
 namespace {

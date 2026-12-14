@@ -877,11 +877,11 @@ struct Snapshot {
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
     static std::shared_ptr<Graph::Disk> open_disk_layout(Descriptor& fd);
     static Graph open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
-                           std::stop_token stop = {});
+                           std::stop_token stop = {}, bool buffered_wal = false);
     static Graph open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
-                           std::stop_token stop, PinnedWal* pins = nullptr);
+                           std::stop_token stop, PinnedWal* pins = nullptr, bool buffered_wal = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
-                                   std::stop_token stop = {}, PinnedWal* pins = nullptr);
+                                   std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false);
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void reserve_disk_write(Graph& graph, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
@@ -2311,13 +2311,14 @@ std::shared_ptr<Graph::Disk> Snapshot::open_disk_layout(Descriptor& fd) {
     return disk;
 }
 
-Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal, std::stop_token stop) {
+Graph Snapshot::open_disk(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
+                          std::stop_token stop, bool buffered_wal) {
     check_read_stop(stop);
-    return open_disk(open_disk_layout(path), budget, journal, stop);
+    return open_disk(open_disk_layout(path), budget, journal, stop, nullptr, buffered_wal);
 }
 
 Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget, const Journal& journal,
-                          std::stop_token stop, PinnedWal* pins) {
+                          std::stop_token stop, PinnedWal* pins, bool buffered_wal) {
     check_read_stop(stop);
     if (!journal.identity) {
         // A v4 dictionary may encode aliases as different IDs. Check it
@@ -2334,12 +2335,12 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
     graph.triple_count_ = disk->triples;
     graph.disk_ = std::move(disk);
     graph.memory_budget_ = budget;
-    replay_disk_suffix(graph, journal, 0, stop, pins);
+    replay_disk_suffix(graph, journal, 0, stop, pins, buffered_wal);
     return graph;
 }
 
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
-                                  std::stop_token stop, PinnedWal* pins) {
+                                  std::stop_token stop, PinnedWal* pins, bool buffered_wal) {
     // A reused graph has already charged its verified prefix.
     if (skip > journal.segments.size() || (skip != 0 && pins)) invalid("invalid disk replay range");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
@@ -2374,7 +2375,7 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         probes.emplace();
     }
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t) {
-        parse_triples(triples, [&](const LexicalTriple& lexical) {
+        const auto apply = [&](const LexicalTriple& lexical) {
             // Each token was bounded before allocation. Keep its workspace
             // reserved while inserting persistent dictionary and overlay records.
             const auto lexical_workspace = 4 * (lexical[0].size() + lexical[1].size() + lexical[2].size());
@@ -2415,10 +2416,15 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
             }
             apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
             remaining += lexical_workspace;
-        }, std::numeric_limits<std::size_t>::max(), [&] {
+        };
+        const auto budget = [&] {
             check_read_stop(stop);
             return remaining / 4;
-        });
+        };
+        if (buffered_wal && canonical_batch)
+            parse_buffered_wal_triples(*triples.rdbuf(), apply, budget);
+        else
+            parse_triples(triples, apply, std::numeric_limits<std::size_t>::max(), budget);
     }, stop, pins, skip);
     check_read_stop(stop);
     graph.memory_budget_ = minimum_disk_budget + remaining;
@@ -2914,7 +2920,9 @@ Graph open_versioned_disk_view(const std::filesystem::path& root, const DatasetG
     check_read_stop(stop);
     const auto path = dataset_base(root, entry);
     auto journal = dataset_journal(root, entry, workspace, stop);
-    auto graph = Snapshot::open_disk(path, workspace, journal, stop);
+    // The pinned managed reader consumes exact-length batches checked by
+    // replay_journal. Standalone opens and the writer keep the stream path.
+    auto graph = Snapshot::open_disk(path, workspace, journal, stop, true);
     scope_dataset_statistics(journal, entry);
     Snapshot::load_statistics(graph, path, journal);
     Snapshot::expose_dataset_blanks(graph, entry.blanks);

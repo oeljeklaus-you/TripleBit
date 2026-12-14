@@ -20,6 +20,12 @@ void parse_triples(std::istream& input, const std::function<void(const LexicalTr
                    std::size_t max_token = std::numeric_limits<std::size_t>::max(),
                    const std::function<std::size_t()>& triple_byte_limit = {});
 
+// For an internal, exact-length WAL batch buffer. An underlying read error
+// throws from the buffer; EOF means the batch is fully consumed. Use the
+// same lexical grammar and per-triple budget as the general stream parser.
+void parse_buffered_wal_triples(std::streambuf& buffer, const std::function<void(const LexicalTriple&)>& emit,
+                                const std::function<std::size_t()>& triple_byte_limit);
+
 struct UpdateTemplate {
     std::vector<Query::Pattern> remove;
     std::vector<Query::Pattern> insert;

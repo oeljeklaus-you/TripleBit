@@ -212,3 +212,6 @@ writes. Traffic was offered at exactly the same rate, but completions and
 receipt sets differed, so both runs reported `matched_load: false`. The
 large backlog is a reproducible limit of this test configuration, not a
 matched p95 comparison, exact capacity limit, or production guarantee.
+
+[The separate WAL-depth probe](p2-managed-wal-read-depth.md) isolates fresh
+read opening while holding the final RDF constant.
