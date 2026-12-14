@@ -110,6 +110,44 @@ def check_remote_client(binary, jena, db, tmp, oracle):
     print("Jena remote clients preserve bindings and write scope; exact named update survives reopen")
 
 
+
+def check_graph_store_client(binary, jena, db, tmp):
+    """Use Jena's Java RDFConnection for actual Graph Store request generation."""
+    fixture = Path(__file__).resolve().with_name("JenaGraphStore.java")
+    java_tmp = tmp / "java"
+    java_tmp.mkdir()
+
+    def client(url, phase):
+        checked("java", "-Dfile.encoding=UTF-8", f"-Djava.io.tmpdir={java_tmp}",
+                "--class-path", str(jena.parent / "lib" / "*"), fixture, url, phase)
+
+    def snapshot():
+        return set(checked(binary, "dataset-export", db, "nquads",
+                           "--graph-memory-mib", "1").splitlines())
+
+    before = snapshot()
+    head = checked(binary, "dataset-verify", db, "--with-version")
+    for disk in (False, True):
+        with serving(binary, db, False, dataset=True, dataset_disk_reads=disk) as url:
+            client(url, "read-only")
+        assert checked(binary, "dataset-verify", db, "--with-version") == head
+        assert snapshot() == before
+
+    with serving(binary, db, True, dataset=True) as url:
+        client(url, "write")
+
+    base = b"https://example.org/interop/"
+    expected = (b"<" + base + b"graph-store> <" + base + b'status> "persisted" <'
+                + base + b"graph-store?scope=a&mode=b#named> .")
+    new_head = checked(binary, "dataset-verify", db, "--with-version")
+    assert expected not in before and snapshot() == before | {expected}
+    assert new_head != head
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client(url, "reopen")
+    assert checked(binary, "dataset-verify", db, "--with-version") == new_head
+    assert snapshot() == before | {expected}
+    print("Jena RDFConnection Graph Store CRUD preserves RDF scope and committed reopen")
+
 def check(binary, jena, tmp):
     source = tmp / "dataset.trig"
     source.write_text(DATASET, encoding="utf-8")
@@ -171,6 +209,7 @@ def check(binary, jena, tmp):
             raise AssertionError("invalid SPARQL was accepted")
         print("Jena rejects malformed syntax; TripleBit rejects it with HTTP 400 invalid_sparql")
 
+    check_graph_store_client(binary, jena, db, tmp)
     check_remote_client(binary, jena, db, tmp, result(jena_query(SELECT, "JSON"), "json"))
 
 

@@ -136,6 +136,18 @@ a restarted disk-backed reader sees it only in that graph, and an independent
 CLI export verifies that no other quads changed. The check does not require a
 new server option, and is not a shared-deployment or federation test.
 
+
+[Jena's native Java RDFConnection client](../tests/JenaGraphStore.java) uses
+the same checksum-pinned distribution to exercise Graph Store requests
+against `/v1/data`. It reads default and named RDF in both managed modes,
+including shared blank nodes, Unicode and typed literals. Read-only
+mutations return 403 without changing the catalog or quads. On the
+disposable writable service it creates a named graph with escaped selector
+characters, appends, replaces, and creates then deletes a separate empty
+graph. A disk-backed reopen and whole-dataset export verify the final graph
+and unchanged bystander quads. This tests one real client, not all Graph
+Store requests or direct graph URLs.
+
 ## Bounded managed RDF export
 
 [The native CLI regression](../tests/bounded_dataset_export.py) compares eager
