@@ -51,6 +51,11 @@ write paths, exact acknowledged RDF and a fresh reopen. An unknown
 write outcome still aborts without retry. This fixture is a correctness
 check, not a speed measurement; ordinary runs still use the timing window.
 
+For a separate test of overlapping clients and independent loopback writer
+lanes, see [two HTTP writers on one or separate graphs](p2-managed-http-two-writers.md).
+It verifies confirmed writes and conflict handling without changing default
+writer semantics or claiming a supported shared deployment.
+
 ## Equal offered load
 
 The saturated probe above can produce different WAL depths and read query
