@@ -66,13 +66,7 @@ def list_members(rows, head, limit):
     return tuple(values)
 
 
-def flat_iri_list(rows, head, limit):
-    values = list_members(rows, head, limit)
-    assert all(item.startswith("<") for item in values), values
-    return values
-
-
-def sequence_step(rows, member):
+def directed_predicate(rows, member):
     if member.startswith("<"):
         return member
     inverse = term(SH, "inversePath")
@@ -92,9 +86,9 @@ def jena_flat_path(rows, node, kind):
         if item.startswith("<"):
             return (item,)
         assert item not in ancestors and len(ancestors) < 4, item
+        if predicates(rows, item) == {term(SH, "inversePath")}:
+            return (directed_predicate(rows, item),)
         if kind == "sequence":
-            if predicates(rows, item) == {term(SH, "inversePath")}:
-                return (sequence_step(rows, item),)
             head = item
         else:
             assert kind == "alternative" and predicates(rows, item) == {alternative}, item
@@ -112,11 +106,11 @@ def path(rows, node):
     assert node.startswith("_:"), node
     properties = predicates(rows, node)
     if properties == {term(RDF, "first"), term(RDF, "rest")}:
-        return ("sequence", *(sequence_step(rows, item) for item in list_members(rows, node, 4)))
+        return ("sequence", *(directed_predicate(rows, item) for item in list_members(rows, node, 4)))
     operator, = properties
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
-        return ("alternative", *flat_iri_list(rows, operand, 4))
+        return ("alternative", *(directed_predicate(rows, item) for item in list_members(rows, operand, 4)))
     forms = {term(SH, f"{kind}Path"): kind for kind in ("oneOrMore", "zeroOrOne", "zeroOrMore")}
     assert operator in forms and operand.startswith("<"), (operator, operand)
     return (forms[operator], operand)
@@ -298,6 +292,34 @@ def bounded_mixed_sequences(cli, jena, work):
     print("Bounded SHACL mixed-direction sequences agree with Jena in both TripleBit readers")
 
 
+def bounded_mixed_alternatives(cli, jena, work):
+    data = """
+    <urn:a> <urn:p> <urn:v>; <urn:q> <urn:v>; <urn:signal> "literal focus" .
+    <urn:v> <urn:reverse> <urn:a>, "literal focus"; <urn:alsoReverse> <urn:a> .
+    """
+    shapes = """
+    <urn:alt2> sh:targetNode <urn:a>;
+        sh:path [sh:alternativePath (<urn:p> [sh:inversePath <urn:reverse>])]; sh:minCount 2 .
+    <urn:alt3> sh:targetNode <urn:a>;
+        sh:path [sh:alternativePath (<urn:p> <urn:q> [sh:inversePath <urn:reverse>])]; sh:minCount 2 .
+    <urn:alt4> sh:targetNode <urn:a>;
+        sh:path [sh:alternativePath (<urn:p> <urn:q> [sh:inversePath <urn:reverse>]
+                                   [sh:inversePath <urn:alsoReverse>])]; sh:minCount 2 .
+    <urn:altLiteral> sh:targetObjectsOf <urn:signal>;
+        sh:path [sh:alternativePath (<urn:p> [sh:inversePath <urn:reverse>])]; sh:minCount 2 .
+    """
+    step = ("inverse", "<urn:reverse>")
+    want = Counter({
+        ("<urn:alt2>", "<urn:a>", ("alternative", "<urn:p>", step)): 1,
+        ("<urn:alt3>", "<urn:a>", ("alternative", "<urn:p>", "<urn:q>", step)): 1,
+        ("<urn:alt4>", "<urn:a>", ("alternative", "<urn:p>", "<urn:q>", step, ("inverse", "<urn:alsoReverse>"))): 1,
+        ("<urn:altLiteral>", '"literal focus"', ("alternative", "<urn:p>", step)): 1,
+    })
+    synthetic_min_counts(cli, jena, work, "mixed-alternatives", data, shapes,
+                         '<urn:foreign> <urn:reverse> <urn:a>, "literal focus" .', want, "alternative")
+    print("Bounded SHACL alternatives with inverse branches agree with Jena in both TripleBit readers")
+
+
 def main():
     if not __debug__:
         raise SystemExit("This comparison must run with Python assertions enabled")
@@ -317,6 +339,7 @@ def main():
         bounded_flat_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
         bounded_flat_alternatives(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
         bounded_mixed_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
+        bounded_mixed_alternatives(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

@@ -98,7 +98,7 @@ struct NumericBound {
     std::string term;
 };
 
-struct SequenceStep {
+struct PathStep {
     std::string predicate;
     bool inverse;
 };
@@ -108,7 +108,7 @@ struct Shape {
     std::string path, inverse_predicate, datatype, node_kind, in_list, language_list;
     ForwardPath forward_path = ForwardPath::None;
     std::vector<std::string> forward_predicates;
-    std::vector<SequenceStep> sequence_steps;
+    std::vector<PathStep> flat_steps;
     std::string pattern, pattern_flags, ignored_properties;
     std::optional<bool> unique_language, closed;
     unsigned allowed_node_kinds = 0;
@@ -447,8 +447,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
                !inverse_paths.contains(id) && !alternative_paths.contains(id) && !repeating_paths.contains(id) &&
                !result.rules.contains(id) && !annotated_blanks.contains(id);
     };
-    const auto read_flat_path = [&](std::string_view node, std::string_view error, const auto& add_step) {
+    const auto read_flat_path = [&](std::string_view node, std::string_view error) {
         std::set<std::string_view> visited;
+        std::vector<PathStep> steps;
         while (node != rdf_nil) {
             if (visited.size() == flat_path_predicate_limit || !visited.emplace(node).second) shape_error(error);
             const auto cell = cells.find(node);
@@ -457,10 +458,21 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             if (++list_steps > list_steps_budget)
                 throw std::length_error("SHACL list traversal exceeds the supported budget");
             consumed.emplace(cell->first);
-            add_step(cell->second.first);
+            const auto& member = cell->second.first;
+            if (iri(member)) {
+                steps.push_back({member, false});
+            } else {
+                const auto step = inverse_paths.find(member);
+                if (step == inverse_paths.end() || cells.contains(member) || alternative_paths.contains(member) ||
+                    repeating_paths.contains(member) || result.rules.contains(member) || annotated_blanks.contains(member))
+                    shape_error(error);
+                steps.push_back({step->second, true});
+                used_inverse_paths.emplace(step->first);
+            }
             node = cell->second.rest;
         }
-        if (visited.size() < 2) shape_error(error);
+        if (steps.size() < 2) shape_error(error);
+        return steps;
     };
     for (auto& [id, shape] : result.rules) {
         if (shape.orders_values() && shape.path.empty())
@@ -480,12 +492,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else if (alternative != alternative_paths.end()) {
             if (inverse != inverse_paths.end() || is_list || annotated)
                 shape_error("an alternative path blank node requires exactly one sh:alternativePath triple");
-            constexpr std::string_view error =
-                "SHACL alternative paths require two to four predicate IRIs in a plain blank RDF list";
-            read_flat_path(alternative->second, error, [&](const std::string& member) {
-                if (!iri(member)) shape_error(error);
-                shape.forward_predicates.push_back(member);
-            });
+            shape.flat_steps = read_flat_path(alternative->second,
+                "SHACL alternative paths require two to four predicate IRIs or single inverse branches in a plain blank RDF list");
             shape.forward_path = ForwardPath::Alternative;
             used_alternative_paths.emplace(alternative->first);
         } else if (inverse != inverse_paths.end() || !is_list) {
@@ -494,20 +502,8 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             shape.inverse_predicate = inverse->second;
             used_inverse_paths.emplace(inverse->first);
         } else {
-            constexpr std::string_view error =
-                "SHACL sequence paths require two to four predicate IRIs or single inverse steps in a plain blank RDF list";
-            read_flat_path(shape.path, error, [&](const std::string& member) {
-                if (iri(member)) {
-                    shape.sequence_steps.push_back({member, false});
-                    return;
-                }
-                const auto step = inverse_paths.find(member);
-                if (step == inverse_paths.end() || cells.contains(member) || alternative_paths.contains(member) ||
-                    repeating_paths.contains(member) || result.rules.contains(member) || annotated_blanks.contains(member))
-                    shape_error(error);
-                shape.sequence_steps.push_back({step->second, true});
-                used_inverse_paths.emplace(step->first);
-            });
+            shape.flat_steps = read_flat_path(shape.path,
+                "SHACL sequence paths require two to four predicate IRIs or single inverse steps in a plain blank RDF list");
             shape.forward_path = ForwardPath::Sequence;
         }
     }
@@ -902,9 +898,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             };
             if (sequence) {
                 TermSet frontier{std::string(node)};
-                for (std::size_t i = 0; i < shape.sequence_steps.size() && !frontier.empty(); ++i) {
-                    const auto& step = shape.sequence_steps[i];
-                    if (i + 1 == shape.sequence_steps.size()) {
+                for (std::size_t i = 0; i < shape.flat_steps.size() && !frontier.empty(); ++i) {
+                    const auto& step = shape.flat_steps[i];
+                    if (i + 1 == shape.flat_steps.size()) {
                         for (const auto& focus : frontier) read_path(focus, step.predicate, step.inverse, terminal);
                         break;
                     }
@@ -913,7 +909,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                         read_path(focus, step.predicate, step.inverse, [&](std::string_view term) {
                             charge(term); // Even duplicate witnesses and dead ends consume the shared budget.
                             // A literal can be the object of the next inverse step only.
-                            if (shape.sequence_steps[i + 1].inverse || shape_id(term)) next.emplace(term);
+                            if (shape.flat_steps[i + 1].inverse || shape_id(term)) next.emplace(term);
                         });
                     }
                     // Deduplicate at this step only. A later step can visit the same RDF term again.
@@ -953,8 +949,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                     });
                 }
             } else {
-                for (const auto& predicate : shape.forward_predicates)
-                    read_path(node, predicate, false, terminal);
+                for (const auto& branch : shape.flat_steps)
+                    read_path(node, branch.predicate, branch.inverse, terminal);
             }
         } else {
             const bool inverse = !shape.inverse_predicate.empty();

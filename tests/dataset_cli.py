@@ -1742,9 +1742,10 @@ def shacl_alternative_paths(binary, root):
     invalid_paths = [
         "[sh:alternativePath (<urn:email>)]",
         "[sh:alternativePath (<urn:email> <urn:backup> <urn:third> <urn:fourth> <urn:fifth>)]",
-        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third> [sh:inversePath <urn:fourth>])]",
+        "[sh:alternativePath (<urn:email> <urn:backup> <urn:third> (<urn:via> <urn:fourth>))]",
         '[sh:alternativePath (<urn:email> "literal")]',
-        "[sh:alternativePath (<urn:email> [sh:inversePath <urn:backup>])]",
+        "[sh:alternativePath (<urn:email> [sh:oneOrMorePath <urn:backup>])]",
+        "[sh:alternativePath (<urn:email> [sh:inversePath <urn:backup>; a sh:PropertyShape])]",
         "[sh:alternativePath (<urn:email> <urn:backup>); sh:inversePath <urn:email>]",
         "[sh:alternativePath (<urn:email> <urn:backup>); a sh:PropertyShape]",
         "<urn:named> . <urn:named> sh:alternativePath (<urn:email> <urn:backup>)",
@@ -1850,6 +1851,124 @@ def shacl_alternative_paths(binary, root):
     assert not exhausted.stdout and "alternative path checks exceed the supported edge or byte budget" in exhausted.stderr, exhausted
     assert (root / "HEAD").read_bytes() == old_head
     print("SHACL two-predicate alternatives preserve RDF identity, graph scope and guarded rollback")
+
+
+def shacl_mixed_alternatives(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+    live, rules = "<urn:mixed-live>", "<urn:mixed-rules>"
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:mixed-live> {
+          <urn:item> <urn:p> <urn:friend>; <urn:q> <urn:second>; <urn:signal> "focus" .
+          <urn:friend> <urn:back> <urn:item>, "focus" .
+          <urn:second> <urn:back2> <urn:item> .
+        }
+        GRAPH <urn:foreign> {
+          <urn:item> <urn:p> <urn:wrong-outgoing> .
+          <urn:outsider> <urn:back> <urn:item>, "focus"; <urn:back2> <urn:item> .
+        }
+        GRAPH <urn:mixed-rules> {
+          <urn:two> sh:targetNode <urn:item>;
+            sh:path [sh:alternativePath (<urn:p> [sh:inversePath <urn:back>])];
+            sh:minCount 1; sh:maxCount 1; sh:hasValue <urn:friend> .
+          <urn:three> sh:targetNode <urn:item>;
+            sh:path [sh:alternativePath (<urn:p> <urn:q> [sh:inversePath <urn:back>])];
+            sh:minCount 2; sh:maxCount 2 .
+          <urn:four> sh:targetNode <urn:item>;
+            sh:path _:choice; sh:minCount 2; sh:maxCount 2 .
+          _:choice sh:alternativePath (<urn:p> [sh:inversePath <urn:back>] <urn:q> [sh:inversePath <urn:back2>]) .
+          <urn:literal> sh:targetObjectsOf <urn:signal>;
+            sh:path [sh:alternativePath (<urn:p> [sh:inversePath <urn:back>])];
+            sh:hasValue <urn:friend>; sh:maxCount 1 .
+        }
+        GRAPH <urn:closed-rules> {
+          <urn:closed> sh:targetNode <urn:item>; sh:closed true;
+            sh:ignoredProperties (<urn:q> <urn:signal>); sh:property <urn:union> .
+          <urn:union> sh:path [sh:alternativePath (<urn:p> [sh:inversePath <urn:back>])]; sh:minCount 1 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for flags in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call("dataset-validate", live, rules, *flags).stdout) == clean
+        report = json.loads(call("dataset-validate", live, "<urn:closed-rules>", *flags, code=3).stdout)
+        result, = report["results"]
+        assert (result["constraint"], result["path"], result["focus"]) == ("closed", "<urn:p>", "<urn:item>")
+    head = (root / "HEAD").read_bytes()
+    rdf = call("dataset-export", "nquads").stdout
+    denied = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      INSERT DATA {
+        GRAPH <urn:mixed-live> { <urn:new> <urn:back2> <urn:item> }
+        GRAPH <urn:unpublished> { <urn:a> <urn:b> <urn:c> }
+      }
+    """)
+    report = json.loads(denied.stderr)
+    assert not denied.stdout and not report["conforms"]
+    result, = report["results"]
+    path, = [row.split()[2] for row in rdf.splitlines()
+             if row.startswith("<urn:four> <http://www.w3.org/ns/shacl#path> ")]
+    assert (result["shape"], result["path"], result["constraint"], result["count"], result["bound"]) == (
+        "<urn:four>", path, "maxCount", 3, 2)
+    assert "inverse_predicate" not in result
+    assert (root / "HEAD").read_bytes() == head and call("dataset-export", "nquads").stdout == rdf
+
+    # 449 * (225 outgoing + 220 incoming) matches under the shared cap.
+    # The staged edge is already an outgoing terminal, but still costs one match per shape.
+    scope = ("<urn:mixed-budget>", "<urn:mixed-budget-rules>")
+    outward = ", ".join(f"<urn:v:{i}>" for i in range(225))
+    inward = " ".join(f"<urn:v:{i}> <urn:q> <urn:hub> ." for i in range(220))
+    alternatives = " ".join(f"<urn:choice:{i}> sh:targetNode <urn:hub>; sh:path _:alt; sh:minCount 225 ."
+                            for i in range(449))
+    call("dataset-update", "-", body=f"""INSERT DATA {{
+      GRAPH {scope[0]} {{ <urn:hub> <urn:p> {outward} . {inward} }}
+      GRAPH {scope[1]} {{
+        _:alt sh:alternativePath (<urn:p> _:inverse) .
+        _:inverse sh:inversePath <urn:q> .
+        {alternatives}
+      }}
+    }}""")
+    assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "1").stdout) == clean
+    head = (root / "HEAD").read_bytes()
+    denied = call("dataset-update", "-", "--validate", *scope, code=1, body=f"""
+      INSERT DATA {{
+        GRAPH {scope[0]} {{ <urn:v:220> <urn:q> <urn:hub> }}
+        GRAPH <urn:unpublished> {{ <urn:x> <urn:y> <urn:z> }}
+      }}
+    """)
+    assert not denied.stdout and "alternative path checks exceed the supported edge or byte budget" in denied.stderr
+    assert (root / "HEAD").read_bytes() == head
+
+    # Separate inverse-only rules and mixed alternatives share incoming work:
+    # (449 + 460) * 220 = 199,980; an extra inverse-only edge crosses only that cap.
+    singles = " ".join(f"<urn:single:{i}> sh:targetNode <urn:direct-hub>; "
+                       "sh:path _:direct; sh:minCount 220 ." for i in range(460))
+    direct = " ".join(f"<urn:v:{i}> <urn:direct> <urn:direct-hub> ." for i in range(220))
+    call("dataset-update", "-", body=f"""
+      INSERT DATA {{
+        GRAPH {scope[0]} {{ {direct} }}
+        GRAPH {scope[1]} {{ {singles} _:direct sh:inversePath <urn:direct> . }}
+      }}
+    """)
+    assert json.loads(call("dataset-validate", *scope).stdout) == clean
+    head = (root / "HEAD").read_bytes()
+    denied = call("dataset-update", "-", "--validate", *scope, code=1, body=f"""
+      INSERT DATA {{
+        GRAPH {scope[0]} {{ <urn:v:220> <urn:direct> <urn:direct-hub> }}
+        GRAPH <urn:unpublished> {{ <urn:x> <urn:y> <urn:z> }}
+      }}
+    """)
+    assert not denied.stdout and "inverse path checks exceed the supported edge or byte budget" in denied.stderr, denied
+    assert (root / "HEAD").read_bytes() == head
+    assert "<urn:unpublished>" not in call("dataset-export", "nquads").stdout
+    print("SHACL mixed-direction alternatives deduplicate branches, enforce both budgets and preserve guarded rollback")
 
 
 def shacl_repeating_path(binary, root):
@@ -2939,6 +3058,7 @@ if __name__ == "__main__":
         shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
         shacl_mixed_sequences(binary, Path(temp) / "mixed-sequence-paths")
         shacl_alternative_paths(binary, Path(temp) / "alternative-paths")
+        shacl_mixed_alternatives(binary, Path(temp) / "mixed-alternative-paths")
         shacl_repeating_path(binary, Path(temp) / "repeating-path")
         shacl_optional_path(binary, Path(temp) / "optional-path")
         shacl_star_path(binary, Path(temp) / "star-path")

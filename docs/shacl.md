@@ -102,27 +102,29 @@ point remains unchanged.
 
 ### Bounded flat alternatives
 
-A property shape may take the union of two to four outgoing predicate IRIs
-in the same selected data graph, using a
+A property shape may take the union of two to four forward or simple inverse
+predicate branches in the same selected data graph, using a
 [SHACL alternative path](https://www.w3.org/TR/shacl/#property-path-alternative):
 
     <urn:ContactEmail> sh:targetNode <urn:contact> ;
-        sh:path [ sh:alternativePath ( <urn:email> <urn:backupEmail> <urn:workEmail> ) ] ;
+        sh:path [ sh:alternativePath ( <urn:email> <urn:backupEmail> [ sh:inversePath <urn:addressOf> ] ) ] ;
         sh:minCount 1 .
 
 All branches are checked, not just the first branch with a value. Equal RDF
 terms count once even when reached through several branches, but every
-matched edge is charged to the shared forward-path budget. RDF term identity
-is not numeric value equality. The report retains the original blank path
+matched edge is charged to the shared path budget. Incoming matches also
+consume the inverse path budget. A literal can be the focus of an incoming
+branch only. RDF term identity is not numeric value equality. The report retains the original blank path
 node. None of the branches is implicitly permitted by a closed parent shape.
 A guarded write sees its staged data and rejects the whole transaction on a
 violation or when validation cannot complete within the budget.
 
 This subset requires one blank alternative path node and a plain blank RDF
-list of two to four predicate IRIs. Longer lists, malformed cells, cyclic
-lists and nested path operators are rejected. A synthetic fixture checks the
-three- and four-branch union and original report path against Apache Jena and
-both managed readers. The legacy cardinality-only C++ entry is unchanged.
+list of two to four branches. An inverse branch is a blank node containing
+exactly one `sh:inversePath` with a predicate IRI. Longer lists, malformed
+cells, cyclic lists and other nested path operators are rejected. Synthetic
+fixtures check both the outgoing and mixed-direction union and original
+report path against Apache Jena and both managed readers. The legacy cardinality-only C++ entry is unchanged.
 
 ### Single-predicate repetition
 
