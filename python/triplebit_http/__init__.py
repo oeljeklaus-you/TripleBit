@@ -5,7 +5,7 @@ from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, E
 from .neighborhood import NeighborhoodEdge, NeighborhoodResult
 from .shortest_path import ShortestPathEdge, ShortestPathResult
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "Client", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage",
