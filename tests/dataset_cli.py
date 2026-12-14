@@ -1487,7 +1487,12 @@ def shacl_sequence_paths(binary, root):
 
     invalid_paths = [
         "(<urn:via>)",
-        "(<urn:via> <urn:email> <urn:extra>)",
+        "(<urn:via> <urn:email> <urn:c> <urn:d> <urn:e>)",
+        "_:head . _:head rdf:first <urn:via>; rdf:rest _:tail . "
+        "_:tail rdf:first <urn:email>; rdf:rest _:head",
+        "_:head . _:head rdf:first <urn:via>; rdf:rest _:tail . "
+        "_:tail rdf:first <urn:email>; rdf:rest rdf:nil; "
+        "<http://www.w3.org/2000/01/rdf-schema#label> \"annotated\"",
         '(<urn:via> "email")',
         "(<urn:via> [sh:inversePath <urn:email>])",
         "_:head . _:head rdf:first <urn:via>; rdf:rest _:head",
@@ -1500,7 +1505,50 @@ def shacl_sequence_paths(binary, root):
           <urn:rule> sh:targetNode <urn:item>; sh:minCount 0; sh:path {path} .
         }} }}""")
         invalid = call("dataset-validate", live, graph, code=1)
-        assert not invalid.stdout and "require exactly two predicate IRIs" in invalid.stderr
+        assert not invalid.stdout and "require two to four predicate IRIs" in invalid.stderr
+
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:live> {
+          <urn:item> <urn:route> _:left, <urn:right>, <urn:foreign>, "literal" .
+          _:left <urn:next> <urn:hub> .
+          <urn:right> <urn:next> <urn:hub>, "dead end" .
+          <urn:hub> <urn:loop> <urn:hub>; <urn:result> "shared" .
+        }
+        GRAPH <urn:history> {
+          <urn:foreign> <urn:next> <urn:hub> .
+          <urn:hub> <urn:result> "outside selected graph" .
+        }
+        GRAPH <urn:long-rules> {
+          <urn:three> sh:targetNode <urn:item>;
+              sh:path (<urn:route> <urn:next> <urn:result>); sh:minCount 1; sh:maxCount 1 .
+          <urn:four> sh:targetNode <urn:item>;
+              sh:path (<urn:route> <urn:next> <urn:loop> <urn:result>); sh:minCount 1; sh:maxCount 1 .
+          <urn:four-revisited> sh:targetNode <urn:hub>;
+              sh:path (<urn:loop> <urn:loop> <urn:loop> <urn:result>); sh:hasValue "shared" .
+        }
+      }
+    """)
+    long_rules = "<urn:long-rules>"
+    long_rdf = call("dataset-export", "nquads").stdout
+    long_head = (root / "HEAD").read_bytes()
+    for opts in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call("dataset-validate", live, long_rules, *opts).stdout) == clean
+    denied = call("dataset-update", "-", "--validate", live, long_rules, code=3, body="""
+        INSERT DATA {
+          GRAPH <urn:live> { <urn:hub> <urn:result> "extra" }
+          GRAPH <urn:unpublished> { <urn:c> <urn:touch> <urn:other-graph> }
+        }
+    """)
+    bad = json.loads(denied.stderr)
+    assert not denied.stdout and not bad["conforms"] and len(bad["results"]) == 2
+    assert {r["shape"] for r in bad["results"]} == {"<urn:three>", "<urn:four>"}
+    for r in bad["results"]:
+        shape_path = next(line.split()[2] for line in long_rdf.splitlines()
+                          if line.startswith(r["shape"] + " <http://www.w3.org/ns/shacl#path> "))
+        assert (r["path"], r["constraint"], r["count"], r["bound"]) == (shape_path, "maxCount", 2, 1)
+    assert (root / "HEAD").read_bytes() == long_head and call("dataset-export", "nquads").stdout == long_rdf
+    print("SHACL flat three- and four-step sequences preserve RDF identity, graph scope and guarded rollback")
 
     # Charge all matches even when each focus conforms and all use the same
     # source RDF term. Include intermediate tokens in the fixed byte budget.
@@ -1509,9 +1557,9 @@ def shacl_sequence_paths(binary, root):
     scope = ("<urn:sequence-budget>", "<urn:sequence-budget-rules>")
     edges = "\n".join(f"{focus} <urn:via> <urn:hub> ." for focus in foci[:-1])
     call("dataset-update", "-", body=f"""INSERT DATA {{
-      GRAPH {scope[0]} {{ {edges} <urn:hub> <urn:email> {long_value} . }}
+      GRAPH {scope[0]} {{ {edges} <urn:hub> <urn:stage> <urn:next-hub> . <urn:next-hub> <urn:email> {long_value} . }}
       GRAPH {scope[1]} {{
-        <urn:budget> sh:targetSubjectsOf <urn:via>; sh:path (<urn:via> <urn:email>); sh:minCount 1 .
+        <urn:budget> sh:targetSubjectsOf <urn:via>; sh:path (<urn:via> <urn:stage> <urn:email>); sh:minCount 1 .
       }}
     }}""")
     assert json.loads(call("dataset-validate", *scope, "--graph-memory-mib", "8").stdout) == clean

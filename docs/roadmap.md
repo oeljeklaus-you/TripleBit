@@ -176,7 +176,7 @@ reports both RDF values for inconsistent dates or quantities.
 to validate incoming subjects in the selected RDF graph with bounded work.
 [Explicit literal targets](shacl.md#explicit-node-targets) retain the RDF
 term even when it is absent from the selected data graph.
-[Two-predicate sequences](shacl.md#two-predicate-sequences) apply property
+[Bounded flat sequences](shacl.md#bounded-flat-sequences) apply property
 rules to distinct terminal RDF values within the selected graph.
 [Versioned read-only reports](shacl.md#verify-a-specific-catalog-version)
 tie data and rules to the same committed catalog without opening unrelated

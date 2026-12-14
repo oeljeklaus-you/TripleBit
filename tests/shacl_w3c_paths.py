@@ -51,34 +51,59 @@ def predicates(rows, subject):
     return {p for s, p, _ in rows if s == subject}
 
 
-def pair(rows, head):
+def list_members(rows, head, limit):
     first, rest, nil = (term(RDF, p) for p in ("first", "rest", "nil"))
     values = []
-    for _ in range(2):
+    visited = set()
+    while head != nil:
+        assert len(values) < limit and head not in visited, head
+        visited.add(head)
         assert head.startswith("_:") and predicates(rows, head) == {first, rest}, head
         item, = objects(rows, head, first)
-        assert item.startswith("<"), item
         values.append(item)
         head, = objects(rows, head, rest)
-    assert head == nil, head
+    assert len(values) >= 2, values
     return tuple(values)
+
+
+def flat_iri_list(rows, head, limit):
+    values = list_members(rows, head, limit)
+    assert all(item.startswith("<") for item in values), values
+    return values
+
+
+def jena_sequence(rows, node):
+    # Jena serializes a flat n-step input as left-associated binary Seq
+    # lists in its report. Compare predicate order while checking that
+    # TripleBit points at the original flat list independently.
+    def flatten(item, ancestors):
+        if item.startswith("<"):
+            return (item,)
+        assert item not in ancestors and len(ancestors) < 4, item
+        operands = list_members(rows, item, 4)
+        out = tuple(iri for part in operands for iri in flatten(part, ancestors | {item}))
+        assert 2 <= len(out) <= 4, out
+        return out
+
+    return ("sequence", *flatten(node, set()))
+
 
 
 def path(rows, node):
     assert node.startswith("_:"), node
     properties = predicates(rows, node)
     if properties == {term(RDF, "first"), term(RDF, "rest")}:
-        return ("sequence", *pair(rows, node))
+        return ("sequence", *flat_iri_list(rows, node, 4))
     operator, = properties
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
-        return ("alternative", *pair(rows, operand))
+        return ("alternative", *flat_iri_list(rows, operand, 2))
     forms = {term(SH, f"{kind}Path"): kind for kind in ("oneOrMore", "zeroOrOne", "zeroOrMore")}
     assert operator in forms and operand.startswith("<"), (operator, operand)
     return (forms[operator], operand)
 
 
-def report(rows, root, violations):
+def report(rows, root, violations, read_path=path):
     assert objects(rows, root, term(SH, "conforms")) == ['"false"^^<http://www.w3.org/2001/XMLSchema#boolean>']
     results = Counter()
     for node in objects(rows, root, term(SH, "result")):
@@ -88,7 +113,7 @@ def report(rows, root, violations):
         shape, = objects(rows, node, term(SH, "sourceShape"))
         focus, = objects(rows, node, term(SH, "focusNode"))
         route, = objects(rows, node, term(SH, "resultPath"))
-        results[(shape, focus, path(rows, route))] += 1
+        results[(shape, focus, read_path(rows, route))] += 1
     assert len(results) == sum(results.values()) == violations, results
     return results
 
@@ -158,6 +183,52 @@ def fixture(cli, jena, file, digest, work, violations=2):
     print(f"{file.name}: manifest, Jena and both TripleBit readers agree on {violations} {label} and exact path structure")
 
 
+def bounded_flat_sequences(cli, jena, work):
+    data = """
+    <urn:a> <urn:p> <urn:b>, <urn:b2> .
+    <urn:b> <urn:q> <urn:c> .
+    <urn:b2> <urn:q> <urn:c> .
+    <urn:c> <urn:loop> <urn:c>; <urn:r> "terminal" .
+    """
+    shapes = """
+    <urn:rule3> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:r>); sh:minCount 2 .
+    <urn:rule4> sh:targetNode <urn:a>; sh:path (<urn:p> <urn:q> <urn:loop> <urn:r>); sh:minCount 2 .
+    """
+    d, s = work / "flat-data.ttl", work / "flat-shapes.ttl"
+    d.write_text(data, encoding="utf-8")
+    s.write_text(f"@prefix sh: <{SH}> .\n" + shapes, encoding="utf-8")
+    want = Counter({
+        ("<urn:rule3>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:r>")): 1,
+        ("<urn:rule4>", "<urn:a>", ("sequence", "<urn:p>", "<urn:q>", "<urn:loop>", "<urn:r>")): 1,
+    })
+    actual = parse(run("java", "--class-path", str(jena / "lib" / "*"),
+                       Path(__file__).with_name("ShaclReference.java"), s, d, timeout=45))
+    root, = [subject for subject, p, _ in actual if p == term(SH, "conforms")]
+    assert report(actual, root, 2, read_path=jena_sequence) == want
+    dataset = work / "flat-sequences"
+    run(cli, "dataset-create", dataset)
+    run(cli, "dataset-update", dataset, "-", stdin=(
+        f"PREFIX sh: <{SH}> INSERT DATA {{ GRAPH {DATA} {{ {data} }} "
+        f"GRAPH {SHAPES} {{ {shapes} }} GRAPH <urn:ignored> {{ <urn:c> <urn:r> \"ignored\" }} }}"
+    ))
+    before_head = (dataset / "HEAD").read_bytes()
+    before_rdf = run(cli, "dataset-export", dataset, "nquads")
+    saved = parse(before_rdf, SHAPES)
+    for flags in ((), ("--graph-memory-mib", "1")):
+        output = json.loads(run(cli, "dataset-validate", dataset, DATA, SHAPES, *flags, code=3))
+        assert not output["conforms"]
+        observed = Counter()
+        for item in output["results"]:
+            route, = objects(saved, item["shape"], term(SH, "path"))
+            assert (item["constraint"], item["path"], item["count"], item["bound"]) == ("minCount", route, 1, 2)
+            observed[(item["shape"], item["focus"], path(saved, route))] += 1
+        assert observed == want
+        assert (dataset / "HEAD").read_bytes() == before_head
+        assert run(cli, "dataset-export", dataset, "nquads") == before_rdf
+    print("Synthetic flat SHACL paths of three and four predicates agree with Jena and both TripleBit readers")
+
+
+
 def main():
     if not __debug__:
         raise SystemExit("This comparison must run with Python assertions enabled")
@@ -174,6 +245,7 @@ def main():
         for name, digest in ZERO_LENGTH_FIXTURES.items():
             fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / name).resolve(),
                     digest, Path(tmp), violations=1)
+        bounded_flat_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

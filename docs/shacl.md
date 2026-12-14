@@ -14,7 +14,7 @@ Neither archived graphs nor triples in the shapes graph can satisfy a data
 constraint. The supported subset includes IRI and literal [`sh:targetNode` targets](#explicit-node-targets),
 `sh:targetClass` targets, node-to-property `sh:property` links, directly targeted property shapes,
 one predicate IRI, a [single inverse path](#single-inverse-paths), a
-[two-predicate sequence](#two-predicate-sequences), a
+[bounded flat sequence](#bounded-flat-sequences), a
 [two-predicate alternative](#two-predicate-alternatives), or a
 [single-predicate repetition](#single-predicate-repetition), and single
 `sh:minCount` / `sh:maxCount` bounds.
@@ -62,30 +62,37 @@ The [pinned W3C inverse-path case](https://github.com/w3c/data-shapes/blob/bbd82
 also agrees on the focus, inverse predicate, source shape and cardinality
 results when its explicit shapes are passed in the separate shapes graph.
 
-### Two-predicate sequences
+<a id="two-predicate-sequences"></a>
 
-A property shape may follow exactly two outgoing predicate IRIs in order
-within the same selected data graph:
+### Bounded flat sequences
+
+The managed validator implements a bounded subset of [SHACL sequence paths](https://www.w3.org/TR/shacl/#property-path-sequence):
+a property shape may follow two to four outgoing predicate IRIs in order within the same selected data graph:
 
     <urn:OrderEmail> sh:targetSubjectsOf <urn:contact> ;
-        sh:path ( <urn:contact> <urn:email> ) ;
+        sh:path ( <urn:contact> <urn:address> <urn:email> ) ;
         sh:minCount 1 ; sh:maxCount 1 .
 
 The constraint checks the terminal values, not the intermediate contacts.
 Two routes ending at the same RDF term count as one value. A literal may be
-a terminal, but it cannot begin either step. The shapes graph and other
-data graphs cannot supply either step. A sequence does not authorise its first
+a terminal, but it cannot supply an outgoing edge. Distinct resources are
+expanded once per step, and the same resource may reappear at a later step.
+The shapes graph and other data graphs cannot supply any step. A sequence does not authorise its first
 predicate on a closed node shape; declare that predicate separately if needed.
 
-This profile requires a plain, two-cell blank RDF list with two IRI operands;
-nested paths, longer lists and path operators inside a sequence are rejected.
+This profile requires a plain blank RDF list of two to four predicate IRIs.
+Nested operators, longer lists, malformed cells and cycles in the shape list
+are rejected. This is not general SHACL path support.
 The report retains the list head's RDF blank term as its path. The CLI
 read-only validator and the opt-in final-state commit guard share this
 behavior. Sequence, alternative and repeating paths share a per-validation budget of
-200,000 matched edges and 16 MiB of RDF term tokens. Both steps are charged,
-including duplicate terminals and literal intermediates. Exceeding a bound
+200,000 matched edges and 16 MiB of RDF term tokens. Every step is charged,
+including duplicate targets and literal intermediates. Exceeding a bound
 is an error, not conformance.
-The legacy cardinality-only C++ entry point remains unchanged.
+A synthetic three- and four-step fixture checks predicate order and focus
+against Apache Jena, normalizing its nested report representation. Both
+managed readers retain the original flat list head. The legacy cardinality-only C++ entry
+point remains unchanged.
 
 ### Two-predicate alternatives
 
