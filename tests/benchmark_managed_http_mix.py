@@ -34,6 +34,10 @@ def edits(batch, epoch):
     return [f"<urn:mix:epoch:{i}> {VALUE} <urn:mix:commit:{epoch}>" for i in range(batch)]
 
 
+def ledger_entry(epoch):
+    return f"<urn:mix:receipt:{epoch}> {VALUE} <urn:mix:commit:{epoch}>"
+
+
 def graph_update(verb, triples):
     return verb + " DATA { GRAPH " + HOT + " { " + " .\n".join(triples) + " . } }"
 
@@ -161,14 +165,22 @@ class WorkResult(NamedTuple):
     dispatch: list[int]
     transport_loss: int
     intervals: list[tuple[int, int]]
+    dispatched: list[tuple[int, int]]
     conflict_epochs: list[int]
     acknowledged_or_observed_epochs: set[int]
 
     last_epoch: int
 
 
-def phase(port, options, *, writable, checkpoint=None):
+def phase(port, options, *, writable, checkpoint=None, maintenance_plan=None):
     start = {}
+    if checkpoint is not None and maintenance_plan is not None:
+        raise ValueError("choose the single-checkpoint probe or the maintenance plan")
+    tracking = checkpoint is not None or maintenance_plan is not None
+    work_plan = (((options.checkpoint_at, "checkpoint", checkpoint),)
+                 if checkpoint is not None else tuple(maintenance_plan or ()))
+    if work_plan and not writable:
+        raise ValueError("maintenance requires a mixed phase")
     cancelled = Event()
     fixed = options.reads_per_client_second is not None
     # This gate checks real concurrent requests and durable outcomes, not
@@ -181,27 +193,30 @@ def phase(port, options, *, writable, checkpoint=None):
         start["ns"] = perf_counter_ns()
         start["deadline"] = start["ns"] + span
 
-    n = options.readers + int(writable) + int(checkpoint is not None)
+    n = options.readers + int(writable) + int(bool(work_plan))
     sync = Barrier(n, action=begin_window, timeout=25)
 
     def maintain():
         sync.wait()
-        scheduled = start["ns"] + round(options.checkpoint_at * NS)
-        while (remaining := scheduled - perf_counter_ns()) > 0:
-            if cancelled.wait(remaining / NS):
-                raise RuntimeError("checkpoint cancelled before dispatch")
-        if cancelled.is_set() or perf_counter_ns() >= start["deadline"]:
-            raise RuntimeError("checkpoint missed the measurement window")
-        begin = perf_counter_ns()
-        try:
-            timing = checkpoint()
-        except BaseException:
-            cancelled.set()
-            raise
-        return begin, perf_counter_ns(), timing
+        windows = []
+        for offset, name, operation in work_plan:
+            scheduled = start["ns"] + round(offset * NS)
+            while (remaining := scheduled - perf_counter_ns()) > 0:
+                if cancelled.wait(remaining / NS):
+                    raise RuntimeError("checkpoint cancelled before dispatch")
+            if cancelled.is_set() or perf_counter_ns() >= start["deadline"]:
+                raise RuntimeError("checkpoint missed the measurement window")
+            begin = perf_counter_ns()
+            try:
+                details = operation()
+            except BaseException:
+                cancelled.set()
+                raise
+            windows.append((name, begin, perf_counter_ns(), details))
+        return windows
 
     def work(kind, index):
-        samples, service, dispatch, intervals = [], [], [], []
+        samples, service, dispatch, intervals, dispatched = [], [], [], [], []
         busy, attempts, observed, missed, ordinal, transport_loss = (0,) * 6
         conflict_epochs, witnesses = [], set()
         last_epoch = 0
@@ -245,24 +260,27 @@ def phase(port, options, *, writable, checkpoint=None):
                         if seen < observed or (not writable and seen != 0):
                             raise AssertionError("reader moved backward or saw a read-only phase write")
                         observed = seen
-                        if checkpoint is not None:
+                        if tracking:
                             witnesses.add(seen)
                     else:
                         # Each checkpoint-mode slot has a unique epoch. On an
                         # explicit refusal, a later slot starts from the last
                         # acknowledged epoch but does not replay this update.
-                        target_epoch = slot + 1 if checkpoint is not None else last_epoch + 1
+                        target_epoch = slot + 1 if tracking else last_epoch + 1
+                        inserts = edits(options.batch, target_epoch)
+                        if maintenance_plan is not None:
+                            inserts.append(ledger_entry(target_epoch))
                         update = (graph_update("DELETE", edits(options.batch, last_epoch)) + ";\n" +
-                                  graph_update("INSERT", edits(options.batch, target_epoch)))
+                                  graph_update("INSERT", inserts))
                         http(port, "update", update)
                         last_epoch = target_epoch
-                        if checkpoint is not None:
+                        if tracking:
                             witnesses.add(last_epoch)
                 except Busy:
                     busy += 1
                     continue
                 except WriteConflict:
-                    if checkpoint is None or kind != "write":
+                    if not tracking or kind != "write":
                         raise
                     conflict_epochs.append(target_epoch)
                     continue
@@ -271,9 +289,14 @@ def phase(port, options, *, writable, checkpoint=None):
                         raise
                     transport_loss += 1
                     continue
-                completed = perf_counter_ns()
-                if checkpoint is not None:
+                finally:
+                    if tracking:
+                        completed = perf_counter_ns()
+                        dispatched.append((attempt_started, completed))
+                if tracking:
                     intervals.append((attempt_started, completed))
+                else:
+                    completed = perf_counter_ns()
                 samples.append(completed - scheduled)
                 if fixed:
                     service.append(completed - attempt_started)
@@ -285,17 +308,17 @@ def phase(port, options, *, writable, checkpoint=None):
                                        or (fixed and attempts + missed != offered)):
             raise AssertionError("workload did not account for every attempt or fixed slot")
         return WorkResult(samples, busy, attempts, observed, perf_counter_ns(), missed,
-                          service, dispatch, transport_loss, intervals, conflict_epochs, witnesses, last_epoch)
+                          service, dispatch, transport_loss, intervals, dispatched, conflict_epochs, witnesses, last_epoch)
 
     with ThreadPoolExecutor(max_workers=n) as pool:
         reads = [pool.submit(work, "read", i) for i in range(options.readers)]
         writer = pool.submit(work, "write", 0) if writable else None
-        maintenance = pool.submit(maintain) if checkpoint is not None else None
+        maintenance = pool.submit(maintain) if work_plan else None
         # Read workload failures before the maintenance future so an aborted
         # window still reports the original HTTP error.
         outcomes = [job.result() for job in reads]
-        written = writer.result() if writer else WorkResult([], 0, 0, 0, start["ns"], 0, [], [], 0, [], [], set(), 0)
-        observed_checkpoint = maintenance.result() if maintenance else None
+        written = writer.result() if writer else WorkResult([], 0, 0, 0, start["ns"], 0, [], [], 0, [], [], [], set(), 0)
+        observed = maintenance.result() if maintenance else []
     if fixed:
         while (remaining := start["deadline"] - perf_counter_ns()) > 0:
             cancelled.wait(remaining / NS)
@@ -308,7 +331,7 @@ def phase(port, options, *, writable, checkpoint=None):
     top = max(x.highest_epoch for x in outcomes)
     if top > written.last_epoch:
         raise AssertionError("reader observed an unacknowledged final commit")
-    if checkpoint is not None:
+    if tracking:
         acknowledged = written.acknowledged_or_observed_epochs | {0}
         if any(not row.acknowledged_or_observed_epochs <= acknowledged for row in outcomes):
             raise AssertionError("reader observed an epoch that was never acknowledged")
@@ -339,27 +362,39 @@ def phase(port, options, *, writable, checkpoint=None):
             group["dispatch_to_completion"] = measure_ms([n for row in rows for n in row.service], fixed=True)
             group["scheduled_to_dispatch"] = measure_ms([n for row in rows for n in row.dispatch], fixed=True)
         result["drain_ms"] = round(max(0, last_completed - start["deadline"]) / 1e6, 3)
-    if observed_checkpoint is not None:
+    if tracking:
         result["write"]["conflicts"] = len(written.conflict_epochs)
         result["write"]["conflicted_epochs"] = written.conflict_epochs
         result["write"]["last_acknowledged_epoch"] = written.last_epoch
-        begin, end, timing = observed_checkpoint
-        groups = {
-            "read": [interval for row in outcomes for interval in row.intervals],
-            "write": written.intervals,
-        }
-        overlapping = {kind: sum(a < end and b > begin for a, b in intervals)
-                       for kind, intervals in groups.items()}
-        result["checkpoint"] = {
-            "start_offset_ms": round((begin - start["ns"]) / 1e6, 3),
-            "cli_wall_ms": round((end - begin) / 1e6, 3),
-            "ended_in_window": end <= start["deadline"],
-            "timing": timing,
-            "successful_requests_overlapping_cli": overlapping,
-            "observed_read_and_write_overlap": (timing["compacted_graphs"] > 0
-                                                and end <= start["deadline"]
-                                                and all(overlapping.values())),
-        }
+        read_intervals = [interval for row in outcomes for interval in row.intervals]
+        read_dispatches = [interval for row in outcomes for interval in row.dispatched]
+        met = []
+        for name, begin, end, details in observed:
+            def overlap(intervals):
+                return sum(a < end and b > begin for a, b in intervals)
+
+            overlapping = {"read": overlap(read_intervals), "write": overlap(written.intervals)}
+            met.append({
+                "kind": name, "start_offset_ms": round((begin - start["ns"]) / 1e6, 3),
+                "cli_wall_ms": round((end - begin) / 1e6, 3),
+                "ended_in_window": end <= start["deadline"], "timing": details,
+                "successful_requests_overlapping_cli": overlapping,
+                "attempted_requests_overlapping_cli": {
+                    "read": overlap(read_dispatches), "write": overlap(written.dispatched)},
+                "observed_read_and_write_overlap": (end <= start["deadline"] and all(overlapping.values())),
+                "acknowledged_writes_dispatched_after_cli": sum(a >= end for a, _ in written.intervals),
+            })
+        if checkpoint is not None:
+            one, = met
+            one["observed_read_and_write_overlap"] &= one["timing"]["compacted_graphs"] > 0
+            # Keep the previous public output format of the one-checkpoint probe.
+            one.pop("kind")
+            one.pop("attempted_requests_overlapping_cli")
+            one.pop("acknowledged_writes_dispatched_after_cli")
+            result["checkpoint"] = one
+        else:
+            result["maintenance"] = met
+            result["write"]["acknowledged_epochs"] = sorted(written.acknowledged_or_observed_epochs)
     return result
 
 

@@ -140,3 +140,75 @@ empty graph, and the catalog. The first pair reopened at different WAL
 depths (29 vs. 31); the second pair both had 31. Both pairs correctly
 reported `matched_load: false`, so these measurements do not establish
 a latency or throughput advantage for either write path.
+
+## Sustained maintenance and interrupted publication
+
+Use the separate opt-in drill to run identical bounded durable writes and
+managed disk reads over two 120-second mixed windows: one control without
+maintenance, followed by one with two complete full checkpoints and a
+test-only checkpoint interrupted immediately before publishing the synced
+new catalog. Reverse the window order for a second observation.
+
+    taskset -c 1 python3 tests/benchmark_managed_maintenance.py \
+      ./build/triplebit ./build/triplebit_recovery_rounds
+    taskset -c 1 python3 tests/benchmark_managed_maintenance.py \
+      ./build/triplebit ./build/triplebit_recovery_rounds --reverse
+
+Choose an available CPU on Linux; omit `taskset` when testing correctness
+on macOS. All writes and fault injection are confined to fresh temporary
+synthetic catalogs. The helper is not the installed CLI. It accepts only
+the guarded maintenance fixture with the expected graph roster and uses
+the existing recovery-test hook. Its own SIGKILL and flushed phase marker
+are both required. This is a maintenance-process interruption, not a
+service, machine, or power-loss test; the HTTP service continues and the
+runner verifies subsequent acknowledgments and a separate read-only reopen.
+
+Each acknowledged transaction replaces all epoch witnesses and appends a
+permanent receipt in the same named graph. Explicit rejections and missed
+slots are not receipts, a lost/unknown write outcome aborts the run, and
+the runner verifies after shutdown that **every** receipt, every immutable
+point, the latest epoch witnesses and the complete graph roster (including
+the registered empty graph) are present, with no extras. The control and
+maintenance runs share written data, initial zero WAL, offer rates and
+durability semantics. Reopened WAL depth may differ by design.
+
+Checkpoint wall intervals include CLI startup. The report distinguishes
+attempted and successful HTTP requests crossing those intervals, plus
+writes acknowledged after each maintenance window. These crossings do
+not prove concurrent ownership of any lock. Checkpoint engine timings
+are provided separately; the interrupted process reports its exact
+publication boundary but no successful checkpoint timing. The successful
+response latency distributions still separate scheduling delay, request
+time, and scheduled-slot-to-response time. The minimum sample counts
+above apply. Do not use different acknowledged receipts or missing
+overlap as a matched-load latency comparison. The six-second CTest smoke
+checks both checkpoints, the known interruption and exact recovered RDF;
+it does not require overlap at that tiny scale or enforce a timing SLA.
+
+### Observed sustained-run result
+
+Two opposite orders on one AMD EPYC 7763 logical CPU and ext4 used the
+Release engine from [82450db](https://github.com/oeljeklaus-you/TripleBit/commit/82450db765f88bf11cd07d37fd40f0f4a0534d29).
+Each window offered 4,320 reads and 960 writes over 120 seconds, with
+65,536 static points and a 64 MiB graph workspace. The first exploratory
+run used fixed offsets of 30.16/64.96/93.76 s; the reverse run used the
+current harness's nearby write-slot-aligned dispatch. Both verified
+exact reopened RDF and the entire acknowledged receipt ledger.
+
+| Window order / profile | Reads completed | Writes acknowledged | Conflicts | Reopened quads | Reopened WAL segments |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control first / control | 2,212 | 646 | 0 | 66,190 | 646 |
+| Control first / maintenance | 3,746 | 930 | 2 | 66,474 | 413 |
+| Maintenance first / control | 2,245 | 642 | 0 | 66,186 | 642 |
+| Maintenance first / maintenance | 3,664 | 906 | 2 | 66,450 | 393 |
+
+The two successful checkpoints crossed 20–25 confirmed read requests and
+6–7 acknowledged writes each. The interrupted checkpoint crossed 27
+confirmed reads and 8–9 acknowledged writes. In the same maintenance windows,
+157–177 more writes were acknowledged after the interruption; all of those
+receipts also survived reopening. There were no busy replies or unconfirmed
+responses. The other offered slots were missed before dispatch, not lost
+writes. Traffic was offered at exactly the same rate, but completions and
+receipt sets differed, so both runs reported `matched_load: false`. The
+large backlog is a reproducible limit of this test configuration, not a
+matched p95 comparison, exact capacity limit, or production guarantee.

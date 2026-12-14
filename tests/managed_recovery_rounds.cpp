@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -236,10 +237,41 @@ void bounded_data() {
           "only one conflicting write survived");
     std::cout << "Bounded managed DATA preserves recovery, read isolation and commit conflicts\n";
 }
+// Test-only subprocess entry point used by the synthetic loopback harness.
+// Reject other paths and confirm that the selected catalog is our synthetic fixture.
+[[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
+    const auto parent = path.parent_path();
+    check(path == std::filesystem::canonical(path) &&
+          path.filename() == "maintenance" &&
+          parent.filename().string().starts_with("triplebit-managed-maintenance-"),
+          "checkpoint interruption requires an isolated maintenance fixture");
+    std::ifstream guard(parent / "fixture-owner");
+    std::string guard_text;
+    std::getline(guard, guard_text);
+    check(guard_text == "triplebit synthetic maintenance fixture v1", "missing synthetic fixture guard");
+    check(DatasetStore::list_graphs(path) ==
+          std::vector<std::string>{"", "<urn:mix:hot>", "<urn:mix:registered-empty>"},
+          "unexpected maintenance fixture graph roster");
+
+    detail::recovery_test_hook = [](RecoveryStage observed) {
+        if (observed != RecoveryStage::DatasetBeforePublish) return;
+        std::cout << "Checkpoint reached synced catalog before publication" << std::endl;
+        if (::kill(::getpid(), SIGKILL) != 0) ::_exit(5);
+    };
+    DatasetStore::checkpoint(path, 64 * 1024 * 1024);
+    throw std::runtime_error("fixture checkpoint did not reach publication");
+}
+
 }  // namespace
 
-int main() {
-    try { run(); bounded_data(); }
+int main(int argc, char** argv) {
+    try {
+        if (argc == 3 && std::string_view(argv[1]) == "--interrupt-maintenance-fixture")
+            interrupt_maintenance_fixture(argv[2]);
+        check(argc == 1, "unexpected managed recovery test arguments");
+        run();
+        bounded_data();
+    }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
