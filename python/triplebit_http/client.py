@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 from .auth import valid_api_token
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
+from .shortest_path import ShortestPathResult, decode_shortest_path
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -27,11 +28,14 @@ class ServiceError(RuntimeError):
         self.code = code
 
 
-class _RejectCredentialRedirects(HTTPRedirectHandler):
+class _RejectRedirects(HTTPRedirectHandler):
+    def __init__(self, label="authenticated API requests"):
+        self.label = label
+
     # Refuse all redirects, even same-origin redirects, before handling Location.
     def http_error_302(self, request, response, status, message, headers):
         response.close()
-        raise ServiceError(status, "redirect_refused", "authenticated API requests cannot follow redirects")
+        raise ServiceError(status, "redirect_refused", f"{self.label} cannot follow redirects")
 
     http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
@@ -82,7 +86,7 @@ class Client:
             if not match or int(match[2]) > 65535:
                 raise ValueError("credentials require http://127.0.0.1 with an explicit port")
             self._auth_origin = match[1]
-            self._auth_opener = build_opener(ProxyHandler({}), _RejectCredentialRedirects())
+            self._auth_opener = build_opener(ProxyHandler({}), _RejectRedirects())
         self.endpoint = base_url.rstrip("/") + "/v1/sparql"
         self.timeout = timeout
 
@@ -193,6 +197,68 @@ class Client:
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid neighborhood response") from cause
 
+    def shortest_path(self, source: str, target: str, *, graph: str | None = None,
+                      all_graphs: bool = False, predicates: Sequence[str] = (), direction: str = "out",
+                      max_hops: int = 8, max_edges: int = 200, version: str | None = None) -> ShortestPathResult:
+        """Read original witnesses over numeric loopback without proxy or redirects.
+
+        Keep the returned version to reuse blank RDF terms. A stale version
+        raises ServiceError(409, "stale_dataset", ...), without retrying.
+        """
+        origin = self.endpoint.removesuffix("/v1/sparql")
+        local = _AUTH_ORIGIN.fullmatch(origin)
+        if self._token is not None or not local or int(local[2]) > 65535:
+            raise ValueError("shortest path requires an unauthenticated http://127.0.0.1 API with an explicit port")
+        if type(all_graphs) is not bool or (all_graphs and graph is not None):
+            raise ValueError("pass one named graph or all_graphs=True, not both")
+        if version is not None and (not isinstance(version, str) or not VERSION_TOKEN.fullmatch(version)):
+            raise ValueError("invalid dataset version")
+
+        def wire(term, *, blank=False):
+            value = resource(term, blank=blank)
+            if len(value.encode("utf-8")) > 2048:
+                raise ValueError("RDF term exceeds 2048 bytes")
+            return value
+
+        start = wire(source, blank=version is not None)
+        end = wire(target, blank=version is not None)
+        name = None if graph is None else wire(graph)
+        if direction not in ("out", "in", "both"):
+            raise ValueError("expected direction out, in or both")
+        if type(max_hops) is not int or not 1 <= max_hops <= 64:
+            raise ValueError("max_hops must be in 1..64")
+        if type(max_edges) is not int or not 1 <= max_edges <= 1000:
+            raise ValueError("max_edges must be in 1..1000")
+        if isinstance(predicates, (str, bytes, bytearray)):
+            raise TypeError("pass a sequence of predicate IRI strings")
+        selected = tuple(wire(p) for p in islice(predicates, 9))
+        if len(selected) > 8 or len(set(selected)) != len(selected):
+            raise ValueError("expected at most eight distinct predicate IRIs")
+        params = [("source", start), ("target", end), ("direction", direction),
+                  ("max_hops", str(max_hops)), ("max_edges", str(max_edges))]
+        if name is not None:
+            params.append(("graph", name))
+        elif all_graphs:
+            params.append(("scope", "all"))
+        if version is not None:
+            params.append(("version", version))
+        params.extend(("predicate", p) for p in selected)
+        query = urlencode(params)
+        if len(query) > 8192:
+            raise ValueError("shortest path parameters exceed 8192 bytes")
+        url = local[1] + "/v1/shortest-path?" + query
+        request = Request(url, headers={"Accept": "application/json"}, method="GET")
+        try:
+            media, content = self._request(request, maximum=1024 * 1024,
+                                           response_kind="shortest path", local_read=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_shortest_path(json.loads(content), source=start, target=end, version=version,
+                                        graph=name, all_graphs=all_graphs, predicates=frozenset(selected),
+                                        direction=direction, max_hops=max_hops, max_edges=max_edges)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid shortest path response") from cause
+
     def list_queries(self) -> tuple[ActiveQuery, ...]:
         url = self.endpoint.removesuffix("/sparql") + "/queries"
         media, text = self._request(Request(url, method="GET"))
@@ -242,9 +308,11 @@ class Client:
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
-    def _request(self, request, *, maximum=None, response_kind="response"):
+    def _request(self, request, *, maximum=None, response_kind="response", local_read=False):
         send = urlopen
-        if self._auth_opener is not None:
+        if local_read:
+            send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
+        elif self._auth_opener is not None:
             # Recheck at send time: the existing endpoint attribute is mutable.
             if not request.full_url.startswith(self._auth_origin + "/v1/"):
                 raise ValueError("authenticated requests must stay on their original local API")
@@ -254,6 +322,24 @@ class Client:
             response = send(request, timeout=self.timeout)
         except HTTPError as exc:
             with exc:
+                if local_read:
+                    # Accept a bounded v1 problem, never an unverified stale claim.
+                    if (exc.headers.get("X-TripleBit-API-Version") != "1"
+                            or exc.headers.get_content_type() != "application/json"):
+                        raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+                    try:
+                        body = exc.read(8193)
+                        if len(body) > 8192:
+                            raise ValueError("local API error exceeds 8192 bytes")
+                        error = json.loads(body.decode("utf-8"))
+                        code, message = error["code"], error["message"]
+                        if not isinstance(code, str) or not isinstance(message, str):
+                            raise ValueError("invalid error fields")
+                        if (exc.code == 409) != (code == "stale_dataset"):
+                            raise ValueError("unexpected error status/code")
+                    except (ValueError, KeyError, TypeError, RecursionError):
+                        raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+                    raise ServiceError(exc.code, code, message) from None
                 try:
                     error = json.load(exc)
                     code, message = error["code"], error["message"]

@@ -3,10 +3,11 @@ from .client import ActiveQuery, Client, GraphCatalogCursor, GraphCatalogPage, S
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
 from .neighborhood import NeighborhoodEdge, NeighborhoodResult
+from .shortest_path import ShortestPathEdge, ShortestPathResult
 
 __version__ = "0.12.0"
 __all__ = [
     "ActiveQuery", "Client", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage",
-    "NeighborhoodEdge", "NeighborhoodResult", "ServiceError", "Table",
+    "NeighborhoodEdge", "NeighborhoodResult", "ServiceError", "ShortestPathEdge", "ShortestPathResult", "Table",
 ]

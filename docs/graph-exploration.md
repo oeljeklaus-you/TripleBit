@@ -98,6 +98,32 @@ allowed; literals are not traversed. An existing node for a zero-edge path
 is a subject or object in the chosen graph scope, regardless of predicate
 and direction because no edge is taken. [Managed HTTP exploration and the local browser workbench](http.md#managed-graph-exploration) expose these operations.
 
+### Read a shortest path from Python
+
+The source Python SDK's `Client.shortest_path` reads the existing managed
+endpoint through unauthenticated numeric loopback only. It does not use
+proxies or follow redirects.
+
+```python
+from triplebit_http import Client
+
+db = Client("http://127.0.0.1:7878")
+route = db.shortest_path("urn:start", "urn:goal",
+                         all_graphs=True, direction="both",
+                         predicates=("urn:linked",), max_hops=4)
+if route.status == "found":
+    for edge in route.edges:
+        print(edge.graph, edge.subject, edge.predicate, edge.object, edge.direction)
+```
+
+Omit `graph` and `all_graphs` for the default graph. The client accepts up
+to eight predicate IRIs, 64 hops, 1,000 examined edges and a 1 MiB reply.
+It checks the returned chain and its bounds, not global optimality. Use
+the returned version to continue, especially with blank-node endpoints;
+a stale response raises `ServiceError` with HTTP 409 and `stale_dataset`.
+Restart with IRIs rather than reusing old blank-node labels. A bounded
+result is distinct from one that cannot be reached.
+
 ### Continue exploration on one committed dataset
 
 Both traversal commands accept optional `--with-version`, which adds a

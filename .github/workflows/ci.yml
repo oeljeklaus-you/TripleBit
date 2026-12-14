@@ -89,6 +89,7 @@ jobs:
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
+      - run: python3 tests/python_shortest_path.py build/triplebit
       - run: python3 tests/dataset_cli.py build/triplebit
       - run: python3 tests/offline_batch_verify.py
       - run: python3 tests/offline_batch_receive.py build/triplebit
