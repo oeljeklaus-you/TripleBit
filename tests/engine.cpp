@@ -4727,6 +4727,55 @@ void bounded_disk_predicate_filter() {
     std::cout << "Disk exact predicate prebinding preserves RDF terms, bags and OPTIONAL fallback\n";
 }
 
+void bounded_disk_object_filter() {
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto path = temp.path / "object-filter.tb";
+    const auto eager = build(R"(
+        <urn:a> <urn:group> <urn:chosen> .
+        <urn:b> <urn:group> <urn:chosen> .
+        <urn:c> <urn:group> <urn:chosen> .
+        <urn:a> <urn:link> <urn:target> .
+        <urn:b> <urn:link> <urn:target> .
+        <urn:a> <urn:link> <urn:noise> .
+        <urn:b> <urn:link> "urn:target" .
+        <urn:c> <urn:link> <urn:noise> .
+        <urn:outside> <urn:link> <urn:target> .
+    )");
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+    const std::string body = "?s <urn:group> <urn:chosen> . ?s <urn:link> ?target . ";
+    const auto query = parse("SELECT ?target { " + body + R"(FILTER(sameTerm(<urn:\u0074arget>, ?target)) })");
+    const auto control = parse("SELECT ?target { " + body +
+        "FILTER(sameTerm(?target, <urn:target>) && BOUND(?target)) }");
+    const Rows expected{{"<urn:target>"}, {"<urn:target>"}};
+    Rows filtered, unpruned;
+    const auto a = disk.profile(query, [&](const auto& r) { filtered.emplace_back(r.begin(), r.end()); });
+    const auto b = disk.profile(control, [&](const auto& r) { unpruned.emplace_back(r.begin(), r.end()); });
+    require(filtered == expected && unpruned == expected && run(eager, query) == expected &&
+            a.algebra.filter_index_bindings == 1 && b.algebra.filter_index_bindings == 0 &&
+            a.algebra.scans.rows < b.algebra.scans.rows,
+            "OPS prebinding preserves the exact IRI and duplicate results with fewer examined rows");
+    const auto missing = parse("SELECT ?target { " + body + "FILTER(sameTerm(?target, <urn:missing>)) }");
+    const auto literal = parse("SELECT ?target { " + body + R"(FILTER(sameTerm(?target, "urn:target")) })");
+    const auto option = parse("SELECT ?s ?target { VALUES ?s { <urn:a> <urn:c> } OPTIONAL { " +
+        body + "FILTER(sameTerm(?target, <urn:target>)) } } ORDER BY ?s");
+    require(run(disk, missing).empty() && disk.profile(missing, [](const auto&) {}).algebra.filter_index_bindings == 0 &&
+            run(disk, literal) == Rows{{"\"urn:target\""}} &&
+            disk.profile(literal, [](const auto&) {}).algebra.filter_index_bindings == 0 &&
+            run(disk, option) == Rows{{"<urn:a>", "<urn:target>"}, {"<urn:c>", ""}} &&
+            run(disk, option) == run(eager, option),
+            "missing dictionaries, literals and nonempty input stay on their prior paths");
+    // With statistics the old cost test declines the high-frequency value:
+    // three matches plus seek overhead cost the same as the six link rows.
+    require(Store::analyze(path) > 0, "object filter statistics fixture");
+    const auto analyzed = Store::open_disk(path, 1024 * 1024);
+    require(run(analyzed, query) == expected &&
+            analyzed.profile(query, [](const auto&) {}).algebra.filter_index_bindings == 0,
+            "preexisting costed selection remains authoritative when statistics exist");
+    std::cout << "Disk exact object prebinding preserves IRI identity, result bags and left-join fallback\n";
+}
+
 void bounded_writes() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -6013,6 +6062,7 @@ int main(int argc, char** argv) {
         disk_queries();
         bounded_disk_range_guards();
         bounded_disk_predicate_filter();
+        bounded_disk_object_filter();
         indexed_disk_posting_degree();
         bounded_builds();
         disk_distinct_aggregates();

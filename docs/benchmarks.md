@@ -774,6 +774,52 @@ For the larger rare-predicate case, prebinding changes the probes from 1,025
 to 69 without changing the 68 results. The still-executed filter and
 projection are included in timing; these are not HTTP or disk-device speeds.
 
+### Disk object prebinding without predicate statistics
+
+The disk reader can also prebind one exact IRI from a single
+`sameTerm(?target, <iri>)` filter when `?target` is the object of a mandatory
+fixed-predicate triple with a distinct variable subject. This applies to a
+plain basic group with at least two triples and no input bindings,
+correlation or predicate statistics. It uses the existing object-first
+index and keeps the original RDF filter. Graphs with statistics still use
+the existing costed object probe. Missing dictionary entries, literal
+operands and compound, correlated or OPTIONAL-only filters do not use
+this fallback.
+
+[The reproducible driver](../tests/benchmark_object_prebinding.py) profiles
+identical queries and one checkpoint per fixture for both binaries:
+
+```sh
+taskset -c 0 python3 tests/benchmark_object_prebinding.py \
+  /path/to/before/triplebit build/triplebit --jena-bin /path/to/jena/bin
+```
+
+Use `--reverse` to reverse dataset size, selectivity order and the starting
+binary. Jena TDB2 and a generator independently check the full projected
+RDF result bag, including duplicates. Every timed run checks the same bag
+and its prebinding counter; before and after each measurement set the
+checkpoint receipt is unchanged. Native timing includes the still-executed filter; block
+reads are cache fills, not physical disk I/O. These fixtures do not measure
+HTTP, cold I/O, or graphs with statistics.
+
+Two runs on one Linux x86-64 CPU and ext4 with a 1 MiB reader workspace
+used four warmup pairs and 30 measured alternating pairs per case and
+identical SPARQL on an immutable checkpoint. Times are native milliseconds.
+Each counter and time column is **previous / prebound**; time ranges span
+the two opposite run orders.
+
+| Triples | Object | Solutions | p50 ms | p95 ms | Scan opens | Scan rows | Cache-block reads |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25,631 | rare | 4 | 19.51–22.31 / 1.29–1.41 | 35.92–51.90 / 2.24–5.33 | 513 / 36 | 3,332 / 39 | 24 / 5 |
+| 25,631 | hot | 256 | 19.26–20.96 / 14.29–14.84 | 29.12–36.81 / 23.18–23.71 | 513 / 513 | 3,332 / 768 | 24 / 24 |
+| 102,523 | rare | 16 | 76.46–79.58 / 4.53–4.66 | 125.30–202.69 / 9.26–9.91 | 2,049 / 140 | 13,328 / 155 | 94 / 17 |
+| 102,523 | hot | 1,024 | 82.18–85.22 / 63.01–65.94 | 110.60–115.99 / 93.41–99.43 | 2,049 / 2,049 | 13,328 / 3,072 | 94 / 94 |
+
+For the rare target at 102,523 triples, scan rows went from 13,328 to 155
+without changing the 16 solutions. For the common target at the same scale,
+scan rows also dropped but cache-block reads and scan opens did not. This
+is evidence for these selective queries, not a general latency claim.
+
 ## Concurrent aggregate queries
 
 Build `triplebit_parallel_bench` and run

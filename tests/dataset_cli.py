@@ -2803,12 +2803,41 @@ def predicate_same_term(binary, root):
     assert (root / "HEAD").read_bytes() == head
     print("Managed disk predicate prebinding preserves graph scope, WAL visibility and HEAD")
 
+def object_same_term(binary, root):
+    def call(*args, query=None):
+        return subprocess.run([binary, args[0], root, *args[1:]], input=query,
+                              text=True, capture_output=True, check=True, timeout=30)
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""INSERT DATA {
+      <urn:a> <urn:group> <urn:chosen> . <urn:a> <urn:link> <urn:target> .
+      GRAPH <urn:audit> { <urn:a> <urn:group> <urn:chosen> . <urn:a> <urn:link> <urn:noise> . }
+      GRAPH <urn:second> { <urn:b> <urn:group> <urn:chosen> . <urn:b> <urn:link> <urn:target> . }
+      GRAPH <urn:foreign> { <urn:c> <urn:group> <urn:chosen> . <urn:c> <urn:link> <urn:other> . }
+    }""")
+    call("dataset-checkpoint", "--memory-mib", "1")
+    call("dataset-update", "-", query="""INSERT DATA {
+      GRAPH <urn:audit> { <urn:a> <urn:link> <urn:target> . }
+    }""")
+    before = (root / "HEAD").read_bytes(), call("dataset-export", "nquads").stdout
+    query = """SELECT ?g ?s ?target { GRAPH ?g {
+        ?s <urn:group> <urn:chosen> . ?s <urn:link> ?target .
+        FILTER(sameTerm(?target, <urn:target>))
+    } } ORDER BY ?g ?s"""
+    expected = "<urn:audit>\t<urn:a>\t<urn:target>\n<urn:second>\t<urn:b>\t<urn:target>\n"
+    assert call("dataset-query", "-", query=query).stdout == expected
+    disk = call("dataset-profile", "-", "--graph-memory-mib", "1", query=query)
+    assert disk.stdout == expected and "filter_index_bindings=2 " in disk.stderr, disk
+    assert ((root / "HEAD").read_bytes(), call("dataset-export", "nquads").stdout) == before
+    print("Managed disk object prebinding preserves graph-local dictionaries, WAL visibility and HEAD")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
         exercise(binary, Path(temp) / "dataset")
         predicate_same_term(binary, Path(temp) / "predicate-filter")
+        object_same_term(binary, Path(temp) / "object-filter")
         append_ground_graph(binary, Path(temp) / "ground-append")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")

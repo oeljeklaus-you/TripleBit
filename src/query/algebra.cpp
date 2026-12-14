@@ -603,7 +603,7 @@ public:
         };
         if (apply_filters && !source.correlation) {
             if (source.graph.on_disk() && row.empty()) {
-                if (const auto constraint = required_predicate_filter(group)) {
+                if (const auto constraint = required_disk_iri_filter(group, !source.graph.has_statistics())) {
                     check();
                     if (const auto term = id(source, constraint->second)) {
                         Binding seed(memory_);
@@ -1088,11 +1088,13 @@ private:
         });
     }
 
-    // One deterministic exact IRI constraint on a mandatory predicate.
+    // One deterministic exact IRI constraint on a mandatory indexed term.
+    // A fixed-predicate object probe can use OPS even without statistics.
+    // With statistics, leave object selection to the existing costed probe.
     // Keep the FILTER and return the dictionary spelling of the binding.
     // Do not seed rows around additional operators or filters.
     static std::optional<std::pair<std::string_view, std::string_view>>
-    required_predicate_filter(const Query::Group& group) {
+    required_disk_iri_filter(const Query::Group& group, bool object_without_statistics) {
         if (group.has_anonymous || group.steps.size() < 2 || group.filters.size() != 1) return {};
         const auto& filter = group.filters.front();
         if (filter.op != Op::SameTerm || filter.args.size() != 2 ||
@@ -1103,11 +1105,13 @@ private:
         const auto& variable = a.variable ? a.text : b.text;
         const auto& constant = a.variable ? b.text : a.text;
         if (rdf_value(constant).kind != RdfKind::Iri || !plain_triples(group)) return {};
-        const auto in_predicate = std::any_of(group.steps.begin(), group.steps.end(), [&](const auto& step) {
-            const auto& term = step.pattern.predicate;
-            return term.variable && term.text == variable;
+        const auto indexed = std::any_of(group.steps.begin(), group.steps.end(), [&](const auto& step) {
+            const auto& pattern = step.pattern;
+            if (pattern.predicate.variable && pattern.predicate.text == variable) return true;
+            return object_without_statistics && !pattern.predicate.variable && pattern.subject.variable &&
+                   pattern.subject.text != variable && pattern.object.variable && pattern.object.text == variable;
         });
-        if (!in_predicate) return {};
+        if (!indexed) return {};
         return std::pair<std::string_view, std::string_view>{variable, constant};
     }
 
