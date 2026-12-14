@@ -220,3 +220,6 @@ matched p95 comparison, exact capacity limit, or production guarantee.
 
 [The separate WAL-depth probe](p2-managed-wal-read-depth.md) isolates fresh
 read opening while holding the final RDF constant.
+
+A separate [Linux CPU-placement probe](p2-managed-http-cpu-layout.md) compares
+shared versus split reader/writer CPUs with the same durable HTTP workload.
