@@ -35,3 +35,38 @@ make -j4
 PYTHONPATH=python python3 tests/benchmark_default_disk_scope.py build/triplebit --named-graphs 0 --iterations 250 2>benchmark-0.log
 PYTHONPATH=python python3 tests/benchmark_default_disk_scope.py build/triplebit --named-graphs 128 --iterations 250 2>benchmark-128.log
 ```
+
+## A single exact filter
+
+The opt-in scope also covers a basic triple conjunction with one
+`sameTerm(?boundVariable, <iri>)` filter, in either argument order. All
+other expression shapes retain the ordinary route. The HTTP regression
+withholds a synthetic unrelated graph while checking the duplicate
+result rows, false or empty results, explicit graph selections, and
+a subsequent commit. It also checks that an absent default payload
+still fails the query and that readiness continues to see the outage.
+
+With the [same worker comparison](../../tests/benchmark_default_disk_scope.py),
+the exact-filter case projects two identical RDF bindings. On one logical
+AMD EPYC 7763 CPU and ext4, each mode used a 1 MiB workspace; every response
+matched the full expected TSV. There were two opposite pair orders, 20
+warmups and 100 measured requests per mode in each run, with HEAD unchanged.
+See the [raw samples](p2-default-same-term.json). These are ranges across
+the two runs in milliseconds:
+
+| Unrelated named graphs | Standard p50 | Scoped p50 | Standard p95 | Scoped p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.89–0.94 | 0.88–0.91 | 1.31–1.79 | 1.24–1.42 |
+| 128 | 2.22–2.32 | 1.14–1.18 | 2.59–3.04 | 1.53–1.70 |
+
+With 128 unrelated graphs, p95 dropped 41–44% in the paired runs. The
+zero-graph control had little median difference. This measures a small,
+warm, read-only default graph, not general expression acceleration,
+cold I/O, or a change to the default service.
+
+```sh
+PYTHONPATH=python python3 tests/benchmark_default_disk_scope.py build/triplebit --exact-filter --named-graphs 128 --iterations 100
+```
+
+Repeat with `--reverse` to start each measured pair with the scoped worker,
+and with `--named-graphs 0` for the control.

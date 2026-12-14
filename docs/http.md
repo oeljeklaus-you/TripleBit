@@ -148,10 +148,13 @@ or validate all RDF payloads. Standalone snapshot mode has no
 For a managed dataset with many named graphs, add
 `--dataset-scope-default-reads` to `--dataset --dataset-disk-reads` to
 open only the default graph for simple SELECT and ASK over a plain triple
-conjunction, without dataset clauses or expressions. Each read acquires a
-new pin on one committed catalog, so later commits remain visible. Graph
-clauses, expression queries, ORDER BY, aggregates, explicit protocol
-selectors and graph-producing queries keep their existing paths.
+conjunction, without dataset clauses. A conjunction may have one
+`FILTER(sameTerm(?boundVariable, <iri>))` (either argument order), where the
+variable occurs in a mandatory triple. The normal RDF filter still runs.
+Each read acquires a new pin on one committed catalog, so later commits
+remain visible. Graph clauses, other expressions (including EXISTS),
+property paths, ORDER BY, aggregates, explicit protocol selectors and
+graph-producing queries keep their existing paths.
 A missing default payload still fails the query; a missing unrelated
 payload does not block an eligible default-only read. Readiness still
 checks the complete catalog. No graph permissions, write behavior, or

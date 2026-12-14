@@ -845,8 +845,15 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     cli("dataset-update", db, "-", input=b"""
         INSERT DATA {
             <urn:ordinary-default> <urn:p> <urn:o> .
-            GRAPH <urn:selected> { <urn:a> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+            <urn:match-1> <urn:link> <urn:match>; <urn:tag> <urn:duplicate> .
+            <urn:match-2> <urn:link> <urn:match>; <urn:tag> <urn:duplicate> .
+            <urn:miss> <urn:link> <urn:other>; <urn:tag> <urn:nonmatch> .
+            GRAPH <urn:selected> {
+                <urn:a> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> .
+                <urn:selected-row> <urn:link> <urn:match>; <urn:tag> <urn:named-answer> .
+            }
             GRAPH <urn:second> { <urn:b> <urn:p> <urn:o> . <urn:shared> <urn:p> <urn:o> }
+            GRAPH <urn:noise> { <urn:noise-row> <urn:link> <urn:match>; <urn:tag> <urn:noise-answer> . }
         }
     """)
     head = (db / "HEAD").read_bytes()
@@ -888,6 +895,28 @@ def scoped_protocol_opens_selected_sources(binary, directory):
             assert "default graph read scoping requires managed disk reads" in str(error)
 
     point = "SELECT ?s { ?s <urn:p> <urn:o> }"
+    query_filter = ("SELECT ?tag { ?s <urn:link> ?target . ?s <urn:tag> ?tag . "
+                    "FILTER(sameTerm(?target, <urn:match>)) }")
+    filter_ask = "ASK { ?s <urn:link> ?target FILTER(sameTerm(<urn:match>, ?target)) }"
+    missing = query_filter.replace("<urn:match>", "<urn:missing>")
+    fallback_filters = (
+        query_filter.replace("<urn:match>", "?tag"),
+        query_filter.replace("<urn:match>", '"match"'),
+        query_filter.replace("sameTerm(?target", "sameTerm(?missing"),
+        query_filter.replace("sameTerm(?target, <urn:match>)", "sameTerm(?target, <urn:match>) && BOUND(?tag)"),
+        query_filter.replace("?s <urn:tag> ?tag .", "OPTIONAL { ?s <urn:tag> ?tag }"),
+        query_filter.replace("?s <urn:tag> ?tag .", "?s <urn:tag>/<urn:tag> ?tag ."),
+        query_filter.replace("SELECT ?tag", "SELECT (STR(?tag) AS ?text)"),
+    )
+    default_table = Table(("tag",), (("<urn:duplicate>",), ("<urn:duplicate>",)))
+    named_table = Table(("tag",), (("<urn:named-answer>",),))
+    selected = {"default_graph_uris": ["urn:selected"]}
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as reader:
+        ordinary = Client(reader)
+        assert ordinary.query(query_filter) == default_table
+        assert ordinary.query(filter_ask) is True and ordinary.query(missing).rows == ()
+        with withhold(unrelated_payload, unrelated_wal):
+            expect_error(lambda: ordinary.query(query_filter), 500, "engine_error")
     named = "ASK { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } }"
     nested = "ASK { FILTER EXISTS { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } } }"
     from_graph = "ASK FROM <urn:noise> { <urn:unrelated> <urn:p> <urn:o> }"
@@ -897,6 +926,11 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         assert client.query(point).rows == (("<urn:ordinary-default>",),)
         assert client.query(named) and client.query(nested) and client.query(from_graph)
         assert client.query(select, **explicit) == expected
+        assert client.query(query_filter) == default_table
+        assert client.query(filter_ask) is True and client.query(missing).rows == ()
+        assert client.query(query_filter, **selected) == named_table
+        for query in fallback_filters:
+            assert isinstance(client.query(query), Table)
         with urlopen(url + "/v1/ready", timeout=5) as ready:
             assert json.load(ready)["status"] == "ready"
         with withhold(unrelated_payload, unrelated_wal):
@@ -910,15 +944,22 @@ def scoped_protocol_opens_selected_sources(binary, directory):
             assert client.query("ASK { <urn:ordinary-default> <urn:p> <urn:o> }")
             assert not client.query("ASK { <urn:unrelated> <urn:p> <urn:o> }")
             assert client.query(select, **explicit) == expected
-            for fallback in (named, nested, from_graph, select):
+            assert client.query(query_filter) == default_table
+            assert client.query(filter_ask) is True and client.query(missing).rows == ()
+            assert client.query(query_filter, **selected) == named_table
+            for fallback in (named, nested, from_graph, select, *fallback_filters):
                 expect_error(lambda: client.query(fallback), 500, "engine_error")
         with withhold(default_payload):
             expect_error(lambda: client.query(point), 500, "engine_error")
+            expect_error(lambda: client.query(query_filter), 500, "engine_error")
         assert (db / "HEAD").read_bytes() == head
-        client.update("INSERT DATA { <urn:fresh-default> <urn:p> <urn:o> }")
+        client.update("INSERT DATA { <urn:fresh-default> <urn:p> <urn:o>; "
+                      "<urn:link> <urn:match>; <urn:tag> <urn:duplicate> }")
         assert client.query("ASK { <urn:fresh-default> <urn:p> <urn:o> }")
+        assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
         assert client.query(named)
     print("Opt-in default disk reads skip unrelated graph payloads, preserve fallback and see later commits")
+    print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
 
 
 def managed_dataset(binary, directory):

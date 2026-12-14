@@ -1478,15 +1478,46 @@ struct ProtocolDataset {
 };
 
 bool can_scope_default_read(const triplebit::Query& query) {
-    using Form = triplebit::Query::Form;
-    // Only the lowered, expression-free triple conjunction is known to access
-    // no named graphs. Expressions can reference GRAPH through EXISTS, even
-    // in projection or ordering; leave richer queries on the ordinary path.
-    return (query.form == Form::Select || query.form == Form::Ask) &&
-        !query.has_dataset_clause() && !query.group && !query.patterns.empty() &&
-        query.order.empty() && query.aggregates.empty() && query.group_by.empty() &&
-        query.having.empty() && query.select_expressions.empty() &&
-        query.group_expressions.empty() && !query.trailing_values;
+    using Query = triplebit::Query;
+    using Form = Query::Form;
+    using Op = Query::Expression::Op;
+    // Expressions outside a basic group can access named graphs via EXISTS.
+    // A selector-specific request takes its own path before this check.
+    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
+        !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
+        !query.having.empty() || !query.select_expressions.empty() ||
+        !query.group_expressions.empty() || query.trailing_values)
+        return false;
+    if (!query.group) return !query.patterns.empty();
+
+    const auto& group = *query.group;
+    if (!query.patterns.empty() || group.has_anonymous || group.steps.empty() || group.filters.size() != 1)
+        return false;
+    const auto& filter = group.filters.front();
+    const auto scalar_term = [](const Query::Expression& argument) {
+        return argument.op == Op::Term && argument.args.empty() && !argument.pattern;
+    };
+    if (filter.op != Op::SameTerm || filter.pattern || filter.args.size() != 2 ||
+        !scalar_term(filter.args[0]) || !scalar_term(filter.args[1]))
+        return false;
+    const auto& first = filter.args[0].term;
+    const auto& second = filter.args[1].term;
+    if (first.variable == second.variable) return false;
+    const auto& variable = first.variable ? first.text : second.text;
+    const auto& constant = first.variable ? second.text : first.text;
+    if (triplebit::detail::rdf_value(constant).kind != triplebit::detail::RdfKind::Iri)
+        return false;
+
+    // All steps are mandatory, ordinary triples of the default graph. The
+    // original RDF identity filter is still evaluated by the normal query path.
+    bool bound = false;
+    for (const auto& step : group.steps) {
+        if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;
+        const auto& triple = step.pattern;
+        const auto mentions = [&](const Query::Term& term) { return term.variable && term.text == variable; };
+        bound = bound || mentions(triple.subject) || mentions(triple.predicate) || mentions(triple.object);
+    }
+    return bound;
 }
 
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
