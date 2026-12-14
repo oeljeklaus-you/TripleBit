@@ -16,8 +16,10 @@ FIXTURES = {
     "path-oneOrMore-001.ttl": "97d4e0301475c61a49e14bf9229efd7447f416d7",
 }
 
-OPTIONAL_FIXTURE = "path-zeroOrOne-001.ttl"
-OPTIONAL_BLOB = "2e4e34f51ae9a3d8dccda0307aab1d098bd1dade"
+ZERO_LENGTH_FIXTURES = {
+    "path-zeroOrOne-001.ttl": "2e4e34f51ae9a3d8dccda0307aab1d098bd1dade",
+    "path-zeroOrMore-001.ttl": "834ab9f13dee0414779a9ede76479f93bdd6d3df",
+}
 
 SH = "http://www.w3.org/ns/shacl#"
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -71,7 +73,7 @@ def path(rows, node):
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
         return ("alternative", *pair(rows, operand))
-    forms = {term(SH, "oneOrMorePath"): "oneOrMore", term(SH, "zeroOrOnePath"): "zeroOrOne"}
+    forms = {term(SH, f"{kind}Path"): kind for kind in ("oneOrMore", "zeroOrOne", "zeroOrMore")}
     assert operator in forms and operand.startswith("<"), (operator, operand)
     return (forms[operator], operand)
 
@@ -169,8 +171,9 @@ def main():
             fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / name).resolve(),
                     digest, Path(tmp))
         print("Three pinned W3C SHACL path reports match Jena and TripleBit with exact path structure")
-        fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / OPTIONAL_FIXTURE).resolve(),
-                OPTIONAL_BLOB, Path(tmp), violations=1)
+        for name, digest in ZERO_LENGTH_FIXTURES.items():
+            fixture(args.binary.resolve(), args.jena_home.resolve(), (args.fixtures / name).resolve(),
+                    digest, Path(tmp), violations=1)
 
 
 if __name__ == "__main__":

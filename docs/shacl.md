@@ -122,9 +122,8 @@ Multiple routes to the same RDF term count once. An IRI or blank node can
 be an intermediate. A literal is a terminal only. The focus itself counts
 only if a nonempty cycle reaches it. The report keeps the original blank
 path node. The constructor must have one IRI operand and no additional
-triples on the path node. Nested operands and `sh:zeroOrMorePath` are not
-supported, and the repeated predicate is not implicitly allowed by a
-closed parent shape.
+triples on the path node. Nested operands are not supported, and the
+repeated predicate is not implicitly allowed by a closed parent shape.
 
 The read-only validator and the opt-in guarded write share the forward-path
 limit of 200,000 matched edges and 16 MiB of matched RDF term bytes per
@@ -148,11 +147,21 @@ The zero-length match consumes no edge; actual matching edges share
 the existing budget, including self-loops. The property does not
 automatically allow its predicate under a closed parent shape.
 
+Use [SHACL zero-or-more](https://www.w3.org/TR/shacl/#property-path-zero-or-more)
+for the focus and all terms reachable under the same single outgoing
+predicate. Replace `sh:oneOrMorePath` with `sh:zeroOrMorePath` in the
+example above to count an isolated assembly itself. As with zero-or-one,
+the zero-length match uses the original RDF focus even if absent or a
+literal, and adds no matched-edge work. As with one-or-more, each
+reachable resource is expanded at most once, and every actual matched
+edge is charged, including edges leading back to the focus. This
+constructor has the same operand, graph, report and closed-shape limits.
+
 #### Pinned W3C path reports
 
-The Linux interoperability check runs four [pinned W3C cases](https://github.com/w3c/data-shapes/tree/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path):
-`path-sequence-001`, `path-alternative-001`, `path-oneOrMore-001` and
-`path-zeroOrOne-001`.
+The Linux interoperability check runs five [pinned W3C cases](https://github.com/w3c/data-shapes/tree/bbd8296379a019802b014ccf8d8597089bf8354d/data-shapes-test-suite/tests/core/path):
+`path-sequence-001`, `path-alternative-001`, `path-oneOrMore-001`,
+`path-zeroOrOne-001` and `path-zeroOrMore-001`.
 It compares conformance, focus, shape, cardinality constraint and ordered
 path structure against both the original manifest and Apache Jena. Eager
 and bounded TripleBit reads use explicit data and shapes graphs, keep the

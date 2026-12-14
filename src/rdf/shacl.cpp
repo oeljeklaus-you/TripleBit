@@ -47,7 +47,7 @@ constexpr std::size_t pair_bytes_budget = 16 * 1024 * 1024;
 constexpr std::size_t report_budget = 4 * 1024 * 1024;
 
 enum class ShapeKind { Unknown, Node, Property };
-enum class ForwardPath { None, Sequence, Alternative, OneOrMore, ZeroOrOne };
+enum class ForwardPath { None, Sequence, Alternative, OneOrMore, ZeroOrOne, ZeroOrMore };
 enum NodeKindMask : unsigned { BlankNode = 1, Iri = 2, Literal = 4 };
 
 unsigned node_kind_mask(std::string_view term) {
@@ -311,13 +311,17 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
             return;
         }
         if (value_types && (p == "<http://www.w3.org/ns/shacl#oneOrMorePath>" ||
-                            p == "<http://www.w3.org/ns/shacl#zeroOrOnePath>")) {
+                            p == "<http://www.w3.org/ns/shacl#zeroOrOnePath>" ||
+                            p == "<http://www.w3.org/ns/shacl#zeroOrMorePath>")) {
             const bool optional = p == "<http://www.w3.org/ns/shacl#zeroOrOnePath>";
-            const auto kind = optional ? ForwardPath::ZeroOrOne : ForwardPath::OneOrMore;
+            const bool star = p == "<http://www.w3.org/ns/shacl#zeroOrMorePath>";
+            const auto kind = optional ? ForwardPath::ZeroOrOne :
+                star ? ForwardPath::ZeroOrMore : ForwardPath::OneOrMore;
             if (detail::rdf_value(subject).kind != detail::RdfKind::Blank || !iri(object) ||
-                !repeating_paths.try_emplace(std::string(subject), kind, object).second)
-                shape_error(optional ? "sh:zeroOrOnePath requires a blank node with one IRI operand"
-                                     : "sh:oneOrMorePath requires a blank node with one IRI operand");
+                !repeating_paths.try_emplace(std::string(subject), kind, object).second) {
+                const auto key = p.substr(sh.size(), p.size() - sh.size() - 1);
+                shape_error(std::string("sh:") + std::string(key) + " requires a blank node with one IRI operand");
+            }
             return;
         }
         auto& shape = result.rules[std::string(subject)];
@@ -851,7 +855,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             }
         } else if (shape.forward_path != ForwardPath::None) {
             const bool sequence = shape.forward_path == ForwardPath::Sequence;
-            const bool repeat = shape.forward_path == ForwardPath::OneOrMore;
+            const bool star = shape.forward_path == ForwardPath::ZeroOrMore;
+            const bool repeat = shape.forward_path == ForwardPath::OneOrMore || star;
             const bool optional = shape.forward_path == ForwardPath::ZeroOrOne;
             const auto charge = [&](std::string_view term) {
                 // Charge each matched edge, even duplicate terminal values.
@@ -891,13 +896,23 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                     else terminal(term);
                 });
             } else if (repeat) {
-                // Expand the focus first, but count it only if an actual edge
-                // leads back to it. Set entries remain stable until this traversal ends.
+                // Expand the focus first. One-or-more counts it only if an
+                // actual edge leads back to it. Zero-or-more counts it once
+                // without charging an edge, even for an absent or literal focus.
+                if (star) {
+                    count = 1;
+                    check_value(node);
+                }
+                // Set entries remain stable until this traversal ends.
                 std::vector<std::string_view> pending{node};
                 while (!pending.empty()) {
                     const auto current = pending.back();
                     pending.pop_back();
                     read_path(current, shape.forward_predicates[0], false, [&](std::string_view term) {
+                        if (star && term == node) {
+                            charge(term); // Real edges back to the focus still count as work.
+                            return;
+                        }
                         const auto* reached = terminal(term);
                         if (reached && *reached != node && shape_id(*reached))
                             pending.emplace_back(*reached);
