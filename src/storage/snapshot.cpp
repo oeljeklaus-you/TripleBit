@@ -5,6 +5,7 @@
 #include "query/algebra.hpp"
 #include "recovery_test.hpp"
 #include "managed_write_probe.hpp"
+#include "replay_term_cache.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/iri_reference.hpp"
 #include "sparql/syntax.hpp"
@@ -2359,16 +2360,10 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
     // change during one replay; only newly allocated IDs are appended. Keep
     // a small, exact, replay-local cache of successful lookups. Cache misses
     // and long terms use the original checked lookup path.
-    struct ResolvedTerm {
-        std::array<char, 96> key{};
-        std::size_t length = 0;
-        Id id = 0;
-    };
-    using ReplayTerms = std::array<ResolvedTerm, 32>;
     // This fixed scratch fits inside the existing 64 KiB replay reserve; it
     // must not consume any of the caller's dynamic overlay/lexer allowance.
-    static_assert(sizeof(ReplayTerms) + sizeof(Graph::Disk::LexicalProbes) <= 8192);
-    std::optional<ReplayTerms> resolved;
+    static_assert(sizeof(ReplayTermCache) + sizeof(Graph::Disk::LexicalProbes) <= 8192);
+    std::optional<ReplayTermCache> resolved;
     std::optional<Graph::Disk::LexicalProbes> probes;
     if (journal.segments.size() >= 2) {
         resolved.emplace();
@@ -2385,13 +2380,10 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 const auto canonical = canonical_term(lexical[i]);
                 if (canonical && !canonical_batch) invalid("legacy WAL term aliases require triplebit pack before disk queries");
                 const auto& term = canonical ? *canonical : lexical[i];
-                ResolvedTerm* slot = nullptr;
-                if (resolved && term.size() <= resolved->front().key.size()) {
-                    slot = &(*resolved)[std::hash<std::string_view>{}(term) % resolved->size()];
-                    if (slot->id != 0 && std::string_view(slot->key.data(), slot->length) == term) {
-                        triple[i] = slot->id;
-                        continue;
-                    }
+                auto* slot = resolved ? resolved->slot(term, buffered_wal && canonical_batch) : nullptr;
+                if (slot && slot->matches(term)) {
+                    triple[i] = slot->id;
+                    continue;
                 }
                 auto lookup = [&] {
                     if (!probes) return graph.lookup(term);

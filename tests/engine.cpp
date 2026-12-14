@@ -3,6 +3,7 @@
 #include "sparql/syntax.hpp"
 #include "rdf/rdf_value.hpp"
 #include "storage/recovery_test.hpp"
+#include "storage/replay_term_cache.hpp"
 #include "storage/wal_dictionary.hpp"
 
 #include "query/parallel/query_workers.hpp"
@@ -3201,6 +3202,57 @@ void managed_wal_only_compaction() {
             DatasetStore::verify(large) == 1, "large WAL refusal leaves original catalog intact");
 }
 
+void managed_replay_cache_colliding_terms() {
+    using triplebit::Id;
+    using triplebit::detail::ReplayTermCache;
+    std::array<std::vector<std::string>, 32> buckets;
+    const auto remember = [](ReplayTermCache& cache, const std::string& term, Id id, bool paired) {
+        auto* slot = cache.slot(term, paired);
+        require(slot && !slot->matches(term), "expected uncached replay term");
+        std::copy(term.begin(), term.end(), slot->key.begin());
+        slot->length = term.size();
+        slot->id = id;
+    };
+    const auto lookup = [](ReplayTermCache& cache, const std::string& term, bool paired) -> Id {
+        const auto* slot = cache.slot(term, paired);
+        return slot && slot->matches(term) ? slot->id : 0;
+    };
+    // Generate a collision on this implementation's own std::hash.
+    for (unsigned i = 0; i < 97; ++i) {
+        auto term = "<urn:wal:cache:" + std::to_string(i) + ">";
+        auto& bucket = buckets[std::hash<std::string_view>{}(term) % buckets.size()];
+        bucket.push_back(std::move(term));
+        if (bucket.size() < 3) continue;
+        const auto& a = bucket[0];
+        const auto& b = bucket[1];
+        const auto& c = bucket[2];
+        ReplayTermCache managed;
+        remember(managed, a, 11, true);
+        remember(managed, b, 17, true);
+        require(lookup(managed, a, true) == 11 && lookup(managed, b, true) == 17,
+                "managed replay cache must keep two colliding exact IDs");
+        require(lookup(managed, a, true) == 11, "most recently used way should survive");
+        remember(managed, c, 23, true);
+        require(lookup(managed, c, true) == 23 && lookup(managed, a, true) == 11 &&
+                    lookup(managed, b, true) == 0,
+                "a third colliding replay term must evict only the less recent way");
+
+        ReplayTermCache standalone;
+        remember(standalone, a, 11, false);
+        remember(standalone, b, 17, false);
+        require(lookup(standalone, a, false) == 0 && lookup(standalone, b, false) == 17,
+                "standalone and writer replay retain original direct placement");
+        require(!managed.slot(std::string(97, 'x'), true) &&
+                    !standalone.slot(std::string(97, 'x'), false),
+                "long replay terms must use the checked fallback");
+        ReplayTermCache another;
+        require(lookup(another, a, true) == 0, "replay caches are never shared across views");
+        std::cout << "Managed WAL replay preserves two colliding terms, bounded eviction and fallback\n";
+        return;
+    }
+    throw std::runtime_error("could not construct three replay terms in one cache bucket");
+}
+
 void managed_disk_replay_reuses_exact_term_ids() {
     using namespace triplebit;
     constexpr std::size_t budget = 256 * 1024;
@@ -6047,6 +6099,7 @@ int main(int argc, char** argv) {
         managed_dataset_checkpoint();
         managed_checkpoint_allows_concurrent_commits();
         managed_checkpoint_rebound_tail_recovers();
+        managed_replay_cache_colliding_terms();
         managed_disk_replay_reuses_exact_term_ids();
         managed_wal_only_compaction();
         managed_dataset_vacuum();
