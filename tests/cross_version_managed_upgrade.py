@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -47,7 +48,12 @@ def cli(binary, *args, data=None):
 
 
 def tree(root):
-    return {str(p.relative_to(root)): digest(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
+    return {
+        str(p.relative_to(root)): (
+            stat.S_IMODE(p.stat().st_mode), digest(p.read_bytes()) if p.is_file() else None,
+        )
+        for p in (root, *root.rglob("*"))
+    }
 
 
 def quads(binary, root):

@@ -475,6 +475,25 @@ jobs:
           SUMS
           python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
             --baseline-source 5c21d8273ce64946d573e3801aa358f5defac9a4 --candidate-source "$GITHUB_SHA"
+      - name: Rehearse managed upgrade from the published v0.12.0 artifacts
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/triplebit-v0.12.0.XXXXXXXX")"
+          baseline="$work/baseline"
+          mkdir "$baseline"
+          release="https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.12.0"
+          for asset in TripleBit-0.12.0-linux-x86_64.tar.gz triplebit_http-0.12.0-py3-none-any.whl; do
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 45 "$release/$asset" -o "$baseline/$asset"
+          done
+          # Only the standard native archive and Python wheel belong in this check.
+          cat > "$baseline/SHA256SUMS" <<'SUMS'
+          fef3bce57f55a272bd5fd39891892a7680bdb55a5f55b51a6d97704e19b5f0f1  TripleBit-0.12.0-linux-x86_64.tar.gz
+          53c65613adfec20aa9c6e4253c5b60334f2f618d5b04fbc8b883f7babb9ea06f  triplebit_http-0.12.0-py3-none-any.whl
+          SUMS
+          python tests/cross_version_managed_upgrade.py "$baseline" dist/first \
+            --baseline-source 2ea277c724040c1aa2d4dd21ff39e3f1e49d3a26 --candidate-source "$GITHUB_SHA" \
+            --output "$work/upgrade-receipt.json"
       - name: Verify installed release wheel with and without the RDF extra
         run: |
           dist="$GITHUB_WORKSPACE/dist/first"
