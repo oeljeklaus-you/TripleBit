@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import shutil
 import sys
+import tarfile
 import tempfile
 
 
@@ -27,6 +28,17 @@ def require_error(action, clue):
 
 def check(standard_base, preview, version, temp):
     standard, resident = names_for(version)
+    license_name = "licenses/UNICODE-LICENSE.txt"
+    license_bytes = (
+        Path(__file__).resolve().parents[1] / "src/rdf/UNICODE-LICENSE.txt"
+    ).read_bytes()
+    for bundle in (standard_base / standard[0], preview / resident[0]):
+        with tarfile.open(bundle, "r:gz") as tar:
+            notice, = (entry for entry in tar if entry.name == license_name)
+            assert notice.isfile() and notice.mode == 0o644, bundle
+            with tar.extractfile(notice) as contents:
+                assert contents.read() == license_bytes, bundle
+    print("Standard and resident native packages carry the exact Unicode data notice")
     inputs = read(standard_base), read(preview)
     ordinary = temp / "standard and Java fixtures"
     shutil.copytree(standard_base, ordinary)

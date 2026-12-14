@@ -76,6 +76,7 @@ def build(repo, ref, dest, jobs, *, resident_preview=None):
         name = f"TripleBit-{version}-{target}.tar.gz"
         files = {
             "bin/triplebit": ((tree / "build/triplebit").read_bytes(), 0o755),
+            "licenses/UNICODE-LICENSE.txt": ((tree / "src/rdf/UNICODE-LICENSE.txt").read_bytes(), 0o644),
             "manifest.json": ((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode(), 0o644),
             wheel.name: (wheel.read_bytes(), 0o644),
         }

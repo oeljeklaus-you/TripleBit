@@ -28,6 +28,8 @@ jobs:
       - name: Rehearse managed backup and restore with an installed CLI
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/triplebit-ops"
+          cmp src/rdf/UNICODE-LICENSE.txt "$RUNNER_TEMP/triplebit-ops/share/triplebit/licenses/UNICODE-LICENSE.txt"
+          echo "Standard source install carries the exact Unicode data notice"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
           python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - name: Verify opt-in resident source install and disk-only restart
@@ -36,6 +38,8 @@ jobs:
           cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=ON -DBUILD_TESTING=OFF
           cmake --build build --parallel --target triplebit memory_worker
           cmake --install build --prefix "$opt_in"
+          cmp src/rdf/UNICODE-LICENSE.txt "$opt_in/share/triplebit/licenses/UNICODE-LICENSE.txt"
+          echo "Resident source install carries the exact Unicode data notice"
           PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/installed_worker_test.py \
             "$RUNNER_TEMP/triplebit-ops" "$opt_in"
           cmake -S . -B build -DTRIPLEBIT_INSTALL_MEMORY_EXPLORER=OFF -DBUILD_TESTING=ON

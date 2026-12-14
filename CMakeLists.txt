@@ -128,6 +128,7 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS triplebit RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES src/rdf/UNICODE-LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/triplebit/licenses")
 if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER)
     # Private helper protocol: no PATH discovery and no automatic service enablement.
     install(TARGETS memory_worker RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/triplebit")

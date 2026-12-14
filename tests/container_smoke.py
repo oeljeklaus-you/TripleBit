@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 import secrets
 import subprocess
 import sys
@@ -124,6 +125,15 @@ def smoke(image):
     try:
         for volume in (data, backups):
             docker("volume", "create", volume)
+        # Read the final image's notice as its configured user, without a source mount.
+        source_notice = Path(__file__).resolve().parents[1] / "src/rdf/UNICODE-LICENSE.txt"
+        image_digest = run("python", "-I", "-c",
+            "import hashlib, os; from pathlib import Path; "
+            "assert os.getuid() == os.getgid() == 10001; "
+            "notice = Path('/usr/local/share/triplebit/licenses/UNICODE-LICENSE.txt'); "
+            "print(hashlib.sha256(notice.read_bytes()).hexdigest())")
+        assert image_digest.strip() == hashlib.sha256(source_notice.read_bytes()).hexdigest()
+        print("Container non-root user read the exact Unicode data notice")
         # Populate the volumes with the image's non-root user; never chmod host paths.
         run("triplebit", "dataset-create", "live")
         run("triplebit", "dataset-update", "live", "-",
