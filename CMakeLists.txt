@@ -112,6 +112,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_managed_maintenance.py"
                          "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:triplebit_recovery_rounds>" --smoke)
         set_tests_properties(managed_http_maintenance_recovery PROPERTIES TIMEOUT 120)
+        add_test(NAME managed_http_wal_matched_load
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_managed_wal_mixed.py"
+                         "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:triplebit>" --smoke)
+        set_tests_properties(managed_http_wal_matched_load PROPERTIES TIMEOUT 90)
         triplebit_memory_tool(memory_probe experiments/memory/probe.cpp)
         foreach(script IN ITEMS http_worker_test version_switch_test named_graph_test predicate_subset_test metrics_test)
             add_test(NAME memory_${script}

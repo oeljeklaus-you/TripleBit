@@ -68,3 +68,44 @@ a managed view across requests, change budget checks or lexical rules,
 use a different parser grammar, relax checksum/version/truncation
 checks, or change durability. Standalone and write opens keep the
 previous stream path.
+
+## Same completed work under concurrent writes
+
+The isolated read improvement does **not** imply a shorter tail during
+sustained writes. A separate open-loop comparison on the same host used
+one explicitly selected named graph and a three-pattern read that checks
+the point and both ends of a write's epoch. The baseline was
+`e772579ce135a92ad69617428adc33ba7b3b6332` and buffered reader
+`ab52f1c580e8f27ef73e8d692bcdaaba3f43aa71`, both Release. Each run copied
+the same committed files at 512 segments (16,384 static points plus
+eight epoch triples) and accepted one durable write per second and six
+reads per second. No checkpoint ran during a measured window. Each
+120-second leg completed all 720 reads and 120 writes: no skipped slots
+or rejected updates. Reopening each copy yielded the same 16,512
+N-Quads, all 120 durable write witnesses, and the same three graph
+entries, including the empty graph. End depth was 632 segments.
+
+| Both variants completed the same work | Baseline read p95 | Buffered read p95 |
+| --- | ---: | ---: |
+| Baseline first | 303.830 ms | 304.297 ms |
+| Buffered first | 288.591 ms | 283.057 ms |
+
+The end-to-end read p95 moved in opposite directions in the two test
+orders. That is not a repeatable material gain under this read/write
+schedule. It does not explain the bottleneck, measure saturation, or
+establish a production latency bound. An unscoped short pilot missed read
+slots and is not a latency comparison. An interrupted reverse execution
+was discarded in full and retried in the same order on the unchanged
+starting seed, without mixing runs into a single pair.
+
+To reproduce this scope and acceptance protocol with same-host binaries:
+
+```sh
+taskset -c 1 python3 tests/benchmark_managed_wal_mixed.py \
+    "$BASE/build/triplebit" "$CAND/build/triplebit"
+```
+
+Choose an available logical CPU. The program returns one JSON record per
+order with offered/completed counts and the full receipt lists. Only
+compare latency if both records show `matched_load: true`. `--smoke`
+checks correctness with a small synthetic run and is not a timing sample.

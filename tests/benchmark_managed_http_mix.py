@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Thread
 from time import perf_counter_ns
 from typing import NamedTuple
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 HOT, EMPTY = "<urn:mix:hot>", "<urn:mix:registered-empty>"
@@ -103,10 +104,15 @@ class ReadTransportLoss(Exception):
     """The connection closed without a confirmed query response."""
 
 
-def http(port, operation, sparql):
+def http(port, operation, sparql, *, named_read=False):
     connection = HTTPConnection("127.0.0.1", port, timeout=20)
     try:
-        connection.request("POST", "/v1/sparql", sparql.encode("ascii"), {
+        path = "/v1/sparql"
+        if named_read:
+            if operation != "query":
+                raise ValueError("a read selector cannot change the update dataset")
+            path += "?" + urlencode({"named-graph-uri": HOT[1:-1]})
+        connection.request("POST", path, sparql.encode("ascii"), {
             "Content-Type": "application/sparql-" + operation,
             "Accept": "application/sparql-results+json",
             "Connection": "close",
@@ -137,10 +143,10 @@ def http(port, operation, sparql):
         connection.close()
 
 
-def read(port, i, batch):
+def read(port, i, batch, *, named_read=False):
     query = (f"SELECT ?v ?first ?last {{ GRAPH {HOT} {{ <urn:mix:point:{i}> {VALUE} ?v . "
              f"<urn:mix:epoch:0> {VALUE} ?first . <urn:mix:epoch:{batch - 1}> {VALUE} ?last . }} }}")
-    result = http(port, "query", query)
+    result = http(port, "query", query, named_read=named_read)
     prefix = "urn:mix:commit:"
     rows = result["results"]["bindings"]
     if result["head"]["vars"] != ["v", "first", "last"] or len(rows) != 1:
@@ -256,7 +262,8 @@ def phase(port, options, *, writable, checkpoint=None, maintenance_plan=None):
                 try:
                     if kind == "read":
                         n = (index * 37 + slot * 53) % options.items
-                        seen = read(port, n, options.batch)
+                        seen = read(port, n, options.batch,
+                                    named_read=getattr(options, "named_read", False))
                         if seen < observed or (not writable and seen != 0):
                             raise AssertionError("reader moved backward or saw a read-only phase write")
                         observed = seen
