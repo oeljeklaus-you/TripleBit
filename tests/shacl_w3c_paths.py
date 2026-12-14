@@ -72,6 +72,16 @@ def flat_iri_list(rows, head, limit):
     return values
 
 
+def sequence_step(rows, member):
+    if member.startswith("<"):
+        return member
+    inverse = term(SH, "inversePath")
+    assert member.startswith("_:") and predicates(rows, member) == {inverse}, member
+    predicate, = objects(rows, member, inverse)
+    assert predicate.startswith("<"), predicate
+    return ("inverse", predicate)
+
+
 def jena_flat_path(rows, node, kind):
     # The reference report may use nested binary paths for a flat input.
     # Flatten only the same operator; the TripleBit report must independently
@@ -83,6 +93,8 @@ def jena_flat_path(rows, node, kind):
             return (item,)
         assert item not in ancestors and len(ancestors) < 4, item
         if kind == "sequence":
+            if predicates(rows, item) == {term(SH, "inversePath")}:
+                return (sequence_step(rows, item),)
             head = item
         else:
             assert kind == "alternative" and predicates(rows, item) == {alternative}, item
@@ -100,7 +112,7 @@ def path(rows, node):
     assert node.startswith("_:"), node
     properties = predicates(rows, node)
     if properties == {term(RDF, "first"), term(RDF, "rest")}:
-        return ("sequence", *flat_iri_list(rows, node, 4))
+        return ("sequence", *(sequence_step(rows, item) for item in list_members(rows, node, 4)))
     operator, = properties
     operand, = objects(rows, node, operator)
     if operator == term(SH, "alternativePath"):
@@ -261,6 +273,31 @@ def bounded_flat_alternatives(cli, jena, work):
 
 
 
+def bounded_mixed_sequences(cli, jena, work):
+    data = """
+    <urn:a> <urn:p> "literal bridge" .
+    <urn:b> <urn:q> "literal bridge"; <urn:loop> <urn:hub>; <urn:r> "value" .
+    <urn:hub> <urn:r> "value" .
+    """
+    shapes = """
+    <urn:rule2> sh:targetNode <urn:a>;
+        sh:path (<urn:p> [sh:inversePath <urn:q>]); sh:minCount 2 .
+    <urn:rule3> sh:targetNode <urn:a>;
+        sh:path (<urn:p> [sh:inversePath <urn:q>] <urn:r>); sh:minCount 2 .
+    <urn:rule4> sh:targetNode <urn:a>;
+        sh:path (<urn:p> [sh:inversePath <urn:q>] <urn:loop> <urn:r>); sh:minCount 2 .
+    """
+    prefix = ("sequence", "<urn:p>", ("inverse", "<urn:q>"))
+    want = Counter({
+        ("<urn:rule2>", "<urn:a>", prefix): 1,
+        ("<urn:rule3>", "<urn:a>", (*prefix, "<urn:r>")): 1,
+        ("<urn:rule4>", "<urn:a>", (*prefix, "<urn:loop>", "<urn:r>")): 1,
+    })
+    synthetic_min_counts(cli, jena, work, "mixed-sequences", data, shapes,
+                         '<urn:c> <urn:q> "literal bridge"; <urn:r> "ignored" .', want, "sequence")
+    print("Bounded SHACL mixed-direction sequences agree with Jena in both TripleBit readers")
+
+
 def main():
     if not __debug__:
         raise SystemExit("This comparison must run with Python assertions enabled")
@@ -279,6 +316,7 @@ def main():
                     digest, Path(tmp), violations=1)
         bounded_flat_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
         bounded_flat_alternatives(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
+        bounded_mixed_sequences(args.binary.resolve(), args.jena_home.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

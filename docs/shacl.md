@@ -67,29 +67,33 @@ results when its explicit shapes are passed in the separate shapes graph.
 ### Bounded flat sequences
 
 The managed validator implements a bounded subset of [SHACL sequence paths](https://www.w3.org/TR/shacl/#property-path-sequence):
-a property shape may follow two to four outgoing predicate IRIs in order within the same selected data graph:
+a property shape may follow two to four steps in order within the same selected data graph.
+Each step is an outgoing predicate IRI or a blank node with one inverse predicate:
 
     <urn:OrderEmail> sh:targetSubjectsOf <urn:contact> ;
-        sh:path ( <urn:contact> <urn:address> <urn:email> ) ;
+        sh:path ( <urn:contact> [ sh:inversePath <urn:address> ] <urn:email> ) ;
         sh:minCount 1 ; sh:maxCount 1 .
 
 The constraint checks the terminal values, not the intermediate contacts.
 Two routes ending at the same RDF term count as one value. A literal may be
-a terminal, but it cannot supply an outgoing edge. Distinct resources are
-expanded once per step, and the same resource may reappear at a later step.
+a terminal or an intermediate before an inverse step, but it cannot supply
+an outgoing edge. Distinct terms are expanded once per step, and the same
+term may reappear at a later step.
 The shapes graph and other data graphs cannot supply any step. A sequence does not authorise its first
 predicate on a closed node shape; declare that predicate separately if needed.
 
-This profile requires a plain blank RDF list of two to four predicate IRIs.
-Nested operators, longer lists, malformed cells and cycles in the shape list
-are rejected. This is not general SHACL path support.
+This profile requires a plain blank RDF list; an inverse member must contain
+exactly one `sh:inversePath` with a predicate IRI. Other nested operators, longer
+lists, malformed cells and cycles in the shape list are rejected. This is not
+general SHACL path support.
 The report retains the list head's RDF blank term as its path. The CLI
 read-only validator and the opt-in final-state commit guard share this
 behavior. Sequence, alternative and repeating paths share a per-validation budget of
 200,000 matched edges and 16 MiB of RDF term tokens. Every step is charged,
-including duplicate targets and literal intermediates. Exceeding a bound
-is an error, not conformance.
-A synthetic three- and four-step fixture checks predicate order and focus
+including duplicate targets and literal intermediates. An incoming step also
+counts toward the inverse path budget. Exceeding a bound is an error, not
+conformance.
+Synthetic outgoing and mixed-direction fixtures check predicate order and focus
 against Apache Jena, normalizing its nested report representation. Both
 managed readers retain the original flat list head. The legacy cardinality-only C++ entry
 point remains unchanged.

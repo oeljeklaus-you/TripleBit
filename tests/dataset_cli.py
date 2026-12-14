@@ -1494,7 +1494,9 @@ def shacl_sequence_paths(binary, root):
         "_:tail rdf:first <urn:email>; rdf:rest rdf:nil; "
         "<http://www.w3.org/2000/01/rdf-schema#label> \"annotated\"",
         '(<urn:via> "email")',
-        "(<urn:via> [sh:inversePath <urn:email>])",
+        "(<urn:via> [sh:alternativePath (<urn:a> <urn:b>)])",
+        "(<urn:via> [sh:inversePath <urn:email>; a sh:PropertyShape])",
+        "(<urn:via> [sh:inversePath <urn:email>; <http://www.w3.org/2000/01/rdf-schema#label> \"annotated\"])",
         "_:head . _:head rdf:first <urn:via>; rdf:rest _:head",
         "_:head . _:head rdf:first <urn:via>; rdf:rest <urn:tail> . "
         "<urn:tail> rdf:first <urn:email>; rdf:rest rdf:nil",
@@ -1585,6 +1587,87 @@ def shacl_sequence_paths(binary, root):
     assert not exhausted.stdout and "sequence path checks exceed the supported edge or byte budget" in exhausted.stderr
     assert (root / "HEAD").read_bytes() == old_head
     print("SHACL two-predicate sequences count distinct terminals and guard graph scope and budgets")
+
+
+def shacl_mixed_sequences(binary, root):
+    prefix = "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+    live, rules = "<urn:mixed-live>", "<urn:mixed-rules>"
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], text=True,
+                                input=prefix + body if body else None, capture_output=True, timeout=45)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    call("dataset-create")
+    call("dataset-update", "-", body="""
+      INSERT DATA {
+        GRAPH <urn:mixed-live> {
+          <urn:item> <urn:p> "shared", "other" .
+          _:branch <urn:q> "shared"; <urn:loop> <urn:hub>; <urn:r> "answer" .
+          <urn:branch> <urn:q> "other"; <urn:loop> <urn:hub>; <urn:r> "answer" .
+          <urn:hub> <urn:r> "answer" .
+        }
+        GRAPH <urn:foreign> {
+          <urn:outsider> <urn:q> "shared"; <urn:r> "wrong graph" .
+          <urn:hub> <urn:r> "wrong graph" .
+        }
+        GRAPH <urn:mixed-rules> {
+          <urn:two> sh:targetNode <urn:item>; sh:path (<urn:p> [sh:inversePath <urn:q>]);
+              sh:minCount 2; sh:maxCount 2; sh:hasValue <urn:branch> .
+          <urn:three> sh:targetNode <urn:item>; sh:path (<urn:p> [sh:inversePath <urn:q>] <urn:r>);
+              sh:minCount 1; sh:maxCount 1; sh:hasValue "answer" .
+          <urn:four> sh:targetNode <urn:item>;
+              sh:path (<urn:p> [sh:inversePath <urn:q>] <urn:loop> <urn:r>);
+              sh:minCount 1; sh:maxCount 1; sh:hasValue "answer" .
+          <urn:starts-inverse> sh:targetObjectsOf <urn:p>;
+              sh:path ([sh:inversePath <urn:q>] <urn:r>); sh:minCount 1; sh:maxCount 1 .
+        }
+      }
+    """)
+    clean = {"conforms": True, "results": []}
+    for flags in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call("dataset-validate", live, rules, *flags).stdout) == clean
+    before, rdf = (root / "HEAD").read_bytes(), call("dataset-export", "nquads").stdout
+    denied = call("dataset-update", "-", "--validate", live, rules, code=3, body="""
+      INSERT DATA {
+        GRAPH <urn:mixed-live> { <urn:hub> <urn:r> "another answer" }
+        GRAPH <urn:unpublished> { <urn:a> <urn:b> <urn:c> }
+      }
+    """)
+    report = json.loads(denied.stderr)
+    assert not denied.stdout and not report["conforms"] and len(report["results"]) == 1
+    result, = report["results"]
+    path, = [row.split()[2] for row in rdf.splitlines()
+             if row.startswith("<urn:four> <http://www.w3.org/ns/shacl#path> ")]
+    assert (result["shape"], result["path"], result["constraint"], result["count"], result["bound"]) == (
+        "<urn:four>", path, "maxCount", 2, 1)
+    assert (root / "HEAD").read_bytes() == before and call("dataset-export", "nquads").stdout == rdf
+
+    budget_data, budget_rules = "<urn:mixed-budget>", "<urn:mixed-budget-rules>"
+    literal = '"' + ("x" * 65528) + '"'
+    foci = " ".join(f"<urn:mixed-focus:{i}> <urn:p> <urn:hub> ." for i in range(255))
+    call("dataset-update", "-", body=f"""
+      INSERT DATA {{
+        GRAPH {budget_data} {{ {foci} <urn:hub> <urn:stage> {literal} . <urn:value> <urn:q> {literal} . }}
+        GRAPH {budget_rules} {{
+          <urn:budget-rule> sh:targetSubjectsOf <urn:p>;
+             sh:path (<urn:p> <urn:stage> [sh:inversePath <urn:q>]); sh:hasValue <urn:value> .
+        }}
+      }}
+    """)
+    assert json.loads(call("dataset-validate", budget_data, budget_rules, "--graph-memory-mib", "1").stdout) == clean
+    before = (root / "HEAD").read_bytes()
+    over = call("dataset-update", "-", "--validate", budget_data, budget_rules, code=1, body=f"""
+      INSERT DATA {{
+        GRAPH {budget_data} {{ <urn:mixed-focus:255> <urn:p> <urn:hub> . }}
+        GRAPH <urn:unpublished> {{ <urn:x> <urn:y> <urn:z> . }}
+      }}
+    """)
+    assert not over.stdout and "sequence path checks exceed the supported edge or byte budget" in over.stderr
+    assert (root / "HEAD").read_bytes() == before
+    assert "<urn:unpublished>" not in call("dataset-export", "nquads").stdout
+    print("SHACL mixed-direction sequences preserve literal intermediates, graph scope and guarded rollback")
 
 
 def shacl_alternative_paths(binary, root):
@@ -2854,6 +2937,7 @@ if __name__ == "__main__":
         shacl_property_order(binary, Path(temp) / "property-order")
         shacl_inverse_paths(binary, Path(temp) / "inverse-paths")
         shacl_sequence_paths(binary, Path(temp) / "sequence-paths")
+        shacl_mixed_sequences(binary, Path(temp) / "mixed-sequence-paths")
         shacl_alternative_paths(binary, Path(temp) / "alternative-paths")
         shacl_repeating_path(binary, Path(temp) / "repeating-path")
         shacl_optional_path(binary, Path(temp) / "optional-path")
