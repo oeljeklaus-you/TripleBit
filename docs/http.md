@@ -497,8 +497,12 @@ versions may add endpoints and optional fields. Changes to existing
 media types, field meanings or required fields require a new API major.
 Service errors have a stable machine-readable `code` and displayable
 `message`. Examples include 400 `invalid_sparql`, 403 `read_only`, 409
-`conflict`, 413 `result_too_large` and 504 `timeout`. A transport failure
-may occur after an update commits; check its effect before retrying.
+`conflict`, 413 `result_too_large` and 504 `timeout`. For managed SPARQL
+updates, a TripleBit 504 with code `write_admission_timeout` means the write
+did not start its transaction before the native admission deadline. This
+does not include HTTP queue time or bound an admitted transaction. A
+transport failure or a 504 without that code does not prove an update was
+rejected before commit; check its effect before retrying.
 
 ## Managed graph catalog
 

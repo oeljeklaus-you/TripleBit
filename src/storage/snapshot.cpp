@@ -29,6 +29,7 @@
 #include <system_error>
 #include <tuple>
 #include <type_traits>
+#include <thread>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -136,6 +137,51 @@ public:
 
 private:
     const Descriptor directory_;
+};
+
+// Independent of the snapshot publication lock and reader/vacuum pin.
+// Transactions acquire the shared gate before reading HEAD. The opt-in WAL
+// compactor takes it exclusively only at publication, and never queues.
+class DatasetWriteAdmission {
+public:
+    explicit DatasetWriteAdmission(const std::filesystem::path& root, bool try_exclusive = false,
+                                   std::chrono::milliseconds admission_timeout = {})
+        : fd_(::open((root / "WRITERS").c_str(),
+                     O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600),
+              "open managed write admission") {
+        struct stat info {};
+        if (::fstat(fd_.get(), &info) != 0) io_error("stat managed write admission");
+        if (!S_ISREG(info.st_mode))
+            throw std::runtime_error("managed write admission is not a regular file");
+        using Clock = std::chrono::steady_clock;
+        const bool bounded = !try_exclusive && admission_timeout.count() > 0;
+        const auto start = Clock::now();
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - start);
+        const auto deadline = bounded ? start + std::min(admission_timeout, remaining) : Clock::time_point::max();
+        const int mode = try_exclusive ? LOCK_EX | LOCK_NB : LOCK_SH | (bounded ? LOCK_NB : 0);
+        for (;;) {
+            if (bounded && Clock::now() >= deadline)
+                throw std::runtime_error("managed write admission timed out before transaction");
+            if (::flock(fd_.get(), mode) == 0) {
+                if (bounded && Clock::now() >= deadline)
+                    throw std::runtime_error("managed write admission timed out before transaction");
+                locked_ = true;
+                return;
+            }
+            if (errno == EINTR) continue;
+            if (errno != EWOULDBLOCK && errno != EAGAIN)
+                io_error("lock managed write admission");
+            if (try_exclusive) return;
+            if (!bounded) io_error("lock managed write admission");
+            std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(2)));
+        }
+    }
+
+    bool locked() const { return locked_; }
+
+private:
+    Descriptor fd_;
+    bool locked_ = false;
 };
 
 using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
@@ -2983,7 +3029,10 @@ DatasetCopyResult write_dataset_copy(
         throw StaleDatasetVersion("dataset changed; choose a current version for backup");
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     DatasetHead output{dataset_id(), {}, restore};
-    if (restore) DatasetReaderLock::create(staging);
+    if (restore) {
+        DatasetReaderLock::create(staging);
+        const DatasetWriteAdmission admission(staging);
+    }
     for (const auto& [name, entry] : input.graphs) {
         if (!restore && entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
         auto graph = verified_dataset_graph(source, entry);
@@ -3011,6 +3060,7 @@ struct DatasetStore::Transaction::State {
 
     std::filesystem::path root;
     detail::DatasetReaderLock reader;
+    detail::DatasetWriteAdmission admission;
     detail::DatasetHead head;
     std::map<std::string, GraphChange> changes;
     Store::UpdateResult result;
@@ -3035,6 +3085,7 @@ void DatasetStore::create(const std::filesystem::path& directory, const Dataset&
     const auto path = root / "HEAD";
     const detail::SnapshotWriterLock lock(path);
     detail::DatasetReaderLock::create(root);
+    const detail::DatasetWriteAdmission admission(root);
     detail::DatasetHead head{detail::dataset_id(), {}};
     const auto add = [&](const std::string& name, const Store& store) {
         const auto identity = detail::new_identity();
@@ -3870,6 +3921,16 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
 }
 
 std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace) {
+    return compact_wal_impl(directory, graph_workspace, false).value();
+}
+
+std::optional<std::size_t> DatasetStore::try_compact_wal(const std::filesystem::path& directory,
+                                                        std::size_t graph_workspace) {
+    return compact_wal_impl(directory, graph_workspace, true);
+}
+
+std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
+                                                        std::size_t graph_workspace, bool yield_to_writes) {
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
     }
@@ -3895,7 +3956,15 @@ std::size_t DatasetStore::compact_wal(const std::filesystem::path& directory, st
     if (staged.empty()) return 0;
 
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
+    // Do not hold the admission gate exclusively while waiting for unrelated
+    // publishers. A writer might already hold the shared gate while waiting
+    // for this directory lock; the exclusive try must never block.
     const detail::SnapshotWriterLock lock(path);
+    std::optional<detail::DatasetWriteAdmission> admission;
+    if (yield_to_writes) {
+        admission.emplace(root, true);
+        if (!admission->locked()) return std::nullopt;
+    }
     auto current = detail::read_pinned_dataset(root, pin);
     const auto conflict = [] {
         throw std::runtime_error("dataset WAL compaction conflict: staged graph chain changed; retry");
@@ -3972,13 +4041,24 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
     return begin_with_mode(directory, false);
 }
 
+DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory,
+                                               std::chrono::milliseconds admission_timeout) {
+    return begin_with_mode(directory, false, 0, {}, admission_timeout);
+}
+
 DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
     const std::filesystem::path& directory, std::istream& request, std::size_t workspace) {
+    return update_preferring_disk_data(directory, request, workspace, {});
+}
+
+DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
+    const std::filesystem::path& directory, std::istream& request, std::size_t workspace,
+    std::chrono::milliseconds admission_timeout) {
     if (workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     // Only this complete-request entry point sets the preference. A transaction
     // cannot later mix this bounded view with a query-dependent staged update.
-    auto tx = begin(directory);
+    auto tx = begin(directory, admission_timeout);
     tx.apply_sparql_impl(request, {}, {}, {}, workspace);
     const bool bounded = tx.state_->graph_workspace != 0;
     return {tx.commit(), bounded};
@@ -3998,16 +4078,18 @@ DatasetStore::Transaction DatasetStore::begin_graph_edits_at(const std::filesyst
 
 DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                                           std::size_t graph_workspace,
-                                                          std::optional<std::string_view> expected_version) {
+                                                          std::optional<std::string_view> expected_version,
+                                                          std::chrono::milliseconds admission_timeout) {
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root);
+    detail::DatasetWriteAdmission admission(root, false, admission_timeout);
     auto head = detail::read_pinned_dataset(root, reader);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed before graph edits began");
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
+        Transaction::State{root, std::move(reader), std::move(admission), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
                            expected_version.has_value()}));
 }
 

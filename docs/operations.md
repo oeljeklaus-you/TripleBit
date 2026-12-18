@@ -510,6 +510,14 @@ maintenance duration.
 
 ### HTTP write backpressure
 
+Managed SPARQL HTTP updates use `--timeout-ms` to bound waiting at the
+native write admission gate. If a guarded WAL compactor still owns the gate
+at that deadline, the write returns HTTP 504 with code
+`write_admission_timeout` before opening or modifying the transaction.
+This is not an end-to-end write deadline: it does not cap queue time, a wait
+for a different lock, or commit after a write has been admitted. A client
+timeout or a lost response alone still does not establish the update outcome.
+
 Writable standalone and managed services with at least two engine workers
 reserve one writer worker and keep the rest for reads. See the
 [HTTP admission limits and retry contract](http.md) for the
@@ -599,6 +607,23 @@ source segments, 1 MiB in aggregate for net payloads plus concurrent source
 bytes, and the selected workspace (64 MiB per graph by default). Use a full
 checkpoint to handle an oversized net result. This mode does not accept the
 full-checkpoint `--progress` or `--timing` options.
+
+For a running service, opt in to deferring publication when a managed write
+transaction is active:
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --wal-only --yield-to-writes --memory-mib 64
+```
+
+Exit **75** means publication did not start; the catalog and WAL remain
+intact. Retry later with backoff. Deferral can recur during sustained writes.
+Read-only requests do not hold the write-admission gate. A new writer can
+wait for an already admitted publication to finish; no latency bound is implied. The feature requires all
+writers to use a version that honors the dataset's `WRITERS` lock. Upgrade
+writers before opting in, and never remove the lock file while the dataset
+is in use. The legacy WAL-only behavior remains the default. Explicit
+catalog-version preconditions and normal writer-versus-writer conflicts
+are unchanged.
 
 ### Managed checkpoint timing
 

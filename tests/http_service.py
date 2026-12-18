@@ -1676,6 +1676,32 @@ def sdk_evidence_response_bound():
             assert not thread.is_alive()
 
 
+def managed_write_admission_deadline(binary, directory):
+    from triplebit_http import Client
+
+    for bounded in (False, True):
+        dataset = directory / f"managed-write-deadline-{bounded}"
+        subprocess.run([binary, "dataset-create", dataset], check=True)
+        subprocess.run([binary, "dataset-update", dataset, "-"],
+                       input=b"INSERT DATA { <urn:seed> <urn:p> <urn:one> }", check=True)
+        initial = (dataset / "HEAD").read_bytes()
+        refused = "INSERT DATA { <urn:refused> <urn:p> <urn:one> }"
+        accepted = "INSERT DATA { <urn:accepted> <urn:p> <urn:one> }"
+        with serving(binary, dataset, True, dataset=True, workers=2, timeout_ms=60,
+                     dataset_bounded_data_writes=bounded, dataset_disk_reads=True) as url:
+            client = Client(url, timeout=4)
+            with (dataset / "WRITERS").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                expect_error(lambda: client.update(refused), 504, "write_admission_timeout")
+                assert (dataset / "HEAD").read_bytes() == initial
+            client.update(accepted)
+        image = subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True)
+        assert sorted(image.splitlines()) == [
+            "<urn:accepted> <urn:p> <urn:one> .", "<urn:seed> <urn:p> <urn:one> ."
+        ]
+    print("Managed HTTP admission deadline rejects before mutation and subsequent writes recover")
+
+
 def managed_disk_read_deadline(binary, directory):
     from triplebit_http import Client
 
@@ -3629,6 +3655,7 @@ if __name__ == "__main__":
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
+        managed_write_admission_deadline(args.binary.resolve(), Path(temp))
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))

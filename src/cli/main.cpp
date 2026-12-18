@@ -56,7 +56,7 @@ void usage(std::ostream& out) {
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--memory-mib <N>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--yield-to-writes] [--memory-mib <N>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
@@ -1549,11 +1549,11 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
                 if (managed && bounded_data_writes && !scoped) {
-                    triplebit::DatasetStore::update_preferring_disk_data(path, request, options.memory);
+                    triplebit::DatasetStore::update_preferring_disk_data(path, request, options.memory, options.timeout);
                 } else if (managed) {
                     std::optional<ProtocolDataset> selection;
                     if (scoped) selection.emplace(request);
-                    auto tx = triplebit::DatasetStore::begin(path);
+                    auto tx = triplebit::DatasetStore::begin(path, options.timeout);
                     if (selection) tx.apply_protocol_update(request, selection->defaults, selection->named);
                     else tx.apply_sparql(request);
                     tx.commit();
@@ -1838,12 +1838,23 @@ int main(int argc, char** argv) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
-            if (argc != 4 && (argc != 6 || std::string_view(argv[4]) != "--memory-mib"))
-                throw std::invalid_argument("expected --wal-only [--memory-mib <N>]");
-            const auto options = query_options(argc, argv, 4, false);
-            const auto count = triplebit::DatasetStore::compact_wal(argv[2],
-                options.memory == 0 ? 64 * 1024 * 1024 : options.memory);
-            std::cout << "compacted WAL\t" << count << " graphs\n";
+            const bool yield = argc >= 5 && std::string_view(argv[4]) == "--yield-to-writes";
+            const int start = yield ? 5 : 4;
+            if (argc != start && (argc != start + 2 || std::string_view(argv[start]) != "--memory-mib"))
+                throw std::invalid_argument("expected --wal-only [--yield-to-writes] [--memory-mib <N>]");
+            const auto options = query_options(argc, argv, start, false);
+            const auto memory = options.memory == 0 ? 64 * 1024 * 1024 : options.memory;
+            if (yield) {
+                const auto count = triplebit::DatasetStore::try_compact_wal(argv[2], memory);
+                if (!count) {
+                    std::cerr << "WAL compaction deferred: managed write admission busy\n";
+                    return 75;
+                }
+                std::cout << "compacted WAL\t" << *count << " graphs\n";
+            } else {
+                const auto count = triplebit::DatasetStore::compact_wal(argv[2], memory);
+                std::cout << "compacted WAL\t" << count << " graphs\n";
+            }
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
             // A closed observer pipe must not terminate a maintenance write.

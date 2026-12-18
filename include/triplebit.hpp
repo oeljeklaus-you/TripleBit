@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -545,6 +547,10 @@ public:
     // Other requests use the ordinary transaction; no LOAD resolver is installed.
     static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
                                                           std::istream& request, std::size_t workspace);
+    // A positive timeout covers the admission gate only, before reading HEAD.
+    static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
+                                                          std::istream& request, std::size_t workspace,
+                                                          std::chrono::milliseconds admission_timeout);
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
     // Pin the committed catalog and open only this exact graph, with its WAL.
@@ -787,7 +793,12 @@ public:
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
     static std::size_t compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace);
+    // Returns nullopt if a managed transaction is active when ready to publish.
+    // Reads still proceed; a zero result means there was nothing to compact.
+    static std::optional<std::size_t> try_compact_wal(const std::filesystem::path& directory,
+                                                      std::size_t graph_workspace);
     static Transaction begin(const std::filesystem::path& directory);
+    static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout);
     // Raw edits to existing graphs only: no view or SPARQL. Commit validates
     // every touched graph, including no-op edits, and preserves unrelated
     // commits. Each transaction belongs to one caller; allocate one per writer.
@@ -804,9 +815,12 @@ private:
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict);
+    static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
+                                                       std::size_t graph_workspace, bool yield_to_writes);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
-                                       std::optional<std::string_view> expected_version = {});
+                                       std::optional<std::string_view> expected_version = {},
+                                       std::chrono::milliseconds admission_timeout = {});
 };
 
 class DatasetStore::Transaction {

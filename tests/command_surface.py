@@ -262,6 +262,34 @@ def checked(binary, root):
     assert all(event["total_graphs"] == 0 and event["staged_graphs"] == 0 for event in noop_events)
     assert run("dataset-checkpoint", "data") == "checkpointed\t0 graphs\n"
     assert run("dataset-checkpoint", "data", "--wal-only") == "compacted WAL\t0 graphs\n"
+    assert run("dataset-checkpoint", "data", "--wal-only", "--yield-to-writes") == "compacted WAL\t0 graphs\n"
+    assert not run("dataset-checkpoint", "data", "--wal-only", "--yield-to-writes", "--yield-to-writes",
+                   code=1, error="expected --wal-only")
+    run("dataset-create", "yield-wal")
+    for name in ("first", "second"):
+        run("dataset-update", "yield-wal", "-", data=f"INSERT DATA {{ <urn:yield:{name}> <urn:p> <urn:o> }}")
+    (root / "yield-write.rq").write_text("INSERT DATA { <urn:yield:third> <urn:p> <urn:o> }")
+    (root / "yield-read.rq").write_text("ASK { <urn:yield:third> <urn:p> <urn:o> }")
+    y = root / "yield-wal"
+    before = {p.name:p.read_bytes() for p in y.iterdir() if p.is_file()}
+    with subprocess.Popen([binary, "dataset-transaction", "yield-wal", "-"], cwd=root,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True) as writer:
+        try:
+            writer.stdin.write("BEGIN\nSPARQL yield-write.rq\nQUERY yield-read.rq\n")
+            writer.stdin.flush()
+            assert select.select([writer.stdout], [], [], 10)[0] and writer.stdout.readline() == "true\n"
+            assert run("dataset-checkpoint", "yield-wal", "--wal-only", "--yield-to-writes",
+                       "--memory-mib", "1", code=75, error="managed write admission busy") == ""
+            assert {p.name:p.read_bytes() for p in y.iterdir() if p.is_file()} == before
+            assert run("dataset-query", "yield-wal", "-", data="ASK { <urn:yield:third> <urn:p> <urn:o> }") == "false\n"
+            _, diagnostics = writer.communicate("COMMIT\n", timeout=10)
+            assert writer.returncode == 0 and "inserted 1 triples" in diagnostics
+        finally:
+            if writer.poll() is None:
+                writer.kill()
+    assert run("dataset-checkpoint", "yield-wal", "--wal-only", "--yield-to-writes") == "compacted WAL\t1 graphs\n"
+    assert run("dataset-query", "yield-wal", "-", data="ASK { <urn:yield:third> <urn:p> <urn:o> }") == "true\n"
     assert not run("dataset-checkpoint", "data", "--wal-only", "--progress", code=1, error="expected --wal-only")
     assert not run("dataset-checkpoint", "data", "--wal-only", "--memory-mib", "0", code=1, error="triplebit:")
     assert not run("dataset-checkpoint", "data", "--progress", "--progress", code=1, error="triplebit:")

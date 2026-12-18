@@ -3184,6 +3184,42 @@ void managed_wal_only_compaction() {
             DatasetStore::open_disk(conflict, budget).ask(parse("ASK { <urn:limit:256> <urn:p> <urn:o> }")),
             "append cap rejects the candidate without discarding acknowledged writes");
 
+    const auto yielding = temp.path / "yielding";
+    DatasetStore::create(yielding, Dataset(Store{}));
+    const auto write_one = [&](std::string_view row) {
+        auto txn = DatasetStore::begin_graph_edits(yielding, budget);
+        std::istringstream input{std::string(row)};
+        txn.apply("", input, Store::Edit::Insert);
+        require(txn.commit().inserted == 1, "yield fixture acknowledged write");
+    };
+    write_one("<urn:yield:first> <urn:p> <urn:o> .");
+    write_one("<urn:yield:second> <urn:p> <urn:o> .");
+    const auto original_head = read(yielding / "HEAD");
+    std::optional<DatasetStore::Transaction> in_flight;
+    const auto deferred = while_staged([&] {
+        in_flight.emplace(DatasetStore::begin(yielding));
+        std::istringstream update("INSERT DATA { <urn:yield:writer> <urn:p> <urn:o> }");
+        in_flight->apply_sparql(update);
+    }, [&] { return DatasetStore::try_compact_wal(yielding, budget); });
+    require(!deferred && read(yielding / "HEAD") == original_head &&
+            DatasetStore::health(yielding).wal_segments == 2, "yield keeps catalog and WAL untouched");
+    require(in_flight->commit().inserted == 1, "online WAL maintenance did not invalidate in-flight update");
+    const auto committed_head = read(yielding / "HEAD");
+    crash_at(RecoveryStage::DatasetBeforePublish, [&] { DatasetStore::try_compact_wal(yielding, budget); });
+    require(read(yielding / "HEAD") == committed_head &&
+            DatasetStore::health(yielding).wal_segments == 3, "pre-publish crash preserves writer and old WAL");
+    write_one("<urn:yield:after-crash> <urn:p> <urn:o> .");
+    // A read-only pinned view is not a writer and must not force deferral.
+    const auto pinned_read = DatasetStore::open_disk(yielding, budget);
+    require(DatasetStore::try_compact_wal(yielding, budget) == 1 &&
+            DatasetStore::try_compact_wal(yielding, budget) == 0 &&
+            DatasetStore::health(yielding).wal_segments == 1 &&
+            DatasetStore::verify(yielding) == 1, "quiet retry makes progress after the crash");
+    const auto both = parse("ASK { <urn:yield:writer> <urn:p> <urn:o> ."
+                            " <urn:yield:after-crash> <urn:p> <urn:o> }");
+    require(pinned_read.ask(both) && DatasetStore::open_disk(yielding, budget).ask(both),
+            "old pinned views and reopened data retain acknowledged writes");
+
     const auto large = temp.path / "large";
     DatasetStore::create(large, Dataset(Store{}));
     for (unsigned pass : {0U, 1U}) {

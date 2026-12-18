@@ -47,6 +47,8 @@ def engine_problem(message):
         return Problem(400, "query_form", message)
     if "transaction conflict" in message:
         return Problem(409, "conflict", "snapshot changed during update")
+    if message == "managed write admission timed out before transaction":
+        return Problem(504, "write_admission_timeout", "write did not start before its admission deadline")
     if message in ("query cancelled", "query timed out"):
         return Problem(504, "timeout", "query exceeded its time budget")
     if message == "unregistered protocol dataset graph":
