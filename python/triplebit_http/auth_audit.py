@@ -25,12 +25,14 @@ class AuthorizationAudit:
         ("authenticate", "deny"): {"invalid_host", "invalid_origin", "unauthenticated", "route_disabled"},
         ("read", "allow"): {"authorized"},
         ("read", "deny"): {"graph_scope_required"},
+        ("receipt_usage", "allow"): {"authorized"},
+        ("receipt_usage", "deny"): {"receipt_scope_required", "route_disabled"},
         ("operator", "allow"): {"authorized"},
         ("operator", "deny"): {"operator_required"},
         ("write", "allow"): {"authorized"},
         ("write", "deny"): {"write_required", "read_only", "graph_scope_required"},
     }
-    _roles = frozenset((None, "read", "write", "operator"))
+    _roles = frozenset((None, "read", "write", "operator", "receipt_monitor"))
 
     def __init__(self, path: Path, *, version: int = 1):
         if type(version) is not int or version not in (1, 2):
@@ -91,6 +93,7 @@ class AuthorizationAudit:
     def record(self, action: str, role: str | None, decision: str, reason: str,
                *, principal_id: str | None = None):
         if (role not in self._roles or reason not in self._reasons.get((action, decision), ())
+                or self._version == 1 and (role == "receipt_monitor" or action == "receipt_usage")
                 or (self._version == 1 or role is None) and principal_id is not None
                 or self._version == 2 and role is not None and not valid_principal_id(principal_id)):
             raise ValueError("invalid authorization audit event")

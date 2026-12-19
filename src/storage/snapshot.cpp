@@ -6,6 +6,7 @@
 #include "recovery_test.hpp"
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
+#include "receipt_page.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/iri_reference.hpp"
 #include "sparql/syntax.hpp"
@@ -144,26 +145,24 @@ private:
 // compactor takes it exclusively only at publication, and never queues.
 class DatasetWriteAdmission {
 public:
-    explicit DatasetWriteAdmission(const std::filesystem::path& root, bool try_exclusive = false,
-                                   std::chrono::milliseconds admission_timeout = {})
-        : fd_(::open((root / "WRITERS").c_str(),
+    using Clock = std::chrono::steady_clock;
+    enum class Mode { Shared, TryExclusive, Coordinated };
+    explicit DatasetWriteAdmission(const std::filesystem::path& root, Mode kind = Mode::Shared,
+                                   std::optional<Clock::time_point> deadline = std::nullopt)
+        : fd_(::open((root / (kind == Mode::Coordinated ? "HTTP-WRITER" : "WRITERS")).c_str(),
                      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600),
               "open managed write admission") {
         struct stat info {};
         if (::fstat(fd_.get(), &info) != 0) io_error("stat managed write admission");
         if (!S_ISREG(info.st_mode))
             throw std::runtime_error("managed write admission is not a regular file");
-        using Clock = std::chrono::steady_clock;
-        const bool bounded = !try_exclusive && admission_timeout.count() > 0;
-        const auto start = Clock::now();
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - start);
-        const auto deadline = bounded ? start + std::min(admission_timeout, remaining) : Clock::time_point::max();
-        const int mode = try_exclusive ? LOCK_EX | LOCK_NB : LOCK_SH | (bounded ? LOCK_NB : 0);
+        const bool try_exclusive = kind == Mode::TryExclusive;
+        const int mode = (kind == Mode::Shared ? LOCK_SH : LOCK_EX) | ((try_exclusive || deadline) ? LOCK_NB : 0);
         for (;;) {
-            if (bounded && Clock::now() >= deadline)
+            if (deadline && Clock::now() >= *deadline)
                 throw std::runtime_error("managed write admission timed out before transaction");
             if (::flock(fd_.get(), mode) == 0) {
-                if (bounded && Clock::now() >= deadline)
+                if (deadline && Clock::now() >= *deadline)
                     throw std::runtime_error("managed write admission timed out before transaction");
                 locked_ = true;
                 return;
@@ -172,8 +171,8 @@ public:
             if (errno != EWOULDBLOCK && errno != EAGAIN)
                 io_error("lock managed write admission");
             if (try_exclusive) return;
-            if (!bounded) io_error("lock managed write admission");
-            std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(2)));
+            if (!deadline) io_error("lock managed write admission");
+            std::this_thread::sleep_until(std::min(*deadline, Clock::now() + std::chrono::milliseconds(2)));
         }
     }
 
@@ -2711,6 +2710,20 @@ constexpr std::string_view dataset_v2_magic = "TBDSET02";
 constexpr std::string_view dataset_magic = "TBDSET03";
 constexpr std::string_view legacy_backup_magic = "TBDBAK01";
 constexpr std::string_view dataset_backup_magic = "TBDBAK02";
+constexpr std::string_view receipt_dataset_magic = "TBDSET04";
+constexpr std::string_view paged_receipt_dataset_magic = "TBDSET05";
+constexpr std::string_view quota_receipt_dataset_magic = "TBDSET06";
+constexpr std::string_view receipt_backup_magic = "TBDBAK03";
+constexpr std::string_view large_receipt_backup_magic = "TBDBAK04";
+constexpr std::size_t legacy_receipt_limit = 1024;
+constexpr std::size_t max_persisted_receipts = 4096;
+constexpr std::size_t default_receipt_limit = legacy_receipt_limit;
+constexpr std::size_t expanded_receipt_limit = 4096;
+static_assert(expanded_receipt_limit <= max_persisted_receipts);
+
+bool fixed_lower_hex(std::string_view value, std::size_t size) {
+    return value.size() == size && value.find_first_not_of("0123456789abcdef") == value.npos;
+}
 
 std::string graph_name(std::string_view name) {
     if (name.empty()) return {};
@@ -2738,10 +2751,22 @@ bool same_dataset_graph(const DatasetGraph& a, const DatasetGraph& b) {
            a.blanks.origin == b.blanks.origin && a.blanks.escape == b.blanks.escape;
 }
 
+struct ReceiptRef {
+    std::string first, last, checksum;
+    std::size_t count;
+};
+
 struct DatasetHead {
     std::string id;
     std::map<std::string, DatasetGraph> graphs;
     bool vacuumable = true;
+    using Receipts = std::map<std::string, DatasetStore::RecordedWrite, std::less<>>;
+    Receipts receipts{};
+    std::vector<ReceiptRef> receipt_pages{};
+    std::size_t paged_count = 0;
+    std::size_t receipt_limit = default_receipt_limit;
+
+    std::size_t receipt_count() const { return receipt_pages.empty() ? receipts.size() : paged_count; }
 
     std::string component_stem(const Identity& graph, std::size_t ordinal) const {
         const auto commit = id + "-" + std::to_string(ordinal);
@@ -2826,7 +2851,12 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     auto file = stream(fd, "rb");
     Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
     const auto format = input.text(magic.size());
-    const bool current = format == magic;
+    const bool large_backup = magic == dataset_backup_magic && format == large_receipt_backup_magic;
+    const bool has_receipts = large_backup ||
+        format == (magic == dataset_magic ? receipt_dataset_magic : receipt_backup_magic);
+    const bool has_explicit_quota = magic == dataset_magic && format == quota_receipt_dataset_magic;
+    const bool paged = has_explicit_quota || (magic == dataset_magic && format == paged_receipt_dataset_magic);
+    const bool current = format == magic || has_receipts || paged;
     const bool v2 = magic == dataset_magic && format == dataset_v2_magic;
     const bool v1 = magic == dataset_magic ? format == legacy_dataset_magic : format == legacy_backup_magic;
     if (!current && !v2 && !v1) invalid("invalid dataset head");
@@ -2865,8 +2895,161 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
         if (!head.graphs.emplace(std::move(name), std::move(graph)).second) invalid("duplicate dataset graph");
     }
     if (!head.graphs.contains("")) invalid("missing default graph in dataset head");
+    if (has_receipts) {
+        const auto count = input.varint();
+        if (count == 0 || count > (large_backup ? max_persisted_receipts : legacy_receipt_limit) ||
+            (large_backup && count <= legacy_receipt_limit)) invalid("invalid dataset receipt count");
+        const auto version = [&] {
+            const auto size = input.varint();
+            if (size == 0 || size > 41) invalid("invalid dataset receipt version");
+            auto value = input.text(size);
+            const auto dash = value.find('-');
+            if (dash == value.npos || dash == 0 || dash + 1 == value.size() ||
+                value.substr(0, dash).find_first_not_of("0123456789") != value.npos ||
+                value.substr(dash + 1).find_first_not_of("0123456789") != value.npos)
+                invalid("invalid dataset receipt version");
+            return value;
+        };
+        for (std::uint64_t i = 0; i < count; ++i) {
+            check_read_stop(stop);
+            auto id = input.text(32);
+            auto digest = input.text(64);
+            if (!fixed_lower_hex(id, 32) || !fixed_lower_hex(digest, 64)) invalid("invalid dataset receipt key");
+            auto previous = version();
+            auto committed = version();
+            const auto deleted = input.varint();
+            const auto inserted = input.varint();
+            if (!head.receipts.emplace(std::move(id), DatasetStore::RecordedWrite{
+                    std::move(digest), std::move(previous), std::move(committed), {deleted, inserted}}).second)
+                invalid("duplicate dataset receipt");
+        }
+    }
+    if (paged) {
+        if (!head.vacuumable) invalid("paged receipts require a reader lock");
+        if (has_explicit_quota) {
+            if (input.varint() != expanded_receipt_limit) invalid("unsupported dataset receipt quota");
+            head.receipt_limit = expanded_receipt_limit;
+        }
+        const auto total = input.varint();
+        const auto pages = input.varint();
+        if ((!has_explicit_quota && total == 0) || total > max_persisted_receipts ||
+            (pages == 0) != (total == 0) || pages > total)
+            invalid("invalid paged receipt counts");
+        for (std::uint64_t i = 0; i < pages; ++i) {
+            check_read_stop(stop);
+            ReceiptRef ref{input.text(32), input.text(32), input.text(index_file::checksum_size), 0};
+            const auto count = input.varint();
+            if (!fixed_lower_hex(ref.first, 32) || !fixed_lower_hex(ref.last, 32) ||
+                !fixed_lower_hex(ref.checksum, index_file::checksum_size) || ref.first > ref.last ||
+                count == 0 || count > receipt_page::capacity || count > total - head.paged_count ||
+                (count == 1) != (ref.first == ref.last) ||
+                (!head.receipt_pages.empty() && head.receipt_pages.back().last >= ref.first))
+                invalid("invalid paged receipt range");
+            ref.count = static_cast<std::size_t>(count);
+            head.paged_count += ref.count;
+            head.receipt_pages.push_back(std::move(ref));
+        }
+        if (head.paged_count != total) invalid("inconsistent paged receipt total");
+    }
     input.finish(false);
     return head;
+}
+
+std::string receipt_filename(const DatasetHead& head, std::string_view checksum) {
+    return "receipt-" + graph_id(head.graphs.at("").identity) + "-" + std::string(checksum) + ".tbp";
+}
+
+std::vector<receipt_page::Entry> load_receipt_page(const std::filesystem::path& root, const DatasetHead& head,
+                                                   const ReceiptRef& ref) {
+    auto rows = receipt_page::load(root / receipt_filename(head, ref.checksum), ref.checksum);
+    if (rows.size() != ref.count || rows.front().id != ref.first || rows.back().id != ref.last)
+        invalid("receipt page does not match catalog range");
+    return rows;
+}
+
+auto lower_receipt_page(const DatasetHead& head, std::string_view id) {
+    return std::lower_bound(head.receipt_pages.begin(), head.receipt_pages.end(), id,
+        [](const ReceiptRef& ref, std::string_view key) { return ref.last < key; });
+}
+
+std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem::path& root,
+                                                          const DatasetHead& head, std::string_view id) {
+    if (head.receipt_pages.empty()) {
+        const auto found = head.receipts.find(id);
+        if (found != head.receipts.end()) return found->second;
+        return std::nullopt;
+    }
+    const auto page = lower_receipt_page(head, id);
+    if (page == head.receipt_pages.end() || page->first > id) return std::nullopt;
+    return receipt_page::find(load_receipt_page(root, head, *page), id);
+}
+
+ReceiptRef stage_receipt_page(const std::filesystem::path& root, const DatasetHead& head,
+                              const std::vector<receipt_page::Entry>& rows) {
+    const auto blob = receipt_page::seal(rows);
+    const auto path = root / receipt_filename(head, blob.checksum);
+    if (std::filesystem::symlink_status(path).type() == std::filesystem::file_type::not_found) {
+        TemporaryPath temp(root, identity_generation(head.graphs.at("").identity));
+        Descriptor fd(temp.create(), "stage managed receipt page");
+        auto file = stream(fd, "wb");
+        Writer out(file.get());
+        out.bytes(blob.bytes.data(), blob.bytes.size(), false);
+        sync_and_close(file);
+        temp.publish_new(path);
+        // The commit's directory fsync binds the link before catalog publication.
+    }
+    ReceiptRef ref{rows.front().id, rows.back().id, blob.checksum, rows.size()};
+    // A prior interrupted attempt can leave the content-addressed file behind.
+    // Never adopt a corrupt or substituted file.
+    (void)load_receipt_page(root, head, ref);
+    return ref;
+}
+
+void page_inline_receipts(const std::filesystem::path& root, DatasetHead& head) {
+    if (!head.vacuumable || !head.receipt_pages.empty() || head.paged_count != 0)
+        throw std::logic_error("invalid inline receipt migration");
+    std::vector<receipt_page::Entry> rows;
+    for (const auto& [key, value] : head.receipts) {
+        rows.push_back({key, value});
+        if (rows.size() == receipt_page::capacity) {
+            head.receipt_pages.push_back(stage_receipt_page(root, head, rows));
+            rows.clear();
+        }
+    }
+    if (!rows.empty()) head.receipt_pages.push_back(stage_receipt_page(root, head, rows));
+    head.paged_count = head.receipts.size();
+    head.receipts.clear();
+}
+
+void add_recorded_write(const std::filesystem::path& root, DatasetHead& head, std::string_view id,
+                        const DatasetStore::RecordedWrite& write) {
+    if (!head.vacuumable) {
+        head.receipts.emplace(std::string(id), write);
+        return;
+    }
+    if (head.receipt_pages.empty()) {
+        head.receipts.emplace(std::string(id), write);
+        page_inline_receipts(root, head);
+        return;
+    }
+
+    auto target = lower_receipt_page(head, id);
+    if (target == head.receipt_pages.end()) --target;
+    const auto offset = target - head.receipt_pages.begin();
+    auto rows = load_receipt_page(root, head, *target);
+    rows.insert(std::lower_bound(rows.begin(), rows.end(), id,
+        [](const receipt_page::Entry& row, std::string_view key) { return row.id < key; }),
+        {std::string(id), write});
+    if (rows.size() <= receipt_page::capacity) {
+        head.receipt_pages[offset] = stage_receipt_page(root, head, rows);
+    } else {
+        const auto split = rows.begin() + rows.size() / 2;
+        auto left = stage_receipt_page(root, head, {rows.begin(), split});
+        auto right = stage_receipt_page(root, head, {split, rows.end()});
+        head.receipt_pages[offset] = std::move(left);
+        head.receipt_pages.insert(head.receipt_pages.begin() + offset + 1, std::move(right));
+    }
+    ++head.paged_count;
 }
 
 DatasetHead read_pinned_dataset(const std::filesystem::path& directory, const DatasetReaderLock& lock,
@@ -2887,6 +3070,18 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(value.size());
         out.bytes(value.data(), value.size());
     };
+    const bool has_explicit_quota = head.receipt_limit != default_receipt_limit;
+    if (has_explicit_quota || !head.receipt_pages.empty()) {
+        if (magic != dataset_magic || !head.vacuumable || !head.receipts.empty())
+            throw std::logic_error("invalid paged catalog target");
+        magic = has_explicit_quota ? quota_receipt_dataset_magic : paged_receipt_dataset_magic;
+    } else if (!head.receipts.empty()) {
+        const auto count = head.receipts.size();
+        if (count > max_persisted_receipts || (magic == dataset_magic && count > legacy_receipt_limit))
+            throw std::logic_error("invalid inline receipt publication count");
+        magic = magic == dataset_magic ? receipt_dataset_magic :
+                (count > legacy_receipt_limit ? large_receipt_backup_magic : receipt_backup_magic);
+    }
     out.bytes(magic.data(), magic.size());
     out.number(static_cast<std::uint8_t>(head.vacuumable));
     text(head.id);
@@ -2901,6 +3096,28 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         text(graph.blanks.escape);
         out.varint(graph.segments.size());
         for (const auto& segment : graph.segments) text(segment);
+    }
+    if (!head.receipts.empty()) {
+        out.varint(head.receipts.size());
+        for (const auto& [id, entry] : head.receipts) {
+            out.bytes(id.data(), id.size());
+            out.bytes(entry.digest.data(), entry.digest.size());
+            text(entry.previous_version);
+            text(entry.committed_version);
+            out.varint(entry.changes.deleted);
+            out.varint(entry.changes.inserted);
+        }
+    }
+    if (has_explicit_quota || !head.receipt_pages.empty()) {
+        if (has_explicit_quota) out.varint(head.receipt_limit);
+        out.varint(head.paged_count);
+        out.varint(head.receipt_pages.size());
+        for (const auto& ref : head.receipt_pages) {
+            out.bytes(ref.first.data(), ref.first.size());
+            out.bytes(ref.last.data(), ref.last.size());
+            out.bytes(ref.checksum.data(), ref.checksum.size());
+            out.varint(ref.count);
+        }
     }
     out.finish();
     sync_and_close(file);
@@ -3028,7 +3245,10 @@ DatasetCopyResult write_dataset_copy(
     if (!restore && expected_input_id && *expected_input_id != input.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for backup");
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
-    DatasetHead output{dataset_id(), {}, restore};
+    for (const auto& ref : input.receipt_pages)
+        for (auto& row : load_receipt_page(source, input, ref))
+            input.receipts.emplace(std::move(row.id), std::move(row.receipt));
+    DatasetHead output{dataset_id(), {}, restore, std::move(input.receipts)};
     if (restore) {
         DatasetReaderLock::create(staging);
         const DatasetWriteAdmission admission(staging);
@@ -3042,8 +3262,15 @@ DatasetCopyResult write_dataset_copy(
         Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
     }
-    if (restore) publish_dataset_head(staging / "HEAD", output, dir.get(), true);
-    else publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
+    if (restore) {
+        if (output.receipts.size() > legacy_receipt_limit) {
+            page_inline_receipts(staging, output);
+            if (::fsync(dir.get()) != 0) io_error("sync restored receipt pages");
+        }
+        publish_dataset_head(staging / "HEAD", output, dir.get(), true);
+    } else {
+        publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
+    }
     return {std::move(input.id), std::move(output.id), output.graphs.size()};
 }
 
@@ -3060,6 +3287,7 @@ struct DatasetStore::Transaction::State {
 
     std::filesystem::path root;
     detail::DatasetReaderLock reader;
+    std::optional<detail::DatasetWriteAdmission> coordination;
     detail::DatasetWriteAdmission admission;
     detail::DatasetHead head;
     std::map<std::string, GraphChange> changes;
@@ -3259,6 +3487,45 @@ DatasetStore::GraphValidation DatasetStore::validate_graph(
     return {std::move(version), validate_shacl(scoped, data_name, shapes_name)};
 }
 
+std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(
+    const std::filesystem::path& directory, std::string_view request_id) {
+    if (!detail::fixed_lower_hex(request_id, 32)) throw std::invalid_argument("invalid write request ID");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    return detail::lookup_receipt(root, head, request_id);
+}
+
+DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    return {head.id, head.receipt_count(), head.receipt_limit};
+}
+
+DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
+    const std::filesystem::path& directory, std::size_t limit) {
+    if (limit != detail::default_receipt_limit && limit != detail::expanded_receipt_limit)
+        throw std::invalid_argument("write receipt limit must be 1024 or 4096");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto path = root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (head.receipt_limit == limit) return {head.id, head.receipt_count(), head.receipt_limit};
+    if (!head.vacuumable) throw std::runtime_error("changing receipt quota requires a permanent reader lock");
+    if (!head.receipts.empty()) {
+        detail::page_inline_receipts(root, head);
+        if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync receipt pages before changing quota");
+    }
+    head.receipt_limit = limit;
+    head.id = detail::dataset_id();
+    detail::publish_dataset_head(path, head, lock.parent_fd());
+    return {head.id, head.receipt_count(), head.receipt_limit};
+}
+
 std::string DatasetStore::committed_version(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
@@ -3454,6 +3721,7 @@ DatasetStore::VerificationResult DatasetStore::verify_versioned(
         throw StaleDatasetVersion("dataset changed; choose a current version for verification");
     // Keep the reader pin through full index verification and WAL replay.
     // A writer may publish a newer catalog, but vacuum cannot retire this one.
+    for (const auto& ref : head.receipt_pages) (void)detail::load_receipt_page(root, head, ref);
     for (const auto& [name, entry] : head.graphs) {
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
         detail::verified_dataset_graph(root, entry);
@@ -3597,6 +3865,12 @@ DatasetStore::VacuumResult DatasetStore::vacuum_with_policy(
             plan.live.insert(entry.base);
             plan.live.insert(entry.base + ".stats");
             plan.live.insert(entry.segments.begin(), entry.segments.end());
+        }
+        for (const auto& ref : head.receipt_pages) {
+            const auto filename = detail::receipt_filename(head, ref.checksum);
+            track(filename, true);
+            plan.live.insert(filename);
+            (void)detail::load_receipt_page(root, head, ref);
         }
         notify(Phase::Verifying);
         for (const auto& [name, entry] : head.graphs) {
@@ -3962,7 +4236,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     const detail::SnapshotWriterLock lock(path);
     std::optional<detail::DatasetWriteAdmission> admission;
     if (yield_to_writes) {
-        admission.emplace(root, true);
+        admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
         if (!admission->locked()) return std::nullopt;
     }
     auto current = detail::read_pinned_dataset(root, pin);
@@ -4043,7 +4317,13 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
 
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory,
                                                std::chrono::milliseconds admission_timeout) {
-    return begin_with_mode(directory, false, 0, {}, admission_timeout);
+    return begin(directory, admission_timeout, false);
+}
+
+DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory,
+                                               std::chrono::milliseconds admission_timeout,
+                                               bool coordinate_writes) {
+    return begin_with_mode(directory, false, 0, {}, admission_timeout, coordinate_writes);
 }
 
 DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
@@ -4054,11 +4334,17 @@ DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
 DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
     const std::filesystem::path& directory, std::istream& request, std::size_t workspace,
     std::chrono::milliseconds admission_timeout) {
+    return update_preferring_disk_data(directory, request, workspace, admission_timeout, false);
+}
+
+DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
+    const std::filesystem::path& directory, std::istream& request, std::size_t workspace,
+    std::chrono::milliseconds admission_timeout, bool coordinate_writes) {
     if (workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     // Only this complete-request entry point sets the preference. A transaction
     // cannot later mix this bounded view with a query-dependent staged update.
-    auto tx = begin(directory, admission_timeout);
+    auto tx = begin(directory, admission_timeout, coordinate_writes);
     tx.apply_sparql_impl(request, {}, {}, {}, workspace);
     const bool bounded = tx.state_->graph_workspace != 0;
     return {tx.commit(), bounded};
@@ -4079,17 +4365,31 @@ DatasetStore::Transaction DatasetStore::begin_graph_edits_at(const std::filesyst
 DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                                           std::size_t graph_workspace,
                                                           std::optional<std::string_view> expected_version,
-                                                          std::chrono::milliseconds admission_timeout) {
+                                                          std::chrono::milliseconds admission_timeout,
+                                                          bool coordinate_writes) {
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root);
-    detail::DatasetWriteAdmission admission(root, false, admission_timeout);
+    using Admission = detail::DatasetWriteAdmission;
+    std::optional<Admission::Clock::time_point> deadline;
+    if (admission_timeout.count() > 0) {
+        const auto start = Admission::Clock::now();
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            Admission::Clock::time_point::max() - start);
+        deadline = start + std::min(admission_timeout, remaining);
+    }
+    // Do not wait for the exclusive coordinator while holding WRITERS:
+    // the owner needs that gate to finish. The WAL compactor does not
+    // acquire the coordinator, and the existing commit checks still apply.
+    std::optional<Admission> coordination;
+    if (coordinate_writes) coordination.emplace(root, Admission::Mode::Coordinated, deadline);
+    Admission admission(root, Admission::Mode::Shared, deadline);
     auto head = detail::read_pinned_dataset(root, reader);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed before graph edits began");
     return Transaction(std::make_unique<Transaction::State>(
-        Transaction::State{root, std::move(reader), std::move(admission), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
+        Transaction::State{root, std::move(reader), std::move(coordination), std::move(admission), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
                            expected_version.has_value()}));
 }
 
@@ -4397,6 +4697,16 @@ DatasetStore::Transaction::CommitReceipt DatasetStore::Transaction::commit_with_
     return receipt;
 }
 
+DatasetStore::RecordedWrite DatasetStore::Transaction::commit_recorded(
+    std::string_view request_id, std::string_view digest) {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    if (!detail::fixed_lower_hex(request_id, 32) || !detail::fixed_lower_hex(digest, 64))
+        throw std::invalid_argument("invalid write request ID or digest");
+    RecordedWrite result{std::string(digest), {}, {}, {}};
+    commit_impl(true, nullptr, request_id, &result);
+    return result;
+}
+
 Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view data_graph,
                                                                std::string_view shapes_graph) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
@@ -4427,7 +4737,8 @@ Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view
     }
 }
 
-Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_catalog, CommitReceipt* receipt) {
+Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_catalog, CommitReceipt* receipt,
+                                                            std::string_view request_id, RecordedWrite* recorded) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     const auto state = std::move(state_);
     auto owners = std::move(state->retired);
@@ -4458,6 +4769,16 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     const detail::SnapshotWriterLock lock(path);
     if (probe) probe(ManagedWritePhase::AcquiredLock, 0);
     auto current = detail::read_pinned_dataset(state->root, state->reader);
+    if (recorded) {
+        if (const auto prior = detail::lookup_receipt(state->root, current, request_id)) {
+            if (prior->digest != recorded->digest)
+                throw std::invalid_argument("write request ID is already bound to a different digest");
+            *recorded = *prior;
+            return recorded->changes;
+        }
+        if (current.receipt_count() >= current.receipt_limit)
+            throw std::length_error("managed write receipt capacity reached");
+    }
     if (current.id != state->head.id) {
         // A caller that supplied an exact version opted out of the disjoint
         // graph merge below, even if its batch has no effective changes.
@@ -4487,9 +4808,14 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     // Capture and allocate both version strings before publishing. The local
     // receipt cannot be returned on error and never rereads a later HEAD.
     if (receipt) receipt->previous_version = state->head.id;
-    if (!no_writes) state->head.id = detail::dataset_id();
+    if (recorded) recorded->previous_version = state->head.id;
+    if (!no_writes || recorded) state->head.id = detail::dataset_id();
     if (receipt) receipt->committed_version = state->head.id;
-    if (no_writes) return state->result;
+    if (recorded) {
+        recorded->committed_version = state->head.id;
+        recorded->changes = state->result;
+        detail::add_recorded_write(state->root, state->head, request_id, *recorded);
+    } else if (no_writes) return state->result;
     if (state->head.vacuumable)
         detail::remember_graph_owners(state->root, lock.parent_fd(), state->head.graphs.at("").identity, owners);
     std::size_t ordinal = 0;

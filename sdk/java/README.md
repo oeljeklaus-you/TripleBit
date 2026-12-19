@@ -235,3 +235,28 @@ Incomplete sources have no invented quote or offsets. On
 `409/stale_evidence`, refresh both sidecars before requesting again; the SDK
 does not silently retry or switch modes. It does not enable a remote
 evidence endpoint or add permissions to authenticated clients.
+
+### Recorded writes and uncertain outcomes
+
+On a managed loopback service explicitly started with `--dataset --allow-update
+--dataset-coordinate-writes --dataset-write-receipts`, persist a fresh request ID
+with the exact update before sending it. Both authenticated write clients and
+unauthenticated loopback clients can use the API when permitted by the service.
+
+```java
+String id = java.util.UUID.randomUUID().toString().replace("-", "");
+// Persist id and update before submitting; reuse this id only for this exact update.
+try {
+    client.updateRecorded(update, id);
+} catch (org.triplebit.sdk.WriteOutcomeUnknownException e) {
+    var receipt = client.writeReceipt(e.requestId());
+    // A present receipt confirms commit; empty means not yet observed.
+}
+```
+
+The SDK makes one POST call and does not automatically retry it. Leave the JVM's
+non-idempotent method retries disabled (the default). Interruption still throws `InterruptedException`; it can occur after commit. Check the
+original ID from an appropriate non-interrupted context. Do not use a new ID to
+retry an uncertain write. An explicit replay with identical data and the same ID
+does not commit twice; a changed payload returns `write_request_mismatch`.
+Receipt slots are finite and never silently evicted.

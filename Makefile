@@ -19,6 +19,7 @@ CORE = src/retrieval/hybrid.cpp src/retrieval/text.cpp src/retrieval/vector.cpp 
 OBJECTS = $(CORE:%.cpp=$(BUILD)/%.o)
 CLI = $(BUILD)/src/cli/main.o
 TESTS = $(BUILD)/tests/engine.o
+RECEIPT_PAGE_TEST = $(BUILD)/tests/receipt_page.o
 VACUUM_TEST = $(BUILD)/tests/vacuum_prepare.o
 RECOVERY_TEST = $(BUILD)/tests/managed_recovery_rounds.o
 CONTENTION_TEST = $(BUILD)/tests/p2_managed_contention.o
@@ -30,7 +31,7 @@ VECTORS = $(BUILD)/tests/benchmark_vectors.o
 .PHONY: all test clean
 all: $(BUILD)/triplebit
 
-$(OBJECTS) $(TESTS) $(RECOVERY_TEST) $(CONTENTION_TEST): CPPFLAGS += -Isrc
+$(OBJECTS) $(TESTS) $(RECOVERY_TEST) $(CONTENTION_TEST) $(RECEIPT_PAGE_TEST): CPPFLAGS += -Isrc
 
 $(BUILD)/triplebit: $(OBJECTS) $(CLI)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
@@ -50,11 +51,15 @@ $(BUILD)/triplebit_embedded_admission: $(OBJECTS) $(ADMISSION_TEST)
 $(BUILD)/triplebit_vacuum_prepare: $(OBJECTS) $(VACUUM_TEST)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(BUILD)/triplebit_receipt_page_test: $(BUILD)/src/rdf/digest.o $(RECEIPT_PAGE_TEST)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(BUILD)/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-test: $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission
+test: $(BUILD)/triplebit_receipt_page_test $(BUILD)/triplebit_vacuum_prepare $(BUILD)/triplebit_tests $(BUILD)/triplebit_recovery_rounds $(BUILD)/triplebit_contention $(BUILD)/triplebit_embedded_admission
+	$(BUILD)/triplebit_receipt_page_test
 	$(BUILD)/triplebit_vacuum_prepare
 	$(BUILD)/triplebit_tests
 	$(BUILD)/triplebit_recovery_rounds
@@ -74,7 +79,7 @@ $(BUILD)/triplebit_parallel_bench: $(OBJECTS) $(MATRIX)
 $(BUILD)/triplebit_vector_bench: $(OBJECTS) $(VECTORS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
--include $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(VACUUM_TEST:.o=.d) $(RECOVERY_TEST:.o=.d) $(CONTENTION_TEST:.o=.d) $(ADMISSION_TEST:.o=.d) $(BENCH:.o=.d)
+-include $(RECEIPT_PAGE_TEST:.o=.d) $(VECTORS:.o=.d) $(MATRIX:.o=.d) $(OBJECTS:.o=.d) $(CLI:.o=.d) $(TESTS:.o=.d) $(VACUUM_TEST:.o=.d) $(RECOVERY_TEST:.o=.d) $(CONTENTION_TEST:.o=.d) $(ADMISSION_TEST:.o=.d) $(BENCH:.o=.d)
 
 $(BUILD)/triplebit_retrieval_bench: $(OBJECTS) $(BUILD)/tests/benchmark_retrieval.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@

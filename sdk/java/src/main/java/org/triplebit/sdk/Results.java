@@ -48,6 +48,33 @@ final class Results {
         }
     }
 
+    static WriteReceipt writeReceipt(byte[] body, String requestedId) throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid write receipt JSON");
+        }
+        if (root == null || !"committed".equals(root.path("status").textValue())
+                || !requestedId.equals(root.path("request_id").textValue())) {
+            throw invalid("Unexpected write receipt status or ID");
+        }
+        String previous = root.path("previous_version").textValue();
+        String committed = root.path("committed_version").textValue();
+        if (!GraphCatalogCursor.validVersion(previous) || !GraphCatalogCursor.validVersion(committed)
+                || previous.equals(committed)) {
+            throw invalid("Invalid write receipt catalog version");
+        }
+        JsonNode inserted = root.path("inserted"), deleted = root.path("deleted");
+        if (!u64(inserted) || !u64(deleted)) throw invalid("Invalid write receipt counters");
+        return new WriteReceipt(requestedId, previous, committed, inserted.bigIntegerValue(), deleted.bigIntegerValue());
+    }
+
+    private static boolean u64(JsonNode value) {
+        return value.isIntegralNumber() && value.bigIntegerValue().signum() >= 0
+                && value.bigIntegerValue().bitLength() <= 64;
+    }
+
     static GraphCatalogPage graphCatalog(byte[] body, int limit, GraphCatalogCursor cursor) throws ServiceException {
         JsonNode root = json(body, "graph catalog");
         if (root == null) throw invalid("Expected a graph catalog page");

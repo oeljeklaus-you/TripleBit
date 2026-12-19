@@ -538,6 +538,26 @@ struct StaleDatasetVersion : std::runtime_error {
 class DatasetStore {
 public:
     class Transaction;
+    struct RecordedWrite {
+        std::string digest;
+        std::string previous_version;
+        std::string committed_version;
+        Store::UpdateResult changes{};
+    };
+    // The absence of a receipt is not proof that a request still in flight failed.
+    static std::optional<RecordedWrite> recorded_write(const std::filesystem::path& directory,
+                                                       std::string_view request_id);
+    struct WriteReceiptUsage {
+        std::string version;
+        std::size_t used;
+        std::size_t limit;
+    };
+    // Capture receipt counts from one committed catalog, not service configuration.
+    static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory);
+    // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
+    // Restore uses the default policy; a larger quota must be selected again explicitly.
+    static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);
+
     struct ProtocolWriteResult {
         Store::UpdateResult changes;
         bool used_bounded_data = false;
@@ -551,6 +571,10 @@ public:
     static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
                                                           std::istream& request, std::size_t workspace,
                                                           std::chrono::milliseconds admission_timeout);
+    static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
+                                                          std::istream& request, std::size_t workspace,
+                                                          std::chrono::milliseconds admission_timeout,
+                                                          bool coordinate_writes);
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
     // Pin the committed catalog and open only this exact graph, with its WAL.
@@ -799,6 +823,9 @@ public:
                                                       std::size_t graph_workspace);
     static Transaction begin(const std::filesystem::path& directory);
     static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout);
+    // Opt-in coordination among participating writers before opening HEAD.
+    static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout,
+                             bool coordinate_writes);
     // Raw edits to existing graphs only: no view or SPARQL. Commit validates
     // every touched graph, including no-op edits, and preserves unrelated
     // commits. Each transaction belongs to one caller; allocate one per writer.
@@ -820,7 +847,7 @@ private:
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},
-                                       std::chrono::milliseconds admission_timeout = {});
+                                       std::chrono::milliseconds admission_timeout = {}, bool coordinate_writes = false);
 };
 
 class DatasetStore::Transaction {
@@ -851,6 +878,9 @@ public:
     // writer lock; an empty successful batch returns the same local version.
     // A receipt is returned after publication, not stored for later retries.
     CommitReceipt commit_with_receipt();
+    // Caller supplies a dataset-scoped 128-bit lowercase hex ID and SHA-256
+    // digest of the complete request. No expiry or silent reuse in this API.
+    RecordedWrite commit_recorded(std::string_view request_id, std::string_view digest);
     // Validate one staged data graph against a separate, unchanged shapes
     // graph and publish only if the captured catalog is still current.
     // Empty data_graph denotes the default; only normal transactions apply.
@@ -859,7 +889,8 @@ public:
 
 private:
     friend class DatasetStore;
-    Store::UpdateResult commit_impl(bool require_current_catalog, CommitReceipt* receipt = nullptr);
+    Store::UpdateResult commit_impl(bool require_current_catalog, CommitReceipt* receipt = nullptr,
+                                    std::string_view request_id = {}, RecordedWrite* recorded = nullptr);
     Store::UpdateResult apply_sparql_impl(std::istream& request, const LoadSource& load,
                                           const std::vector<std::string>& defaults,
                                           const std::vector<std::string>& named,

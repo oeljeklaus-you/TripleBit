@@ -916,3 +916,24 @@ graph was updated, replaced, dropped, or compacted, the complete transaction
 fails with a conflict; restart it with fresh input. Readers keep their pinned
 snapshot. It is not a same-graph merge, parallel durability barrier, or a
 throughput guarantee; existing HTTP/SPARQL write behavior is unchanged.
+
+### Experimental embedded write-status receipts
+
+A recorded managed transaction binds a caller-generated 128-bit request ID to a
+caller-supplied SHA-256 digest of its full request. The native caller must
+compute the digest from the exact request semantics; it is not supplied by an
+untrusted remote peer. The record and graph changes have one HEAD publication.
+A recorded no-op still publishes a catalog version. A successful lookup returns
+the original commit versions and counters. Absence is not a negative receipt:
+a request can still be queued or in flight. A repeated ID with the same digest
+returns the old record; the same ID with a changed digest is rejected.
+
+This experiment persists at most 1,024 records per dataset and
+rejects new IDs at capacity. It never ages out IDs or silently replays them.
+It adds no RDF triples and is disabled unless explicitly enabled. The embedded
+API itself has no authorization or network retry contract. Checkpoint, vacuum and
+backup retain the receipts; restore retains historical commit-version strings
+from the source, not versions of the new restored catalog. The first recorded
+commit writes a new catalog format that older tools cannot open. Do not use it as
+an in-place rollback path. These bounds are a prototype and not a deployment
+recommendation.

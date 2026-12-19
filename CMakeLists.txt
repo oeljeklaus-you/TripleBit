@@ -62,6 +62,10 @@ if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER OR (BUILD_TESTING AND Python3_Interpreter_F
 endif()
 
 if(BUILD_TESTING)
+    add_executable(triplebit_receipt_page_test tests/receipt_page.cpp)
+    target_include_directories(triplebit_receipt_page_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_receipt_page_test PRIVATE triplebit_core)
+    add_test(NAME receipt_page COMMAND triplebit_receipt_page_test)
     add_executable(triplebit_vacuum_prepare tests/vacuum_prepare.cpp)
     target_link_libraries(triplebit_vacuum_prepare PRIVATE triplebit_core)
     add_test(NAME managed_vacuum_prepare COMMAND triplebit_vacuum_prepare)

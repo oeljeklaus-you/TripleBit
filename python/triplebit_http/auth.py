@@ -15,7 +15,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 _TOKEN_SHAPE = r"[A-Za-z0-9_-]{43}"
 _TOKEN = re.compile(_TOKEN_SHAPE)
 _BEARER = re.compile(rf"(?i:Bearer) ({_TOKEN_SHAPE})")
-_ROLES = frozenset(("read", "write", "operator"))
+_ROLES = frozenset(("read", "write", "operator", "receipt_monitor"))
 _PRINCIPAL = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 _GRAPH_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:.+")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -122,7 +122,8 @@ class AuthPolicy:
                     raise ValueError
                 role, digest = entry["role"], entry["sha256"]
                 if (type(role) is not str or role not in _ROLES or type(digest) is not str
-                        or not _DIGEST.fullmatch(digest)):
+                        or not _DIGEST.fullmatch(digest)
+                        or (role == "receipt_monitor" and version != 2)):
                     raise ValueError
                 key = bytes.fromhex(digest)
                 if key in credentials:

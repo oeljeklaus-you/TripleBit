@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
 from threading import BoundedSemaphore, Lock, get_ident
 import argparse
+from hashlib import sha256
 from importlib.resources import files
 from importlib.util import find_spec
 import json
@@ -41,6 +42,12 @@ class Problem(Exception):
 def engine_problem(message):
     if message.startswith("line "):
         return Problem(400, "invalid_sparql", message)
+    if message == "write receipt not observed":
+        return Problem(404, "receipt_not_observed", "no committed receipt observed; the request may still be pending")
+    if message == "write request ID is already bound to a different digest":
+        return Problem(409, "write_request_mismatch", "request ID already used for a different update")
+    if message == "managed write receipt capacity reached":
+        return Problem(507, "write_receipt_capacity", "receipt storage is full; this update was not committed")
     if message == "fixed catalog version is stale":
         return Problem(409, "stale_dataset", "fixed catalog version is no longer available")
     if message == "fixed catalog requires SELECT or ASK":
@@ -62,6 +69,10 @@ def engine_problem(message):
     return Problem(500, "engine_error", "database operation failed")
 
 
+WRITE_RECEIPT_USAGE_ROUTE = "/v1/write-receipts"
+WRITE_RECEIPT_ROUTE = WRITE_RECEIPT_USAGE_ROUTE + "/"
+WRITE_REQUEST_HEADER = "X-TripleBit-Write-ID"
+WRITE_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 MAX_REQUEST_BYTES = 1024 * 1024
 GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
@@ -405,7 +416,7 @@ class Endpoint(HTTPServer):
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
-                 auth_audit=None, fixed_catalog_version=None, dataset_scope_default_reads=False):
+                 auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False, dataset_write_receipts=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -440,6 +451,14 @@ class Endpoint(HTTPServer):
         if dataset_bounded_data_writes and not (dataset and updates):
             raise ValueError("bounded data writes require a writable managed dataset")
         self.dataset_bounded_data_writes = dataset_bounded_data_writes
+        if dataset_coordinate_writes and (not (dataset and updates)
+                                          or (auth_policy is not None and auth_policy.graph_scoped)):
+            raise ValueError("coordinated writes require a writable managed dataset without graph-scoped credentials")
+        self.dataset_coordinate_writes = dataset_coordinate_writes
+        if dataset_write_receipts and (not dataset_coordinate_writes or dataset_bounded_data_writes
+                                       or fixed_catalog_version is not None):
+            raise ValueError("write receipts require coordinated ordinary managed updates")
+        self.dataset_write_receipts = dataset_write_receipts
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
             raise ValueError("memory explorer requires a managed dataset, worker binary and explicit predicates")
@@ -600,7 +619,7 @@ class Endpoint(HTTPServer):
     def release_writer(self):
         self._write_slots.release()
 
-    def execute(self, update, body, output, query_id=None, *, scoped=False):
+    def execute(self, update, body, output, query_id=None, *, scoped=False, receipt_opcode=None):
         control = None
         if query_id is not None:
             if update or not QUERY_ID.fullmatch(query_id):
@@ -613,6 +632,8 @@ class Endpoint(HTTPServer):
         try:
             pool = self._write_engine if update and self._write_engine is not None else self._engines
             queued_at = time.monotonic()
+            if receipt_opcode is not None:
+                return pool.submit(self._dispatch, update, body, output, control, scoped, queued_at, receipt_opcode).result()
             return pool.submit(self._dispatch, update, body, output, control, scoped, queued_at).result()
         finally:
             if control is not None:
@@ -869,7 +890,7 @@ class Endpoint(HTTPServer):
                 queries.append({"id": query_id, "state": state, "elapsed_ms": elapsed_ms})
             return queries
 
-    def _dispatch(self, update, body, output, control, scoped, queued_at):
+    def _dispatch(self, update, body, output, control, scoped, queued_at, receipt_opcode=None):
         if self.fixed_catalog_version is not None:
             if update:
                 raise Problem(403, "read_only", "fixed catalog service is read only")
@@ -877,21 +898,23 @@ class Endpoint(HTTPServer):
                 raise Problem(400, "unsupported_dataset", "fixed catalog does not accept protocol dataset selectors")
         if update:
             with self._writers:
-                return self._execute_measured(True, body, output, None, scoped, queued_at)
+                return self._execute_measured(True, body, output, None, scoped, queued_at, receipt_opcode)
         if control is not None:
             control.start()
-        return self._execute_measured(False, body, output, control, scoped, queued_at)
+        return self._execute_measured(False, body, output, control, scoped, queued_at, receipt_opcode)
 
-    def _execute_measured(self, update, body, output, control, scoped, queued_at):
+    def _execute_measured(self, update, body, output, control, scoped, queued_at, receipt_opcode=None):
         started = time.monotonic()
         try:
+            if receipt_opcode:
+                return self._execute(update, body, output, control, receipt_opcode=receipt_opcode)
             if scoped:
                 return self._execute(update, body, output, control, scoped=True)
             return self._execute(update, body, output, control)
         finally:
             self.metrics.protocol_worker_stats(update, started - queued_at, time.monotonic() - started)
 
-    def _execute(self, update, body, output, control, *, scoped=False):
+    def _execute(self, update, body, output, control, *, scoped=False, receipt_opcode=None):
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.
         owner = get_ident()
         with self._child_lock:
@@ -903,6 +926,10 @@ class Endpoint(HTTPServer):
                         str(self.snapshot)]
                 if self.dataset_bounded_data_writes:
                     args.append("--bounded-data-writes")
+                if self.dataset_coordinate_writes:
+                    args.append("--coordinate-writes")
+                if self.dataset_write_receipts:
+                    args.append("--write-receipts")
                 if self.fixed_catalog_version is not None:
                     args.extend(("--expect-version", self.fixed_catalog_version))
                 if self.dataset_scope_default_reads:
@@ -915,7 +942,7 @@ class Endpoint(HTTPServer):
         if control is not None:
             control.attach(child)
         try:
-            opcode = (b"W" if scoped else b"U") if update else (b"D" if scoped else b"Q")
+            opcode = receipt_opcode or ((b"W" if scoped else b"U") if update else (b"D" if scoped else b"Q"))
             child.stdin.write(opcode + b" " + str(len(body)).encode() + b"\n")
             child.stdin.write(body)
             child.stdin.flush()
@@ -996,6 +1023,15 @@ class Handler(BaseHTTPRequestHandler):
         self.export_graph_iri = self.query_graph_iri = self.append_graph_iri = None
         if not super().parse_request():
             return False
+        if self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE and self.command != "GET":
+            self.close_connection = True
+            self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
+            return False
+        if self.headers.get_all(WRITE_REQUEST_HEADER) and (
+                self.command != "POST" or self.path.partition("?")[0] != "/v1/sparql"):
+            self.close_connection = True
+            self.problem(Problem(400, "write_request_id", "write ID requires a direct SPARQL update"), no_store=True)
+            return False
         policy = self.server.auth_policy
         if policy is None:
             return self.fixed_query_route()
@@ -1009,6 +1045,15 @@ class Handler(BaseHTTPRequestHandler):
             if credential is None:
                 raise Problem(401, "unauthenticated", "a valid API credential is required")
             self.role, self.principal_id = credential.role, credential.principal_id
+            if self.role == "receipt_monitor":
+                if self.command != "GET" or not self.exact_receipt_usage_request():
+                    self.audit_authorization("receipt_usage", "deny", "receipt_scope_required")
+                    raise Problem(403, "forbidden", "credential permits only write receipt capacity")
+                if not self.server.dataset_write_receipts:
+                    self.audit_authorization("receipt_usage", "deny", "route_disabled")
+                    raise Problem(404, "not_found", "unknown endpoint")
+                self.audit_authorization("receipt_usage", "allow", "authorized")
+                return True
             if policy.graph_scoped:
                 # The literal target excludes all selectors and normalized
                 # aliases. None of these profiles reaches generic dispatch.
@@ -1064,7 +1109,8 @@ class Handler(BaseHTTPRequestHandler):
                     err = audit_error
             self.close_connection = True
             self.server.metrics.record(0, err.status)
-            self.problem(err)
+            self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
+                                        or self.path.startswith(WRITE_RECEIPT_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -1373,7 +1419,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.release_writer()
             self.server.metrics.record(time.monotonic() - started, status)
 
-    def sparql_execute(self, update, body, selectors=()):
+    def sparql_execute(self, update, body, selectors=(), *, request_id=None):
         if selectors and not self.server.dataset:
             raise Problem(400, "unsupported_dataset", "protocol selection requires a managed dataset")
         body = self.server.with_service_base(body)
@@ -1383,6 +1429,12 @@ class Handler(BaseHTTPRequestHandler):
         if not update and query_id is None:
             query_id = uuid4().hex
         with tempfile.TemporaryFile() as output:
+            if request_id is not None:
+                digest = sha256(b"TripleBit direct managed SPARQL update v1\x00" + body).hexdigest()
+                frame = (request_id + digest).encode("ascii") + body
+                self.server.execute(True, frame, output, receipt_opcode=b"R")
+                self.reply(204, None, 0, no_store=True)
+                return 204
             if selectors:
                 media = self.server.execute(update, body, output, query_id, scoped=True)
             else:
@@ -1444,6 +1496,50 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def exact_receipt_usage_request(self):
+        return (self.path == WRITE_RECEIPT_USAGE_ROUTE
+                and self.requestline.split()[1] == WRITE_RECEIPT_USAGE_ROUTE
+                and (self.headers.get_all("Content-Length") or []) in ([], ["0"])
+                and not self.headers.get_all("Transfer-Encoding")
+                and not self.headers.get_all("Expect"))
+
+    def write_receipt_get(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            usage = parsed.path == WRITE_RECEIPT_USAGE_ROUTE
+            if not self.server.dataset_write_receipts or (usage and self.server.auth_policy is None):
+                raise Problem(404, "not_found", "unknown endpoint")
+            if not (usage and self.role == "receipt_monitor"):
+                self.require_write()
+            if usage:
+                if not self.exact_receipt_usage_request():
+                    self.close_connection = True
+                    raise Problem(400, "receipt_usage_request", "expected a bodyless GET without selectors")
+                opcode, body = b"S", b""
+            else:
+                request_id = parsed.path[len(WRITE_RECEIPT_ROUTE):]
+                if parsed.query or not WRITE_REQUEST_ID.fullmatch(request_id):
+                    raise Problem(400, "write_request_id", "expected one lowercase 32-hex write ID")
+                opcode, body = b"K", request_id.encode("ascii")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            with tempfile.TemporaryFile() as output:
+                media = self.server.execute(False, body, output, receipt_opcode=opcode)
+                status = 200
+                self.reply(status, media, output.tell(), no_store=True)
+                output.seek(0)
+                shutil.copyfileobj(output, self.wfile)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def do_GET(self):
         if self.export_graph_iri is not None:
             # Reaching this path requires a successful scoped authorization.
@@ -1451,6 +1547,9 @@ class Handler(BaseHTTPRequestHandler):
             self.serve_graph_export()
             return
         parsed = urlsplit(self.path)
+        if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
+            self.write_receipt_get(parsed)
+            return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
             self.managed_graph_get(parsed)
             return
@@ -1699,6 +1798,8 @@ class Handler(BaseHTTPRequestHandler):
         started = time.monotonic()
         status = 500
         admitted = writer = False
+        request_ids = self.headers.get_all(WRITE_REQUEST_HEADER) or []
+        request_id = None
         try:
             self.check_origin()
             if parsed.path != "/v1/sparql":
@@ -1716,6 +1817,14 @@ class Handler(BaseHTTPRequestHandler):
             update = None if form else media == "application/sparql-update"
             if using and not update:
                 raise Problem(400, "unsupported_dataset", "USING selectors must accompany a direct update or be in its form body")
+            if request_ids:
+                if not self.server.dataset_write_receipts:
+                    raise Problem(400, "write_receipts_disabled", "write receipts are not enabled")
+                if update is not True or selectors or using or form:
+                    raise Problem(400, "write_request_id", "write ID requires a direct update without protocol selectors")
+                if len(request_ids) != 1 or not WRITE_REQUEST_ID.fullmatch(request_ids[0]):
+                    raise Problem(400, "write_request_id", "expected one lowercase 32-hex write ID")
+                request_id = request_ids[0]
             if update:
                 if selectors or (using and not self.server.dataset):
                     raise Problem(400, "unsupported_dataset", "updates use USING selectors on a managed dataset only")
@@ -1755,7 +1864,8 @@ class Handler(BaseHTTPRequestHandler):
                     selectors = selectors or body_selectors
                     self.audit_authorization("read", "allow", "authorized")
                 body = operations[0][1].encode("utf-8")
-            status = self.sparql_execute(update, body, selectors)
+            status = (self.sparql_execute(update, body, selectors) if request_id is None
+                      else self.sparql_execute(update, body, selectors, request_id=request_id))
         except Problem as err:
             status = err.status
             # A refused form update may have reserved a general slot
@@ -1767,7 +1877,7 @@ class Handler(BaseHTTPRequestHandler):
             if writer:
                 self.server.release_writer()
                 writer = False
-            self.problem(err)
+            self.problem(err, no_store=bool(request_ids))
         finally:
             if admitted:
                 self.server.admission.release()
@@ -1785,6 +1895,8 @@ def main():
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     parser.add_argument("--port", type=int, default=7878)
     parser.add_argument("--allow-update", action="store_true")
+    parser.add_argument("--dataset-write-receipts", action="store_true",
+                        help="enable recorded SPARQL updates with --dataset-coordinate-writes")
     parser.add_argument("--auth-config", type=Path, metavar="FILE",
                         help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
@@ -1804,6 +1916,8 @@ def main():
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
                         help="opt in to bounded disk views for simple single-graph DATA writes")
+    parser.add_argument("--dataset-coordinate-writes", action="store_true",
+                        help="opt in to serializing managed SPARQL writes across local service processes")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
                         help="register a graph (or - for default) for read-only evidence lookup")
@@ -1822,6 +1936,11 @@ def main():
         parser.error("--dataset-disk-reads requires --dataset")
     if args.dataset_bounded_data_writes and not (args.dataset and args.allow_update):
         parser.error("--dataset-bounded-data-writes requires --dataset and --allow-update")
+    if args.dataset_coordinate_writes and not (args.dataset and args.allow_update):
+        parser.error("--dataset-coordinate-writes requires --dataset and --allow-update")
+    if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.dataset_bounded_data_writes
+                                        or args.fixed_catalog_version is not None):
+        parser.error("--dataset-write-receipts requires coordinated ordinary managed updates")
     if args.auth_audit_log is not None and args.auth_config is None:
         parser.error("--auth-audit-log requires --auth-config")
     with ExitStack() as resources:
@@ -1841,6 +1960,8 @@ def main():
                                                         args.memory_explorer or args.memory_explorer_predicate or
                                                         args.memory_explorer_graph or args.dataset_bounded_data_writes),
                                         graph_scoped=bool(policy is not None and policy.graph_scoped))
+            if args.dataset_coordinate_writes and policy is not None and policy.graph_scoped:
+                parser.error("--dataset-coordinate-writes does not support graph-scoped credentials")
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
@@ -1855,7 +1976,9 @@ def main():
                                 args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
                                 auth_audit=audit, dataset_bounded_data_writes=args.dataset_bounded_data_writes,
                                 fixed_catalog_version=args.fixed_catalog_version,
-                                dataset_scope_default_reads=args.dataset_scope_default_reads)
+                                dataset_coordinate_writes=args.dataset_coordinate_writes,
+                                dataset_scope_default_reads=args.dataset_scope_default_reads,
+                                dataset_write_receipts=args.dataset_write_receipts)
         except ValueError as error:
             if args.fixed_catalog_version is None:
                 raise

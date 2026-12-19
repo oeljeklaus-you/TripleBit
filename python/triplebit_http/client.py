@@ -1,6 +1,7 @@
 """Synchronous client for the TripleBit v1 HTTP service."""
 from collections.abc import Sequence
 from dataclasses import dataclass
+from http.client import HTTPException
 from itertools import islice
 import json
 import re
@@ -18,6 +19,8 @@ _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
+_WRITE_ID = re.compile(r"[0-9a-f]{32}")
+_WRITE_RECEIPT_MAX_BYTES = 4096
 _CATALOG_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -26,6 +29,38 @@ class ServiceError(RuntimeError):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+class WriteOutcomeUnknown(ServiceError):
+    """The update may have committed; query request_id instead of replaying it."""
+
+    def __init__(self, request_id: str, status: int = 0, cause_code: str = "transport_error"):
+        super().__init__(status, "write_outcome_unknown", "write result unknown; look up the original request ID")
+        self.request_id = request_id
+        self.cause_code = cause_code
+
+
+@dataclass(frozen=True)
+class WriteReceipt:
+    request_id: str
+    previous_version: str
+    committed_version: str
+    inserted: int
+    deleted: int
+
+
+@dataclass(frozen=True)
+class WriteReceiptUsage:
+    """Read-only capacity snapshot taken from one committed catalog."""
+    version: str
+    used: int
+    limit: int
+    remaining: int
+
+
+def _validate_write_id(request_id: str):
+    if not isinstance(request_id, str) or not _WRITE_ID.fullmatch(request_id):
+        raise ValueError("write request ID must have 32 lowercase hex characters")
 
 
 class _RejectRedirects(HTTPRedirectHandler):
@@ -308,7 +343,8 @@ class Client:
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
-    def _request(self, request, *, maximum=None, response_kind="response", local_read=False):
+    def _request(self, request, *, maximum=None, response_kind="response", local_read=False,
+                 local_receipt=False, expected_status=None):
         send = urlopen
         if local_read:
             send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
@@ -318,12 +354,15 @@ class Client:
                 raise ValueError("authenticated requests must stay on their original local API")
             request.add_unredirected_header("Authorization", "Bearer " + self._token)
             send = self._auth_opener.open
+        elif local_receipt:
+            send = build_opener(ProxyHandler({}), _RejectRedirects("write receipt requests")).open
         try:
             response = send(request, timeout=self.timeout)
         except HTTPError as exc:
             with exc:
-                if local_read:
-                    # Accept a bounded v1 problem, never an unverified stale claim.
+                if local_read or local_receipt:
+                    # Accept only a bounded problem from the exact local API.
+                    # A generic 404 is not proof of a missing write receipt.
                     if (exc.headers.get("X-TripleBit-API-Version") != "1"
                             or exc.headers.get_content_type() != "application/json"):
                         raise ServiceError(exc.code, "response_format", "invalid local API error") from None
@@ -335,10 +374,13 @@ class Client:
                         code, message = error["code"], error["message"]
                         if not isinstance(code, str) or not isinstance(message, str):
                             raise ValueError("invalid error fields")
-                        if (exc.code == 409) != (code == "stale_dataset"):
+                        if local_read and (exc.code == 409) != (code == "stale_dataset"):
                             raise ValueError("unexpected error status/code")
                     except (ValueError, KeyError, TypeError, RecursionError):
                         raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+                    if self._token is not None:
+                        code = code.replace(self._token, "[redacted]")
+                        message = message.replace(self._token, "[redacted]")
                     raise ServiceError(exc.code, code, message) from None
                 try:
                     error = json.load(exc)
@@ -354,10 +396,12 @@ class Client:
         with response:
             if response.headers.get("X-TripleBit-API-Version") != "1":
                 raise ServiceError(response.status, "version_mismatch", "expected TripleBit HTTP API v1")
+            if expected_status is not None and response.status != expected_status:
+                raise ServiceError(response.status, "unexpected_status", "unexpected local API response status")
             content = response.read() if maximum is None else response.read(maximum + 1)
             if maximum is not None and len(content) > maximum:
                 raise ServiceError(response.status, "response_too_large",
-                                   f"{response_kind} response exceeds 1 MiB")
+                                   f"{response_kind} response exceeds {maximum} bytes")
             return response.headers.get_content_type(), content.decode("utf-8")
 
     def query(self, sparql: str, *, query_id: str | None = None,
@@ -397,3 +441,106 @@ class Client:
 
     def update(self, sparql: str) -> None:
         self._post("update", sparql)
+
+
+    def _receipt_origin(self) -> str:
+        if not self.endpoint.endswith("/v1/sparql"):
+            raise ValueError("write receipts require the original local SPARQL endpoint")
+        origin = self.endpoint.removesuffix("/v1/sparql")
+        match = _AUTH_ORIGIN.fullmatch(origin)
+        if not match or match[1] != origin or int(match[2]) > 65535:
+            raise ValueError("write receipts require http://127.0.0.1 with an explicit port")
+        return origin
+
+    def update_recorded(self, sparql: str, *, request_id: str) -> None:
+        """Submit a recorded write once. Keep request_id before calling.
+
+        A network failure or unverified response raises WriteOutcomeUnknown.
+        The SDK never retries the POST. Look up the same ID before deciding
+        what to do next.
+        """
+        _validate_write_id(request_id)
+        origin = self._receipt_origin()
+        body = sparql.encode("utf-8")
+        if not body or len(body) > 1024 * 1024:
+            raise ValueError("recorded update must contain 1 to 1048576 UTF-8 bytes")
+        request = Request(origin + "/v1/sparql", data=body, method="POST", headers={
+            "Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": request_id})
+        try:
+            _, content = self._request(request, maximum=_WRITE_RECEIPT_MAX_BYTES, local_receipt=True,
+                                       response_kind="recorded write", expected_status=204)
+            if content:
+                raise ServiceError(204, "response_format", "unexpected recorded write response body")
+        except ServiceError as error:
+            if ((error.status >= 500 and (error.status, error.code) not in (
+                    (503, "busy"), (504, "write_admission_timeout"), (507, "write_receipt_capacity")))
+                    or error.code in ("redirect_refused", "response_format", "version_mismatch",
+                                      "unexpected_status", "response_too_large")):
+                raise WriteOutcomeUnknown(request_id, error.status, error.code) from error
+            raise
+        except (OSError, HTTPException, UnicodeError) as error:
+            raise WriteOutcomeUnknown(request_id) from error
+
+    def write_receipt(self, request_id: str) -> WriteReceipt | None:
+        """Return a committed receipt, or None if one was not observed.
+
+        None is not evidence that the update failed or will not commit later.
+        Authorization, protocol errors and a disabled endpoint raise normally.
+        """
+        _validate_write_id(request_id)
+        origin = self._receipt_origin()
+        request = Request(origin + "/v1/write-receipts/" + request_id,
+                          headers={"Accept": "application/json", "Cache-Control": "no-cache"}, method="GET")
+        try:
+            media, content = self._request(request, maximum=_WRITE_RECEIPT_MAX_BYTES, local_receipt=True,
+                                           response_kind="write receipt", expected_status=200)
+        except ServiceError as error:
+            if (error.status, error.code) == (404, "receipt_not_observed"):
+                return None
+            raise
+        try:
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            data = json.loads(content)
+            if data["status"] != "committed" or data["request_id"] != request_id:
+                raise ValueError("unexpected receipt status or ID")
+            previous, committed = data["previous_version"], data["committed_version"]
+            if (not all(isinstance(v, str) and _CATALOG_VERSION.fullmatch(v) for v in (previous, committed))
+                    or previous == committed):
+                raise ValueError("invalid receipt catalog version")
+            inserted, deleted = data["inserted"], data["deleted"]
+            if not all(type(count) is int and 0 <= count < (1 << 64) for count in (inserted, deleted)):
+                raise ValueError("invalid receipt change counters")
+            return WriteReceipt(request_id, previous, committed, inserted, deleted)
+        except (ValueError, TypeError, KeyError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid write receipt response") from cause
+
+
+    def write_receipt_usage(self) -> WriteReceiptUsage:
+        """Get the live committed usage using an authorized local service.
+
+        A receipt-monitor credential is sufficient; it does not need write
+        access. The admission limit can be below usage after a quota reset or
+        restore, in which case remaining is zero. Authorization and a disabled
+        endpoint raise normally; neither is interpreted as empty capacity.
+        """
+        origin = self._receipt_origin()
+        request = Request(origin + "/v1/write-receipts",
+                          headers={"Accept": "application/json", "Cache-Control": "no-cache"}, method="GET")
+        media, content = self._request(request, maximum=_WRITE_RECEIPT_MAX_BYTES, local_receipt=True,
+                                       response_kind="write receipt usage", expected_status=200)
+        try:
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            data = json.loads(content)
+            version = data["version"]
+            if not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version):
+                raise ValueError("invalid receipt catalog version")
+            used, limit, remaining = data["used"], data["limit"], data["remaining"]
+            if not all(type(n) is int and 0 <= n < (1 << 64) for n in (used, limit, remaining)):
+                raise ValueError("invalid receipt usage counters")
+            if not limit or remaining != max(limit - used, 0):
+                raise ValueError("inconsistent receipt usage")
+            return WriteReceiptUsage(version, used, limit, remaining)
+        except (ValueError, TypeError, KeyError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid write receipt usage response") from cause

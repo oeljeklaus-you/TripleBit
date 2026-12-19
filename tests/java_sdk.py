@@ -1,12 +1,18 @@
 """Run Java source tests and a packaged SDK client against disposable v1 services."""
+from collections import Counter
 import hashlib
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
+from threading import Event, Thread
+from urllib.parse import urlsplit
 
 from http_service import serving
 
@@ -74,6 +80,93 @@ def ranked_evidence(binary, work, classpath, sdk):
             raise RuntimeError("the refreshed Java evidence read changed the catalog")
 
 
+def recorded_writes(binary, work, classpath, sdk, policy, tokens):
+    dataset = work / "java-receipts-db"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   auth_policy=policy)
+    counts = Counter()
+    release = Event()
+
+    def run_fixture(direct, other):
+        subprocess.run(["java", "-cp", classpath,
+                        str(sdk / "src/test/fixtures/InstalledWriteReceipts.java"), direct, other],
+                       env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
+                            "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=45)
+
+    with serving(binary, dataset, True, **profile) as direct:
+        destination = urlsplit(direct)
+
+        class LosingReply(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def send_json(self, status, data, version=True):
+                body = json.dumps(data).encode()
+                self.send_response(status)
+                if version:
+                    self.send_header("X-TripleBit-API-Version", "1")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except BrokenPipeError:
+                    pass
+
+            def do_GET(self):
+                key = self.path.rsplit("/", 1)[-1]
+                if key == "b" * 32:
+                    self.send_json(404, {"code": "receipt_not_observed", "message": "unverified"}, version=False)
+                elif key == "e" * 32:
+                    self.send_json(200, {"status": "committed", "request_id": "d" * 32})
+                elif key == "f" * 32:
+                    self.send_json(200, {"excess": "x" * 9000})
+                else:
+                    counts["unexpected"] += 1
+                    self.send_error(400)
+
+            def do_POST(self):
+                key = self.headers.get("X-TripleBit-Write-ID")
+                counts[key] += 1
+                data = self.rfile.read(int(self.headers["Content-Length"]))
+                typed = {"b" * 32: (504, "write_admission_timeout"),
+                         "c" * 32: (507, "write_receipt_capacity")}
+                if key in typed:
+                    status, code = typed[key]
+                    self.send_json(status, {"code": code, "message": "fixture"})
+                    return
+                conn = HTTPConnection(destination.hostname, destination.port, timeout=10)
+                try:
+                    conn.request("POST", self.path, body=data, headers={
+                        "Content-Type": self.headers["Content-Type"],
+                        "X-TripleBit-Write-ID": key,
+                        "Authorization": self.headers["Authorization"],
+                    })
+                    with conn.getresponse() as reply:
+                        assert reply.status == 204
+                        reply.read()
+                finally:
+                    conn.close()
+                if key == "a" * 32:
+                    release.wait(12)
+                # Upstream has committed; send no response headers to the Java client.
+                self.connection.shutdown(socket.SHUT_RDWR)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), LosingReply) as proxy:
+            thread = Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+            try:
+                run_fixture(direct, f"http://127.0.0.1:{proxy.server_port}")
+            finally:
+                release.set()
+                proxy.shutdown()
+                thread.join(timeout=5)
+        assert counts == Counter({ch * 32: 1 for ch in "abcd"}), counts
+    with serving(binary, dataset, True, **profile) as reopened:
+        run_fixture(reopened, "reopened")
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -112,6 +205,7 @@ def run(binary):
                             str(sdk / "src/test/fixtures/InstalledCredentials.java"), writable, readonly],
                            env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
+        recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
 
 

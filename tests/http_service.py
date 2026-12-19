@@ -1702,6 +1702,41 @@ def managed_write_admission_deadline(binary, directory):
     print("Managed HTTP admission deadline rejects before mutation and subsequent writes recover")
 
 
+def managed_coordinated_writes(binary, directory):
+    from triplebit_http import Client
+
+    for bounded in (False, True):
+        dataset = directory / f"managed-write-coordination-{bounded}"
+        subprocess.run([binary, "dataset-create", dataset], check=True)
+        subprocess.run([binary, "dataset-update", dataset, "-"],
+                       input=b"INSERT DATA { <urn:seed> <urn:p> <urn:one> }", check=True)
+        options = dict(dataset=True, workers=1, timeout_ms=220, dataset_disk_reads=True,
+                       dataset_bounded_data_writes=bounded, dataset_coordinate_writes=True)
+        init = (dataset / "HEAD").read_bytes()
+        with serving(binary, dataset, True, **options) as left, serving(binary, dataset, True, **options) as right:
+            a, b = Client(left, timeout=4), Client(right, timeout=4)
+            # With one worker, a read can initialize the native process that
+            # later handles updates. Configuration must survive that reuse.
+            assert b.query("ASK { <urn:seed> <urn:p> <urn:one> }") is True
+            with (dataset / "HTTP-WRITER").open("ab") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                expect_error(lambda: b.update("INSERT DATA { <urn:refused> <urn:p> <urn:one> }"),
+                             504, "write_admission_timeout")
+                assert (dataset / "HEAD").read_bytes() == init
+                assert a.query("ASK { <urn:seed> <urn:p> <urn:one> }") is True
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                one = pool.submit(a.update, "INSERT DATA { <urn:left> <urn:p> <urn:one> }")
+                two = pool.submit(b.update, "INSERT DATA { <urn:right> <urn:p> <urn:one> }")
+                one.result(timeout=4)
+                two.result(timeout=4)
+        image = subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True)
+        assert sorted(image.splitlines()) == [
+            "<urn:left> <urn:p> <urn:one> .", "<urn:right> <urn:p> <urn:one> .",
+            "<urn:seed> <urn:p> <urn:one> .",
+        ]
+    print("Managed HTTP coordinated writes pass shared admission, reads and exact reopen")
+
+
 def managed_disk_read_deadline(binary, directory):
     from triplebit_http import Client
 
@@ -3622,6 +3657,407 @@ def protocol_worker_stage_metrics(binary, directory):
     print("Protocol-worker queue and duration histograms separate staged read and update service time")
 
 
+def recorded_managed_http_write(binary, directory):
+    from triplebit_http.auth import AuthPolicy
+    from socket import create_connection
+    base = directory / "receipts"
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
+    config = directory / "receipts-auth.json"
+    tokens = {role: secrets.token_urlsafe(32) for role in ("write", "read")}
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(value.encode()).hexdigest()}
+        for role, value in tokens.items()]}))
+    config.chmod(0o600)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   auth_policy=AuthPolicy.load(config), timeout_ms=5000)
+    rid = "9" * 32
+    capacity_route = "/v1/write-receipts"
+    route = capacity_route + "/" + rid
+    data = b"INSERT DATA { _:new <urn:received> <urn:once> }"
+
+    def call(url, method, path, body=None, *, role="write", key=None):
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        headers = {} if role is None else {"Authorization": "Bearer " + tokens[role]}
+        if body is not None:
+            headers["Content-Type"] = "application/sparql-update"
+        if key is not None:
+            headers["X-TripleBit-Write-ID"] = key
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            reply = conn.getresponse()
+            payload = reply.read()
+            return reply.status, reply.getheader("Cache-Control"), json.loads(payload) if payload else None
+        finally:
+            conn.close()
+
+    def cli_capacity():
+        return json.loads(subprocess.check_output([binary, "dataset-write-receipts", base], timeout=10))
+
+    anonymous = dict(profile)
+    anonymous.pop("auth_policy")
+    with serving(binary, base, True, **anonymous) as local:
+        r = call(local, "GET", route, role=None)
+        assert r[:2] == (404, "no-store") and r[2]["code"] == "receipt_not_observed"
+        assert call(local, "GET", capacity_route, role=None)[:2] == (404, "no-store")
+    with serving(binary, base, True, dataset=True, auth_policy=profile["auth_policy"]) as disabled:
+        r = call(disabled, "POST", "/v1/sparql", data, key=rid)
+        assert r[0] == 400 and r[2]["code"] == "write_receipts_disabled"
+        assert call(disabled, "GET", capacity_route)[:2] == (404, "no-store")
+    with serving(binary, base, True, **profile) as left, serving(binary, base, True, **profile) as right:
+        assert call(right, "GET", capacity_route, role=None)[:2] == (401, "no-store")
+        assert call(right, "GET", capacity_route, role="read")[:2] == (403, "no-store")
+        assert call(right, "POST", capacity_route)[:2] == (404, "no-store")
+        assert call(right, "HEAD", capacity_route)[:2] == (404, "no-store")
+        for bad in ("?", "?scope=all"):
+            invalid = call(right, "GET", capacity_route + bad)
+            assert invalid[:2] == (400, "no-store") and invalid[2]["code"] == "receipt_usage_request"
+        assert call(right, "GET", capacity_route, b"unexpected body")[:2] == (400, "no-store")
+        empty = cli_capacity()
+        assert (empty["used"], empty["limit"], empty["remaining"]) == (0, 1024, 1024)
+        assert call(right, "GET", capacity_route) == (200, "no-store", empty)
+        assert call(right, "GET", route, role=None)[:2] == (401, "no-store")
+        assert call(right, "GET", route, role="read")[:2] == (403, "no-store")
+        assert call(right, "GET", route)[2]["code"] == "receipt_not_observed"
+        # Use a loopback-only synthetic request. Hold admission before HEAD
+        # opens, wait for native coordination ownership, then drop the reply.
+        port = urlsplit(left).port
+        with (base / "WRITERS").open("rb") as hold:
+            fcntl.flock(hold, fcntl.LOCK_EX)
+            sock = create_connection(("127.0.0.1", port), timeout=4)
+            try:
+                head = (f"POST /v1/sparql HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                        f"Authorization: Bearer {tokens['write']}\r\n"
+                        f"Content-Type: application/sparql-update\r\nContent-Length: {len(data)}\r\n"
+                        f"X-TripleBit-Write-ID: {rid}\r\n\r\n")
+                sock.sendall(head.encode() + data)
+                gate = base / "HTTP-WRITER"
+                deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        with gate.open("rb") as observe:
+                            fcntl.flock(observe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        break
+                    except FileNotFoundError:
+                        pass
+                    assert time.monotonic() < deadline, "native update never reached admission"
+                    time.sleep(.01)
+                status, cache, body = call(right, "GET", route)
+                assert (status, cache, body["code"]) == (404, "no-store", "receipt_not_observed")
+            finally:
+                sock.close()
+                fcntl.flock(hold, fcntl.LOCK_UN)
+        deadline = time.monotonic() + 4
+        while True:
+            status, cache, body = call(right, "GET", route)
+            if status == 200:
+                assert cache == "no-store" and body["status"] == "committed" and body["inserted"] == 1
+                break
+            assert status == 404 and cache == "no-store" and time.monotonic() < deadline
+            time.sleep(.01)
+        catalog = (base / "HEAD").read_bytes()
+        assert call(right, "POST", "/v1/sparql", data, key=rid) == (204, "no-store", None)
+        mismatch = call(right, "POST", "/v1/sparql", data + b" ", key=rid)
+        assert mismatch[0] == 409 and mismatch[2]["code"] == "write_request_mismatch"
+        booked = cli_capacity()
+        assert booked["used"] == 1 and booked["version"] == body["committed_version"]
+        assert call(left, "GET", capacity_route) == call(right, "GET", capacity_route) == (200, "no-store", booked)
+        assert (base / "HEAD").read_bytes() == catalog
+    with serving(binary, base, True, **profile) as reopened:
+        assert call(reopened, "GET", route)[2] == body
+        assert call(reopened, "GET", capacity_route) == (200, "no-store", booked)
+        exact = subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10)
+        assert len(exact.splitlines()) == 1 and "<urn:received> <urn:once>" in exact
+        with redirect_stderr(StringIO()):
+            for i in range(1023):
+                fill = call(reopened, "POST", "/v1/sparql", b"PREFIX ex: <urn:example:> # no operations",
+                            key=f"{i:032x}")
+                assert fill == (204, "no-store", None), (i, fill)
+        full = (base / "HEAD").read_bytes()
+        usage = cli_capacity()
+        assert call(reopened, "GET", capacity_route) == (200, "no-store", usage)
+        assert (usage["used"], usage["limit"], usage["remaining"]) == (1024, 1024, 0)
+        assert call(reopened, "POST", "/v1/sparql", data, key=rid) == (204, "no-store", None)
+        assert call(reopened, "POST", "/v1/sparql", data + b" ", key=rid)[2]["code"] == "write_request_mismatch"
+        fresh = "f" * 32
+        rejected = call(reopened, "POST", "/v1/sparql", b"INSERT DATA { <urn:unexpected> <urn:p> <urn:o> }",
+                        key=fresh)
+        assert rejected[:2] == (507, "no-store") and rejected[2]["code"] == "write_receipt_capacity"
+        assert call(reopened, "GET", "/v1/write-receipts/" + fresh)[2]["code"] == "receipt_not_observed"
+        assert (base / "HEAD").read_bytes() == full
+    assert subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10) == exact
+    print("HTTP write receipts: lost reply, exact reopen, write authorization, no-store, replay and full capacity verified")
+
+
+def scoped_receipt_monitor(binary, directory):
+    from triplebit_http import Client, WriteReceiptUsage
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+
+    root = (directory / "scoped-receipt-monitor").resolve()
+    root.mkdir(mode=0o700)
+    base, config, logfile = (root / name for name in ("dataset", "policy.json", "audit.jsonl"))
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
+    roles = ("receipt_monitor", "read", "write", "operator")
+    tokens = {role: secrets.token_urlsafe(32) for role in roles}
+    entries = {role: {"role": role, "principal_id": role + "-fixture",
+                      "sha256": hashlib.sha256(tokens[role].encode()).hexdigest()} for role in roles}
+
+    def load(version, rows):
+        config.write_text(json.dumps({"version": version, "tokens": rows}), encoding="utf-8")
+        config.chmod(0o600)
+        return AuthPolicy.load(config)
+
+    def bad(version, rows):
+        try:
+            load(version, rows)
+        except ValueError:
+            return
+        raise AssertionError("policy accepted a forbidden monitor role or duplicate verifier")
+
+    monitor = entries["receipt_monitor"]
+    bad(1, [{k: v for k, v in monitor.items() if k != "principal_id"}])
+    for version in (3, 4, 5):
+        bad(version, [dict(monitor, graph_iri="urn:test")])
+    for role in roles[1:]:
+        same = dict(entries[role], sha256=monitor["sha256"])
+        bad(2, [monitor, same])
+        bad(2, [same, monitor])
+    policy = load(2, list(entries.values()))
+    usage = "/v1/write-receipts"
+    key = "e" * 32
+    body = b"INSERT DATA { _:onlyonce <urn:monitor_fixture> <urn:once> }"
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+
+    def call(url, path, *, method="GET", role="receipt_monitor", body=None, headers=None):
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        request_headers = {"Authorization": "Bearer " + tokens[role]}
+        request_headers.update(headers or {})
+        try:
+            conn.request(method, path, body=body, headers=request_headers)
+            reply = conn.getresponse()
+            raw = reply.read()
+            return reply.status, reply.getheader("Cache-Control"), raw
+        finally:
+            conn.close()
+
+    with AuthorizationAudit(logfile, version=2) as audit:
+        with serving(binary, base, True, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+            assert call(url, usage)[:2] == (404, "no-store")
+        with serving(binary, base, True, **profile, auth_policy=policy, auth_audit=audit) as url:
+            assert call(url, "/v1/live")[0] == 200
+            empty = call(url, usage)
+            assert empty[:2] == (200, "no-store")
+            assert json.loads(empty[2])["remaining"] == 1024
+            assert call(url, usage, headers={"Content-Length": "0"}) == empty
+            monitor = Client(url, token=tokens["receipt_monitor"])
+            initial = json.loads(empty[2])
+            assert monitor.write_receipt_usage() == WriteReceiptUsage(**initial)
+            expect_error(lambda: Client(url, token=tokens["read"]).write_receipt_usage(),
+                         403, "forbidden")
+            head = (base / "HEAD").read_bytes()
+            subprocess.run([binary, "dataset-write-receipt-limit", base, "4096"], check=True,
+                           capture_output=True, timeout=15)
+            expanded = monitor.write_receipt_usage()
+            assert (expanded.used, expanded.limit, expanded.remaining) == (0, 4096, 4096)
+            assert expanded.version != initial["version"] and (base / "HEAD").read_bytes() != head
+            expanded_head = (base / "HEAD").read_bytes()
+            assert monitor.write_receipt_usage() == expanded
+            assert (base / "HEAD").read_bytes() == expanded_head
+            subprocess.run([binary, "dataset-write-receipt-limit", base, "1024"], check=True,
+                           capture_output=True, timeout=15)
+            assert monitor.write_receipt_usage().limit == 1024
+            for role in ("read", "operator"):
+                assert call(url, usage, role=role)[0] == 403
+            for target in (usage + "?", usage + "/", usage + "/" + key,
+                           "//" + usage.lstrip("/"), url + usage,
+                           "/v1/sparql?query=ASK%20%7B%7D", "/v1/data", "/v1/graphs",
+                           "/v1/metrics", "/v1/ready", "/v1/queries", "/workbench"):
+                assert call(url, target)[:2] == (403, "no-store"), target
+            for headers in ({"Transfer-Encoding": "chunked"}, {"Expect": "unexpected"}):
+                assert call(url, usage, headers=headers)[:2] == (403, "no-store")
+            assert call(url, usage, body=b"invalid")[:2] == (403, "no-store")
+            assert call(url, usage, method="HEAD")[:2] == (404, "no-store")
+            mutation = {"Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": key}
+            assert call(url, "/v1/sparql", method="POST", body=body, headers=mutation)[0] == 403
+            assert json.loads(call(url, usage)[2])["used"] == 0
+            assert call(url, "/v1/sparql", method="POST", role="write", body=body, headers=mutation)[0] == 204
+            assert json.loads(call(url, usage)[2])["used"] == 1
+            snapshot = monitor.write_receipt_usage()
+            assert (snapshot.used, snapshot.remaining) == (1, 1023)
+            assert json.loads(call(url, usage + "/" + key, role="write")[2])["request_id"] == key
+
+    audit_text = logfile.read_text()
+    assert not any(value in audit_text for value in (*tokens.values(), key, "urn:monitor_fixture"))
+    events = [entry for entry in map(json.loads, audit_text.splitlines()) if entry["role"] == "receipt_monitor"]
+    assert {entry["decision"] for entry in events} == {"allow", "deny"}
+    assert all(entry["action"] == "receipt_usage" and entry["principal_id"] == "receipt_monitor-fixture"
+               for entry in events)
+    print("Receipt monitor: exact capacity-only access, duplicate verifier rejection, safe audit")
+
+
+def write_receipt_usage_cli(binary, directory):
+    base = directory / "usage-source"
+    restored = directory / "usage-restored"
+    archive = directory / "usage-archive"
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+    def run(*args):
+        return subprocess.check_output([binary, *args], text=True, timeout=15)
+    def usage(path, used):
+        snapshot = (path / "HEAD").read_bytes()
+        version = json.loads(run("dataset-verify", path, "--with-version"))["version"]
+        actual = json.loads(run("dataset-write-receipts", path))
+        assert actual == dict(version=version, used=used, limit=1024, remaining=1024-used)
+        assert (path / "HEAD").read_bytes() == snapshot
+        return actual
+    for bad in ([], [base, "--extra"], [directory / "absent"]):
+        result = subprocess.run([binary, "dataset-write-receipts", *bad], capture_output=True, timeout=10)
+        assert result.returncode != 0 and not result.stdout
+    run("dataset-create", base)
+    empty = usage(base, 0)
+    rid = "6" * 32
+    def lookup(path, key):
+        return json.loads(run("dataset-write-receipt", path, key))
+    assert lookup(base, rid) == dict(status="not_observed", request_id=rid)
+    for args in ([base], [base, "F" * 32], [base, "../receipt"], [base, rid, "--extra"]):
+        result = subprocess.run([binary, "dataset-write-receipt", *args], capture_output=True, timeout=10)
+        assert result.returncode != 0 and not result.stdout
+    noop = "PREFIX ex: <urn:example:> # no operations"
+    from triplebit_http import Client
+    with serving(binary, base, True, **profile) as url:
+        client = Client(url)
+        client.update_recorded(noop, request_id=rid)
+        booked = usage(base, 1)
+        assert booked["version"] != empty["version"]
+        receipt = lookup(base, rid)
+        assert receipt == dict(status="committed", request_id=rid, previous_version=empty["version"],
+                               committed_version=booked["version"], inserted=0, deleted=0)
+        http_receipt = client.write_receipt(rid)
+        assert http_receipt and vars(http_receipt) == {k: v for k, v in receipt.items() if k != "status"}
+        client.update_recorded(noop, request_id=rid)
+        assert usage(base, 1) == booked
+    assert usage(base, 1) == booked
+    run("dataset-backup", base, archive)
+    run("dataset-restore", archive, restored)
+    usage(restored, 1)
+    assert lookup(base, rid) == lookup(restored, rid) == receipt
+    assert lookup(restored, "e" * 32) == dict(status="not_observed", request_id="e" * 32)
+    print("Receipt CLI usage and lookup: empty, no-op, replay, reopened, restored and invalid arguments verified")
+
+
+def recorded_write_python_sdk(binary, directory):
+    from triplebit_http import Client, ServiceError, WriteOutcomeUnknown, WriteReceipt
+    base = directory / "sdk-receipts"
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+    key = "d" * 32
+    data = "INSERT DATA { _:sdk <urn:sdk-receipt> <urn:once> }"
+    with serving(binary, base, True, dataset=True) as url:
+        expect_error(lambda: Client(url).write_receipt(key), 404, "not_found")
+    with serving(binary, base, True, **profile) as url:
+        client = Client(url)
+        assert client.write_receipt(key) is None
+        # Complete a real loopback request, then simulate transport losing
+        # its response before the SDK sees any status or body.
+        from urllib.request import build_opener as actual_opener
+
+        count = 0
+
+        class DropReply:
+            def __init__(self, opener):
+                self.opener = opener
+
+            def open(self, *args, **kwargs):
+                nonlocal count
+                count += 1
+                with self.opener.open(*args, **kwargs) as reply:
+                    assert reply.status == 204
+                    raise TimeoutError("test client did not see the reply")
+
+        with patch("triplebit_http.client.build_opener", side_effect=lambda *args: DropReply(actual_opener(*args))):
+            try:
+                client.update_recorded(data, request_id=key)
+            except WriteOutcomeUnknown as problem:
+                assert problem.request_id == key and problem.cause_code == "transport_error"
+            else:
+                raise AssertionError("SDK guessed the outcome after losing its response")
+        assert count == 1, "SDK must not retry an uncertain POST"
+        receipt = client.write_receipt(key)
+        assert isinstance(receipt, WriteReceipt)
+        assert receipt.request_id == key and receipt.inserted == 1 and receipt.deleted == 0
+        catalog = (base / "HEAD").read_bytes()
+        client.update_recorded(data, request_id=key)
+        assert (base / "HEAD").read_bytes() == catalog and client.write_receipt(key) == receipt
+        expect_error(lambda: client.update_recorded(data + " ", request_id=key), 409, "write_request_mismatch")
+        for bad in ["D" * 32, "../x", "9" * 33, None]:
+            with patch.object(client, "_request") as sender:
+                for action in (lambda: client.write_receipt(bad), lambda: client.update_recorded(data, request_id=bad)):
+                    try:
+                        action()
+                    except ValueError:
+                        pass
+                    else:
+                        raise AssertionError("invalid write IDs must be rejected locally")
+                sender.assert_not_called()
+        for fake in [
+            dict(receipt.__dict__, status="committed", request_id="e" * 32),
+            dict(receipt.__dict__, status="committed", inserted=True),
+            dict(receipt.__dict__, status="committed", previous_version=receipt.committed_version),
+        ]:
+            with patch.object(client, "_request", return_value=("application/json", json.dumps(fake))):
+                expect_error(lambda: client.write_receipt(key), 200, "response_format")
+        with patch.object(client, "_request", side_effect=ServiceError(500, "engine_error", "lost result")) as sender:
+            try:
+                client.update_recorded(data, request_id=key)
+            except WriteOutcomeUnknown as problem:
+                assert (problem.status, problem.request_id, problem.cause_code) == (500, key, "engine_error")
+            else:
+                raise AssertionError("engine error after dispatch can hide a commit")
+            sender.assert_called_once()
+        with patch.object(client, "_request", side_effect=ServiceError(504, "write_admission_timeout", "not started")) as sender:
+            expect_error(lambda: client.update_recorded(data, request_id=key), 504, "write_admission_timeout")
+            sender.assert_called_once()
+    with serving(binary, base, True, **profile) as url:
+        assert Client(url).write_receipt(key) == receipt
+        exact = subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10)
+        assert len(exact.splitlines()) == 1 and "<urn:sdk-receipt> <urn:once>" in exact
+    print("Python SDK write receipts: uncertain outcome with ID, no auto retry, typed lookup and exact reopen verified")
+
+
+def receipt_usage_python_sdk():
+    from triplebit_http import Client, ServiceError, WriteReceiptUsage
+
+    client = Client("http://127.0.0.1:8080")
+    good = dict(version="1-2", used=1025, limit=1024, remaining=0)
+    with patch.object(client, "_request", return_value=("application/json", json.dumps(good))) as send:
+        assert client.write_receipt_usage() == WriteReceiptUsage(**good)
+        request = send.call_args.args[0]
+        assert request.get_method() == "GET" and request.data is None
+        assert request.full_url == "http://127.0.0.1:8080/v1/write-receipts"
+        assert request.get_header("Cache-control") == "no-cache"
+        assert send.call_args.kwargs["local_receipt"] and send.call_args.kwargs["maximum"] == 4096
+    for fake in [[], dict(good, version="not-version"), dict(good, used=True),
+                 dict(good, limit=0), dict(good, used=-1), dict(good, used=1 << 64),
+                 dict(good, remaining=1), dict(good, remaining=0.0)]:
+        with patch.object(client, "_request", return_value=("application/json", json.dumps(fake))):
+            expect_error(client.write_receipt_usage, 200, "response_format")
+    with patch.object(client, "_request", return_value=("text/plain", json.dumps(good))):
+        expect_error(client.write_receipt_usage, 200, "response_format")
+    with patch.object(client, "_request", side_effect=ServiceError(404, "not_found", "disabled")):
+        expect_error(client.write_receipt_usage, 404, "not_found")
+    for url in ["http://localhost:8080", "https://127.0.0.1:8080", "http://127.0.0.1:8080/path"]:
+        other = Client(url)
+        with patch.object(other, "_request") as send:
+            try:
+                other.write_receipt_usage()
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("receipt usage should only use numeric loopback")
+            send.assert_not_called()
+    print("Python SDK receipt usage: typed snapshot, quota reset, strict validation, and local-only policy")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -3629,6 +4065,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     check_busy_retry_policy()
+    receipt_usage_python_sdk()
     sdk_loopback_credentials()
     with tempfile.TemporaryDirectory() as temp:
         check_numeric_loopback(args.binary.resolve(), Path(temp))
@@ -3656,6 +4093,11 @@ if __name__ == "__main__":
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_write_admission_deadline(args.binary.resolve(), Path(temp))
+        managed_coordinated_writes(args.binary.resolve(), Path(temp))
+        recorded_managed_http_write(args.binary.resolve(), Path(temp))
+        scoped_receipt_monitor(args.binary.resolve(), Path(temp))
+        write_receipt_usage_cli(args.binary.resolve(), Path(temp))
+        recorded_write_python_sdk(args.binary.resolve(), Path(temp))
         managed_disk_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))

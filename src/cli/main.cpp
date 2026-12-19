@@ -41,6 +41,9 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
+        << "  triplebit dataset-write-receipts <dataset-dir>\n"
+        << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
+        << "  triplebit dataset-write-receipt <dataset-dir> <request-id>\n"
         << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
@@ -679,6 +682,30 @@ void json_string(std::ostream& out, std::string_view value) {
         }
     }
     out.put('"');
+}
+
+void json_write_receipt_usage(std::ostream& out, const triplebit::DatasetStore::WriteReceiptUsage& usage) {
+    out << "{\"version\":";
+    json_string(out, usage.version);
+    out << ",\"used\":" << usage.used << ",\"limit\":" << usage.limit
+        << ",\"remaining\":" << (usage.used < usage.limit ? usage.limit - usage.used : 0) << '}';
+}
+
+void json_write_receipt(std::ostream& out, std::string_view request_id,
+                        const std::optional<triplebit::DatasetStore::RecordedWrite>& receipt) {
+    out << "{\"status\":";
+    json_string(out, receipt ? "committed" : "not_observed");
+    out << ",\"request_id\":";
+    json_string(out, request_id);
+    if (receipt) {
+        out << ",\"previous_version\":";
+        json_string(out, receipt->previous_version);
+        out << ",\"committed_version\":";
+        json_string(out, receipt->committed_version);
+        out << ",\"inserted\":" << receipt->changes.inserted
+            << ",\"deleted\":" << receipt->changes.deleted;
+    }
+    out << '}';
 }
 
 void json_graph_name(std::ostream& out, std::string_view name) {
@@ -1523,9 +1550,11 @@ bool can_scope_default_read(const triplebit::Query& query) {
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
                      bool bounded_data_writes = false,
                      std::optional<std::string_view> expected_version = {},
-                     bool scope_default_reads = false) {
+                     bool scope_default_reads = false, bool coordinate_writes = false, bool write_receipts = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
-    if (expected_version && (!managed || bounded_data_writes || !options.graph_workspace))
+    if (write_receipts && (!managed || !coordinate_writes || bounded_data_writes || expected_version))
+        throw std::invalid_argument("write receipts require coordinated ordinary managed updates");
+    if (expected_version && (!managed || bounded_data_writes || coordinate_writes || !options.graph_workspace))
         throw std::invalid_argument("fixed catalog version requires read-only managed disk queries");
     if (scope_default_reads && (!managed || !options.graph_workspace || expected_version))
         throw std::invalid_argument("default graph read scoping requires managed disk reads without a fixed catalog");
@@ -1533,27 +1562,61 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
-        if (header.size() < 3 || header[1] != ' ' || std::string_view("QUDW").find(header[0]) == std::string_view::npos)
+        if (header.size() < 3 || header[1] != ' ' || std::string_view(write_receipts ? "QUDWRKS" : "QUDW").find(header[0]) == std::string_view::npos)
             throw std::runtime_error("invalid worker frame");
         const auto length = std::string_view(header).substr(2);
-        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024, "invalid worker request size");
+        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024 + (header[0] == 'R' ? 96 : 0), "invalid worker request size");
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), body.size())) throw std::runtime_error("truncated worker frame");
         try {
-            std::istringstream request(std::move(body));
             std::string output;
+            if (header[0] == 'R' && body.size() <= 96)
+                throw std::invalid_argument("invalid recorded write frame");
+            const auto key = header[0] == 'R' ? body.substr(0, 32) : std::string{};
+            const auto digest = header[0] == 'R' ? body.substr(32, 64) : std::string{};
+            std::istringstream request(header[0] == 'R' ? body.substr(96) : std::move(body));
             ProtocolResult result{"-", 0, 0};
             if (expected_version && header[0] != 'Q')
                 throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
-            if (header[0] == 'U' || header[0] == 'W') {
+            if (header[0] == 'K') {
+                const auto receipt = triplebit::DatasetStore::recorded_write(path, request.str());
+                if (!receipt) throw std::runtime_error("write receipt not observed");
+                std::ostringstream json;
+                json_write_receipt(json, request.str(), receipt);
+                result.media = "application/json";
+                output = std::move(json).str();
+            } else if (header[0] == 'S') {
+                if (size != 0) throw std::invalid_argument("receipt usage frame must be empty");
+                std::ostringstream json;
+                json_write_receipt_usage(json, triplebit::DatasetStore::write_receipt_usage(path));
+                result.media = "application/json";
+                output = std::move(json).str();
+            } else if (header[0] == 'R') {
+                const auto already_recorded = [&] {
+                    const auto saved = triplebit::DatasetStore::recorded_write(path, key);
+                    if (saved && saved->digest != digest)
+                        throw std::invalid_argument("write request ID is already bound to a different digest");
+                    return saved.has_value();
+                };
+                if (!already_recorded()) {
+                    auto tx = triplebit::DatasetStore::begin(path, options.timeout, coordinate_writes);
+                    // Another service may have published while this update was
+                    // waiting for the coordinator. Recheck before executing it.
+                    if (!already_recorded()) {
+                        tx.apply_sparql(request);
+                        tx.commit_recorded(key, digest);
+                    }
+                }
+            } else if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
                 if (managed && bounded_data_writes && !scoped) {
-                    triplebit::DatasetStore::update_preferring_disk_data(path, request, options.memory, options.timeout);
+                    triplebit::DatasetStore::update_preferring_disk_data(path, request, options.memory,
+                                                                       options.timeout, coordinate_writes);
                 } else if (managed) {
                     std::optional<ProtocolDataset> selection;
                     if (scoped) selection.emplace(request);
-                    auto tx = triplebit::DatasetStore::begin(path, options.timeout);
+                    auto tx = triplebit::DatasetStore::begin(path, options.timeout, coordinate_writes);
                     if (selection) tx.apply_protocol_update(request, selection->defaults, selection->named);
                     else tx.apply_sparql(request);
                     tx.commit();
@@ -1647,6 +1710,12 @@ int main(int argc, char** argv) {
             const bool bounded_data_writes = managed && argc > 3 &&
                 std::string_view(argv[3]) == "--bounded-data-writes";
             int first = bounded_data_writes ? 4 : 3;
+            const bool coordinate_writes = managed && argc > first &&
+                std::string_view(argv[first]) == "--coordinate-writes";
+            if (coordinate_writes) ++first;
+            const bool write_receipts = managed && argc > first &&
+                std::string_view(argv[first]) == "--write-receipts";
+            if (write_receipts) ++first;
             std::optional<std::string_view> expected;
             if (managed && argc > first && std::string_view(argv[first]) == "--expect-version") {
                 if (argc <= first + 1 || !*argv[first + 1] ||
@@ -1661,7 +1730,7 @@ int main(int argc, char** argv) {
             if (scope_default_reads) ++first;
             protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
                                                    MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes, expected, scope_default_reads);
+                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {
@@ -1802,6 +1871,22 @@ int main(int argc, char** argv) {
                 result << ",\"predicates\":" << predicates;
                 std::cout << result.str() << "}\n";
             }
+        } else if (command == "dataset-write-receipt") {
+            if (argc != 4) throw std::invalid_argument("expected dataset-write-receipt <dataset-dir> <request-id>");
+            const auto receipt = triplebit::DatasetStore::recorded_write(argv[2], argv[3]);
+            json_write_receipt(std::cout, argv[3], receipt);
+            std::cout << '\n';
+        } else if (command == "dataset-write-receipt-limit") {
+            if (argc != 4) throw std::invalid_argument("expected dataset-write-receipt-limit <dataset-dir> <1024|4096>");
+            const std::string_view limit(argv[3]);
+            if (limit != "1024" && limit != "4096") throw std::invalid_argument("write receipt limit must be 1024 or 4096");
+            json_write_receipt_usage(std::cout, triplebit::DatasetStore::set_write_receipt_limit(
+                argv[2], limit == "4096" ? 4096 : 1024));
+            std::cout << '\n';
+        } else if (command == "dataset-write-receipts") {
+            if (argc != 3) throw std::invalid_argument("expected dataset-write-receipts <dataset-dir>");
+            json_write_receipt_usage(std::cout, triplebit::DatasetStore::write_receipt_usage(argv[2]));
+            std::cout << '\n';
         } else if (command == "dataset-verify" && argc >= 3) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::verify(argv[2]);

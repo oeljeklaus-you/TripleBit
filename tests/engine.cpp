@@ -1927,6 +1927,144 @@ void managed_graph_edit_commit_receipt() {
     std::cout << "Guarded graph edit receipts keep each transaction's own committed catalog version\n";
 }
 
+void managed_durable_write_receipt() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    DatasetStore::create(root, Dataset(Store{}));
+    const std::string id(32, 'a'), noop_id(32, 'b'), normal_id(32, 'c'), digest(64, 'd'), other(64, 'e');
+    const auto initial = DatasetStore::committed_version(root);
+    const auto initial_head = read(root / "HEAD");
+    require(initial_head.starts_with("TBDSET03") && !DatasetStore::recorded_write(root, id),
+            "unrecorded request preserves old catalog format");
+    auto submit = [&](const std::string& request_id, const std::string& fingerprint = std::string(64, 'd')) {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream request("INSERT DATA { _:b <urn:property> <urn:value> }");
+        tx.apply_sparql(request);
+        return tx.commit_recorded(request_id, fingerprint);
+    };
+    const auto data = parse("SELECT ?s WHERE { ?s <urn:property> <urn:value> }");
+    const auto count_data = [&](const auto& path) {
+        std::size_t rows = 0;
+        DatasetStore::open(path).select(data, [&](const auto&) { ++rows; });
+        return rows;
+    };
+    crash_at(RecoveryStage::DatasetBeforePublish, [&] { submit(id); });
+    require(read(root / "HEAD") == initial_head && !DatasetStore::recorded_write(root, id) &&
+            count_data(root) == 0, "no receipt or data before HEAD publish");
+    crash_at(RecoveryStage::DatasetPublished, [&] { submit(id); });
+    const auto stored = DatasetStore::recorded_write(root, id);
+    require(stored && stored->digest == digest && stored->previous_version == initial &&
+            stored->committed_version == DatasetStore::committed_version(root) && stored->changes.inserted == 1 &&
+            count_data(root) == 1, "lost response is queryable after restart");
+    const auto first_head = read(root / "HEAD");
+    require(first_head.starts_with("TBDSET05"), "incompatible readers can reject the opt-in format");
+    require(submit(id).committed_version == stored->committed_version && read(root / "HEAD") == first_head &&
+            count_data(root) == 1, "same digest never replays a blank-node write");
+    require_error<std::invalid_argument>([&] { submit(id, other); }, "changed digest rejects duplicate key");
+    require(read(root / "HEAD") == first_head, "digest mismatch does not publish");
+    auto noop = DatasetStore::begin(root);
+    const auto noop_receipt = noop.commit_recorded(noop_id, digest);
+    require(noop_receipt.changes.inserted == 0 && noop_receipt.changes.deleted == 0 &&
+            noop_receipt.previous_version != noop_receipt.committed_version &&
+            DatasetStore::recorded_write(root, noop_id).has_value(), "no-op success still publishes its receipt");
+    auto stale = DatasetStore::begin(root);
+    auto unrecorded = DatasetStore::begin(root);
+    std::istringstream input("INSERT DATA { <urn:plain> <urn:tag> <urn:x> }");
+    unrecorded.apply_sparql(input);
+    unrecorded.commit();
+    require_error([&] { stale.commit_recorded(normal_id, digest); }, "stale new ID cannot publish");
+    require(!DatasetStore::recorded_write(root, normal_id), "stale write left no receipt");
+    DatasetStore::checkpoint(root);
+    DatasetStore::vacuum(root);
+    const auto backup = temp.path / "backup", restored = temp.path / "restored";
+    DatasetStore::backup(root, backup);
+    DatasetStore::restore(backup, restored);
+    for (const auto& path : {root, restored}) {
+        const auto r = DatasetStore::recorded_write(path, id);
+        require(r && r->committed_version == stored->committed_version && r->changes.inserted == 1 &&
+                count_data(path) == 1 && DatasetStore::open(path).ask(
+                    parse("ASK { <urn:plain> <urn:tag> <urn:x> }")), "maintenance and restore preserve receipts and RDF");
+    }
+    std::cout << "Managed durable write receipts co-publish with graph data and survive copy/reopen\n";
+}
+
+void managed_paged_receipt_roundtrip() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset", backup = temp.path / "archive", restored = temp.path / "restored";
+    DatasetStore::create(root, Dataset(Store{}));
+    const std::string digest(64, 'd');
+    const auto key = [](unsigned value) {
+        constexpr std::string_view hex = "0123456789abcdef";
+        auto id = std::string(32, '0');
+        id[30] = hex[(value >> 4) & 15];
+        id[31] = hex[value & 15];
+        return id;
+    };
+    const auto submit_noop = [&](const auto& directory, unsigned n) {
+        auto tx = DatasetStore::begin(directory);
+        return tx.commit_recorded(key(n), digest);
+    };
+    const auto pages = [](const auto& directory) {
+        std::set<std::filesystem::path> result;
+        for (const auto& entry : std::filesystem::directory_iterator(directory))
+            if (entry.path().extension() == ".tbp") result.insert(entry.path());
+        return result;
+    };
+    std::map<unsigned, std::string> versions;
+    // Fill one page using disjoint, out-of-order IDs, then grow each side.
+    for (unsigned i = 1; i <= 32; ++i) {
+        const auto n = 2 * ((11 * i) % 32) + 2;
+        versions.emplace(n, submit_noop(root, n).committed_version);
+    }
+    DatasetStore::vacuum(root);
+    require(pages(root).size() == 1, "vacuum removes obsolete single-page versions");
+    versions.emplace(65, submit_noop(root, 65).committed_version);
+    require(pages(root).size() == 3, "a full page splits into two new immutable pages");
+    DatasetStore::vacuum(root);
+    const auto split = pages(root);
+    require(split.size() == 2, "vacuum preserves only the two referenced pages");
+    versions.emplace(1, submit_noop(root, 1).committed_version);
+    DatasetStore::vacuum_with_policy(root, DatasetStore::VacuumPolicy::VerifyBeforeExclusiveLocks);
+    const auto grown = pages(root);
+    std::vector<std::filesystem::path> shared;
+    std::set_intersection(split.begin(), split.end(), grown.begin(), grown.end(), std::back_inserter(shared));
+    require(grown.size() == 2 && shared.size() == 1, "growth rewrites only the selected page");
+    require(DatasetStore::write_receipt_usage(root).used == versions.size(), "paged catalog reports receipt total");
+    for (const auto& [n, version] : versions) {
+        const auto receipt = DatasetStore::recorded_write(root, key(n));
+        require(receipt && receipt->committed_version == version, "all committed IDs survive partitioning");
+    }
+    require(!DatasetStore::recorded_write(root, key(3)), "gap within a valid page is an ordinary miss");
+    DatasetStore::backup(root, backup);
+    require(read(backup / "BACKUP").starts_with("TBDBAK03") && pages(backup).empty(),
+            "paged data exports to compatible self-contained archive format");
+    DatasetStore::restore(backup, restored);
+    require(read(restored / "HEAD").starts_with("TBDSET04"), "restore still emits compatible inline receipts");
+    const auto migrated = submit_noop(restored, 66);
+    require(read(restored / "HEAD").starts_with("TBDSET05"), "next recorded write migrates inline receipts");
+    require(DatasetStore::recorded_write(restored, key(65))->committed_version == versions.at(65) &&
+            migrated.previous_version != migrated.committed_version &&
+            DatasetStore::write_receipt_usage(restored).used == versions.size() + 1,
+            "restore and migration preserve prior IDs and append exactly once");
+
+    std::filesystem::remove(shared.front());  // right page (65 lives here)
+    require_error([&] { (void)DatasetStore::recorded_write(root, key(65)); },
+                  "missing referenced receipt page is not a receipt miss");
+    require_error([&] { (void)DatasetStore::verify(root); }, "verify detects lost receipt page");
+    require_error([&] { (void)DatasetStore::vacuum(root); }, "vacuum fails closed on lost receipt page");
+    const auto broken_backup = temp.path / "broken";
+    require_error([&] { (void)DatasetStore::backup(root, broken_backup); }, "backup rejects incomplete receipt catalog");
+    require(!std::filesystem::exists(broken_backup), "incomplete archive not exposed");
+    std::cout << "Managed receipt pages split, share untouched pages, and survive backup/migration; missing pages fail closed\n";
+}
+
 void managed_dataset_transactions() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -6121,6 +6259,8 @@ int main(int argc, char** argv) {
         managed_parallel_graph_edits();
         managed_version_guarded_graph_edits();
         managed_graph_edit_commit_receipt();
+        managed_durable_write_receipt();
+        managed_paged_receipt_roundtrip();
         managed_dataset_sparql_updates();
         managed_protocol_update_scope();
         managed_update_sources();

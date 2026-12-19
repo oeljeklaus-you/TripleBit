@@ -12,6 +12,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
 
@@ -23,6 +24,9 @@ public final class TripleBitClient {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
+    private static final String RECEIPTS = "write-receipts/";
+    private static final Pattern WRITE_ID = Pattern.compile("[0-9a-f]{32}");
+    private static final int RECEIPT_RESPONSE_LIMIT = 8192;
     private final URI base;
     private final Duration timeout;
     private final HttpClient http;
@@ -99,6 +103,96 @@ public final class TripleBitClient {
     /** Execute one SPARQL Update request. A transport failure can occur after commit. */
     public void update(String sparql) throws IOException, InterruptedException {
         post("sparql", "application/sparql-update", sparql, null);
+    }
+
+    /**
+     * Submit one recorded update using a caller-owned, lower-case 32-hex ID.
+     * Keep the ID before calling. If the outcome is uncertain or this thread is
+     * interrupted, look up the same ID rather than submitting with a new ID.
+     */
+    public void updateRecorded(String sparql, String requestId) throws IOException, InterruptedException {
+        validateReceiptTarget(requestId);
+        byte[] payload = Objects.requireNonNull(sparql, "sparql").getBytes(StandardCharsets.UTF_8);
+        if (payload.length == 0 || payload.length > 1024 * 1024) {
+            throw new IllegalArgumentException("Recorded update must contain 1 to 1048576 UTF-8 bytes");
+        }
+        var req = request("sparql")
+                .header("Content-Type", "application/sparql-update")
+                .header("X-TripleBit-Write-ID", requestId)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+        try {
+            receiptBody(req, 204);
+        } catch (ServiceException error) {
+            int status = error.status();
+            String code = error.code();
+            if ("http_error".equals(code) || "redirect_refused".equals(code)
+                    || "response_format".equals(code) || "response_too_large".equals(code)
+                    || (status >= 500 && !(status == 503 && "busy".equals(code))
+                        && !(status == 504 && "write_admission_timeout".equals(code))
+                        && !(status == 507 && "write_receipt_capacity".equals(code)))) {
+                throw new WriteOutcomeUnknownException(requestId, error);
+            }
+            throw error;
+        } catch (IOException error) {
+            throw new WriteOutcomeUnknownException(requestId, error);
+        }
+    }
+
+    /**
+     * Return the committed receipt, or empty if the service has not observed one.
+     * An empty result is not a guarantee that the write failed or will not commit.
+     */
+    public Optional<WriteReceipt> writeReceipt(String requestId) throws IOException, InterruptedException {
+        validateReceiptTarget(requestId);
+        var req = request(RECEIPTS + requestId).header("Accept", "application/json")
+                .header("Cache-Control", "no-cache").GET().build();
+        try {
+            return Optional.of(decode(receiptBody(req, 200), body -> Results.writeReceipt(body, requestId)));
+        } catch (ServiceException error) {
+            if (error.status() == 404 && "receipt_not_observed".equals(error.code())) return Optional.empty();
+            throw error;
+        }
+    }
+
+    private void validateReceiptTarget(String id) {
+        if (id == null || !WRITE_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("Write ID must be 32 lower-case hex digits");
+        }
+        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
+            throw new IllegalArgumentException("Write receipts require http://127.0.0.1 with an explicit port");
+        }
+    }
+
+    private byte[] receiptBody(HttpRequest req, int expectedStatus) throws IOException, InterruptedException {
+        HttpResponse<byte[]> response;
+        try {
+            response = localReadTransport().send(req,
+                    info -> new CatalogBody(info.statusCode(), "Write receipt response", RECEIPT_RESPONSE_LIMIT));
+        } catch (IOException error) {
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException service) throw protectedError(service);
+            }
+            // A transport exception may contain untrusted response material.
+            if (token != null) throw new IOException("Authenticated write receipt request failed");
+            throw error;
+        }
+        int status = response.statusCode();
+        var headers = response.headers();
+        boolean api = "1".equals(headers.firstValue("X-TripleBit-API-Version").orElse(""));
+        boolean json = "application/json".equalsIgnoreCase(
+                headers.firstValue("Content-Type").orElse("").split(";", 2)[0].trim());
+        if (status >= 300 && status < 400) {
+            throw new ServiceException(status, "redirect_refused", "Write receipt requests cannot follow redirects");
+        }
+        if (status >= 400) {
+            if (!api || !json) throw new ServiceException(status, "http_error", "HTTP " + status);
+            throw protectedError(Results.httpError(status, response.body()));
+        }
+        if (!api || status != expectedStatus || (expectedStatus == 200 ? !json : response.body().length != 0)) {
+            throw new ServiceException(status, "response_format", "Unexpected write receipt response");
+        }
+        return response.body();
     }
 
     /** Return the estimated plan from a managed dataset. */
@@ -238,7 +332,8 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/explain", "/v1/graphs", "/v1/neighborhood" -> true;
-            default -> false;
+            default -> path.startsWith("/v1/" + RECEIPTS)
+                    && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };
     }
 

@@ -33,7 +33,11 @@ bool dataset_component(std::string_view name, const std::set<std::string>& graph
     const std::string_view temporary_prefix = ".triplebit-v5-";
     const bool temporary = name.starts_with(temporary_prefix);
     if (name.starts_with("graph-") && name.ends_with(".tb.stats")) name.remove_suffix(6);
-    if (name.starts_with("graph-") && name.ends_with(".tb")) {
+    const bool receipt = name.starts_with("receipt-") && name.ends_with(".tbp");
+    if (receipt) {
+        name.remove_prefix(8);
+        name.remove_suffix(4);
+    } else if (name.starts_with("graph-") && name.ends_with(".tb")) {
         name.remove_prefix(6);
         name.remove_suffix(3);
     } else if (name.starts_with("delta-") && name.ends_with(".txn")) {
@@ -56,6 +60,7 @@ bool dataset_component(std::string_view name, const std::set<std::string>& graph
     if (second == name.npos || !graph_ids.contains(std::string(name.substr(0, second)))) return false;
     name.remove_prefix(second + 1);
     if (temporary) return name != "0" && decimal(name);  // Snapshot generation
+    if (receipt) return name.size() == 64 && name.find_first_not_of("0123456789abcdef") == name.npos;
     // Commit ID (two integers) followed by the graph ordinal.
     for (int i = 0; i < 2; ++i) {
         const auto dash = name.find('-');

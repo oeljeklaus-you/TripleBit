@@ -84,6 +84,24 @@ write role. It does not compact the WAL or change the reader: higher write
 throughput can make the journal grow faster. Measure read latency and
 checkpoint cadence for the intended workload separately.
 
+For two local service processes intentionally sharing a managed dataset,
+`--dataset-coordinate-writes` makes participating SPARQL writers take turns
+**before** opening a transaction. Enable it on every participating service:
+`--dataset --allow-update --dataset-coordinate-writes`. It can be combined
+with bounded DATA writes. It does not grant write permission, coordinate
+other CLI or embedded writers, or support graph-scoped credentials. Those
+other writers still use the existing version and conflict checks. Keep one
+write-enabled service for ordinary deployments; this option is not clustering.
+
+The native worker keeps the coordinator lock until the transaction ends,
+including if the HTTP process disappears while the native worker is still
+running. The coordinator and WAL write-admission locks share one
+`--timeout-ms` budget. It doesn't cover the HTTP queue, the reader/vacuum
+pin, or execution after admission. The service does not replay writes.
+Use the same local filesystem directory with working file locks; never
+remove or replace `HTTP-WRITER` or `WRITERS` while the dataset is in use.
+No format or default behavior changes.
+
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
 bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
 workspace budget covers engine-managed allocations; result spooling,
@@ -850,3 +868,101 @@ malformed responses raise `ServiceError` rather than returning no hits.
 Known HTTP errors (including `stale_evidence` and `query_cancelled`)
 surface unchanged. This uses the same optional `query_id` and
 `Client.cancel()` facilities as regular read requests.
+
+### Experimental write-result lookup
+
+On a disposable loopback managed dataset, run the service with
+`--dataset --allow-update --dataset-coordinate-writes --dataset-write-receipts`.
+
+On the database host, `triplebit dataset-write-receipts <dataset-dir>` reports
+`version`, `used`, `limit`, and `remaining` from one committed catalog. It is a
+read-only check and works without a running service. The counts describe stored
+receipts, not whether any service is configured to accept new ones. A first-time
+recorded no-op consumes one slot; replaying the same request does not.
+
+For a single caller-owned ID, run
+`triplebit dataset-write-receipt <dataset-dir> <request-id>` on the database host,
+including when the service is stopped. It prints JSON with status `committed`
+and the same receipt fields as HTTP, or status `not_observed` and the requested
+ID. Both completed lookups exit successfully; scripts must inspect `status`.
+A miss is not proof of failure and is not permission to submit with a new ID.
+
+An authenticated service using this profile also accepts a bodyless
+`GET /v1/write-receipts` (no trailing slash or selectors). It requires a
+full-dataset write credential or a named version-2 `receipt_monitor` credential.
+It returns the same four aggregate fields as the
+local capacity command, with `Cache-Control: no-store`. It does not expose IDs
+or digests, and is not enabled in the unauthenticated profile or included in the
+public liveness response. A monitor credential cannot read graph data, look up
+individual IDs, access operator endpoints, or submit writes. Use a distinct
+credential; the policy rejects reuse of the same verifier under another role.
+
+The profile is opt-in, incompatible with bounded DATA writes, graph-scoped
+credentials and fixed catalog serving. When using auth configuration, recorded writes and individual receipt lookups
+require full-dataset write capability.
+
+- Send a direct `POST /v1/sparql` with `Content-Type: application/sparql-update`
+  and an `X-TripleBit-Write-ID` header holding 32 lowercase hex characters.
+  Generate a fresh random ID per logical write. Form updates and protocol
+  dataset selectors are not accepted with an ID. The server hashes the update
+  bytes (including its configured base, when present) and never takes a digest
+  from the caller. Success and a matching replay both return 204. Keep the
+  exact request bytes: even different whitespace binds a different digest.
+- `GET /v1/write-receipts/<id>` returns 200 with the original
+  `previous_version`, `committed_version`, `inserted` and `deleted` if
+  observed. A 404 `receipt_not_observed` only means none was observed in
+  that catalog. A request might still be queued or in flight; do not automatically
+  retry based on a miss, timeout, or dropped response. Outcomes are not cached.
+- A changed request under an existing ID returns 409
+  `write_request_mismatch`. After 1,024 unique receipts, a fresh ID returns
+  507 `write_receipt_capacity` without changing the catalog. Existing
+  receipts still work. There is no automatic expiry or eviction.
+  This prototype is not sized for sustained recorded writes.
+
+Recorded commits opt into a catalog format older tools cannot read. Use the
+matching tool version for maintenance/backup/restore; ordinary unrecorded
+datasets keep the existing format. Restored receipts report their original
+version strings, not the current restored catalog version.
+
+Python callers can retain an ID before dispatch and recover a result without
+constructing the wire request:
+
+```python
+from uuid import uuid4
+from triplebit_http import Client, WriteOutcomeUnknown
+
+client = Client("http://127.0.0.1:7878")
+request_id = uuid4().hex  # Store with the operation before calling.
+try:
+    client.update_recorded("INSERT DATA { <urn:s> <urn:p> <urn:o> }",
+                           request_id=request_id)
+except WriteOutcomeUnknown as exc:
+    request_id = exc.request_id  # Keep for outcome lookup, not automatic replay.
+
+receipt = client.write_receipt(request_id)
+if receipt is not None:
+    print(receipt.committed_version, receipt.inserted)
+# None means no receipt was observed, not that the operation failed.
+```
+
+Both methods use an explicit numeric loopback origin and refuse redirects.
+`update_recorded` makes only one POST attempt. A typed pre-admission refusal,
+changed body under the same ID, or a full receipt store remains a `ServiceError`;
+an ambiguous outcome preserves the original ID in `WriteOutcomeUnknown`.
+
+To monitor capacity from Python, use the same local endpoint with a named
+`receipt_monitor` credential rather than sharing a write credential:
+
+```python
+from os import environ
+from triplebit_http import Client
+
+monitor = Client("http://127.0.0.1:7878", token=environ["TRIPLEBIT_RECEIPT_MONITOR_TOKEN"])
+usage = monitor.write_receipt_usage()
+print(usage.version, usage.used, usage.limit, usage.remaining)
+```
+
+This is a read-only snapshot; remaining slots are not reserved. Usage can
+exceed the admission limit after a quota reset or large restore. In that case
+`remaining` is zero, and existing receipts are retained. Treat authorization
+or endpoint errors as monitoring failures, not as an empty receipt store.
