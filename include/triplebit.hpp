@@ -754,6 +754,15 @@ public:
         std::optional<std::string_view> expected_source_version = {});
     static BackupArchiveVerification verify_backup_archive(
         const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
+    struct BackupArchiveReceiptUsage {
+        BackupArchiveVerification archive;
+        std::size_t used;
+        std::size_t restore_limit;
+    };
+    // Verify the whole archive, then report retained receipts and the quota
+    // a fresh restore would use. No data is restored or changed.
+    static BackupArchiveReceiptUsage verify_backup_receipt_usage(
+        const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
     // Match the ID of the same catalog used to restore, before opening graphs.
     static void restore_with_archive_id(const std::filesystem::path& backup,
                                         const std::filesystem::path& destination,

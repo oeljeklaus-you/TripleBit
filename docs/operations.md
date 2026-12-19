@@ -313,6 +313,24 @@ its ID after full validation, but cannot recover its original source
 version. The flags do not change the backup format or legacy command
 output. Bare commands still work, including when no receipt was retained.
 
+#### Check receipt capacity before restoring
+
+Use the opt-in read-only report to see how many write receipts would be
+retained without creating a destination. It still verifies the archive
+and its graph components before printing anything:
+
+```sh
+bin/triplebit dataset-backup-verify backup-001 --with-receipt-usage --expect-archive-id "$archive_id"
+```
+
+The JSON includes `archive_id`, `graphs`, and
+`receipt_usage_after_restore: {"used":1070,"limit":1024,"remaining":0}` in
+an example where the archive contains more receipts than the restore
+default admits. Existing receipts are retained, and remaining is clamped
+to zero. The reported limit is this binary's restore default, not the quota
+that was configured on the source. A receipt-free archive reports zero used.
+Bare verification and the existing archive-ID output are unchanged.
+
 #### Verify the restored catalog from its receipt
 
 With `--with-receipt`, a successful restore prints one JSON object with

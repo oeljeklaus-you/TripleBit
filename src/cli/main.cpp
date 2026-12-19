@@ -63,7 +63,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id|--expect-archive-id <id>]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage]]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
@@ -727,12 +727,6 @@ std::optional<std::string_view> catalog_receipt_options(int argc, char* argv[], 
     if (argc == first + 2 && std::string_view(argv[first]) == "--expect-version" && *argv[first + 1])
         return argv[first + 1];
     throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
-}
-
-std::string_view archive_id_expectation(int argc, char* argv[], int first) {
-    if (argc == first + 2 && std::string_view(argv[first]) == "--expect-archive-id" && *argv[first + 1])
-        return argv[first + 1];
-    throw std::invalid_argument("expected --expect-archive-id and a nonempty backup archive ID");
 }
 
 // Local graph maintenance accepts the same scope and optional pinned version.
@@ -2007,13 +2001,30 @@ int main(int argc, char** argv) {
                 const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
                 std::cout << "verified\t" << count << " graphs\n";
             } else {
-                const auto expected = argc == 4 && std::string_view(argv[3]) == "--with-archive-id"
-                    ? std::optional<std::string_view>{}
-                    : std::optional<std::string_view>{archive_id_expectation(argc, argv, 3)};
-                const auto check = triplebit::DatasetStore::verify_backup_archive(argv[2], expected);
+                bool usage = false, archive_id = false;
+                std::optional<std::string_view> expected;
+                for (int i = 3; i < argc; ++i) {
+                    const std::string_view flag(argv[i]);
+                    if (flag == "--with-archive-id" && !archive_id) archive_id = true;
+                    else if (flag == "--with-receipt-usage" && !usage) usage = true;
+                    else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
+                             !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
+                    else throw std::invalid_argument("invalid dataset-backup-verify option or missing archive ID");
+                }
+                if (archive_id && (expected || usage)) {
+                    throw std::invalid_argument("--with-archive-id cannot be combined with other options");
+                }
+                const auto check = triplebit::DatasetStore::verify_backup_receipt_usage(argv[2], expected);
                 std::cout << "{\"status\":\"verified\",\"archive_id\":";
-                json_string(std::cout, check.archive_id);
-                std::cout << ",\"graphs\":" << check.graphs << "}\n";
+                json_string(std::cout, check.archive.archive_id);
+                std::cout << ",\"graphs\":" << check.archive.graphs;
+                if (usage) {
+                    std::cout << ",\"receipt_usage_after_restore\":{\"used\":" << check.used
+                              << ",\"limit\":" << check.restore_limit
+                              << ",\"remaining\":" << (check.used < check.restore_limit ? check.restore_limit - check.used : 0)
+                              << '}';
+                }
+                std::cout << "}\n";
             }
         } else if (command == "dataset-restore" && argc >= 4) {
             std::optional<std::string_view> expected;

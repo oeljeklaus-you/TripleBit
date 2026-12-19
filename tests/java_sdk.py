@@ -211,10 +211,35 @@ def receipt_usage(binary, work, classpath, sdk):
         for index in range(1070):
             writer.update_recorded("INSERT DATA { <urn:receipt> <urn:test> <urn:value> }",
                                    request_id=f"{index:032x}")
+        verify_archived_receipt_usage(binary, work, dataset, {"used": 1070, "limit": 1024, "remaining": 0})
         reset = limits("dataset-write-receipt-limit", dataset, "1024")
         assert (reset["used"], reset["limit"], reset["remaining"]) == (1070, 1024, 0), reset
         check(endpoint, values(reset))
     print("Java packaged SDK: scoped usage, disabled endpoint and quota reset passed")
+
+
+def verify_archived_receipt_usage(binary, work, dataset, counts):
+    def limits(*args):
+        return json.loads(subprocess.check_output([binary, *args], timeout=15))
+
+    backup = work / "usage-archive"
+    archived = limits("dataset-backup", dataset, backup, "--with-archive-id")
+    before = {p.name: p.read_bytes() for p in backup.iterdir()}
+    assert before["BACKUP"].startswith(b"TBDBAK04")
+    archive_id = archived["archive_id"]
+    summary = limits("dataset-backup-verify", backup, "--with-receipt-usage", "--expect-archive-id", archive_id)
+    assert summary == {"status": "verified", "archive_id": archive_id, "graphs": 1,
+                       "receipt_usage_after_restore": counts}
+    assert {p.name: p.read_bytes() for p in backup.iterdir()} == before
+    restored = work / "restored-usage"
+    subprocess.run([binary, "dataset-restore", backup, restored, "--expect-archive-id", archive_id],
+                   check=True, timeout=15)
+    restored_usage = limits("dataset-write-receipts", restored)
+    assert counts == {key: restored_usage[key] for key in counts}
+    (backup / "BACKUP").write_bytes(before["BACKUP"][:-1])
+    rejected = subprocess.run([binary, "dataset-backup-verify", backup, "--with-receipt-usage"],
+                              capture_output=True, timeout=15)
+    assert rejected.returncode == 1 and not rejected.stdout, rejected
 
 
 def run(binary):

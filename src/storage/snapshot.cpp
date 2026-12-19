@@ -3752,13 +3752,18 @@ std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
 
 DatasetStore::BackupArchiveVerification DatasetStore::verify_backup_archive(
     const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
+    return verify_backup_receipt_usage(backup, expected_archive_id).archive;
+}
+
+DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage(
+    const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id);
     for (const auto& [name, entry] : head.graphs) {
         detail::verified_dataset_graph(root, entry);
     }
     // The ID alone does not verify component integrity.
-    return {std::move(head.id), head.graphs.size()};
+    return {{std::move(head.id), head.graphs.size()}, head.receipt_count(), detail::default_receipt_limit};
 }
 
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {

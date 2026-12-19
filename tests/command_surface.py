@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 
@@ -366,15 +367,74 @@ def checked(binary, root):
     backup_files = {p.name: p.read_bytes() for p in backup.iterdir()}
     siblings = set(root.iterdir())
     assert run("dataset-backup-verify", "backup-data") == "verified\t4 graphs\n"
+    prior_verify = json.loads(run("dataset-backup-verify", "backup-data", "--with-archive-id"))
+    archive_id = prior_verify["archive_id"]
+    expected_usage = {"used": 0, "limit": 1024, "remaining": 1024}
+    checked_archive = {**prior_verify, "receipt_usage_after_restore": expected_usage}
+    assert prior_verify == {"status": "verified", "archive_id": archive_id, "graphs": 4}
+    assert json.loads(run("dataset-backup-verify", "backup-data", "--with-receipt-usage")) == checked_archive
+    assert json.loads(run("dataset-backup-verify", "backup-data", "--expect-archive-id", archive_id,
+                          "--with-receipt-usage")) == checked_archive
+    assert not run("dataset-backup-verify", "backup-data", "--with-receipt-usage",
+                   "--expect-archive-id", "wrong", code=4, error="backup archive ID does not match")
+    assert not run("dataset-backup-verify", "backup-data", "--with-receipt-usage",
+                   "--with-receipt-usage", code=1, error="invalid dataset-backup-verify option")
+    assert not run("dataset-backup-verify", "backup-data", "--expect-archive-id",
+                   "--with-receipt-usage", code=1, error="missing archive ID")
     assert not run("dataset-backup-verify", "data", code=1, error="open dataset head")
     for name in ("BACKUP", next(p.name for p in backup.glob("graph-*.tb"))):
         (backup / name).write_bytes(backup_files[name][:8])
         assert not run("dataset-backup-verify", "backup-data", code=1, error="triplebit:")
+        assert not run("dataset-backup-verify", "backup-data", "--with-receipt-usage",
+                       code=1, error="triplebit:")
         assert (backup / name).read_bytes() == backup_files[name][:8]
         assert not run("dataset-restore", "backup-data", "rejected-restore", code=1, error="triplebit:")
         assert set(root.iterdir()) == siblings
         (backup / name).write_bytes(backup_files[name])
     assert {p.name: p.read_bytes() for p in backup.iterdir()} == backup_files
+    # TBDBAK01 has no header flags, blank-scope metadata, or receipts.
+    # Keep the genuine graph components and catalogue identity from TBDBAK02.
+    current_backup = backup_files["BACKUP"]
+    assert current_backup.startswith(b"TBDBAK02")
+    cursor = 9
+
+    def archive_number():
+        nonlocal cursor
+        value, shift = 0, 0
+        while True:
+            byte = current_backup[cursor]
+            cursor += 1
+            value |= (byte & 127) << shift
+            if byte < 128:
+                return value
+            shift += 7
+
+    def skip_archive_text():
+        nonlocal cursor
+        n = archive_number()
+        cursor += n
+
+    skip_archive_text()
+    count = archive_number()
+    legacy_head = bytearray(b"TBDBAK01" + current_backup[9:cursor])
+    for _ in range(count):
+        start = cursor
+        skip_archive_text()  # graph name
+        skip_archive_text()  # snapshot filename
+        cursor += 24         # snapshot identity
+        legacy_head.extend(current_backup[start:cursor])
+        skip_archive_text()  # blank origin
+        skip_archive_text()  # blank escape
+        assert archive_number() == 0
+        legacy_head.append(0)
+    assert cursor == len(current_backup) - 4
+    legacy_head.extend(struct.pack("<I", zlib.crc32(legacy_head)))
+    legacy_backup = root / "legacy-backup"
+    legacy_backup.mkdir()
+    for name in backup_files:
+        (legacy_backup / name).write_bytes(legacy_head if name == "BACKUP" else backup_files[name])
+    assert json.loads(run("dataset-backup-verify", "legacy-backup", "--with-receipt-usage")) == checked_archive
+
     run("dataset-restore", "backup-data", "restored-data")
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")
