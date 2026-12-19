@@ -1301,6 +1301,24 @@ def checked(binary, root):
     """)
     assert not run(*class_targets, code=1, error="targetClass requires an IRI")
 
+    run("dataset-create", "receipts")
+    head = root / "receipts" / "HEAD"
+    original = head.read_bytes()
+    before = json.loads(run("dataset-write-receipts", "receipts"))
+    assert (before["used"], before["limit"], before["remaining"]) == (0, 1024, 1024)
+    request_id = "0123456789abcdef0123456789abcdef"
+    lookup = json.loads(run("dataset-write-receipt", "receipts", request_id))
+    assert lookup["status"] == "not_observed" and lookup["request_id"] == request_id
+    assert head.read_bytes() == original
+    expanded = json.loads(run("dataset-write-receipt-limit", "receipts", "4096"))
+    assert expanded == json.loads(run("dataset-write-receipts", "receipts"))
+    assert expanded["version"] != before["version"]
+    assert (expanded["used"], expanded["limit"], expanded["remaining"]) == (0, 4096, 4096)
+    assert json.loads(run("dataset-write-receipt-limit", "receipts", "4096")) == expanded
+    reset = json.loads(run("dataset-write-receipt-limit", "receipts", "1024"))
+    assert reset["version"] != expanded["version"] and reset["limit"] == 1024
+    run("dataset-write-receipt-limit", "receipts", "2048", code=1, error="1024 or 4096")
+
     run("dataset-create", "append-surface")
     run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")
     append = ("dataset-append-graph", "append-surface", "urn:append-surface", "--graph-memory-mib", "1")

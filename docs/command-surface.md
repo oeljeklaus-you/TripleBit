@@ -26,6 +26,9 @@ fixture that exercises all the commands below.
 | `transaction` | `triplebit transaction graph.tb changes.txn` | Standalone script: BEGIN, file-backed INSERT/DELETE/SPARQL, COMMIT or ROLLBACK; no SELECT command. |
 | `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. Optional `--timing` emits a JSON phase breakdown. `--pin-inputs` lets the initial attempt prepare up to 64 WAL segments outside the shared lock. |
 | `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
+| `dataset-write-receipts` | `triplebit dataset-write-receipts data` | Read the committed catalog version, used slots, capacity and remaining slots without changing the dataset. |
+| `dataset-write-receipt-limit` | `triplebit dataset-write-receipt-limit data 4096` | Set the receipt capacity to 1024 or 4096 without deleting receipts. [Review compatibility before expanding](receipt-index-experiment.md). |
+| `dataset-write-receipt` | `triplebit dataset-write-receipt data 0123456789abcdef0123456789abcdef` | Look up the committed receipt by ID. A `not_observed` result does not prove the write failed. |
 | `dataset-list` | `triplebit dataset-list data --json --limit 50` | List graph names from the catalog only. Text mode retains the full listing; JSON mode [paginates one version](http.md#managed-graph-catalog), including empty named graphs. |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | Unweighted resource path with original RDF edges; reports search limits separately from unreachable. |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | Bounded one-hop RDF edges from one committed managed view; filter by graph and predicate. Optional `--max-hops` selects versioned breadth-first discovery. |
