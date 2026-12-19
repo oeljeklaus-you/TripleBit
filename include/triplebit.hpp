@@ -777,6 +777,12 @@ public:
     static RestoreReceipt restore_with_receipt(
         const std::filesystem::path& backup, const std::filesystem::path& destination,
         std::optional<std::string_view> expected_archive_id = {});
+    // Require this many free write-receipt slots on the restored catalog.
+    // The same archive catalog is used for the check and the copy. A failed
+    // check does not publish a destination. Zero adds no requirement.
+    static RestoreReceipt restore_with_receipt_headroom(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::size_t minimum_remaining, std::optional<std::string_view> expected_archive_id = {});
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

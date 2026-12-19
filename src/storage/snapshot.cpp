@@ -3235,7 +3235,7 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root,
 
 DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
-    std::optional<std::string_view> expected_input_id) {
+    std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom) {
     const bool restore = operation == DatasetCopy::Restore;
     std::optional<DatasetReaderLock> reader;
     if (!restore) reader.emplace(source);
@@ -3244,6 +3244,14 @@ DatasetCopyResult write_dataset_copy(
     // checks the same immutable archive catalog it will use to read graphs.
     if (!restore && expected_input_id && *expected_input_id != input.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for backup");
+    if (restore && minimum_receipt_headroom != 0) {
+        const auto used = input.receipt_count();
+        const auto remaining = used < default_receipt_limit ? default_receipt_limit - used : 0;
+        if (remaining < minimum_receipt_headroom) {
+            throw std::runtime_error("insufficient write receipt headroom after restore: " +
+                std::to_string(remaining) + " available, " + std::to_string(minimum_receipt_headroom) + " required");
+        }
+    }
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     for (const auto& ref : input.receipt_pages)
         for (auto& row : load_receipt_page(source, input, ref))

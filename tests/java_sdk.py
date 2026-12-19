@@ -231,11 +231,26 @@ def verify_archived_receipt_usage(binary, work, dataset, counts):
     assert summary == {"status": "verified", "archive_id": archive_id, "graphs": 1,
                        "receipt_usage_after_restore": counts}
     assert {p.name: p.read_bytes() for p in backup.iterdir()} == before
+    # Source still has an expanded admission limit. Guarded restore must use
+    # the destination default, without publishing any directory or receipt.
+    denied_restore = work / "guarded-usage"
+    siblings = set(work.iterdir())
+    rejected = subprocess.run([binary, "dataset-restore", backup, denied_restore, "--expect-archive-id", archive_id,
+                               "--require-receipt-headroom", "1", "--with-receipt"],
+                              capture_output=True, timeout=15)
+    assert rejected.returncode == 1 and not rejected.stdout, rejected
+    assert b"0 available, 1 required" in rejected.stderr
+    assert set(work.iterdir()) == siblings and not denied_restore.exists()
     restored = work / "restored-usage"
     subprocess.run([binary, "dataset-restore", backup, restored, "--expect-archive-id", archive_id],
                    check=True, timeout=15)
     restored_usage = limits("dataset-write-receipts", restored)
     assert counts == {key: restored_usage[key] for key in counts}
+    zero_restore = work / "zero-headroom-usage"
+    subprocess.run([binary, "dataset-restore", backup, zero_restore, "--require-receipt-headroom", "0"],
+                   check=True, timeout=15)
+    zero_usage = limits("dataset-write-receipts", zero_restore)
+    assert counts == {key: zero_usage[key] for key in counts}
     (backup / "BACKUP").write_bytes(before["BACKUP"][:-1])
     rejected = subprocess.run([binary, "dataset-backup-verify", backup, "--with-receipt-usage"],
                               capture_output=True, timeout=15)

@@ -389,6 +389,8 @@ def checked(binary, root):
                        code=1, error="triplebit:")
         assert (backup / name).read_bytes() == backup_files[name][:8]
         assert not run("dataset-restore", "backup-data", "rejected-restore", code=1, error="triplebit:")
+        assert not run("dataset-restore", "backup-data", "rejected-restore", "--require-receipt-headroom",
+                       "1", "--with-receipt", code=1, error="triplebit:")
         assert set(root.iterdir()) == siblings
         (backup / name).write_bytes(backup_files[name])
     assert {p.name: p.read_bytes() for p in backup.iterdir()} == backup_files
@@ -435,6 +437,25 @@ def checked(binary, root):
         (legacy_backup / name).write_bytes(legacy_head if name == "BACKUP" else backup_files[name])
     assert json.loads(run("dataset-backup-verify", "legacy-backup", "--with-receipt-usage")) == checked_archive
 
+    guarded = ("dataset-restore", "backup-data", "receipt-guard-restore", "--with-receipt")
+    siblings = set(root.iterdir())
+    assert not run(*guarded, "--require-receipt-headroom", "1025", code=1,
+                   error="1024 available, 1025 required")
+    assert not run(*guarded, "--require-receipt-headroom", "1025", "--expect-archive-id",
+                   "wrong", code=4, error="backup archive ID does not match")
+    for bad in ("-1", "1.5", "18446744073709551616", ""):
+        assert not run(*guarded, "--require-receipt-headroom", bad, code=1,
+                       error="expected a nonnegative receipt headroom")
+    assert not run(*guarded, "--require-receipt-headroom", code=1, error="missing value")
+    assert not run(*guarded, "--require-receipt-headroom", "0", "--require-receipt-headroom", "1",
+                   code=1, error="duplicate")
+    assert set(root.iterdir()) == siblings
+    restored_summary = json.loads(run(*guarded, "--require-receipt-headroom", "1024",
+                                      "--expect-archive-id", archive_id))
+    assert restored_summary == {"status": "restored", "archive_id": archive_id,
+                                "restored_version": restored_summary["restored_version"], "graphs": 4}
+    assert json.loads(run("dataset-write-receipts", "receipt-guard-restore")) == {
+        "version": restored_summary["restored_version"], **expected_usage}
     run("dataset-restore", "backup-data", "restored-data")
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")

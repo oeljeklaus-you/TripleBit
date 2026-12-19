@@ -31,7 +31,8 @@ void publish_directory(const fs::path& staging, const fs::path& target) {
 
 detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& destination,
                                       detail::DatasetCopy operation,
-                                      std::optional<std::string_view> expected_input_id = {}) {
+                                      std::optional<std::string_view> expected_input_id = {},
+                                      std::size_t minimum_receipt_headroom = 0) {
     const auto input = fs::canonical(source);
     auto target = fs::absolute(destination);
     if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
@@ -42,7 +43,7 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
     detail::DatasetCopyResult copied{};
     try {
-        copied = detail::write_dataset_copy(input, staging, operation, expected_input_id);
+        copied = detail::write_dataset_copy(input, staging, operation, expected_input_id, minimum_receipt_headroom);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
         publish_directory(staging, target);
     } catch (...) {
@@ -93,7 +94,14 @@ void DatasetStore::restore_with_archive_id(const std::filesystem::path& backup,
 DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt(
     const std::filesystem::path& backup, const std::filesystem::path& destination,
     std::optional<std::string_view> expected_archive_id) {
-    auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore, expected_archive_id);
+    return restore_with_receipt_headroom(backup, destination, 0, expected_archive_id);
+}
+
+DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt_headroom(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::size_t minimum_remaining, std::optional<std::string_view> expected_archive_id) {
+    auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore,
+                               expected_archive_id, minimum_remaining);
     return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 

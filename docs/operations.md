@@ -331,6 +331,23 @@ to zero. The reported limit is this binary's restore default, not the quota
 that was configured on the source. A receipt-free archive reports zero used.
 Bare verification and the existing archive-ID output are unchanged.
 
+#### Require free receipt slots during restore
+
+If a restored dataset must accept at least a certain number of new recorded
+writes immediately, add a minimum at restore time:
+
+```sh
+bin/triplebit dataset-restore backup-001 data/restored-dataset \
+  --expect-archive-id "$archive_id" --require-receipt-headroom 100 --with-receipt
+```
+
+The guard uses the same archive catalog as the copy, not a separate precheck.
+If the restored catalog would have fewer free slots than requested, the
+command reports the available and required counts, publishes no destination,
+and emits no success receipt. An exact match passes. A zero minimum or an
+omitted flag keeps the original restore behavior; archived receipts are
+never dropped to satisfy the minimum.
+
 #### Verify the restored catalog from its receipt
 
 With `--with-receipt`, a successful restore prints one JSON object with

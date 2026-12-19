@@ -64,7 +64,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage]]\n"
-        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt]\n"
+        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt] [--require-receipt-headroom <N>]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
@@ -277,11 +277,11 @@ void print_row(const triplebit::Store::Row& row) {
     std::cout << '\n';
 }
 
-std::size_t number_option(std::string_view value, std::size_t max, const char* message) {
+std::size_t number_option(std::string_view value, std::size_t max, const char* message, bool allow_zero = false) {
     std::size_t number = 0;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, number);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || number == 0 || number > max) {
+    if (parsed.ec != std::errc{} || parsed.ptr != end || (!allow_zero && number == 0) || number > max) {
         throw std::invalid_argument(message);
     }
     return number;
@@ -2029,15 +2029,19 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-restore" && argc >= 4) {
             std::optional<std::string_view> expected;
             bool with_receipt = false;
+            std::optional<std::size_t> minimum;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view flag(argv[i]);
                 if (flag == "--with-receipt" && !with_receipt) with_receipt = true;
                 else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
                          !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument(
-                    "expected --with-receipt or --expect-archive-id with a nonempty ID, without duplicates");
+                else if (flag == "--require-receipt-headroom" && !minimum && i + 1 < argc) {
+                    minimum = number_option(argv[++i], std::numeric_limits<std::size_t>::max(),
+                                            "expected a nonnegative receipt headroom", true);
+                } else throw std::invalid_argument("invalid dataset-restore option, duplicate, or missing value");
             }
-            const auto receipt = triplebit::DatasetStore::restore_with_receipt(argv[2], argv[3], expected);
+            const auto receipt = triplebit::DatasetStore::restore_with_receipt_headroom(
+                argv[2], argv[3], minimum.value_or(0), expected);
             // Never re-read the destination to construct this receipt: another
             // writer may already have advanced it after durable publication.
             if (with_receipt) {
