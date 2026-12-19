@@ -154,10 +154,26 @@ public final class TripleBitClient {
         }
     }
 
+    /**
+     * Read aggregate receipt usage from an authenticated local service.
+     * A receipt-monitor credential is sufficient. Authorization and disabled
+     * endpoints raise errors rather than returning empty capacity.
+     */
+    public WriteReceiptUsage writeReceiptUsage() throws IOException, InterruptedException {
+        validateReceiptOrigin();
+        var req = request("write-receipts").header("Accept", "application/json")
+                .header("Cache-Control", "no-cache").GET().build();
+        return decode(receiptBody(req, 200, 4096), Results::writeReceiptUsage);
+    }
+
     private void validateReceiptTarget(String id) {
         if (id == null || !WRITE_ID.matcher(id).matches()) {
             throw new IllegalArgumentException("Write ID must be 32 lower-case hex digits");
         }
+        validateReceiptOrigin();
+    }
+
+    private void validateReceiptOrigin() {
         if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
                 || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
             throw new IllegalArgumentException("Write receipts require http://127.0.0.1 with an explicit port");
@@ -165,10 +181,15 @@ public final class TripleBitClient {
     }
 
     private byte[] receiptBody(HttpRequest req, int expectedStatus) throws IOException, InterruptedException {
+        return receiptBody(req, expectedStatus, RECEIPT_RESPONSE_LIMIT);
+    }
+
+    private byte[] receiptBody(HttpRequest req, int expectedStatus, int maximum)
+            throws IOException, InterruptedException {
         HttpResponse<byte[]> response;
         try {
             response = localReadTransport().send(req,
-                    info -> new CatalogBody(info.statusCode(), "Write receipt response", RECEIPT_RESPONSE_LIMIT));
+                    info -> new CatalogBody(info.statusCode(), "Write receipt response", maximum));
         } catch (IOException error) {
             for (Throwable cause = error; cause != null; cause = cause.getCause()) {
                 if (cause instanceof ServiceException service) throw protectedError(service);
@@ -331,7 +352,7 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/sparql", "/v1/explain", "/v1/graphs", "/v1/neighborhood" -> true;
+            case "/v1/sparql", "/v1/explain", "/v1/graphs", "/v1/neighborhood", "/v1/write-receipts" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };

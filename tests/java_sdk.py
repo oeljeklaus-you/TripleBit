@@ -167,6 +167,56 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
         run_fixture(reopened, "reopened")
 
 
+def receipt_usage(binary, work, classpath, sdk):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+
+    dataset = work / "usage-db"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    tokens = {role: secrets.token_urlsafe(32) for role in ("receipt_monitor", "read", "write")}
+    config = work / "usage-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role + "-java-fixture",
+         "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()
+    ]}), encoding="ascii")
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+
+    def limits(*args):
+        return json.loads(subprocess.check_output([binary, *args], timeout=15))
+
+    def check(endpoint, expected):
+        head = (dataset / "HEAD").read_bytes()
+        subprocess.run(["java", "-cp", classpath,
+                        str(sdk / "src/test/fixtures/InstalledReceiptUsage.java"), endpoint, *expected],
+                       env={**os.environ, "TB_SYNTHETIC_MONITOR": tokens["receipt_monitor"],
+                            "TB_SYNTHETIC_READ": tokens["read"], "TB_SYNTHETIC_WRITE": tokens["write"]},
+                       check=True, timeout=45)
+        assert (dataset / "HEAD").read_bytes() == head, "a capacity read changed the catalog"
+
+    def values(expected):
+        return [str(expected[field]) for field in ("version", "used", "limit", "remaining")]
+
+    with serving(binary, dataset, True, dataset=True, auth_policy=policy) as endpoint:
+        check(endpoint, ["disabled"])
+
+    with serving(binary, dataset, True, dataset=True, dataset_coordinate_writes=True,
+                 dataset_write_receipts=True, auth_policy=policy) as endpoint:
+        check(endpoint, values(limits("dataset-write-receipts", dataset)))
+        expanded = limits("dataset-write-receipt-limit", dataset, "4096")
+        check(endpoint, values(expanded))
+        writer = Client(endpoint, token=tokens["write"])
+        # Functional boundary: preserve receipts beyond the lower quota after resetting it.
+        for index in range(1070):
+            writer.update_recorded("INSERT DATA { <urn:receipt> <urn:test> <urn:value> }",
+                                   request_id=f"{index:032x}")
+        reset = limits("dataset-write-receipt-limit", dataset, "1024")
+        assert (reset["used"], reset["limit"], reset["remaining"]) == (1070, 1024, 0), reset
+        check(endpoint, values(reset))
+    print("Java packaged SDK: scoped usage, disabled endpoint and quota reset passed")
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -207,6 +257,7 @@ def run(binary):
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
+        receipt_usage(binary, work, package_classpath, sdk)
 
 
 if __name__ == "__main__":

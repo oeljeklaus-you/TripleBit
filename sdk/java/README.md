@@ -260,3 +260,17 @@ original ID from an appropriate non-interrupted context. Do not use a new ID to
 retry an uncertain write. An explicit replay with identical data and the same ID
 does not commit twice; a changed payload returns `write_request_mismatch`.
 Receipt slots are finite and never silently evicted.
+
+
+To monitor aggregate receipt capacity without write access, use a named
+`receipt_monitor` credential with the authenticated loopback service:
+
+```java
+var monitor = TripleBitClient.withToken(URI.create("http://127.0.0.1:8710"), monitorToken);
+WriteReceiptUsage usage = monitor.writeReceiptUsage();
+System.out.printf("%s/%s used (%s remaining)%n", usage.used(), usage.limit(), usage.remaining());
+```
+
+The result also includes the committed catalog version. The remaining count
+is zero if existing usage exceeds a reduced limit. Authorization failures and
+disabled endpoints are errors, not zero-usage results.

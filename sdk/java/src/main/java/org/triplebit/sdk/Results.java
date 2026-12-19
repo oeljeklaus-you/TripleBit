@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,6 +69,29 @@ final class Results {
         JsonNode inserted = root.path("inserted"), deleted = root.path("deleted");
         if (!u64(inserted) || !u64(deleted)) throw invalid("Invalid write receipt counters");
         return new WriteReceipt(requestedId, previous, committed, inserted.bigIntegerValue(), deleted.bigIntegerValue());
+    }
+
+    static WriteReceiptUsage writeReceiptUsage(byte[] body) throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid write receipt usage JSON");
+        }
+        if (root == null || !GraphCatalogCursor.validVersion(root.path("version").textValue())) {
+            throw invalid("Invalid write receipt usage catalog version");
+        }
+        JsonNode used = root.path("used"), limit = root.path("limit"), remaining = root.path("remaining");
+        if (!u64(used) || !u64(limit) || !u64(remaining)) {
+            throw invalid("Invalid write receipt usage counters");
+        }
+        var count = used.bigIntegerValue();
+        var capacity = limit.bigIntegerValue();
+        var available = remaining.bigIntegerValue();
+        if (capacity.signum() == 0 || !available.equals(capacity.subtract(count).max(BigInteger.ZERO))) {
+            throw invalid("Inconsistent write receipt usage counters");
+        }
+        return new WriteReceiptUsage(root.get("version").textValue(), count, capacity, available);
     }
 
     private static boolean u64(JsonNode value) {
