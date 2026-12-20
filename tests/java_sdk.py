@@ -270,10 +270,35 @@ def verify_archived_receipt_usage(binary, work, dataset, counts):
     oldest = "0" * 32
     original = limits("dataset-write-receipt", dataset, oldest)
     assert original["status"] == "committed" and limits("dataset-write-receipt", expanded, oldest) == original
-    with serving(binary, expanded, True, dataset=True, dataset_coordinate_writes=True,
-                 dataset_write_receipts=True) as endpoint:
-        Client(endpoint).update_recorded("INSERT DATA { <urn:receipt> <urn:test> <urn:value> }", request_id=oldest)
-    assert limits("dataset-write-receipts", expanded) == {"version": receipt["restored_version"], **expanded_counts}
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+    fresh = "f" * 32
+    # A blank node would produce a second row if replay actually ran the update.
+    insert = "INSERT DATA { _:fresh <urn:restored> <urn:new-write> }"
+    query = "SELECT ?s WHERE { ?s <urn:restored> <urn:new-write> }"
+    with serving(binary, expanded, True, **profile) as endpoint:
+        client = Client(endpoint)
+        client.update_recorded("INSERT DATA { <urn:receipt> <urn:test> <urn:value> }", request_id=oldest)
+        assert limits("dataset-write-receipts", expanded) == {"version": receipt["restored_version"], **expanded_counts}
+        assert not client.query(query).rows
+        assert client.write_receipt(fresh) is None
+        client.update_recorded(insert, request_id=fresh)
+        fresh_receipt = client.write_receipt(fresh)
+        assert fresh_receipt is not None and (fresh_receipt.inserted, fresh_receipt.deleted) == (1, 0)
+        assert fresh_receipt.previous_version == receipt["restored_version"]
+        assert len(client.query(query).rows) == 1
+    after_write = {"version": fresh_receipt.committed_version, "used": 1071, "limit": 4096, "remaining": 3025}
+    assert limits("dataset-write-receipts", expanded) == after_write
+    with serving(binary, expanded, True, **profile) as endpoint:
+        client = Client(endpoint)
+        assert client.write_receipt(fresh) == fresh_receipt
+        assert limits("dataset-write-receipt", expanded, oldest) == original
+        assert len(client.query(query).rows) == 1
+        head = (expanded / "HEAD").read_bytes()
+        client.update_recorded(insert, request_id=fresh)
+        assert len(client.query(query).rows) == 1
+        assert client.write_receipt(fresh) == fresh_receipt
+        assert (expanded / "HEAD").read_bytes() == head
+    assert limits("dataset-write-receipts", expanded) == after_write
     assert {p.name: p.read_bytes() for p in backup.iterdir()} == before
     (backup / "BACKUP").write_bytes(before["BACKUP"][:-1])
     rejected = subprocess.run([binary, "dataset-backup-verify", backup, "--with-receipt-usage"],

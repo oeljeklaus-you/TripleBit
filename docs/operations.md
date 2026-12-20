@@ -986,8 +986,10 @@ the original commit versions and counters. Absence is not a negative receipt:
 a request can still be queued or in flight. A repeated ID with the same digest
 returns the old record; the same ID with a changed digest is rejected.
 
-This experiment persists at most 1,024 records per dataset and
-rejects new IDs at capacity. It never ages out IDs or silently replays them.
+New IDs are admitted up to the dataset's configured limit (1,024 by default,
+or an explicit 4,096). Lowering the limit or restoring under a lower limit does
+not remove existing receipts; new IDs are rejected while at or above capacity.
+The system never ages out IDs or silently replays them.
 It adds no RDF triples and is disabled unless explicitly enabled. The embedded
 API itself has no authorization or network retry contract. Checkpoint, vacuum and
 backup retain the receipts; restore retains historical commit-version strings
