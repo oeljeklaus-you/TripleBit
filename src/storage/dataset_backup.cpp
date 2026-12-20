@@ -32,7 +32,8 @@ void publish_directory(const fs::path& staging, const fs::path& target) {
 detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& destination,
                                       detail::DatasetCopy operation,
                                       std::optional<std::string_view> expected_input_id = {},
-                                      std::size_t minimum_receipt_headroom = 0) {
+                                      std::size_t minimum_receipt_headroom = 0,
+                                      std::optional<std::size_t> restore_limit = {}) {
     const auto input = fs::canonical(source);
     auto target = fs::absolute(destination);
     if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
@@ -43,7 +44,8 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
     detail::DatasetCopyResult copied{};
     try {
-        copied = detail::write_dataset_copy(input, staging, operation, expected_input_id, minimum_receipt_headroom);
+        copied = detail::write_dataset_copy(input, staging, operation, expected_input_id,
+                                            minimum_receipt_headroom, restore_limit);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
         publish_directory(staging, target);
     } catch (...) {
@@ -100,8 +102,15 @@ DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt(
 DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt_headroom(
     const std::filesystem::path& backup, const std::filesystem::path& destination,
     std::size_t minimum_remaining, std::optional<std::string_view> expected_archive_id) {
+    return restore_with_receipt_policy(backup, destination, minimum_remaining, {}, expected_archive_id);
+}
+
+DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt_policy(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+    std::optional<std::string_view> expected_archive_id) {
     auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore,
-                               expected_archive_id, minimum_remaining);
+                               expected_archive_id, minimum_remaining, restore_limit);
     return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 

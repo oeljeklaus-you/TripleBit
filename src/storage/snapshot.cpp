@@ -2719,6 +2719,12 @@ constexpr std::size_t legacy_receipt_limit = 1024;
 constexpr std::size_t max_persisted_receipts = 4096;
 constexpr std::size_t default_receipt_limit = legacy_receipt_limit;
 constexpr std::size_t expanded_receipt_limit = 4096;
+
+std::size_t checked_receipt_limit(std::size_t limit) {
+    if (limit != default_receipt_limit && limit != expanded_receipt_limit)
+        throw std::invalid_argument("write receipt limit must be 1024 or 4096");
+    return limit;
+}
 static_assert(expanded_receipt_limit <= max_persisted_receipts);
 
 bool fixed_lower_hex(std::string_view value, std::size_t size) {
@@ -3235,8 +3241,10 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root,
 
 DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
-    std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom) {
+    std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom,
+    std::optional<std::size_t> restore_limit) {
     const bool restore = operation == DatasetCopy::Restore;
+    const auto selected_limit = checked_receipt_limit(restore_limit.value_or(default_receipt_limit));
     std::optional<DatasetReaderLock> reader;
     if (!restore) reader.emplace(source);
     auto input = restore ? read_dataset_backup(source, expected_input_id) : read_pinned_dataset(source, *reader);
@@ -3246,7 +3254,7 @@ DatasetCopyResult write_dataset_copy(
         throw StaleDatasetVersion("dataset changed; choose a current version for backup");
     if (restore && minimum_receipt_headroom != 0) {
         const auto used = input.receipt_count();
-        const auto remaining = used < default_receipt_limit ? default_receipt_limit - used : 0;
+        const auto remaining = used < selected_limit ? selected_limit - used : 0;
         if (remaining < minimum_receipt_headroom) {
             throw std::runtime_error("insufficient write receipt headroom after restore: " +
                 std::to_string(remaining) + " available, " + std::to_string(minimum_receipt_headroom) + " required");
@@ -3271,7 +3279,9 @@ DatasetCopyResult write_dataset_copy(
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
     }
     if (restore) {
-        if (output.receipts.size() > legacy_receipt_limit) {
+        output.receipt_limit = selected_limit;
+        if (!output.receipts.empty() &&
+            (output.receipts.size() > legacy_receipt_limit || selected_limit != default_receipt_limit)) {
             page_inline_receipts(staging, output);
             if (::fsync(dir.get()) != 0) io_error("sync restored receipt pages");
         }
@@ -3515,8 +3525,7 @@ DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::fil
 
 DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
     const std::filesystem::path& directory, std::size_t limit) {
-    if (limit != detail::default_receipt_limit && limit != detail::expanded_receipt_limit)
-        throw std::invalid_argument("write receipt limit must be 1024 or 4096");
+    detail::checked_receipt_limit(limit);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
     const auto path = root / "HEAD";
@@ -3765,13 +3774,20 @@ DatasetStore::BackupArchiveVerification DatasetStore::verify_backup_archive(
 
 DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage(
     const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
+    return verify_backup_receipt_usage_for_limit(backup, detail::default_receipt_limit, expected_archive_id);
+}
+
+DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage_for_limit(
+    const std::filesystem::path& backup, std::size_t restore_limit,
+    std::optional<std::string_view> expected_archive_id) {
+    detail::checked_receipt_limit(restore_limit);
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id);
     for (const auto& [name, entry] : head.graphs) {
         detail::verified_dataset_graph(root, entry);
     }
     // The ID alone does not verify component integrity.
-    return {{std::move(head.id), head.graphs.size()}, head.receipt_count(), detail::default_receipt_limit};
+    return {{std::move(head.id), head.graphs.size()}, head.receipt_count(), restore_limit};
 }
 
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {

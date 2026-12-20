@@ -456,6 +456,17 @@ def checked(binary, root):
                                 "restored_version": restored_summary["restored_version"], "graphs": 4}
     assert json.loads(run("dataset-write-receipts", "receipt-guard-restore")) == {
         "version": restored_summary["restored_version"], **expected_usage}
+    assert not run("dataset-backup-verify", "backup-data", "--restore-receipt-limit", "4096",
+                   code=1, error="requires --with-receipt-usage")
+    assert not run("dataset-backup-verify", "backup-data", "--with-receipt-usage",
+                   "--restore-receipt-limit", "2048", code=1, error="1024 or 4096")
+    assert not run("dataset-restore", "backup-data", "expanded-empty", "--restore-receipt-limit", "4097",
+                   code=1, error="1024 or 4096")
+    run("dataset-restore", "backup-data", "expanded-empty", "--restore-receipt-limit", "4096",
+        "--require-receipt-headroom", "4096")
+    assert (root / "expanded-empty" / "HEAD").read_bytes().startswith(b"TBDSET06")
+    empty_expanded = json.loads(run("dataset-write-receipts", "expanded-empty"))
+    assert (empty_expanded["used"], empty_expanded["limit"], empty_expanded["remaining"]) == (0, 4096, 4096)
     run("dataset-restore", "backup-data", "restored-data")
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")

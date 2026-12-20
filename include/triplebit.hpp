@@ -763,6 +763,10 @@ public:
     // a fresh restore would use. No data is restored or changed.
     static BackupArchiveReceiptUsage verify_backup_receipt_usage(
         const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
+    // Forecast an explicitly selected restore limit (1024 or 4096).
+    static BackupArchiveReceiptUsage verify_backup_receipt_usage_for_limit(
+        const std::filesystem::path& backup, std::size_t restore_limit,
+        std::optional<std::string_view> expected_archive_id = {});
     // Match the ID of the same catalog used to restore, before opening graphs.
     static void restore_with_archive_id(const std::filesystem::path& backup,
                                         const std::filesystem::path& destination,
@@ -783,6 +787,11 @@ public:
     static RestoreReceipt restore_with_receipt_headroom(
         const std::filesystem::path& backup, const std::filesystem::path& destination,
         std::size_t minimum_remaining, std::optional<std::string_view> expected_archive_id = {});
+    // Apply an explicit destination limit in the same publication as the restore.
+    static RestoreReceipt restore_with_receipt_policy(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+        std::optional<std::string_view> expected_archive_id = {});
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

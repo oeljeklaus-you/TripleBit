@@ -43,8 +43,8 @@
 | `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 WAL-only 模式可在内存参数前加 `--yield-to-writes`；若有活跃写事务，推迟发布并返回退出码 75。 |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作；可选 `--progress` 显示验证和回收进度。 |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | 备份已提交目录到新路径；`--with-version` 输出回执，`--expect-version TOKEN` 拒绝已变化的源目录。 [备份指定已核对的目录版本](operations.md#back-up-an-inspected-catalog-version) 可选 `--with-archive-id` 在回执中同时输出归档编号。 |
-| `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | 恢复前只读校验备份目录、图快照和索引，成功时输出图数。 可读取或核对已保存的归档编号。 `--with-receipt-usage` 可在不实际还原的情况下查询回执用量和还原后的容量。 |
-| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 可用 `--expect-archive-id ID` 拒绝拿错备份；`--with-receipt` 返回已恢复的新目录版本。`--require-receipt-headroom N` 要求恢复后至少有 N 个可用回执名额。 |
+| `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | 恢复前只读校验备份目录、图快照和索引，成功时输出图数。 可读取或核对已保存的归档编号。 `--with-receipt-usage` 可在不实际还原的情况下查询回执用量和还原后的容量。 `--restore-receipt-limit` 可显式选择 1024 或 4096。 |
+| `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 可用 `--expect-archive-id ID` 拒绝拿错备份；`--with-receipt` 返回已恢复的新目录版本。`--require-receipt-headroom N` 要求恢复后至少有 N 个可用回执名额。 `--restore-receipt-limit` 可显式选择 1024 或 4096。 |
 | `analyze` | `triplebit analyze graph.tb` | 为单快照生成谓词统计。 |
 | `hybrid-search` | `triplebit hybrid-search graph.tb '<urn:vec>' '[1,0]' alpha` | 在单图视图上融合全文和向量排名，可过滤并限制扩展。 |
 | `dataset-hybrid-search` | `triplebit dataset-hybrid-search data labels.tbtext vectors.tbvec '[1,0]' alpha` | 用同一个托管版本和图的两个索引融合检索、过滤并返回原始证据。 |

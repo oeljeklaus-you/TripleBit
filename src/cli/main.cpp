@@ -63,8 +63,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage]]\n"
-        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt] [--require-receipt-headroom <N>]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
+        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
@@ -285,6 +285,12 @@ std::size_t number_option(std::string_view value, std::size_t max, const char* m
         throw std::invalid_argument(message);
     }
     return number;
+}
+
+std::size_t receipt_limit_option(std::string_view value) {
+    if (value == "1024") return 1024;
+    if (value == "4096") return 4096;
+    throw std::invalid_argument("write receipt limit must be 1024 or 4096");
 }
 
 enum class MaintenanceDetail { None, StandaloneCheckpoint, DatasetCheckpoint };
@@ -1873,9 +1879,8 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-write-receipt-limit") {
             if (argc != 4) throw std::invalid_argument("expected dataset-write-receipt-limit <dataset-dir> <1024|4096>");
             const std::string_view limit(argv[3]);
-            if (limit != "1024" && limit != "4096") throw std::invalid_argument("write receipt limit must be 1024 or 4096");
             json_write_receipt_usage(std::cout, triplebit::DatasetStore::set_write_receipt_limit(
-                argv[2], limit == "4096" ? 4096 : 1024));
+                argv[2], receipt_limit_option(limit)));
             std::cout << '\n';
         } else if (command == "dataset-write-receipts") {
             if (argc != 3) throw std::invalid_argument("expected dataset-write-receipts <dataset-dir>");
@@ -2002,6 +2007,7 @@ int main(int argc, char** argv) {
                 std::cout << "verified\t" << count << " graphs\n";
             } else {
                 bool usage = false, archive_id = false;
+                std::optional<std::size_t> restore_limit;
                 std::optional<std::string_view> expected;
                 for (int i = 3; i < argc; ++i) {
                     const std::string_view flag(argv[i]);
@@ -2009,12 +2015,18 @@ int main(int argc, char** argv) {
                     else if (flag == "--with-receipt-usage" && !usage) usage = true;
                     else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
                              !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
+                    else if (flag == "--restore-receipt-limit" && !restore_limit && i + 1 < argc)
+                        restore_limit = receipt_limit_option(argv[++i]);
                     else throw std::invalid_argument("invalid dataset-backup-verify option or missing archive ID");
                 }
                 if (archive_id && (expected || usage)) {
                     throw std::invalid_argument("--with-archive-id cannot be combined with other options");
                 }
-                const auto check = triplebit::DatasetStore::verify_backup_receipt_usage(argv[2], expected);
+                if (restore_limit && !usage)
+                    throw std::invalid_argument("--restore-receipt-limit requires --with-receipt-usage for verification");
+                const auto check = restore_limit
+                    ? triplebit::DatasetStore::verify_backup_receipt_usage_for_limit(argv[2], *restore_limit, expected)
+                    : triplebit::DatasetStore::verify_backup_receipt_usage(argv[2], expected);
                 std::cout << "{\"status\":\"verified\",\"archive_id\":";
                 json_string(std::cout, check.archive.archive_id);
                 std::cout << ",\"graphs\":" << check.archive.graphs;
@@ -2029,7 +2041,7 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-restore" && argc >= 4) {
             std::optional<std::string_view> expected;
             bool with_receipt = false;
-            std::optional<std::size_t> minimum;
+            std::optional<std::size_t> minimum, restore_limit;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view flag(argv[i]);
                 if (flag == "--with-receipt" && !with_receipt) with_receipt = true;
@@ -2038,10 +2050,12 @@ int main(int argc, char** argv) {
                 else if (flag == "--require-receipt-headroom" && !minimum && i + 1 < argc) {
                     minimum = number_option(argv[++i], std::numeric_limits<std::size_t>::max(),
                                             "expected a nonnegative receipt headroom", true);
-                } else throw std::invalid_argument("invalid dataset-restore option, duplicate, or missing value");
+                } else if (flag == "--restore-receipt-limit" && !restore_limit && i + 1 < argc)
+                    restore_limit = receipt_limit_option(argv[++i]);
+                else throw std::invalid_argument("invalid dataset-restore option, duplicate, or missing value");
             }
-            const auto receipt = triplebit::DatasetStore::restore_with_receipt_headroom(
-                argv[2], argv[3], minimum.value_or(0), expected);
+            const auto receipt = triplebit::DatasetStore::restore_with_receipt_policy(
+                argv[2], argv[3], minimum.value_or(0), restore_limit, expected);
             // Never re-read the destination to construct this receipt: another
             // writer may already have advanced it after durable publication.
             if (with_receipt) {

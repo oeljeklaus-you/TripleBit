@@ -914,9 +914,10 @@ require full-dataset write capability.
   that catalog. A request might still be queued or in flight; do not automatically
   retry based on a miss, timeout, or dropped response. Outcomes are not cached.
 - A changed request under an existing ID returns 409
-  `write_request_mismatch`. After 1,024 unique receipts, a fresh ID returns
-  507 `write_receipt_capacity` without changing the catalog. Existing
-  receipts still work. There is no automatic expiry or eviction.
+  `write_request_mismatch`. At or above the dataset's configured limit,
+  a fresh ID returns 507 `write_receipt_capacity` without changing the
+  catalog. The default is 1,024; 4,096 is an explicit operator choice.
+  Existing receipts still work. There is no automatic expiry or eviction.
   This prototype is not sized for sustained recorded writes.
 
 Recorded commits opt into a catalog format older tools cannot read. Use the

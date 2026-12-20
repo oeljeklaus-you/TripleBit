@@ -327,8 +327,8 @@ The JSON includes `archive_id`, `graphs`, and
 `receipt_usage_after_restore: {"used":1070,"limit":1024,"remaining":0}` in
 an example where the archive contains more receipts than the restore
 default admits. Existing receipts are retained, and remaining is clamped
-to zero. The reported limit is this binary's restore default, not the quota
-that was configured on the source. A receipt-free archive reports zero used.
+to zero. Without an explicit limit, the report uses this binary's restore default,
+not the quota that was configured on the source. A receipt-free archive reports zero used.
 Bare verification and the existing archive-ID output are unchanged.
 
 #### Require free receipt slots during restore
@@ -347,6 +347,29 @@ command reports the available and required counts, publishes no destination,
 and emits no success receipt. An exact match passes. A zero minimum or an
 omitted flag keeps the original restore behavior; archived receipts are
 never dropped to satisfy the minimum.
+
+#### Restore directly with a larger receipt limit
+
+To choose the existing 4,096 limit during restoration, use
+`--restore-receipt-limit 4096` on both the capacity check and the restore:
+
+```sh
+bin/triplebit dataset-backup-verify backup-001 --with-receipt-usage \
+  --expect-archive-id "$archive_id" --restore-receipt-limit 4096
+bin/triplebit dataset-restore backup-001 data/restored-dataset \
+  --expect-archive-id "$archive_id" --restore-receipt-limit 4096 \
+  --require-receipt-headroom 3026 --with-receipt
+```
+
+The restore checks that selected limit and saves it in the first published
+catalog. The forecast doesn't alter the backup. Valid limits are 1,024 and
+4,096. Omitting the option keeps 1,024, even if the source used 4,096.
+
+A 4,096 restore publishes the explicit-quota catalog format even if it has
+no receipts yet. Before serving it, stop any older writers and use matching
+binaries for every process that opens the destination. Lowering a quota does
+not remove retained receipts and is not a way to downgrade the binaries.
+See [receipt index compatibility](receipt-index-experiment.md).
 
 #### Verify the restored catalog from its receipt
 

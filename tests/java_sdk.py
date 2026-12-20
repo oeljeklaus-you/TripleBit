@@ -251,6 +251,30 @@ def verify_archived_receipt_usage(binary, work, dataset, counts):
                    check=True, timeout=15)
     zero_usage = limits("dataset-write-receipts", zero_restore)
     assert counts == {key: zero_usage[key] for key in counts}
+    expanded_counts = {**counts, "limit": 4096, "remaining": 4096 - counts["used"]}
+    assert expanded_counts["remaining"] == 3026
+    expanded_forecast = limits("dataset-backup-verify", backup, "--with-receipt-usage",
+                               "--restore-receipt-limit", "4096", "--expect-archive-id", archive_id)
+    assert expanded_forecast == {**summary, "receipt_usage_after_restore": expanded_counts}
+    expanded = work / "expanded-usage"
+    siblings = set(work.iterdir())
+    args = [binary, "dataset-restore", backup, expanded, "--expect-archive-id", archive_id,
+            "--restore-receipt-limit", "4096", "--with-receipt", "--require-receipt-headroom"]
+    rejected = subprocess.run([*args, "3027"], capture_output=True, timeout=15)
+    assert rejected.returncode == 1 and not rejected.stdout and b"3026 available, 3027 required" in rejected.stderr
+    assert set(work.iterdir()) == siblings
+    receipt = json.loads(subprocess.check_output([*args, "3026"], timeout=15))
+    assert (expanded / "HEAD").read_bytes().startswith(b"TBDSET06")
+    assert limits("dataset-write-receipts", expanded) == {"version": receipt["restored_version"], **expanded_counts}
+    from triplebit_http import Client
+    oldest = "0" * 32
+    original = limits("dataset-write-receipt", dataset, oldest)
+    assert original["status"] == "committed" and limits("dataset-write-receipt", expanded, oldest) == original
+    with serving(binary, expanded, True, dataset=True, dataset_coordinate_writes=True,
+                 dataset_write_receipts=True) as endpoint:
+        Client(endpoint).update_recorded("INSERT DATA { <urn:receipt> <urn:test> <urn:value> }", request_id=oldest)
+    assert limits("dataset-write-receipts", expanded) == {"version": receipt["restored_version"], **expanded_counts}
+    assert {p.name: p.read_bytes() for p in backup.iterdir()} == before
     (backup / "BACKUP").write_bytes(before["BACKUP"][:-1])
     rejected = subprocess.run([binary, "dataset-backup-verify", backup, "--with-receipt-usage"],
                               capture_output=True, timeout=15)
