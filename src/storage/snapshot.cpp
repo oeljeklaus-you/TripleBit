@@ -384,16 +384,20 @@ private:
 // Expose exactly one WAL batch to the parser while preserving the segment checksum.
 class WalBatchBuffer final : public std::streambuf {
 public:
-    WalBatchBuffer(Reader& reader, std::uint64_t size) : reader_(reader), remaining_(size) {
+    WalBatchBuffer(Reader& reader, std::uint64_t size, std::stop_token stop)
+        : reader_(reader), remaining_(size), stop_(stop) {
         if (size == 0) invalid("empty WAL batch");
         reader_.require(size);
     }
 
 protected:
     int_type underflow() override {
+        if (stop_.stop_possible()) observe_recovery_stage(RecoveryStage::WalReplayPayloadRefill);
+        check_read_stop(stop_);
         if (remaining_ == 0) return traits_type::eof();
         const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(remaining_, buffer_.size()));
         reader_.bytes(buffer_.data(), count);
+        check_read_stop(stop_);
         remaining_ -= count;
         setg(buffer_.data(), buffer_.data(), buffer_.data() + count);
         return traits_type::to_int_type(*gptr());
@@ -402,6 +406,7 @@ protected:
 private:
     Reader& reader_;
     std::uint64_t remaining_;
+    std::stop_token stop_;
     std::array<char, 4096> buffer_;
 };
 
@@ -1115,7 +1120,7 @@ void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = 
             const auto tag = input.number<std::uint8_t>();
             if (tag != 1 && tag != 2) invalid("unknown WAL operation");
             const auto size = input.number<std::uint64_t>();
-            WalBatchBuffer buffer(input, size);
+            WalBatchBuffer buffer(input, size, stop);
             std::istream triples(&buffer);
             triples.exceptions(std::ios::badbit);
             apply(triples, tag == 1 ? Store::Edit::Insert : Store::Edit::Delete, canonical, size);

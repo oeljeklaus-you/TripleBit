@@ -5828,6 +5828,56 @@ void managed_eager_decode_honors_cancellation() {
             "cancellation leaves the catalog and later eager reads unchanged");
 }
 
+void managed_read_cancels_inside_one_wal_batch() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-large-wal";
+    DatasetStore::create(path, triplebit::Dataset(triplebit::Store{}));
+    {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream create("CREATE GRAPH <urn:hot>");
+        tx.apply_sparql(create);
+        tx.commit();
+    }
+    {
+        auto tx = DatasetStore::begin(path);
+        std::ostringstream update;
+        update << "INSERT DATA { GRAPH <urn:hot> { ";
+        for (unsigned i = 0; i < 1500; ++i)
+            update << "<urn:s:" << i << "> <urn:p> <urn:o> . ";
+        update << "} }";
+        std::istringstream insert(update.str());
+        tx.apply_sparql(insert);
+        tx.commit();
+    }
+    const auto before = read(path / "HEAD");
+    const auto ask = parse("ASK { <urn:s:1499> <urn:p> <urn:o> }");
+    static std::stop_source* cancellation;
+    static unsigned refills;
+    struct Reset {
+        ~Reset() { triplebit::detail::recovery_test_hook = nullptr; }
+    } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::WalReplayPayloadRefill && ++refills == 2) cancellation->request_stop();
+    };
+    for (const std::size_t workspace : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        refills = 0;
+        try {
+            DatasetStore::open_graph(path, "<urn:hot>", workspace, std::nullopt, stop.get_token());
+            require(false, "cancelled WAL batch must not return a partially opened graph");
+        } catch (const std::runtime_error& error) {
+            require(refills == 2 && std::string_view(error.what()) == "query cancelled",
+                    "WAL replay checks cancellation before a subsequent payload buffer");
+        }
+        cancellation = nullptr;
+    }
+    require(read(path / "HEAD") == before && DatasetStore::open_graph(path, "<urn:hot>").ask(ask),
+            "cancelled WAL replay leaves durable changes and subsequent reads intact");
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6541,6 +6591,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
+        managed_read_cancels_inside_one_wal_batch();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

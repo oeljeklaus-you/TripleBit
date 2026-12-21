@@ -702,9 +702,10 @@ and executing the query. This applies to eager and disk access, including
 explicitly selected graphs. An admission timeout emits no result and
 does not replace an existing output file. Disk replay checks the budget
 during supported operations. Eager loading checks it at dictionary and block
-decoding boundaries and between WAL batches as well as between graphs.
-Neither mode can interrupt an already-blocking operating-system call or
-guarantee a hard deadline inside every index or WAL operation.
+decoding boundaries and between graphs. Both readers also check the deadline
+when refilling a WAL payload buffer, so one large batch can stop during
+replay. Neither mode can interrupt an already-blocking operating-system
+call or guarantee a hard deadline inside every index or WAL operation.
 
 ### HTTP write backpressure
 
