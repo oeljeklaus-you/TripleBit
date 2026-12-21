@@ -588,8 +588,8 @@ public:
     // Acquire an eager read view of exactly this catalog. Reject stale versions
     // before opening any graph component; no managed write admission is needed.
     static Dataset open_at(const std::filesystem::path& directory, std::string_view expected_version);
-    // Cancellable reader-pin acquisition and graph boundaries for eager reads.
-    // Does not interrupt a single eager graph decode already in progress.
+    // Cancellable reader-pin acquisition, snapshot decode and WAL batch boundaries.
+    // Does not interrupt an in-progress filesystem call or every index operation.
     static Dataset open_eager(
         const std::filesystem::path& directory, std::optional<std::string_view> expected_version,
         std::stop_token stop);

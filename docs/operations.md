@@ -700,9 +700,10 @@ Managed CLI `dataset-query` and `dataset-profile` use one
 and executing the query. This applies to eager and disk access, including
 explicitly selected graphs. An admission timeout emits no result and
 does not replace an existing output file. Disk replay checks the budget
-during supported operations; eager loading checks it at graph boundaries
-and does not interrupt a single in-progress decode. Neither mode can
-interrupt an already-blocking operating-system call.
+during supported operations. Eager loading checks it at dictionary and block
+decoding boundaries and between WAL batches as well as between graphs.
+Neither mode can interrupt an already-blocking operating-system call or
+guarantee a hard deadline inside every index or WAL operation.
 
 ### HTTP write backpressure
 

@@ -931,10 +931,12 @@ struct Snapshot {
     static std::size_t save_statistics(const std::filesystem::path& target, const Graph& graph,
                                        const Journal& journal, int parent_fd, std::string_view temporary_tag = {});
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
-    static Graph read(const std::filesystem::path& path, Access access);
-    static Graph read(Descriptor& fd, Access access);
-    static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access);
-    static Graph replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins = nullptr);
+    static Graph read(const std::filesystem::path& path, Access access, std::stop_token stop = {});
+    static Graph read(Descriptor& fd, Access access, std::stop_token stop = {});
+    static Graph recover(const std::filesystem::path& path, const Journal& journal, Access access,
+                         std::stop_token stop = {});
+    static Graph replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins = nullptr,
+                        std::stop_token stop = {});
     static Graph verified(const std::filesystem::path& path, bool standalone);
     static void verify_index(const std::filesystem::path& path, const Graph& graph);
     static void verify_base_checksum(const Graph& graph);
@@ -1206,19 +1208,24 @@ void Snapshot::load_statistics(Graph& graph, const std::filesystem::path& path, 
     }
 }
 
-Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journal, Access access) {
-    if (journal.segments.empty() && journal.identity) return read(path, access);
-    return replay(read(path, Access::Edit), journal, access);
+Graph Snapshot::recover(const std::filesystem::path& path, const Journal& journal, Access access,
+                        std::stop_token stop) {
+    if (journal.segments.empty() && journal.identity) return read(path, access, stop);
+    return replay(read(path, Access::Edit, stop), journal, access, nullptr, stop);
 }
 
-Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins) {
+Graph Snapshot::replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins,
+                       std::stop_token stop) {
     replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical, std::uint64_t) {
         if (canonical) graph.normalize_terms();
         else if (graph.canonical_terms_) invalid("legacy WAL transaction follows canonical transaction");
         graph.apply_changes(triples, edit);
-    }, {}, pins);
+    }, stop, pins);
+    check_read_stop(stop);
     graph.normalize_terms();
+    check_read_stop(stop);
     if (access == Access::Query) graph.rebuild_postings();
+    check_read_stop(stop);
     return graph;
 }
 
@@ -2104,12 +2111,14 @@ void Snapshot::write_checkpoint(const Graph& graph, Writer& out, Identity identi
     out.bytes(disk_footer.data(), disk_footer.size(), false);
 }
 
-Graph Snapshot::read(const std::filesystem::path& path, Access access) {
+Graph Snapshot::read(const std::filesystem::path& path, Access access, std::stop_token stop) {
+    check_read_stop(stop);
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot");
-    return read(fd, access);
+    return read(fd, access, stop);
 }
 
-Graph Snapshot::read(Descriptor& fd, Access access) {
+Graph Snapshot::read(Descriptor& fd, Access access, std::stop_token stop) {
+    check_read_stop(stop);
     const bool index = access == Access::Query;
     struct stat info {};
     if (::fstat(fd.get(), &info) != 0) io_error("stat snapshot");
@@ -2158,6 +2167,7 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
         if (count > terms) invalid("prefix count exceeds dictionary size");
         in.require(payload_min + std::uint64_t{count} * 3);
         for (std::uint64_t i = 0; i < count; ++i) {
+            if (i % 256 == 0) check_read_stop(stop);
             auto prefix = in.text(in.varint());
             if (prefix.size() < 2 || prefix.front() != '<' || prefix.back() != '/') {
                 invalid("invalid dictionary prefix");
@@ -2169,7 +2179,9 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
 
     Graph graph;
     graph.canonical_terms_ = version == 5;
+    if (terms && stop.stop_possible()) observe_recovery_stage(RecoveryStage::EagerSnapshotDictionary);
     for (std::uint64_t i = 0; i < terms; ++i) {
+        if (i % 256 == 0) check_read_stop(stop);
         std::string_view prefix;
         if (version >= 3) {
             const auto id = in.varint();
@@ -2182,6 +2194,7 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
     }
     Id previous_predicate = 0;
     for (std::uint64_t i = 0; i < predicates; ++i) {
+        check_read_stop(stop);
         const auto predicate = in.number<Id>();
         if (predicate <= previous_predicate || predicate > terms) invalid("invalid predicate order or ID");
         previous_predicate = predicate;
@@ -2197,6 +2210,7 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
                            ? count * 2 : std::numeric_limits<std::uint64_t>::max());
             Graph::Direction direction;
             for (std::uint64_t first = 0; first < count;) {
+                check_read_stop(stop);
                 Graph::Block block;
                 block.object_first = object_first;
                 block.size = static_cast<std::size_t>(std::min<std::uint64_t>(Graph::block_rows, count - first));
@@ -2237,11 +2251,14 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
         // subjects in the same order as its contiguous run in OS.
         std::unordered_map<Id, std::size_t> next_object_row;
         for (std::size_t row = 0; row < objects.size(); ++row) {
+            if (row % 256 == 0) check_read_stop(stop);
             if (row == 0 || objects[row].first != objects[row - 1].first) {
                 next_object_row.emplace(objects[row].first, row);
             }
         }
-        for (const auto& [subject, object] : subjects) {
+        for (std::size_t i = 0; i < subjects.size(); ++i) {
+            if (i % 256 == 0) check_read_stop(stop);
+            const auto& [subject, object] = subjects[i];
             const auto found = next_object_row.find(object);
             if (found == next_object_row.end()) invalid("SO and OS contain different triples");
             auto& row = found->second;
@@ -2250,14 +2267,18 @@ Graph Snapshot::read(Descriptor& fd, Access access) {
             }
             ++row;
         }
+        check_read_stop(stop);
         if (index) {
             Graph::index_direction(predicate, subjects, graph.outgoing_);
+            check_read_stop(stop);
             Graph::index_direction(predicate, objects, graph.incoming_);
         }
         graph.register_bucket(predicate, Graph::Bucket{std::move(so), std::move(os), count});
     }
+    check_read_stop(stop);
     in.finish(version >= 4);
     if (index) graph.seal_indexes();
+    check_read_stop(stop);
     return graph;
 }
 
@@ -3223,11 +3244,12 @@ Graph open_versioned_disk_view(const std::filesystem::path& root, const DatasetG
 }
 
 Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, Snapshot::Access access,
-                         std::size_t graph_workspace = 0) {
+                         std::size_t graph_workspace = 0, std::stop_token stop = {}) {
+    check_read_stop(stop);
     const auto base = dataset_base(root, entry);
-    auto journal = dataset_journal(root, entry, graph_workspace);
-    if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal);
-    auto graph = Snapshot::recover(base, journal, access);
+    auto journal = dataset_journal(root, entry, graph_workspace, stop);
+    if (graph_workspace) return Snapshot::open_disk(base, graph_workspace, journal, stop);
+    auto graph = Snapshot::recover(base, journal, access, stop);
     if (access == Snapshot::Access::Query) {
         scope_dataset_statistics(journal, entry);
         Snapshot::load_statistics(graph, base, journal);
@@ -3401,7 +3423,7 @@ Dataset DatasetStore::open_eager(
     const auto open_graph = [&](const detail::DatasetGraph& entry) {
         detail::check_read_stop(stop);
         auto view = std::make_shared<detail::Graph>(
-            detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query));
+            detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query, 0, stop));
         detail::Snapshot::expose_dataset_blanks(*view, entry.blanks);
         detail::check_read_stop(stop);
         return Store(std::move(view));
@@ -3435,7 +3457,7 @@ Store DatasetStore::open_graph(const std::filesystem::path& directory, std::stri
     if (entry == head.graphs.end()) throw std::invalid_argument("unknown dataset graph: " + name);
     // Keep the reader pin until this graph owns its base and replayed WAL.
     auto view = std::make_shared<detail::Graph>(
-        detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query, graph_workspace));
+        detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query, graph_workspace, stop));
     detail::Snapshot::expose_dataset_blanks(*view, entry->second.blanks);
     detail::check_read_stop(stop);
     return Store(std::move(view));
@@ -3545,7 +3567,7 @@ Dataset DatasetStore::open_protocol_sources(const std::filesystem::path& directo
         auto view = [&] {
             if (graph_workspace)
                 return detail::open_versioned_disk_view(root, entry->second, graph_workspace, stop);
-            auto graph = detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query);
+            auto graph = detail::open_dataset_graph(root, entry->second, detail::Snapshot::Access::Query, 0, stop);
             detail::Snapshot::expose_dataset_blanks(graph, entry->second.blanks);
             return graph;
         }();

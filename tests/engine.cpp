@@ -5784,6 +5784,50 @@ void standalone_checkpoint_handoff_recovers() {
     }
 }
 
+void managed_eager_decode_honors_cancellation() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-eager";
+    DatasetStore::create(path, triplebit::Dataset(triplebit::Store{}));
+    {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream rq("CREATE GRAPH <urn:hot>; INSERT DATA { GRAPH <urn:hot> { <urn:s> <urn:p> <urn:o> } }");
+        tx.apply_sparql(rq);
+        tx.commit();
+    }
+    DatasetStore::checkpoint(path);
+    const auto before = read(path / "HEAD");
+    const auto ask = parse("ASK { <urn:s> <urn:p> <urn:o> }");
+    static std::stop_source* current;
+    static bool hit;
+    struct Reset {
+        ~Reset() { triplebit::detail::recovery_test_hook = nullptr; }
+    } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::EagerSnapshotDictionary) {
+            hit = true;
+            current->request_stop();
+        }
+    };
+    for (const bool scoped : {false, true}) {
+        std::stop_source stop;
+        current = &stop;
+        hit = false;
+        try {
+            if (scoped) DatasetStore::open_graph(path, "<urn:hot>", 0, std::nullopt, stop.get_token());
+            else DatasetStore::open_eager(path, std::nullopt, stop.get_token());
+            require(false, "eager read must reject cancellation during decoding");
+        } catch (const std::runtime_error& error) {
+            require(hit && std::string_view(error.what()) == "query cancelled",
+                    "managed eager decoder observed cancellation inside a graph");
+        }
+        current = nullptr;
+    }
+    require(read(path / "HEAD") == before && DatasetStore::open_graph(path, "<urn:hot>").ask(ask),
+            "cancellation leaves the catalog and later eager reads unchanged");
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6496,6 +6540,7 @@ int main(int argc, char** argv) {
         shacl_property_pairs_and_rollback();
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
+        managed_eager_decode_honors_cancellation();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
