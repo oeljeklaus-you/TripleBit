@@ -547,9 +547,29 @@ def receipt_restore(binary, launcher, root):
     assert forecast["receipt_usage_after_restore"] == counts, forecast
     receipt = json.loads(run("dataset-restore", archive, restored, "--expect-archive-id", archive_id,
                              "--restore-receipt-limit", "4096", "--require-receipt-headroom", "3026",
-                             "--with-receipt"))
+                             "--with-receipt", "--with-receipt-usage"))
     assert receipt["archive_id"] == archive_id and receipt["status"] == "restored", receipt
+    assert receipt["receipt_usage_after_restore"] == counts, receipt
     assert usage(restored) == {"version": receipt["restored_version"], **counts}
+    default_target = root / "receipt-default-restore"
+    default_receipt = json.loads(run("dataset-restore", archive, default_target, "--with-receipt"))
+    assert set(default_receipt) == {"archive_id", "status", "restored_version", "graphs"}
+    over_target = root / "receipt-over-limit-restore"
+    over = json.loads(run("dataset-restore", archive, over_target, "--with-receipt", "--with-receipt-usage"))
+    assert over["receipt_usage_after_restore"] == {"used": 1070, "limit": 1024, "remaining": 0}
+    invalid_target = root / "receipt-invalid-restore"
+    invalid = subprocess.run([binary, "dataset-restore", archive, invalid_target, "--with-receipt-usage"],
+                             cwd=root, capture_output=True, text=True, timeout=30)
+    assert invalid.returncode and not invalid.stdout and not invalid_target.exists(), invalid
+    assert "requires --with-receipt" in invalid.stderr, invalid
+    insufficient_target = root / "receipt-insufficient-restore"
+    insufficient = subprocess.run(
+        [binary, "dataset-restore", archive, insufficient_target, "--expect-archive-id", archive_id,
+         "--restore-receipt-limit", "4096", "--require-receipt-headroom", "3027",
+         "--with-receipt", "--with-receipt-usage"],
+        cwd=root, capture_output=True, text=True, timeout=30)
+    assert insufficient.returncode and not insufficient.stdout and not insufficient_target.exists(), insufficient
+    assert "3026 available, 3027 required" in insufficient.stderr, insufficient
     fresh = "f" * 32
     insert = "INSERT DATA { _:fresh <urn:test> <urn:restored-write> }"
     query = "SELECT ?s WHERE { ?s <urn:test> <urn:restored-write> }"

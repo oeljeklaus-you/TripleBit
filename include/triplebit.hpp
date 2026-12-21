@@ -792,6 +792,16 @@ public:
         const std::filesystem::path& backup, const std::filesystem::path& destination,
         std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
         std::optional<std::string_view> expected_archive_id = {});
+    struct RestoreReceiptWithUsage {
+        RestoreReceipt receipt;
+        std::size_t used, limit;
+    };
+    // Report receipt usage from the exact catalog that was published, even if
+    // a different process opens and writes to the destination immediately.
+    static RestoreReceiptWithUsage restore_with_receipt_usage(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+        std::optional<std::string_view> expected_archive_id = {});
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

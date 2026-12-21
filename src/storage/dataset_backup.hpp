@@ -9,7 +9,7 @@ enum class DatasetCopy { Backup, Restore };
 struct DatasetCopyResult {
     std::string input_id;
     std::string output_id;
-    std::size_t graphs;
+    std::size_t graphs, receipt_used, receipt_limit;
 };
 
 // Write and sync a complete catalog and its graph snapshots inside a private

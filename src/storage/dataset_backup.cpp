@@ -109,9 +109,18 @@ DatasetStore::RestoreReceipt DatasetStore::restore_with_receipt_policy(
     const std::filesystem::path& backup, const std::filesystem::path& destination,
     std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
     std::optional<std::string_view> expected_archive_id) {
+    return restore_with_receipt_usage(backup, destination, minimum_remaining,
+                                      restore_limit, expected_archive_id).receipt;
+}
+
+DatasetStore::RestoreReceiptWithUsage DatasetStore::restore_with_receipt_usage(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+    std::optional<std::string_view> expected_archive_id) {
     auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore,
                                expected_archive_id, minimum_remaining, restore_limit);
-    return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
+    return {{std::move(copied.input_id), std::move(copied.output_id), copied.graphs},
+            copied.receipt_used, copied.receipt_limit};
 }
 
 }  // namespace triplebit

@@ -3289,7 +3289,8 @@ DatasetCopyResult write_dataset_copy(
     } else {
         publish_dataset_head(staging / "BACKUP", output, dir.get(), true, dataset_backup_magic);
     }
-    return {std::move(input.id), std::move(output.id), output.graphs.size()};
+    return {std::move(input.id), std::move(output.id), output.graphs.size(),
+            output.receipt_count(), output.receipt_limit};
 }
 
 }  // namespace triplebit::detail

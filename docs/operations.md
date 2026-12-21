@@ -383,6 +383,13 @@ returned version to check the new catalog before serving it:
 bin/triplebit dataset-verify data/restored-dataset --expect-version "$restored_version"
 ```
 
+Add `--with-receipt-usage` alongside `--with-receipt` to include
+`receipt_usage_after_restore` with `used`, `limit`, and `remaining` in the
+success receipt. These counts describe `restored_version` at publication,
+not the result of reopening a possibly changed destination. Remaining is
+zero when the restored catalog already has at least as many receipts as
+its limit. Without the extra flag, the receipt fields are unchanged.
+
 The restored token is neither the original source version nor the archive
 ID; a later write can make it stale. Bare restore remains silent on success.
 A missing receipt does **not** prove that the destination was not created:
