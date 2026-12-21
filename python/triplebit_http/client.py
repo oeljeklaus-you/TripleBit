@@ -18,6 +18,7 @@ from .shortest_path import ShortestPathResult, decode_shortest_path
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
 _GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+_BOUND_GRAPH_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _WRITE_ID = re.compile(r"[0-9a-f]{32}")
@@ -150,15 +151,29 @@ class Client:
                 raise ValueError("expected an unbracketed absolute named graph IRI")
             selector = urlencode({"graph": iri})
         url = self.endpoint.removesuffix("/sparql") + "/data?" + selector
-        request = Request(url, method="GET", headers={"Accept": "application/n-triples"})
+        return self._read_graph_document(url, "application/n-triples", _GRAPH_STORE_MAX_BYTES)
+
+    def export_bound_graph(self) -> str:
+        """Fetch Turtle chosen by a loopback graph-export-only credential.
+
+        The server selects the graph; the request never accepts a selector.
+        Use a Client constructed with the dedicated credential token.
+        """
+        if self._auth_origin is None:
+            raise ValueError("bound graph export requires a local API credential")
+        # Pin the exact authenticated origin and route, not the mutable endpoint.
+        return self._read_graph_document(self._auth_origin + "/v1/export-graph", "text/turtle",
+                                         _BOUND_GRAPH_MAX_BYTES)
+
+    def _read_graph_document(self, url: str, accept: str, maximum: int) -> str:
+        request = Request(url, method="GET", headers={"Accept": accept})
         try:
-            media, content = self._request(request, maximum=_GRAPH_STORE_MAX_BYTES,
-                                           response_kind="Graph Store", expected_status=200,
-                                           strict_document=True)
+            media, content = self._request(request, maximum=maximum, response_kind="RDF document",
+                                           expected_status=200, strict_document=True)
         except (UnicodeDecodeError, IncompleteRead):
-            raise ServiceError(200, "response_format", "malformed Graph Store response") from None
-        if media != "application/n-triples":
-            raise ServiceError(200, "response_format", "expected N-Triples Graph Store response")
+            raise ServiceError(200, "response_format", "malformed RDF document response") from None
+        if media != accept:
+            raise ServiceError(200, "response_format", "unexpected RDF document media type")
         return content
 
     def list_graphs(self, *, limit: int = 50,
@@ -434,7 +449,7 @@ class Client:
                 # fixed-length peer closes prematurely; never hand those out as RDF.
                 declared = response.headers["Content-Length"]
                 if not re.fullmatch(r"[0-9]{1,20}", declared) or int(declared) != len(content):
-                    raise ServiceError(response.status, "response_format", "truncated or invalid Graph Store response")
+                    raise ServiceError(response.status, "response_format", "truncated or invalid RDF document response")
             return response.headers.get_content_type(), content.decode("utf-8")
 
     def query(self, sparql: str, *, query_id: str | None = None,

@@ -2751,6 +2751,7 @@ def api_named_authorization_audit(binary, root):
 
 
 def api_graph_scoped_export(binary, root):
+    from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
     from triplebit_http.server import Endpoint, GRAPH_EXPORT_MAX_BYTES, GRAPH_EXPORT_ROUTE
@@ -2877,6 +2878,22 @@ def api_graph_scoped_export(binary, root):
     # Withhold only a synthetic snapshot; reading alpha must not use it.
     with serving(binary, dataset, False, dataset=True, auth_policy=scoped) as url:
         alpha_before = request(url, 200, key="alpha")
+        client = Client(url, token=tokens["alpha"])
+        assert client.export_bound_graph() == alpha_before.decode("utf-8")
+        expect_error(lambda: client.get_graph(graph["beta"]), 403, "forbidden")
+        client.endpoint = "http://127.0.0.1:1/irrelevant"
+        assert client.export_bound_graph() == alpha_before.decode("utf-8")
+        assert Client(url, token=tokens["empty"]).export_bound_graph() == ""
+        expect_error(Client(url, token=tokens["absent"]).export_bound_graph, 503, "graph_unavailable")
+        expect_error(Client(url, token=tokens["large"]).export_bound_graph, 413, "result_too_large")
+        expect_error(Client(url, token=tokens["invalid"]).export_bound_graph, 401, "unauthenticated")
+        try:
+            Client(url).export_bound_graph()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("anonymous SDK export did not fail locally")
+        print("Python bound graph export uses the credential's fixed graph and origin")
         withheld = beta_snapshot.with_suffix(".withheld")
         beta_snapshot.rename(withheld)
         try:
@@ -2894,6 +2911,7 @@ def api_graph_scoped_export(binary, root):
         old = policy(version, [legacy])
         with serving(binary, dataset, False, dataset=True, auth_policy=old) as url:
             request(url, 404, key="alpha", error_code="not_found")
+            expect_error(Client(url, token=tokens["alpha"]).export_bound_graph, 404, "not_found")
             result = request(url, 200, key="alpha", target="/v1/sparql?" + urlencode({"query": "ASK { ?s ?p ?o }"}))
             assert json.loads(result)["boolean"] is True
     with serving(binary, dataset, False, dataset=True) as url:

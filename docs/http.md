@@ -309,6 +309,15 @@ returns an empty successful response. An unavailable graph returns a
 generic `503 graph_unavailable`; the server does not return partial RDF or
 native diagnostics, and a response carries no catalog version.
 
+```python
+reader = Client("http://127.0.0.1:7878", token=token)
+turtle = reader.export_bound_graph()  # No graph argument; the credential selects it.
+```
+
+The Python SDK issues the fixed GET on the original numeric loopback
+origin, without redirects or proxies. It checks media type and refuses
+oversized or incomplete documents.
+
 If configured, the private audit uses the same fields as version 2. An
 authenticated call outside this profile's route records a read denial with
 `graph_scope_required`. It never records the graph IRI or the RDF. This
