@@ -1177,6 +1177,19 @@ def sequential_whole_export(binary, root):
                 ("turtle", *latest_seq), ("trig", *latest_seq, "--sequential-graphs")):
         call("dataset-export", *bad, code=1)
     assert path.read_bytes() == old_file
+    import fcntl
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        stopped = subprocess.run([binary, "dataset-export", root, "trig", *latest_seq,
+                                  "--timeout-ms", "100"], capture_output=True, text=True, timeout=10)
+        assert stopped.returncode == 1 and not stopped.stdout and "timed out" in stopped.stderr, stopped
+        assert path.read_bytes() == old_file and not list(root.parent.glob(".triplebit-export-*"))
+    call("dataset-export", "trig", *expected, "--output", path, "--timeout-ms", "100", code=1)
+    assert path.read_bytes() == old_file
+    no_limit = call("dataset-export", "trig", "--expect-version", latest)
+    assert not call("dataset-export", "trig", *latest_seq, "--timeout-ms", "10000")
+    assert path.read_text() == no_limit
+    print("Sequential export deadline leaves an earlier file intact behind a busy reader pin")
     print("Sequential disk export preserves one pinned dataset under a 32-descriptor limit")
 
 

@@ -764,6 +764,11 @@ files. The workspace is per graph, not a bound on process RSS or the
 catalog's memory. TriG keeps registered empty graphs; both formats keep
 shared blank node labels. Stale versions, unreadable graphs and failed
 writes leave any previous export file unchanged.
+For scheduled exports, `--timeout-ms 30000` applies a cooperative deadline
+to the sequential operation, including waiting for the reader pin. A timeout
+does not publish a partial output. It cannot interrupt an in-flight filesystem
+call and does not roll back publication after the final rename begins.
+
 
 ### Find graphs in a backup without restoring it
 

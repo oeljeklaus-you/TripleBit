@@ -607,7 +607,7 @@ public:
     static void visit_versioned_disk_graphs(
         const std::filesystem::path& directory, std::size_t graph_workspace,
         std::string_view expected_version,
-        const std::function<void(std::string_view, const Store&)>& visit);
+        const std::function<void(std::string_view, const Store&)>& visit, std::stop_token stop = {});
     // Validate the whole catalog version while pinned, but open only the requested
     // graph's disk view. Pass empty for the default or <iri> for a named graph.
     static std::pair<Store, std::string> open_versioned_disk_graph(

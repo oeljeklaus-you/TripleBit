@@ -3428,19 +3428,22 @@ std::pair<Dataset, std::string> DatasetStore::open_versioned_disk(
 
 void DatasetStore::visit_versioned_disk_graphs(
     const std::filesystem::path& directory, std::size_t graph_workspace,
-    std::string_view expected_version, const std::function<void(std::string_view, const Store&)>& visit) {
+    std::string_view expected_version, const std::function<void(std::string_view, const Store&)>& visit, std::stop_token stop) {
     if (graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version != head.id) throw StaleDatasetVersion();
     for (const auto& [name, entry] : head.graphs) {
+        detail::check_read_stop(stop);
         const Store graph(std::make_shared<detail::Graph>(
-            detail::open_versioned_disk_view(root, entry, graph_workspace, {})));
+            detail::open_versioned_disk_view(root, entry, graph_workspace, stop)));
         visit(name, graph);
     }
+    detail::check_read_stop(stop);
 }
 
 std::pair<Store, std::string> DatasetStore::open_versioned_disk_graph(
