@@ -26,10 +26,10 @@ def traced_endpoint(binary, dataset, options, spans, *, updates=True):
     from triplebit_http.server import Endpoint
 
     class TracedEndpoint(Endpoint):
-        def _execute_measured(self, update, body, output, control, scoped, queued_at):
+        def _execute_measured(self, update, body, output, control, scoped, queued_at, receipt_opcode=None):
             begin = perf_counter_ns()
             try:
-                return super()._execute_measured(update, body, output, control, scoped, queued_at)
+                return super()._execute_measured(update, body, output, control, scoped, queued_at, receipt_opcode)
             finally:
                 if update:
                     # Called by the real Endpoint only after the instance's writer
@@ -39,6 +39,7 @@ def traced_endpoint(binary, dataset, options, spans, *, updates=True):
 
     with TracedEndpoint(binary, dataset, updates=updates, dataset=True, dataset_disk_reads=True,
                         dataset_bounded_data_writes=updates, memory_mib=64,
+                        dataset_coordinate_writes=updates and options.coordinate_writes,
                         workers=options.workers, queue_size=options.queue,
                         timeout_ms=15000) as endpoint:
         class QuietHandler(endpoint.RequestHandlerClass):
@@ -260,6 +261,8 @@ def main():
     p.add_argument("--queue",type=int,default=16)
     p.add_argument("--endpoints", type=int, choices=(1, 2), default=2)
     p.add_argument("--reverse",action="store_true")
+    p.add_argument("--coordinate-writes", action="store_true",
+                   help="use the existing shared native writer coordinator on all endpoints")
     o=p.parse_args()
     if min(o.seconds, o.items, o.reads, o.writes, o.workers) < 1 or o.queue < 0:
         p.error("positive seconds/items/rates/workers and a nonnegative queue are required")
@@ -272,7 +275,8 @@ def main():
     print(json.dumps({"binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),
          "platform":platform.platform(),"cpu_affinity":sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
          "settings":{"loopback_endpoint_instances":o.endpoints,"seconds":o.seconds,"items_per_graph":o.items,"readers":2,"writers":2,"reads_per_reader_per_second":o.reads,
-                     "writes_per_writer_per_second":o.writes,"workers":o.workers,"server_queue":o.queue,"bounded_opt_in":True},
+                     "writes_per_writer_per_second":o.writes,"workers":o.workers,"server_queue":o.queue,"bounded_opt_in":True,
+                     "coordinate_writes":o.coordinate_writes},
          "profiles":result},sort_keys=True))
 
 if __name__=="__main__":

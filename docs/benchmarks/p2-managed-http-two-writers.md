@@ -89,3 +89,42 @@ Every case matched the expected RDF after re-opening. The counts
 are observations under a deliberately aligned synthetic arrival pattern;
 do not use them as a claim about p99, production conflict rate or
 the scaling of the embedded raw graph-edit API.
+
+## Effect of the existing opt-in writer coordinator
+
+With the candidate at `acf0736`, the same harness can compare the existing
+`--dataset-coordinate-writes` HTTP policy without changing any defaults.
+The benchmark flag applies that policy to both write-enabled listeners.
+The listeners still have separate worker lanes; the native writer coordinator
+admits their writes one at a time before they capture the catalog.
+
+Run on the same two CPUs and filesystem, using a fixed binary for all four
+commands. The first two runs leave coordination off; the last two enable it.
+Within each setting, reverse the same-graph/separate-graphs layout order.
+
+    PYTHONPATH=python taskset -c 0,1 python3 tests/benchmark_managed_http_two_writers.py build/triplebit --seconds 12
+    PYTHONPATH=python taskset -c 0,1 python3 tests/benchmark_managed_http_two_writers.py build/triplebit --seconds 12 --reverse
+    PYTHONPATH=python taskset -c 0,1 python3 tests/benchmark_managed_http_two_writers.py build/triplebit --seconds 12 --coordinate-writes
+    PYTHONPATH=python taskset -c 0,1 python3 tests/benchmark_managed_http_two_writers.py build/triplebit --seconds 12 --coordinate-writes --reverse
+
+A Linux x86-64 run used two pinned CPUs, 1,024 static points per graph,
+and 96 offered writes and 144 offered reads per layout. Both layout orders
+used the same candidate binary (SHA-256
+`5efbd3bae1c740e213ad2371442b83fa6d98dd4ec6bcabce76f7f47e924f4f36`).
+
+| Layout order | Write graph | Coordination off: committed / conflicts | Coordination on: committed / conflicts |
+|---|---|---:|---:|
+| Same then separate | Same | 75 / 21 | 96 / 0 |
+| Same then separate | Separate | 62 / 34 | 96 / 0 |
+| Separate then same | Separate | 59 / 37 | 96 / 0 |
+| Separate then same | Same | 56 / 40 | 96 / 0 |
+
+Every case verified all 144 reads, observed overlapping native worker calls
+after startup, and reconciled the exact RDF after re-opening. With
+coordination on, every case reopened with 2,152 quads. No cases had missed
+slots, busy responses, transport failures, or retried writes. These fixed
+offered rates are not a capacity measurement. Because the number of completed
+writes differed, compare the conflict counts, not latency percentiles as a
+speedup. Both writers participated in the coordinator; this does not imply
+coordination with clients that do not participate, shared-production
+deployment support, or a change to the transaction isolation guarantees.
