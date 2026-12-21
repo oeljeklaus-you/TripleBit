@@ -668,8 +668,9 @@ public:
         std::vector<GraphInfo> graphs;
     };
     // Count committed triples after WAL replay, using one catalog pin.
+    // A nonzero graph workspace opens one graph at a time through its disk index.
     static VersionedInfo info_versioned(const std::filesystem::path& directory,
-                                        std::optional<std::string_view> expected_version = {});
+        std::optional<std::string_view> expected_version = {}, std::size_t graph_workspace = 0);
     struct ScopedGraphInfo {
         std::string version;
         GraphInfo graph;

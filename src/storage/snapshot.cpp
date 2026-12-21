@@ -3670,7 +3670,9 @@ std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::p
 }
 
 DatasetStore::VersionedInfo DatasetStore::info_versioned(const std::filesystem::path& directory,
-                                                         std::optional<std::string_view> expected_version) {
+    std::optional<std::string_view> expected_version, std::size_t graph_workspace) {
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
@@ -3679,7 +3681,7 @@ DatasetStore::VersionedInfo DatasetStore::info_versioned(const std::filesystem::
     std::vector<GraphInfo> graphs;
     graphs.reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
-        const auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+        const auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query, graph_workspace);
         graphs.push_back({name, graph.size(), entry.segments.size()});
     }
     return {std::move(head.id), std::move(graphs)};

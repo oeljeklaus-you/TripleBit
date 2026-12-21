@@ -253,12 +253,19 @@ def versioned_dataset_info(binary, root):
     got = json.loads(call("dataset-info", "--with-version"))
     assert got == expected and [g["triples"] for g in got["graphs"]] == [1, 0, 2]
     assert json.loads(call("dataset-info", "--expect-version", current)) == got
+    assert json.loads(call("dataset-info", "--graph-memory-mib", "1", "--expect-version", current)) == got
+    assert json.loads(call("dataset-info", "--graph-memory-mib", "1")) == got
+    for flags in (("--graph-memory-mib", "0"), ("--graph-memory-mib", "1", "--graph-memory-mib", "1"),
+                  ("--graph-memory-mib", "1", "--graph", "DEFAULT"), ("--expect-version", "--graph-memory-mib")):
+        call("dataset-info", *flags, code=1)
     component = next(root.glob("graph-*.tb"))
     held = component.with_suffix(".held")
     component.rename(held)
     try:
         call("dataset-info", "--expect-version", initial, code=4)
         call("dataset-info", "--expect-version", current, code=1)
+        call("dataset-info", "--graph-memory-mib", "1", "--expect-version", initial, code=4)
+        call("dataset-info", "--graph-memory-mib", "1", "--expect-version", current, code=1)
     finally:
         held.rename(component)
     assert json.loads(call("dataset-info", "--with-version")) == got

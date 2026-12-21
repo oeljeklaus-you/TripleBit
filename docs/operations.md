@@ -755,8 +755,10 @@ with their committed triple and WAL segment counts. Use
 a stale version before reading graph files and emits no partial report if
 a graph cannot be opened or its WAL cannot be replayed. This is not full
 integrity verification. It reads each graph including its WAL; use
-`dataset-list` for a lighter catalog-only inventory or `dataset-info --graph`
-to count only one graph.
+`--graph-memory-mib 64` to produce the same JSON by opening one disk-backed
+graph at a time. That workspace is per graph and is not a total memory
+limit for the process or the operating system. Use `dataset-list` for a
+lighter catalog-only inventory or `dataset-info --graph` to count only one graph.
 
 ### Export the complete dataset from a reviewed catalog
 
