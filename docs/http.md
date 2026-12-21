@@ -202,8 +202,9 @@ graph-producing queries keep their existing paths.
 A missing default payload still fails the query; a missing unrelated
 payload does not block an eligible default-only read. Readiness still
 checks the complete catalog. No graph permissions, write behavior, or
-default mode changes. Not compatible with fixed-catalog mode or
-graph-scoped credentials. See the [paired loopback measurements](benchmarks/p2-default-disk-scope.md).
+default mode changes. In fixed-catalog mode the scoped read still checks
+the exact whole-catalog token before opening the default graph. The option
+is not compatible with graph-scoped credentials. See the [paired loopback measurements](benchmarks/p2-default-disk-scope.md).
 
 ### Fixed-version managed reads
 

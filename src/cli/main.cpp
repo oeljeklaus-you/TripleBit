@@ -2044,8 +2044,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
         throw std::invalid_argument("write receipts require coordinated ordinary managed updates");
     if (expected_version && (!managed || bounded_data_writes || coordinate_writes || !options.graph_workspace))
         throw std::invalid_argument("fixed catalog version requires read-only managed disk queries");
-    if (scope_default_reads && (!managed || !options.graph_workspace || expected_version))
-        throw std::invalid_argument("default graph read scoping requires managed disk reads without a fixed catalog");
+    if (scope_default_reads && (!managed || !options.graph_workspace))
+        throw std::invalid_argument("default graph read scoping requires managed disk reads");
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
@@ -2121,8 +2121,13 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     } else if (expected_version) {
                         // Compare and open the same snapshot under the native reader pin.
                         try {
-                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk(
-                                path, options.graph_workspace, expected_version, stop).first);
+                            if (scope_default_reads && can_scope_default_read(query)) {
+                                dataset.emplace(triplebit::DatasetStore::open_versioned_disk_graph(
+                                    path, "", options.graph_workspace, expected_version, stop).first);
+                            } else {
+                                dataset.emplace(triplebit::DatasetStore::open_versioned_disk(
+                                    path, options.graph_workspace, expected_version, stop).first);
+                            }
                         } catch (const triplebit::StaleDatasetVersion&) {
                             throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
                         }

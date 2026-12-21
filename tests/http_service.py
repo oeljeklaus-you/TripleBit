@@ -886,8 +886,7 @@ def scoped_protocol_opens_selected_sources(binary, directory):
 
     from triplebit_http.server import Endpoint
     for options in (dict(dataset=False, dataset_disk_reads=True),
-                    dict(dataset=True, dataset_disk_reads=False),
-                    dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version="test-token")):
+                    dict(dataset=True, dataset_disk_reads=False)):
         try:
             with Endpoint(binary, db, dataset_scope_default_reads=True, **options):
                 raise AssertionError("invalid fast-path mode started")
@@ -958,6 +957,30 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         assert client.query("ASK { <urn:fresh-default> <urn:p> <urn:o> }")
         assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
         assert client.query(named)
+    fixed = json.loads(subprocess.check_output(
+        [binary, "dataset-list", db, "--json", "--limit", "1"], timeout=5))["version"]
+    fixed_options = dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version=fixed,
+                         fixed_catalog_readiness=True, dataset_scope_default_reads=True)
+    with serving(binary, db, False, **fixed_options) as url:
+        client = Client(url)
+        assert sorted(client.query(point).rows) == [("<urn:fresh-default>",), ("<urn:ordinary-default>",)]
+        assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+        assert client.query(named)
+        expect_error(lambda: client.query(select, **explicit), 400, "unsupported_dataset")
+        with withhold(unrelated_payload, unrelated_wal):
+            assert client.query(filter_ask)
+            assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+            expect_error(lambda: client.query(named), 500, "engine_error")
+            readiness = client.dataset_readiness()
+            assert not readiness.ready and readiness.reason == "metadata_unavailable"
+        with withhold(default_payload):
+            expect_error(lambda: client.query(filter_ask), 500, "engine_error")
+        subprocess.run([binary, "dataset-update", db, "-"], check=True, input=b"""
+            INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:p> <urn:o> } }
+        """, timeout=10)
+        expect_error(lambda: client.query(point), 409, "stale_dataset")
+        expect_error(lambda: client.query(named), 409, "stale_dataset")
+    print("Fixed-catalog default-only reads preserve version rejection and whole-catalog readiness")
     print("Opt-in default disk reads skip unrelated graph payloads, preserve fallback and see later commits")
     print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
 

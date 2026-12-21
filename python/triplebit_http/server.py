@@ -477,7 +477,7 @@ class Endpoint(HTTPServer):
             raise ValueError("fixed-catalog readiness requires a fixed catalog version")
         self.fixed_catalog_readiness = fixed_catalog_readiness
         validate_default_read_scope(dataset_scope_default_reads, dataset=dataset, disk=dataset_disk_reads,
-                                    fixed_catalog=fixed_catalog_version, auth_policy=auth_policy)
+                                    auth_policy=auth_policy)
         self.dataset_scope_default_reads = dataset_scope_default_reads
         validate_fixed_catalog_mode(fixed_catalog_version, dataset=dataset, disk=dataset_disk_reads,
                                     updates=updates,
@@ -1075,11 +1075,9 @@ class Endpoint(HTTPServer):
         child.wait()
 
 
-def validate_default_read_scope(enabled, *, dataset, disk, fixed_catalog, auth_policy):
-    if enabled and (not dataset or not disk or fixed_catalog is not None
-                    or (auth_policy is not None and auth_policy.graph_scoped)):
-        raise ValueError("default graph read scoping requires managed disk reads without "
-                         "fixed-catalog or graph-scoped credentials")
+def validate_default_read_scope(enabled, *, dataset, disk, auth_policy):
+    if enabled and (not dataset or not disk or (auth_policy is not None and auth_policy.graph_scoped)):
+        raise ValueError("default graph read scoping requires managed disk reads without graph-scoped credentials")
 
 
 def validate_fixed_catalog_mode(version, *, dataset, disk, updates, other_features, graph_scoped):
@@ -2124,8 +2122,7 @@ def main():
             service_base_prologue(args.service_base)
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
             validate_default_read_scope(args.dataset_scope_default_reads, dataset=args.dataset,
-                                        disk=args.dataset_disk_reads, fixed_catalog=args.fixed_catalog_version,
-                                        auth_policy=policy)
+                                        disk=args.dataset_disk_reads, auth_policy=policy)
             check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
                                                            or args.evidence_filter or args.memory_explorer),
