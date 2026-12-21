@@ -273,6 +273,65 @@ def versioned_dataset_info(binary, root):
     print("Whole-dataset info reports all committed graph counts from one reviewed catalog")
 
 
+def atomic_query_output(binary, root):
+    import resource
+    import signal
+
+    def call(command, path, *options, query=None, code=0, limit=None):
+        r = subprocess.run([binary, command, path, *options], input=query, text=True,
+                           capture_output=True, timeout=25, preexec_fn=limit)
+        assert r.returncode == code, (options, r.returncode, r.stderr)
+        if code:
+            assert not r.stdout, r.stdout
+        return r
+
+    call("dataset-create", root)
+    stale = json.loads(call("dataset-list", root, "--json").stdout)["version"]
+    call("dataset-update", root, "-", query='INSERT DATA { <urn:s> <urn:p> "verified-value" }')
+    current = json.loads(call("dataset-list", root, "--json").stdout)["version"]
+    head = (root / "HEAD").read_bytes()
+    output = root.parent / "query-results"
+    output.write_text("previous result\n")
+    query = "SELECT ?o WHERE { <urn:s> <urn:p> ?o }"
+    for flags in ((), ("--format", "csv"), ("--format", "json"), ("--format", "xml"), ("--format", "tsv")):
+        plain = subprocess.run([binary, "dataset-query", root, "-", *flags], input=query.encode(),
+                               capture_output=True, timeout=25, check=True).stdout
+        assert plain and not call("dataset-query", root, "-", *flags, "--expect-version", current,
+                                  "--output", output, query=query).stdout
+        assert output.read_bytes() == plain
+    saved = output.read_bytes()
+    call("dataset-query", root, "-", "--expect-version", stale, "--output", output, query=query, code=4)
+    call("dataset-query", root, "-", "--output", output, query="not SPARQL", code=1)
+    call("dataset-query", root, "-", "--format", "csv", "--output", output, query="ASK {}", code=1)
+    call("dataset-query", root, "-", "--output", root / "HEAD", query=query, code=1)
+    linked = root.parent / "linked-results"
+    linked.symlink_to(output)
+    call("dataset-query", root, "-", "--output", linked, query=query, code=1)
+    request = root.parent / "check.rq"
+    request.write_text(query)
+    call("dataset-query", root, request, "--output", request, code=1)
+    assert request.read_text() == query
+
+    def limit_file_size():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (32, 32))
+
+    failed = call("dataset-query", root, "-", "--format", "json", "--output", output,
+                  query=query, code=1, limit=limit_file_size)
+    assert "output write failed" in failed.stderr and output.read_bytes() == saved
+    assert not list(root.parent.glob(".triplebit-export-*"))
+    assert (root / "HEAD").read_bytes() == head and linked.is_symlink()
+
+    archive = root.parent / "query-backup"
+    proof = json.loads(call("dataset-backup", root, archive, "--with-archive-id").stdout)
+    flags = ("-", "--graph", "DEFAULT", "--format", "json", "--expect-archive-id", proof["archive_id"])
+    raw = call("dataset-backup-query", archive, *flags, query=query).stdout
+    assert not call("dataset-backup-query", archive, *flags, "--output", output, query=query).stdout
+    assert output.read_text() == raw and "verified-value" in raw
+    assert not list(root.parent.glob(".triplebit-export-*"))
+    print("Managed and backup query files publish atomically and preserve old results when queries fail")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3816,6 +3875,7 @@ if __name__ == "__main__":
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
         versioned_sparql_read(binary, Path(temp) / "versioned-sparql-read")
+        atomic_query_output(binary, Path(temp) / "atomic-query-output")
         scoped_cli_sparql_read(binary, Path(temp) / "scoped-cli-sparql-read")
         preview_sparql_update(binary, Path(temp) / "preview-sparql-update")
         preview_validated_sparql_update(binary, Path(temp) / "preview-validated-sparql-update")

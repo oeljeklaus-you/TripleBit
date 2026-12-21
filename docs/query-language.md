@@ -784,6 +784,12 @@ Use `--format json` for [SPARQL Results JSON](https://www.w3.org/TR/sparql11-res
 on SELECT or ASK, and `--format tsv` for SELECT with a question-mark variable
 header and preserved RDF term syntax. Without a format flag the legacy CLI
 output remains unchanged. Non-tabular graph results remain N-Triples.
+On `dataset-query` or `dataset-backup-query`, add `--output FILE` to publish
+the result to a regular file outside the source dataset or archive. The
+file is replaced only after the complete result has been written and
+closed. A stale version, query error or failed write preserves an existing
+file, and success writes no result to stdout. This is atomic replacement,
+not an fsync or power-loss guarantee. Without the flag, streaming is unchanged.
 
 For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
 without executing the query, or `triplebit dataset-profile data join.rq`
