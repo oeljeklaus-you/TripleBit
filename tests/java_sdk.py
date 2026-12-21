@@ -306,6 +306,63 @@ def verify_archived_receipt_usage(binary, work, dataset, counts):
     assert rejected.returncode == 1 and not rejected.stdout, rejected
 
 
+
+def verify_receipt_recovery_point(binary, work):
+    from triplebit_http import Client
+
+    class LookupClient(Client):
+        def __init__(self, endpoint):
+            super().__init__(endpoint)
+            self.requests = []
+
+        def _request(self, request, **kwargs):
+            self.requests.append((request.get_method(), urlsplit(request.full_url).path))
+            return super()._request(request, **kwargs)
+
+    def cli(*args):
+        return json.loads(subprocess.check_output([binary, *args], timeout=15))
+
+    source = work / "recovery-point-source"
+    archive = work / "recovery-point-archive"
+    restored = work / "recovery-point-restored"
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+    first, later = "a" * 32, "b" * 32
+    query = "SELECT ?s WHERE { ?s <urn:recovery-point> <urn:after-backup> }"
+    subprocess.run([binary, "dataset-create", source], check=True, timeout=15)
+    with serving(binary, source, True, **profile) as endpoint:
+        client = Client(endpoint)
+        client.update_recorded("INSERT DATA { _:a <urn:recovery-point> <urn:before-backup> }", request_id=first)
+        first_receipt = client.write_receipt(first)
+        assert first_receipt is not None and first_receipt.inserted == 1
+        archived = cli("dataset-backup", source, archive, "--with-archive-id")
+        client.update_recorded("INSERT DATA { _:b <urn:recovery-point> <urn:after-backup> }", request_id=later)
+        later_receipt = client.write_receipt(later)
+        assert later_receipt is not None and later_receipt.inserted == 1
+        assert later_receipt.previous_version == first_receipt.committed_version
+        assert later_receipt.committed_version != first_receipt.committed_version
+        assert len(client.query(query).rows) == 1
+
+    restored_receipt = cli("dataset-restore", archive, restored, "--expect-archive-id", archived["archive_id"],
+                           "--restore-receipt-limit", "4096", "--with-receipt")
+    head = (restored / "HEAD").read_bytes()
+    with serving(binary, restored, True, **profile) as endpoint:
+        client = LookupClient(endpoint)
+        assert client.write_receipt(first) == first_receipt
+        assert client.write_receipt(later) is None
+        assert client.requests == [("GET", "/v1/write-receipts/" + key) for key in (first, later)]
+        assert not client.query(query).rows
+    assert (restored / "HEAD").read_bytes() == head
+    assert cli("dataset-write-receipts", restored) == {
+        "version": restored_receipt["restored_version"], "used": 1, "limit": 4096, "remaining": 4095
+    }
+    with serving(binary, source, True, **profile) as endpoint:
+        client = Client(endpoint)
+        assert client.write_receipt(later) == later_receipt
+        assert len(client.query(query).rows) == 1
+    print("Receipt recovery point: post-backup source commit is not observed after restoring the older archive")
+
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -347,6 +404,7 @@ def run(binary):
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
+        verify_receipt_recovery_point(binary, work)
 
 
 if __name__ == "__main__":
