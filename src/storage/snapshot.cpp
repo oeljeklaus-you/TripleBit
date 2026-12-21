@@ -4163,11 +4163,15 @@ DatasetStore::CheckpointTiming DatasetStore::checkpoint_with_timing(
 
 DatasetStore::CheckpointResult DatasetStore::checkpoint_with_policy(
     const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
-    const std::function<void(const CheckpointProgress&)>& observer) {
+    const std::function<void(const CheckpointProgress&)>& observer,
+    std::optional<std::string_view> expected_version) {
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty checkpoint catalog version");
     CheckpointResult result;
     const auto start = detail::CheckpointClock::now();
-    auto* defer = policy == CheckpointPolicy::NoLockedRebuild ? &result.deferred : nullptr;
-    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &result.timing, defer);
+    auto* defer = policy != CheckpointPolicy::EnsureProgress ? &result.deferred : nullptr;
+    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &result.timing, defer, expected_version, {},
+        policy == CheckpointPolicy::YieldToWrites);
     result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
     return result;
 }
@@ -4192,9 +4196,9 @@ DatasetStore::CheckpointResult DatasetStore::checkpoint_graph(
     const auto name = detail::graph_name(graph);
     CheckpointResult result;
     const auto start = detail::CheckpointClock::now();
-    auto* defer = policy == CheckpointPolicy::NoLockedRebuild ? &result.deferred : nullptr;
+    auto* defer = policy != CheckpointPolicy::EnsureProgress ? &result.deferred : nullptr;
     result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer,
-        &result.timing, defer, expected_version, name);
+        &result.timing, defer, expected_version, name, policy == CheckpointPolicy::YieldToWrites);
     result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
     return result;
 }
@@ -4203,7 +4207,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                                           const std::function<void(const CheckpointProgress&)>& observer,
                                           CheckpointTiming* timing, bool* defer_on_conflict,
                                           std::optional<std::string_view> expected_version,
-                                          std::optional<std::string_view> selected_graph) {
+                                          std::optional<std::string_view> selected_graph, bool yield_to_writes) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -4223,7 +4227,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         if (expected_version && version != *expected_version)
             throw StaleDatasetVersion("dataset changed; choose a current version for checkpoint");
     };
-    bool oversized_tail = false;
+    bool oversized_tail = false, admission_busy = false;
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
         oversized_tail = false;
         auto* stats = timing ? &timing->attempts[timing->attempt_count++] : nullptr;
@@ -4318,6 +4322,17 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader);
         require_expected(current.id);
+        // Match WAL compaction's lock order: a staged writer can hold
+        // shared admission while waiting for this directory lock. Only
+        // try exclusive admission, never wait while holding the lock.
+        std::optional<detail::DatasetWriteAdmission> admission;
+        if (yield_to_writes) {
+            admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
+            if (!admission->locked()) {
+                admission_busy = true;
+                return std::nullopt;
+            }
+        }
         // Only bounded appends to the exact captured component chain can
         // survive compaction. All other changes retain the locked fallback.
         constexpr std::size_t group_after_segments = 32;
@@ -4421,7 +4436,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     // without blocking writers. Try this at most once. Structural conflicts,
     // or a second unsuccessful optimistic attempt, still guarantee progress
     // by rebuilding once under the exclusive lock.
-    if (oversized_tail) {
+    if (oversized_tail && !admission_busy) {
         notify(Phase::Restaging, 0, 0);
         if (const auto result = attempt(false)) return *result;
     }

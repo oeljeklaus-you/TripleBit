@@ -245,6 +245,15 @@ void recorded_checkpoint_recovery() {
     std::istringstream first(late);
     staged.apply_sparql(first);
     const auto before_conflict = DatasetStore::committed_version(path);
+    using Policy = DatasetStore::CheckpointPolicy;
+    const auto guarded = DatasetStore::checkpoint_with_policy(path, workspace, Policy::YieldToWrites);
+    const auto guarded_graph = DatasetStore::checkpoint_graph(path, "<urn:recorded:named>",
+        workspace, Policy::YieldToWrites, before_conflict);
+    check(guarded.deferred && guarded.timing.compacted_graphs == 0 &&
+          guarded_graph.deferred && guarded_graph.timing.compacted_graphs == 0 &&
+          DatasetStore::committed_version(path) == before_conflict && DatasetStore::health(path).wal_segments == 1,
+          "full and graph-scoped checkpoints yield before publication to a staged managed writer");
+    std::cout << "Full checkpoints yield before publication to an actual staged managed write\n";
     check(DatasetStore::checkpoint(path, workspace) == 1, "unrelated named graph checkpoints during staged write");
     const auto conflict_head = DatasetStore::committed_version(path);
     check(conflict_head != before_conflict, "checkpoint advances catalog");

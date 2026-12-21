@@ -61,7 +61,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -316,7 +316,7 @@ enum class CatalogReadScope { None, Managed, Backup };
 struct QueryOptions {
     std::size_t threads = 1;
     std::size_t memory = 0, graph_workspace = 0;
-    bool timing = false, progress = false, no_locked_rebuild = false, pin_inputs = false;
+    bool timing = false, progress = false, no_locked_rebuild = false, pin_inputs = false, yield_to_writes = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
     std::optional<std::string_view> checkpoint_version, checkpoint_graph, read_version, read_graph, output;
@@ -347,6 +347,11 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
         if (maintenance == MaintenanceDetail::DatasetCheckpoint &&
             option == "--no-locked-rebuild" && !options.no_locked_rebuild) {
             options.no_locked_rebuild = true;
+            continue;
+        }
+        if (maintenance == MaintenanceDetail::DatasetCheckpoint &&
+            option == "--yield-to-writes" && !options.yield_to_writes) {
+            options.yield_to_writes = true;
             continue;
         }
         if (i + 1 == argc) throw std::invalid_argument("missing query option value");
@@ -2487,17 +2492,26 @@ int main(int argc, char** argv) {
             if (options.progress) std::signal(SIGPIPE, SIG_IGN);
             const std::function<void(const triplebit::DatasetStore::CheckpointProgress&)> observer =
                 options.progress ? checkpoint_progress : nullptr;
-            if (options.checkpoint_graph) {
-                using Policy = triplebit::DatasetStore::CheckpointPolicy;
-                const auto result = triplebit::DatasetStore::checkpoint_graph(
-                    argv[2], *options.checkpoint_graph, options.memory,
-                    options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress,
-                    options.checkpoint_version, observer);
+            using Policy = triplebit::DatasetStore::CheckpointPolicy;
+            if (options.yield_to_writes && options.no_locked_rebuild)
+                throw std::invalid_argument("--yield-to-writes already forbids a locked rebuild");
+            const auto policy = options.yield_to_writes ? Policy::YieldToWrites
+                : options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress;
+            const bool can_defer = policy != Policy::EnsureProgress;
+            const auto defer_message = options.yield_to_writes
+                ? "checkpoint deferred: write admission busy or catalog changed before publication; retry later\n"
+                : "checkpoint deferred: dataset changed before publication; retry later\n";
+            if (options.checkpoint_graph || options.yield_to_writes) {
+                const auto result = options.checkpoint_graph
+                    ? triplebit::DatasetStore::checkpoint_graph(argv[2], *options.checkpoint_graph,
+                        options.memory, policy, options.checkpoint_version, observer)
+                    : triplebit::DatasetStore::checkpoint_with_policy(argv[2], options.memory,
+                        policy, observer, options.checkpoint_version);
                 if (options.timing) print_checkpoint_timing(result.timing,
-                    options.no_locked_rebuild ? std::optional<bool>(result.deferred) : std::nullopt);
+                    can_defer ? std::optional<bool>(result.deferred) : std::nullopt);
                 if (result.deferred) {
                     if (!options.progress)
-                        std::cerr << "checkpoint deferred: dataset changed before publication; retry later\n";
+                        std::cerr << defer_message;
                     return 75;
                 }
                 if (!options.timing) std::cout << "checkpointed\t" << result.timing.compacted_graphs << " graphs\n";
@@ -2508,10 +2522,8 @@ int main(int argc, char** argv) {
                     options.no_locked_rebuild ? std::optional<bool>(false) : std::nullopt);
                 else std::cout << "checkpointed\t" << timing.compacted_graphs << " graphs\n";
             } else if (options.timing || options.no_locked_rebuild) {
-                using Policy = triplebit::DatasetStore::CheckpointPolicy;
                 const auto result = triplebit::DatasetStore::checkpoint_with_policy(
-                    argv[2], options.memory,
-                    options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress, observer);
+                    argv[2], options.memory, policy, observer);
                 if (options.timing) print_checkpoint_timing(result.timing,
                     options.no_locked_rebuild ? std::optional<bool>(result.deferred) : std::nullopt);
                 if (result.deferred) {

@@ -911,14 +911,17 @@ public:
     // An opt-in deferred result keeps the committed catalog and WAL intact.
     // The normal publication lock can still wait; this only skips rebuilding
     // a snapshot under that lock. Retry later or run the default policy.
-    enum class CheckpointPolicy { EnsureProgress, NoLockedRebuild };
+    // YieldToWrites also defers before publication when any coordinated
+    // managed transaction owns a shared admission lease.
+    enum class CheckpointPolicy { EnsureProgress, NoLockedRebuild, YieldToWrites };
     struct CheckpointResult {
         CheckpointTiming timing;
         bool deferred = false;
     };
     static CheckpointResult checkpoint_with_policy(
         const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
-        const std::function<void(const CheckpointProgress&)>& observer = {});
+        const std::function<void(const CheckpointProgress&)>& observer = {},
+        std::optional<std::string_view> expected_version = {});
     // Only compact the expected managed catalog. Check before staging and
     // under the publication lock; do not rebase or retry on a stale catalog.
     static CheckpointTiming checkpoint_at(
@@ -978,7 +981,8 @@ private:
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict,
                                        std::optional<std::string_view> expected_version = {},
-                                       std::optional<std::string_view> selected_graph = {});
+                                       std::optional<std::string_view> selected_graph = {},
+                                       bool yield_to_writes = false);
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},

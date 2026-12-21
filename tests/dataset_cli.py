@@ -1193,6 +1193,44 @@ def sequential_whole_export(binary, root):
     print("Sequential disk export preserves one pinned dataset under a 32-descriptor limit")
 
 
+def full_checkpoint_yield(binary, root):
+    import fcntl
+    def call(*args, data=None, code=0):
+        r = subprocess.run([binary, args[0], root, *args[1:]], input=data, text=True,
+                           capture_output=True, timeout=20)
+        assert r.returncode == code, (args, r.returncode, r.stderr)
+        return r.stdout
+
+    call("dataset-create")
+    call("dataset-update", "-", data="CREATE GRAPH <urn:g>")
+    stale = json.loads(call("dataset-list", "--json"))["version"]
+    call("dataset-update", "-", data="""INSERT DATA {
+      <urn:s> <urn:p> "default" . GRAPH <urn:g> { <urn:s> <urn:p> "named" }
+    }""")
+    pin = json.loads(call("dataset-list", "--json"))["version"]
+    raw = (root / "HEAD").read_bytes()
+    rdf = call("dataset-export", "trig")
+    counts = json.loads(call("dataset-info", "--expect-version", pin))["graphs"]
+    assert len(counts) == 2 and all(g["wal_segments"] == 1 for g in counts)
+    file_set = sorted(p.name for p in root.iterdir())
+    options = ("dataset-checkpoint", "--yield-to-writes", "--memory-mib", "1", "--timing")
+    with (root / "WRITERS").open("rb") as gate:
+        fcntl.flock(gate, fcntl.LOCK_SH)
+        for scope in ((), ("--graph", "<urn:g>")):
+            report = json.loads(call(*options, *scope, "--expect-version", pin, code=75))
+            assert report["deferred"] and report["compacted_graphs"] == 0
+            assert len(report["attempts"]) == 1 and not report["attempts"][0]["locked_rebuild"]
+            assert not call(*options, *scope, "--expect-version", stale, code=4)
+            assert raw == (root / "HEAD").read_bytes() and file_set == sorted(p.name for p in root.iterdir())
+    report = json.loads(call(*options, "--graph", "<urn:g>", "--expect-version", pin))
+    assert not report["deferred"] and report["compacted_graphs"] == 1
+    report = json.loads(call(*options))
+    assert not report["deferred"] and report["compacted_graphs"] == 1 and call("dataset-export", "trig") == rdf
+    assert json.loads(call(*options))["compacted_graphs"] == 0
+    assert not call(*options, "--no-locked-rebuild", code=1)
+    print("Full checkpoint yields to a writer without publishing and resumes after admission clears")
+
+
 def info_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -4101,6 +4139,7 @@ if __name__ == "__main__":
         export_one_graph(binary, Path(temp) / "export-graph")
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
+        full_checkpoint_yield(binary, Path(temp) / "full-checkpoint-yield")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")
