@@ -3661,9 +3661,16 @@ DatasetStore::ScopedGraphInfo DatasetStore::info_graph(const std::filesystem::pa
 }
 
 DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory) {
+    return health_versioned(directory).counts;
+}
+
+DatasetStore::VersionedHealth DatasetStore::health_versioned(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected_version) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for dataset health");
     Health result{head.graphs.size(), head.graphs.size() - 1, 0};
     for (const auto& [name, entry] : head.graphs) {
         detail::check_dataset_graph_metadata(root, entry);
@@ -3672,7 +3679,7 @@ DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory
         }
         result.wal_segments += entry.segments.size();
     }
-    return result;
+    return {std::move(head.id), result};
 }
 
 DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path& directory,

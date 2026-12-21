@@ -229,6 +229,12 @@ Cost grows with the number of referenced components, not triple count.
 For a service launched with `--dataset`, use [`GET /v1/ready`](http.md#liveness-and-managed-readiness)
 for metadata readiness and `GET /v1/live` for listener liveness.
 
+Use `dataset-health data/managed --with-version` to include the exact probed
+catalog token, or pass `--expect-version TOKEN` to check a reviewed
+generation. A stale token exits 4 with no JSON before component checks.
+A metadata failure still returns `not_ready`, without a success token.
+The unversioned JSON used by the ordinary service remains unchanged.
+
 For a targeted diagnostic, use `dataset-health data/managed --graph DEFAULT`
 or `--graph '<urn:graph>'`. It verifies the selected graph's file identity,
 index layout and WAL headers under one catalog pin without opening another

@@ -2978,11 +2978,15 @@ def health_one_graph(binary, root):
     assert json.loads(call(*args).stdout) == ready(head, iri, 1)
     assert json.loads(call("dataset-health", "--graph", "DEFAULT").stdout) == ready(head, None, 1)
     assert json.loads(call("dataset-health", "--graph", "<urn:empty>").stdout) == ready(head, "urn:empty", 0)
-    assert json.loads(call("dataset-health").stdout) == {
-        "status": "ready", "check": "metadata", "graphs": 3, "named_graphs": 2, "wal_segments": 2}
+    full = {"status": "ready", "check": "metadata", "graphs": 3, "named_graphs": 2, "wal_segments": 2}
+    assert json.loads(call("dataset-health").stdout) == full
+    assert json.loads(call("dataset-health", "--with-version").stdout) == {**full, "version": head}
+    assert json.loads(call("dataset-health", "--expect-version", head).stdout) == {**full, "version": head}
     assert json.loads(call("dataset-health", "--graph", "<urn:missing>", code=1).stdout) == not_ready("urn:missing")
     assert not call("dataset-health", "--graph", "relative", code=1).stdout
-    assert not call("dataset-health", "--expect-version", head, code=1).stdout
+    for flags in (("--expect-version", ""), ("--expect-version",),
+                  ("--with-version", "--expect-version", head), ("--graph", name, "--with-version")):
+        assert not call("dataset-health", *flags, code=1).stdout
     original = files()
 
     # A different graph cannot block the selected probe.
@@ -2991,7 +2995,10 @@ def health_one_graph(binary, root):
     try:
         assert json.loads(call(*args).stdout) == ready(head, iri, 1)
         assert json.loads(call("dataset-health", "--graph", "DEFAULT", code=1).stdout) == not_ready(None)
-        assert json.loads(call("dataset-health", code=1).stdout) == {"status": "not_ready", "check": "metadata"}
+        not_ready_catalog = {"status": "not_ready", "check": "metadata"}
+        assert json.loads(call("dataset-health", code=1).stdout) == not_ready_catalog
+        assert json.loads(call("dataset-health", "--expect-version", head, code=1).stdout) == not_ready_catalog
+        assert json.loads(call("dataset-health", "--with-version", code=1).stdout) == not_ready_catalog
     finally:
         hidden.rename(default_wal)
 
@@ -3026,11 +3033,16 @@ def health_one_graph(binary, root):
     try:
         stale = call(*args, code=4)
         assert not stale.stdout and "choose a current version for graph health" in stale.stderr
+        whole_stale = call("dataset-health", "--expect-version", head, code=4)
+        assert not whole_stale.stdout and "choose a current version for dataset health" in whole_stale.stderr
         assert json.loads(call("dataset-health", "--graph", name, "--expect-version", updated,
                                code=1).stdout) == not_ready(iri)
     finally:
         hidden.rename(chosen_base)
     assert json.loads(call("dataset-health", "--graph", name).stdout) == ready(updated, iri, 1)
+    assert json.loads(call("dataset-health", "--expect-version", updated).stdout) == {
+        **full, "version": updated, "wal_segments": 3}
+    print("Dataset health receipts identify the exact probed catalog and reject stale input before component checks")
     print("Single-graph health probes pinned metadata without opening other graphs")
 
 

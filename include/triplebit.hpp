@@ -666,6 +666,14 @@ public:
     };
     // Check one pinned catalog and its component metadata, without reading RDF payloads.
     static Health health(const std::filesystem::path& directory);
+    struct VersionedHealth {
+        std::string version;
+        Health counts;
+    };
+    // Report the version verified by the metadata probe, rather than a later HEAD.
+    // An already stale token fails before opening component metadata.
+    static VersionedHealth health_versioned(const std::filesystem::path& directory,
+                                             std::optional<std::string_view> expected_version = {});
     struct GraphHealth {
         std::string version, name;  // Empty name is the default graph.
         std::size_t wal_segments;

@@ -34,7 +34,7 @@ void usage(std::ostream& out) {
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
-        << "  triplebit dataset-health <dataset-dir> [--graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
+        << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
@@ -1817,16 +1817,27 @@ int main(int argc, char** argv) {
             } else {
                 print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));
             }
-        } else if (command == "dataset-health" && argc == 3) {
-            triplebit::DatasetStore::Health health;
+        } else if (command == "dataset-health" && argc >= 3 &&
+                   (argc == 3 || std::string_view(argv[3]) != "--graph")) {
+            const bool versioned = argc > 3;
+            const auto expected = versioned ? catalog_receipt_options(argc, argv, 3) : std::nullopt;
+            triplebit::DatasetStore::VersionedHealth result;
             try {
-                health = triplebit::DatasetStore::health(argv[2]);
+                result = triplebit::DatasetStore::health_versioned(argv[2], expected);
+            } catch (const triplebit::StaleDatasetVersion&) {
+                throw;  // A stale token gets no readiness receipt.
             } catch (const std::exception&) {
                 std::cout << "{\"status\":\"not_ready\",\"check\":\"metadata\"}\n";
                 throw;
             }
+            const auto& health = result.counts;
             std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
-                      << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments << "}\n";
+                      << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments;
+            if (versioned) {
+                std::cout << ",\"version\":";
+                json_string(std::cout, result.version);
+            }
+            std::cout << "}\n";
         } else if (command == "dataset-health" && argc > 3) {
             const auto [name, expected] = graph_maintenance_scope(argc, argv);
             try {
