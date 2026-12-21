@@ -355,6 +355,31 @@ def backup_compare_counts(binary, root):
                "dataset_version": baseline, "differences": []}
     assert json.loads(call(*args, "--expect-version", baseline)) == receipt
     assert json.loads(call(*args, "--expect-version", baseline, "--graph-memory-mib", "1")) == receipt
+    scoped = (*args, "--expect-version", baseline, "--graph-memory-mib", "1", "--graph")
+    single = {**receipt, "scope": "single_graph", "graph": "urn:n"}
+    assert json.loads(call(*scoped, "<urn:n>")) == single
+    assert json.loads(call(*scoped, "DEFAULT")) == {**single, "graph": None}
+    assert json.loads(call(*scoped, "<urn:empty>")) == {**single, "graph": "urn:empty"}
+    assert not call(*scoped, "<urn:does-not-exist>", code=1)
+    assert not call(*scoped, "<urn:n>", "--graph", "DEFAULT", code=1)
+    # Hide a component in the archive whose removal does not affect the
+    # selected graph. Probe the test fixture's three components to avoid
+    # relying on randomized snapshot filenames to indicate graph identity.
+    proved = False
+    for component in archive.glob("graph-*.tb"):
+        held = component.with_suffix(".held")
+        component.rename(held)
+        try:
+            trial = subprocess.run([binary, *scoped, "<urn:n>"], capture_output=True,
+                                   text=True, timeout=25)
+            if trial.returncode == 0:
+                assert json.loads(trial.stdout) == single
+                assert not call(*args, "--expect-version", baseline, code=1)
+                proved = True
+                break
+        finally:
+            held.rename(component)
+    assert proved, "scoped comparison opened an unrelated archive graph"
     call("dataset-update", target, "-", data="""
       DROP GRAPH <urn:empty>; CREATE GRAPH <urn:new-empty>;
       INSERT DATA { <urn:t> <urn:p> <urn:o> . }""")

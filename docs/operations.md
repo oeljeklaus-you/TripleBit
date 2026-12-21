@@ -781,8 +781,11 @@ and lists differing graphs. A `null` count means the graph is missing on
 that side; zero means it exists but is empty. A mismatch exits 1 with the
 difference report; a stale ID or version exits 4 without one. Add
 `--graph-memory-mib 64` to use per-graph disk indexes on the dataset side.
-This is a name-and-count check, not a proof that RDF terms or receipts match.
-It does not alter either input.
+Add `--graph DEFAULT` or `--graph '<absolute-iri>'` to open only the
+selected graph in each input. In that mode both catalogs must contain
+the graph; the report marks `scope: "single_graph"` and does not validate
+the other graphs. This is a name-and-count check, not a proof that RDF
+terms or receipts match. It does not alter either input.
 
 ### Count a verified archived graph
 

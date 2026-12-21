@@ -69,7 +69,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
-        << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph DEFAULT|'<iri>'] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
@@ -1618,7 +1618,7 @@ void backup_export(int argc, char** argv) {
 }
 
 int compare_backup_counts(int argc, char** argv) {
-    std::optional<std::string_view> archive_id, version;
+    std::optional<std::string_view> archive_id, version, graph;
     std::size_t workspace = 0;
     for (int i = 4; i + 1 < argc; i += 2) {
         const std::string_view option = argv[i], value = argv[i + 1];
@@ -1626,7 +1626,11 @@ int compare_backup_counts(int argc, char** argv) {
             archive_id = value;
         else if (option == "--expect-version" && !version && !value.empty() && !value.starts_with("--"))
             version = value;
-        else if (option == "--graph-memory-mib" && !workspace) {
+        else if (option == "--graph" && !graph) {
+            if (value == "DEFAULT") graph = std::string_view{};
+            else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri) graph = value;
+            else throw std::invalid_argument("expected DEFAULT or a named comparison graph IRI");
+        } else if (option == "--graph-memory-mib" && !workspace) {
             constexpr auto mib = std::size_t{1024 * 1024};
             workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
                                            "expected a positive --graph-memory-mib value");
@@ -1636,22 +1640,36 @@ int compare_backup_counts(int argc, char** argv) {
         throw std::invalid_argument("dataset-backup-compare-counts requires --expect-archive-id and --expect-version");
 
     using triplebit::DatasetStore;
-    const auto archived = DatasetStore::verify_backup_inventory(argv[2], archive_id);
-    const auto live = DatasetStore::info_versioned(argv[3], version, workspace);
+    std::vector<DatasetStore::GraphInfo> archived, live;
+    if (graph) {
+        // Each native call checks its own requested pin before opening the
+        // selected graph. Both operands must contain it, including empty graphs.
+        const auto view = DatasetStore::open_backup_graph(argv[2], *graph, archive_id);
+        auto compared = DatasetStore::info_graph(argv[3], *graph, version, workspace);
+        archived.push_back({compared.graph.name, view.size(), 0});
+        live.push_back(std::move(compared.graph));
+    } else {
+        archived = DatasetStore::verify_backup_inventory(argv[2], archive_id).graphs;
+        live = DatasetStore::info_versioned(argv[3], version, workspace).graphs;
+    }
     struct Counts {
         std::optional<std::uint64_t> archive, dataset;
     };
     std::map<std::string_view, Counts> by_name;
-    for (const auto& g : archived.graphs) by_name[g.name].archive = g.triples;
-    for (const auto& g : live.graphs) by_name[g.name].dataset = g.triples;
+    for (const auto& g : archived) by_name[g.name].archive = g.triples;
+    for (const auto& g : live) by_name[g.name].dataset = g.triples;
     const bool matches = std::ranges::none_of(by_name, [](const auto& row) {
         return row.second.archive != row.second.dataset;
     });
     std::cout << "{\"status\":\"" << (matches ? "match" : "mismatch")
               << "\",\"check\":\"graph_triple_counts\",\"archive_id\":";
-    json_string(std::cout, archived.usage.archive.archive_id);
+    json_string(std::cout, *archive_id);
     std::cout << ",\"dataset_version\":";
-    json_string(std::cout, live.version);
+    json_string(std::cout, *version);
+    if (graph) {
+        std::cout << ",\"scope\":\"single_graph\",\"graph\":";
+        json_graph_name(std::cout, live.front().name);
+    }
     std::cout << ",\"differences\":[";
     const auto print_count = [](std::optional<std::uint64_t> value) {
         if (value) std::cout << *value;
