@@ -69,6 +69,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
+        << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
@@ -1616,6 +1617,64 @@ void backup_export(int argc, char** argv) {
     });
 }
 
+int compare_backup_counts(int argc, char** argv) {
+    std::optional<std::string_view> archive_id, version;
+    std::size_t workspace = 0;
+    for (int i = 4; i + 1 < argc; i += 2) {
+        const std::string_view option = argv[i], value = argv[i + 1];
+        if (option == "--expect-archive-id" && !archive_id && !value.empty() && !value.starts_with("--"))
+            archive_id = value;
+        else if (option == "--expect-version" && !version && !value.empty() && !value.starts_with("--"))
+            version = value;
+        else if (option == "--graph-memory-mib" && !workspace) {
+            constexpr auto mib = std::size_t{1024 * 1024};
+            workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
+                                           "expected a positive --graph-memory-mib value");
+        } else throw std::invalid_argument("invalid or duplicate dataset-backup-compare-counts option");
+    }
+    if (argc < 8 || (argc - 4) % 2 != 0 || !archive_id || !version)
+        throw std::invalid_argument("dataset-backup-compare-counts requires --expect-archive-id and --expect-version");
+
+    using triplebit::DatasetStore;
+    const auto archived = DatasetStore::verify_backup_inventory(argv[2], archive_id);
+    const auto live = DatasetStore::info_versioned(argv[3], version, workspace);
+    struct Counts {
+        std::optional<std::uint64_t> archive, dataset;
+    };
+    std::map<std::string_view, Counts> by_name;
+    for (const auto& g : archived.graphs) by_name[g.name].archive = g.triples;
+    for (const auto& g : live.graphs) by_name[g.name].dataset = g.triples;
+    const bool matches = std::ranges::none_of(by_name, [](const auto& row) {
+        return row.second.archive != row.second.dataset;
+    });
+    std::cout << "{\"status\":\"" << (matches ? "match" : "mismatch")
+              << "\",\"check\":\"graph_triple_counts\",\"archive_id\":";
+    json_string(std::cout, archived.usage.archive.archive_id);
+    std::cout << ",\"dataset_version\":";
+    json_string(std::cout, live.version);
+    std::cout << ",\"differences\":[";
+    const auto print_count = [](std::optional<std::uint64_t> value) {
+        if (value) std::cout << *value;
+        else std::cout << "null";
+    };
+    bool first = true;
+    for (const auto& [name, counts] : by_name) {
+        if (counts.archive == counts.dataset) continue;
+        if (!first) std::cout << ',';
+        first = false;
+        std::cout << "{\"graph\":";
+        json_graph_name(std::cout, name);
+        std::cout << ",\"archive_triples\":";
+        print_count(counts.archive);
+        std::cout << ",\"dataset_triples\":";
+        print_count(counts.dataset);
+        std::cout << '}';
+    }
+    std::cout << "]}\n" << std::flush;
+    if (!std::cout) throw std::runtime_error("output write failed");
+    return matches ? 0 : 1;
+}
+
 void dataset_export(int argc, char** argv) {
     const std::string_view format = argv[3];
     if (format != "turtle" && format != "nquads" && format != "trig")
@@ -2360,6 +2419,8 @@ int main(int argc, char** argv) {
             }
         } else if (command == "dataset-backup-export" && argc >= 3) {
             backup_export(argc, argv);
+        } else if (command == "dataset-backup-compare-counts") {
+            return compare_backup_counts(argc, argv);
         } else if (command == "dataset-backup-list" && argc >= 3) {
             print_graph_page(argc, argv, true);
         } else if (command == "dataset-backup-verify" && argc >= 3) {

@@ -541,6 +541,14 @@ def checked(binary, root):
     assert set(run("dataset-export", "restored-data", "nquads").splitlines()) == set(quads.splitlines())
     assert run("dataset-list", "restored-data") == run("dataset-list", "data")
     assert run("dataset-info", "restored-data") == run("dataset-info", "data")
+    pin = json.loads(run("dataset-list", "restored-data", "--json"))["version"]
+    comparison = ("dataset-backup-compare-counts", "backup-data", "restored-data",
+                  "--expect-archive-id", archive_id, "--expect-version", pin)
+    assert json.loads(run(*comparison, "--graph-memory-mib", "1")) == {
+        "status": "match", "check": "graph_triple_counts", "archive_id": archive_id,
+        "dataset_version": pin, "differences": []}
+    assert not run("dataset-backup-compare-counts", "backup-data", "restored-data",
+                   "--expect-archive-id", archive_id, code=1, error="requires --expect-archive-id")
     assert run("dataset-verify", "restored-data") == "verified\t4 graphs\n"
     stats_query = "SELECT ?s ?o { ?s <urn:p> ?o }"
     assert "distinct_subjects=" not in run("dataset-explain", "restored-data", "-", data=stats_query)

@@ -332,6 +332,45 @@ def atomic_query_output(binary, root):
     print("Managed and backup query files publish atomically and preserve old results when queries fail")
 
 
+def backup_compare_counts(binary, root):
+    source, archive, target = (root / n for n in ("source", "archive", "target"))
+    root.mkdir()
+
+    def call(*args, data=None, code=0):
+        r = subprocess.run([binary, *args], input=data, text=True, capture_output=True, timeout=25)
+        assert r.returncode == code, (args, r.returncode, r.stderr)
+        return r.stdout
+
+    def pin(path):
+        return json.loads(call("dataset-list", path, "--json"))["version"]
+
+    call("dataset-create", source)
+    call("dataset-update", source, "-", data="""CREATE GRAPH <urn:empty>;
+      INSERT DATA { <urn:s> <urn:p> <urn:o> . GRAPH <urn:n> { <urn:s> <urn:p> <urn:o> } }""")
+    archive_id = json.loads(call("dataset-backup", source, archive, "--with-archive-id"))["archive_id"]
+    call("dataset-restore", archive, target)
+    baseline = pin(target)
+    args = ("dataset-backup-compare-counts", archive, target, "--expect-archive-id", archive_id)
+    receipt = {"status": "match", "check": "graph_triple_counts", "archive_id": archive_id,
+               "dataset_version": baseline, "differences": []}
+    assert json.loads(call(*args, "--expect-version", baseline)) == receipt
+    assert json.loads(call(*args, "--expect-version", baseline, "--graph-memory-mib", "1")) == receipt
+    call("dataset-update", target, "-", data="""
+      DROP GRAPH <urn:empty>; CREATE GRAPH <urn:new-empty>;
+      INSERT DATA { <urn:t> <urn:p> <urn:o> . }""")
+    current = pin(target)
+    assert not call(*args, "--expect-version", baseline, code=4)
+    mismatched = json.loads(call(*args, "--expect-version", current, code=1))
+    assert mismatched == {**receipt, "status": "mismatch", "dataset_version": current, "differences": [
+        {"graph": None, "archive_triples": 1, "dataset_triples": 2},
+        {"graph": "urn:empty", "archive_triples": 0, "dataset_triples": None},
+        {"graph": "urn:new-empty", "archive_triples": None, "dataset_triples": 0}]}
+    assert not call("dataset-backup-compare-counts", archive, target, "--expect-archive-id", "other",
+                    "--expect-version", current, code=4)
+    assert pin(target) == current
+    print("Backup comparison reports versioned count differences and distinguishes empty and missing graphs")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3900,6 +3939,7 @@ if __name__ == "__main__":
         graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
         scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")
+        backup_compare_counts(binary, Path(temp) / "backup-compare-counts")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
         versioned_sparql_read(binary, Path(temp) / "versioned-sparql-read")

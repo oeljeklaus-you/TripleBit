@@ -768,6 +768,22 @@ headroom requirement if the same preflight should check capacity too. No
 dataset is restored and no partial inventory is emitted on verification
 failure. Use `dataset-backup-list` when only names are needed.
 
+### Check restored graph names and counts against a backup
+
+```sh
+bin/triplebit dataset-backup-compare-counts backup-001 data/restored \
+  --expect-archive-id "$archive_id" --expect-version "$restored_version"
+```
+
+Both pins are required. The command reads the verified archive and one
+committed dataset view, including its WAL. JSON identifies both inputs
+and lists differing graphs. A `null` count means the graph is missing on
+that side; zero means it exists but is empty. A mismatch exits 1 with the
+difference report; a stale ID or version exits 4 without one. Add
+`--graph-memory-mib 64` to use per-graph disk indexes on the dataset side.
+This is a name-and-count check, not a proof that RDF terms or receipts match.
+It does not alter either input.
+
 ### Count a verified archived graph
 
 Add `--with-triple-count` after a scoped archive ID check, for example:
