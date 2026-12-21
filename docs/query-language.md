@@ -409,7 +409,15 @@ under the publication lock, even for a no-op. Exit 4 means no change was
 published by this request; review the new version before retrying. The C++
 equivalent is `DatasetStore::begin_at(directory, token)` with normal
 `apply_sparql` and `commit`. The option is local to this CLI, not an HTTP
-write precondition or a receipt. A request may update several graphs. Write targets include the default graph,
+write precondition or a receipt. Add `--dry-run` with the reviewed token
+to execute the request in a staged transaction, report JSON and roll back
+without publishing. The staged insert/delete counts include intermediate
+edits, not the net difference: inserting then deleting the same triple
+can count once in each direction. Registered/removed arrays compare
+named graph presence before and after staging. The preview does not run
+`--validate`; those flags cannot be combined. Use the same request and
+mapped LOAD files when committing, since the token pins the catalog, not
+the input files. A request may update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template
 GRAPH can direct writes to a different named graph. INSERT DATA and INSERT

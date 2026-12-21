@@ -75,6 +75,49 @@ def versioned_sparql_update(binary, root):
     print("Managed SPARQL Update CLI guards catalog versions with no publication on stale or matching no-op")
 
 
+def preview_sparql_update(binary, root):
+    def call(command, *options, input_=None, rc=0):
+        r = subprocess.run([binary, command, root, *options], input=input_,
+                           text=True, capture_output=True, timeout=15)
+        assert r.returncode == rc, (options, r.returncode, r.stderr)
+        if rc:
+            assert not r.stdout, r.stdout
+        return r.stdout
+
+    def names():
+        return sorted(q.name for q in root.iterdir())
+
+    call("dataset-create")
+    call("dataset-update", "-", input_="""CREATE GRAPH <urn:obsolete>;
+        INSERT DATA { GRAPH <urn:obsolete> { <urn:old> <urn:p> <urn:o> }
+                      <urn:seed> <urn:p> <urn:o> }""")
+    inspected = json.loads(call("dataset-list", "--json"))["version"]
+    base = (root / "HEAD").read_bytes()
+    files_before = names()
+    script = """DROP GRAPH <urn:obsolete>; CREATE GRAPH <urn:empty>;
+      INSERT { GRAPH <urn:derived%2F北京> { <urn:result> <urn:p> ?o } }
+        WHERE { <urn:seed> <urn:p> ?o };
+      INSERT DATA { <urn:transient> <urn:p> <urn:o> };
+      DELETE DATA { <urn:transient> <urn:p> <urn:o> }"""
+    opts = ("--expect-version", inspected)
+    preview = json.loads(call("dataset-update", "-", "--dry-run", *opts, input_=script))
+    assert preview == {"status": "preview", "version": inspected, "staged_inserted": 2,
+                       "staged_deleted": 2, "registered_graphs": ["urn:derived%2F北京", "urn:empty"],
+                       "removed_graphs": ["urn:obsolete"]}, preview
+    call("dataset-update", "-", "--dry-run", *opts,
+         input_=script + "; DROP GRAPH <urn:absent>", rc=1)
+    call("dataset-update", "-", "--dry-run", input_=script, rc=1)
+    call("dataset-update", "-", "--dry-run", *opts, "--validate", "DEFAULT", "<urn:shape>",
+         input_=script, rc=1)
+    assert names() == files_before and (root / "HEAD").read_bytes() == base
+    call("dataset-update", "-", *opts, input_=script)
+    assert '<urn:result> <urn:p> <urn:o> <urn:derived%2F北京> .' in call("dataset-export", "nquads")
+    assert "<urn:empty> {" in call("dataset-export", "trig")
+    assert "<urn:obsolete>" not in call("dataset-export", "trig")
+    call("dataset-update", "-", "--dry-run", *opts, input_=script, rc=4)
+    print("Managed SPARQL Update preview shows staged edits and named graph changes without publication")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3606,6 +3649,7 @@ if __name__ == "__main__":
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
+        preview_sparql_update(binary, Path(temp) / "preview-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         info_one_graph(binary, Path(temp) / "info-graph")

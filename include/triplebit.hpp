@@ -984,6 +984,9 @@ public:
     Store::UpdateResult apply_protocol_update(std::istream& request, const std::vector<std::string>& defaults,
                                              const std::vector<std::string>& named);
     Dataset view() const;
+    // Sorted canonical names in the staged catalog, excluding DEFAULT.
+    // Does not open any graph payload.
+    std::vector<std::string> named_graphs() const;
     Store::UpdateResult commit();
     struct CommitReceipt {
         std::string previous_version;

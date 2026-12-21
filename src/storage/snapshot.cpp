@@ -4688,6 +4688,16 @@ Dataset DatasetStore::Transaction::view() const {
     return result;
 }
 
+std::vector<std::string> DatasetStore::Transaction::named_graphs() const {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    std::vector<std::string> names;
+    names.reserve(state_->head.graphs.size());
+    for (const auto& [name, entry] : state_->head.graphs) {
+        if (!name.empty()) names.push_back(name);
+    }
+    return names;
+}
+
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request) {
     return apply_sparql(request, {});
 }

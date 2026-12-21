@@ -54,7 +54,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -517,6 +517,7 @@ struct ManagedWriteOptions {
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
     bool with_receipt = false;
+    bool dry_run = false;
 };
 
 ManagedWriteOptions managed_write_options(int argc, char** argv, bool transaction) {
@@ -539,6 +540,9 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             if (options.with_receipt) throw std::invalid_argument("duplicate --with-receipt");
             options.with_receipt = true;
             ++i;
+        } else if (!transaction && option == "--dry-run" && !options.dry_run) {
+            options.dry_run = true;
+            ++i;
         } else if (option == "--expect-version") {
             if (options.expected_version || i + 1 >= argc || std::string_view(argv[i + 1]).empty() ||
                 std::string_view(argv[i + 1]).starts_with("--"))
@@ -553,11 +557,13 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else {
             throw std::invalid_argument(transaction ?
                 "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version, --with-receipt or --validate DEFAULT|<data-iri> <shapes-iri>"
-                : "expected --expect-version, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
+                : "expected --expect-version, --dry-run, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
     if (options.with_receipt && !options.expected_version)
         throw std::invalid_argument("--with-receipt requires --expect-version and BEGIN GRAPH EDITS");
+    if (options.dry_run && (!options.expected_version || options.validation))
+        throw std::invalid_argument("--dry-run requires --expect-version and cannot be combined with --validate");
     return options;
 }
 
@@ -568,9 +574,9 @@ triplebit::Store::UpdateResult commit_managed(triplebit::DatasetStore::Transacti
     return tx.commit_validated(data, shapes);
 }
 
-void apply_managed_update(triplebit::DatasetStore::Transaction& tx, std::istream& request,
-                          const LocalSources& documents) {
-    tx.apply_sparql(request, [&](std::string_view iri) {
+triplebit::Store::UpdateResult apply_managed_update(triplebit::DatasetStore::Transaction& tx,
+                                                  std::istream& request, const LocalSources& documents) {
+    return tx.apply_sparql(request, [&](std::string_view iri) {
         const auto it = documents.find(iri);
         if (it == documents.end()) throw std::runtime_error("unmapped LOAD source: " + std::string(iri));
         std::ifstream input(it->second, std::ios::binary);
@@ -2120,6 +2126,33 @@ int main(int argc, char** argv) {
                 auto tx = options.expected_version
                     ? triplebit::DatasetStore::begin_at(argv[2], *options.expected_version)
                     : triplebit::DatasetStore::begin(argv[2]);
+                if (options.dry_run) {
+                    const auto initial = tx.named_graphs();
+                    const auto edits = apply_managed_update(tx, request, options.documents);
+                    const auto staged = tx.named_graphs();
+                    tx.rollback();
+                    const auto names_only_in = [&](const auto& names, const auto& excluded) {
+                        std::cout << '[';
+                        bool first = true;
+                        for (const auto& name : names) {
+                            if (std::binary_search(excluded.begin(), excluded.end(), name)) continue;
+                            if (!first) std::cout << ',';
+                            first = false;
+                            json_graph_name(std::cout, name);
+                        }
+                        std::cout << ']';
+                    };
+                    std::cout << "{\"status\":\"preview\",\"version\":";
+                    json_string(std::cout, *options.expected_version);
+                    std::cout << ",\"staged_inserted\":" << edits.inserted
+                              << ",\"staged_deleted\":" << edits.deleted
+                              << ",\"registered_graphs\":";
+                    names_only_in(staged, initial);
+                    std::cout << ",\"removed_graphs\":";
+                    names_only_in(initial, staged);
+                    std::cout << "}\n";
+                    return;
+                }
                 apply_managed_update(tx, request, options.documents);
                 const auto result = commit_managed(tx, options);
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";

@@ -98,7 +98,11 @@ def guarded_graph_edits(binary, work):
     run(*cmd, "--expect-version", initial, "--expect-version", initial, status=1, script=edits)
     normal = run(*cmd, "--expect-version", initial, status=1, script="BEGIN\nCOMMIT\n")
     assert "--expect-version requires BEGIN GRAPH EDITS" in normal.stderr
-    run("dataset-update", directory, "-", "--expect-version", initial, status=1, script="CLEAR ALL")
+    update = ("dataset-update", directory, "-")
+    foreign_update = run(*update, "--expect-version", foreign, status=4, script="CLEAR ALL")
+    assert not foreign_update.stdout and "dataset changed before the transaction began" in foreign_update.stderr
+    ready = run(*update, "--expect-version", initial, script="CLEAR DEFAULT")
+    assert not ready.stdout and "deleted 0, inserted 0" in ready.stderr
     assert fingerprint(directory) == before
 
     applied = run(*cmd, "--expect-version", initial, "--graph-memory-mib", "1", script=edits)
@@ -110,8 +114,17 @@ def guarded_graph_edits(binary, work):
     after = fingerprint(directory)
     stale = run(*cmd, "--expect-version", initial, status=4, script=edits)
     assert not stale.stdout and "committed:" not in stale.stderr
+    stale_update = run(*update, "--expect-version", initial, status=4, script="CLEAR DEFAULT")
+    assert not stale_update.stdout and fingerprint(directory) == after and current(directory) == published
+    preview = json.loads(run(*update, "--expect-version", published, "--dry-run",
+                             script="CLEAR DEFAULT").stdout)
+    assert preview == {"status": "preview", "version": published, "staged_inserted": 0,
+                       "staged_deleted": 1, "registered_graphs": [], "removed_graphs": []}
     assert fingerprint(directory) == after and current(directory) == published
-    print("Installed graph edits enforce the expected local catalog version without partial publication")
+    run(*update, "--expect-version", published, script="CLEAR DEFAULT")
+    assert current(directory) != published
+    assert run("dataset-export", directory, "nquads").stdout.splitlines() == expected[1:]
+    print("Installed graph edits and SPARQL Update enforce local versions; preview leaves the catalog unchanged")
 
 
 def graph_edit_commit_receipts(binary, work):
