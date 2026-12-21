@@ -147,6 +147,90 @@ void run() {
     }
 }
 
+void recorded_checkpoint_recovery() {
+    const FixtureDirectory tmp;
+    const auto path = tmp.path / "recorded-checkpoint";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:recorded:named>", Store{});
+    DatasetStore::create(path, initial);
+    const auto key = [](unsigned ordinal) {
+        constexpr std::string_view hex = "0123456789abcdef";
+        std::string out(32, '0');
+        out[30] = hex.at(ordinal / 16);
+        out[31] = hex.at(ordinal % 16);
+        return out;
+    };
+    const std::string digest(64, 'a');
+    const auto submit = [&](unsigned ordinal, bool change) {
+        auto tx = DatasetStore::begin(path);
+        if (change) {
+            std::istringstream data(R"(INSERT DATA {
+                _:shared <urn:recorded:p> "first" .
+                GRAPH <urn:recorded:named> { _:shared <urn:recorded:p> "named" }
+            })");
+            tx.apply_sparql(data);
+        }
+        return tx.commit_recorded(key(ordinal), digest);
+    };
+    using Receipt = decltype(submit(0, false));
+    std::vector<Receipt> receipts;
+    for (unsigned n = 0; n < 41; ++n) receipts.push_back(submit(n, n == 40));
+    DatasetStore::vacuum(path);
+    const auto live_pages = [&] {
+        std::vector<std::filesystem::path> pages;
+        for (const auto& entry : std::filesystem::directory_iterator(path))
+            if (entry.path().extension() == ".tbp") pages.push_back(entry.path());
+        std::sort(pages.begin(), pages.end());
+        return pages;
+    };
+    const auto pages = live_pages();
+    check(pages.size() > 1, "maintenance fixture must include multiple active receipt pages");
+    const auto verify = [&](const std::string& label) {
+        const auto usage = DatasetStore::write_receipt_usage(path);
+        check(usage.used == receipts.size() && usage.limit == 1024,
+              label + ": exact receipt capacity");
+        check(usage.version == DatasetStore::committed_version(path) && DatasetStore::verify(path) == 2,
+              label + ": verified recovered version and inventory");
+        for (unsigned n = 0; n < receipts.size(); ++n) {
+            const auto observed = DatasetStore::recorded_write(path, key(n));
+            const auto& wanted = receipts[n];
+            check(observed && observed->previous_version == wanted.previous_version &&
+                  observed->committed_version == wanted.committed_version && observed->digest == wanted.digest &&
+                  observed->changes.inserted == wanted.changes.inserted &&
+                  observed->changes.deleted == wanted.changes.deleted, label + ": exact receipt " + std::to_string(n));
+        }
+        constexpr const char* rdf = R"(SELECT ?s { ?s <urn:recorded:p> "first" .
+            GRAPH <urn:recorded:named> { ?s <urn:recorded:p> "named" } })";
+        const auto eager = rows(DatasetStore::open(path), rdf);
+        check(eager.size() == 1 && eager.front().front().starts_with("_:") &&
+              rows(DatasetStore::open_disk(path, workspace), rdf) == eager, label + ": exact shared blank join");
+        check(!DatasetStore::recorded_write(path, key(127)), label + ": unused receipt absent");
+    };
+    verify("baseline");
+    check(DatasetStore::health(path).wal_segments == 2, "two graphs require a real checkpoint");
+    const auto before = DatasetStore::committed_version(path);
+    const auto checkpoint = [&] { DatasetStore::checkpoint(path, workspace); };
+    crash_at(RecoveryStage::DatasetBeforePublish, checkpoint);
+    check(DatasetStore::committed_version(path) == before && DatasetStore::health(path).wal_segments == 2,
+          "interrupted checkpoint retains old catalog and WAL");
+    verify("before checkpoint publication");
+    crash_at(RecoveryStage::DatasetPublished, checkpoint);
+    check(DatasetStore::committed_version(path) != before && DatasetStore::health(path).wal_segments == 0,
+          "published checkpoint retained new catalog and compacted WAL");
+    verify("after checkpoint publication");
+    check(DatasetStore::vacuum(path) > 0 && live_pages() == pages,
+          "vacuum removes retired snapshots and preserves only the original receipt pages");
+    const auto reopened = DatasetStore::committed_version(path);
+    const auto replay = submit(40, true);
+    check(replay.committed_version == receipts.back().committed_version && DatasetStore::committed_version(path) == reopened,
+          "replayed write returns original commit without publishing again");
+    verify("after replay");
+    receipts.push_back(submit(41, false));
+    check(receipts.back().previous_version == reopened, "new recorded no-op resumes from recovered version");
+    verify("after new receipt");
+    std::cout << "Paged write receipts survive checkpoint interruptions, vacuum and exact replay\n";
+}
+
 class GatedSource : public std::streambuf {
 public:
     GatedSource(std::string data, std::function<void()> begin_read)
@@ -359,6 +443,7 @@ int main(int argc, char** argv) {
             interrupt_maintenance_fixture(argv[2]);
         check(argc == 1, "unexpected managed recovery test arguments");
         run();
+        recorded_checkpoint_recovery();
         bounded_data();
         bounded_catalog_interleavings();
     }

@@ -56,7 +56,10 @@ before implementation.
 Current P0 evidence: the [repeated managed recovery drill](../tests/managed_recovery_rounds.cpp)
 checks complete RDF terms and graph names after three consecutive write and checkpoint
 failures on the same dataset. This is process-crash evidence, not a power-loss or
-storage-device guarantee.
+storage-device guarantee. An additional fixture interrupts managed checkpoint publication on
+either side of the catalog swap with multiple receipt pages present. Recovery
+must retain the original per-write receipts and shared blank-node data, reclaim
+retired indexes safely, and resume with one fresh receipt after exact replay.
 
 The [managed maintenance resource probe](benchmarks/p0-managed-maintenance-resources.md)
 compares WAL-only compaction and a full checkpoint under the same per-graph
