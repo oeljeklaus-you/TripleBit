@@ -10,7 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from urllib.parse import quote, urlencode
 
 
-from .auth import valid_api_token
+from .auth import valid_api_token, valid_export_graph_iri
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
@@ -126,6 +126,25 @@ class GraphCatalogPage:
     version: str
     graphs: tuple[str | None, ...]
     next_cursor: GraphCatalogCursor | None
+
+
+@dataclass(frozen=True)
+class CheckpointCandidate:
+    """One graph selected by a metadata-only preview; None is the default graph."""
+    graph: str | None
+    wal_segments: int
+
+
+@dataclass(frozen=True)
+class CheckpointPlan:
+    """One pinned maintenance preview. It does not execute or validate compaction."""
+    version: str
+    mode: str
+    min_wal_segments: int
+    eligible_graphs: tuple[CheckpointCandidate, ...]
+    skipped_graphs: int
+    eligible_graph_limit: int | None = None
+    graph_limit_exceeded: bool | None = None
 
 
 class Client:
@@ -362,6 +381,75 @@ class Client:
                                         direction=direction, max_hops=max_hops, max_edges=max_edges)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
+
+    def checkpoint_plan(self, *, mode: str = "full", min_wal_segments: int | None = None,
+                        graph: str | None = None, version: str | None = None) -> CheckpointPlan:
+        """Fetch an operator-only preview, not a maintenance operation.
+
+        Omit graph for the whole catalog; use "DEFAULT" for the default graph.
+        Supply version to reject an intervening catalog change.
+        """
+        if self._token is None:
+            raise ValueError("checkpoint preview requires an operator credential")
+        if mode not in ("full", "wal"):
+            raise ValueError("checkpoint mode must be full or wal")
+        floor = 2 if mode == "wal" else 1
+        params: dict[str, int | str] = {"mode": mode}
+        if min_wal_segments is not None:
+            if type(min_wal_segments) is not int or not floor <= min_wal_segments <= 2147483647:
+                raise ValueError("invalid minimum WAL segment count")
+            params["min_wal_segments"] = floor = min_wal_segments
+        if graph is not None:
+            if graph != "DEFAULT" and not valid_export_graph_iri(graph):
+                raise ValueError("expected DEFAULT or a named graph IRI")
+            params["graph"] = graph
+        if version is not None:
+            if not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version):
+                raise ValueError("invalid dataset version")
+            params["version"] = version
+        target = self.endpoint.removesuffix("/sparql") + "/maintenance/checkpoint?" + urlencode(params)
+        request = Request(target, method="GET", headers={"Accept": "application/json"})
+        try:
+            media, content = self._request(request, maximum=_CATALOG_MAX_BYTES,
+                                           response_kind="checkpoint plan", expected_status=200, strict_document=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            data = json.loads(content)
+            scope = "wal_compaction_plan" if mode == "wal" else "checkpoint_plan"
+            actual_version, count = data["version"], data["skipped_graphs"]
+            if (data["scope"] != scope or not isinstance(actual_version, str)
+                    or not _CATALOG_VERSION.fullmatch(actual_version)
+                    or version is not None and actual_version != version
+                    or type(data["min_wal_segments"]) is not int or data["min_wal_segments"] != floor
+                    or type(count) is not int or count < 0):
+                raise ValueError("unexpected checkpoint catalog, mode or threshold")
+            selected = []
+            names = set()
+            entries = data["eligible_graphs"]
+            if not isinstance(entries, list):
+                raise ValueError("invalid checkpoint candidates")
+            for entry in entries:
+                name, segments = entry["graph"], entry["wal_segments"]
+                if (name is not None and not valid_export_graph_iri(name)
+                        or name in names or type(segments) is not int or segments < floor):
+                    raise ValueError("invalid checkpoint candidate")
+                if graph is not None and name != (None if graph == "DEFAULT" else graph):
+                    raise ValueError("checkpoint candidate does not match requested graph")
+                names.add(name)
+                selected.append(CheckpointCandidate(name, segments))
+            if graph is not None and len(selected) + count != 1:
+                raise ValueError("invalid scoped graph count")
+            limit = exceeded = None
+            if mode == "wal":
+                limit, exceeded = data["eligible_graph_limit"], data["graph_limit_exceeded"]
+                if (type(limit) is not int or limit < 1 or type(exceeded) is not bool
+                        or exceeded != (len(selected) > limit)):
+                    raise ValueError("invalid WAL-only graph limit")
+            elif "eligible_graph_limit" in data or "graph_limit_exceeded" in data:
+                raise ValueError("unexpected WAL-only graph limit")
+            return CheckpointPlan(actual_version, mode, floor, tuple(selected), count, limit, exceeded)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
+            raise ServiceError(200, "response_format", "invalid checkpoint plan response") from cause
 
     def dataset_readiness(self) -> DatasetReadiness:
         """Probe managed metadata readiness without performing a query or write.

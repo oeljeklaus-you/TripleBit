@@ -595,7 +595,9 @@ including the catalog version and, in WAL mode, the eligible-graph limit.
 It uses the ordinary read time budget and does not open graph or WAL
 files, validate payloads, or schedule or execute maintenance.
 The route is not available in anonymous, graph-scoped, or
-fixed-catalog read-takeover profiles.
+fixed-catalog read-takeover profiles. The Python SDK accepts the same
+options via `Client(..., token=operator_token).checkpoint_plan(mode="wal",
+min_wal_segments=64)` and returns a typed, immutable plan.
 
 ## Managed graph catalog
 

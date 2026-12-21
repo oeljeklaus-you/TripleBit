@@ -1778,6 +1778,7 @@ def managed_read_deadline(binary, directory):
 
 
 def managed_checkpoint_plan_http(binary, directory):
+    from triplebit_http import CheckpointCandidate, CheckpointPlan, Client
     from triplebit_http.auth import AuthPolicy
 
     base = directory / "checkpoint-http"
@@ -1828,6 +1829,26 @@ def managed_checkpoint_plan_http(binary, directory):
               "eligible_graph_limit": 32, "graph_limit_exceeded": False}
         got = request(url, route + "?mode=wal&version=" + version)
         assert got == (200, "no-store", ok), got
+        client = Client(url, token=tokens["operator"])
+        assert client.checkpoint_plan(mode="wal", version=version) == CheckpointPlan(
+            version, "wal", 2, (CheckpointCandidate("urn:hot", 2),), 1, 32, False)
+        assert client.checkpoint_plan(graph="DEFAULT") == CheckpointPlan(
+            version, "full", 1, (CheckpointCandidate(None, 1),), 0)
+        expect_error(lambda: client.checkpoint_plan(version=stale), 409, "stale_dataset")
+        expect_error(Client(url, token=tokens["read"]).checkpoint_plan, 403, "forbidden")
+        for invalid in ({"mode": "write"}, {"mode": "wal", "min_wal_segments": 1},
+                        {"min_wal_segments": True}, {"graph": "relative"}, {"version": "bad"}):
+            try:
+                client.checkpoint_plan(**invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid checkpoint options accepted")
+        for invalid in ({**ok, "scope": "checkpoint_plan"}, {**ok, "min_wal_segments": 3},
+                        {**ok, "eligible_graphs": ok["eligible_graphs"] * 2},
+                        {**ok, "graph_limit_exceeded": True}, {**ok, "skipped_graphs": True}):
+            with patch.object(client, "_request", return_value=("application/json", json.dumps(invalid))):
+                expect_error(lambda: client.checkpoint_plan(mode="wal"), 200, "response_format")
         assert request(url, route + "?graph=DEFAULT")[2] == {
             "scope": "checkpoint_plan", "version": version, "min_wal_segments": 1,
             "eligible_graphs": [{"graph": None, "wal_segments": 1}], "skipped_graphs": 0,
