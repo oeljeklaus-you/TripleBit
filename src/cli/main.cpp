@@ -51,7 +51,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>]\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>'] [--output <file>]\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
@@ -1519,20 +1519,24 @@ int append_ground_graph(const char* directory, std::string_view name, std::size_
     return 0;
 }
 
+void export_dataset_graph(std::string_view name, const triplebit::Store& graph,
+                          std::string_view format, std::ostream& out) {
+    if (format == "turtle" && !name.empty()) return;
+    const bool block = format == "trig" && !name.empty();
+    if (block) out << name << " {\n";
+    graph.select(export_triples(), [&](const auto& row) {
+        if (format == "nquads" && !name.empty())
+            out << row[0] << ' ' << row[1] << ' ' << row[2] << ' ' << name << " .\n";
+        else write_rdf_triple(out, row);
+        if (!out) throw std::runtime_error("output write failed");
+    });
+    if (block) out << "}\n";
+}
+
 void export_dataset(const triplebit::Dataset& dataset, std::string_view format, std::ostream& out) {
-    // N-Triples statement spelling is also valid Turtle. Use a single captured
-    // Dataset for graph discovery and scans so every block has one generation.
-    const auto triples = export_triples();
+    // Capture graph names and data in the same committed generation.
     dataset.visit_graphs([&](std::string_view name, const triplebit::Store& graph) {
-        if (format == "turtle" && !name.empty()) return;
-        const bool block = format == "trig" && !name.empty();
-        if (block) out << name << " {\n";
-        graph.select(triples, [&](const auto& row) {
-            if (format == "nquads" && !name.empty())
-                out << row[0] << ' ' << row[1] << ' ' << row[2] << ' ' << name << " .\n";
-            else write_rdf_triple(out, row);
-        });
-        if (block) out << "}\n";
+        export_dataset_graph(name, graph, format, out);
     });
 }
 
@@ -1811,10 +1815,16 @@ void dataset_export(int argc, char** argv) {
     std::optional<std::string> graph, output;
     std::optional<std::string_view> expected;
     std::size_t workspace = 0;
-    for (int i = 4; i < argc; i += 2) {
+    bool sequential = false;
+    for (int i = 4; i < argc; ++i) {
         const std::string_view option = argv[i];
+        if (option == "--sequential-graphs") {
+            if (sequential) throw std::invalid_argument("duplicate --sequential-graphs");
+            sequential = true;
+            continue;
+        }
         if (i + 1 == argc) throw std::invalid_argument("missing dataset export option value");
-        const std::string_view value = argv[i + 1];
+        const std::string_view value = argv[++i];
         if (option == "--graph" && !graph && format == "turtle") {
             if (value == "DEFAULT") {
                 graph.emplace();
@@ -1839,8 +1849,17 @@ void dataset_export(int argc, char** argv) {
     }
     if (expected && format == "turtle" && !graph)
         throw std::invalid_argument("--expect-version requires an explicit --graph on a Turtle export");
+    if (sequential && (format == "turtle" || graph || !expected || !workspace || !output))
+        throw std::invalid_argument("--sequential-graphs requires N-Quads or TriG, --expect-version, "
+                                    "--graph-memory-mib and --output");
     write_export(argv[2], output, [&](std::ostream& out) {
-        if (graph) {
+        if (sequential) {
+            triplebit::DatasetStore::visit_versioned_disk_graphs(argv[2], workspace, *expected,
+                [&](std::string_view name, const triplebit::Store& view) {
+                    export_dataset_graph(name, view, format, out);
+                    if (!out) throw std::runtime_error("output write failed");
+                });
+        } else if (graph) {
             // Compare and acquire under one reader pin, before emitting RDF.
             triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
                 .select(export_triples(), [&](const auto& row) { write_rdf_triple(out, row); });

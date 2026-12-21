@@ -749,6 +749,22 @@ compacts WAL publishes a fresh version without changing RDF. Omit the option
 for the usual concurrent checkpoint behavior. It is not accepted with
 `--wal-only`.
 
+### Export many managed graphs with fewer open files
+
+```sh
+bin/triplebit dataset-export data/managed trig --expect-version "$reviewed_version" \
+  --graph-memory-mib 64 --sequential-graphs --output /outside/data/managed.trig
+```
+
+For a dataset with many graphs, `--sequential-graphs` scans one graph's
+disk snapshot and committed WAL at a time. It requires N-Quads or TriG,
+an exact version, a graph workspace and an output file. It holds a shared
+reader pin for the entire export, which can defer reclamation of retired
+files. The workspace is per graph, not a bound on process RSS or the
+catalog's memory. TriG keeps registered empty graphs; both formats keep
+shared blank node labels. Stale versions, unreadable graphs and failed
+writes leave any previous export file unchanged.
+
 ### Find graphs in a backup without restoring it
 
 ```sh

@@ -601,6 +601,13 @@ public:
     static std::pair<Dataset, std::string> open_versioned_disk(
         const std::filesystem::path& directory, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Visit disk-backed graphs in catalog order under one shared reader pin.
+    // Keep only one graph open at a time. The callback must not retain its
+    // Store or perform maintenance that needs an exclusive catalog reader lock.
+    static void visit_versioned_disk_graphs(
+        const std::filesystem::path& directory, std::size_t graph_workspace,
+        std::string_view expected_version,
+        const std::function<void(std::string_view, const Store&)>& visit);
     // Validate the whole catalog version while pinned, but open only the requested
     // graph's disk view. Pass empty for the default or <iri> for a named graph.
     static std::pair<Store, std::string> open_versioned_disk_graph(

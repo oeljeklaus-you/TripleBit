@@ -2834,6 +2834,53 @@ void managed_dataset_vacuum() {
     require_error([&] { DatasetStore::vacuum(root); }, "missing v2 reader lock prevents deletion");
 }
 
+void sequential_disk_export_pins_catalog() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "sequential";
+    Dataset initial(build("<urn:s> <urn:p> <urn:default> ."));
+    initial.add_graph("<urn:empty>", Store{});
+    initial.add_graph("<urn:named>", Store{});
+    DatasetStore::create(root, initial);
+    auto commit = [&](const char* triple) {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream input(triple);
+        tx.apply("<urn:named>", input, Store::Edit::Insert);
+        tx.commit();
+    };
+    commit("<urn:s> <urn:p> <urn:older-wal> .");
+    const auto before = DatasetStore::committed_version(root);
+    const auto old = parse("ASK { <urn:s> <urn:p> <urn:older-wal> }");
+    const auto newer = parse("ASK { <urn:s> <urn:p> <urn:newer-wal> }");
+    std::vector<std::string> names;
+    DatasetStore::visit_versioned_disk_graphs(root, 1024 * 1024, before,
+        [&](std::string_view name, const Store& graph) {
+            names.emplace_back(name);
+            if (name.empty()) {
+                commit("<urn:s> <urn:p> <urn:newer-wal> .");
+                require(DatasetStore::checkpoint(root) > 0, "checkpoint advances live files during export");
+                require(vacuum_busy(root), "sequential visitor defers reclamation until its pin is released");
+                require(graph.ask(parse("ASK { <urn:s> <urn:p> <urn:default> }")), "default view is readable");
+            } else if (name == "<urn:named>") {
+                require(graph.ask(old) && !graph.ask(newer), "late graph reads only the original pinned WAL");
+            } else {
+                require(name == "<urn:empty>" && graph.size() == 0, "visit registered empty graph");
+            }
+        });
+    require(names == std::vector<std::string>{"", "<urn:empty>", "<urn:named>"}, "visit exact catalog order");
+    require(DatasetStore::vacuum(root) > 0 && DatasetStore::open_graph(root, "<urn:named>").ask(newer),
+            "release export pin so reclamation preserves the newer catalog");
+    bool visited = false;
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        DatasetStore::visit_versioned_disk_graphs(root, 1024 * 1024, before,
+            [&](std::string_view, const Store&) { visited = true; });
+    }, "reject stale sequential export pin");
+    require(!visited, "stale pin invokes no graph consumer");
+    std::cout << "Sequential disk graph visitor retains the old WAL while checkpoint advances HEAD\n";
+}
+
 void managed_dataset_backup_restore() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -6407,6 +6454,7 @@ int main(int argc, char** argv) {
         managed_disk_replay_reuses_exact_term_ids();
         managed_wal_only_compaction();
         managed_dataset_vacuum();
+        sequential_disk_export_pins_catalog();
         managed_dataset_backup_restore();
         snapshot_versions();
         canonical_identity_and_backup();

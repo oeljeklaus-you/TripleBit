@@ -1125,6 +1125,61 @@ def versioned_whole_dataset_export(binary, root):
     print("Whole-dataset N-Quads and TriG exports use the reviewed catalog or emit no RDF")
 
 
+def sequential_whole_export(binary, root):
+    import resource
+
+    def capped_files():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+
+    def call(*args, body=None, code=0, capped=False):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=body,
+                                text=True, capture_output=True, timeout=30,
+                                preexec_fn=capped_files if capped else None)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout, result.stdout
+        return result.stdout
+
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    graphs = "".join(f'GRAPH <urn:g{i:03}> {{ _:shared <urn:p> "{i}" }} ' for i in range(96))
+    call("dataset-update", "-", body=f'CREATE GRAPH <urn:empty>; INSERT DATA {{ _:shared <urn:p> "default" . {graphs} }}')
+    current = json.loads(call("dataset-list", "--json"))["version"]
+    path = root.parent / "transfer.trig"
+    expected = ("--expect-version", current, "--graph-memory-mib", "1")
+    seq = ("--sequential-graphs", *expected, "--output", path)
+    # Uncapped reference and descriptor-starved export must preserve shared
+    # blank identities and TriG empty graph registration byte-for-byte.
+    for fmt in ("nquads", "trig"):
+        control = call("dataset-export", fmt, *expected)
+        assert not call("dataset-export", fmt, *seq, capped=True)
+        assert path.read_text() == control
+        assert control.count("<urn:p>") == 97
+        if fmt == "trig":
+            assert "<urn:empty> {\n}" in control
+    if sys.platform.startswith("linux"):
+        call("dataset-export", "trig", *expected, "--output", path, capped=True, code=1)
+    old_file = path.read_bytes()
+    call("dataset-update", "-", body='INSERT DATA { <urn:new> <urn:p> "new" }')
+    latest = json.loads(call("dataset-list", "--json"))["version"]
+    call("dataset-export", "trig", *seq, code=4)
+    latest_seq = ("--sequential-graphs", "--expect-version", latest,
+                  "--graph-memory-mib", "1", "--output", path)
+    named = next(p for p in root.glob("graph-*.tb") if p != default)
+    held = named.with_suffix(".held")
+    named.rename(held)
+    try:
+        call("dataset-export", "trig", *latest_seq, code=1)
+        assert path.read_bytes() == old_file
+        assert not list(root.parent.glob(".triplebit-export-*"))
+    finally:
+        held.rename(named)
+    for bad in (("trig", "--sequential-graphs", *expected),
+                ("turtle", *latest_seq), ("trig", *latest_seq, "--sequential-graphs")):
+        call("dataset-export", *bad, code=1)
+    assert path.read_bytes() == old_file
+    print("Sequential disk export preserves one pinned dataset under a 32-descriptor limit")
+
+
 def info_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -4032,6 +4087,7 @@ if __name__ == "__main__":
         preview_validated_sparql_update(binary, Path(temp) / "preview-validated-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
+        sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")
