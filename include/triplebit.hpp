@@ -808,6 +808,8 @@ public:
     // Materialize one integrity-checked archive graph without restoring a dataset.
     static Store open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id = {});
+    static Store open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+        std::optional<std::string_view> expected_archive_id, std::stop_token stop);
     struct BackupGraphPage {
         std::string archive_id;
         std::vector<std::string> names;

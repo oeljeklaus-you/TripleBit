@@ -959,7 +959,7 @@ struct Snapshot {
     static Graph replay(Graph graph, const Journal& journal, Access access, PinnedWal* pins = nullptr,
                         std::stop_token stop = {});
     static Graph verified(const std::filesystem::path& path, bool standalone);
-    static void verify_index(const std::filesystem::path& path, const Graph& graph);
+    static void verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop = {});
     static void verify_base_checksum(const Graph& graph);
     static std::uint64_t apply(Graph& graph, std::istream& input, Store::Edit edit,
                                std::vector<JournalBatch>& batches) {
@@ -1262,7 +1262,14 @@ Graph Snapshot::verified(const std::filesystem::path& path, bool standalone) {
     return replay(std::move(graph), journal, Access::Edit);
 }
 
-void Snapshot::verify_index(const std::filesystem::path& path, const Graph& graph) {
+void Snapshot::verify_index(const std::filesystem::path& path, const Graph& graph, std::stop_token stop) {
+    check_read_stop(stop);
+    const auto check_batch = [&](std::uint64_t index) {
+        if (index % 256 == 0 && stop.stop_possible()) {
+            observe_recovery_stage(RecoveryStage::SnapshotIndexVerifyBatch);
+            check_read_stop(stop);
+        }
+    };
     using Disk = Graph::Disk;
     Descriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK), "open snapshot for verification");
     struct stat info {};
@@ -1278,11 +1285,13 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     if (disk.triples != graph.size()) invalid("disk index triple count differs from snapshot");
     std::pmr::string lexical;
     for (std::uint64_t id = 1; id <= disk.count(Disk::Terms); ++id) {
+        check_batch(id - 1);
         disk.read_term(static_cast<Id>(id), lexical);
         if (lexical != graph.term(static_cast<Id>(id))) invalid("disk term differs from snapshot");
     }
     std::optional<std::string_view> previous;
     for (std::uint64_t i = 0; i < disk.count(Disk::Lexical); ++i) {
+        check_batch(i);
         const auto id = disk.record(Disk::Lexical, i)[0];
         if (id == 0 || id > disk.count(Disk::Terms)) invalid("lexical index term is outside dictionary");
         const auto term = graph.term(static_cast<Id>(id));
@@ -1292,11 +1301,13 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     std::uint64_t bucket_index = 0, chunk_index = 0;
     Graph::Block actual;
     for (const auto& [predicate, bucket] : graph.buckets_) {
+        check_batch(bucket_index);
         const auto entry = disk.record(Disk::Buckets, bucket_index++);
         if (entry[0] != predicate || entry[1] != bucket.size || entry[2] != chunk_index ||
             entry[3] != chunk_index + bucket.so.blocks.size()) invalid("disk bucket differs from snapshot");
         for (const auto* direction : {&bucket.so, &bucket.os}) {
             for (const auto& expected : direction->blocks) {
+                check_batch(chunk_index);
                 disk.load_block(chunk_index++, expected.object_first, actual);
                 if (actual.size != expected.size || actual.bytes != expected.bytes) {
                     invalid("disk chunk differs from snapshot");
@@ -1310,13 +1321,18 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     const auto verify_postings = [&](Disk::Table table, const Graph::Postings& postings) {
         std::vector<Id> ids;
         ids.reserve(postings.size());
-        for (const auto& [id, posting] : postings) ids.push_back(id);
+        for (const auto& [id, posting] : postings) {
+            check_batch(ids.size());
+            ids.push_back(id);
+        }
         std::sort(ids.begin(), ids.end());
+        check_read_stop(stop);
         std::uint64_t row = 0;
         for (const auto id : ids) {
             const auto& posting = postings.at(id);
             Graph::Posting::Iterator cursor;
             while (const auto predicate = cursor.next(posting)) {
+                check_batch(row);
                 const auto entry = disk.record(table, row++);
                 if (entry[0] != id || entry[1] != predicate || entry[2] != posting.degree(predicate)) {
                     invalid("disk posting differs from snapshot");
@@ -1327,6 +1343,7 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     };
     verify_postings(Disk::Outgoing, graph.outgoing_);
     verify_postings(Disk::Incoming, graph.incoming_);
+    check_read_stop(stop);
 }
 
 std::uint64_t Snapshot::apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
@@ -3289,24 +3306,29 @@ std::size_t save_dataset_graph_statistics(const std::filesystem::path& root, con
         vacuumable ? identity_generation(entry.identity) : std::string{});
 }
 
-Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry) {
+Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, std::stop_token stop = {}) {
+    check_read_stop(stop);
     const auto base = dataset_base(root, entry);
-    auto graph = Snapshot::read(base, Snapshot::Access::Query);
-    Snapshot::verify_index(base, graph);
+    auto graph = Snapshot::read(base, Snapshot::Access::Query, stop);
+    Snapshot::verify_index(base, graph, stop);
     if (!entry.segments.empty()) {
-        graph = Snapshot::replay(std::move(graph), dataset_journal(root, entry, 0), Snapshot::Access::Edit);
+        graph = Snapshot::replay(std::move(graph), dataset_journal(root, entry, 0, stop), Snapshot::Access::Edit,
+                                 nullptr, stop);
     }
+    check_read_stop(stop);
     return graph;
 }
 
 }  // namespace
 
 DatasetHead read_dataset_backup(const std::filesystem::path& root,
-                                std::optional<std::string_view> expected_archive_id = {}) {
-    auto head = read_dataset_head(root / "BACKUP", dataset_backup_magic);
+                                std::optional<std::string_view> expected_archive_id = {},
+                                std::stop_token stop = {}) {
+    auto head = read_dataset_head(root / "BACKUP", dataset_backup_magic, stop);
     if (expected_archive_id && *expected_archive_id != head.id)
         throw StaleDatasetVersion("backup archive ID does not match");
     for (const auto& [name, entry] : head.graphs) {
+        check_read_stop(stop);
         if (!entry.identity.backup() || !entry.segments.empty()) {
             invalid("expected a backup graph snapshot without WAL");
         }
@@ -3991,12 +4013,19 @@ std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backu
 
 Store DatasetStore::open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
     std::optional<std::string_view> expected_archive_id) {
+    return open_backup_graph(backup, graph, expected_archive_id, {});
+}
+
+Store DatasetStore::open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+    std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(backup);
-    const auto head = detail::read_dataset_backup(root, expected_archive_id);
+    const auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown graph in backup archive");
-    auto view = std::make_shared<detail::Graph>(detail::verified_dataset_graph(root, found->second));
+    auto view = std::make_shared<detail::Graph>(detail::verified_dataset_graph(root, found->second, stop));
     detail::Snapshot::expose_dataset_blanks(*view, found->second.blanks);
+    detail::check_read_stop(stop);
     return Store(std::move(view));
 }
 

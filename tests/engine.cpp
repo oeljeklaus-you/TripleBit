@@ -5878,6 +5878,48 @@ void managed_read_cancels_inside_one_wal_batch() {
             "cancelled WAL replay leaves durable changes and subsequent reads intact");
 }
 
+void archived_query_open_cancels_during_index_check() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto source = temp.path / "source";
+    const auto archive = temp.path / "archive";
+    DatasetStore::create(source, triplebit::Dataset(triplebit::Store{}));
+    {
+        auto tx = DatasetStore::begin(source);
+        std::ostringstream update;
+        update << "INSERT DATA { ";
+        for (unsigned i = 0; i < 700; ++i)
+            update << "<urn:archived:" << i << "> <urn:p> <urn:o> . ";
+        update << "}";
+        std::istringstream insert(update.str());
+        tx.apply_sparql(insert);
+        tx.commit();
+    }
+    DatasetStore::backup(source, archive);
+    const auto receipt = DatasetStore::verify_backup_archive(archive);
+    static std::stop_source* cancellation;
+    static unsigned batches;
+    std::stop_source stop;
+    cancellation = &stop;
+    batches = 0;
+    struct Reset { ~Reset() { triplebit::detail::recovery_test_hook = nullptr; } } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::SnapshotIndexVerifyBatch && ++batches == 2) cancellation->request_stop();
+    };
+    try {
+        DatasetStore::open_backup_graph(archive, "", receipt.archive_id, stop.get_token());
+        require(false, "cancelled backup opening must not return a graph");
+    } catch (const std::runtime_error& error) {
+        require(batches == 2 && std::string_view(error.what()) == "query cancelled",
+                "archive index verification checks cancellation between validation batches");
+    }
+    require(DatasetStore::verify_backup_archive(archive, receipt.archive_id).graphs == 1 &&
+                DatasetStore::open_backup_graph(archive, "", receipt.archive_id).ask(
+                    parse("ASK { <urn:archived:699> <urn:p> <urn:o> }")),
+            "cancelled verification leaves the archive unchanged and queryable");
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6592,6 +6634,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
         managed_read_cancels_inside_one_wal_batch();
+        archived_query_open_cancels_during_index_check();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

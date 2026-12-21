@@ -976,7 +976,11 @@ To check a reviewed backup without exporting RDF or restoring it, run
 The selected graph is verified and opened in memory as the SPARQL default
 graph; other archived graphs are not opened. Use plain triple patterns to
 read it. Result formats match the local query command. A mismatched archive
-ID exits 4 without results. This is not a whole-archive verification.
+ID exits 4 without results. With `--timeout-ms`, the cooperative deadline
+includes opening the archive catalog, decoding the selected snapshot,
+checking its index and running the query. It cannot preempt a blocking file
+operation or an indivisible in-memory step. This is not a whole-archive
+verification.
 
 
 Use `DEFAULT` for the default graph. The command checks only the selected

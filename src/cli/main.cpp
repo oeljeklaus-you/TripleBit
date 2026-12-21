@@ -3163,7 +3163,7 @@ int main(int argc, char** argv) {
                 if (!managed) return triplebit::Dataset(graph);
                 if (backup_query)
                     return triplebit::Dataset(DatasetStore::open_backup_graph(argv[2], *options.read_graph,
-                                                                            options.read_version));
+                                                                            options.read_version, stop));
                 if (options.read_graph)
                     return triplebit::Dataset(DatasetStore::open_graph(
                         argv[2], *options.read_graph, options.graph_workspace, options.read_version, stop));
@@ -3235,9 +3235,9 @@ int main(int argc, char** argv) {
                     }
                 }
             };
-            // Budget the reader pin and catalog acquisition as well as
-            // execution. A single eager decode remains non-interruptible.
-            if (managed && !backup_query && options.timeout.count()) {
+            // Budget opening and validating the input as well as execution.
+            // Checks are cooperative, not an interrupt for blocking I/O.
+            if (managed && options.timeout.count()) {
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     with_store(stop, [&](auto& store, const auto& query) { execute(store, query, stop); });
                 });

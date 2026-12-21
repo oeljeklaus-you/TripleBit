@@ -11,6 +11,7 @@ enum class RecoveryStage {
     DiskReaderReplaySuffix,
     EagerSnapshotDictionary,
     WalReplayPayloadRefill,
+    SnapshotIndexVerifyBatch,
     CheckpointStaged,
     CheckpointGuarded,
     CheckpointPublished,
