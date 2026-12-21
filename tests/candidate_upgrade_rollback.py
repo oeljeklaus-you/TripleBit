@@ -26,7 +26,7 @@ def snapshot_tree(path):
     return {item.name: item.read_bytes() for item in path.iterdir() if item.is_file()}
 
 
-def rehearse(released, candidate, root):
+def rehearse(released, candidate, root, *, check_expanded_quota=False):
     old, backup, new, rollback = (root / name for name in ("old", "backup", "candidate", "rollback"))
     urn = "<urn:rehearsal:named>"
     run(released, "dataset-create", old)
@@ -106,6 +106,18 @@ def rehearse(released, candidate, root):
     assert run(released, "dataset-query", old_restore_of_candidate, "-",
                data="ASK { <urn:legacy-resumed> ?p ?o }") == "true\n"
     assert quads(candidate, new) == candidate_before and snapshot_tree(candidate_backup) == archived_candidate
+    if check_expanded_quota:
+        expanded = root / "expanded-receipt-quota"
+        expanded_receipt = json.loads(run(candidate, "dataset-restore", candidate_backup, expanded,
+            "--expect-archive-id", capture["archive_id"], "--restore-receipt-limit", "4096",
+            "--require-receipt-headroom", "4096", "--with-receipt", "--with-receipt-usage"))
+        assert expanded_receipt["receipt_usage_after_restore"] == {"used": 0, "limit": 4096, "remaining": 4096}
+        expanded_before = snapshot_tree(expanded)
+        failure = subprocess.run([released, "dataset-info", expanded], capture_output=True, text=True, timeout=30)
+        assert failure.returncode == 1 and not failure.stdout, (failure.returncode, failure.stdout, failure.stderr)
+        assert "invalid dataset head" in failure.stderr
+        print("v0.13.0 refuses a candidate restore configured for 4,096 receipt slots")
+        assert snapshot_tree(expanded) == expanded_before and quads(candidate, expanded) == candidate_before
     print("Previous release restores a receipt-free candidate archive and resumes writes independently")
     print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
 
@@ -114,6 +126,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--released", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--check-v0130-expanded-quota", action="store_true",
+                        help="require the previous CLI to reject the expanded live catalog")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as dest:
-        rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest))
+        rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest),
+                 check_expanded_quota=args.check_v0130_expanded_quota)

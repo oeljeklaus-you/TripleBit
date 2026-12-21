@@ -371,7 +371,11 @@ verifies that archive, restores it into a new directory, and resumes
 writes there. The candidate and archive stay untouched. This exercises
 the fixture's RDF and empty named graphs, not compatibility with paged
 write receipts, expanded receipt quotas, other new on-disk features, or
-a live post-cutover downgrade.
+a live post-cutover downgrade. On the pinned v0.13.0 Linux build, add
+`--check-v0130-expanded-quota` to exercise the negative case: the candidate
+reads its restored 4,096-slot catalog, but v0.13.0 refuses even a read-only
+count. The test never attempts to open the candidate's live files for
+writing with the older CLI.
 
 #### Require free receipt slots during restore
 
