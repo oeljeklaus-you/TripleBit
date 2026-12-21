@@ -3,6 +3,7 @@
 #include <triplebit_search.hpp>
 #include "../rdf/rdf_value.hpp"
 #include "../sparql/iri_reference.hpp"
+#include "../storage/dataset_backup.hpp"
 
 #include <algorithm>
 #include <iomanip>
@@ -11,7 +12,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -1487,9 +1487,7 @@ public:
             throw std::invalid_argument("export output must be outside the source dataset or backup archive");
         target_ = parent / leaf;
         check_target();
-        auto pattern = (parent / ".triplebit-export-XXXXXX").string();
-        if (!::mkdtemp(pattern.data())) throw std::runtime_error("could not create export staging directory");
-        stage_ = std::move(pattern);
+        stage_ = triplebit::detail::create_private_dataset_stage(parent, ".triplebit-export-XXXXXX");
     }
 
     ~ExportFile() noexcept {

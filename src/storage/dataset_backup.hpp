@@ -4,6 +4,10 @@
 
 namespace triplebit::detail {
 
+// Create an owner-only staging directory on the destination filesystem.
+std::string create_private_dataset_stage(
+    const std::filesystem::path& parent, std::string_view template_name);
+
 enum class DatasetCopy { Backup, Restore };
 
 struct DatasetCopyResult {

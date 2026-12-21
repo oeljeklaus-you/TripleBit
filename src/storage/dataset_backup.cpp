@@ -14,6 +14,18 @@
 #include <sys/syscall.h>
 #endif
 
+namespace triplebit::detail {
+
+std::string create_private_dataset_stage(
+    const std::filesystem::path& parent, std::string_view template_name) {
+    auto staging = (parent / template_name).string();
+    if (!::mkdtemp(staging.data()))
+        throw std::system_error(errno, std::generic_category(), "create private dataset staging directory");
+    return staging;
+}
+
+}  // namespace triplebit::detail
+
 namespace triplebit {
 namespace {
 
@@ -40,8 +52,7 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     if (fs::exists(fs::symlink_status(target))) throw std::runtime_error("dataset destination already exists");
     const auto parent = fs::canonical(target.parent_path());
     target = parent / target.filename();
-    auto staging = (parent / ".triplebit-copy-XXXXXX").string();
-    if (!::mkdtemp(staging.data())) throw std::system_error(errno, std::generic_category(), "stage dataset copy");
+    const auto staging = detail::create_private_dataset_stage(parent, ".triplebit-copy-XXXXXX");
     detail::DatasetCopyResult copied{};
     try {
         copied = detail::write_dataset_copy(input, staging, operation, expected_input_id,
