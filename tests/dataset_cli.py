@@ -1495,11 +1495,17 @@ def managed_query_open_deadline(binary, root):
                     flags += ("--output", target, "--format", "json")
                 result = call(command, *flags, sparql=query, code=1)
                 assert "query timed out" in result.stderr and not result.stdout
+                assert "dataset_open_elapsed_ns=" not in result.stderr
+                assert "query_parse_elapsed_ns=" not in result.stderr
                 assert target.read_bytes() == b"previous verified results\n"
                 assert not list(root.parent.glob(".triplebit-export-*"))
         for scope in ((), ("--graph", "DEFAULT")):
             result = call("dataset-query", *base, *scope, "--timeout-ms", "5000", sparql=query)
-            assert result.stdout == "true\n"
+            assert result.stdout == "true\n" and "dataset_open_elapsed_ns=" not in result.stderr
+            profile = call("dataset-profile", *base, *scope, "--timeout-ms", "5000", sparql=query)
+            assert profile.stdout == result.stdout
+            for label in ("dataset_open_elapsed_ns", "query_parse_elapsed_ns", "query_elapsed_ns"):
+                assert len(re.findall(r"^" + label + r"=[0-9]+$", profile.stderr, re.MULTILINE)) == 1, profile.stderr
     print("Managed eager and disk query/profile deadlines cover reader admission before result publication")
 
 

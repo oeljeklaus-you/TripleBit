@@ -3216,11 +3216,25 @@ int main(int argc, char** argv) {
                 if (options.graph_workspace) return DatasetStore::open_disk(argv[2], options.graph_workspace);
                 return DatasetStore::open(argv[2]);
             };
+            const bool measure_preparation = profiling && managed;
+            using ProfileClock = std::chrono::steady_clock;
+            ProfileClock::duration open_elapsed{}, parse_elapsed{};
             const auto with_store = [&](std::stop_token stop, const auto& action) {
+                const auto open_start = measure_preparation ? ProfileClock::now() : ProfileClock::time_point{};
                 auto store = open_store(stop);
                 for (const auto& [name, path] : options.named_graphs)
                     store.add_graph(name, open_for_query(path.c_str(), options));
-                with_input(argv[3], [&](std::istream& input) { action(store, triplebit::parse_query(input)); });
+                if (!measure_preparation) {
+                    with_input(argv[3], [&](std::istream& input) { action(store, triplebit::parse_query(input)); });
+                    return;
+                }
+                const auto parse_start = ProfileClock::now();
+                open_elapsed = parse_start - open_start;
+                with_input(argv[3], [&](std::istream& input) {
+                    const auto query = triplebit::parse_query(input);
+                    parse_elapsed = ProfileClock::now() - parse_start;
+                    action(store, query);
+                });
             };
             const auto execute = [&](triplebit::Dataset& store, const triplebit::Query& query, std::stop_token stop) {
                 if (explaining) {
@@ -3248,6 +3262,11 @@ int main(int argc, char** argv) {
                         if (managed) {
                             std::cerr << (options.read_graph ? "scope=managed-single-graph" : "scope=managed-dataset")
                                       << " query_executed=true\n";
+                            using std::chrono::duration_cast;
+                            using std::chrono::nanoseconds;
+                            std::cerr << "dataset_open_elapsed_ns=" << duration_cast<nanoseconds>(open_elapsed).count()
+                                      << '\n' << "query_parse_elapsed_ns=" << duration_cast<nanoseconds>(parse_elapsed).count()
+                                      << '\n';
                             if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
                                 const auto has_estimates = std::any_of(profile.operators.begin(), profile.operators.end(),
                                     [](const auto& node) { return node.scan_candidate_upper_bound.has_value(); });

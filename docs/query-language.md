@@ -793,10 +793,15 @@ not an fsync or power-loss guarantee. Without the flag, streaming is unchanged.
 
 For diagnosis, use `triplebit dataset-explain data join.rq` for the plan
 without executing the query, or `triplebit dataset-profile data join.rq`
-to execute it once. Each command opens the managed dataset in memory
-from one committed catalog. PROFILE preserves ordinary query output on
-stdout and writes diagnostics to stderr. Its execution deadline and timing
-do not include opening the dataset. The algebra plan lists access paths.
+to execute it once. Each command opens one committed catalog and its
+selected graphs, in memory by default or with the chosen disk workspace.
+PROFILE preserves ordinary query output on stdout and reports diagnostics
+on stderr. `dataset_open_elapsed_ns` includes admission, catalog selection
+and graph preparation (including WAL replay); `query_parse_elapsed_ns`
+includes reading and parsing the supplied query. `query_elapsed_ns` is the
+existing execution measurement, not process or request latency. The managed
+query deadline also covers opening the dataset, with cooperative checks.
+The algebra plan lists access paths.
 The profile additionally emits numbered graph-pattern nodes with parent ID,
 input bindings, output bindings and elapsed nanoseconds. A node's elapsed
 time includes work in its nested graph pattern but excludes the continuation
