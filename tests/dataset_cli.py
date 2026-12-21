@@ -637,6 +637,50 @@ def export_one_graph(binary, root):
     print("Single-graph Turtle export checks a pinned catalog before emitting RDF")
 
 
+def versioned_whole_dataset_export(binary, root):
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=body,
+                                text=True, capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout, result.stdout
+        return result.stdout
+
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    call("dataset-update", "-", body="""CREATE GRAPH <urn:empty>;
+        INSERT DATA { _:b <urn:p> "default" . GRAPH <urn:portable> {
+            _:b <urn:p> "shared" . <urn:dataset-export> <urn:p> "before" }}""")
+    first = json.loads(call("dataset-list", "--json"))["version"]
+    for mode in ((), ("--graph-memory-mib", "1")):
+        for format in ("nquads", "trig"):
+            plain = call("dataset-export", format, *mode)
+            assert call("dataset-export", format, "--expect-version", first, *mode) == plain
+            assert '"default"' in plain and '"before"' in plain and "<urn:portable>" in plain
+            if format == "trig":
+                assert "<urn:empty> {" in plain
+
+    call("dataset-update", "-", body='INSERT DATA { GRAPH <urn:portable> { <urn:new> <urn:p> "later" } }')
+    second = json.loads(call("dataset-list", "--json"))["version"]
+    head = (root / "HEAD").read_bytes()
+    moved = default.with_suffix(".held")
+    default.rename(moved)
+    try:
+        for format in ("nquads", "trig"):
+            for mode in ((), ("--graph-memory-mib", "1")):
+                call("dataset-export", format, "--expect-version", first, *mode, code=4)
+                call("dataset-export", format, "--expect-version", second, *mode, code=1)
+    finally:
+        moved.rename(default)
+    assert (root / "HEAD").read_bytes() == head
+    for mode in ((), ("--graph-memory-mib", "1")):
+        for format in ("nquads", "trig"):
+            latest = call("dataset-export", format, "--expect-version", second, *mode)
+            assert latest == call("dataset-export", format, *mode) and '"later"' in latest
+    call("dataset-export", "trig", "--expect-version", "", code=1)
+    call("dataset-export", "nquads", "--expect-version", first, "--expect-version", second, code=1)
+    print("Whole-dataset N-Quads and TriG exports use the reviewed catalog or emit no RDF")
+
+
 def info_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3395,6 +3439,7 @@ if __name__ == "__main__":
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")
+        versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")

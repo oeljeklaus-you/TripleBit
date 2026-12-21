@@ -48,7 +48,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> [--expect-version <token>] (turtle only)] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N>  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
@@ -1484,15 +1484,19 @@ void dataset_export(int argc, char** argv) {
             throw std::invalid_argument("unexpected or duplicate dataset export option " + std::string(option));
         }
     }
-    if (expected && !graph)
+    if (expected && format == "turtle" && !graph)
         throw std::invalid_argument("--expect-version requires an explicit --graph on a Turtle export");
     if (graph) {
         // Compare and acquire under one reader pin, before emitting RDF.
         triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
             .select(export_triples(), print_triple);
     } else {
-        export_dataset(workspace ? triplebit::DatasetStore::open_disk(argv[2], workspace)
-                                 : triplebit::DatasetStore::open(argv[2]), format);
+        // Whole-dataset N-Quads and TriG exports acquire every graph from one
+        // exact catalog. Do not emit partial output if the pin is already stale.
+        const auto view = workspace ? triplebit::DatasetStore::open_versioned_disk(argv[2], workspace, expected).first
+            : expected ? triplebit::DatasetStore::open_at(argv[2], *expected)
+                       : triplebit::DatasetStore::open(argv[2]);
+        export_dataset(view, format);
     }
     std::cout.flush();
     if (!std::cout) throw std::runtime_error("output write failed");

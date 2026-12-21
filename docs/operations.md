@@ -693,6 +693,20 @@ compacts WAL publishes a fresh version without changing RDF. Omit the option
 for the usual concurrent checkpoint behavior. It is not accepted with
 `--wal-only`.
 
+### Export the complete dataset from a reviewed catalog
+
+```sh
+bin/triplebit dataset-export data/managed nquads --expect-version "$version" > transfer.nq
+bin/triplebit dataset-export data/managed trig --graph-memory-mib 64 --expect-version "$version" > transfer.trig
+```
+
+The version from a catalog receipt can pin either whole-dataset format.
+The CLI acquires all graph views under one catalog pin before emitting RDF.
+An already stale version exits 4 with empty stdout, before opening graph
+components. This preserves a single generation even if writes occur
+after acquisition. Check the exit code before consuming the output; an
+I/O or output error during serialization can still leave a partial file.
+
 ### Inspect WAL backlog by graph
 
 Use `dataset-list data/managed --json --with-wal` to see the committed WAL

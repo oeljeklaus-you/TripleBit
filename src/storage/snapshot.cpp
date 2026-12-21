@@ -3351,6 +3351,24 @@ Dataset DatasetStore::open(const std::filesystem::path& directory) {
     return begin(directory).view();
 }
 
+Dataset DatasetStore::open_at(const std::filesystem::path& directory, std::string_view expected_version) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    if (head.id != expected_version) throw StaleDatasetVersion();
+    const auto open_graph = [&](const detail::DatasetGraph& entry) {
+        auto view = std::make_shared<detail::Graph>(
+            detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query));
+        detail::Snapshot::expose_dataset_blanks(*view, entry.blanks);
+        return Store(std::move(view));
+    };
+    Dataset result(open_graph(head.graphs.at("")));
+    for (const auto& [name, entry] : head.graphs)
+        if (!name.empty()) result.add_graph(name, open_graph(entry));
+    return result;
+}
+
 Store DatasetStore::open_graph(const std::filesystem::path& directory, std::string_view graph,
                                std::size_t graph_workspace) {
     return open_graph(directory, graph, graph_workspace, std::nullopt);

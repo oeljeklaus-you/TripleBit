@@ -577,6 +577,9 @@ public:
                                                           bool coordinate_writes);
     static void create(const std::filesystem::path& directory, const Dataset& initial);
     static Dataset open(const std::filesystem::path& directory);
+    // Acquire an eager read view of exactly this catalog. Reject stale versions
+    // before opening any graph component; no managed write admission is needed.
+    static Dataset open_at(const std::filesystem::path& directory, std::string_view expected_version);
     // Pin the committed catalog and open only this exact graph, with its WAL.
     // Use an empty name for the default or <iri> for a named graph.
     // A missing graph is an error, even when other graphs are empty.
