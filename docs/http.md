@@ -1037,8 +1037,10 @@ changed body under the same ID, or a full receipt store remains a `ServiceError`
 an ambiguous outcome preserves the original ID in `WriteOutcomeUnknown`.
 For a confirmed pre-publication 409, Python raises `RecordedWriteConflict`
 (a `ServiceError` with the same status and code) carrying the original ID.
-The SDK still never retries. Missing confirmation leaves the original error
-classification unchanged.
+The Java SDK exposes the same distinction as
+`RecordedWriteConflictException` (a `ServiceException` with the same status
+and code, carrying the original ID). Neither SDK retries. Missing
+confirmation leaves the original error classification unchanged.
 
 To monitor capacity from Python, use the same local endpoint with a named
 `receipt_monitor` credential rather than sharing a write credential:

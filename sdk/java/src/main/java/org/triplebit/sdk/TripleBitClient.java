@@ -180,6 +180,8 @@ public final class TripleBitClient {
      * Submit one recorded update using a caller-owned, lower-case 32-hex ID.
      * Keep the ID before calling. If the outcome is uncertain or this thread is
      * interrupted, look up the same ID rather than submitting with a new ID.
+     * A confirmed pre-publication rejection raises RecordedWriteConflictException;
+     * this method never retries the update.
      */
     public void updateRecorded(String sparql, String requestId) throws IOException, InterruptedException {
         validateReceiptTarget(requestId);
@@ -196,6 +198,9 @@ public final class TripleBitClient {
         } catch (ServiceException error) {
             int status = error.status();
             String code = error.code();
+            if (status == 409 && "conflict".equals(code) && error.confirmedPrecommitConflict()) {
+                throw new RecordedWriteConflictException(requestId, error.getMessage());
+            }
             if ("http_error".equals(code) || "redirect_refused".equals(code)
                     || "response_format".equals(code) || "response_too_large".equals(code)
                     || (status >= 500 && !(status == 503 && "busy".equals(code))
@@ -525,7 +530,7 @@ public final class TripleBitClient {
         if (token == null) return error;
         // Keep the status and public error code, but never retain untrusted exception causes.
         return new ServiceException(error.status(), error.code().replace(token, "[redacted]"),
-                error.getMessage().replace(token, "[redacted]"));
+                error.getMessage().replace(token, "[redacted]"), error.confirmedPrecommitConflict());
     }
 
     private static String scopedQuery(ReadDataset dataset) {

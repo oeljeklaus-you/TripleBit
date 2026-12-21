@@ -27,7 +27,10 @@ final class Results {
         try {
             JsonNode error = JSON.readTree(body);
             if (error != null && error.path("code").isTextual() && error.path("message").isTextual()) {
-                return new ServiceException(status, error.get("code").textValue(), error.get("message").textValue());
+                String code = error.get("code").textValue();
+                boolean confirmedPrecommitConflict = status == 409 && "conflict".equals(code)
+                        && "not_committed".equals(error.path("write_outcome").textValue());
+                return new ServiceException(status, code, error.get("message").textValue(), confirmedPrecommitConflict);
             }
         } catch (IOException ignored) {
             // A proxy may supply an HTML or empty error page.

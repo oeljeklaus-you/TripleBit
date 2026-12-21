@@ -1,0 +1,73 @@
+package org.triplebit.sdk;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class RecordedWriteConflictTest {
+    private static final String TOKEN = "m".repeat(43);
+    private static final String ID = "a".repeat(32);
+    private static final String BODY = "INSERT DATA { <urn:s> <urn:p> <urn:o> }";
+    private static final String CONFLICT = "{\"code\":\"conflict\",\"message\":\"" + TOKEN + "\"";
+    private static final String PROOF = ",\"write_outcome\":\"not_committed\"}";
+
+    @Test void onlyConfirmedAttemptBecomesTypedAndClientNeverRetries() throws Exception {
+        var origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var problem = new AtomicReference<>(CONFLICT + PROOF);
+        var status = new AtomicInteger(409);
+        var requests = new AtomicInteger();
+        var validRequests = new AtomicInteger();
+        var advertiseV1 = new AtomicReference<>(true);
+        origin.createContext("/v1/sparql", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                if (exchange.getRequestMethod().equals("POST")
+                        && ID.equals(exchange.getRequestHeaders().getFirst("X-TripleBit-Write-ID"))
+                        && ("Bearer " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        && BODY.equals(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))) {
+                    validRequests.incrementAndGet();
+                }
+                if (advertiseV1.get()) exchange.getResponseHeaders().set("X-TripleBit-API-Version", "1");
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                byte[] bytes = problem.get().getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(status.get(), bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        origin.start();
+        try {
+            var url = URI.create("http://127.0.0.1:" + origin.getAddress().getPort());
+            var client = TripleBitClient.withToken(url, TOKEN);
+            var confirmed = assertThrows(RecordedWriteConflictException.class, () -> client.updateRecorded(BODY, ID));
+            assertEquals(ID, confirmed.requestId());
+            assertEquals(409, confirmed.status());
+            assertEquals("conflict", confirmed.code());
+            assertFalse(confirmed.getMessage().contains(TOKEN));
+            assertEquals(1, requests.get());
+
+            problem.set(CONFLICT + "}");
+            assertEquals(ServiceException.class,
+                    assertThrows(ServiceException.class, () -> client.updateRecorded(BODY, ID)).getClass());
+            problem.set(CONFLICT.replace("conflict", "write_request_mismatch") + PROOF);
+            assertEquals("write_request_mismatch",
+                    assertThrows(ServiceException.class, () -> client.updateRecorded(BODY, ID)).code());
+            problem.set(CONFLICT + PROOF);
+            advertiseV1.set(false);
+            assertEquals(ID,
+                    assertThrows(WriteOutcomeUnknownException.class, () -> client.updateRecorded(BODY, ID)).requestId());
+            advertiseV1.set(true);
+            status.set(500);
+            assertEquals(ID,
+                    assertThrows(WriteOutcomeUnknownException.class, () -> client.updateRecorded(BODY, ID)).requestId());
+            assertEquals(5, requests.get());
+            assertEquals(5, validRequests.get());
+        } finally {
+            origin.stop(0);
+        }
+    }
+}
