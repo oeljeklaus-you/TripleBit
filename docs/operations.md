@@ -725,9 +725,14 @@ Read-only requests do not hold the write-admission gate. A new writer can
 wait for an already admitted publication to finish; no latency bound is implied. The feature requires all
 writers to use a version that honors the dataset's `WRITERS` lock. Upgrade
 writers before opting in, and never remove the lock file while the dataset
-is in use. The legacy WAL-only behavior remains the default. Explicit
-catalog-version preconditions and normal writer-versus-writer conflicts
-are unchanged.
+is in use. The legacy WAL-only behavior remains the default.
+
+Add `--expect-version TOKEN` when compacting WAL for a reviewed catalog.
+The command compares the token before opening graph data and again under
+the publication lock, including for a no-op. A stale token returns exit 4
+without publishing or rebasing onto intervening writes. The optional
+`--yield-to-writes` admission check can still defer publication (exit 75).
+This does not change normal writer-versus-writer conflicts.
 
 ### Managed checkpoint timing
 

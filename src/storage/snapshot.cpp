@@ -4289,8 +4289,14 @@ std::optional<std::size_t> DatasetStore::try_compact_wal(const std::filesystem::
     return compact_wal_impl(directory, graph_workspace, true);
 }
 
+std::optional<std::size_t> DatasetStore::compact_wal_at(const std::filesystem::path& directory,
+    std::string_view expected_version, std::size_t graph_workspace, bool yield_to_writes) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty WAL catalog version");
+    return compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version);
+}
+
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
-                                                        std::size_t graph_workspace, bool yield_to_writes) {
+    std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version) {
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
     }
@@ -4298,6 +4304,11 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     const auto path = root / "HEAD";
     const detail::DatasetReaderLock pin(root);
     const auto captured = detail::read_pinned_dataset(root, pin);
+    const auto check = [&](const std::string& actual) {
+        if (expected_version && actual != *expected_version)
+            throw StaleDatasetVersion("dataset changed; choose a current version for WAL compaction");
+    };
+    check(captured.id);
     struct Replacement {
         std::string name;
         std::vector<detail::JournalBatch> batches;
@@ -4313,19 +4324,24 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
         const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal);
         staged.push_back({name, detail::Snapshot::stage_net_wal(graph, bytes_left)});
     }
-    if (staged.empty()) return 0;
+    if (staged.empty() && !expected_version) return 0;
 
-    detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
+    if (!staged.empty()) detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
     // Do not hold the admission gate exclusively while waiting for unrelated
     // publishers. A writer might already hold the shared gate while waiting
     // for this directory lock; the exclusive try must never block.
     const detail::SnapshotWriterLock lock(path);
+    if (staged.empty()) {
+        check(detail::read_pinned_dataset(root, pin).id);
+        return 0;
+    }
     std::optional<detail::DatasetWriteAdmission> admission;
     if (yield_to_writes) {
         admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
         if (!admission->locked()) return std::nullopt;
     }
     auto current = detail::read_pinned_dataset(root, pin);
+    check(current.id);
     const auto conflict = [] {
         throw std::runtime_error("dataset WAL compaction conflict: staged graph chain changed; retry");
     };

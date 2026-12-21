@@ -877,6 +877,10 @@ public:
     // Reads still proceed; a zero result means there was nothing to compact.
     static std::optional<std::size_t> try_compact_wal(const std::filesystem::path& directory,
                                                       std::size_t graph_workspace);
+    // Never rebase a reviewed WAL compaction on a different catalog.
+    // In yield mode a busy write gate returns nullopt before publishing.
+    static std::optional<std::size_t> compact_wal_at(const std::filesystem::path& directory,
+        std::string_view expected_version, std::size_t graph_workspace, bool yield_to_writes = false);
     static Transaction begin(const std::filesystem::path& directory);
     static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout);
     // Opt-in coordination among participating writers before opening HEAD.
@@ -904,7 +908,8 @@ private:
                                        CheckpointTiming* timing, bool* defer_on_conflict,
                                        std::optional<std::string_view> expected_version = {});
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
-                                                       std::size_t graph_workspace, bool yield_to_writes);
+                                                       std::size_t graph_workspace, bool yield_to_writes,
+                                                       std::optional<std::string_view> expected_version = {});
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

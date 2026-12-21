@@ -3328,6 +3328,41 @@ void managed_wal_only_compaction() {
             throw;
         }
     };
+    const auto guarded = temp.path / "guarded-wal";
+    DatasetStore::create(guarded, Dataset(Store{}));
+    const auto add_guarded = [&](const char* triple) {
+        auto txn = DatasetStore::begin_graph_edits(guarded, budget);
+        std::istringstream input(triple);
+        txn.apply("", input, Store::Edit::Insert);
+        require(txn.commit().inserted == 1, "guarded WAL writer committed");
+    };
+    const auto original_version = DatasetStore::committed_version(guarded);
+    add_guarded("<urn:guard-one> <urn:p> <urn:o> .");
+    add_guarded("<urn:guard-two> <urn:p> <urn:o> .");
+    const auto selected = DatasetStore::committed_version(guarded);
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        (void)DatasetStore::compact_wal_at(guarded, original_version, budget);
+    }, "already stale WAL token rejected");
+    std::string writer_head;
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        (void)while_staged([&] {
+            add_guarded("<urn:guard-tail> <urn:p> <urn:o> .");
+            writer_head = read(guarded / "HEAD");
+        }, [&] { return DatasetStore::compact_wal_at(guarded, selected, budget); });
+    }, "guarded WAL compaction must not rebase after a concurrent write");
+    require(!writer_head.empty() && read(guarded / "HEAD") == writer_head &&
+            DatasetStore::health(guarded).wal_segments == 3, "stale WAL compaction published changes");
+    auto latest = DatasetStore::committed_version(guarded);
+    require(DatasetStore::compact_wal_at(guarded, latest, budget) == 1 &&
+            DatasetStore::health(guarded).wal_segments == 1 &&
+            DatasetStore::open_disk(guarded, budget).ask(parse("ASK { <urn:guard-one> <urn:p> <urn:o> . "
+              "<urn:guard-two> <urn:p> <urn:o> . <urn:guard-tail> <urn:p> <urn:o> . }")),
+            "verified WAL retry must preserve all committed RDF");
+    latest = DatasetStore::committed_version(guarded);
+    const auto final_head = read(guarded / "HEAD");
+    require(DatasetStore::compact_wal_at(guarded, latest, budget) == 0 &&
+            read(guarded / "HEAD") == final_head, "guarded WAL no-op must preserve HEAD");
+
     const auto before_append = DatasetStore::open_disk(conflict, budget);
     require(while_staged([&] {
         auto tx = DatasetStore::begin_graph_edits(conflict, budget);

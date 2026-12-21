@@ -1021,7 +1021,8 @@ def versioned_checkpoint(binary, root):
         moved.rename(graph)
     for flags in (("--expect-version",), ("--expect-version", ""),
                   ("--expect-version", expected, "--expect-version", expected),
-                  ("--wal-only", "--expect-version", expected)):
+                  ("--wal-only", "--expect-version"), ("--wal-only", "--expect-version", ""),
+                  ("--wal-only", "--expect-version", expected, "--expect-version", expected)):
         assert not call("dataset-checkpoint", *flags, code=1).stdout
     assert (root / "HEAD").read_bytes() == head
     out = call("dataset-checkpoint", "--memory-mib", "1", "--expect-version", expected,
@@ -1034,6 +1035,23 @@ def versioned_checkpoint(binary, root):
     assert not call("dataset-checkpoint", "--expect-version", expected, code=4).stdout
     assert call("dataset-checkpoint", "--expect-version", current).stdout == "checkpointed\t0 graphs\n"
     assert (root / "HEAD").read_bytes() == head
+    call("dataset-update", "-", body="INSERT DATA { <urn:w1> <urn:p> <urn:v> }")
+    call("dataset-update", "-", body="INSERT DATA { <urn:w2> <urn:p> <urn:v> }")
+    wal_token = version()
+    head = (root / "HEAD").read_bytes()
+    exported = call("dataset-export", "nquads").stdout
+    stale = call("dataset-checkpoint", "--wal-only", "--expect-version", current, code=4)
+    assert not stale.stdout and "current version for WAL compaction" in stale.stderr
+    assert (root / "HEAD").read_bytes() == head
+    assert call("dataset-checkpoint", "--wal-only", "--memory-mib", "1",
+                "--expect-version", wal_token).stdout == "compacted WAL\t1 graphs\n"
+    new_wal = version()
+    assert new_wal != wal_token and call("dataset-export", "nquads").stdout == exported
+    head = (root / "HEAD").read_bytes()
+    assert call("dataset-checkpoint", "--wal-only", "--expect-version", new_wal,
+                "--yield-to-writes").stdout == "compacted WAL\t0 graphs\n"
+    assert (root / "HEAD").read_bytes() == head
+    print("Version-pinned WAL compaction rejects stale catalogs, preserves RDF, and retains no-op HEAD")
     print("Version-pinned checkpoints reject stale catalogs, preserve RDF, and leave no-op HEAD unchanged")
 
 

@@ -59,7 +59,7 @@ void usage(std::ostream& out) {
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--yield-to-writes] [--memory-mib <N>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
@@ -1931,23 +1931,30 @@ int main(int argc, char** argv) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
-            const bool yield = argc >= 5 && std::string_view(argv[4]) == "--yield-to-writes";
-            const int start = yield ? 5 : 4;
-            if (argc != start && (argc != start + 2 || std::string_view(argv[start]) != "--memory-mib"))
-                throw std::invalid_argument("expected --wal-only [--yield-to-writes] [--memory-mib <N>]");
-            const auto options = query_options(argc, argv, start, false);
-            const auto memory = options.memory == 0 ? 64 * 1024 * 1024 : options.memory;
-            if (yield) {
-                const auto count = triplebit::DatasetStore::try_compact_wal(argv[2], memory);
-                if (!count) {
-                    std::cerr << "WAL compaction deferred: managed write admission busy\n";
-                    return 75;
-                }
-                std::cout << "compacted WAL\t" << *count << " graphs\n";
-            } else {
-                const auto count = triplebit::DatasetStore::compact_wal(argv[2], memory);
-                std::cout << "compacted WAL\t" << count << " graphs\n";
+            bool yield = false;
+            std::size_t memory = 0;
+            std::optional<std::string_view> expected;
+            for (int i = 4; i < argc; ++i) {
+                const std::string_view option = argv[i];
+                if (option == "--yield-to-writes" && !yield) yield = true;
+                else if (option == "--memory-mib" && !memory && i + 1 < argc) {
+                    constexpr std::size_t mib = 1024 * 1024;
+                    memory = mib * number_option(argv[++i], std::numeric_limits<std::size_t>::max() / mib,
+                                                  "expected a positive --memory-mib value");
+                } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
+                           !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
+                else throw std::invalid_argument("expected --wal-only [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
             }
+            if (!memory) memory = 64 * 1024 * 1024;
+            std::optional<std::size_t> count;
+            if (expected) count = triplebit::DatasetStore::compact_wal_at(argv[2], *expected, memory, yield);
+            else if (yield) count = triplebit::DatasetStore::try_compact_wal(argv[2], memory);
+            else count = triplebit::DatasetStore::compact_wal(argv[2], memory);
+            if (!count) {
+                std::cerr << "WAL compaction deferred: managed write admission busy\n";
+                return 75;
+            }
+            std::cout << "compacted WAL\t" << *count << " graphs\n";
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
             // A closed observer pipe must not terminate a maintenance write.
