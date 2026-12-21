@@ -1,8 +1,10 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
@@ -15,7 +17,8 @@ class DatasetReaderLock {
 public:
     enum class Mode { Reader, Vacuum };
     explicit DatasetReaderLock(const std::filesystem::path& directory, Mode mode = Mode::Reader,
-                               std::stop_token stop = {});
+                               std::stop_token stop = {},
+                               std::optional<std::chrono::steady_clock::time_point> write_deadline = {});
     DatasetReaderLock(DatasetReaderLock&& other) noexcept;
     ~DatasetReaderLock();
     bool present() const { return fd_ >= 0; }

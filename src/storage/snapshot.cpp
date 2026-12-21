@@ -4674,8 +4674,6 @@ DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::p
                                                           bool coordinate_writes) {
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
-    const auto root = std::filesystem::canonical(directory);
-    detail::DatasetReaderLock reader(root);
     using Admission = detail::DatasetWriteAdmission;
     std::optional<Admission::Clock::time_point> deadline;
     if (admission_timeout.count() > 0) {
@@ -4684,6 +4682,8 @@ DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::p
             Admission::Clock::time_point::max() - start);
         deadline = start + std::min(admission_timeout, remaining);
     }
+    const auto root = std::filesystem::canonical(directory);
+    detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, {}, deadline);
     // Do not wait for the exclusive coordinator while holding WRITERS:
     // the owner needs that gate to finish. The WAL compactor does not
     // acquire the coordinator, and the existing commit checks still apply.
@@ -4691,6 +4691,8 @@ DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::p
     if (coordinate_writes) coordination.emplace(root, Admission::Mode::Coordinated, deadline);
     Admission admission(root, Admission::Mode::Shared, deadline);
     auto head = detail::read_pinned_dataset(root, reader);
+    if (deadline && Admission::Clock::now() >= *deadline)
+        throw std::runtime_error("managed write admission timed out before transaction");
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion(graph_edits ? "dataset changed before graph edits began"
                                               : "dataset changed before the transaction began");

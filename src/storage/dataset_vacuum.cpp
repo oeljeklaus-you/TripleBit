@@ -1,6 +1,7 @@
 #include "dataset_vacuum.hpp"
 #include "recovery_test.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -92,7 +93,8 @@ void DatasetReaderLock::create(const std::filesystem::path& directory) {
     if (error) fail(error, "sync dataset reader lock");
 }
 
-DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mode mode, std::stop_token stop) {
+DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mode mode, std::stop_token stop,
+                                     std::optional<std::chrono::steady_clock::time_point> write_deadline) {
     if (stop.stop_requested()) throw std::runtime_error("query cancelled");
     const int fd = ::open((directory / "READERS").c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0 && errno == ENOENT) return;
@@ -101,12 +103,16 @@ DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mod
     int error = ::fstat(fd, &info) != 0 ? errno : 0;
     if (!error && !S_ISREG(info.st_mode)) error = EINVAL;
     if (!error) {
-        const bool timed_reader = mode == Mode::Reader && stop.stop_possible();
+        const bool timed_reader = mode == Mode::Reader && (stop.stop_possible() || write_deadline);
         const int flags = mode == Mode::Reader ? (timed_reader ? LOCK_SH | LOCK_NB : LOCK_SH) : LOCK_EX | LOCK_NB;
         while (true) {
             if (stop.stop_requested()) {
                 ::close(fd);
                 throw std::runtime_error("query cancelled");
+            }
+            if (write_deadline && std::chrono::steady_clock::now() >= *write_deadline) {
+                ::close(fd);
+                throw std::runtime_error("managed write admission timed out before transaction");
             }
             if (::flock(fd, flags) == 0) break;
             error = errno;
@@ -114,9 +120,10 @@ DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mod
                 error = 0;
                 continue;
             }
-            if (timed_reader && error == EWOULDBLOCK) {
+            if (timed_reader && (error == EWOULDBLOCK || error == EAGAIN)) {
                 error = 0;
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+                std::this_thread::sleep_until(write_deadline ? std::min(next, *write_deadline) : next);
                 continue;
             }
             break;

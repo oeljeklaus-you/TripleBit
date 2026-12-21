@@ -1690,10 +1690,11 @@ def managed_write_admission_deadline(binary, directory):
         with serving(binary, dataset, True, dataset=True, workers=2, timeout_ms=60,
                      dataset_bounded_data_writes=bounded, dataset_disk_reads=True) as url:
             client = Client(url, timeout=4)
-            with (dataset / "WRITERS").open("rb") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                expect_error(lambda: client.update(refused), 504, "write_admission_timeout")
-                assert (dataset / "HEAD").read_bytes() == initial
+            for gate in ("READERS", "WRITERS"):
+                with (dataset / gate).open("rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    expect_error(lambda: client.update(refused), 504, "write_admission_timeout")
+                    assert (dataset / "HEAD").read_bytes() == initial
             client.update(accepted)
         image = subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True)
         assert sorted(image.splitlines()) == [
