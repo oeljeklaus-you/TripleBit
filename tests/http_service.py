@@ -3973,6 +3973,53 @@ def protocol_worker_stage_metrics(binary, directory):
     print("Protocol-worker queue and duration histograms separate staged read and update service time")
 
 
+def recorded_write_preflight_deadline(binary, directory):
+    from triplebit_http import Client
+
+    base = directory / "recorded-write-preflight-deadline"
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=10)
+    options = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
+    requests = [(base / "READERS", "a" * 32, "urn:reader"),
+                (base, "b" * 32, "urn:publication")]
+    initial = (base / "HEAD").read_bytes()
+    with serving(binary, base, True, timeout_ms=180, **options) as url:
+        client = Client(url, timeout=3)
+        for gate, rid, term in requests:
+            query = f"INSERT DATA {{ <{term}> <urn:recorded> <urn:once> }}"
+            fd = os.open(gate, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                expect_error(lambda: client.update_recorded(query, request_id=rid),
+                             504, "write_admission_timeout")
+                assert (base / "HEAD").read_bytes() == initial
+            finally:
+                os.close(fd)
+            assert client.write_receipt(rid) is None
+
+    # An identical retry can commit once after either refusal. A replay also
+    # succeeds while the writer gate is occupied, without admitting a new write.
+    with serving(binary, base, True, timeout_ms=2000, **options) as url:
+        client = Client(url, timeout=4)
+        for _, rid, term in requests:
+            query = f"INSERT DATA {{ <{term}> <urn:recorded> <urn:once> }}"
+            client.update_recorded(query, request_id=rid)
+            receipt = client.write_receipt(rid)
+            assert receipt is not None
+            committed = (base / "HEAD").read_bytes()
+            with (base / "HTTP-WRITER").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                client.update_recorded(query, request_id=rid)
+                expect_error(lambda: client.update_recorded(query + " ", request_id=rid),
+                             409, "write_request_mismatch")
+            assert client.write_receipt(rid) == receipt and (base / "HEAD").read_bytes() == committed
+
+    image = subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True)
+    assert sorted(image.splitlines()) == [
+        "<urn:publication> <urn:recorded> <urn:once> .", "<urn:reader> <urn:recorded> <urn:once> .",
+    ]
+    print("Recorded writes bound both preflight locks and preserve gate-free exact replay")
+
+
 def recorded_managed_http_write(binary, directory):
     from triplebit_http.auth import AuthPolicy
     from socket import create_connection
@@ -4410,6 +4457,7 @@ if __name__ == "__main__":
         managed_writer_isolation(args.binary.resolve(), Path(temp))
         managed_write_admission_deadline(args.binary.resolve(), Path(temp))
         managed_coordinated_writes(args.binary.resolve(), Path(temp))
+        recorded_write_preflight_deadline(args.binary.resolve(), Path(temp))
         recorded_managed_http_write(args.binary.resolve(), Path(temp))
         scoped_receipt_monitor(args.binary.resolve(), Path(temp))
         write_receipt_usage_cli(args.binary.resolve(), Path(temp))

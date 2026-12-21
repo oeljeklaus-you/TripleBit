@@ -570,8 +570,10 @@ updates, a TripleBit 504 with code `write_admission_timeout` means the write
 did not start its transaction before the native admission deadline. For
 ordinary managed updates this one deadline includes the dataset reader pin
 (which may wait for vacuum), optional shared writer coordination, and the
-write gate. It does not include HTTP queue time, bound the separate receipt
-lookup, interrupt filesystem calls, or bound an admitted transaction. A
+write gate. A recorded update includes the initial receipt lookup and recheck
+in that same deadline. Receipt status reads have separate semantics. The
+deadline does not include HTTP queue time, interrupt filesystem calls, or
+bound an admitted update once its SPARQL starts. A
 transport failure or a 504 without that code does not prove an update was
 rejected before commit; check its effect before retrying.
 

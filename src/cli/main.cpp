@@ -2044,21 +2044,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 result.media = "application/json";
                 output = std::move(json).str();
             } else if (header[0] == 'R') {
-                const auto already_recorded = [&] {
-                    const auto saved = triplebit::DatasetStore::recorded_write(path, key);
-                    if (saved && saved->digest != digest)
-                        throw std::invalid_argument("write request ID is already bound to a different digest");
-                    return saved.has_value();
-                };
-                if (!already_recorded()) {
-                    auto tx = triplebit::DatasetStore::begin(path, options.timeout, coordinate_writes);
-                    // Another service may have published while this update was
-                    // waiting for the coordinator. Recheck before executing it.
-                    if (!already_recorded()) {
-                        tx.apply_sparql(request);
-                        tx.commit_recorded(key, digest);
-                    }
-                }
+                triplebit::DatasetStore::update_recorded(path, request, key, digest, options.timeout);
             } else if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");

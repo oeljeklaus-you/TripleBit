@@ -117,13 +117,43 @@ std::uint64_t checkpoint_elapsed(CheckpointClock::time_point from, CheckpointClo
     return std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
 }
 
+using AdmissionDeadline = std::optional<std::chrono::steady_clock::time_point>;
+
+AdmissionDeadline write_admission_deadline(std::chrono::milliseconds timeout) {
+    using Clock = std::chrono::steady_clock;
+    if (timeout.count() <= 0) return {};
+    const auto start = Clock::now();
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - start);
+    return start + std::min(timeout, remaining);
+}
+
+void check_write_admission(const AdmissionDeadline& deadline) {
+    if (deadline && std::chrono::steady_clock::now() >= *deadline)
+        throw std::runtime_error("managed write admission timed out before transaction");
+}
+
 class SnapshotWriterLock {
 public:
-    explicit SnapshotWriterLock(const std::filesystem::path& path, int mode = LOCK_EX)
+    explicit SnapshotWriterLock(const std::filesystem::path& path, int mode = LOCK_EX,
+                                AdmissionDeadline deadline = {})
         : directory_(::open(parent_of(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                      "open snapshot directory") {
         // Lock the directory inode, which remains stable across snapshot renames.
-        change_mode(mode);
+        if (!deadline) {
+            change_mode(mode);
+            return;
+        }
+        for (;;) {
+            check_write_admission(deadline);
+            if (::flock(directory_.get(), mode | LOCK_NB) == 0) {
+                check_write_admission(deadline);
+                return;
+            }
+            if (errno == EINTR) continue;
+            if (errno != EWOULDBLOCK && errno != EAGAIN) io_error("lock snapshot directory");
+            std::this_thread::sleep_until(
+                std::min(*deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(2)));
+        }
     }
 
     // The OS may drop the existing lock before granting the new one.
@@ -3570,6 +3600,38 @@ std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(
     return detail::lookup_receipt(root, head, request_id);
 }
 
+DatasetStore::RecordedWrite DatasetStore::update_recorded(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::chrono::milliseconds admission_timeout) {
+    const auto deadline = detail::write_admission_deadline(admission_timeout);
+    if (!detail::fixed_lower_hex(request_id, 32) || !detail::fixed_lower_hex(digest, 64))
+        throw std::invalid_argument("invalid write request ID or digest");
+    const auto verify = [&](const std::optional<RecordedWrite>& prior) {
+        if (prior && prior->digest != digest)
+            throw std::invalid_argument("write request ID is already bound to a different digest");
+        return prior;
+    };
+    // Keep replay independent of the writer gate; release both read locks
+    // before trying to join the coordinated writer queue for a fresh request.
+    {
+        const auto root = std::filesystem::canonical(directory);
+        const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, {}, deadline);
+        const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH, deadline);
+        const auto head = detail::read_pinned_dataset(root, reader);
+        const auto prior = detail::lookup_receipt(root, head, request_id);
+        detail::check_write_admission(deadline);
+        if (const auto saved = verify(prior)) return *saved;
+    }
+    auto tx = begin_with_mode(directory, false, 0, {}, deadline, true);
+    // The pinned transaction view keeps receipt pages safe from vacuum.
+    // A participant may have recorded the request while this writer queued.
+    const auto prior = detail::lookup_receipt(tx.state_->root, tx.state_->head, request_id);
+    detail::check_write_admission(deadline);
+    if (const auto saved = verify(prior)) return *saved;
+    tx.apply_sparql(request);
+    return tx.commit_recorded(request_id, digest);
+}
+
 DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
@@ -4622,7 +4684,8 @@ DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& direc
 DatasetStore::Transaction DatasetStore::begin(const std::filesystem::path& directory,
                                                std::chrono::milliseconds admission_timeout,
                                                bool coordinate_writes) {
-    return begin_with_mode(directory, false, 0, {}, admission_timeout, coordinate_writes);
+    return begin_with_mode(directory, false, 0, {}, detail::write_admission_deadline(admission_timeout),
+                           coordinate_writes);
 }
 
 DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
@@ -4670,18 +4733,11 @@ DatasetStore::Transaction DatasetStore::begin_graph_edits_at(const std::filesyst
 DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                                           std::size_t graph_workspace,
                                                           std::optional<std::string_view> expected_version,
-                                                          std::chrono::milliseconds admission_timeout,
+                                                          detail::AdmissionDeadline deadline,
                                                           bool coordinate_writes) {
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("graph edit workspace must be at least 65536 bytes");
     using Admission = detail::DatasetWriteAdmission;
-    std::optional<Admission::Clock::time_point> deadline;
-    if (admission_timeout.count() > 0) {
-        const auto start = Admission::Clock::now();
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-            Admission::Clock::time_point::max() - start);
-        deadline = start + std::min(admission_timeout, remaining);
-    }
     const auto root = std::filesystem::canonical(directory);
     detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, {}, deadline);
     // Do not wait for the exclusive coordinator while holding WRITERS:
@@ -4691,8 +4747,7 @@ DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::p
     if (coordinate_writes) coordination.emplace(root, Admission::Mode::Coordinated, deadline);
     Admission admission(root, Admission::Mode::Shared, deadline);
     auto head = detail::read_pinned_dataset(root, reader);
-    if (deadline && Admission::Clock::now() >= *deadline)
-        throw std::runtime_error("managed write admission timed out before transaction");
+    detail::check_write_admission(deadline);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion(graph_edits ? "dataset changed before graph edits began"
                                               : "dataset changed before the transaction began");

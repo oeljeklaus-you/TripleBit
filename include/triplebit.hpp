@@ -547,6 +547,11 @@ public:
     // The absence of a receipt is not proof that a request still in flight failed.
     static std::optional<RecordedWrite> recorded_write(const std::filesystem::path& directory,
                                                        std::string_view request_id);
+    // Replay an existing receipt or admit one coordinated SPARQL write. A positive
+    // timeout covers both the first receipt lookup and acquisition of a write view.
+    static RecordedWrite update_recorded(const std::filesystem::path& directory,
+                                         std::istream& request, std::string_view request_id,
+                                         std::string_view digest, std::chrono::milliseconds admission_timeout = {});
     struct WriteReceiptUsage {
         std::string version;
         std::size_t used;
@@ -567,7 +572,7 @@ public:
     // Other requests use the ordinary transaction; no LOAD resolver is installed.
     static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
                                                           std::istream& request, std::size_t workspace);
-    // A positive timeout covers the admission gate only, before reading HEAD.
+    // A positive timeout covers acquiring a pinned write view, not executing the update.
     static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
                                                           std::istream& request, std::size_t workspace,
                                                           std::chrono::milliseconds admission_timeout);
@@ -996,7 +1001,8 @@ private:
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},
-                                       std::chrono::milliseconds admission_timeout = {}, bool coordinate_writes = false);
+                                       std::optional<std::chrono::steady_clock::time_point> deadline = {},
+                                       bool coordinate_writes = false);
 };
 
 class DatasetStore::Transaction {
