@@ -63,6 +63,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
+        << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
@@ -766,13 +767,13 @@ std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_s
     return {name, expected};
 }
 
-void print_graph_page(int argc, char* argv[]) {
+void print_graph_page(int argc, char* argv[], bool archive = false) {
     std::size_t offset = 0, limit = 50;
     bool offset_set = false, limit_set = false, with_wal = false;
     std::optional<std::string_view> expected_version;
-    for (int i = 4; i < argc; ++i) {
+    for (int i = archive ? 3 : 4; i < argc; ++i) {
         const std::string_view key(argv[i]);
-        if (key == "--with-wal") {
+        if (!archive && key == "--with-wal") {
             if (with_wal) throw std::invalid_argument("repeated --with-wal");
             with_wal = true;
             continue;
@@ -788,18 +789,24 @@ void print_graph_page(int argc, char* argv[]) {
         } else if (key == "--limit" && !limit_set) {
             limit = number_option(value, triplebit::DatasetStore::max_graph_page, "graph page limit must be 1..100");
             limit_set = true;
-        } else if (key == "--expect-version" && !expected_version && !value.empty()) {
+        } else if (key == (archive ? "--expect-archive-id" : "--expect-version") &&
+                   !expected_version && !value.empty() && !value.starts_with("--")) {
             expected_version = value;
         } else {
             throw std::invalid_argument("unknown, repeated, or empty graph page option");
         }
     }
     triplebit::DatasetStore::GraphWalPage result;
-    if (with_wal)
+    if (archive) {
+        auto listed = triplebit::DatasetStore::list_backup_graph_page(argv[2], offset, limit, expected_version);
+        result.page = {std::move(listed.archive_id), std::move(listed.names), listed.next_offset};
+    } else if (with_wal) {
         result = triplebit::DatasetStore::list_graph_wal_page(argv[2], offset, limit, expected_version);
-    else result.page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+    } else {
+        result.page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+    }
     const auto& page = result.page;
-    std::cout << "{\"version\":";
+    std::cout << (archive ? "{\"check\":\"catalog_only\",\"archive_id\":" : "{\"version\":");
     json_string(std::cout, page.version);
     std::cout << ",\"graphs\":[";
     for (std::size_t i = 0; i < page.names.size(); ++i) {
@@ -2098,6 +2105,8 @@ int main(int argc, char** argv) {
                 }
                 std::cout << ",\"graphs\":" << backup.graphs << "}\n";
             }
+        } else if (command == "dataset-backup-list" && argc >= 3) {
+            print_graph_page(argc, argv, true);
         } else if (command == "dataset-backup-verify" && argc >= 3) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::verify_backup(argv[2]);

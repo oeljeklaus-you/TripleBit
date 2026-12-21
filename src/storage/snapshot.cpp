@@ -3810,6 +3810,25 @@ std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
     return verify_backup_archive(backup).graphs;
 }
 
+DatasetStore::BackupGraphPage DatasetStore::list_backup_graph_page(const std::filesystem::path& backup,
+    std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_archive_id) {
+    if (limit == 0 || limit > max_graph_page)
+        throw std::invalid_argument("backup graph page limit must be 1..100");
+    if (offset != 0 && (!expected_archive_id || expected_archive_id->empty()))
+        throw std::invalid_argument("backup graph page offset requires an archive ID");
+    const auto root = std::filesystem::canonical(backup);
+    auto head = detail::read_dataset_backup(root, expected_archive_id);
+    BackupGraphPage page{std::move(head.id), {}, {}};
+    if (offset >= head.graphs.size()) return page;
+    const auto count = std::min(limit, head.graphs.size() - offset);
+    auto it = head.graphs.begin();
+    std::advance(it, offset);
+    page.names.reserve(count);
+    for (std::size_t n = 0; n < count; ++n, ++it) page.names.push_back(it->first);
+    if (it != head.graphs.end()) page.next_offset = offset + count;
+    return page;
+}
+
 DatasetStore::BackupArchiveVerification DatasetStore::verify_backup_archive(
     const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
     return verify_backup_receipt_usage(backup, expected_archive_id).archive;

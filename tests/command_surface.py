@@ -406,6 +406,11 @@ def checked(binary, root):
     assert run("dataset-backup-verify", "backup-data") == "verified\t4 graphs\n"
     prior_verify = json.loads(run("dataset-backup-verify", "backup-data", "--with-archive-id"))
     archive_id = prior_verify["archive_id"]
+    assert json.loads(run("dataset-backup-list", "backup-data", "--limit", "1")) == {
+        "check": "catalog_only", "archive_id": archive_id, "graphs": [None], "next_offset": 1}
+    assert json.loads(run("dataset-backup-list", "backup-data", "--offset", "1", "--expect-archive-id",
+                          archive_id)) == {"check": "catalog_only", "archive_id": archive_id,
+                                          "graphs": ["urn:added", "urn:empty", "urn:g"], "next_offset": None}
     expected_usage = {"used": 0, "limit": 1024, "remaining": 1024}
     checked_archive = {**prior_verify, "receipt_usage_after_restore": expected_usage}
     assert prior_verify == {"status": "verified", "archive_id": archive_id, "graphs": 4}

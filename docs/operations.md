@@ -693,6 +693,19 @@ compacts WAL publishes a fresh version without changing RDF. Omit the option
 for the usual concurrent checkpoint behavior. It is not accepted with
 `--wal-only`.
 
+### Find graphs in a backup without restoring it
+
+```sh
+bin/triplebit dataset-backup-list backup-001 --limit 50
+bin/triplebit dataset-backup-list backup-001 --offset "$next_offset" --expect-archive-id "$archive_id"
+```
+
+The `catalog_only` JSON result lists graph names, with `null` for the default
+graph, and the archive ID to use on later pages. If the path is switched to
+another archive, that ID prevents pagination from silently mixing the two
+backups. This does not open the listed graph snapshots and cannot confirm
+recoverability. Use `dataset-backup-verify` before relying on the backup.
+
 ### Export the complete dataset from a reviewed catalog
 
 ```sh

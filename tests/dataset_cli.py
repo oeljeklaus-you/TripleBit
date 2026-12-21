@@ -1305,6 +1305,29 @@ def versioned_backup(binary, root):
     call("dataset-update", data, "-", body='INSERT DATA { <urn:new> <urn:p> "after backup" }')
     assert len(contents(data)) == 3
     assert call("dataset-backup-verify", archive).stdout == "verified\t3 graphs\n"
+    id_a = json.loads(call("dataset-backup-verify", archive, "--with-archive-id").stdout)["archive_id"]
+    id_b = json.loads(call("dataset-backup-verify", receipt_archive, "--with-archive-id").stdout)["archive_id"]
+    assert id_a != id_b
+    component = next(archive.glob("*.tb"))
+    hidden = component.with_suffix(".held")
+    component.rename(hidden)
+    try:
+        first_page = json.loads(call("dataset-backup-list", archive, "--limit", "2").stdout)
+        assert first_page == {"check": "catalog_only", "archive_id": id_a,
+                              "graphs": [None, "urn:empty"], "next_offset": 2}
+        page_args = ("--offset", "2", "--expect-archive-id", id_a)
+        assert json.loads(call("dataset-backup-list", archive, *page_args).stdout) == {
+            **first_page, "graphs": ["urn:records"], "next_offset": None}
+        assert not call("dataset-backup-list", receipt_archive, *page_args, code=4).stdout
+        assert not call("dataset-backup-verify", archive, code=1).stdout
+    finally:
+        hidden.rename(component)
+    for flags in (("--offset", "1"), ("--limit", "101"), ("--expect-archive-id", ""),
+                  ("--expect-archive-id", id_a, "--expect-archive-id", id_b),
+                  ("--with-wal",)):
+        assert not call("dataset-backup-list", archive, *flags, code=1).stdout
+    assert (archive / "BACKUP").read_bytes() == backup_bytes
+    print("Backup graph inventory pins archive pages without opening graph snapshots")
     call("dataset-restore", archive, restored)
     assert contents(restored) == expected
     catalog = json.loads(call("dataset-list", restored, "--json").stdout)
