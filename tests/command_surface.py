@@ -344,6 +344,14 @@ def checked(binary, root):
         assert [event["phase"] for event in failed] == ["waiting_for_writer", "checking_readers"]
         assert all(p.exists() for p in stale_files) and head.read_bytes() == catalog
 
+    token = json.loads(run("dataset-verify", "data", "--with-version"))["version"]
+    for flags in ((), ("--verify-before-exclusive",)):
+        assert not run("dataset-vacuum", "data", *flags, "--expect-version", "stale",
+                       code=4, error="choose a current version for vacuum")
+        assert all(p.exists() for p in stale_files) and head.read_bytes() == catalog
+    for flags in (("--expect-version",), ("--expect-version", ""), ("--expect-version", "--progress"),
+                  ("--expect-version", token, "--expect-version", token)):
+        assert not run("dataset-vacuum", "data", *flags, code=1, error="without duplicates")
     output, cleaned = vacuum()
     removed = int(output.split()[1])
     assert output == f"removed\t{removed} files\n" and removed >= len(stale_files)
@@ -361,6 +369,12 @@ def checked(binary, root):
     assert unrelated.read_bytes() == b"preserve" and live_base.is_file()
     assert vacuum()[1][-1]["removed_files"] == 0
     assert run("dataset-vacuum", "data") == "removed\t0 files\n"
+    stale_files[0].write_bytes(b"one more obsolete file")
+    assert run("dataset-vacuum", "data", "--verify-before-exclusive",
+               "--expect-version", token) == "removed\t1 files\n"
+    assert not stale_files[0].exists() and head.read_bytes() == catalog
+    assert json.loads(run("dataset-verify", "data", "--with-version"))["version"] == token
+    print("Version-pinned vacuum CLI rejects stale input without cleanup and accepts the verified token")
     assert not run("dataset-vacuum", "data", "--unknown", code=1, error="expected dataset-vacuum --progress")
     run("dataset-backup", "data", "backup-data")
     backup = root / "backup-data"

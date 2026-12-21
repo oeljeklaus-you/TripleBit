@@ -102,6 +102,54 @@ void refuse_corrupt(const fs::path& directory, const fs::path& component) {
     set_bytes(component, saved);
 }
 
+void version_guard(const fs::path& path) {
+    Store::create(path, triplebit::Dataset(triplebit::Store{}));
+    append(path, "before");
+    const auto previous = Store::committed_version(path);
+    require(Store::checkpoint(path) == 1, "create obsolete versions for guarded vacuum");
+    const auto current = Store::committed_version(path);
+    const auto ready = files(path);
+
+    using V = Store::VacuumPolicy;
+    for (const auto mode : {V::VerifyUnderExclusiveLocks, V::VerifyBeforeExclusiveLocks}) {
+        bool rejected = false, verified_or_reclaimed = false;
+        try {
+            Store::vacuum_at(path, previous, mode, [&](const auto& p) {
+                if (p.phase == P::Verifying || p.phase == P::Reclaiming) verified_or_reclaimed = true;
+            });
+        } catch (const triplebit::StaleDatasetVersion&) {
+            rejected = true;
+        }
+        require(rejected && !verified_or_reclaimed && ready == files(path),
+                "already stale vacuum token must not verify or unlink");
+    }
+
+    std::exception_ptr writer_error;
+    bool reclaimed = false;
+    const auto deferred = Store::vacuum_at(path, current, policy, [&](const auto& event) {
+        if (event.phase == P::Reclaiming) reclaimed = true;
+        if (event.phase != P::Prepared) return;
+        std::thread writer([&] {
+            try { append(path, "during"); }
+            catch (...) { writer_error = std::current_exception(); }
+        });
+        writer.join();
+    });
+    if (writer_error) std::rethrow_exception(writer_error);
+    require(deferred.deferred && !deferred.removed_files && !reclaimed, "guarded vacuum must not rebase");
+    const auto after = files(path);
+    for (const auto& [name, data] : ready)
+        if (name != "HEAD") require(after.at(name) == data, "guarded vacuum removed or changed a component");
+
+    const auto latest = Store::committed_version(path);
+    require(latest != current, "competing write did not advance catalog");
+    const auto cleaned = Store::vacuum_at(path, latest, policy);
+    require(!cleaned.deferred && cleaned.removed_files > 0 && bytes(path / "HEAD") == after.at("HEAD"),
+            "current guarded vacuum must reclaim without changing HEAD");
+    const auto live = Store::open(path);
+    require(ask(live, "before") && ask(live, "during"), "guarded vacuum lost committed RDF");
+}
+
 void exercise(const fs::path& path) {
     Store::create(path, triplebit::Dataset(triplebit::Store{}));
     append(path, "across");
@@ -217,6 +265,8 @@ int main() {
     try {
         Temp tmp;
         exercise(tmp.path / "managed");
+        version_guard(tmp.path / "version_guard");
+        std::cout << "Version-pinned vacuum rejects stale generations and preserves concurrent committed RDF\n";
         std::cout << "Prepared vacuum preserves concurrent writes, pinned readers and exact reopen\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

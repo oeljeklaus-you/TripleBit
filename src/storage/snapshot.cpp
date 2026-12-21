@@ -3850,6 +3850,20 @@ std::size_t DatasetStore::vacuum(const std::filesystem::path& directory,
 DatasetStore::VacuumResult DatasetStore::vacuum_with_policy(
     const std::filesystem::path& directory, VacuumPolicy policy,
     const std::function<void(const VacuumProgress&)>& observer) {
+    return vacuum_impl(directory, policy, observer, std::nullopt);
+}
+
+DatasetStore::VacuumResult DatasetStore::vacuum_at(
+    const std::filesystem::path& directory, std::string_view expected_version, VacuumPolicy policy,
+    const std::function<void(const VacuumProgress&)>& observer) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty vacuum catalog version");
+    return vacuum_impl(directory, policy, observer, expected_version);
+}
+
+DatasetStore::VacuumResult DatasetStore::vacuum_impl(
+    const std::filesystem::path& directory, VacuumPolicy policy,
+    const std::function<void(const VacuumProgress&)>& observer,
+    std::optional<std::string_view> expected_version) {
     using Phase = VacuumProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     std::size_t verified = 0, total = 0;
@@ -3882,6 +3896,8 @@ DatasetStore::VacuumResult DatasetStore::vacuum_with_policy(
         track("READERS", true);
         track("GRAPH-OWNERS", false);
         const auto head = detail::read_pinned_dataset(root, reader);
+        if (expected_version && head.id != *expected_version)
+            throw StaleDatasetVersion("dataset changed; choose a current version for vacuum");
         if (!head.vacuumable)
             throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
         plan.version = head.id;

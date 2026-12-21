@@ -60,7 +60,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--yield-to-writes] [--memory-mib <N>]\n"
-        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive]\n"
+        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
@@ -1977,18 +1977,22 @@ int main(int argc, char** argv) {
             }
         } else if (command == "dataset-vacuum" && argc >= 3) {
             bool progress = false, prepare_first = false;
+            std::optional<std::string_view> expected;
             for (int i = 3; i < argc; ++i) {
                 const std::string_view flag = argv[i];
                 if (flag == "--progress" && !progress) progress = true;
                 else if (flag == "--verify-before-exclusive" && !prepare_first) prepare_first = true;
-                else throw std::invalid_argument("expected dataset-vacuum --progress or --verify-before-exclusive without duplicates");
+                else if (flag == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
+                         !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
+                else throw std::invalid_argument("expected dataset-vacuum --progress, --verify-before-exclusive or --expect-version <token> without duplicates");
             }
             if (progress) std::signal(SIGPIPE, SIG_IGN);
             using Policy = triplebit::DatasetStore::VacuumPolicy;
             const std::function<void(const triplebit::DatasetStore::VacuumProgress&)> observer =
                 progress ? vacuum_progress : nullptr;
-            const auto result = triplebit::DatasetStore::vacuum_with_policy(argv[2],
-                prepare_first ? Policy::VerifyBeforeExclusiveLocks : Policy::VerifyUnderExclusiveLocks, observer);
+            const auto policy = prepare_first ? Policy::VerifyBeforeExclusiveLocks : Policy::VerifyUnderExclusiveLocks;
+            const auto result = expected ? triplebit::DatasetStore::vacuum_at(argv[2], *expected, policy, observer)
+                                         : triplebit::DatasetStore::vacuum_with_policy(argv[2], policy, observer);
             if (result.deferred) {
                 if (!progress) std::cerr << "dataset vacuum deferred: a lock or the prepared generation changed\n";
                 return 75;

@@ -798,6 +798,20 @@ require the exclusive locks; plan for a maintenance window if there may
 be many files. The option does not bound verification memory or make vacuum
 a background job. Running without the flag retains the existing behavior.
 
+To reclaim only after reviewing a specific catalog, pass the token from
+`dataset-verify --with-version` to either vacuum mode:
+
+```sh
+bin/triplebit dataset-vacuum data/managed --verify-before-exclusive --expect-version "$version"
+```
+
+A token that is already stale when vacuum opens the catalog returns exit
+status 4 before graph verification or deletion. If a prepared attempt loses
+its locks or its verified generation changes after capture, it still
+defers with status 75 and deletes nothing. Inspect a fresh version before
+retrying; vacuum never substitutes a newer one. Successful reclamation
+does not change the catalog token.
+
 ## Upgrade and roll back
 
 Quiesce writers, take a verified backup and retain the previous distribution.

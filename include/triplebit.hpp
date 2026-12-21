@@ -723,6 +723,11 @@ public:
     // availability change before the final, exclusive reclamation step.
     static VacuumResult vacuum_with_policy(const std::filesystem::path& directory, VacuumPolicy policy,
                                             const std::function<void(const VacuumProgress&)>& observer = {});
+    // Verify and reclaim only for the selected catalog. An already stale
+    // token throws StaleDatasetVersion; a prepared attempt can still defer
+    // before reclamation if its catalog, components, or locks change.
+    static VacuumResult vacuum_at(const std::filesystem::path& directory, std::string_view expected_version,
+                                  VacuumPolicy policy, const std::function<void(const VacuumProgress&)>& observer = {});
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     struct BackupResult {
@@ -878,6 +883,9 @@ public:
                                             std::size_t graph_workspace = 0);
 
 private:
+    static VacuumResult vacuum_impl(const std::filesystem::path& directory, VacuumPolicy policy,
+                                    const std::function<void(const VacuumProgress&)>& observer,
+                                    std::optional<std::string_view> expected_version);
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict,
