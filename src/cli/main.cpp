@@ -3091,17 +3091,14 @@ int main(int argc, char** argv) {
                 if (backup_query)
                     return triplebit::Dataset(DatasetStore::open_backup_graph(argv[2], *options.read_graph,
                                                                             options.read_version));
-                if (options.read_graph) {
-                    if (stop.stop_possible() && options.graph_workspace)
-                        return triplebit::Dataset(DatasetStore::open_versioned_disk_graph(argv[2],
-                            *options.read_graph, options.graph_workspace, options.read_version, stop).first);
+                if (options.read_graph)
                     return triplebit::Dataset(DatasetStore::open_graph(
-                        argv[2], *options.read_graph, options.graph_workspace, options.read_version));
-                }
+                        argv[2], *options.read_graph, options.graph_workspace, options.read_version, stop));
                 if (options.graph_workspace && (options.read_version || stop.stop_possible()))
                     return DatasetStore::open_versioned_disk(
                         argv[2], options.graph_workspace, options.read_version, stop).first;
-                if (options.read_version) return DatasetStore::open_at(argv[2], *options.read_version);
+                if (options.read_version || (stop.stop_possible() && !options.graph_workspace))
+                    return DatasetStore::open_eager(argv[2], options.read_version, stop);
                 if (options.graph_workspace) return DatasetStore::open_disk(argv[2], options.graph_workspace);
                 return DatasetStore::open(argv[2]);
             };
@@ -3165,9 +3162,9 @@ int main(int argc, char** argv) {
                     }
                 }
             };
-            // Disk catalog access is cancellable. Use the same budget for
-            // acquiring its reader pin, replaying WAL, and executing the query.
-            if (managed && !backup_query && options.graph_workspace && options.timeout.count()) {
+            // Budget the reader pin and catalog acquisition as well as
+            // execution. A single eager decode remains non-interruptible.
+            if (managed && !backup_query && options.timeout.count()) {
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     with_store(stop, [&](auto& store, const auto& query) { execute(store, query, stop); });
                 });

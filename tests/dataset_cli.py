@@ -1287,21 +1287,23 @@ def managed_query_open_deadline(binary, root):
     target = root.parent / "prior-query-result.json"
     target.write_bytes(b"previous verified results\n")
     query = "ASK { <urn:s> <urn:p> <urn:o> }"
-    base = ("-", "--graph-memory-mib", "1", "--expect-version", version)
-    with (root / "READERS").open("rb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for command, scope in (("dataset-query", ()), ("dataset-query", ("--graph", "DEFAULT")),
-                               ("dataset-profile", ()), ("dataset-profile", ("--graph", "DEFAULT"))):
-            flags = (*base, *scope, "--timeout-ms", "100")
-            if command == "dataset-query":
-                flags += ("--output", target, "--format", "json")
-            result = call(command, *flags, sparql=query, code=1)
-            assert "query timed out" in result.stderr and not result.stdout
-            assert target.read_bytes() == b"previous verified results\n"
-            assert not list(root.parent.glob(".triplebit-export-*"))
-    for scope in ((), ("--graph", "DEFAULT")):
-        assert call("dataset-query", *base, *scope, "--timeout-ms", "5000", sparql=query).stdout == "true\n"
-    print("Managed disk query and profile deadlines cover reader admission before result publication")
+    for memory in ((), ("--graph-memory-mib", "1")):
+        base = ("-", *memory, "--expect-version", version)
+        with (root / "READERS").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for command, scope in (("dataset-query", ()), ("dataset-query", ("--graph", "DEFAULT")),
+                                   ("dataset-profile", ()), ("dataset-profile", ("--graph", "DEFAULT"))):
+                flags = (*base, *scope, "--timeout-ms", "100")
+                if command == "dataset-query":
+                    flags += ("--output", target, "--format", "json")
+                result = call(command, *flags, sparql=query, code=1)
+                assert "query timed out" in result.stderr and not result.stdout
+                assert target.read_bytes() == b"previous verified results\n"
+                assert not list(root.parent.glob(".triplebit-export-*"))
+        for scope in ((), ("--graph", "DEFAULT")):
+            result = call("dataset-query", *base, *scope, "--timeout-ms", "5000", sparql=query)
+            assert result.stdout == "true\n"
+    print("Managed eager and disk query/profile deadlines cover reader admission before result publication")
 
 
 def info_one_graph(binary, root):

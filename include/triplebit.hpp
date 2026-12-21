@@ -580,6 +580,11 @@ public:
     // Acquire an eager read view of exactly this catalog. Reject stale versions
     // before opening any graph component; no managed write admission is needed.
     static Dataset open_at(const std::filesystem::path& directory, std::string_view expected_version);
+    // Cancellable reader-pin acquisition and graph boundaries for eager reads.
+    // Does not interrupt a single eager graph decode already in progress.
+    static Dataset open_eager(
+        const std::filesystem::path& directory, std::optional<std::string_view> expected_version,
+        std::stop_token stop);
     // Pin the committed catalog and open only this exact graph, with its WAL.
     // Use an empty name for the default or <iri> for a named graph.
     // A missing graph is an error, even when other graphs are empty.
@@ -588,7 +593,8 @@ public:
     // A version check and selected graph acquisition use the same reader pin.
     // Stale expectations fail before looking up or opening the requested graph.
     static Store open_graph(const std::filesystem::path& directory, std::string_view graph,
-                            std::size_t graph_workspace, std::optional<std::string_view> expected_version);
+                            std::size_t graph_workspace, std::optional<std::string_view> expected_version,
+                            std::stop_token stop = {});
     // Pin one catalog and open its graphs through their disk indexes.
     // The workspace is per graph; the catalog and OS cache are separate.
     static Dataset open_disk(const std::filesystem::path& directory, std::size_t graph_workspace);
