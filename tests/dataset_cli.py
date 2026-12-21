@@ -3295,7 +3295,11 @@ def append_ground_graph(binary, root):
             assert not p.stdout, p.stdout
         return p.stdout
 
+    def version():
+        return json.loads(call("dataset-list", "--json"))["version"]
+
     call("dataset-create")
+    old = version()
     default_snapshot, = root.glob("graph-*.tb")
     before_beta = set(root.glob("graph-*.tb"))
     call("dataset-update", "-", data="CREATE GRAPH <urn:append-fixture:beta>")
@@ -3307,6 +3311,8 @@ def append_ground_graph(binary, root):
     }''')
     original = set(call("dataset-export", "nquads").splitlines())
     head = (root / "HEAD").read_bytes()
+    reviewed = version()
+    assert reviewed != old
     components = set(root.iterdir())
     alpha = ("dataset-append-graph", "urn:append-fixture:alpha", "--graph-memory-mib", "1")
     ground = '<urn:new> <urn:p> "new" .\n'
@@ -3317,6 +3323,11 @@ def append_ground_graph(binary, root):
         call(*alpha, data=invalid, code=2)
     call("dataset-append-graph", "urn:append-fixture:missing", "--graph-memory-mib", "1", data=ground, code=1)
     call("dataset-append-graph", "DEFAULT", "--graph-memory-mib", "1", data=ground, code=1)
+    for flags in (("--expect-version", ""), ("--expect-version",),
+                  ("--expect-version", reviewed, "--expect-version", old),
+                  ("--graph-memory-mib", "1")):
+        call(*alpha, *flags, data=ground, code=1)
+    call(*alpha, "--expect-version", old, data=ground, code=4)
     assert (root / "HEAD").read_bytes() == head and set(root.iterdir()) == components
 
     # A literal beginning with "_:" is ordinary data, not a blank node.
@@ -3328,9 +3339,13 @@ def append_ground_graph(binary, root):
             held = path.with_suffix(".held")
             path.rename(held)
             withheld.append((path, held))
-        assert call(*alpha, data=batch) == "2\n"
+        assert call(*alpha, "--expect-version", reviewed, data=batch) == "2\n"
         after = (root / "HEAD").read_bytes()
         assert after != head
+        active = version()
+        assert active != reviewed
+        call(*alpha, "--expect-version", reviewed, data=batch, code=4)
+        assert call(*alpha, "--expect-version", active, data=batch) == "0\n"
         assert call(*alpha, data=batch) == "0\n"
         assert (root / "HEAD").read_bytes() == after
     finally:
@@ -3339,6 +3354,9 @@ def append_ground_graph(binary, root):
     appended = {line.removesuffix(" .") + " <urn:append-fixture:alpha> ." for line in (ground + literal).splitlines()}
     assert set(call("dataset-export", "nquads").splitlines()) == original | appended
     assert "verified\t3 graphs" in call("dataset-verify")
+    assert not call(*alpha, "--expect-version", old, data="", code=4)
+    assert (root / "HEAD").read_bytes() == after
+    print("Ground append rejects stale catalog versions and accepts a reviewed no-op without publication")
     print("Ground graph append commits only the selected registered graph and retries without changing HEAD")
 
 

@@ -690,6 +690,13 @@ the printed integer is the number of triples durably inserted. Repeating
 the same ground batch against unchanged data returns zero without publishing
 a new catalog version.
 
+For an append reviewed against a specific catalog, pass
+`--expect-version "$version"` (the version from `dataset-list --json`).
+The same version must still be current at transaction start and at
+commit, including for a no-op. A stale version exits with code 4 and
+does not append anything. Omit the option for the ordinary graph-scoped
+concurrent behavior.
+
 The selected graph's identity and WAL chain are checked at commit. A
 competing edit can cause a conflict. If completion is uncertain after the
 catalog publication stage, verify the committed data before treating a
