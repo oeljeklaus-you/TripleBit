@@ -7,6 +7,10 @@ const dataset = {defaultGraphUris: ['urn:local']} as const;
 const selected: SelectResult = await db.select('SELECT * WHERE { ?s ?p ?o }', dataset);
 const ask: boolean = await db.ask('ASK { ?s ?p ?o }', {namedGraphUris: ['urn:local']});
 const graphDocument: string = await db.getGraph('urn:local');
+const pinnedGraph: string = await db.getGraph('urn:local', {version: '1-2'});
+void pinnedGraph;
+// @ts-expect-error version is an opaque string, not a number
+await db.getGraph(null, {version: 1});
 const label = selected.bindings[0]?.label;
 const language: string | undefined = label?.type === 'literal' ? label['xml:lang'] : undefined;
 

@@ -123,7 +123,8 @@ const localJson = {
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
 
-function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence'}, body) {
+function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
+                      graphVersion}, body) {
   const jsonService = media === JSON_MEDIA;
   const graphDocument = media === NTRIPLES;
   const formatMessage = jsonService ? localJson[jsonKind][0]
@@ -145,20 +146,28 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         reject(new TripleBitReadError(code, message, res.statusCode));
         res.destroy();
       };
-      const staleCandidate = jsonService && res.statusCode === 409;
+      const pinnedGraph = graphDocument && graphVersion !== undefined;
+      const staleCandidate = (jsonService || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
+      const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       if (res.statusCode !== 200 && !staleCandidate && !missingCandidate) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
         return rejectResponse('version_mismatch', 'Expected TripleBit HTTP API v1');
       }
-      const responseMedia = missingCandidate ? JSON_MEDIA : media;
+      if (pinnedGraph && res.statusCode === 200) {
+        const echoed = res.headersDistinct['x-triplebit-dataset-version'];
+        if (!echoed || echoed.length !== 1 || echoed[0] !== graphVersion) {
+          return rejectResponse('response_format', 'Missing or mismatched graph dataset version');
+        }
+      }
+      const responseMedia = graphProblem ? JSON_MEDIA : media;
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = missingCandidate ? 8192 : REPLY_LIMIT;
-      const boundMessage = missingCandidate ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
+      const bound = graphProblem ? 8192 : REPLY_LIMIT;
+      const boundMessage = graphProblem ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
       }
@@ -174,11 +183,11 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       });
       res.on('end', () => {
         try {
-          const raw = media === TSV || (graphDocument && !missingCandidate);
+          const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
           const decoded = raw ? text : JSON.parse(text);
           if (staleCandidate) {
-            const [, code, message] = localJson[jsonKind];
+            const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
@@ -532,7 +541,12 @@ export class TripleBitReader {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
   }
 
-  async getGraph(iri = null) {
+  async getGraph(iri = null, options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => key !== 'version')) {
+      throw new TypeError('Expected graph read options with an optional version');
+    }
+    const version = own(options, 'version') ? options.version : undefined;
+    if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid dataset version');
     if (iri !== null && (typeof iri !== 'string' || iri.length > IRI_LIMIT ||
         Buffer.byteLength(iri, 'utf8') > IRI_LIMIT || !iri.isWellFormed() ||
         !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ||
@@ -540,8 +554,10 @@ export class TripleBitReader {
       throw new TypeError('Expected a raw absolute graph IRI up to 2048 UTF-8 bytes');
     }
     const selector = iri === null ? 'default' : new URLSearchParams({graph: iri});
+    const headers = {'Accept': NTRIPLES};
+    if (version !== undefined) headers['X-TripleBit-Expect-Version'] = version;
     return requestRead({...this.#address, path: '/v1/data?' + selector,
-      media: NTRIPLES, headers: {'Accept': NTRIPLES}, method: 'GET'});
+      media: NTRIPLES, headers, method: 'GET', graphVersion: version});
   }
 
   async listGraphs(options = {}) {

@@ -85,7 +85,13 @@ The credential-bound reader below rejects a supplied dataset.
 ```js
 const defaults = await db.getGraph();
 const catalog = await db.getGraph('urn:catalog');
+const page = await db.listGraphs();
+const reviewed = await db.getGraph('urn:catalog', {version: page.version});
 ```
+
+A pinned read fails on an outdated catalog or a response without exactly
+one matching version header. It never retries against a different version.
+
 
 This reads one locally registered graph over Graph Store and returns
 N-Triples, with the same 1 MiB response cap and deadline as other Node

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import {TripleBitReader, TripleBitGraphReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
 
 const [live, redirect, version, oversized, slow, truncated, scopedPort, diskPort] = process.argv.slice(2).map(Number);
@@ -58,6 +59,41 @@ for (const port of [live, diskPort]) {
   assert.equal(await managed.getGraph('urn:node-gsp:empty'), '');
   await assert.rejects(managed.getGraph('urn:node-gsp:missing'), hasCode('graph_not_found', 404));
 }
+for (const port of [live, diskPort]) {
+  const managed = new TripleBitReader({port});
+  const {version: reviewed} = await managed.listGraphs();
+  const stale = reviewed === '1-2' ? '1-3' : '1-2';
+  assert.equal(await managed.getGraph(encoded, {version: reviewed}), '<urn:encoded> <urn:label> "encoded" .\n');
+  assert.equal(await managed.getGraph('urn:node-gsp:empty', {version: reviewed}), '');
+  assert.equal(await managed.getGraph(null, {version: reviewed}), '<urn:fallback> <urn:label> "ordinary default" .\n');
+  await assert.rejects(managed.getGraph('urn:node-gsp:missing', {version: reviewed}), hasCode('graph_not_found', 404));
+  await assert.rejects(managed.getGraph(encoded, {version: stale}), hasCode('stale_dataset', 409));
+}
+let stubCalls = 0;
+const stub = createServer((req, res) => {
+  stubCalls++;
+  assert.equal(req.headers['x-triplebit-expect-version'], '1-2');
+  assert.equal(req.method, 'GET');
+  const headers = {'Content-Type': 'application/n-triples', 'X-TripleBit-API-Version': '1'};
+  if (req.url.endsWith('mismatch')) headers['X-TripleBit-Dataset-Version'] = '1-3';
+  if (req.url.endsWith('duplicate')) headers['X-TripleBit-Dataset-Version'] = ['1-2', '1-2'];
+  res.writeHead(200, headers);
+  res.end('<urn:z> <urn:p> <urn:o> .\n');
+});
+await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve));
+try {
+  const client = new TripleBitReader({port: stub.address().port});
+  for (const bad of [null, [], {version: null}, {version: '1-2\n'}, {graph: 'urn:outside'}]) {
+    await assert.rejects(client.getGraph(null, bad), TypeError);
+  }
+  for (const graph of ['urn:legacy', 'urn:mismatch', 'urn:duplicate']) {
+    await assert.rejects(client.getGraph(graph, {version: '1-2'}), hasCode('response_format', 200));
+  }
+  assert.equal(stubCalls, 3, 'invalid options are rejected before transport');
+} finally {
+  await new Promise(resolve => stub.close(resolve));
+}
+console.log('Node.js Graph Store verifies exact dataset versions and rejects stale or unconfirmed reads');
 await assert.rejects(new TripleBitReader({port: redirect}).getGraph(), hasCode('http_status', 307));
 await assert.rejects(new TripleBitReader({port: oversized}).getGraph(), hasCode('response_too_large', 200));
 await assert.rejects(new TripleBitReader({port: truncated}).getGraph(), hasCode('transport'));
