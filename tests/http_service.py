@@ -2246,6 +2246,65 @@ def graph_store_sdk_bad_responses():
         server.server_close()
 
 
+def pinned_graph_store(binary, directory):
+    dataset = directory / "pinned-graph-store"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    default, = dataset.glob("graph-*.tb")
+
+    def request(url, method, path, version, body=None):
+        return urlopen(Request(url + "/v1/data?" + path, method=method, data=body, headers={
+            "X-TripleBit-Expect-Version": version, "Accept": "application/n-triples",
+            "Content-Type": "application/n-triples"}), timeout=10)
+
+    def error(url, method, path, version, status, code, body=None):
+        try:
+            with request(url, method, path, version, body=body):
+                raise AssertionError("unexpected success on version-pinned graph request")
+        except HTTPError as e:
+            with e:
+                assert e.code == status and e.headers["Cache-Control"] == "no-store", (e.code, status)
+                if method == "HEAD":
+                    assert not e.read()
+                else:
+                    assert json.load(e)["code"] == code
+
+    from triplebit_http import Client
+    name = "graph=" + quote("urn:graph:pin%2F+&北京", safe="")
+    empty, missing = "graph=urn%3Agraph%3Aempty", "graph=urn%3Agraph%3Amissing"
+    with serving(binary, dataset, True, dataset=True) as url:
+        client = Client(url)
+        client.update("""CREATE GRAPH <urn:graph:empty>; INSERT DATA {
+          <urn:root> <urn:p> "default" .
+          GRAPH <urn:graph:pin%2F+&北京> { <urn:only> <urn:p> "selected" }
+        }""")
+        reviewed = client.list_graphs().version
+        head = (dataset / "HEAD").read_bytes()
+        hidden = default.with_suffix(".held")
+        default.rename(hidden)
+        try:
+            with request(url, "GET", name, reviewed) as response:
+                expected = b'<urn:only> <urn:p> "selected" .\n'
+                assert response.read() == expected and response.headers["Cache-Control"] == "no-store"
+            with request(url, "HEAD", name, reviewed) as response:
+                assert int(response.headers["Content-Length"]) == len(expected) and not response.read()
+            with request(url, "GET", empty, reviewed) as response:
+                assert response.status == 200 and not response.read()
+            error(url, "GET", missing, reviewed, 404, "graph_not_found")
+        finally:
+            hidden.rename(default)
+        error(url, "GET", name, "bad-version", 400, "graph_version")
+        error(url, "PUT", name, reviewed, 400, "graph_version", b'<urn:bad> <urn:p> <urn:o> .')
+        assert (dataset / "HEAD").read_bytes() == head
+        with request(url, "GET", "default", reviewed) as response:
+            assert response.read() == b'<urn:root> <urn:p> "default" .\n'
+        client.update("DROP GRAPH <urn:graph:pin%2F+&北京>")
+        current = client.list_graphs().version
+        error(url, "GET", name, reviewed, 409, "stale_dataset")
+        error(url, "HEAD", name, reviewed, 409, "stale_dataset")
+        error(url, "GET", name, current, 404, "graph_not_found")
+    print("Graph Store pins GET and HEAD to one catalog without opening unrelated graphs")
+
+
 def graph_store(binary, directory):
     from triplebit_http import Client
 
@@ -4329,5 +4388,6 @@ if __name__ == "__main__":
         neighborhood_sdk_bad_responses()
         graph_store_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
+        pinned_graph_store(args.binary.resolve(), Path(temp))
         graph_store_multipart(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

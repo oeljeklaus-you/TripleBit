@@ -76,6 +76,8 @@ WRITE_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 MAX_REQUEST_BYTES = 1024 * 1024
 GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
+GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+GRAPH_STORE_VERSION_HEADER = "X-TripleBit-Expect-Version"
 GRAPH_QUERY_ROUTE = "/v1/query-graph"
 GRAPH_QUERY_MAX_REQUEST_BYTES = 64 * 1024
 GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
@@ -667,6 +669,12 @@ class Endpoint(HTTPServer):
                                   ["turtle", "--graph", graph, "--graph-memory-mib", str(self.memory_mib)],
                                   started)
 
+    def read_graph_at_version(self, graph, version, started):
+        selector = "DEFAULT" if graph is None else graph[1:-1]
+        args = ["turtle", "--graph", selector, "--graph-memory-mib", str(self.memory_mib),
+                "--expect-version", version]
+        return bytes(self._managed_read("dataset-export", args, started, pinned_graph=True))
+
     def query_named_graph(self, graph, body, started):
         # Native admission accepts only ASK/SELECT over one physical Store.
         # The configured IRI is an argument, never included in the query.
@@ -760,7 +768,7 @@ class Endpoint(HTTPServer):
         args = evidence_args(body, self.evidence_indexes, self.evidence_filters)
         return self._managed_read("dataset-retrieve", args, started, query_id=query_id)
 
-    def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False):
+    def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False, *, pinned_graph=False):
         deadline = started + self.timeout_ms / 1000
         control = None
         if query_id is not None:
@@ -772,7 +780,8 @@ class Endpoint(HTTPServer):
                     raise Problem(409, "duplicate_query", "query identifier is already active")
                 self._queries[query_id] = control
         try:
-            return self._engines.submit(self._run_managed_read, command, args, deadline, body, control, report_backend).result()
+            return self._engines.submit(self._run_managed_read, command, args, deadline,
+                                        body, control, report_backend, pinned_graph).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -780,7 +789,7 @@ class Endpoint(HTTPServer):
                     if control.cancelled:
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
-    def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False):
+    def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False, pinned_graph=False):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         export = command == "dataset-export"
@@ -788,7 +797,8 @@ class Endpoint(HTTPServer):
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
-        maximum = (GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
+        maximum = (GRAPH_STORE_MAX_BYTES if pinned_graph else
+                   GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
         def remaining():
@@ -816,7 +826,8 @@ class Endpoint(HTTPServer):
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             # A restricted read must not preserve or expose native diagnostics,
             # which may include graph identifiers or filesystem information.
-            errors_out = nullcontext(subprocess.DEVNULL) if export or bound_query else tempfile.TemporaryFile()
+            errors_out = (nullcontext(subprocess.DEVNULL) if (export and not pinned_graph) or bound_query
+                          else tempfile.TemporaryFile())
             with input_stream as query, errors_out as errors:
                 if body is not None:
                     query.write(body)
@@ -839,11 +850,19 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
-                                raise Problem(413, "result_too_large", f"{operation} result exceeds 1 MiB")
+                                size = 16 if pinned_graph else 1
+                                raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
                         if code == 0:
                             return (output, "disk") if report_backend else output
+                        if pinned_graph:
+                            if code == 4:
+                                raise Problem(409, "stale_dataset", "dataset changed; refresh the graph catalog")
+                            errors.seek(0)
+                            if code == 1 and errors.read(128).startswith(b"triplebit: unknown dataset graph: "):
+                                raise Problem(404, "graph_not_found", "named graph does not exist")
+                            raise Problem(500, "engine_error", "graph export failed")
                         if export:
                             raise Problem(503, "graph_unavailable", "configured graph export is unavailable")
                         if bound_query:
@@ -1269,11 +1288,15 @@ class Handler(BaseHTTPRequestHandler):
         _, body = self.engine(False, query.encode())
         return len(body.splitlines()) > 1
 
-    def graph_get(self, graph, *, head_only=False):
-        if not self.graph_exists(graph):
-            raise Problem(404, "graph_not_found", "named graph does not exist")
-        pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
-        _, body = self.engine(False, f"CONSTRUCT {{ ?s ?p ?o }} WHERE {{ {pattern} }}".encode())
+    def graph_get(self, graph, *, head_only=False, version=None, started=None):
+        if version is None:
+            if not self.graph_exists(graph):
+                raise Problem(404, "graph_not_found", "named graph does not exist")
+            pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
+            _, body = self.engine(False, f"CONSTRUCT {{ ?s ?p ?o }} WHERE {{ {pattern} }}".encode())
+        else:
+            # The same native catalog pin covers existence and RDF for this read.
+            body = self.server.read_graph_at_version(graph, version, started)
         accept = ",".join(self.headers.get_all("Accept") or [])
         offers = ("text/turtle", "application/n-triples")
         if find_spec("rdflib") is not None:
@@ -1288,7 +1311,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format") from None
             if len(body) > 16 * 1024 * 1024:
                 raise Problem(413, "result_too_large", "result exceeds 16 MiB")
-        self.reply(200, media + "; charset=utf-8", len(body))
+        self.reply(200, media + "; charset=utf-8", len(body), no_store=version is not None)
         if not head_only:
             self.wfile.write(body)
 
@@ -1399,10 +1422,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def graph_request(self, action):
         started, status, admitted, writer = time.monotonic(), 500, False, False
+        versions = self.headers.get_all(GRAPH_STORE_VERSION_HEADER) or []
         try:
             self.check_origin()
-            if action not in ("get", "head"):
+            read = action in ("get", "head")
+            if not read:
                 self.require_write()
+            if versions and (not read or len(versions) != 1 or not _VERSION.fullmatch(versions[0])):
+                raise Problem(400, "graph_version", "expected one dataset version header on GET or HEAD")
+            if not read:
                 writer = self.server.admit_writer()
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
@@ -1410,7 +1438,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(503, "busy", "service queue is full")
             graph = self.graph_target()
             if action in ("get", "head"):
-                self.graph_get(graph, head_only=action == "head")
+                self.graph_get(graph, head_only=action == "head", version=versions[0] if versions else None,
+                               started=started)
                 status = 200
             elif action == "delete":
                 self.graph_delete(graph)
@@ -1424,7 +1453,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = 204 if existed else 201
         except Problem as error:
             status = error.status
-            self.problem(error)
+            self.problem(error, no_store=bool(versions))
         finally:
             if admitted:
                 self.server.admission.release()

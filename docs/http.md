@@ -24,6 +24,16 @@ are validated before a graph change is submitted. Invalid documents return
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
 HEAD returns GET's negotiated headers without a body. Direct graph URLs
 and server-assigned graph IRIs are not supported.
+
+For a managed graph read reviewed against a specific catalog, send the
+version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or
+`HEAD /v1/data`. The selected graph is resolved and read from that one pin;
+unrelated graph payloads are not opened. A stale version returns 409
+(`stale_dataset`), even if the selected graph was since removed. A missing
+graph at the reviewed version returns 404. These responses use
+`Cache-Control: no-store`. This is not an HTTP cache validator or a write
+precondition; mutations with the header are rejected. Unpinned requests
+retain the ordinary behavior.
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
