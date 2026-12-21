@@ -4075,10 +4075,27 @@ DatasetStore::CheckpointTiming DatasetStore::checkpoint_at(
     return timing;
 }
 
+DatasetStore::CheckpointResult DatasetStore::checkpoint_graph(
+    const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+    CheckpointPolicy policy, std::optional<std::string_view> expected_version,
+    const std::function<void(const CheckpointProgress&)>& observer) {
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty checkpoint catalog version");
+    const auto name = detail::graph_name(graph);
+    CheckpointResult result;
+    const auto start = detail::CheckpointClock::now();
+    auto* defer = policy == CheckpointPolicy::NoLockedRebuild ? &result.deferred : nullptr;
+    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer,
+        &result.timing, defer, expected_version, name);
+    result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return result;
+}
+
 std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                           const std::function<void(const CheckpointProgress&)>& observer,
                                           CheckpointTiming* timing, bool* defer_on_conflict,
-                                          std::optional<std::string_view> expected_version) {
+                                          std::optional<std::string_view> expected_version,
+                                          std::optional<std::string_view> selected_graph) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -4138,8 +4155,12 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         const auto captured = detail::read_pinned_dataset(root, reader);
         if (stats) stats->catalog_pin_ns = elapsed(pin_start);
         require_expected(captured.id);
+        if (selected_graph && !captured.graphs.contains(std::string(*selected_graph)))
+            throw std::invalid_argument("unknown scoped checkpoint graph");
         const auto changed = static_cast<std::size_t>(std::count_if(captured.graphs.begin(), captured.graphs.end(),
-            [](const auto& item) { return !item.second.segments.empty(); }));
+            [&](const auto& item) {
+                return (!selected_graph || item.first == *selected_graph) && !item.second.segments.empty();
+            }));
         notify(Phase::Started, 0, changed);
         if (changed == 0) {
             if (expected_version) {
@@ -4158,6 +4179,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         std::vector<Replacement> staged;
         staged.reserve(changed);
         for (const auto& [name, entry] : captured.graphs) {
+            if (selected_graph && name != *selected_graph) continue;
             const auto open_start = now();
             if (entry.segments.empty()) {
                 detail::dataset_base(root, entry);

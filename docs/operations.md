@@ -759,6 +759,17 @@ limit applies to a single run, so maintenance can proceed graph by graph.
 Version and write-admission options work with either scope. A graph-scoped
 run is not a verification of the rest of the dataset.
 
+### Rebuild only one graph's snapshot
+
+Use `dataset-checkpoint data/managed --graph '<urn:orders>'` or
+`--graph DEFAULT` to fold committed WAL into just that graph's base
+snapshot, without opening or rewriting other graph components.
+A missing name is an error; a graph with no committed WAL is a no-op.
+The normal workspace, progress, timing, version and no-locked-rebuild
+options apply. The selected graph gets a new base while other graphs keep
+their existing bases and WAL. This is separate from `--wal-only`, which
+keeps the selected graph's base unchanged.
+
 ### Managed checkpoint timing
 
 ```sh

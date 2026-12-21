@@ -884,6 +884,11 @@ public:
     static CheckpointTiming checkpoint_at(
         const std::filesystem::path& directory, std::string_view expected_version,
         std::size_t graph_workspace = 0, const std::function<void(const CheckpointProgress&)>& observer = {});
+    // Rebuild only the selected graph's snapshot. Empty graph selects DEFAULT.
+    static CheckpointResult checkpoint_graph(const std::filesystem::path& directory, std::string_view graph,
+        std::size_t graph_workspace, CheckpointPolicy policy = CheckpointPolicy::EnsureProgress,
+        std::optional<std::string_view> expected_version = {},
+        const std::function<void(const CheckpointProgress&)>& observer = {});
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
@@ -929,7 +934,8 @@ private:
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict,
-                                       std::optional<std::string_view> expected_version = {});
+                                       std::optional<std::string_view> expected_version = {},
+                                       std::optional<std::string_view> selected_graph = {});
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},

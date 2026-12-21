@@ -1055,6 +1055,64 @@ def versioned_checkpoint(binary, root):
     print("Version-pinned checkpoints reject stale catalogs, preserve RDF, and leave no-op HEAD unchanged")
 
 
+def scoped_full_checkpoint(binary, root):
+    def call(command, *args, body=None, code=0):
+        result = subprocess.run([binary, command, root, *args], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (command, args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout
+        return result
+
+    def page():
+        return json.loads(call("dataset-list", "--json", "--with-wal").stdout)
+
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    name = "<urn:checkpoint-graph>"
+    call("dataset-update", "-", body=f"CREATE GRAPH {name}")
+    other, = set(root.glob("graph-*.tb")) - {default}
+    for i in range(2):
+        call("dataset-update", "-", body=f"""INSERT DATA {{
+          <urn:d{i}> <urn:p> <urn:o> . GRAPH {name} {{ <urn:g{i}> <urn:p> <urn:o> }}
+        }}""")
+    before = page()
+    assert before["graphs"] == [None, "urn:checkpoint-graph"] and before["wal_segments"] == [2, 2]
+    rdf = call("dataset-export", "nquads").stdout
+    default_bytes = default.read_bytes()
+    before_head = (root / "HEAD").read_bytes()
+    for flags in (("--graph",), ("--graph", "relative"), ("--graph", "<urn:missing>"),
+                  ("--graph", "DEFAULT", "--graph", name)):
+        call("dataset-checkpoint", *flags, code=1)
+    assert (root / "HEAD").read_bytes() == before_head
+
+    unneeded = default.with_suffix(".held")
+    default.rename(unneeded)
+    try:
+        alias = r"<urn:checkpoint-\u0067raph>"
+        result = call("dataset-checkpoint", "--graph", alias, "--expect-version", before["version"],
+                      "--memory-mib", "1", "--timing", "--progress", "--no-locked-rebuild")
+        timing = json.loads(result.stdout)
+        assert timing["compacted_graphs"] == 1 and timing["deferred"] is False
+        stages = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+        assert [row["graph"] for row in stages if row["phase"] == "graph_staged"] == [name]
+    finally:
+        unneeded.rename(default)
+    middle = page()
+    assert middle["version"] != before["version"] and middle["wal_segments"] == [2, 0]
+    assert default.read_bytes() == default_bytes and call("dataset-export", "nquads").stdout == rdf
+    stale = call("dataset-checkpoint", "--graph", "DEFAULT", "--expect-version", before["version"], code=4)
+    assert "current version for checkpoint" in stale.stderr
+    assert call("dataset-checkpoint", "--graph", "DEFAULT",
+                "--expect-version", middle["version"]).stdout == "checkpointed\t1 graphs\n"
+    after = page()
+    assert after["wal_segments"] == [0, 0] and call("dataset-export", "nquads").stdout == rdf
+    after_head = (root / "HEAD").read_bytes()
+    assert call("dataset-checkpoint", "--graph", name,
+                "--expect-version", after["version"]).stdout == "checkpointed\t0 graphs\n"
+    assert (root / "HEAD").read_bytes() == after_head
+    print("Single-graph full checkpoint rewrites only its selected graph and preserves all RDF")
+
+
 def graph_wal_inventory(binary, root):
     def call(command, *args, body=None, code=0):
         result = subprocess.run([binary, command, root, *args], input=body, text=True,
@@ -3333,6 +3391,7 @@ if __name__ == "__main__":
         versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
         scoped_wal_compaction(binary, Path(temp) / "scoped-wal-compaction")
         graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
+        scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

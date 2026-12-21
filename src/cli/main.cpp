@@ -58,7 +58,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -301,7 +301,7 @@ struct QueryOptions {
     bool timing = false, progress = false, no_locked_rebuild = false, pin_inputs = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
-    std::optional<std::string_view> checkpoint_version;
+    std::optional<std::string_view> checkpoint_version, checkpoint_graph;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
@@ -338,6 +338,13 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             if (value.empty() || value.starts_with("--"))
                 throw std::invalid_argument("expected a nonempty checkpoint catalog version");
             options.checkpoint_version = value;
+        } else if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--graph" &&
+                   !options.checkpoint_graph) {
+            const std::string_view value(argv[i + 1]);
+            if (value == "DEFAULT") options.checkpoint_graph = std::string_view{};
+            else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri)
+                options.checkpoint_graph = value;
+            else throw std::invalid_argument("expected DEFAULT or a named checkpoint graph IRI");
         } else if ((allow_threads || allow_update_sources) && option == "--named-graph") {
             if (i + 2 == argc) throw std::invalid_argument("expected --named-graph '<iri>' <snapshot.tb>");
             options.named_graphs.emplace_back(argv[i + 1], argv[i + 2]);
@@ -1994,7 +2001,21 @@ int main(int argc, char** argv) {
             if (options.progress) std::signal(SIGPIPE, SIG_IGN);
             const std::function<void(const triplebit::DatasetStore::CheckpointProgress&)> observer =
                 options.progress ? checkpoint_progress : nullptr;
-            if (options.checkpoint_version) {
+            if (options.checkpoint_graph) {
+                using Policy = triplebit::DatasetStore::CheckpointPolicy;
+                const auto result = triplebit::DatasetStore::checkpoint_graph(
+                    argv[2], *options.checkpoint_graph, options.memory,
+                    options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress,
+                    options.checkpoint_version, observer);
+                if (options.timing) print_checkpoint_timing(result.timing,
+                    options.no_locked_rebuild ? std::optional<bool>(result.deferred) : std::nullopt);
+                if (result.deferred) {
+                    if (!options.progress)
+                        std::cerr << "checkpoint deferred: dataset changed before publication; retry later\n";
+                    return 75;
+                }
+                if (!options.timing) std::cout << "checkpointed\t" << result.timing.compacted_graphs << " graphs\n";
+            } else if (options.checkpoint_version) {
                 const auto timing = triplebit::DatasetStore::checkpoint_at(
                     argv[2], *options.checkpoint_version, options.memory, observer);
                 if (options.timing) print_checkpoint_timing(timing,
