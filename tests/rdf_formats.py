@@ -64,11 +64,21 @@ def exercise(binary, directory):
     preview = json.loads(load(guarded, "trig", data, *args, "--dry-run").stdout)
     assert preview["status"] == "preview" and preview["version"] == target_pin
     assert preview["staged_inserted"] == 5 and preview["staged_deleted"] == 0
+    token = preview["input_id"]
+    assert len(token) == 64 and set(token) <= set("0123456789abcdef")
+    assert json.loads(load(guarded, "trig", data, *args, "--dry-run").stdout)["input_id"] == token
+    confirm = (*args, "--expect-input-id", token)
+    for payload, fmt, extra in ((data + "# changed bytes", "trig", ()),
+                                (data, "nquads", ()),
+                                (data, "trig", ("--base", "https://example.org/another/"))):
+        changed = load(guarded, fmt, payload, *confirm, *extra, check=False)
+        assert changed.returncode == 5 and not changed.stdout and "preview the document again" in changed.stderr
     assert (guarded / "HEAD").read_bytes() == baseline and cli("dataset-list", guarded) == "DEFAULT\n"
-    load(guarded, "trig", data, *args)
+    load(guarded, "trig", data, *confirm)
+    print("RDF import confirmation refuses changed bytes, syntax or base while preserving the target")
     assert dump(guarded) == expected and "<urn:test:empty>" in cli("dataset-query", guarded, "-", data=names)
     advanced = (guarded / "HEAD").read_bytes()
-    for flags in (args, (*args, "--dry-run")):
+    for flags in (args, confirm, (*args, "--dry-run")):
         stale = load(guarded, "trig", data, *flags, check=False)
         assert stale.returncode == 4 and not stale.stdout and stale.stderr, stale
     assert (guarded / "HEAD").read_bytes() == advanced and dump(guarded) == expected
@@ -95,10 +105,14 @@ def exercise(binary, directory):
         "p:number":{"@type":"xsd:integer","@value":"001"}}"""
     nt = ('<https://example.org/base/relative> <urn:test:label> "北京"@zh .\n'
           '<https://example.org/base/relative> <urn:test:number> "001"^^<http://www.w3.org/2001/XMLSchema#integer> .\n')
-    for fmt, graph in (("rdfxml", xml), ("jsonld", jsonld), ("ntriples", nt)):
+    for fmt, graph in (("rdfxml", xml), ("jsonld", jsonld), ("ntriples", nt), ("turtle", nt)):
         db = directory / fmt
         cli("dataset-create", db)
-        load(db, fmt, graph)
+        pin = json.loads(cli("dataset-list", db, "--json"))["version"]
+        guarded_path = ("--expect-version", pin)
+        staged = json.loads(load(db, fmt, graph, *guarded_path, "--dry-run").stdout)
+        assert staged["staged_inserted"] == 2 and len(staged["input_id"]) == 64
+        load(db, fmt, graph, *guarded_path, "--expect-input-id", staged["input_id"])
         assert set(cli("dataset-export", db, "turtle").splitlines()) == set(nt.splitlines()), fmt
         assert cli("dataset-list", db) == "DEFAULT\n"
     export_db = directory / "export-roundtrip"

@@ -1,7 +1,10 @@
 """Import a local RDF graph or dataset document into an existing managed TripleBit dataset."""
 import argparse
+import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -146,6 +149,18 @@ def write_graph_update(graph, target, graph_name, replace):
     target.write(suffix + "}\n")
 
 
+def import_input_id(data, syntax, base):
+    # Include the parser settings: relative IRIs can resolve to different
+    # values even when the document bytes have not changed.
+    digest = hashlib.sha256()
+    for field in ("triplebit rdf import input v1", syntax, base):
+        encoded = field.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    digest.update(data)
+    return digest.hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
@@ -156,6 +171,8 @@ def main():
     parser.add_argument("--base", help="base IRI for relative references")
     parser.add_argument("--expect-version", metavar="TOKEN",
                         help="import only into this committed catalog version")
+    parser.add_argument("--expect-input-id", metavar="ID",
+                        help="require the document bytes, syntax and base IRI reviewed in preview")
     parser.add_argument("--dry-run", action="store_true",
                         help="return a staged changes report without committing; requires --expect-version")
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
@@ -164,6 +181,11 @@ def main():
         parser.error("--expect-version requires a nonempty version token")
     if args.dry_run and args.expect_version is None:
         parser.error("--dry-run requires --expect-version")
+    if args.expect_input_id is not None:
+        if args.expect_version is None:
+            parser.error("--expect-input-id requires --expect-version")
+        if not re.fullmatch(r"[0-9a-f]{64}", args.expect_input_id):
+            parser.error("--expect-input-id requires the 64-character lowercase ID from preview")
     try:
         import rdflib
     except ImportError:
@@ -172,11 +194,26 @@ def main():
     rdflib.NORMALIZE_LITERALS = False
     base = args.base or (Path.cwd() / "stdin" if args.document == "-" else Path(args.document)).resolve().as_uri()
     try:
+        syntax = formats[args.format]
+        input_id = None
+
+        def parse_input(source):
+            nonlocal input_id
+            if not args.dry_run and args.expect_input_id is None:
+                return parse_document(source, syntax, base)
+            # Read only once. The parser sees the exact bytes that were
+            # compared, not a second open of a replaceable path.
+            data = source.read()
+            input_id = import_input_id(data, syntax, base)
+            if args.expect_input_id is not None and args.expect_input_id != input_id:
+                parser.exit(5, "RDF import input changed; preview the document again\n")
+            return parse_document(BytesIO(data), syntax, base)
+
         if args.document == "-":
-            graph = parse_document(sys.stdin.buffer, formats[args.format], base)
+            graph = parse_input(sys.stdin.buffer)
         else:
             with open(args.document, "rb") as source:
-                graph = parse_document(source, formats[args.format], base)
+                graph = parse_input(source)
         with tempfile.TemporaryFile("w+", encoding="utf-8") as request:
             write_update(graph, request)
             request.seek(0)
@@ -185,10 +222,16 @@ def main():
                 command.extend(("--expect-version", args.expect_version))
             if args.dry_run:
                 command.append("--dry-run")
-            result = subprocess.run(command, stdin=request)
+            result = subprocess.run(command, stdin=request, stdout=subprocess.PIPE if args.dry_run else None)
             if args.expect_version is not None and result.returncode == 4:
                 parser.exit(4)
             result.check_returncode()
+            if args.dry_run:
+                report = json.loads(result.stdout)
+                if not isinstance(report, dict) or report.get("status") != "preview" or not input_id:
+                    raise ValueError("invalid native import preview")
+                report["input_id"] = input_id
+                print(json.dumps(report))
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"RDF import failed: {error}\n")
 

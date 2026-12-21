@@ -150,6 +150,13 @@ def installed_migration_profile(binary, root, *, extras):
     assert preview.returncode == 0, preview.stderr
     receipt = json.loads(preview.stdout)
     assert (receipt["status"], receipt["version"], receipt["staged_inserted"]) == ("preview", target_version, 2)
+    command.extend(("--expect-input-id", receipt["input_id"]))
+    reviewed = document.read_bytes()
+    document.write_bytes(reviewed + b"# a later edit\n")
+    different = subprocess.run(command, cwd=root, capture_output=True, timeout=30)
+    assert different.returncode == 5 and not different.stdout
+    assert (target / "HEAD").read_bytes() == pristine
+    document.write_bytes(reviewed)
     subprocess.run(command, cwd=root, check=True, capture_output=True, timeout=30)
     assert cli(binary, "dataset-export", target, "trig") == document.read_bytes()
     assert b"<urn:migration:empty>" in cli(binary, "dataset-list", target)
@@ -157,7 +164,7 @@ def installed_migration_profile(binary, root, *, extras):
     assert committed != pristine
     stale = subprocess.run(command, cwd=root, capture_output=True, timeout=30)
     assert stale.returncode == 4 and not stale.stdout and (target / "HEAD").read_bytes() == committed
-    print("Installed RDF import previews, confirms and rejects replay of the stale destination version")
+    print("Installed RDF import verifies the reviewed input and refuses stale destination replay")
 
 
 def multipart_profile(binary, db, *, extras):

@@ -936,11 +936,14 @@ version from `triplebit dataset-list data --json`:
 
 ```sh
 triplebit-rdf-import data trig transfer.trig --expect-version "$target_version" --dry-run
-triplebit-rdf-import data trig transfer.trig --expect-version "$target_version"
+triplebit-rdf-import data trig transfer.trig --expect-version "$target_version" --expect-input-id "$input_id"
 ```
 
-The first command returns the native staged change counts without committing.
-The second appends one transaction only if the destination still matches;
-a stale version exits 4 without publishing any data. Reuse the same input
-file unchanged when approving the preview. The version checks the target
-catalog, not the input file. The parser still reads the document into memory.
+The first command returns the native staged change counts and an `input_id`
+without committing. Use that ID from the preview in the second command to
+guard the reviewed bytes, declared syntax and effective base IRI. A changed
+input exits 5 before starting a write; a stale target version exits 4 without
+publication. If relative IRIs are allowed, use the same explicit `--base` in
+both calls when moving a file. The ID is an equality check, not proof of its
+source or an authorization token. The parser still reads the document into
+memory.
