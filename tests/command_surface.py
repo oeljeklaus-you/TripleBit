@@ -415,6 +415,14 @@ def checked(binary, root):
     assert not run(*recovered, "--expect-archive-id", archive_id)
     assert not run(*recovered, "--expect-archive-id", "wrong", code=4, error="backup archive ID does not match")
     assert not run(*recovered, "--output", "", code=1, error="expected an export file path")
+    q_backup = ("dataset-backup-query", "backup-data", "-")
+    assert json.loads(run(*q_backup, "--graph", "<urn:empty>", "--format", "json",
+                          "--expect-archive-id", archive_id, data="ASK { ?s ?p ?o }"))["boolean"] is False
+    assert not run(*q_backup, "--graph", "<urn:empty>", "--expect-archive-id", "wrong", code=4,
+                   error="backup archive ID does not match", data="not SPARQL")
+    assert not run(*q_backup, code=1, error="requires --graph", data="ASK {}")
+    assert not run(*q_backup, "--graph", "DEFAULT", "--expect-version", archive_id, code=1,
+                   error="unexpected or duplicate", data="ASK {}")
     expected_usage = {"used": 0, "limit": 1024, "remaining": 1024}
     checked_archive = {**prior_verify, "receipt_usage_after_restore": expected_usage}
     assert prior_verify == {"status": "verified", "archive_id": archive_id, "graphs": 4}

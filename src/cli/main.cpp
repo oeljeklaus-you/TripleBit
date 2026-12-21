@@ -68,6 +68,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
+        << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
@@ -302,6 +303,7 @@ std::size_t receipt_limit_option(std::string_view value) {
 }
 
 enum class MaintenanceDetail { None, StandaloneCheckpoint, DatasetCheckpoint };
+enum class CatalogReadScope { None, Managed, Backup };
 
 struct QueryOptions {
     std::size_t threads = 1;
@@ -317,7 +319,7 @@ struct QueryOptions {
 
 QueryOptions query_options(int argc, char** argv, int first, bool allow_threads, bool allow_update_sources = false,
                            bool allow_format = false, MaintenanceDetail maintenance = MaintenanceDetail::None,
-                           bool allow_managed_disk = false, bool allow_read_version = false) {
+                           bool allow_managed_disk = false, CatalogReadScope read_scope = CatalogReadScope::None) {
     QueryOptions options;
     bool has_threads = false;
     for (int i = first; i < argc; ++i) {
@@ -346,12 +348,15 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             if (value.empty() || value.starts_with("--"))
                 throw std::invalid_argument("expected a nonempty checkpoint catalog version");
             options.checkpoint_version = value;
-        } else if (allow_read_version && option == "--expect-version" && !options.read_version) {
+        } else if (((read_scope == CatalogReadScope::Managed && option == "--expect-version") ||
+                    (read_scope == CatalogReadScope::Backup && option == "--expect-archive-id")) &&
+                   !options.read_version) {
             const std::string_view value(argv[i + 1]);
             if (value.empty() || value.starts_with("--"))
-                throw std::invalid_argument("expected a nonempty managed read catalog version");
+                throw std::invalid_argument(read_scope == CatalogReadScope::Backup
+                    ? "expected a nonempty backup archive ID" : "expected a nonempty managed read catalog version");
             options.read_version = value;
-        } else if (allow_read_version && option == "--graph" && !options.read_graph) {
+        } else if (read_scope != CatalogReadScope::None && option == "--graph" && !options.read_graph) {
             const std::string_view value(argv[i + 1]);
             if (value == "DEFAULT") options.read_graph = std::string_view{};
             else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri)
@@ -2710,13 +2715,18 @@ int main(int argc, char** argv) {
             });
         } else if (argc >= 4 && (command == "query" || command == "dataset-query" ||
                    command == "explain" || command == "dataset-explain" || command == "profile" ||
-                   command == "dataset-profile" || command == "protocol-query")) {
+                   command == "dataset-profile" || command == "dataset-backup-query" || command == "protocol-query")) {
             const bool explaining = command == "explain" || command == "dataset-explain";
             const bool profiling = command == "profile" || command == "dataset-profile";
+            const bool backup_query = command == "dataset-backup-query";
             const bool managed = command.starts_with("dataset-");
+            const auto read_scope = backup_query ? CatalogReadScope::Backup :
+                                    managed ? CatalogReadScope::Managed : CatalogReadScope::None;
             const auto options = query_options(argc, argv, 4, true, false,
-                                               command == "query" || command == "dataset-query",
-                                               MaintenanceDetail::None, managed, managed);
+                                               command == "query" || command == "dataset-query" || backup_query,
+                                               MaintenanceDetail::None, managed && !backup_query, read_scope);
+            if (backup_query && !options.read_graph)
+                throw std::invalid_argument("dataset-backup-query requires --graph DEFAULT or a named graph");
             if (explaining && options.timeout.count() != 0) {
                 throw std::invalid_argument("--timeout-ms applies to query and profile");
             }
@@ -2730,6 +2740,9 @@ int main(int argc, char** argv) {
             auto store = [&] {
                 using triplebit::DatasetStore;
                 if (!managed) return triplebit::Dataset(graph);
+                if (backup_query)
+                    return triplebit::Dataset(DatasetStore::open_backup_graph(argv[2], *options.read_graph,
+                                                                            options.read_version));
                 if (options.read_graph)
                     return triplebit::Dataset(DatasetStore::open_graph(
                         argv[2], *options.read_graph, options.graph_workspace, options.read_version));

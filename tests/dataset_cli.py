@@ -1556,6 +1556,13 @@ def versioned_backup(binary, root):
                         code=4).stdout and target.read_text() == "previous\n"
         turtle = call("dataset-backup-export", archive, *scoped).stdout
         assert turtle == '<urn:s> <urn:p> "0012" .\n'
+        backup_query = ("dataset-backup-query", archive, "-", *scoped)
+        assert call(*backup_query, body="SELECT ?o { <urn:s> <urn:p> ?o }").stdout == '"0012"\n'
+        assert call(*backup_query, body="ASK { GRAPH <urn:records> { ?s ?p ?o } }").stdout == "false\n"
+        assert not call("dataset-backup-query", archive, "-", "--graph", "DEFAULT", code=1,
+                        body="ASK { ?s ?p ?o }").stdout
+        assert not call("dataset-backup-query", archive, "-", "--graph", "DEFAULT",
+                        "--expect-archive-id", id_b, code=4, body="not SPARQL").stdout
         assert not call("dataset-backup-export", archive, *scoped, "--output", target).stdout
         assert target.read_text() == turtle
         assert not call("dataset-backup-export", archive, "--graph", "<urn:empty>").stdout

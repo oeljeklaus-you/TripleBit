@@ -731,6 +731,13 @@ preflight for the whole archive; run the unscoped verification for that.
 ~~~sh
 bin/triplebit dataset-backup-export backup-001 --graph '<urn:orders>' --expect-archive-id "$archive_id" --output orders.ttl
 ~~~
+To check a reviewed backup without exporting RDF or restoring it, run
+`bin/triplebit dataset-backup-query backup-001 check.rq --graph '<urn:orders>' --expect-archive-id "$archive_id"`.
+The selected graph is verified and opened in memory as the SPARQL default
+graph; other archived graphs are not opened. Use plain triple patterns to
+read it. Result formats match the local query command. A mismatched archive
+ID exits 4 without results. This is not a whole-archive verification.
+
 
 Use `DEFAULT` for the default graph. The command checks only the selected
 snapshot and index, then emits standalone Turtle; the graph name is not
