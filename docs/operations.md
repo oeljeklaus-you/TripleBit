@@ -433,8 +433,13 @@ triplebit-serve data/restored-dataset --dataset --allow-update \
 If the catalog cannot be checked or has fewer than 100 free slots, the launcher
 exits without listening. An exact match starts normally. This check is opt-in,
 read-only, and runs only at startup. It does not reserve slots or prevent
-another process from using them. Runtime receipt limits still apply; use the
-ordinary launcher without this flag can replay old IDs, but it also accepts
+another process from using them. Add `--expect-startup-version "$restored_version"`
+to require the version returned by the restore receipt. When both flags are
+present, the launcher checks the version and headroom from one native catalog
+read before opening the listener. The startup pin does not lock out other
+writers and is not checked against ongoing requests; the service can advance
+the catalog normally. Runtime receipt limits still apply. The ordinary launcher
+without the headroom flag can replay old IDs, but it also accepts
 new IDs while space remains. To look up an old ID without starting a writer,
 run `triplebit dataset-write-receipt data/restored-dataset <request-id>`.
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity

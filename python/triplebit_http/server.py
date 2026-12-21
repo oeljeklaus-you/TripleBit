@@ -1935,9 +1935,10 @@ class Handler(BaseHTTPRequestHandler):
         self.graph_request("put")
 
 
-def require_receipt_headroom(binary, dataset, minimum):
+def require_receipt_headroom(binary, dataset, minimum=None, expected_version=None):
     """Check the native catalog before opening the listener; do not reserve slots."""
-    unavailable = "cannot verify write receipt headroom at startup"
+    unavailable = ("cannot verify recorded-write catalog at startup" if expected_version is not None
+                   else "cannot verify write receipt headroom at startup")
     try:
         result = subprocess.run([binary, "dataset-write-receipts", dataset], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -1947,8 +1948,14 @@ def require_receipt_headroom(binary, dataset, minimum):
         raise ValueError(unavailable) from error
     if not isinstance(usage, dict) or type(usage.get("remaining")) is not int or usage["remaining"] < 0:
         raise ValueError(unavailable)
+    if expected_version is not None:
+        version = usage.get("version")
+        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+            raise ValueError(unavailable)
+        if version != expected_version:
+            raise ValueError("recorded-write catalog version does not match the expected startup version")
     remaining = usage["remaining"]
-    if remaining < minimum:
+    if minimum is not None and remaining < minimum:
         raise ValueError(f"insufficient write receipt headroom at startup: {remaining} available, {minimum} required")
 
 
@@ -1962,6 +1969,8 @@ def main():
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
     parser.add_argument("--require-receipt-headroom", type=int, metavar="N",
                         help="refuse to start a recorded-write service unless N receipt slots are free")
+    parser.add_argument("--expect-startup-version", metavar="TOKEN",
+                        help="refuse to start recorded writes unless the native catalog matches TOKEN")
     parser.add_argument("--auth-config", type=Path, metavar="FILE",
                         help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
@@ -2015,6 +2024,11 @@ def main():
             parser.error("--require-receipt-headroom requires --dataset-write-receipts")
         if args.require_receipt_headroom < 0:
             parser.error("--require-receipt-headroom must be nonnegative")
+    if args.expect_startup_version is not None:
+        if not args.dataset_write_receipts:
+            parser.error("--expect-startup-version requires --dataset-write-receipts")
+        if not _VERSION.fullmatch(args.expect_startup_version):
+            parser.error("invalid startup catalog version")
     if args.auth_audit_log is not None and args.auth_config is None:
         parser.error("--auth-audit-log requires --auth-config")
     with ExitStack() as resources:
@@ -2038,8 +2052,9 @@ def main():
                 parser.error("--dataset-coordinate-writes does not support graph-scoped credentials")
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
-            if args.require_receipt_headroom is not None:
-                require_receipt_headroom(args.binary, args.snapshot, args.require_receipt_headroom)
+            if args.require_receipt_headroom is not None or args.expect_startup_version is not None:
+                require_receipt_headroom(args.binary, args.snapshot, args.require_receipt_headroom,
+                                         args.expect_startup_version)
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:

@@ -242,10 +242,24 @@ def exercise(binary, python_root, root):
     usage = json.loads(cli("dataset-write-receipts", writer))
     assert (usage["version"], usage["used"], usage["remaining"]) == (restored_version, 0, 1024)
     flags = ("--dataset-coordinate-writes", "--dataset-write-receipts", "--require-receipt-headroom", "1023")
+    pin_flag = "--expect-startup-version"
+
+    def refuses_startup(pin, detail, options=flags):
+        cmd = [sys.executable, "-m", "triplebit_http.server", writer, "--binary", binary,
+               "--dataset", "--port", "0", "--allow-update", *options, pin_flag, pin]
+        state_before = files(writer)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=15,
+                                env={**os.environ, "PYTHONPATH": str(python_root)})
+        assert result.returncode == 2 and not result.stdout and detail in result.stderr, result
+        assert files(writer) == state_before
+
+    refuses_startup(b, "catalog version does not match")
+    refuses_startup("not-a-version", "invalid startup catalog version")
+    refuses_startup(restored_version, "requires --dataset-write-receipts", options=())
     write_id = "69ef3704873c45dfa5ea23346d2243b6"
     # A fresh blank node would create an extra triple if replayed as a new update.
     write_body = 'INSERT DATA { _:resume <urn:take:resume> "fresh after restore" }'
-    with service(binary, writer, python_root, writable=True, options=flags) as (_, port):
+    with service(binary, writer, python_root, writable=True, options=(*flags, pin_flag, restored_version)) as (_, port):
         ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
         assert not post(port, write_body, update=True, status=204, write_id=write_id)
         committed = receipt(port, write_id)
@@ -254,7 +268,9 @@ def exercise(binary, python_root, root):
         state = json.loads(cli("dataset-write-receipts", writer))
         assert (state["version"], state["used"], state["remaining"]) == (committed["committed_version"], 1, 1023)
 
-    with service(binary, writer, python_root, writable=True, options=flags) as (_, port):
+    refuses_startup(restored_version, "catalog version does not match")
+    with service(binary, writer, python_root, writable=True, options=(
+            "--dataset-coordinate-writes", "--dataset-write-receipts", pin_flag, committed["committed_version"])) as (_, port):
         old_head = (writer / "HEAD").read_bytes()
         assert receipt(port, write_id) == committed
         assert not post(port, write_body, update=True, status=204, write_id=write_id)
@@ -266,6 +282,7 @@ def exercise(binary, python_root, root):
         assert len(rows["results"]["bindings"]) == 1
         ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
     assert all(files(path) == original for path, original in protected.items())
+    print("Recorded-write startup checks the restored catalog version before opening the listener")
     print("Independent HTTP restore accepts one first recorded write; restart and replay preserve its receipt")
 
     assert all(files(path) == original for path, original in untouched.items())
