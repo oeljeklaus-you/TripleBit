@@ -750,6 +750,14 @@ window if progress is required. Deferral can recur under sustained load.
 The mode does not set a deadline or make normal publication lock acquisition
 nonblocking, and it is not used together with `--wal-only`.
 
+### Progress output is best effort
+
+Checkpoint and vacuum `--progress` report JSON lines on stderr. If stderr
+is a pipe that cannot accept an entire progress line, the CLI skips the
+line rather than waiting while it holds maintenance locks. The command's
+exit status and stdout result remain authoritative; do not treat a missing
+progress event as a failure or a successful publication.
+
 ### Let managed writes take priority over full checkpoint publication
 
 ```sh

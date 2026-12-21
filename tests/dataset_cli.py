@@ -1231,6 +1231,47 @@ def full_checkpoint_yield(binary, root):
     print("Full checkpoint yields to a writer without publishing and resumes after admission clears")
 
 
+def saturated_maintenance_progress(binary, root):
+    import os
+
+    def cli(*args, data=None):
+        return subprocess.run([binary, args[0], root, *args[1:]], input=data,
+                              text=True, capture_output=True, check=True, timeout=20).stdout
+
+    cli("dataset-create")
+    cli("dataset-update", "-", data='INSERT DATA { <urn:s> <urn:p> "saved" }')
+    initial = cli("dataset-export", "trig")
+    head = (root / "HEAD").read_bytes()
+    def undrained(command, expected):
+        reader, writer = os.pipe()
+        running = None
+        try:
+            os.set_blocking(writer, False)
+            while True:
+                try:
+                    os.write(writer, b"x" * 512)
+                except BlockingIOError:
+                    break
+            os.set_blocking(writer, True)
+            running = subprocess.Popen([binary, command, root, "--progress"],
+                                       stdout=subprocess.PIPE, stderr=writer)
+            out, _ = running.communicate(timeout=10)
+            assert running.returncode == 0 and out.startswith(expected), (running.returncode, out)
+            assert os.get_blocking(writer), "progress must restore inherited pipe flags"
+        finally:
+            if running is not None and running.poll() is None:
+                running.kill()
+                running.wait()
+            os.close(writer)
+            os.close(reader)
+
+    undrained("dataset-checkpoint", b"checkpointed\t1 graphs")
+    assert (root / "HEAD").read_bytes() != head and cli("dataset-export", "trig") == initial
+    undrained("dataset-vacuum", b"removed\t")
+    assert cli("dataset-export", "trig") == initial and "verified" in cli("dataset-verify")
+    print("Checkpoint and vacuum finish while optional progress pipes remain full")
+
+
 def info_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -4140,6 +4181,7 @@ if __name__ == "__main__":
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
         full_checkpoint_yield(binary, Path(temp) / "full-checkpoint-yield")
+        saturated_maintenance_progress(binary, Path(temp) / "saturated-maintenance-progress")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")

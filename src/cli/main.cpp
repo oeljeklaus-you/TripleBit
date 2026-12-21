@@ -20,7 +20,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <fcntl.h>
+#include <limits.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -1058,6 +1062,27 @@ std::pair<triplebit::Dataset, std::string> open_versioned_exploration(
     return {std::move(scoped), std::move(token)};
 }
 
+void maintenance_progress_line(const std::string& line) {
+    // These observers can run while maintenance holds publication locks.
+    // Pipe observers are advisory: emit one indivisible JSON line or drop
+    // it rather than wait for a slow logger. Keep diagnostics on cerr and
+    // restore fd flags immediately, including when the sink is full.
+    struct stat sink {};
+    if (::fstat(STDERR_FILENO, &sink) != 0) return;
+    if (!S_ISFIFO(sink.st_mode)) {
+        std::cerr << line;
+        return;
+    }
+    const auto atomic_bytes = ::fpathconf(STDERR_FILENO, _PC_PIPE_BUF);
+    if (line.size() > static_cast<std::size_t>(atomic_bytes > 0 ? atomic_bytes : _POSIX_PIPE_BUF)) return;
+    const int old_flags = ::fcntl(STDERR_FILENO, F_GETFL);
+    if (old_flags == -1) return;
+    const bool change = !(old_flags & O_NONBLOCK);
+    if (change && ::fcntl(STDERR_FILENO, F_SETFL, old_flags | O_NONBLOCK) == -1) return;
+    (void)::write(STDERR_FILENO, line.data(), line.size());
+    if (change) (void)::fcntl(STDERR_FILENO, F_SETFL, old_flags);
+}
+
 void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& event) {
     if (!std::cerr) return;
     using Phase = triplebit::DatasetStore::CheckpointProgress::Phase;
@@ -1079,7 +1104,7 @@ void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& even
         else json_string(line, event.graph);
     }
     line << "}\n";
-    std::cerr << line.str();
+    maintenance_progress_line(line.str());
 }
 
 void print_checkpoint_timing(const triplebit::DatasetStore::CheckpointTiming& t, std::optional<bool> deferred) {
@@ -1127,7 +1152,7 @@ void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
         else json_string(line, event.graph);
     }
     line << "}\n";
-    std::cerr << line.str();
+    maintenance_progress_line(line.str());
 }
 
 void print_traversal_edge(const triplebit::NeighborEdge& edge, std::size_t hop = 0) {
