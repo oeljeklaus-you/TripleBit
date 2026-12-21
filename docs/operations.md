@@ -365,6 +365,14 @@ or the candidate write. This rehearses a rollback **before cutover**. It
 does not authorize switching production, opening candidate-written files
 with the old binary or discarding new writes in a production rollback.
 
+The drill also tests a separate, **receipt-free** interchange case: the
+candidate backs up its checked catalog after a write; the old binary
+verifies that archive, restores it into a new directory, and resumes
+writes there. The candidate and archive stay untouched. This exercises
+the fixture's RDF and empty named graphs, not compatibility with paged
+write receipts, expanded receipt quotas, other new on-disk features, or
+a live post-cutover downgrade.
+
 #### Require free receipt slots during restore
 
 If a restored dataset must accept at least a certain number of new recorded

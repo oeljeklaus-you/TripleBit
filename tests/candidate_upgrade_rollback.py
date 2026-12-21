@@ -81,6 +81,32 @@ def rehearse(released, candidate, root):
     assert quads(released, rollback) == before and quads(released, old) == old_before
     assert snapshot_tree(backup) == stored
     assert any("urn:new-only" in row for row in quads(candidate, new))
+    # Also rehearse the narrow, receipt-free archive interchange direction.
+    # The released binary never opens the live candidate directory.
+    assert json.loads(run(candidate, "dataset-write-receipts", new))["used"] == 0
+    candidate_backup = root / "candidate-backup"
+    old_restore_of_candidate = root / "old-restore-of-candidate"
+    candidate_version = version(candidate, new)
+    candidate_before = quads(candidate, new)
+    capture = json.loads(run(candidate, "dataset-backup", new, candidate_backup,
+                             "--expect-version", candidate_version, "--with-archive-id"))
+    assert capture["source_version"] == candidate_version
+    checked = json.loads(run(released, "dataset-backup-verify", candidate_backup,
+                             "--expect-archive-id", capture["archive_id"]))
+    assert checked["archive_id"] == capture["archive_id"]
+    run(released, "dataset-restore", candidate_backup, old_restore_of_candidate,
+        "--expect-archive-id", capture["archive_id"])
+    assert quads(released, old_restore_of_candidate) == candidate_before
+    assert json.loads(run(released, "dataset-list", old_restore_of_candidate, "--json"))["graphs"] == [
+        None, "urn:rehearsal:empty", "urn:rehearsal:named"]
+    assert snapshot_tree(backup) == stored and quads(released, old) == old_before
+    archived_candidate = snapshot_tree(candidate_backup)
+    run(released, "dataset-update", old_restore_of_candidate, "-",
+        data='INSERT DATA { <urn:legacy-resumed> <urn:p> "only restored" }')
+    assert run(released, "dataset-query", old_restore_of_candidate, "-",
+               data="ASK { <urn:legacy-resumed> ?p ?o }") == "true\n"
+    assert quads(candidate, new) == candidate_before and snapshot_tree(candidate_backup) == archived_candidate
+    print("Previous release restores a receipt-free candidate archive and resumes writes independently")
     print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
 
 
