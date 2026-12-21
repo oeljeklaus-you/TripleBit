@@ -33,7 +33,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
-        << "  triplebit dataset-list <dataset-dir> [--json [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
+        << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
@@ -761,10 +761,15 @@ std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_s
 
 void print_graph_page(int argc, char* argv[]) {
     std::size_t offset = 0, limit = 50;
-    bool offset_set = false, limit_set = false;
+    bool offset_set = false, limit_set = false, with_wal = false;
     std::optional<std::string_view> expected_version;
     for (int i = 4; i < argc; ++i) {
         const std::string_view key(argv[i]);
+        if (key == "--with-wal") {
+            if (with_wal) throw std::invalid_argument("repeated --with-wal");
+            with_wal = true;
+            continue;
+        }
         if (++i == argc) throw std::invalid_argument("missing graph page option value");
         const std::string_view value(argv[i]);
         if (key == "--offset" && !offset_set) {
@@ -782,13 +787,24 @@ void print_graph_page(int argc, char* argv[]) {
             throw std::invalid_argument("unknown, repeated, or empty graph page option");
         }
     }
-    const auto page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+    triplebit::DatasetStore::GraphWalPage result;
+    if (with_wal)
+        result = triplebit::DatasetStore::list_graph_wal_page(argv[2], offset, limit, expected_version);
+    else result.page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+    const auto& page = result.page;
     std::cout << "{\"version\":";
     json_string(std::cout, page.version);
     std::cout << ",\"graphs\":[";
     for (std::size_t i = 0; i < page.names.size(); ++i) {
         if (i) std::cout.put(',');
         json_graph_name(std::cout, page.names[i]);
+    }
+    if (with_wal) {
+        std::cout << "],\"wal_segments\":[";
+        for (std::size_t i = 0; i < result.wal_segments.size(); ++i) {
+            if (i) std::cout.put(',');
+            std::cout << result.wal_segments[i];
+        }
     }
     std::cout << "],\"next_offset\":";
     if (page.next_offset) std::cout << *page.next_offset;

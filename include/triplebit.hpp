@@ -651,6 +651,13 @@ public:
     static GraphPage list_graph_page(const std::filesystem::path& directory,
                                      std::size_t offset, std::size_t limit,
                                      std::optional<std::string_view> expected_version = {});
+    struct GraphWalPage {
+        GraphPage page;
+        std::vector<std::size_t> wal_segments; // Same order as page.names.
+    };
+    // List committed WAL chain lengths without opening graph components.
+    static GraphWalPage list_graph_wal_page(const std::filesystem::path& directory,
+        std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version = {});
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
     struct ScopedGraphInfo {
@@ -912,6 +919,9 @@ public:
                                             std::size_t graph_workspace = 0);
 
 private:
+    static GraphPage list_graph_page_impl(const std::filesystem::path& directory, std::size_t offset,
+        std::size_t limit, std::optional<std::string_view> expected_version,
+        std::vector<std::size_t>* wal_segments);
     static VacuumResult vacuum_impl(const std::filesystem::path& directory, VacuumPolicy policy,
                                     const std::function<void(const VacuumProgress&)>& observer,
                                     std::optional<std::string_view> expected_version,

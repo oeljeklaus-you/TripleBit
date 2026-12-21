@@ -1055,6 +1055,46 @@ def versioned_checkpoint(binary, root):
     print("Version-pinned checkpoints reject stale catalogs, preserve RDF, and leave no-op HEAD unchanged")
 
 
+def graph_wal_inventory(binary, root):
+    def call(command, *args, body=None, code=0):
+        result = subprocess.run([binary, command, root, *args], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (command, args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout
+        return result.stdout
+
+    call("dataset-create")
+    call("dataset-update", "-", body="CREATE GRAPH <urn:a-wal>; CREATE GRAPH <urn:b-empty>")
+    for i in range(2):
+        call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH <urn:a-wal> {{ <urn:g{i}> <urn:p> <urn:o> }} }}")
+    call("dataset-update", "-", body="INSERT DATA { <urn:d> <urn:p> <urn:o> }")
+    head = (root / "HEAD").read_bytes()
+    default = json.loads(call("dataset-list", "--json"))
+    version = default["version"]
+    assert default == {"version": version, "graphs": [None, "urn:a-wal", "urn:b-empty"], "next_offset": None}
+
+    missing = next(root.glob("delta-*.txn"))
+    moved = missing.with_suffix(".held")
+    missing.rename(moved)
+    try:
+        first = json.loads(call("dataset-list", "--json", "--with-wal", "--limit", "1"))
+        assert first == {"version": version, "graphs": [None], "wal_segments": [1], "next_offset": 1}
+        second = json.loads(call("dataset-list", "--json", "--offset", "1",
+                                 "--expect-version", version, "--with-wal", "--limit", "2"))
+        assert second == {"version": version, "graphs": ["urn:a-wal", "urn:b-empty"],
+                          "wal_segments": [2, 0], "next_offset": None}
+    finally:
+        moved.rename(missing)
+    assert (root / "HEAD").read_bytes() == head
+    beyond = json.loads(call("dataset-list", "--json", "--with-wal", "--offset", "3", "--expect-version", version))
+    assert beyond == {"version": version, "graphs": [], "wal_segments": [], "next_offset": None}
+    for flags in (("--with-wal", "--with-wal"), ("--with-wal", "--offset", "1")):
+        call("dataset-list", "--json", *flags, code=1)
+    call("dataset-update", "-", body="INSERT DATA { <urn:d2> <urn:p> <urn:o> }")
+    call("dataset-list", "--json", "--with-wal", "--offset", "1", "--expect-version", version, code=4)
+    print("Graph WAL inventory reports pinned per-graph segment counts without opening component files")
+
+
 def scoped_wal_compaction(binary, root):
     def call(command, *args, body=None, code=0):
         result = subprocess.run([binary, command, root, *args], input=body, text=True,
@@ -3292,6 +3332,7 @@ if __name__ == "__main__":
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
         scoped_wal_compaction(binary, Path(temp) / "scoped-wal-compaction")
+        graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

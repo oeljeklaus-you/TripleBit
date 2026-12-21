@@ -693,6 +693,17 @@ compacts WAL publishes a fresh version without changing RDF. Omit the option
 for the usual concurrent checkpoint behavior. It is not accepted with
 `--wal-only`.
 
+### Inspect WAL backlog by graph
+
+Use `dataset-list data/managed --json --with-wal` to see the committed WAL
+segment count per graph without opening graph or WAL files. The optional
+`wal_segments` array lines up with the `graphs` array, including the default
+graph as `null`; a graph with no committed segments has count zero. Each
+page describes its returned catalog version. Pass that version with
+`--expect-version` and the page's `next_offset` as `--offset` on later pages.
+A stale version fails instead of mixing counts. These counts guide which
+graph to compact; they do not measure reclaimed bytes or verify integrity.
+
 ### Compact managed WAL without rewriting base snapshots
 
 ```sh

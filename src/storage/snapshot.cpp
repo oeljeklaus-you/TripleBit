@@ -3610,6 +3610,19 @@ std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& 
 DatasetStore::GraphPage DatasetStore::list_graph_page(const std::filesystem::path& directory,
                                                         std::size_t offset, std::size_t limit,
                                                         std::optional<std::string_view> expected_version) {
+    return list_graph_page_impl(directory, offset, limit, expected_version, nullptr);
+}
+
+DatasetStore::GraphWalPage DatasetStore::list_graph_wal_page(const std::filesystem::path& directory,
+    std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version) {
+    GraphWalPage result;
+    result.page = list_graph_page_impl(directory, offset, limit, expected_version, &result.wal_segments);
+    return result;
+}
+
+DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem::path& directory,
+    std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version,
+    std::vector<std::size_t>* wal_segments) {
     if (limit == 0 || limit > max_graph_page)
         throw std::invalid_argument("graph page limit must be 1..100");
     if (offset != 0 && !expected_version)
@@ -3625,7 +3638,11 @@ DatasetStore::GraphPage DatasetStore::list_graph_page(const std::filesystem::pat
     auto it = head.graphs.begin();
     std::advance(it, offset);
     page.names.reserve(count);
-    for (std::size_t n = 0; n < count; ++n, ++it) page.names.push_back(it->first);
+    if (wal_segments) wal_segments->reserve(count);
+    for (std::size_t n = 0; n < count; ++n, ++it) {
+        page.names.push_back(it->first);
+        if (wal_segments) wal_segments->push_back(it->second.segments.size());
+    }
     if (it != head.graphs.end()) page.next_offset = offset + count;
     return page;
 }
