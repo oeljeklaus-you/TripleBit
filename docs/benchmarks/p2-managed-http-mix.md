@@ -199,6 +199,45 @@ cannot stand in for completed checkpoint work in a latency comparison.
 Use `comparable_published_checkpoint_windows` in addition to checking
 matched traffic before interpreting the measured latencies.
 
+### Write-priority recovery: a matched synthetic observation
+
+On one Linux AMD EPYC 7763 cloud host (ext4, no CPU pin), the
+[5bd05df candidate](https://github.com/oeljeklaus-you/TripleBit/commit/5bd05df304ef6045e7ef6a4bc52431dc25a568bd)
+ran two 120-second windows over 16,384 fixed points. The CLI binary's tested
+SHA-256 was `1969660bb5ea00e0e02c677cde68913c4746e6b274427f7ae69791ef2ceccec3`.
+
+```sh
+python3 tests/benchmark_managed_maintenance.py build/triplebit build/triplebit_recovery_rounds \
+  --seconds 120 --items 16384 --reads-per-client-second 6 --writes-per-second 4 --yield-checkpoints
+```
+
+Both the no-maintenance control and the maintenance window completed 2,160
+reads and acknowledged 480 writes without a conflict. Both reopened with
+the same exact 16,872 quads, including every acknowledged epoch marker.
+The maintenance window published both scheduled checkpoints and observed
+successful reads and writes overlapping each checkpoint, including the
+separately interrupted fixture. There were **zero admission deferrals**
+in this run; the deterministic probe, not this timing run, proves the
+deferral behavior.
+
+| Window | Scheduled-to-result read p95 | Scheduled-to-result write p95 | Reopened WAL segments |
+| --- | ---: | ---: | ---: |
+| No maintenance | 88.136 ms | 101.718 ms | 480 |
+| Write-priority checkpoint mode | 40.157 ms | 45.083 ms | 221 |
+
+This is a comparison with **no maintenance**, not with default-policy
+checkpoints. It does not isolate the effect of write admission, predict
+rates on other hardware, or support a production tail-latency guarantee.
+The epoch markers are RDF data, not HTTP idempotency receipts.
+
+Running the same command with `--reverse` preserved all 480 acknowledged
+writes, all 16,872 quads and the same RDF digest in both windows. Both
+checkpoints published with zero admission deferrals and successful
+read/write overlap was again observed. The no-maintenance window missed
+9 of 2,160 reads before dispatch; the maintenance window completed every
+read. The reverse runs are not a matched-load latency comparison, so
+the first ordering did not establish a repeatable latency effect.
+
 ### Observed sustained-run result
 
 Two opposite orders on one AMD EPYC 7763 logical CPU and ext4 used the
