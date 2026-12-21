@@ -192,9 +192,11 @@ or validate all RDF payloads. Standalone snapshot mode has no
 For a managed dataset with many named graphs, add
 `--dataset-scope-default-reads` to `--dataset --dataset-disk-reads` to
 open only the default graph for simple SELECT and ASK over a plain triple
-conjunction, without dataset clauses. A conjunction may have one
-`FILTER(sameTerm(?boundVariable, <iri>))` (either argument order), where the
-variable occurs in a mandatory triple. The normal RDF filter still runs.
+conjunction, without dataset clauses. Filter-free conjunctions can combine
+ordinary triples with inline or trailing `VALUES`; the normal evaluator
+still preserves duplicates and `UNDEF`. Alternatively a conjunction
+without `VALUES` may have one `FILTER(sameTerm(?boundVariable, <iri>))`
+(either argument order), where the variable occurs in a mandatory triple.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
 property paths, ORDER BY, aggregates, explicit protocol selectors and

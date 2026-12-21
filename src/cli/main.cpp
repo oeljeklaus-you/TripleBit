@@ -2001,13 +2001,26 @@ bool can_scope_default_read(const triplebit::Query& query) {
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
         !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
         !query.having.empty() || !query.select_expressions.empty() ||
-        !query.group_expressions.empty() || query.trailing_values)
+        !query.group_expressions.empty())
         return false;
     if (!query.group) return !query.patterns.empty();
 
     const auto& group = *query.group;
-    if (!query.patterns.empty() || group.has_anonymous || group.steps.empty() || group.filters.size() != 1)
-        return false;
+    if (!query.patterns.empty() || group.has_anonymous || group.steps.empty()) return false;
+    const auto ordinary_triple = [](const Query::Step& step) {
+        return step.kind == Query::Step::Kind::Triple && !step.has_path();
+    };
+    // Inline and trailing VALUES only bind RDF terms. Require an ordinary
+    // triple so this remains a graph read; no nested algebra or expressions.
+    if (group.filters.empty()) {
+        bool has_triple = false;
+        for (const auto& step : group.steps) {
+            if (ordinary_triple(step)) has_triple = true;
+            else if (step.kind != Query::Step::Kind::Values || !step.values) return false;
+        }
+        return has_triple;
+    }
+    if (group.filters.size() != 1 || query.trailing_values) return false;
     const auto& filter = group.filters.front();
     const auto scalar_term = [](const Query::Expression& argument) {
         return argument.op == Op::Term && argument.args.empty() && !argument.pattern;
@@ -2027,7 +2040,7 @@ bool can_scope_default_read(const triplebit::Query& query) {
     // original RDF identity filter is still evaluated by the normal query path.
     bool bound = false;
     for (const auto& step : group.steps) {
-        if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;
+        if (!ordinary_triple(step)) return false;
         const auto& triple = step.pattern;
         const auto mentions = [&](const Query::Term& term) { return term.variable && term.text == variable; };
         bound = bound || mentions(triple.subject) || mentions(triple.predicate) || mentions(triple.object);

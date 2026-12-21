@@ -919,6 +919,12 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     named = "ASK { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } }"
     nested = "ASK { FILTER EXISTS { GRAPH <urn:noise> { <urn:unrelated> <urn:p> <urn:o> } } }"
     from_graph = "ASK FROM <urn:noise> { <urn:unrelated> <urn:p> <urn:o> }"
+    inline_values = ("SELECT ?s { VALUES ?s { <urn:ordinary-default> <urn:ordinary-default> UNDEF "
+                     "<urn:unrelated> } ?s <urn:p> <urn:o> }")
+    trailing_values = (point + " VALUES ?s { <urn:ordinary-default> <urn:ordinary-default> UNDEF <urn:unrelated> }")
+    values_named = ("ASK { VALUES ?s { <urn:unrelated> } "
+                    "GRAPH <urn:noise> { ?s <urn:p> <urn:o> } }")
+    original_values = Table(("s",), (("<urn:ordinary-default>",),) * 3)
     with serving(binary, db, True, dataset=True, dataset_disk_reads=True,
                  dataset_scope_default_reads=True, workers=2) as url:
         client = Client(url)
@@ -928,6 +934,8 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         assert client.query(query_filter) == default_table
         assert client.query(filter_ask) is True and client.query(missing).rows == ()
         assert client.query(query_filter, **selected) == named_table
+        assert all(client.query(q) == original_values for q in (inline_values, trailing_values))
+        assert client.query(values_named)
         for query in fallback_filters:
             assert isinstance(client.query(query), Table)
         with urlopen(url + "/v1/ready", timeout=5) as ready:
@@ -946,7 +954,8 @@ def scoped_protocol_opens_selected_sources(binary, directory):
             assert client.query(query_filter) == default_table
             assert client.query(filter_ask) is True and client.query(missing).rows == ()
             assert client.query(query_filter, **selected) == named_table
-            for fallback in (named, nested, from_graph, select, *fallback_filters):
+            assert all(client.query(q) == original_values for q in (inline_values, trailing_values))
+            for fallback in (named, nested, from_graph, select, values_named, *fallback_filters):
                 expect_error(lambda: client.query(fallback), 500, "engine_error")
         with withhold(default_payload):
             expect_error(lambda: client.query(point), 500, "engine_error")
@@ -965,12 +974,16 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         client = Client(url)
         assert sorted(client.query(point).rows) == [("<urn:fresh-default>",), ("<urn:ordinary-default>",)]
         assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
-        assert client.query(named)
+        assert client.query(named) and client.query(values_named)
+        got_values = [("<urn:fresh-default>",)] + [("<urn:ordinary-default>",)] * 3
+        assert all(sorted(client.query(q).rows) == got_values for q in (inline_values, trailing_values))
         expect_error(lambda: client.query(select, **explicit), 400, "unsupported_dataset")
         with withhold(unrelated_payload, unrelated_wal):
             assert client.query(filter_ask)
             assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+            assert all(sorted(client.query(q).rows) == got_values for q in (inline_values, trailing_values))
             expect_error(lambda: client.query(named), 500, "engine_error")
+            expect_error(lambda: client.query(values_named), 500, "engine_error")
             readiness = client.dataset_readiness()
             assert not readiness.ready and readiness.reason == "metadata_unavailable"
         with withhold(default_payload):
@@ -978,8 +991,9 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         subprocess.run([binary, "dataset-update", db, "-"], check=True, input=b"""
             INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:p> <urn:o> } }
         """, timeout=10)
-        expect_error(lambda: client.query(point), 409, "stale_dataset")
-        expect_error(lambda: client.query(named), 409, "stale_dataset")
+        for query in (point, named, inline_values, trailing_values):
+            expect_error(lambda: client.query(query), 409, "stale_dataset")
+    print("Scoped default VALUES reads preserve duplicates, UNDEF and named-graph fallback")
     print("Fixed-catalog default-only reads preserve version rejection and whole-catalog readiness")
     print("Opt-in default disk reads skip unrelated graph payloads, preserve fallback and see later commits")
     print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
