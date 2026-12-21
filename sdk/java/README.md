@@ -88,6 +88,12 @@ a smaller limit. Ordinary loopback read credentials still require server
 permission to call Graph Store; the separate export-only profile does not
 authorize this route.
 
+For a dedicated graph-export-only credential, call
+`TripleBitClient.withToken(loopbackUri, token).exportBoundGraph()` instead.
+It issues the fixed loopback GET, lets the server choose the authorized
+graph, and returns up to 1 MiB of Turtle. Neither an anonymous client nor
+an ordinary read token grants access to that dedicated route.
+
 ## Authenticate to a local service
 
 Use the v0.12.0 SDK and service. Start the service with the optional

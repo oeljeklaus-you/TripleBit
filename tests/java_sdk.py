@@ -363,6 +363,33 @@ def verify_receipt_recovery_point(binary, work):
 
 
 
+def export_bound_graph(binary, work, classpath, sdk):
+    from triplebit_http.auth import AuthPolicy
+
+    dataset = work / "java-bound-export-db"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=b"""CREATE GRAPH <urn:export-empty>;
+        INSERT DATA { <urn:export-default> <urn:p> <urn:o> .
+            GRAPH <urn:export-only> { <urn:export-allowed> <urn:p> <urn:o> }
+            GRAPH <urn:export-other> { <urn:export-denied> <urn:p> <urn:o> } }""", check=True, timeout=15)
+    names = {key: f"urn:export-{key}" for key in ("only", "empty", "missing")}
+    tokens = {key: secrets.token_urlsafe(32) for key in names}
+    config = work / "java-export-auth.json"
+    config.write_text(json.dumps({"version": 3, "tokens": [
+        {"role": "read", "principal_id": "export-" + key, "graph_iri": name,
+         "sha256": hashlib.sha256(tokens[key].encode("ascii")).hexdigest()}
+        for key, name in names.items()
+    ]}), encoding="utf-8")
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+    head = (dataset / "HEAD").read_bytes()
+    with serving(binary, dataset, False, dataset=True, auth_policy=policy) as url:
+        subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledBoundGraphExport.java"), url],
+                       env={**os.environ, **{"TB_SYNTHETIC_EXPORT_" + key.upper(): val for key, val in tokens.items()}},
+                       check=True, timeout=60)
+    assert (dataset / "HEAD").read_bytes() == head
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -401,6 +428,7 @@ def run(binary):
                             str(sdk / "src/test/fixtures/InstalledCredentials.java"), writable, readonly],
                            env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
+        export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)

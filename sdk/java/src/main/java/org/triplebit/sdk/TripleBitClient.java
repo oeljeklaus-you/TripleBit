@@ -21,6 +21,8 @@ public final class TripleBitClient {
     private static final String QUERY = "application/sparql-query";
     private static final String RESULTS = "application/sparql-results+json";
     private static final String TRIPLES = "application/n-triples";
+    private static final String TURTLE = "text/turtle";
+    private static final int GRAPH_EXPORT_MAX_BYTES = 1024 * 1024;
     private static final int GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
@@ -121,10 +123,23 @@ public final class TripleBitClient {
         return readStoredGraph("data?graph=" + URLEncoder.encode(iri, StandardCharsets.UTF_8));
     }
 
+    /**
+     * Read Turtle from the graph chosen by a dedicated loopback export-only
+     * credential. The caller cannot select or override the graph.
+     */
+    public String exportBoundGraph() throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Bound graph export requires a local API credential");
+        return readGraphDocument("export-graph", TURTLE, GRAPH_EXPORT_MAX_BYTES);
+    }
+
     private String readStoredGraph(String route) throws IOException, InterruptedException {
-        var req = request(route).header("Accept", TRIPLES).GET().build();
-        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Graph Store response",
-                GRAPH_STORE_MAX_BYTES), TRIPLES);
+        return readGraphDocument(route, TRIPLES, GRAPH_STORE_MAX_BYTES);
+    }
+
+    private String readGraphDocument(String route, String accept, int maxBytes)
+            throws IOException, InterruptedException {
+        var req = request(route).header("Accept", accept).GET().build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "RDF document response", maxBytes), accept);
         return new String(body, StandardCharsets.UTF_8);
     }
 
@@ -380,7 +395,8 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/sparql", "/v1/data", "/v1/explain", "/v1/graphs", "/v1/neighborhood", "/v1/write-receipts" -> true;
+            case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
+                    "/v1/write-receipts" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };
