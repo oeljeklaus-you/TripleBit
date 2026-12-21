@@ -49,6 +49,32 @@ def exercise(binary, root):
     print("Managed CLI default/named join, empty graph and graph replacement passed")
 
 
+def versioned_sparql_update(binary, root):
+    def call(command, *options, input_=None, rc=0):
+        result = subprocess.run([binary, command, root, *options], input=input_,
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == rc, (options, result.returncode, result.stderr)
+        return result.stdout
+
+    def version():
+        return json.loads(call("dataset-list", "--json"))["version"]
+
+    call("dataset-create")
+    reviewed = version()
+    body = "INSERT DATA { GRAPH <urn:target> { <urn:s> <urn:p> <urn:o> } }"
+    call("dataset-update", "-", "--expect-version", reviewed, input_=body)
+    current = version()
+    assert current != reviewed
+    assert '<urn:s> <urn:p> <urn:o> <urn:target> .' in call("dataset-export", "nquads")
+    head = (root / "HEAD").read_bytes()
+    call("dataset-update", "-", "--expect-version", reviewed, input_=body, rc=4)
+    call("dataset-update", "-", "--expect-version", reviewed, input_="not SPARQL", rc=4)
+    call("dataset-update", "-", "--expect-version", current, input_=body)
+    call("dataset-update", "-", "--expect-version", current, "--expect-version", current, input_=body, rc=1)
+    assert version() == current and (root / "HEAD").read_bytes() == head
+    print("Managed SPARQL Update CLI guards catalog versions with no publication on stale or matching no-op")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3579,6 +3605,7 @@ if __name__ == "__main__":
         scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
+        versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         info_one_graph(binary, Path(temp) / "info-graph")

@@ -54,7 +54,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -539,7 +539,7 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
             if (options.with_receipt) throw std::invalid_argument("duplicate --with-receipt");
             options.with_receipt = true;
             ++i;
-        } else if (transaction && option == "--expect-version") {
+        } else if (option == "--expect-version") {
             if (options.expected_version || i + 1 >= argc || std::string_view(argv[i + 1]).empty() ||
                 std::string_view(argv[i + 1]).starts_with("--"))
                 throw std::invalid_argument("--expect-version requires one nonempty dataset version");
@@ -553,7 +553,7 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else {
             throw std::invalid_argument(transaction ?
                 "expected --load-source, --timeout-ms, --graph-memory-mib, --expect-version, --with-receipt or --validate DEFAULT|<data-iri> <shapes-iri>"
-                : "expected --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
+                : "expected --expect-version, --load-source or --validate DEFAULT|<data-iri> <shapes-iri>");
         }
     }
     if (options.with_receipt && !options.expected_version)
@@ -2117,7 +2117,9 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-update" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, false);
             with_input(argv[3], [&](std::istream& request) {
-                auto tx = triplebit::DatasetStore::begin(argv[2]);
+                auto tx = options.expected_version
+                    ? triplebit::DatasetStore::begin_at(argv[2], *options.expected_version)
+                    : triplebit::DatasetStore::begin(argv[2]);
                 apply_managed_update(tx, request, options.documents);
                 const auto result = commit_managed(tx, options);
                 std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";

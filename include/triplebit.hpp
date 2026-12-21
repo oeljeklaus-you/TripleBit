@@ -924,6 +924,9 @@ public:
         std::string_view graph, std::size_t graph_workspace, bool yield_to_writes = false,
         std::optional<std::string_view> expected_version = {});
     static Transaction begin(const std::filesystem::path& directory);
+    // Normal SPARQL transaction with a local catalog precondition at begin
+    // and under the publication lock, including a no-op commit.
+    static Transaction begin_at(const std::filesystem::path& directory, std::string_view expected_version);
     static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout);
     // Opt-in coordination among participating writers before opening HEAD.
     static Transaction begin(const std::filesystem::path& directory, std::chrono::milliseconds admission_timeout,

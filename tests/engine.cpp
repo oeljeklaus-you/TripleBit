@@ -1880,6 +1880,44 @@ void managed_version_guarded_graph_edits() {
     std::cout << "Managed version guard rejects disjoint commits and checkpoint-stale no-ops\n";
 }
 
+void managed_version_guarded_sparql_update() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::StaleDatasetVersion;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    Dataset initial(build("<urn:input> <urn:p> <urn:old> ."));
+    initial.add_graph("<urn:result>", Store{});
+    DatasetStore::create(root, initial);
+    const auto reviewed = DatasetStore::committed_version(root);
+    auto guarded = DatasetStore::begin_at(root, reviewed);
+    std::istringstream derive("INSERT { GRAPH <urn:result> { <urn:derived> <urn:p> ?o } } "
+                             "WHERE { <urn:input> <urn:p> ?o }");
+    require(guarded.apply_sparql(derive).inserted == 1, "staged normal update reads the reviewed input");
+    auto noop = DatasetStore::begin_at(root, reviewed);
+    auto concurrent = DatasetStore::begin(root);
+    std::istringstream replace("DELETE DATA { <urn:input> <urn:p> <urn:old> }; "
+                                "INSERT DATA { <urn:input> <urn:p> <urn:new> }");
+    concurrent.apply_sparql(replace);
+    require(concurrent.commit().inserted == 1, "competing input change commits");
+    const auto head = read(root / "HEAD");
+    require_error<StaleDatasetVersion>([&] { guarded.commit(); }, "staged derived result cannot publish on a later catalog");
+    require_error<StaleDatasetVersion>([&] { noop.commit(); }, "guarded normal no-op rechecks at commit");
+    require_error<StaleDatasetVersion>([&] { DatasetStore::begin_at(root, reviewed); }, "stale version rejected at begin");
+    require(read(root / "HEAD") == head && DatasetStore::verify(root) == 2 &&
+            !DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:result> { ?s ?p ?o } }")),
+            "failed publishes leave the independent commit and empty result graph intact");
+    auto current = DatasetStore::begin_at(root, DatasetStore::committed_version(root));
+    std::istringstream retry("INSERT { GRAPH <urn:result> { <urn:derived> <urn:p> ?o } } "
+                             "WHERE { <urn:input> <urn:p> ?o }");
+    current.apply_sparql(retry);
+    require(current.commit().inserted == 1 &&
+            DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:result> { <urn:derived> <urn:p> <urn:new> } }")),
+            "explicit retry against a reviewed current version derives the new value");
+    std::cout << "Guarded managed SPARQL Update rejects a stale staged derived write and no-op\n";
+}
+
 void managed_graph_edit_commit_receipt() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -6346,6 +6384,7 @@ int main(int argc, char** argv) {
         managed_dataset_transactions();
         managed_parallel_graph_edits();
         managed_version_guarded_graph_edits();
+        managed_version_guarded_sparql_update();
         managed_graph_edit_commit_receipt();
         managed_durable_write_receipt();
         managed_paged_receipt_roundtrip();

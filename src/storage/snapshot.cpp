@@ -4568,6 +4568,12 @@ DatasetStore::ProtocolWriteResult DatasetStore::update_preferring_disk_data(
     return {tx.commit(), bounded};
 }
 
+DatasetStore::Transaction DatasetStore::begin_at(const std::filesystem::path& directory,
+                                                  std::string_view expected_version) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    return begin_with_mode(directory, false, 0, expected_version);
+}
+
 DatasetStore::Transaction DatasetStore::begin_graph_edits(const std::filesystem::path& directory,
                                                             std::size_t graph_workspace) {
     return begin_with_mode(directory, true, graph_workspace);
@@ -4605,7 +4611,8 @@ DatasetStore::Transaction DatasetStore::begin_with_mode(const std::filesystem::p
     Admission admission(root, Admission::Mode::Shared, deadline);
     auto head = detail::read_pinned_dataset(root, reader);
     if (expected_version && *expected_version != head.id)
-        throw StaleDatasetVersion("dataset changed before graph edits began");
+        throw StaleDatasetVersion(graph_edits ? "dataset changed before graph edits began"
+                                              : "dataset changed before the transaction began");
     return Transaction(std::make_unique<Transaction::State>(
         Transaction::State{root, std::move(reader), std::move(coordination), std::move(admission), std::move(head), {}, {}, {}, graph_edits, graph_workspace,
                            expected_version.has_value()}));
@@ -4908,7 +4915,7 @@ Store::UpdateResult DatasetStore::Transaction::commit() {
 
 DatasetStore::Transaction::CommitReceipt DatasetStore::Transaction::commit_with_receipt() {
     if (!state_) throw std::logic_error("dataset transaction is closed");
-    if (!state_->require_expected_version)
+    if (!state_->require_expected_version || !state_->graph_edits)
         throw std::logic_error("a commit receipt requires version-guarded graph edits");
     CommitReceipt receipt;
     receipt.changes = commit_impl(true, &receipt);
@@ -4920,6 +4927,8 @@ DatasetStore::RecordedWrite DatasetStore::Transaction::commit_recorded(
     if (!state_) throw std::logic_error("dataset transaction is closed");
     if (!detail::fixed_lower_hex(request_id, 32) || !detail::fixed_lower_hex(digest, 64))
         throw std::invalid_argument("invalid write request ID or digest");
+    if (state_->require_expected_version && !state_->graph_edits)
+        throw std::logic_error("a version-guarded SPARQL transaction cannot replay a recorded write");
     RecordedWrite result{std::string(digest), {}, {}, {}};
     commit_impl(true, nullptr, request_id, &result);
     return result;
@@ -5001,7 +5010,8 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         // A caller that supplied an exact version opted out of the disjoint
         // graph merge below, even if its batch has no effective changes.
         if (state->require_expected_version)
-            throw StaleDatasetVersion("dataset changed before graph edits could commit");
+            throw StaleDatasetVersion(state->graph_edits ? "dataset changed before graph edits could commit"
+                                                         : "dataset changed before the transaction could commit");
         if (require_current_catalog || !state->graph_edits)
             throw std::runtime_error("dataset transaction conflict: head changed after begin");
         // Raw edits cannot observe other graphs. Compare the full committed
