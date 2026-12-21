@@ -4431,15 +4431,20 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         };
         WriterUse writer{stats, std::nullopt};
         const auto acquire = [&] {
+            using Wait = detail::SnapshotWriterLock::Wait;
             const auto waiting = now();
-            writer.lock.emplace(path);
+            writer.lock.emplace(path, yield_to_writes ? Wait::Try : Wait::Block);
             if (stats) {
                 writer.acquired = now();
                 stats->writer_wait_ns = detail::checkpoint_elapsed(waiting, writer.acquired);
             }
+            if (writer.lock->locked()) return true;
+            writer.lock.reset();
+            admission_busy = true;
+            return false;
         };
         notify(Phase::WaitingForLock, 0, 0);
-        if (exclusive) acquire();
+        if (exclusive && !acquire()) return std::nullopt;
         // Keep both the captured catalog's components and the staged files
         // safe from vacuum. Vacuum takes the writer lock first but *does not
         // wait* for reader pins; this attempt can acquire the writer lock
@@ -4459,7 +4464,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         notify(Phase::Started, 0, changed);
         if (changed == 0) {
             if (expected_version) {
-                if (!exclusive) acquire();
+                if (!exclusive && !acquire()) return std::nullopt;
                 require_expected(detail::read_pinned_dataset(root, reader).id);
             }
             notify(Phase::Complete, 0, 0);
@@ -4502,7 +4507,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
 
         if (!exclusive) {
             notify(Phase::WaitingToPublish, staged.size(), changed);
-            acquire();
+            if (!acquire()) return std::nullopt;
         }
         const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader);

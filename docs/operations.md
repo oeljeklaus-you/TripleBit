@@ -797,15 +797,16 @@ bin/triplebit dataset-checkpoint data/managed --yield-to-writes --memory-mib 64
 ```
 
 This uses the same managed write-admission gate as WAL-only compaction.
-The checkpoint stages outside the publication lock. If a managed writer
-has already been admitted when the checkpoint is ready to publish, it
-exits **75** without changing the committed catalog or WAL. Retry later
+The checkpoint stages outside the publication lock. If the publication
+lock or managed write-admission gate is busy, it returns **75** without
+waiting for that lock or changing the committed catalog or WAL. Retry later
 with backoff. This policy never falls back to rebuilding under the
 exclusive publication lock; the unflagged command remains unchanged.
 
 Use `--graph` to limit the checkpoint to one graph or `--expect-version`
-to reject a stale catalog with exit **4** before publication. All writers
-must honor the catalog's `WRITERS` lock. A new writer can still wait for
+to reject a stale catalog with exit **4** before publication. A busy
+publication lock can return **75** before the final version check, even
+for a version-pinned no-op. All writers must honor the catalog's `WRITERS` lock. A new writer can still wait for
 a publication already admitted, and unrelated writers can still conflict
 with each other. This is not a request latency guarantee.
 

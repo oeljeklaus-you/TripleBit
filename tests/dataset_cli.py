@@ -1233,10 +1233,11 @@ def full_checkpoint_yield(binary, root):
 
 def checkpoint_by_wal_depth(binary, root):
     import fcntl
+    import os
 
-    def call(*args, data=None, code=0):
+    def call(*args, data=None, code=0, timeout=20):
         r = subprocess.run([binary, args[0], root, *args[1:]], input=data, text=True,
-                           capture_output=True, timeout=20)
+                           capture_output=True, timeout=timeout)
         assert r.returncode == code, (args, r.returncode, r.stderr)
         return r.stdout
 
@@ -1266,6 +1267,22 @@ def checkpoint_by_wal_depth(binary, root):
     assert not call("dataset-checkpoint", *threshold, "--graph", "DEFAULT", "--expect-version", stale, code=4)
     assert call("dataset-checkpoint", *threshold, "--graph", "DEFAULT", "--expect-version", pin) == "checkpointed\t0 graphs\n"
     assert call("dataset-checkpoint", "--min-wal-segments", "4") == "checkpointed\t0 graphs\n"
+    components = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    directory_fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(directory_fd, fcntl.LOCK_EX)
+        for scope, staged in (((), 1), (("--graph", "DEFAULT"), 0)):
+            stats = json.loads(call("dataset-checkpoint", *threshold, *scope, "--timing",
+                                    "--yield-to-writes", "--expect-version", pin, code=75, timeout=3))
+            assert stats["deferred"] and stats["compacted_graphs"] == 0
+            attempt, = stats["attempts"]
+            assert not attempt["locked_rebuild"] and attempt["writer_hold_ns"] == 0
+            assert attempt["staged_graphs"] == staged
+        assert not call("dataset-checkpoint", *threshold, "--yield-to-writes",
+                        "--expect-version", stale, code=4, timeout=3)
+    finally:
+        os.close(directory_fd)
+    assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == components
     with (root / "WRITERS").open("rb") as gate:
         fcntl.flock(gate, fcntl.LOCK_SH)
         stats = json.loads(call("dataset-checkpoint", *threshold, "--timing", "--yield-to-writes", code=75))

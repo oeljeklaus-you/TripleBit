@@ -2576,7 +2576,7 @@ int main(int argc, char** argv) {
                 : options.no_locked_rebuild ? Policy::NoLockedRebuild : Policy::EnsureProgress;
             const bool can_defer = policy != Policy::EnsureProgress;
             const auto defer_message = options.yield_to_writes
-                ? "checkpoint deferred: write admission busy or catalog changed before publication; retry later\n"
+                ? "checkpoint deferred: write admission busy, publication lock busy, or catalog changed; retry later\n"
                 : "checkpoint deferred: dataset changed before publication; retry later\n";
             if (options.checkpoint_graph || options.yield_to_writes || options.minimum_checkpoint_segments) {
                 const auto result = options.minimum_checkpoint_segments
