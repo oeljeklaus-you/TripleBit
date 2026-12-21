@@ -2,6 +2,7 @@ import {Agent, request} from 'node:http';
 
 const RESULTS = 'application/sparql-results+json';
 const TSV = 'text/tab-separated-values';
+const NTRIPLES = 'application/n-triples';
 const JSON_MEDIA = 'application/json';
 const QUERY_LIMIT = 64 * 1024;
 const GRAPH_LIMIT = 16;
@@ -124,8 +125,10 @@ const localJson = {
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence'}, body) {
   const jsonService = media === JSON_MEDIA;
+  const graphDocument = media === NTRIPLES;
   const formatMessage = jsonService ? localJson[jsonKind][0]
-    : media === RESULTS ? 'Expected SPARQL Results JSON' : 'Expected SPARQL Results TSV';
+    : media === RESULTS ? 'Expected SPARQL Results JSON'
+    : graphDocument ? 'Expected a UTF-8 N-Triples graph' : 'Expected SPARQL Results TSV';
   return new Promise((resolve, reject) => {
     // Do not inherit a process-wide proxy or reuse its sockets. node:http
     // exposes redirects as responses and never follows them automatically.
@@ -143,23 +146,27 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         res.destroy();
       };
       const staleCandidate = jsonService && res.statusCode === 409;
-      if (res.statusCode !== 200 && !staleCandidate) {
+      const missingCandidate = graphDocument && res.statusCode === 404;
+      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
         return rejectResponse('version_mismatch', 'Expected TripleBit HTTP API v1');
       }
-      if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== media) {
+      const responseMedia = missingCandidate ? JSON_MEDIA : media;
+      if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      if (Number(res.headers['content-length']) > REPLY_LIMIT) {
-        return rejectResponse('response_too_large', 'Response exceeds 1 MiB');
+      const bound = missingCandidate ? 8192 : REPLY_LIMIT;
+      const boundMessage = missingCandidate ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
+      if (Number(res.headers['content-length']) > bound) {
+        return rejectResponse('response_too_large', boundMessage);
       }
       let received = 0;
       const parts = [];
       res.on('data', chunk => {
         received += chunk.length;
-        if (received > REPLY_LIMIT) rejectResponse('response_too_large', 'Response exceeds 1 MiB');
+        if (received > bound) rejectResponse('response_too_large', boundMessage);
         else parts.push(chunk);
       });
       res.on('close', () => {
@@ -167,19 +174,25 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       });
       res.on('end', () => {
         try {
-          const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: media === TSV}).decode(Buffer.concat(parts));
-          const decoded = media === TSV ? text : JSON.parse(text);
+          const raw = media === TSV || (graphDocument && !missingCandidate);
+          const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
+          const decoded = raw ? text : JSON.parse(text);
           if (staleCandidate) {
             const [, code, message] = localJson[jsonKind];
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
+          } else if (missingCandidate) {
+            reject(isRecord(decoded) && decoded.code === 'graph_not_found'
+              ? new TripleBitReadError('graph_not_found', 'Named graph does not exist', 404)
+              : new TripleBitReadError('http_status', 'Unexpected HTTP status 404', 404));
           } else {
             resolve(decoded);
           }
         } catch {
-          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format', jsonService
-            ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV', jsonService ? res.statusCode : null));
+          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format',
+            jsonService || graphDocument ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV',
+            jsonService || graphDocument ? res.statusCode : null));
         }
       });
     });
@@ -517,6 +530,18 @@ export class TripleBitReader {
 
   async ask(sparql, dataset) {
     return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
+  }
+
+  async getGraph(iri = null) {
+    if (iri !== null && (typeof iri !== 'string' || iri.length > IRI_LIMIT ||
+        Buffer.byteLength(iri, 'utf8') > IRI_LIMIT || !iri.isWellFormed() ||
+        !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ||
+        /[\s\u0000-\u0020\u007F-\u0085<>"{}|^`\\]/u.test(iri))) {
+      throw new TypeError('Expected a raw absolute graph IRI up to 2048 UTF-8 bytes');
+    }
+    const selector = iri === null ? 'default' : new URLSearchParams({graph: iri});
+    return requestRead({...this.#address, path: '/v1/data?' + selector,
+      media: NTRIPLES, headers: {'Accept': NTRIPLES}, method: 'GET'});
   }
 
   async listGraphs(options = {}) {

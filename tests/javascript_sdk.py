@@ -34,6 +34,16 @@ def fixture_handler(kind, visits, destination):
                 self.end_headers()
                 return
             target = urlsplit(self.path)
+            if kind in {"oversized", "truncated"}:
+                assert target.path == "/v1/data" and target.query == "default"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/n-triples")
+                self.send_header("X-TripleBit-API-Version", "1")
+                self.send_header("Content-Length", str(1024 * 1024 + 1) if kind == "oversized" else "80")
+                self.end_headers()
+                if kind == "truncated":
+                    self.wfile.write(b"<urn:a> <urn:p> <urn:o> .")
+                return
             if kind == "shortest-format":
                 assert target.path == "/v1/shortest-path"
                 params = parse_qs(target.query)
@@ -175,6 +185,7 @@ def check(binary, python_root=None):
         database = Path(work) / "managed"
         subprocess.run([binary, "dataset-create", database], check=True, timeout=10)
         subprocess.run([binary, "dataset-update", database, "-"], text=True, check=True, timeout=10, input="""
+            CREATE GRAPH <urn:node-gsp:empty>;
             INSERT DATA { GRAPH <urn:fixture> {
                <urn:part> <urn:label> "révision 中文"@fr .
                <urn:part> <urn:n> "0007"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -210,7 +221,8 @@ def check(binary, python_root=None):
         subprocess.run(["node", ROOT / "tests/javascript_sdk.mjs", str(urlsplit(address).port),
                         *map(str, ports), str(urlsplit(scoped).port), str(urlsplit(disk).port)],
                        env=node_env, check=True, timeout=30)
-        assert visits == dict.fromkeys(cases[1:], 1) | {"proxy": 0, "redirect": 5}, visits
+        assert visits == dict.fromkeys(cases[1:], 1) | {
+            "proxy": 0, "redirect": 6, "oversized": 2, "truncated": 2}, visits
         print("Node.js SDK did not send to the local forwarding/redirect destination")
 
 

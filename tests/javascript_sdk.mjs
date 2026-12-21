@@ -51,7 +51,22 @@ for (const port of [live, diskPort]) {
   assert.equal(await managed.ask(ask + '\n#' + 'é'.repeat(32000), choose), true);
   await assert.rejects(managed.ask(ask, {defaultGraphUris: ['urn:missing']}), hasCode('http_status', 400));
 }
+for (const port of [live, diskPort]) {
+  const managed = new TripleBitReader({port});
+  assert.equal(await managed.getGraph(), '<urn:fallback> <urn:label> "ordinary default" .\n');
+  assert.equal(await managed.getGraph(encoded), '<urn:encoded> <urn:label> "encoded" .\n');
+  assert.equal(await managed.getGraph('urn:node-gsp:empty'), '');
+  await assert.rejects(managed.getGraph('urn:node-gsp:missing'), hasCode('graph_not_found', 404));
+}
+await assert.rejects(new TripleBitReader({port: redirect}).getGraph(), hasCode('http_status', 307));
+await assert.rejects(new TripleBitReader({port: oversized}).getGraph(), hasCode('response_too_large', 200));
+await assert.rejects(new TripleBitReader({port: truncated}).getGraph(), hasCode('transport'));
+console.log('Node.js Graph Store reads exactly one graph, distinguishes missing and empty, and rejects incomplete documents');
+
 const unopened = new TripleBitReader({port: redirect});
+for (const invalid of [1, '', 'relative', '<urn:fixture>', 'urn:a b', 'urn:a\uD800']) {
+  await assert.rejects(unopened.getGraph(invalid), TypeError);
+}
 await assert.rejects(unopened.ask(ask, choose), hasCode('http_status', 307));
 const evidence = {graph: 'urn:fixture', text: 'bearing'};
 await assert.rejects(unopened.retrieveKeyword(evidence), hasCode('http_status', 307));

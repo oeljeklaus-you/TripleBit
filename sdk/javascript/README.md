@@ -80,6 +80,20 @@ graph. The client uses the existing form POST protocol and the same
 query, response and timeout limits. This selects data, not permissions.
 The credential-bound reader below rejects a supplied dataset.
 
+## Read a managed graph directly
+
+```js
+const defaults = await db.getGraph();
+const catalog = await db.getGraph('urn:catalog');
+```
+
+This reads one locally registered graph over Graph Store and returns
+N-Triples, with the same 1 MiB response cap and deadline as other Node
+reads. Supply the raw graph IRI. Empty graphs return an empty string;
+missing named graphs raise `TripleBitReadError` with status 404 and code
+`graph_not_found`. The credential-bound SPARQL-only reader does not expose
+Graph Store.
+
 ## List the managed graph catalog
 
 `TripleBitReader.listGraphs()` lists registered graphs, including empty named

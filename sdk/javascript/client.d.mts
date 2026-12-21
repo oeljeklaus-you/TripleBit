@@ -152,6 +152,8 @@ export class TripleBitReader {
   constructor(options?: ReaderOptions);
   select(sparql: string, dataset?: ReadDataset): Promise<SelectResult>;
   ask(sparql: string, dataset?: ReadDataset): Promise<boolean>;
+  /** Return the default or one locally registered named graph as N-Triples. */
+  getGraph(iri?: string | null): Promise<string>;
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;
   neighborhood(node: string, options?: NeighborhoodOptions): Promise<NeighborhoodResult>;
   shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
