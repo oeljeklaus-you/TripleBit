@@ -1,0 +1,93 @@
+"""Rehearse an operator upgrade and pre-cutover rollback with two real CLIs."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def run(binary, *args, data=None, status=0):
+    result = subprocess.run([binary, *args], input=data, capture_output=True, text=True, timeout=30)
+    assert result.returncode == status, (args, result.returncode, result.stderr)
+    if status:
+        assert not result.stdout, result.stdout
+    return result.stdout
+
+
+def quads(binary, path):
+    return sorted(run(binary, "dataset-export", path, "nquads").splitlines())
+
+
+def version(binary, path):
+    return json.loads(run(binary, "dataset-list", path, "--json"))["version"]
+
+
+def snapshot_tree(path):
+    return {item.name: item.read_bytes() for item in path.iterdir() if item.is_file()}
+
+
+def rehearse(released, candidate, root):
+    old, backup, new, rollback = (root / name for name in ("old", "backup", "candidate", "rollback"))
+    urn = "<urn:rehearsal:named>"
+    run(released, "dataset-create", old)
+    run(released, "dataset-update", old, "-", data=f"""CREATE GRAPH <urn:rehearsal:empty>;
+        INSERT DATA {{ <urn:stable> <urn:p> "base" .
+          GRAPH {urn} {{ <urn:stable> <urn:p> "named" }} }}""")
+    run(released, "dataset-checkpoint", old)
+    run(released, "dataset-update", old, "-", data=f"""INSERT DATA {{
+        GRAPH {urn} {{ <urn:wal> <urn:p> "from WAL" }} }}""")
+    before = quads(released, old)
+    assert len(before) == 3
+    reviewed = version(released, old)
+    assert quads(candidate, old) == before and version(candidate, old) == reviewed
+    assert json.loads(run(candidate, "dataset-info", old, "--expect-version", reviewed,
+                          "--graph-memory-mib", "1"))["graphs"] == [
+        {"graph": None, "triples": 1, "wal_segments": 0},
+        {"graph": "urn:rehearsal:empty", "triples": 0, "wal_segments": 0},
+        {"graph": "urn:rehearsal:named", "triples": 2, "wal_segments": 1}]
+    run(released, "dataset-backup", old, backup)
+    stored = snapshot_tree(backup)
+    validated = json.loads(run(candidate, "dataset-backup-verify", backup, "--require-receipt-headroom", "1"))
+    archive_id = validated["archive_id"]
+    assert validated["required_receipt_headroom"] == 1
+    assert run(candidate, "dataset-backup-query", backup, "-", "--graph", urn, "--expect-archive-id",
+               archive_id, data='ASK { <urn:wal> <urn:p> "from WAL" }') == "true\n"
+    # Keep the original release database running independently from the backup.
+    run(released, "dataset-update", old, "-", data='INSERT DATA { <urn:old-later> <urn:p> "only on old" }')
+    old_before = quads(released, old)
+    assert len(old_before) == 4 and version(released, old) != reviewed
+    run(candidate, "dataset-query", old, "-", "--expect-version", reviewed, data="ASK {}", status=4)
+
+    receipt = json.loads(run(candidate, "dataset-restore", backup, new, "--expect-archive-id",
+                             archive_id, "--require-receipt-headroom", "1", "--with-receipt"))
+    restored = receipt["restored_version"]
+    assert receipt["archive_id"] == archive_id and restored != reviewed
+    assert version(candidate, new) == restored and quads(candidate, new) == before
+    assert "urn:rehearsal:empty" in json.loads(run(candidate, "dataset-list", new, "--json"))["graphs"]
+    body = 'INSERT DATA { <urn:new-only> <urn:p> "candidate write" }'
+    prior = snapshot_tree(new)
+    preview = json.loads(run(candidate, "dataset-update", new, "-", "--expect-version", restored,
+                             "--dry-run", data=body))
+    assert preview["staged_inserted"] == 1 and snapshot_tree(new) == prior
+    run(candidate, "dataset-update", new, "-", "--expect-version", restored, data=body)
+    output = root / "review.json"
+    assert run(candidate, "dataset-query", new, "-", "--expect-version", version(candidate, new),
+               "--format", "json", "--output", output, data="ASK { <urn:new-only> ?p ?o }") == ""
+    assert json.loads(output.read_text())["boolean"] is True
+
+    # Pre-cutover rollback means starting from the old archive, not opening
+    # the post-write candidate directory with an older binary.
+    run(released, "dataset-restore", backup, rollback)
+    assert quads(released, rollback) == before and quads(released, old) == old_before
+    assert snapshot_tree(backup) == stored
+    assert any("urn:new-only" in row for row in quads(candidate, new))
+    print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--released", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as dest:
+        rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest))
