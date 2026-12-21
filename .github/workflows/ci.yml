@@ -32,6 +32,19 @@ jobs:
           echo "Standard source install carries the exact Unicode data notice"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
           python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
+      - name: Rehearse upgrade from the released v0.13.0 CLI
+        if: runner.os == 'Linux'
+        run: |
+          old="$RUNNER_TEMP/triplebit-v0130"
+          mkdir -p "$old"
+          asset=TripleBit-0.13.0-linux-x86_64.tar.gz
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$asset" -o "$old/$asset"
+          (cd "$old"; echo "cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1  $asset" | sha256sum -c -)
+          tar -xzf "$old/$asset" -C "$old" manifest.json bin/triplebit
+          python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source"] == "81879f045b1be8be6e19e3afdcdc39c49adda829" and m["version"] == "0.13.0"' "$old/manifest.json"
+          python3 tests/candidate_upgrade_rollback.py --released "$old/bin/triplebit" \
+            --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - name: Verify opt-in resident source install and disk-only restart
         run: |
           opt_in="$RUNNER_TEMP/triplebit-resident"
