@@ -93,6 +93,26 @@ def exercise(binary, directory):
             assert actual == want, (fmt, reader)
             result = cli("dataset-query", copy, "-", data=names)
             assert ("<urn:test:empty>" in result) == (fmt == "trig"), (fmt, reader)
+    streamed = directory / "large-reviewed-input"
+    cli("dataset-create", streamed)
+    stream_pin = json.loads(cli("dataset-list", streamed, "--json"))["version"]
+    stream_args = ("--expect-version", stream_pin)
+    # Force the guarded input to roll to disk. A relative subject after
+    # the buffer crosses that limit must still resolve against --base,
+    # not the temporary file's location.
+    prefix = "# " + ("x" * 1024) + "\n"
+    tail = '<late> <urn:test:label> "last" .\n'
+    large = prefix * 1024 + tail
+    stream_preview = json.loads(load(streamed, "turtle", large, *stream_args, "--dry-run").stdout)
+    assert stream_preview["staged_inserted"] == 1
+    stream_confirm = (*stream_args, "--expect-input-id", stream_preview["input_id"])
+    altered = load(streamed, "turtle", large.replace('"last"', '"changed"'), *stream_confirm, check=False)
+    assert altered.returncode == 5 and not altered.stdout
+    assert not cli("dataset-export", streamed, "turtle")
+    load(streamed, "turtle", large, *stream_confirm)
+    assert cli("dataset-export", streamed, "turtle") == (
+        '<https://example.org/base/late> <urn:test:label> "last" .\n')
+    print("Large reviewed input spills its copied bytes and preserves the explicit base IRI")
     assert load(original, "trig", trig + " !", check=False).returncode != 0
     assert dump(original) == expected
     xml = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"

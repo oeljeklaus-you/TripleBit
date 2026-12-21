@@ -1,7 +1,6 @@
 """Import a local RDF graph or dataset document into an existing managed TripleBit dataset."""
 import argparse
 import hashlib
-from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -84,6 +83,13 @@ def parse_document(source, syntax, base):
         if any(graph.identifier != default.identifier for graph in default.store.contexts()):
             raise ValueError("JSON-LD named graphs are not supported by graph import; use TriG or N-Quads")
     else:
+        if isinstance(source, tempfile.SpooledTemporaryFile):
+            # A rolled temporary file has a descriptor as its name, not
+            # a document IRI. Resolve references against the reviewed base.
+            from rdflib.parser import InputSource
+            local = InputSource(system_id=base)
+            local.setByteStream(source)
+            source = local
         default.parse(source=source, format=syntax, publicID=base)
     return default
 
@@ -149,7 +155,7 @@ def write_graph_update(graph, target, graph_name, replace):
     target.write(suffix + "}\n")
 
 
-def import_input_id(data, syntax, base):
+def import_input_digest(syntax, base):
     # Include the parser settings: relative IRIs can resolve to different
     # values even when the document bytes have not changed.
     digest = hashlib.sha256()
@@ -157,8 +163,7 @@ def import_input_id(data, syntax, base):
         encoded = field.encode("utf-8")
         digest.update(len(encoded).to_bytes(8, "big"))
         digest.update(encoded)
-    digest.update(data)
-    return digest.hexdigest()
+    return digest
 
 
 def main():
@@ -201,13 +206,18 @@ def main():
             nonlocal input_id
             if not args.dry_run and args.expect_input_id is None:
                 return parse_document(source, syntax, base)
-            # Read only once. The parser sees the exact bytes that were
-            # compared, not a second open of a replaceable path.
-            data = source.read()
-            input_id = import_input_id(data, syntax, base)
-            if args.expect_input_id is not None and args.expect_input_id != input_id:
-                parser.exit(5, "RDF import input changed; preview the document again\n")
-            return parse_document(BytesIO(data), syntax, base)
+            # Copy once to a private stream: keep input bytes bounded in
+            # RAM while hashing, never reopen the user's mutable path.
+            digest = import_input_digest(syntax, base)
+            with tempfile.SpooledTemporaryFile(max_size=256 * 1024, mode="w+b") as captured:
+                for block in iter(lambda: source.read(64 * 1024), b""):
+                    digest.update(block)
+                    captured.write(block)
+                input_id = digest.hexdigest()
+                if args.expect_input_id is not None and args.expect_input_id != input_id:
+                    parser.exit(5, "RDF import input changed; preview the document again\n")
+                captured.seek(0)
+                return parse_document(captured, syntax, base)
 
         if args.document == "-":
             graph = parse_input(sys.stdin.buffer)

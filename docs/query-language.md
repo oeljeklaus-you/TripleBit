@@ -945,5 +945,6 @@ guard the reviewed bytes, declared syntax and effective base IRI. A changed
 input exits 5 before starting a write; a stale target version exits 4 without
 publication. If relative IRIs are allowed, use the same explicit `--base` in
 both calls when moving a file. The ID is an equality check, not proof of its
-source or an authorization token. The parser still reads the document into
-memory.
+source or an authorization token. Verification copies the input once and
+spills that copy to a private temporary file above 256 KiB; the parser still
+builds its RDF graph in memory.
