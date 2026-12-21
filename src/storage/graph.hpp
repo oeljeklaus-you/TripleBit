@@ -217,6 +217,11 @@ private:
     bool reversed = false, object_order = false;
     Block disk_block_;
     std::optional<std::uint64_t> cached_block_;
+    // One constant-predicate descriptor, scoped like the existing chunk
+    // cache to this cursor and its current immutable graph.
+    Id cached_bucket_predicate_ = 0;
+    std::array<std::uint64_t, 4> cached_bucket_record_{};
+    bool fixed_bucket_pending_ = false;
     std::uint64_t disk_bucket_ = 0, disk_bucket_end_ = 0;
     std::uint64_t disk_post_ = 0, disk_post_end_ = 0;
     bool disk_posting_ = false, disk_incoming_ = false;

@@ -77,10 +77,15 @@ std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
                           QueryProfile::Scan* stats) {
     auto previous_block = std::move(disk_block_);
-    const auto previous_index = graph_ == &graph ? cached_block_ : std::nullopt;
+    const auto same_graph = graph_ == &graph;
+    const auto previous_index = same_graph ? cached_block_ : std::nullopt;
+    const auto previous_predicate = same_graph ? cached_bucket_predicate_ : Id{0};
+    const auto previous_bucket = cached_bucket_record_;
     *this = Cursor{};
     disk_block_ = std::move(previous_block);
     cached_block_ = previous_index;
+    cached_bucket_predicate_ = previous_predicate;
+    if (previous_predicate != 0) cached_bucket_record_ = previous_bucket;
     graph_ = &graph;
     stats_ = stats;
     if (stats_) ++stats_->opens;
@@ -91,9 +96,12 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
         const auto [s, p, o] = terms;
         disk_bucket_end_ = disk.count(Disk::Buckets);
         if (p != 0) {
-            disk_bucket_ = disk.lower(Disk::Buckets, 0, disk_bucket_end_, 0, p);
-            disk_bucket_end_ = disk_bucket_ == disk_bucket_end_ ||
-                disk.record(Disk::Buckets, disk_bucket_)[0] != p ? disk_bucket_ : disk_bucket_ + 1;
+            if (cached_bucket_predicate_ != p) {
+                const auto record = disk.bucket(p);
+                std::copy_n(record.begin(), cached_bucket_record_.size(), cached_bucket_record_.begin());
+                cached_bucket_predicate_ = p;
+            }
+            fixed_bucket_pending_ = cached_bucket_record_[0] != 0;
         } else if (s != 0 || o != 0) {
             const auto outgoing = s == 0 ? std::pair<std::uint64_t, std::uint64_t>{} : disk.postings(false, s);
             const auto incoming = o == 0 ? std::pair<std::uint64_t, std::uint64_t>{} : disk.postings(true, o);
@@ -241,7 +249,11 @@ bool Graph::Cursor::next_disk_bucket() {
     const auto [s, p, o] = filter;
     Disk::Record selected{};
     for (;;) {
-        if (disk_posting_) {
+        if (p != 0) {
+            if (!fixed_bucket_pending_) return false;
+            fixed_bucket_pending_ = false;
+            std::copy(cached_bucket_record_.begin(), cached_bucket_record_.end(), selected.begin());
+        } else if (disk_posting_) {
             if (disk_post_ == disk_post_end_) return false;
             const auto entry = disk.record(disk_incoming_ ? Disk::Incoming : Disk::Outgoing, disk_post_++);
             if (entry[1] == 0 || entry[1] > disk.count(Disk::Terms)) {
