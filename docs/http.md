@@ -22,8 +22,10 @@ or removes a named graph. N-Triples uploads use the native RDF parser and
 are validated before a graph change is submitted. Invalid documents return
 400 and do not change the target graph. Install the
 `rdf` extra to accept Turtle, RDF/XML and JSON-LD as well.
-HEAD returns GET's negotiated headers without a body. Direct graph URLs
-and server-assigned graph IRIs are not supported.
+HEAD returns GET's negotiated headers without a body. Each read resolves
+the graph name and exports only that graph from one catalog snapshot.
+A registered empty graph returns 200; a missing named graph returns 404.
+Direct graph URLs and server-assigned graph IRIs are not supported.
 
 For a managed graph read reviewed against a specific catalog, send the
 version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or
@@ -33,7 +35,8 @@ unrelated graph payloads are not opened. A stale version returns 409
 graph at the reviewed version returns 404. These responses use
 `Cache-Control: no-store`. This is not an HTTP cache validator or a write
 precondition; mutations with the header are rejected. Unpinned requests
-retain the ordinary behavior. A successful pinned response includes a single
+read the catalog current at capture without returning a version header.
+A successful pinned response includes a single
 `X-TripleBit-Dataset-Version` header with the matched version.
 
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected

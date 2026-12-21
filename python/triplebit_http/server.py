@@ -670,11 +670,12 @@ class Endpoint(HTTPServer):
                                   ["turtle", "--graph", graph, "--graph-memory-mib", str(self.memory_mib)],
                                   started)
 
-    def read_graph_at_version(self, graph, version, started):
+    def read_graph_store(self, graph, started, version=None):
         selector = "DEFAULT" if graph is None else graph[1:-1]
-        args = ["turtle", "--graph", selector, "--graph-memory-mib", str(self.memory_mib),
-                "--expect-version", version]
-        return bytes(self._managed_read("dataset-export", args, started, pinned_graph=True))
+        args = ["turtle", "--graph", selector, "--graph-memory-mib", str(self.memory_mib)]
+        if version is not None:
+            args.extend(("--expect-version", version))
+        return bytes(self._managed_read("dataset-export", args, started, graph_store=True))
 
     def query_named_graph(self, graph, body, started):
         # Native admission accepts only ASK/SELECT over one physical Store.
@@ -769,7 +770,7 @@ class Endpoint(HTTPServer):
         args = evidence_args(body, self.evidence_indexes, self.evidence_filters)
         return self._managed_read("dataset-retrieve", args, started, query_id=query_id)
 
-    def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False, *, pinned_graph=False):
+    def _managed_read(self, command, args, started, body=None, query_id=None, report_backend=False, *, graph_store=False):
         deadline = started + self.timeout_ms / 1000
         control = None
         if query_id is not None:
@@ -782,7 +783,7 @@ class Endpoint(HTTPServer):
                 self._queries[query_id] = control
         try:
             return self._engines.submit(self._run_managed_read, command, args, deadline,
-                                        body, control, report_backend, pinned_graph).result()
+                                        body, control, report_backend, graph_store).result()
         finally:
             if control is not None:
                 with self._query_lock:
@@ -790,7 +791,7 @@ class Endpoint(HTTPServer):
                     if control.cancelled:
                         raise Problem(409, "query_cancelled", "query was cancelled")
 
-    def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False, pinned_graph=False):
+    def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False, graph_store=False):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         export = command == "dataset-export"
@@ -798,7 +799,7 @@ class Endpoint(HTTPServer):
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
-        maximum = (GRAPH_STORE_MAX_BYTES if pinned_graph else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -827,7 +828,7 @@ class Endpoint(HTTPServer):
             input_stream = tempfile.TemporaryFile() if body is not None else nullcontext(subprocess.DEVNULL)
             # A restricted read must not preserve or expose native diagnostics,
             # which may include graph identifiers or filesystem information.
-            errors_out = (nullcontext(subprocess.DEVNULL) if (export and not pinned_graph) or bound_query
+            errors_out = (nullcontext(subprocess.DEVNULL) if (export and not graph_store) or bound_query
                           else tempfile.TemporaryFile())
             with input_stream as query, errors_out as errors:
                 if body is not None:
@@ -851,13 +852,13 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
-                                size = 16 if pinned_graph else 1
+                                size = 16 if graph_store else 1
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
                         if code == 0:
                             return (output, "disk") if report_backend else output
-                        if pinned_graph:
+                        if graph_store:
                             if code == 4:
                                 raise Problem(409, "stale_dataset", "dataset changed; refresh the graph catalog")
                             errors.seek(0)
@@ -1243,7 +1244,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(parameters) != 1 or parameters[0][0] != "graph" or not parameters[0][1]:
             raise Problem(400, "graph_target", "expected exactly one default or graph parameter")
         iri = parameters[0][1]
-        if not urlsplit(iri).scheme or any(character.isspace() or character in '<>"{}|^`\\' for character in iri):
+        if not urlsplit(iri).scheme or any(
+            character.isspace() or ord(character) < 32 or ord(character) == 127
+            or character in '<>"{}|^`\\' for character in iri
+        ):
             raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
         return "<" + iri + ">"
 
@@ -1292,15 +1296,10 @@ class Handler(BaseHTTPRequestHandler):
         _, body = self.engine(False, query.encode())
         return len(body.splitlines()) > 1
 
-    def graph_get(self, graph, *, head_only=False, version=None, started=None):
-        if version is None:
-            if not self.graph_exists(graph):
-                raise Problem(404, "graph_not_found", "named graph does not exist")
-            pattern = "?s ?p ?o" if graph is None else f"GRAPH {graph} {{ ?s ?p ?o }}"
-            _, body = self.engine(False, f"CONSTRUCT {{ ?s ?p ?o }} WHERE {{ {pattern} }}".encode())
-        else:
-            # The same native catalog pin covers existence and RDF for this read.
-            body = self.server.read_graph_at_version(graph, version, started)
+    def graph_get(self, graph, *, started, head_only=False, version=None):
+        # Check graph existence and export from the same native catalog view,
+        # even when the caller does not require an exact catalog version.
+        body = self.server.read_graph_store(graph, started, version)
         accept = ",".join(self.headers.get_all("Accept") or [])
         offers = ("text/turtle", "application/n-triples")
         if find_spec("rdflib") is not None:

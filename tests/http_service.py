@@ -2302,6 +2302,14 @@ def pinned_graph_store(binary, directory):
                 expected = b'<urn:only> <urn:p> "selected" .\n'
                 assert response.read() == expected and response.headers["Cache-Control"] == "no-store"
                 assert response.headers.get_all("X-TripleBit-Dataset-Version") == [reviewed]
+            # Ordinary Graph Store reads must also avoid every unrelated graph.
+            assert client.get_graph("urn:graph:pin%2F+&北京") == expected.decode("utf-8")
+            assert client.get_graph("urn:graph:empty") == ""
+            expect_error(lambda: client.get_graph("urn:graph:missing"), 404, "graph_not_found")
+            with urlopen(Request(url + "/v1/data?" + name, method="HEAD",
+                                 headers={"Accept": "application/n-triples"}), timeout=10) as response:
+                assert int(response.headers["Content-Length"]) == len(expected) and not response.read()
+                assert response.headers.get_all("X-TripleBit-Dataset-Version") is None
             assert client.get_graph("urn:graph:pin%2F+&北京", version=reviewed) == expected.decode("utf-8")
             assert client.get_graph("urn:graph:empty", version=reviewed) == ""
             with request(url, "HEAD", name, reviewed) as response:
@@ -2324,7 +2332,14 @@ def pinned_graph_store(binary, directory):
         expect_error(lambda: client.get_graph("urn:graph:pin%2F+&北京", version=reviewed), 409, "stale_dataset")
         expect_error(lambda: client.get_graph("urn:graph:pin%2F+&北京", version=current), 404, "graph_not_found")
         error(url, "GET", name, current, 404, "graph_not_found")
-    print("Graph Store pins GET and HEAD to one catalog without opening unrelated graphs")
+        expect_error(lambda: client.get_graph("urn:graph:pin%2F+&北京"), 404, "graph_not_found")
+        try:
+            with urlopen(Request(url + "/v1/data?" + name, method="HEAD"), timeout=10):
+                raise AssertionError("deleted graph unexpectedly returned successful HEAD")
+        except HTTPError as response:
+            with response:
+                assert response.code == 404 and not response.read()
+    print("Graph Store reads GET and HEAD from one catalog with or without a version precondition")
 
 
 def graph_store(binary, directory):
