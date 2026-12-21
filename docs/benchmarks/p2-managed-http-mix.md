@@ -190,6 +190,15 @@ overlap as a matched-load latency comparison. The six-second CTest smoke
 checks both checkpoints, the known interruption and exact recovered RDF;
 it does not require overlap at that tiny scale or enforce a timing SLA.
 
+For a write-priority trial, add `--yield-checkpoints`. This changes only
+the scheduled full checkpoints, not the separately interrupted checkpoint
+control. The report distinguishes published checkpoints from intentional
+write-admission deferrals. On exit 75 it requires zero compacted graphs and
+no locked rebuild. A deferred event is valid correctness evidence, but
+cannot stand in for completed checkpoint work in a latency comparison.
+Use `comparable_published_checkpoint_windows` in addition to checking
+matched traffic before interpreting the measured latencies.
+
 ### Observed sustained-run result
 
 Two opposite orders on one AMD EPYC 7763 logical CPU and ext4 used the

@@ -34,6 +34,45 @@ def exact_quads(binary, dataset, rows):
     return {"quads": len(observed), "sorted_rdf_sha256": digest_quads(observed)}
 
 
+def checkpoint_event(binary, db, yield_to_writes):
+    if not yield_to_writes:
+        actual = json.loads(native(binary, "dataset-checkpoint", db, "--memory-mib", "64", "--timing"))
+    else:
+        proc = subprocess.run(
+            [binary, "dataset-checkpoint", db, "--memory-mib", "64", "--timing", "--yield-to-writes"],
+            capture_output=True, timeout=45)
+        if proc.returncode not in (0, 75):
+            raise RuntimeError(f"yielding checkpoint failed: {proc.returncode}, {proc.stderr!r}")
+        actual = json.loads(proc.stdout)
+        if type(actual.get("deferred")) is not bool or actual["deferred"] != (proc.returncode == 75):
+            raise AssertionError("checkpoint deferral report does not match the exit status")
+        if actual["deferred"]:
+            if actual["compacted_graphs"] != 0 or any(a["locked_rebuild"] for a in actual["attempts"]):
+                raise AssertionError("deferred checkpoint reported publication or a locked rebuild")
+            return actual
+    if actual["compacted_graphs"] != 1:
+        raise AssertionError("checkpoint must compact exactly the written graph")
+    return actual
+
+
+def check_yield_probe(binary, root):
+    import fcntl
+
+    db = root / "yield-admission-probe"
+    native(binary, "dataset-create", db)
+    native(binary, "dataset-update", db, "-", data=b"INSERT DATA { <urn:p> <urn:has> <urn:o> }")
+    original = (db / "HEAD").read_bytes()
+    with (db / "WRITERS").open("rb") as gate:
+        fcntl.flock(gate, fcntl.LOCK_SH)
+        deferred = checkpoint_event(binary, db, True)
+        if not deferred["deferred"] or (db / "HEAD").read_bytes() != original:
+            raise AssertionError("report must distinguish an actual unpublished deferral")
+    published = checkpoint_event(binary, db, True)
+    if published["deferred"] or (db / "HEAD").read_bytes() == original:
+        raise AssertionError("released admission must permit publication")
+    return {"deferred_while_busy": True, "published_when_released": True}
+
+
 def run_profile(binary, helper, root, name, options):
     db = root / name
     points = [point(i) for i in range(options.items)]
@@ -49,10 +88,7 @@ def run_profile(binary, helper, root, name, options):
         raise AssertionError("fixture must begin with no WAL")
 
     def checkpoint():
-        actual = json.loads(native(binary, "dataset-checkpoint", db, "--memory-mib", "64", "--timing"))
-        if actual["compacted_graphs"] != 1:
-            raise AssertionError("checkpoint must compact exactly the written graph")
-        return actual
+        return checkpoint_event(binary, db, options.yield_checkpoints)
 
     def interrupt():
         child = subprocess.run([helper, "--interrupt-maintenance-fixture", db], capture_output=True,
@@ -109,6 +145,8 @@ def main():
     parser.add_argument("--reads-per-client-second", type=int, default=12)
     parser.add_argument("--writes-per-second", type=int, default=8)
     parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--yield-checkpoints", action="store_true",
+                        help="let scheduled full checkpoints defer; the interrupted control stays unchanged")
     parser.add_argument("--smoke", action="store_true", help="short correctness only, not latency evidence")
     options = parser.parse_args()
     options.batch, options.readers, options.workers, options.queue = 8, 3, 4, 16
@@ -132,6 +170,7 @@ def main():
             if (denied.returncode != 1 or denied.stdout or list(foreign.iterdir()) or
                     "requires an isolated maintenance fixture" not in denied.stderr):
                 raise AssertionError("test-only interruption must refuse unrelated databases")
+        probe = check_yield_probe(binary, root) if options.smoke and options.yield_checkpoints else None
         profiles = {name: run_profile(binary, helper, root, name, options) for name in order}
     base, maintenance = profiles["control"], profiles["maintenance"]
     mixed_a, mixed_b = base["mixed"], maintenance["mixed"]
@@ -145,19 +184,28 @@ def main():
                     w["write"]["offered"] == w["write"]["commits"] for w in (mixed_a, mixed_b))
     same_receipts = mixed_a["write"]["acknowledged_epochs"] == mixed_b["write"]["acknowledged_epochs"]
     covered = all(w["observed_read_and_write_overlap"] for w in windows)
+    completed = [w for w in windows if w["kind"] == "checkpoint"]
+    deferred_count = sum(w["timing"].get("deferred", False) for w in completed)
+    all_checkpoints_published = deferred_count == 0
     same_rdf = base["recovered"]["sorted_rdf_sha256"] == maintenance["recovered"]["sorted_rdf_sha256"]
     # WAL depth is expected to differ: changed maintenance is the comparison.
     report = dict(format="triplebit-managed-maintenance-v1", smoke=options.smoke, profile_order=order,
                   scope="isolated_single_host_synthetic_loopback", seconds_per_window=options.seconds,
                   static_points=options.items, write_mode="bounded_managed_data",
                   workers=options.workers, readers=options.readers, batch=options.batch,
+                  checkpoint_policy="yield_to_writes" if options.yield_checkpoints else "ensure_progress",
+                  published_checkpoints=len(completed) - deferred_count,
+                  deferred_checkpoints=deferred_count, yield_admission_probe=probe,
                   platform=platform.platform(), hash_algorithm="sha256_sorted_nquads",
                   binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   helper_sha256=hashlib.sha256(helper.read_bytes()).hexdigest(),
                   compared=dict(same_offered=same_offered, all_offered_completed=no_losses,
                                 same_durable_receipts=same_receipts, same_reopened_rdf=same_rdf,
                                 all_maintenance_overlap_observed=covered,
-                                matched_load=no_losses and same_receipts and same_rdf and covered),
+                                all_scheduled_checkpoints_published=all_checkpoints_published,
+                                matched_load=no_losses and same_receipts and same_rdf and covered,
+                                comparable_published_checkpoint_windows=(
+                                    no_losses and same_receipts and same_rdf and covered and all_checkpoints_published)),
                   profiles=profiles)
     print(json.dumps(report, sort_keys=True))
 
