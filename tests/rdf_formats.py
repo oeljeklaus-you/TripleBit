@@ -113,6 +113,33 @@ def exercise(binary, directory):
     assert cli("dataset-export", streamed, "turtle") == (
         '<https://example.org/base/late> <urn:test:label> "last" .\n')
     print("Large reviewed input spills its copied bytes and preserves the explicit base IRI")
+    import resource
+    import signal
+
+    def file_capacity():
+        # Limit only this disposable importer, not the host filesystem.
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (32 * 1024, 32 * 1024))
+
+    limited = directory / "limited-reviewed-input"
+    scratch = directory / "limited-import-scratch"
+    scratch.mkdir()
+    cli("dataset-create", limited)
+    limit_pin = json.loads(cli("dataset-list", limited, "--json"))["version"]
+    original_files = {p.name: p.read_bytes() for p in limited.iterdir() if p.is_file()}
+    limit_flags = ("--expect-version", limit_pin)
+    reviewed = json.loads(load(limited, "turtle", large, *limit_flags, "--dry-run").stdout)
+    args = [sys.executable, "-m", "triplebit_http.rdf_import", limited, "turtle", "-", "--binary", binary,
+            "--base", "https://example.org/base/", *limit_flags, "--expect-input-id", reviewed["input_id"]]
+    bounded = subprocess.run(args, env={**env, "TMPDIR": str(scratch)}, input=large, text=True,
+                             capture_output=True, timeout=20, preexec_fn=file_capacity)
+    assert bounded.returncode == 1 and not bounded.stdout and "File too large" in bounded.stderr, bounded
+    assert {p.name: p.read_bytes() for p in limited.iterdir() if p.is_file()} == original_files
+    assert len(list(scratch.iterdir())) == 0 and not cli("dataset-export", limited, "turtle")
+    assert not load(limited, "turtle", large, *limit_flags, "--expect-input-id", reviewed["input_id"]).returncode
+    assert cli("dataset-export", limited, "turtle") == (
+        '<https://example.org/base/late> <urn:test:label> "last" .\n')
+    print("RDF import scratch file exhaustion leaves the destination unchanged and permits re-confirmation")
     assert load(original, "trig", trig + " !", check=False).returncode != 0
     assert dump(original) == expected
     xml = """<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"

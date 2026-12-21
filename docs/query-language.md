@@ -948,3 +948,6 @@ both calls when moving a file. The ID is an equality check, not proof of its
 source or an authorization token. Verification copies the input once and
 spills that copy to a private temporary file above 256 KiB; the parser still
 builds its RDF graph in memory.
+If temporary storage cannot hold the copy, the importer fails before
+opening a destination transaction. After freeing scratch space, review
+the error and confirm again using the same input ID and target version.
