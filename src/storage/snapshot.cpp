@@ -4006,9 +4006,21 @@ DatasetStore::CheckpointResult DatasetStore::checkpoint_with_policy(
     return result;
 }
 
+DatasetStore::CheckpointTiming DatasetStore::checkpoint_at(
+    const std::filesystem::path& directory, std::string_view expected_version, std::size_t graph_workspace,
+    const std::function<void(const CheckpointProgress&)>& observer) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty checkpoint catalog version");
+    CheckpointTiming timing;
+    const auto start = detail::CheckpointClock::now();
+    timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer, &timing, nullptr, expected_version);
+    timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return timing;
+}
+
 std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                           const std::function<void(const CheckpointProgress&)>& observer,
-                                          CheckpointTiming* timing, bool* defer_on_conflict) {
+                                          CheckpointTiming* timing, bool* defer_on_conflict,
+                                          std::optional<std::string_view> expected_version) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -4024,6 +4036,10 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     }
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
+    const auto require_expected = [&](std::string_view version) {
+        if (expected_version && version != *expected_version)
+            throw StaleDatasetVersion("dataset changed; choose a current version for checkpoint");
+    };
     bool oversized_tail = false;
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
         oversized_tail = false;
@@ -4063,10 +4079,15 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         const detail::DatasetReaderLock reader(root);
         const auto captured = detail::read_pinned_dataset(root, reader);
         if (stats) stats->catalog_pin_ns = elapsed(pin_start);
+        require_expected(captured.id);
         const auto changed = static_cast<std::size_t>(std::count_if(captured.graphs.begin(), captured.graphs.end(),
             [](const auto& item) { return !item.second.segments.empty(); }));
         notify(Phase::Started, 0, changed);
         if (changed == 0) {
+            if (expected_version) {
+                if (!exclusive) acquire();
+                require_expected(detail::read_pinned_dataset(root, reader).id);
+            }
             notify(Phase::Complete, 0, 0);
             return 0;
         }
@@ -4108,6 +4129,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         }
         const auto check_start = now();
         auto current = detail::read_pinned_dataset(root, reader);
+        require_expected(current.id);
         // Only bounded appends to the exact captured component chain can
         // survive compaction. All other changes retain the locked fallback.
         constexpr std::size_t group_after_segments = 32;

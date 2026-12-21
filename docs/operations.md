@@ -385,9 +385,11 @@ If the catalog cannot be checked or has fewer than 100 free slots, the launcher
 exits without listening. An exact match starts normally. This check is opt-in,
 read-only, and runs only at startup. It does not reserve slots or prevent
 another process from using them. Runtime receipt limits still apply; use the
-ordinary launcher without this flag for recovery work that only replays old IDs.
-Run `triplebit dataset-write-receipts data/restored-dataset` to inspect the
-current catalog separately.
+ordinary launcher without this flag can replay old IDs, but it also accepts
+new IDs while space remains. To look up an old ID without starting a writer,
+run `triplebit dataset-write-receipt data/restored-dataset <request-id>`.
+Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
+separately.
 
 #### Verify the restored catalog from its receipt
 
@@ -665,6 +667,25 @@ Retry after writes quiet down, or use the default command during a maintenance
 window if progress is required. Deferral can recur under sustained load.
 The mode does not set a deadline or make normal publication lock acquisition
 nonblocking, and it is not used together with `--wal-only`.
+
+### Restrict a full checkpoint to one catalog version
+
+Use an inspected catalog version when maintenance must not publish against
+a later database state:
+
+```sh
+bin/triplebit dataset-verify data/managed --with-version
+bin/triplebit dataset-checkpoint data/managed --expect-version "$version" --memory-mib 64
+```
+
+Set `version` to the version from the verification output. The full checkpoint
+checks it before staging and again under its publication lock. A newer catalog
+causes exit status **4**, with no success output or replacement catalog.
+This mode does not merge in a newer WAL tail or retry against a newer version.
+A matching no-op leaves the catalog unchanged; a matching checkpoint that
+compacts WAL publishes a fresh version without changing RDF. Omit the option
+for the usual concurrent checkpoint behavior. It is not accepted with
+`--wal-only`.
 
 ### Compact managed WAL without rewriting base snapshots
 

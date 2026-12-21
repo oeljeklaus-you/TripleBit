@@ -847,6 +847,11 @@ public:
     static CheckpointResult checkpoint_with_policy(
         const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
         const std::function<void(const CheckpointProgress&)>& observer = {});
+    // Only compact the expected managed catalog. Check before staging and
+    // under the publication lock; do not rebase or retry on a stale catalog.
+    static CheckpointTiming checkpoint_at(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        std::size_t graph_workspace = 0, const std::function<void(const CheckpointProgress&)>& observer = {});
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
@@ -875,7 +880,8 @@ public:
 private:
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
-                                       CheckpointTiming* timing, bool* defer_on_conflict);
+                                       CheckpointTiming* timing, bool* defer_on_conflict,
+                                       std::optional<std::string_view> expected_version = {});
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,

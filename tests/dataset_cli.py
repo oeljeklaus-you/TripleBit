@@ -995,6 +995,48 @@ def shacl_language_rules(binary, root):
     print("SHACL CLI language reports agree in eager/disk modes and enforce the guarded byte budget")
 
 
+def versioned_checkpoint(binary, root):
+    def call(command, *args, body=None, code=0):
+        result = subprocess.run([binary, command, root, *args], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        return result
+
+    def version():
+        return json.loads(call("dataset-list", "--json").stdout)["version"]
+
+    call("dataset-create")
+    before = version()
+    call("dataset-update", "-", body="INSERT DATA { <urn:s> <urn:p> <urn:v> }")
+    expected = version()
+    head = (root / "HEAD").read_bytes()
+    exported = call("dataset-export", "nquads").stdout
+    graph = next(root.glob("*.tb"))
+    moved = graph.with_suffix(".displaced")
+    graph.rename(moved)
+    try:
+        stale = call("dataset-checkpoint", "--expect-version", before, "--timing", code=4)
+        assert not stale.stdout and "current version for checkpoint" in stale.stderr
+    finally:
+        moved.rename(graph)
+    for flags in (("--expect-version",), ("--expect-version", ""),
+                  ("--expect-version", expected, "--expect-version", expected),
+                  ("--wal-only", "--expect-version", expected)):
+        assert not call("dataset-checkpoint", *flags, code=1).stdout
+    assert (root / "HEAD").read_bytes() == head
+    out = call("dataset-checkpoint", "--memory-mib", "1", "--expect-version", expected,
+               "--no-locked-rebuild", "--timing")
+    timing = json.loads(out.stdout)
+    assert timing["compacted_graphs"] == 1 and timing["deferred"] is False, timing
+    current = version()
+    assert current != expected and call("dataset-export", "nquads").stdout == exported
+    head = (root / "HEAD").read_bytes()
+    assert not call("dataset-checkpoint", "--expect-version", expected, code=4).stdout
+    assert call("dataset-checkpoint", "--expect-version", current).stdout == "checkpointed\t0 graphs\n"
+    assert (root / "HEAD").read_bytes() == head
+    print("Version-pinned checkpoints reject stale catalogs, preserve RDF, and leave no-op HEAD unchanged")
+
+
 def versioned_backup(binary, root):
     root.mkdir()
     data, archive, receipt_archive, restored = (root / name for name in ("data", "archive", "receipt", "restored"))
@@ -3163,6 +3205,7 @@ if __name__ == "__main__":
         shacl_optional_path(binary, Path(temp) / "optional-path")
         shacl_star_path(binary, Path(temp) / "star-path")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
+        versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

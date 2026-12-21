@@ -3010,6 +3010,59 @@ void managed_dataset_checkpoint() {
     }
 }
 
+void managed_checkpoint_rejects_a_stale_version_at_publication() {
+    using namespace triplebit;
+    using namespace std::chrono_literals;
+    using Phase = DatasetStore::CheckpointProgress::Phase;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    DatasetStore::create(root, Dataset(Store{}));
+    const auto append = [&](const char* line) {
+        auto tx = DatasetStore::begin_graph_edits(root);
+        std::istringstream body(line);
+        tx.apply("", body, Store::Edit::Insert);
+        return tx.commit().inserted;
+    };
+    require(append("<urn:first> <urn:p> <urn:v> .") == 1, "checkpoint starts with WAL");
+    const auto expected = DatasetStore::verify_versioned(root).version;
+    std::promise<void> staged, release;
+    auto stage_ready = staged.get_future();
+    auto resume = release.get_future();
+    auto maintenance = std::async(std::launch::async, [&] {
+        try {
+            DatasetStore::checkpoint_at(root, expected, 1024 * 1024, [&](const auto& event) {
+                if (event.phase == Phase::GraphStaged) {
+                    staged.set_value();
+                    resume.wait();
+                }
+            });
+        } catch (const StaleDatasetVersion&) {
+            return true;
+        }
+        return false;
+    });
+    const bool reached_stage = stage_ready.wait_for(10s) == std::future_status::ready;
+    if (!reached_stage) {
+        release.set_value();
+        (void)maintenance.get();
+        require(false, "version-pinned checkpoint must reach optimistic staging");
+        return;
+    }
+    auto writer = std::async(std::launch::async, [&] {
+        if (append("<urn:later> <urn:p> <urn:v> .") != 1) throw std::runtime_error("writer did not append");
+        return read(root / "HEAD");
+    });
+    const bool committed_before_release = writer.wait_for(10s) == std::future_status::ready;
+    release.set_value();
+    const auto committed_head = writer.get();
+    require(maintenance.get() && committed_before_release && read(root / "HEAD") == committed_head,
+            "a concurrent append must make the strict checkpoint stale without replacing HEAD");
+    const auto current = DatasetStore::verify_versioned(root).version;
+    require(current != expected && DatasetStore::checkpoint_at(root, current).compacted_graphs == 1 &&
+            DatasetStore::open(root).ask(parse("ASK { <urn:first> <urn:p> <urn:v> . <urn:later> <urn:p> <urn:v> }")),
+            "a retry with a fresh version must preserve both committed writes");
+}
+
 void managed_checkpoint_allows_concurrent_commits() {
     using namespace triplebit;
     using Phase = DatasetStore::CheckpointProgress::Phase;
@@ -6273,6 +6326,7 @@ int main(int argc, char** argv) {
         managed_shared_blanks();
         managed_variable_write_graphs();
         managed_dataset_checkpoint();
+        managed_checkpoint_rejects_a_stale_version_at_publication();
         managed_checkpoint_allows_concurrent_commits();
         managed_checkpoint_rebound_tail_recovers();
         managed_replay_cache_colliding_terms();
