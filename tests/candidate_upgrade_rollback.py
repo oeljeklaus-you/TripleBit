@@ -6,10 +6,10 @@ import subprocess
 import tempfile
 
 
-def run(binary, *args, data=None, status=0):
+def run(binary, *args, data=None, status=0, report=False):
     result = subprocess.run([binary, *args], input=data, capture_output=True, text=True, timeout=30)
     assert result.returncode == status, (args, result.returncode, result.stderr)
-    if status:
+    if status and not report:
         assert not result.stdout, result.stdout
     return result.stdout
 
@@ -24,6 +24,13 @@ def version(binary, path):
 
 def snapshot_tree(path):
     return {item.name: item.read_bytes() for item in path.iterdir() if item.is_file()}
+
+
+def compare_graph(binary, archive, restored, archive_id, pin, graph, *flags, status=0):
+    return run(binary, "dataset-backup-compare-graph", archive, restored,
+               "--expect-archive-id", archive_id, "--expect-version", pin,
+               "--graph", graph, "--graph-memory-mib", "1", *flags,
+               status=status, report=status == 1)
 
 
 def rehearse(released, candidate, root, *, check_expanded_quota=False):
@@ -64,14 +71,55 @@ def rehearse(released, candidate, root, *, check_expanded_quota=False):
     assert receipt["archive_id"] == archive_id and restored != reviewed
     assert version(candidate, new) == restored and quads(candidate, new) == before
     assert "urn:rehearsal:empty" in json.loads(run(candidate, "dataset-list", new, "--json"))["graphs"]
+    counts = ("dataset-backup-compare-counts", backup, new, "--expect-archive-id", archive_id,
+              "--expect-version", restored, "--graph-memory-mib", "1")
+    assert json.loads(run(candidate, *counts)) == {
+        "status": "match", "check": "graph_triple_counts", "archive_id": archive_id,
+        "dataset_version": restored, "differences": []}
+    for graph, name in (("DEFAULT", None), ("<urn:rehearsal:empty>", "urn:rehearsal:empty"),
+                        (urn, "urn:rehearsal:named")):
+        assert json.loads(compare_graph(candidate, backup, new, archive_id, restored, graph)) == {
+            "status": "match", "check": "ground_rdf_triples", "archive_id": archive_id,
+            "dataset_version": restored, "scope": "single_graph", "graph": name,
+            "archive_only": 0, "dataset_only": 0}
+
+    # Negative control in a separate restore: same graph names and counts,
+    # but one term differs. An old copy of this branch's pin must also fail.
+    drift = root / "drift"
+    run(candidate, "dataset-restore", backup, drift, "--expect-archive-id", archive_id)
+    drift_before = version(candidate, drift)
+    run(candidate, "dataset-update", drift, "-", "--expect-version", drift_before,
+        data=f'''DELETE DATA {{ GRAPH {urn} {{ <urn:wal> <urn:p> "from WAL" }} }};
+                  INSERT DATA {{ GRAPH {urn} {{ <urn:wal> <urn:p> "changed" }} }}''')
+    drift_after = version(candidate, drift)
+    assert not compare_graph(candidate, backup, drift, archive_id, drift_before, urn, status=4)
+    assert json.loads(run(candidate, "dataset-backup-compare-counts", backup, drift,
+                          "--expect-archive-id", archive_id, "--expect-version", drift_after))["status"] == "match"
+    difference = json.loads(compare_graph(candidate, backup, drift, archive_id, drift_after,
+                                          urn, "--sample-limit", "1", status=1))
+    assert difference["dataset_version"] == drift_after and difference["archive_id"] == archive_id
+    assert difference["status"] == "mismatch" and difference["archive_only"] == difference["dataset_only"] == 1
+    assert difference["samples"] == {
+        "archive_only": {"truncated": False, "triples": [["<urn:wal>", "<urn:p>", '"from WAL"']]},
+        "dataset_only": {"truncated": False, "triples": [["<urn:wal>", "<urn:p>", '"changed"']]}}
+    assert version(candidate, new) == restored and snapshot_tree(backup) == stored
+    print("Released archive recovery gate rejects same-count RDF drift and stale pins")
+
     body = 'INSERT DATA { <urn:new-only> <urn:p> "candidate write" }'
     prior = snapshot_tree(new)
     preview = json.loads(run(candidate, "dataset-update", new, "-", "--expect-version", restored,
                              "--dry-run", data=body))
     assert preview["staged_inserted"] == 1 and snapshot_tree(new) == prior
     run(candidate, "dataset-update", new, "-", "--expect-version", restored, data=body)
+    assert not compare_graph(candidate, backup, new, archive_id, restored, "DEFAULT", status=4)
+    current = version(candidate, new)
+    assert current != restored
+    first_write = json.loads(compare_graph(candidate, backup, new, archive_id, current, "DEFAULT", status=1))
+    assert first_write["status"] == "mismatch" and first_write["archive_only"] == 0
+    assert first_write["dataset_only"] == 1 and "samples" not in first_write
+    assert json.loads(compare_graph(candidate, backup, new, archive_id, current, urn))["status"] == "match"
     output = root / "review.json"
-    assert run(candidate, "dataset-query", new, "-", "--expect-version", version(candidate, new),
+    assert run(candidate, "dataset-query", new, "-", "--expect-version", current,
                "--format", "json", "--output", output, data="ASK { <urn:new-only> ?p ?o }") == ""
     assert json.loads(output.read_text())["boolean"] is True
 

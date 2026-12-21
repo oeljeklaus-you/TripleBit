@@ -358,8 +358,11 @@ python3 tests/candidate_upgrade_rollback.py \
 
 The script creates its own temporary catalogs. It checks the old binary's
 checkpoint and WAL with the candidate, queries and checks capacity on the
-old backup, verifies all restored RDF, then previews and commits a new
-candidate write. A separately restored catalog opened by the old binary
+old backup, and verifies the restored fixture's complete graph inventory
+and RDF term sets before previewing and committing a new candidate write.
+An independent negative control changes one named-graph term without
+changing the counts: count comparison still passes but the pinned RDF
+check fails and pin reuse is rejected. A separately restored catalog opened by the old binary
 must match the original backup, without either the later old-source write
 or the candidate write. This rehearses a rollback **before cutover**. It
 does not authorize switching production, opening candidate-written files
