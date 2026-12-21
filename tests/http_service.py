@@ -1777,6 +1777,85 @@ def managed_read_deadline(binary, directory):
     print("Managed eager and disk HTTP deadlines cover the reader pin and preserve fresh reads")
 
 
+def managed_checkpoint_plan_http(binary, directory):
+    from triplebit_http.auth import AuthPolicy
+
+    base = directory / "checkpoint-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=b"CREATE GRAPH <urn:hot>; INSERT DATA { <urn:s> <urn:p> <urn:o> . GRAPH <urn:hot> { <urn:a> <urn:p> <urn:o> } }",
+                   check=True)
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=b"INSERT DATA { GRAPH <urn:hot> { <urn:b> <urn:p> <urn:o> } }", check=True)
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=b"INSERT DATA { GRAPH <urn:hot> { <urn:c> <urn:p> <urn:o> } }", check=True)
+    version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    head = (base / "HEAD").read_bytes()
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor")}
+    auth = directory / "checkpoint-http-auth.json"
+    auth.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in tokens.items()]}))
+    auth.chmod(0o600)
+    route = "/v1/maintenance/checkpoint"
+
+    def request(url, target=route, role="operator", method="GET", body=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            c.request(method, target, body, {} if role is None else {"Authorization": "Bearer " + tokens[role]})
+            response = c.getresponse()
+            return response.status, response.getheader("Cache-Control"), json.loads(response.read())
+        finally:
+            c.close()
+
+    with serving(binary, base, False, dataset=True) as url:
+        assert request(url, role=None)[0] == 404
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(auth), timeout_ms=500)
+    with serving(binary, base, False, **opts) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[0] == 400
+        for query in ("mode=execute", "mode=wal&min_wal_segments=1", "mode=wal&mode=wal",
+                      "graph=relative", "unknown=1", "version=bad", "min_wal_segments=2147483648"):
+            assert request(url, route + "?" + query)[0] == 400
+        assert request(url, route + "?version=" + stale)[0] == 409
+        assert request(url, route + "?graph=urn%3Amissing")[0] == 404
+        ok = {"scope": "wal_compaction_plan", "version": version, "min_wal_segments": 2,
+              "eligible_graphs": [{"graph": "urn:hot", "wal_segments": 2}], "skipped_graphs": 1,
+              "eligible_graph_limit": 32, "graph_limit_exceeded": False}
+        got = request(url, route + "?mode=wal&version=" + version)
+        assert got == (200, "no-store", ok), got
+        assert request(url, route + "?graph=DEFAULT")[2] == {
+            "scope": "checkpoint_plan", "version": version, "min_wal_segments": 1,
+            "eligible_graphs": [{"graph": None, "wal_segments": 1}], "skipped_graphs": 0,
+        }
+
+        files = [*base.glob("graph-*.tb"), *base.glob("delta-*.txn")]
+        assert files
+        for file in files:
+            file.rename(file.with_suffix(file.suffix + ".held"))
+        try:
+            before = sorted(p.name for p in base.iterdir())
+            assert request(url, route + "?mode=wal") == (200, "no-store", ok)
+            assert sorted(p.name for p in base.iterdir()) == before
+        finally:
+            for file in files:
+                file.with_suffix(file.suffix + ".held").rename(file)
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert request(url, route + "?mode=wal")[::2] == (
+                504, {"code": "timeout", "message": "checkpoint preview exceeded its time budget"},
+            )
+        assert request(url, route + "?mode=wal") == (200, "no-store", ok)
+    with serving(binary, base, False, **opts, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        assert request(url)[0] == 404
+    assert (base / "HEAD").read_bytes() == head
+    print("Operator HTTP checkpoint preview is read-only, versioned and bounded")
+
+
 def fixed_catalog_readiness(binary, directory):
     from triplebit_http import Client, DatasetReadiness
     from triplebit_http.auth import AuthPolicy
@@ -3086,7 +3165,7 @@ def api_graph_scoped_export(binary, root):
             request(url, 503, key="absent", error_code="graph_unavailable")
             request(url, 413, key="large", error_code="result_too_large")
             for route in ("/v1/sparql", "/v1/graphs", "/v1/neighborhood", "/v1/data?default",
-                          "/v1/ready", "/v1/metrics", "/workbench", GRAPH_EXPORT_ROUTE + "?",
+                          "/v1/ready", "/v1/metrics", "/v1/maintenance/checkpoint", "/workbench", GRAPH_EXPORT_ROUTE + "?",
                           GRAPH_EXPORT_ROUTE + "?graph=urn%3Ascope-fixture%3Abeta"):
                 request(url, 403, key="alpha", target=route, error_code="forbidden")
             for method in ("HEAD", "POST", "PUT", "DELETE"):
@@ -4509,6 +4588,7 @@ if __name__ == "__main__":
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))
         sdk_evidence_response_bound()
+        managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

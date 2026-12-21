@@ -148,6 +148,7 @@ def scoped_protocol_frame(selectors, body):
 
 
 GRAPH_CATALOG_ROUTE = "/v1/graphs"
+CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -187,6 +188,44 @@ def graph_catalog_args(query):
     if int(offset) and version is None:
         invalid("offset requires a dataset version")
     args = ["--json", "--limit", limit, "--offset", offset]
+    if version is not None:
+        args.extend(("--expect-version", version))
+    return args
+
+
+def checkpoint_plan_args(query):
+    def invalid():
+        raise Problem(400, "checkpoint_plan_parameters", "invalid checkpoint preview parameters")
+
+    try:
+        if len(query) > 8192 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True,
+                          errors="strict", max_num_fields=4)
+    except ValueError:
+        invalid()
+    options = dict(pairs)
+    if (len(options) != len(pairs) or options.keys() - {"mode", "min_wal_segments", "graph", "version"}
+            or not all(options.values())):
+        invalid()
+    mode = options.get("mode", "full")
+    if mode not in ("full", "wal"):
+        invalid()
+    minimum = options.get("min_wal_segments")
+    if minimum is not None and (not re.fullmatch(r"[0-9]{1,10}", minimum)
+            or not (2 if mode == "wal" else 1) <= int(minimum) <= 2147483647):
+        invalid()
+    graph, version = options.get("graph"), options.get("version")
+    if graph is not None and graph != "DEFAULT" and not valid_export_graph_iri(graph):
+        invalid()
+    if version is not None and not _VERSION.fullmatch(version):
+        invalid()
+    args = ["--wal-only"] if mode == "wal" else []
+    args.append("--dry-run")
+    if minimum is not None:
+        args.extend(("--min-wal-segments", minimum))
+    if graph is not None:
+        args.extend(("--graph", graph if graph == "DEFAULT" else "<" + graph + ">"))
     if version is not None:
         args.extend(("--expect-version", version))
     return args
@@ -794,10 +833,12 @@ class Endpoint(HTTPServer):
     def _run_managed_read(self, command, args, deadline, body, control=None, report_backend=False, graph_store=False):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
+        checkpoint_plan = command == "dataset-checkpoint"
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
+                     "dataset-checkpoint": "checkpoint preview",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         maximum = (GRAPH_STORE_MAX_BYTES if graph_store else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
@@ -879,6 +920,8 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_evidence", "evidence indexes do not match the committed dataset")
                         if code == 4 and catalog:
                             raise Problem(409, "stale_dataset", "dataset changed; restart graph listing")
+                        if code == 4 and checkpoint_plan:
+                            raise Problem(409, "stale_dataset", "dataset changed; refresh the checkpoint preview")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
@@ -891,7 +934,8 @@ class Endpoint(HTTPServer):
                         ):
                             raise Problem(400, "evidence_request", "vector or candidate budget does not match the index")
                         if (code == 1 and body is None and
-                                error in (b"triplebit: unknown neighbor graph", b"triplebit: unknown scoped graph")):
+                                (error in (b"triplebit: unknown neighbor graph", b"triplebit: unknown scoped graph")
+                                 or checkpoint_plan and error == b"triplebit: unknown scoped checkpoint graph")):
                             raise Problem(404, "graph_not_found", "named graph does not exist")
                         if code == 1 and body is not None and error.startswith(b"triplebit: line "):
                             raise engine_problem(error.removeprefix(b"triplebit: ").decode("utf-8", "replace"))
@@ -1120,7 +1164,8 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries") or path.startswith("/v1/queries/")):
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE)
+                    or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
                     raise Problem(403, "forbidden", "an operator credential is required")
@@ -1542,6 +1587,35 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def checkpoint_plan_get(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if not self.server.dataset or self.server.auth_policy is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403, "forbidden", "an operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400, "checkpoint_plan_parameters", "expected a bodyless checkpoint preview GET")
+            args = checkpoint_plan_args(parsed.query)
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            output = self.server._managed_read("dataset-checkpoint", args, started)
+            status = 200
+            self.reply(status, "application/json", len(output), no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def exact_receipt_usage_request(self):
         return (self.path == WRITE_RECEIPT_USAGE_ROUTE
                 and self.requestline.split()[1] == WRITE_RECEIPT_USAGE_ROUTE
@@ -1595,6 +1669,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
+            return
+        if parsed.path == CHECKPOINT_PLAN_ROUTE:
+            self.checkpoint_plan_get(parsed)
             return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
             self.managed_graph_get(parsed)

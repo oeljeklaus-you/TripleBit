@@ -580,6 +580,23 @@ bound an admitted update once its SPARQL starts. A
 transport failure or a 504 without that code does not prove an update was
 rejected before commit; check its effect before retrying.
 
+## Operator checkpoint preview
+
+Authenticated managed services expose a bodyless
+`GET /v1/maintenance/checkpoint` to the `operator` role only. For example,
+`?mode=wal&min_wal_segments=64` previews WAL-only compaction; `mode=full`
+(the default) previews full checkpointing. Omit `graph` for the whole
+catalog, pass `graph=DEFAULT` for the default graph, or pass a URL-encoded
+absolute named graph IRI. An optional `version` requires that exact
+catalog, returning 409 if it changed.
+
+The response is the same JSON as the corresponding CLI `--dry-run`,
+including the catalog version and, in WAL mode, the eligible-graph limit.
+It uses the ordinary read time budget and does not open graph or WAL
+files, validate payloads, or schedule or execute maintenance.
+The route is not available in anonymous, graph-scoped, or
+fixed-catalog read-takeover profiles.
+
 ## Managed graph catalog
 
 `GET /v1/graphs?limit=2` lists registered graphs from the committed catalog
