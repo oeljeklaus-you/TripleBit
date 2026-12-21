@@ -1055,6 +1055,58 @@ def versioned_checkpoint(binary, root):
     print("Version-pinned checkpoints reject stale catalogs, preserve RDF, and leave no-op HEAD unchanged")
 
 
+def scoped_wal_compaction(binary, root):
+    def call(command, *args, body=None, code=0):
+        result = subprocess.run([binary, command, root, *args], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (command, args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout
+        return result
+
+    def info(name):
+        report = json.loads(call("dataset-info", "--graph", name).stdout)
+        return report["version"], report["wal_segments"]
+
+    named = "<urn:wal-graph>"
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    call("dataset-update", "-", body=f"CREATE GRAPH {named}")
+    named_base, = set(root.glob("graph-*.tb")) - {default}
+    for n in range(2):
+        call("dataset-update", "-", body=f"""INSERT DATA {{
+          <urn:d{n}> <urn:p> <urn:o> . GRAPH {named} {{ <urn:g{n}> <urn:p> <urn:o> }}
+        }}""")
+    version, segments = info("DEFAULT")
+    assert segments == 2 and info(named) == (version, 2)
+    before_rdf = call("dataset-export", "nquads").stdout
+    before_head = (root / "HEAD").read_bytes()
+
+    for flags in (("--graph",), ("--graph", "relative"), ("--graph", "<urn:none>"),
+                  ("--graph", "DEFAULT", "--graph", named)):
+        call("dataset-checkpoint", "--wal-only", *flags, code=1)
+    assert (root / "HEAD").read_bytes() == before_head
+
+    moved = named_base.with_suffix(".displaced")
+    named_base.rename(moved)
+    try:
+        args = ("dataset-checkpoint", "--wal-only", "--graph", "DEFAULT", "--expect-version", version)
+        assert call(*args).stdout == "compacted WAL\t1 graphs\n"
+        call(*args, code=4)
+    finally:
+        moved.rename(named_base)
+    next_version, segments = info("DEFAULT")
+    assert next_version != version and segments == 1 and info(named) == (next_version, 2)
+    assert call("dataset-checkpoint", "--wal-only", "--graph", named,
+                "--expect-version", next_version, "--yield-to-writes").stdout == "compacted WAL\t1 graphs\n"
+    final_version, segments = info(named)
+    assert final_version != next_version and segments == 1 and info("DEFAULT") == (final_version, 1)
+    assert call("dataset-export", "nquads").stdout == before_rdf
+    final_head = (root / "HEAD").read_bytes()
+    assert call("dataset-checkpoint", "--wal-only", "--graph", named).stdout == "compacted WAL\t0 graphs\n"
+    assert (root / "HEAD").read_bytes() == final_head
+    print("Single-graph WAL compaction leaves unrelated graph files and WAL untouched")
+
+
 def versioned_backup(binary, root):
     root.mkdir()
     data, archive, receipt_archive, restored = (root / name for name in ("data", "archive", "receipt", "restored"))
@@ -3224,6 +3276,7 @@ if __name__ == "__main__":
         shacl_star_path(binary, Path(temp) / "star-path")
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
+        scoped_wal_compaction(binary, Path(temp) / "scoped-wal-compaction")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         export_one_graph(binary, Path(temp) / "export-graph")

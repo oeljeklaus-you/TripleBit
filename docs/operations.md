@@ -734,6 +734,14 @@ without publishing or rebasing onto intervening writes. The optional
 `--yield-to-writes` admission check can still defer publication (exit 75).
 This does not change normal writer-versus-writer conflicts.
 
+For a large dataset whose other graphs do not need compaction, select just
+one graph with `--wal-only --graph '<urn:orders>'` or
+`--wal-only --graph DEFAULT`. The command opens only that graph's base and
+WAL for compaction; the other graph chains are not rewritten. The 32-graph
+limit applies to a single run, so maintenance can proceed graph by graph.
+Version and write-admission options work with either scope. A graph-scoped
+run is not a verification of the rest of the dataset.
+
 ### Managed checkpoint timing
 
 ```sh
