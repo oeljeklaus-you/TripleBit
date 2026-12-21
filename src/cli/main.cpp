@@ -71,7 +71,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph DEFAULT|'<iri>'] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-backup-compare-graph <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> --graph DEFAULT|'<iri>' [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-backup-compare-graph <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> --graph DEFAULT|'<iri>' [--graph-memory-mib <N>] [--sample-limit <1..20>]\n"
         << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
@@ -1621,12 +1621,12 @@ void backup_export(int argc, char** argv) {
 
 struct BackupComparisonOptions {
     std::optional<std::string_view> archive_id, version, graph;
-    std::size_t workspace = 0;
+    std::size_t workspace = 0, sample_limit = 0;
 };
 
 BackupComparisonOptions backup_comparison_options(int argc, char** argv, bool require_graph) {
     BackupComparisonOptions options;
-    auto& [archive_id, version, graph, workspace] = options;
+    auto& [archive_id, version, graph, workspace, sample_limit] = options;
     const std::string_view command = argv[1];
     for (int i = 4; i + 1 < argc; i += 2) {
         const std::string_view option = argv[i], value = argv[i + 1];
@@ -1638,6 +1638,8 @@ BackupComparisonOptions backup_comparison_options(int argc, char** argv, bool re
             if (value == "DEFAULT") graph = std::string_view{};
             else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri) graph = value;
             else throw std::invalid_argument("expected DEFAULT or a named comparison graph IRI");
+        } else if (require_graph && option == "--sample-limit" && !sample_limit) {
+            sample_limit = number_option(value, 20, "expected --sample-limit between 1 and 20");
         } else if (option == "--graph-memory-mib" && !workspace) {
             constexpr auto mib = std::size_t{1024 * 1024};
             workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
@@ -1653,7 +1655,8 @@ BackupComparisonOptions backup_comparison_options(int argc, char** argv, bool re
 }
 
 int compare_backup_counts(int argc, char** argv) {
-    const auto [archive_id, version, graph, workspace] = backup_comparison_options(argc, argv, false);
+    const auto options = backup_comparison_options(argc, argv, false);
+    const auto& [archive_id, version, graph, workspace, unused_sample_limit] = options;
     using triplebit::DatasetStore;
     std::vector<DatasetStore::GraphInfo> archived, live;
     if (graph) {
@@ -1709,7 +1712,7 @@ int compare_backup_counts(int argc, char** argv) {
 }
 
 int compare_backup_graph(int argc, char** argv) {
-    const auto [archive_id, version, graph, workspace] = backup_comparison_options(argc, argv, true);
+    const auto [archive_id, version, graph, workspace, sample_limit] = backup_comparison_options(argc, argv, true);
     using triplebit::DatasetStore;
     using Triple = std::array<std::string, 3>;
     constexpr std::size_t max_triples = 100'000, max_bytes = 16 * 1024 * 1024;
@@ -1742,15 +1745,30 @@ int compare_backup_graph(int argc, char** argv) {
     };
     const auto archived = read(DatasetStore::open_backup_graph(argv[2], *graph, archive_id));
     const auto live = read(DatasetStore::open_graph(argv[3], *graph, workspace, version));
-    std::size_t a = 0, b = 0, archive_only = 0, dataset_only = 0;
+    struct Difference {
+        std::size_t count = 0, bytes = 0;
+        std::vector<const Triple*> examples;
+        void record(const Triple& triple, std::size_t limit) {
+            ++count;
+            // Sample a sorted prefix, not an arbitrary subset. Stop retaining
+            // once either cap is hit, while still counting every difference.
+            if (examples.size() == limit || count != examples.size() + 1) return;
+            constexpr std::size_t cap = 16 * 1024;
+            const auto size = triple[0].size() + triple[1].size() + triple[2].size();
+            if (size > cap - bytes) return;
+            examples.push_back(&triple);
+            bytes += size;
+        }
+    } archive_only, dataset_only;
+    std::size_t a = 0, b = 0;
     while (a < archived.size() && b < live.size()) {
-        if (archived[a] < live[b]) { ++a; ++archive_only; }
-        else if (live[b] < archived[a]) { ++b; ++dataset_only; }
+        if (archived[a] < live[b]) archive_only.record(archived[a++], sample_limit);
+        else if (live[b] < archived[a]) dataset_only.record(live[b++], sample_limit);
         else { ++a; ++b; }
     }
-    archive_only += archived.size() - a;
-    dataset_only += live.size() - b;
-    const bool matches = archive_only == 0 && dataset_only == 0;
+    while (a < archived.size()) archive_only.record(archived[a++], sample_limit);
+    while (b < live.size()) dataset_only.record(live[b++], sample_limit);
+    const bool matches = archive_only.count == 0 && dataset_only.count == 0;
     std::cout << "{\"status\":\"" << (matches ? "match" : "mismatch")
               << "\",\"check\":\"ground_rdf_triples\",\"archive_id\":";
     json_string(std::cout, *archive_id);
@@ -1758,8 +1776,30 @@ int compare_backup_graph(int argc, char** argv) {
     json_string(std::cout, *version);
     std::cout << ",\"scope\":\"single_graph\",\"graph\":";
     json_graph_name(std::cout, *graph);
-    std::cout << ",\"archive_only\":" << archive_only << ",\"dataset_only\":" << dataset_only
-              << "}\n" << std::flush;
+    std::cout << ",\"archive_only\":" << archive_only.count << ",\"dataset_only\":" << dataset_only.count;
+    if (sample_limit) {
+        const auto write_samples = [&](const Difference& diff) {
+            std::cout << "{\"truncated\":" << (diff.count > diff.examples.size() ? "true" : "false")
+                      << ",\"triples\":[";
+            for (std::size_t i = 0; i < diff.examples.size(); ++i) {
+                if (i) std::cout << ',';
+                std::cout << '[';
+                const auto& triple = *diff.examples[i];
+                for (std::size_t k = 0; k < triple.size(); ++k) {
+                    if (k) std::cout << ',';
+                    json_string(std::cout, triple[k]);
+                }
+                std::cout << ']';
+            }
+            std::cout << "]}";
+        };
+        std::cout << ",\"samples\":{\"archive_only\":";
+        write_samples(archive_only);
+        std::cout << ",\"dataset_only\":";
+        write_samples(dataset_only);
+        std::cout << '}';
+    }
+    std::cout << "}\n" << std::flush;
     if (!std::cout) throw std::runtime_error("output write failed");
     return matches ? 0 : 1;
 }

@@ -798,7 +798,13 @@ Use `--graph '<absolute-iri>'` for a named graph or add
 `--graph-memory-mib 64` for the restored graph's disk workspace. Both graph
 versions must exist. The command compares sets of RDF terms, independent
 of insertion order, not numeric value equivalence, and reports the count
-of triples found only on each side. It does not print the triples.
+of triples found only on each side. It omits RDF terms by default. Use
+`--sample-limit 5` to include up to five sorted difference examples per
+side, as JSON arrays of three RDF term tokens. The limit must be 1–20.
+Each side also stops sampling before 16 KiB of combined term text; an
+oversized first difference may therefore produce an empty sample.
+`truncated` flags omitted differences while the counts remain exact.
+Opt in only when the output may contain the original RDF data.
 Match exits 0, mismatch exits 1 with a JSON report, and a stale pin exits
 4 without a report. Blank nodes are not supported; the command also
 rejects inputs over 100,000 triples or 16 MiB of term text per graph.

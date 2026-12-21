@@ -414,6 +414,36 @@ def backup_compare_counts(binary, root):
     assert json.loads(call(*args, "--expect-version", changed, "--graph", "<urn:n>"))["status"] == "match"
     mismatch = json.loads(ground(changed, "<urn:n>", code=1))
     assert (mismatch["status"], mismatch["archive_only"], mismatch["dataset_only"]) == ("mismatch", 1, 1)
+    assert "samples" not in mismatch
+    sample = ("--sample-limit", "1")
+    def sample_of(ver, graph, *flags, code=0):
+        return call(*exact, "--expect-version", ver, "--graph", graph,
+                    *flags, code=code)
+    samples = json.loads(sample_of(changed, "<urn:n>", *sample, code=1))["samples"]
+    assert samples == {
+        "archive_only": {"truncated": False, "triples": [["<urn:s>", "<urn:p>", "<urn:o>"]]},
+        "dataset_only": {"truncated": False, "triples": [["<urn:s>", "<urn:p>", "<urn:changed>"]]}}
+    assert not sample_of(baseline, "<urn:n>", *sample, code=4)
+    for flags in [("--sample-limit", "0"), ("--sample-limit", "21"), (*sample, *sample)]:
+        assert not sample_of(changed, "<urn:n>", *flags, code=1)
+    assert not call(*args, "--expect-version", changed, *sample, code=1)
+    assert json.loads(sample_of(changed, "<urn:empty>", *sample))["samples"]["dataset_only"] == {
+        "truncated": False, "triples": []}
+    call("dataset-update", target, "-", data="INSERT DATA { GRAPH <urn:n> { "
+         '<urn:0> <urn:p> "' + "x" * (17 * 1024) + '" . <urn:z> <urn:p> <urn:o> . } }')
+    more = pin(target)
+    report = json.loads(sample_of(more, "<urn:n>", *sample, code=1))
+    assert report["dataset_only"] == 3
+    assert report["samples"]["dataset_only"] == {"truncated": True, "triples": []}
+    # More than one small difference: keep the sorted prefix, count the rest.
+    report = json.loads(sample_of(more, "DEFAULT", *sample, code=1))
+    assert report["samples"]["dataset_only"] == {
+        "truncated": False, "triples": [["<urn:t>", "<urn:p>", "<urn:o>"]]}
+    call("dataset-update", target, "-", data="INSERT DATA { <urn:0> <urn:p> <urn:o> . }")
+    report = json.loads(sample_of(pin(target), "DEFAULT", *sample, code=1))
+    assert report["dataset_only"] == 2 and report["samples"]["dataset_only"] == {
+        "truncated": True, "triples": [["<urn:0>", "<urn:p>", "<urn:o>"]]}
+    print("Opt-in graph difference samples remain bounded and preserve full difference counts")
     call("dataset-update", target, "-", data="INSERT DATA { _:b <urn:p> <urn:o> . }")
     blank = pin(target)
     rejected = subprocess.run([binary, *exact, "--expect-version", blank, "--graph", "DEFAULT"],
