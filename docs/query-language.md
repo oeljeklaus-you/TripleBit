@@ -711,6 +711,12 @@ input file. Keep the exact reviewed batch and graph. To apply it, remove
 `--dry-run` and use the same batch, graph, and version; an intervening
 catalog change will be rejected.
 
+For scripts, `--with-receipt` (requires `--expect-version`, not
+`--dry-run`) replaces the plain inserted count with JSON containing the
+graph, exact previous and committed catalog versions, and inserted count.
+A successful no-op reports identical versions and zero inserts. This is
+a response after commit, not a stored request ID or a replay guarantee.
+
 The selected graph's identity and WAL chain are checked at commit. A
 competing edit can cause a conflict. If completion is uncertain after the
 catalog publication stage, verify the committed data before treating a

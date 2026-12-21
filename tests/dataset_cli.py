@@ -3350,11 +3350,21 @@ def append_ground_graph(binary, root):
         call(*alpha, "--dry-run", data=batch, code=1)
         call(*preview_args, "--dry-run", data=batch, code=1)
         assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == before_preview
-        assert call(*alpha, "--expect-version", reviewed, data=batch) == "2\n"
+        call(*alpha, "--with-receipt", data=batch, code=1)
+        call(*preview_args, "--with-receipt", data=batch, code=1)
+        call(*alpha, "--expect-version", reviewed, "--with-receipt", "--with-receipt", data=batch, code=1)
+        append_args = (*alpha, "--expect-version", reviewed, "--with-receipt")
+        receipt = json.loads(call(*append_args, data=batch))
         after = (root / "HEAD").read_bytes()
         assert after != head
         active = version()
-        assert active != reviewed
+        assert active != reviewed and receipt == {
+            "status": "committed", "previous_version": reviewed, "committed_version": active,
+            "graph": "urn:append-fixture:alpha", "inserted": 2}
+        call(*append_args, data=batch, code=4)
+        duplicate = json.loads(call(*alpha, "--expect-version", active, "--with-receipt", data=batch))
+        assert duplicate == {**receipt, "previous_version": active, "committed_version": active, "inserted": 0}
+        assert (root / "HEAD").read_bytes() == after
         viewed = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
         current_preview = ("dataset-append-graph", "urn:append-fixture:alpha",
                            "--dry-run", "--expect-version", active, "--graph-memory-mib", "1")
@@ -3374,6 +3384,7 @@ def append_ground_graph(binary, root):
     assert not call(*alpha, "--expect-version", old, data="", code=4)
     assert (root / "HEAD").read_bytes() == after
     print("Ground append preview reports exact plan counts without publishing WAL or changing HEAD")
+    print("Ground append returns exact commit versions without storing a request receipt")
     print("Ground append rejects stale catalog versions and accepts a reviewed no-op without publication")
     print("Ground graph append commits only the selected registered graph and retries without changing HEAD")
 

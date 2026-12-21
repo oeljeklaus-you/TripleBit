@@ -51,7 +51,7 @@ void usage(std::ostream& out) {
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run]]  (ground N-Triples on stdin)\n"
+        << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
@@ -1413,7 +1413,7 @@ triplebit::Query export_triples() {
 }
 
 int append_ground_graph(const char* directory, std::string_view name, std::size_t workspace,
-                        std::optional<std::string_view> expected, bool preview) {
+                        std::optional<std::string_view> expected, bool preview, bool with_receipt) {
     constexpr std::size_t request_limit = 64 * 1024, canonical_limit = 256 * 1024;
     constexpr int invalid_batch = 2;
     if (!workspace || name.size() > 2048 || triplebit::detail::iri_scheme(name).empty() ||
@@ -1465,8 +1465,19 @@ int append_ground_graph(const char* directory, std::string_view name, std::size_
         if (!std::cout) throw std::runtime_error("could not write append preview");
         return 0;
     }
-    const auto result = transaction.commit();
-    std::cout << result.inserted << '\n';
+    if (with_receipt) {
+        const auto receipt = transaction.commit_with_receipt();
+        std::cout << "{\"status\":\"committed\",\"graph\":";
+        json_string(std::cout, name);
+        std::cout << ",\"previous_version\":";
+        json_string(std::cout, receipt.previous_version);
+        std::cout << ",\"committed_version\":";
+        json_string(std::cout, receipt.committed_version);
+        std::cout << ",\"inserted\":" << receipt.changes.inserted << "}\n";
+    } else {
+        const auto result = transaction.commit();
+        std::cout << result.inserted << '\n';
+    }
     std::cout.flush();
     if (!std::cout) throw std::runtime_error("write result unavailable after commit");
     return 0;
@@ -1848,13 +1859,18 @@ int main(int argc, char** argv) {
             constexpr std::size_t mib = 1024 * 1024;
             std::size_t workspace = 0;
             std::optional<std::string_view> expected;
-            bool preview = false;
-            constexpr auto options = "expected --graph-memory-mib <N>, optional --expect-version <token> and --dry-run";
+            bool preview = false, with_receipt = false;
+            constexpr auto options = "expected --graph-memory-mib <N>, optional --expect-version <token> and --dry-run or --with-receipt";
             for (int i = 4; i < argc; ++i) {
                 const std::string_view flag = argv[i];
                 if (flag == "--dry-run") {
                     if (preview) throw std::invalid_argument("repeated --dry-run");
                     preview = true;
+                    continue;
+                }
+                if (flag == "--with-receipt") {
+                    if (with_receipt) throw std::invalid_argument("repeated --with-receipt");
+                    with_receipt = true;
                     continue;
                 }
                 if (i + 1 >= argc) throw std::invalid_argument(options);
@@ -1867,8 +1883,10 @@ int main(int argc, char** argv) {
                 else throw std::invalid_argument(options);
             }
             if (!workspace) throw std::invalid_argument(options);
+            if (preview && with_receipt) throw std::invalid_argument("--dry-run and --with-receipt are mutually exclusive");
             if (preview && !expected) throw std::invalid_argument("--dry-run requires --expect-version");
-            return append_ground_graph(argv[2], argv[3], workspace, expected, preview);
+            if (with_receipt && !expected) throw std::invalid_argument("--with-receipt requires --expect-version");
+            return append_ground_graph(argv[2], argv[3], workspace, expected, preview, with_receipt);
         } else if (command == "dataset-bound-graph-query" && argc >= 4) {
             const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
             return bound_graph_query(argv[2], argv[3], options);
