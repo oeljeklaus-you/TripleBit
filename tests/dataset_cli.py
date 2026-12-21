@@ -1366,6 +1366,19 @@ def versioned_backup(binary, root):
         assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT",
                         "--expect-archive-id", id_b, code=4).stdout
         assert not call("dataset-backup-verify", receipt_archive, *scoped, code=4).stdout
+        target = root / "recovered.ttl"
+        target.write_text("previous\n")
+        assert not call("dataset-backup-export", archive, "--graph", "DEFAULT", "--output", target,
+                        code=1).stdout and target.read_text() == "previous\n"
+        assert not call("dataset-backup-export", receipt_archive, *scoped, "--output", target,
+                        code=4).stdout and target.read_text() == "previous\n"
+        turtle = call("dataset-backup-export", archive, *scoped).stdout
+        assert turtle == '<urn:s> <urn:p> "0012" .\n'
+        assert not call("dataset-backup-export", archive, *scoped, "--output", target).stdout
+        assert target.read_text() == turtle
+        assert not call("dataset-backup-export", archive, "--graph", "<urn:empty>").stdout
+        assert not call("dataset-backup-export", archive, "--graph", "<urn:absent>", code=1).stdout
+        assert not list(root.glob(".triplebit-export-*")) and not restored.exists()
     finally:
         hidden.rename(component)
     for flags in (("--offset", "1"), ("--limit", "101"), ("--expect-archive-id", ""),
@@ -1381,6 +1394,11 @@ def versioned_backup(binary, root):
                   ("DEFAULT", "--expect-archive-id", "--bogus")):
         assert not call("dataset-backup-verify", archive, "--graph", *flags, code=1).stdout
     print("Scoped archive verification checks only the reviewed graph and refuses stale archive IDs")
+    assert call("dataset-backup-export", archive, "--graph", "DEFAULT").stdout == '<urn:s> <urn:p> "first"@en .\n'
+    assert not call("dataset-backup-export", archive, "--graph", "DEFAULT", "--output",
+                    archive / "BACKUP", code=1).stdout
+    assert (archive / "BACKUP").read_bytes() == backup_bytes
+    print("Archive Turtle export recovers only the selected graph without publishing a dataset")
     call("dataset-restore", archive, restored)
     assert contents(restored) == expected
     catalog = json.loads(call("dataset-list", restored, "--json").stdout)

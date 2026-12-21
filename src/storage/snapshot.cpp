@@ -3820,6 +3820,17 @@ std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backu
     return std::move(head.id);
 }
 
+Store DatasetStore::open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+    std::optional<std::string_view> expected_archive_id) {
+    const auto root = std::filesystem::canonical(backup);
+    const auto head = detail::read_dataset_backup(root, expected_archive_id);
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown graph in backup archive");
+    auto view = std::make_shared<detail::Graph>(detail::verified_dataset_graph(root, found->second));
+    detail::Snapshot::expose_dataset_blanks(*view, found->second.blanks);
+    return Store(std::move(view));
+}
+
 DatasetStore::BackupGraphPage DatasetStore::list_backup_graph_page(const std::filesystem::path& backup,
     std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_archive_id) {
     if (limit == 0 || limit > max_graph_page)

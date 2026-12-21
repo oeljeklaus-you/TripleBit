@@ -718,6 +718,20 @@ and certifies only that graph's snapshot and index. A stale archive ID exits
 with code 4 before opening the selected snapshot. This is not a restore
 preflight for the whole archive; run the unscoped verification for that.
 
+### Extract a single graph from a backup as Turtle
+
+~~~sh
+bin/triplebit dataset-backup-export backup-001 --graph '<urn:orders>' --expect-archive-id "$archive_id" --output orders.ttl
+~~~
+
+Use `DEFAULT` for the default graph. The command checks only the selected
+snapshot and index, then emits standalone Turtle; the graph name is not
+embedded, and a present empty graph produces an empty Turtle document.
+Other snapshots need not be available. This does not restore a managed
+dataset or copy write receipts. With `--output` only a successful export
+replaces the external destination. Omit it to stream RDF to stdout.
+A stale archive ID exits 4 before opening the selected snapshot.
+
 ### Export the complete dataset from a reviewed catalog
 
 ```sh

@@ -411,6 +411,10 @@ def checked(binary, root):
     assert json.loads(run("dataset-backup-list", "backup-data", "--offset", "1", "--expect-archive-id",
                           archive_id)) == {"check": "catalog_only", "archive_id": archive_id,
                                           "graphs": ["urn:added", "urn:empty", "urn:g"], "next_offset": None}
+    recovered = ("dataset-backup-export", "backup-data", "--graph", "<urn:empty>")
+    assert not run(*recovered, "--expect-archive-id", archive_id)
+    assert not run(*recovered, "--expect-archive-id", "wrong", code=4, error="backup archive ID does not match")
+    assert not run(*recovered, "--output", "", code=1, error="expected an export file path")
     expected_usage = {"used": 0, "limit": 1024, "remaining": 1024}
     checked_archive = {**prior_verify, "receipt_usage_after_restore": expected_usage}
     assert prior_verify == {"status": "verified", "archive_id": archive_id, "graphs": 4}

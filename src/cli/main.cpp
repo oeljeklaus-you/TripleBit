@@ -67,6 +67,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>]\n"
+        << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
@@ -1483,7 +1484,7 @@ public:
         const auto source = fs::canonical(dataset);
         const auto relative = parent.lexically_relative(source);
         if (relative.empty() || *relative.begin() != "..")
-            throw std::invalid_argument("export output must be outside the managed dataset");
+            throw std::invalid_argument("export output must be outside the source dataset or backup archive");
         target_ = parent / leaf;
         check_target();
         auto pattern = (parent / ".triplebit-export-XXXXXX").string();
@@ -1520,6 +1521,41 @@ private:
     std::filesystem::path target_, stage_;
 };
 
+template <typename Serialize>
+void write_export(const std::filesystem::path& source, std::optional<std::string_view> output, Serialize&& serialize) {
+    const auto render = [&](std::ostream& out) {
+        serialize(out);
+        out.flush();
+        if (!out) throw std::runtime_error("output write failed");
+    };
+    if (!output) {
+        render(std::cout);
+        return;
+    }
+    const ExportFile staged(source, *output);
+    std::ofstream file(staged.payload(), std::ios::binary);
+    if (!file) throw std::runtime_error("could not open export staging file");
+    render(file);
+    file.close();
+    if (!file) throw std::runtime_error("could not close export staging file");
+    staged.publish();
+}
+
+void backup_export(int argc, char** argv) {
+    std::optional<std::string_view> output;
+    if (argc >= 6 && std::string_view(argv[argc - 2]) == "--output") {
+        output = argv[argc - 1];
+        if (output->empty() || output->starts_with("--"))
+            throw std::invalid_argument("expected an export file path after --output");
+        argc -= 2;
+    }
+    const auto [name, expected] = graph_maintenance_scope(argc, argv, true);
+    write_export(argv[2], output, [&](std::ostream& out) {
+        const auto graph = triplebit::DatasetStore::open_backup_graph(argv[2], name, expected);
+        graph.select(export_triples(), [&](const auto& row) { write_rdf_triple(out, row); });
+    });
+}
+
 void dataset_export(int argc, char** argv) {
     const std::string_view format = argv[3];
     if (format != "turtle" && format != "nquads" && format != "trig")
@@ -1555,7 +1591,7 @@ void dataset_export(int argc, char** argv) {
     }
     if (expected && format == "turtle" && !graph)
         throw std::invalid_argument("--expect-version requires an explicit --graph on a Turtle export");
-    const auto serialize = [&](std::ostream& out) {
+    write_export(argv[2], output, [&](std::ostream& out) {
         if (graph) {
             // Compare and acquire under one reader pin, before emitting RDF.
             triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
@@ -1567,20 +1603,7 @@ void dataset_export(int argc, char** argv) {
                            : triplebit::DatasetStore::open(argv[2]);
             export_dataset(view, format, out);
         }
-        out.flush();
-        if (!out) throw std::runtime_error("output write failed");
-    };
-    if (!output) {
-        serialize(std::cout);
-        return;
-    }
-    const ExportFile staged(argv[2], *output);
-    std::ofstream file(staged.payload(), std::ios::binary);
-    if (!file) throw std::runtime_error("could not open export staging file");
-    serialize(file);
-    file.close();
-    if (!file) throw std::runtime_error("could not close export staging file");
-    staged.publish();
+    });
 }
 
 struct ProtocolDataset {
@@ -2179,6 +2202,8 @@ int main(int argc, char** argv) {
                 }
                 std::cout << ",\"graphs\":" << backup.graphs << "}\n";
             }
+        } else if (command == "dataset-backup-export" && argc >= 3) {
+            backup_export(argc, argv);
         } else if (command == "dataset-backup-list" && argc >= 3) {
             print_graph_page(argc, argv, true);
         } else if (command == "dataset-backup-verify" && argc >= 3) {
