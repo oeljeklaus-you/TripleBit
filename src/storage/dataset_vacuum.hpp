@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -25,7 +26,16 @@ private:
     int fd_ = -1;
 };
 
-// Requires both the dataset writer lock and exclusive reader lock.
+struct ReclaimableDatasetFiles {
+    std::size_t count = 0;
+    std::uintmax_t logical_bytes = 0;
+};
+
+// These operations require the dataset writer lock and exclusive reader lock.
+ReclaimableDatasetFiles inspect_reclaimable_dataset_files(
+    const std::filesystem::path& directory, const std::set<std::string>& graph_ids,
+    const std::set<std::string>& live);
+
 std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int directory_fd,
                                   const std::set<std::string>& graph_ids, const std::set<std::string>& live,
                                   const std::function<void(std::size_t)>& on_unlinked = {});

@@ -3860,10 +3860,21 @@ DatasetStore::VacuumResult DatasetStore::vacuum_at(
     return vacuum_impl(directory, policy, observer, expected_version);
 }
 
+DatasetStore::VacuumPreview DatasetStore::preview_vacuum(
+    const std::filesystem::path& directory, VacuumPolicy policy,
+    std::optional<std::string_view> expected_version,
+    const std::function<void(const VacuumProgress&)>& observer) {
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty vacuum catalog version");
+    VacuumPreview preview;
+    preview.deferred = vacuum_impl(directory, policy, observer, expected_version, &preview).deferred;
+    return preview;
+}
+
 DatasetStore::VacuumResult DatasetStore::vacuum_impl(
     const std::filesystem::path& directory, VacuumPolicy policy,
     const std::function<void(const VacuumProgress&)>& observer,
-    std::optional<std::string_view> expected_version) {
+    std::optional<std::string_view> expected_version, VacuumPreview* preview) {
     using Phase = VacuumProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     std::size_t verified = 0, total = 0;
@@ -3936,6 +3947,13 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         });
     };
     const auto reclaim = [&](const Plan& plan, const detail::SnapshotWriterLock& writer) {
+        if (preview) {
+            notify(Phase::Previewing);
+            const auto files = detail::inspect_reclaimable_dataset_files(root, plan.graph_ids, plan.live);
+            *preview = {plan.version, files.count, files.logical_bytes, plan.has_graph_owners, false};
+            notify(Phase::PreviewComplete);
+            return VacuumResult{};
+        }
         notify(Phase::Reclaiming);
         std::function<void(std::size_t)> on_unlinked;
         if (reporting) on_unlinked = [&](std::size_t count) { notify(Phase::FilesUnlinked, count); };

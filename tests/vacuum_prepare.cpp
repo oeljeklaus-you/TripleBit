@@ -99,6 +99,10 @@ void refuse_corrupt(const fs::path& directory, const fs::path& component) {
         refused = true;
     }
     require(refused && !reclaiming && files(directory) == state, "corrupt live storage allowed reclamation");
+    refused = false;
+    try { (void)Store::preview_vacuum(directory, policy); }
+    catch (const std::runtime_error&) { refused = true; }
+    require(refused && files(directory) == state, "corrupt live storage allowed a preview");
     set_bytes(component, saved);
 }
 
@@ -143,11 +147,32 @@ void version_guard(const fs::path& path) {
 
     const auto latest = Store::committed_version(path);
     require(latest != current, "competing write did not advance catalog");
-    const auto cleaned = Store::vacuum_at(path, latest, policy);
-    require(!cleaned.deferred && cleaned.removed_files > 0 && bytes(path / "HEAD") == after.at("HEAD"),
+    const auto preview = Store::preview_vacuum(path, policy, latest);
+    require(!preview.deferred && preview.version == latest && preview.reclaimable_files > 0 &&
+            preview.reclaimable_logical_bytes > 0 && files(path) == after,
+            "preview must not change the dataset");
+    bool second_write = false;
+    const auto delayed_preview = Store::preview_vacuum(path, policy, latest, [&](const auto& event) {
+        if (event.phase != P::Prepared) return;
+        std::thread writer([&] {
+            try { append(path, "before-preview-lock"); second_write = true; }
+            catch (...) { writer_error = std::current_exception(); }
+        });
+        writer.join();
+    });
+    if (writer_error) std::rethrow_exception(writer_error);
+    require(second_write && delayed_preview.deferred && delayed_preview.version.empty() &&
+            delayed_preview.reclaimable_files == 0, "deferred preview must not report stale candidates");
+    const auto after_preview = files(path);
+    for (const auto& [name, data] : after)
+        if (name != "HEAD") require(after_preview.at(name) == data, "preview removed or changed a component");
+    const auto cleaned = Store::vacuum_at(path, Store::committed_version(path), policy);
+    require(!cleaned.deferred && cleaned.removed_files == preview.reclaimable_files &&
+            bytes(path / "HEAD") == after_preview.at("HEAD"),
             "current guarded vacuum must reclaim without changing HEAD");
     const auto live = Store::open(path);
-    require(ask(live, "before") && ask(live, "during"), "guarded vacuum lost committed RDF");
+    require(ask(live, "before") && ask(live, "during") && ask(live, "before-preview-lock"),
+            "guarded vacuum lost committed RDF");
 }
 
 void exercise(const fs::path& path) {

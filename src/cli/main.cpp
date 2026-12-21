@@ -60,7 +60,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--yield-to-writes] [--memory-mib <N>]\n"
-        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>]\n"
+        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
@@ -1034,6 +1034,8 @@ void vacuum_progress(const triplebit::DatasetStore::VacuumProgress& event) {
     else if (event.phase == Phase::Complete) phase = "complete";
     else if (event.phase == Phase::Prepared) phase = "prepared";
     else if (event.phase == Phase::Deferred) phase = "deferred";
+    else if (event.phase == Phase::Previewing) phase = "previewing";
+    else if (event.phase == Phase::PreviewComplete) phase = "preview_complete";
     std::ostringstream line;
     line << "{\"phase\":\"" << phase << "\",\"verified_graphs\":" << event.verified_graphs
          << ",\"total_graphs\":" << event.total_graphs << ",\"removed_files\":" << event.removed_files;
@@ -1976,28 +1978,41 @@ int main(int argc, char** argv) {
                 std::cout << "checkpointed\t" << count << " graphs\n";
             }
         } else if (command == "dataset-vacuum" && argc >= 3) {
-            bool progress = false, prepare_first = false;
+            bool progress = false, prepare_first = false, dry_run = false;
             std::optional<std::string_view> expected;
             for (int i = 3; i < argc; ++i) {
                 const std::string_view flag = argv[i];
                 if (flag == "--progress" && !progress) progress = true;
                 else if (flag == "--verify-before-exclusive" && !prepare_first) prepare_first = true;
+                else if (flag == "--dry-run" && !dry_run) dry_run = true;
                 else if (flag == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                          !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected dataset-vacuum --progress, --verify-before-exclusive or --expect-version <token> without duplicates");
+                else throw std::invalid_argument("expected dataset-vacuum --progress, --verify-before-exclusive, --dry-run or --expect-version <token> without duplicates");
             }
             if (progress) std::signal(SIGPIPE, SIG_IGN);
             using Policy = triplebit::DatasetStore::VacuumPolicy;
             const std::function<void(const triplebit::DatasetStore::VacuumProgress&)> observer =
                 progress ? vacuum_progress : nullptr;
             const auto policy = prepare_first ? Policy::VerifyBeforeExclusiveLocks : Policy::VerifyUnderExclusiveLocks;
-            const auto result = expected ? triplebit::DatasetStore::vacuum_at(argv[2], *expected, policy, observer)
-                                         : triplebit::DatasetStore::vacuum_with_policy(argv[2], policy, observer);
-            if (result.deferred) {
+            const auto deferred = [&] {
                 if (!progress) std::cerr << "dataset vacuum deferred: a lock or the prepared generation changed\n";
                 return 75;
+            };
+            if (dry_run) {
+                const auto preview = triplebit::DatasetStore::preview_vacuum(argv[2], policy, expected, observer);
+                if (preview.deferred) return deferred();
+                std::cout << "{\"status\":\"preview\",\"version\":";
+                json_string(std::cout, preview.version);
+                std::cout << ",\"reclaimable_files\":" << preview.reclaimable_files
+                          << ",\"reclaimable_logical_bytes\":" << preview.reclaimable_logical_bytes
+                          << ",\"would_remove_graph_owners\":"
+                          << (preview.would_remove_graph_owners ? "true" : "false") << "}\n";
+            } else {
+                const auto result = expected ? triplebit::DatasetStore::vacuum_at(argv[2], *expected, policy, observer)
+                                             : triplebit::DatasetStore::vacuum_with_policy(argv[2], policy, observer);
+                if (result.deferred) return deferred();
+                std::cout << "removed\t" << result.removed_files << " files\n";
             }
-            std::cout << "removed\t" << result.removed_files << " files\n";
         } else if (command == "dataset-backup" && argc >= 4) {
             if (argc == 4) {
                 triplebit::DatasetStore::backup(argv[2], argv[3]);

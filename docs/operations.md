@@ -767,7 +767,7 @@ does `reclaiming` start. `files_unlinked` reports every 64 obsolete
 components, and the final `complete` reports the durable removal count.
 The JSON fields are `phase`, `verified_graphs`, `total_graphs`, and
 `removed_files`. A graph event includes its `graph` name (null for
-default). There is no estimate of total reclaimable files. A failed or
+default). A failed or
 interrupted vacuum may have removed some obsolete files; do not treat
 an intermediate event as a durable final count. Live graphs, catalog
 publication, and restart checks are unchanged.
@@ -811,6 +811,21 @@ its locks or its verified generation changes after capture, it still
 defers with status 75 and deletes nothing. Inspect a fresh version before
 retrying; vacuum never substitutes a newer one. Successful reclamation
 does not change the catalog token.
+
+Use `--dry-run` to preview the files that would be removed. It verifies the
+live catalog and uses the same locks and candidate rules as vacuum, without
+unlinking anything. Its JSON summary includes the verified catalog version,
+the candidate count and the sum of logical file lengths (not actual disk
+space that would be freed). Obsolete graph-owner metadata is reported
+separately and is not included in the counts. `--progress` reports
+`previewing` and `preview_complete` instead of removal phases.
+A prepared dry run can still defer with exit 75 and emits no summary. Pass
+its returned token to a later real vacuum to reject a different catalog;
+the token does not freeze the set of obsolete files between runs.
+
+```sh
+bin/triplebit dataset-vacuum data/managed --dry-run --verify-before-exclusive
+```
 
 ## Upgrade and roll back
 

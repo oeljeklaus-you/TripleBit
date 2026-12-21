@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fcntl.h>
+#include <limits>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <stdexcept>
@@ -70,6 +71,17 @@ bool dataset_component(std::string_view name, const std::set<std::string>& graph
     return decimal(name);
 }
 
+template <typename Visit>
+void visit_reclaimable(const std::filesystem::path& directory, const std::set<std::string>& graph_ids,
+                       const std::set<std::string>& live, Visit visit) {
+    for (const auto& file : std::filesystem::directory_iterator(directory)) {
+        const auto name = file.path().filename().string();
+        if (live.contains(name) || !dataset_component(name, graph_ids) ||
+            !std::filesystem::is_regular_file(file.symlink_status())) continue;
+        visit(file, name);
+    }
+}
+
 }  // namespace
 
 void DatasetReaderLock::create(const std::filesystem::path& directory) {
@@ -121,22 +133,33 @@ DatasetReaderLock::DatasetReaderLock(const std::filesystem::path& directory, Mod
 DatasetReaderLock::DatasetReaderLock(DatasetReaderLock&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
 DatasetReaderLock::~DatasetReaderLock() { if (fd_ >= 0) ::close(fd_); }
 
+ReclaimableDatasetFiles inspect_reclaimable_dataset_files(
+    const std::filesystem::path& directory, const std::set<std::string>& graph_ids,
+    const std::set<std::string>& live) {
+    ReclaimableDatasetFiles result;
+    visit_reclaimable(directory, graph_ids, live, [&](const auto& file, const auto&) {
+        const auto size = file.file_size();
+        if (size > std::numeric_limits<std::uintmax_t>::max() - result.logical_bytes)
+            throw std::overflow_error("reclaimable logical byte count exceeds range");
+        result.logical_bytes += size;
+        ++result.count;
+    });
+    return result;
+}
+
 std::size_t reclaim_dataset_files(const std::filesystem::path& directory, int directory_fd,
                                   const std::set<std::string>& graph_ids, const std::set<std::string>& live,
                                   const std::function<void(std::size_t)>& on_unlinked) {
     // Make the visible HEAD durable before unlinking anything needed by its predecessor.
     if (::fsync(directory_fd) != 0) fail(errno, "sync dataset before vacuum");
     std::size_t removed = 0;
-    for (const auto& file : std::filesystem::directory_iterator(directory)) {
-        const auto name = file.path().filename().string();
-        if (live.contains(name) || !dataset_component(name, graph_ids) ||
-            !std::filesystem::is_regular_file(file.symlink_status())) continue;
+    visit_reclaimable(directory, graph_ids, live, [&](const auto&, const auto& name) {
         if (::unlinkat(directory_fd, name.c_str(), 0) != 0) fail(errno, "remove obsolete dataset component");
         ++removed;
         observe_recovery_stage(RecoveryStage::DatasetVacuumUnlinked);
         // Report in batches; avoid one event per obsolete file.
         if (on_unlinked && removed % 64 == 0) on_unlinked(removed);
-    }
+    });
     if (::fsync(directory_fd) != 0) fail(errno, "sync vacuumed dataset");
     return removed;
 }

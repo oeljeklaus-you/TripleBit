@@ -352,8 +352,31 @@ def checked(binary, root):
     for flags in (("--expect-version",), ("--expect-version", ""), ("--expect-version", "--progress"),
                   ("--expect-version", token, "--expect-version", token)):
         assert not run("dataset-vacuum", "data", *flags, code=1, error="without duplicates")
+    protected_link = head.parent / f".triplebit-v5-{graph_id}-99-link00"
+    protected_link.symlink_to(unrelated.name)
+    before = {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file() and not p.is_symlink()}
+    preview_args = ("dataset-vacuum", "data", "--dry-run", "--expect-version", token)
+    preview = json.loads(run(*preview_args, "--progress", diagnostics=['"phase":"preview_complete"']))
+    assert preview == json.loads(run(*preview_args, "--verify-before-exclusive"))
+    assert preview["status"] == "preview" and preview["version"] == token
+    assert preview["reclaimable_files"] >= len(stale_files)
+    assert preview["reclaimable_logical_bytes"] >= sum(p.stat().st_size for p in stale_files)
+    assert before == {p.name: p.read_bytes() for p in head.parent.iterdir() if p.is_file() and not p.is_symlink()}
+    assert not run("dataset-vacuum", "data", "--dry-run", "--expect-version", "stale", code=4)
+    assert not run("dataset-vacuum", "data", "--dry-run", "--dry-run", code=1)
+    with (head.parent / "READERS").open("rb") as reader_lock:
+        fcntl.flock(reader_lock, fcntl.LOCK_SH)
+        assert not run(*preview_args, "--verify-before-exclusive", code=75, error="vacuum deferred")
     output, cleaned = vacuum()
     removed = int(output.split()[1])
+    assert removed == preview["reclaimable_files"]
+    assert protected_link.is_symlink()
+    assert preview["reclaimable_logical_bytes"] == sum(
+        len(content) for name, content in before.items()
+        if name != "GRAPH-OWNERS" and not (head.parent / name).exists())
+    assert preview["would_remove_graph_owners"] == (
+        "GRAPH-OWNERS" in before and not (head.parent / "GRAPH-OWNERS").exists())
+    print("Managed vacuum dry run matches actual file count and logical bytes without deleting data")
     assert output == f"removed\t{removed} files\n" and removed >= len(stale_files)
     assert [event["phase"] for event in cleaned] == [
         "waiting_for_writer", "checking_readers", "verifying",

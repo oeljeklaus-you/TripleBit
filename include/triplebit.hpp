@@ -704,7 +704,7 @@ public:
     // Verify the live catalog, then remove obsolete component files. Busy readers cause EWOULDBLOCK.
     static std::size_t vacuum(const std::filesystem::path& directory);
     struct VacuumProgress {
-        enum class Phase { WaitingForWriter, CheckingReaders, Verifying, GraphVerified, Reclaiming, FilesUnlinked, Complete, Prepared, Deferred };
+        enum class Phase { WaitingForWriter, CheckingReaders, Verifying, GraphVerified, Reclaiming, FilesUnlinked, Complete, Prepared, Deferred, Previewing, PreviewComplete };
         Phase phase;
         std::size_t verified_graphs, total_graphs, removed_files;
         std::string_view graph; // Only for GraphVerified; empty means the default graph.
@@ -728,6 +728,18 @@ public:
     // before reclamation if its catalog, components, or locks change.
     static VacuumResult vacuum_at(const std::filesystem::path& directory, std::string_view expected_version,
                                   VacuumPolicy policy, const std::function<void(const VacuumProgress&)>& observer = {});
+    struct VacuumPreview {
+        std::string version;
+        std::size_t reclaimable_files = 0;
+        std::uintmax_t reclaimable_logical_bytes = 0;
+        bool would_remove_graph_owners = false;
+        bool deferred = false;
+    };
+    // Verify and count candidates under the same locks as a real vacuum.
+    // Reports file lengths, not the number of disk blocks that would be freed.
+    static VacuumPreview preview_vacuum(const std::filesystem::path& directory, VacuumPolicy policy,
+                                        std::optional<std::string_view> expected_version = {},
+                                        const std::function<void(const VacuumProgress&)>& observer = {});
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     struct BackupResult {
@@ -885,7 +897,8 @@ public:
 private:
     static VacuumResult vacuum_impl(const std::filesystem::path& directory, VacuumPolicy policy,
                                     const std::function<void(const VacuumProgress&)>& observer,
-                                    std::optional<std::string_view> expected_version);
+                                    std::optional<std::string_view> expected_version,
+                                    VacuumPreview* preview = nullptr);
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict,
