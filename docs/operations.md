@@ -822,7 +822,7 @@ segments, not bytes or elapsed time, and does not set up a scheduler.
 Combine it with `--graph` to check just one graph, or with `--expect-version`
 to reject a stale version even when there is no eligible graph. With no
 eligible graph, the command returns zero without publishing. It does not
-replace `dataset-verify` or apply to `--wal-only`.
+replace `dataset-verify`. WAL-only compaction has its own minimum of two.
 
 Preview the same selection without touching the graph components:
 
@@ -1038,7 +1038,9 @@ bin/triplebit dataset-checkpoint data/managed --wal-only --memory-mib 64
 
 This optional mode replaces the accumulated WAL of each graph with its net
 edits relative to the existing base. It skips graphs with fewer than two
-segments, drops changes that canceled out, and publishes all eligible graphs
+segments by default; set `--min-wal-segments N` (N ≥ 2) to select only deeper
+chains from the captured catalog. It drops changes that canceled out and
+publishes all eligible graphs
 in one catalog switch. It does not change the base snapshot or its indexes;
 use a full checkpoint to fold the surviving edits into the base. Superseded
 WAL files remain available until vacuum can reclaim them safely.

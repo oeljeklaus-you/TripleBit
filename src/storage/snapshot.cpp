@@ -4637,9 +4637,20 @@ std::optional<std::size_t> DatasetStore::compact_graph_wal(const std::filesystem
     return compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version, name);
 }
 
+std::optional<std::size_t> DatasetStore::compact_wal_min_segments(const std::filesystem::path& directory,
+    std::size_t minimum_segments, std::size_t graph_workspace, bool yield_to_writes,
+    std::optional<std::string_view> expected_version, std::optional<std::string_view> graph) {
+    if (minimum_segments < 2) throw std::invalid_argument("WAL-only compaction requires at least two segments");
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty WAL catalog version");
+    const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
+    return compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
+                            name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments);
+}
+
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
-    std::optional<std::string_view> selected_graph) {
+    std::optional<std::string_view> selected_graph, std::size_t minimum_segments) {
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
     }
@@ -4661,7 +4672,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     std::vector<Replacement> staged;
     std::uint64_t bytes_left = 1024 * 1024;
     for (const auto& [name, entry] : captured.graphs) {
-        if ((selected_graph && name != *selected_graph) || entry.segments.size() < 2) continue;
+        if ((selected_graph && name != *selected_graph) || entry.segments.size() < minimum_segments) continue;
         if (staged.size() == 32)
             throw std::runtime_error("managed WAL compaction supports up to 32 graphs; run a full checkpoint");
         const auto base = detail::dataset_base(root, entry);

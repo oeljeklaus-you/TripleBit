@@ -67,7 +67,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
@@ -2488,6 +2488,7 @@ int main(int argc, char** argv) {
             bool yield = false;
             std::size_t memory = 0;
             std::optional<std::string_view> expected, graph;
+            std::optional<std::size_t> minimum_segments;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view option = argv[i];
                 if (option == "--yield-to-writes" && !yield) yield = true;
@@ -2496,17 +2497,23 @@ int main(int argc, char** argv) {
                     if (name == "DEFAULT") graph = std::string_view{};
                     else if (triplebit::detail::rdf_value(name).kind == triplebit::detail::RdfKind::Iri) graph = name;
                     else throw std::invalid_argument("expected DEFAULT or a named graph IRI");
+                } else if (option == "--min-wal-segments" && !minimum_segments && i + 1 < argc) {
+                    minimum_segments = number_option(argv[++i], std::numeric_limits<std::size_t>::max(),
+                                                     "expected --min-wal-segments of at least two");
+                    if (*minimum_segments < 2) throw std::invalid_argument("expected --min-wal-segments of at least two");
                 } else if (option == "--memory-mib" && !memory && i + 1 < argc) {
                     constexpr std::size_t mib = 1024 * 1024;
                     memory = mib * number_option(argv[++i], std::numeric_limits<std::size_t>::max() / mib,
                                                   "expected a positive --memory-mib value");
                 } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                            !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
+                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
             }
             if (!memory) memory = 64 * 1024 * 1024;
             std::optional<std::size_t> count;
-            if (graph) count = triplebit::DatasetStore::compact_graph_wal(argv[2], *graph, memory, yield, expected);
+            if (minimum_segments) count = triplebit::DatasetStore::compact_wal_min_segments(
+                argv[2], *minimum_segments, memory, yield, expected, graph);
+            else if (graph) count = triplebit::DatasetStore::compact_graph_wal(argv[2], *graph, memory, yield, expected);
             else if (expected) count = triplebit::DatasetStore::compact_wal_at(argv[2], *expected, memory, yield);
             else if (yield) count = triplebit::DatasetStore::try_compact_wal(argv[2], memory);
             else count = triplebit::DatasetStore::compact_wal(argv[2], memory);

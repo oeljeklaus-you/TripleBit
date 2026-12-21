@@ -1260,7 +1260,7 @@ def checkpoint_by_wal_depth(binary, root):
 
     threshold = ("--min-wal-segments", "3")
     for flags in (("--min-wal-segments", "0"), ("--min-wal-segments", "-1"),
-                  (*threshold, *threshold), ("--wal-only", *threshold),
+                  (*threshold, *threshold), ("--wal-only", "--min-wal-segments", "1"),
                   (*threshold, "--graph", "<urn:missing>")):
         assert not call("dataset-checkpoint", *flags, code=1)
     assert not call("dataset-checkpoint", *threshold, "--graph", "DEFAULT", "--expect-version", stale, code=4)
@@ -1995,6 +1995,54 @@ def scoped_wal_compaction(binary, root):
     assert call("dataset-checkpoint", "--wal-only", "--graph", named).stdout == "compacted WAL\t0 graphs\n"
     assert (root / "HEAD").read_bytes() == final_head
     print("Single-graph WAL compaction leaves unrelated graph files and WAL untouched")
+
+
+def targeted_wal_compaction_by_depth(binary, root):
+    import fcntl
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout
+        return result.stdout
+
+    def state():
+        report = json.loads(call("dataset-info", "--with-version"))
+        return report["version"], {g["graph"]: g["wal_segments"] for g in report["graphs"]}
+
+    call("dataset-create")
+    stale, _ = state()
+    call("dataset-update", "-", body="CREATE GRAPH <urn:hot>")
+    for i in range(4):
+        default = f'<urn:d:{i}> <urn:p> <urn:value> .' if i < 2 else ""
+        call("dataset-update", "-", body=f'INSERT DATA {{ {default} GRAPH <urn:hot> {{ <urn:h:{i}> <urn:p> <urn:value> }} }}')
+
+    version, counts = state()
+    assert counts == {None: 2, "urn:hot": 4}
+    head = (root / "HEAD").read_bytes()
+    rdf = call("dataset-export", "nquads")
+    bases = {p.name: p.read_bytes() for p in root.glob("graph-*.tb")}
+    threshold = ("dataset-checkpoint", "--wal-only", "--min-wal-segments", "4")
+    for opts in (("--min-wal-segments", "0"), ("--min-wal-segments", "1"),
+                 ("--min-wal-segments",), ("--min-wal-segments", "4", "--min-wal-segments", "5")):
+        call("dataset-checkpoint", "--wal-only", *opts, code=1)
+    call(*threshold, "--graph", "DEFAULT", "--expect-version", stale, code=4)
+    assert call(*threshold, "--graph", "DEFAULT", "--expect-version", version) == "compacted WAL\t0 graphs\n"
+    with (root / "WRITERS").open("rb") as gate:
+        fcntl.flock(gate, fcntl.LOCK_SH)
+        call(*threshold, "--yield-to-writes", "--expect-version", version, code=75)
+    assert (root / "HEAD").read_bytes() == head
+    assert call(*threshold, "--yield-to-writes", "--expect-version", version) == "compacted WAL\t1 graphs\n"
+    current, counts = state()
+    assert current != version and counts == {None: 2, "urn:hot": 1}
+    assert {p.name: p.read_bytes() for p in root.glob("graph-*.tb")} == bases
+    assert call("dataset-export", "nquads") == rdf
+    assert call("dataset-verify") == "verified\t2 graphs\n"
+    assert call("dataset-checkpoint", "--wal-only") == "compacted WAL\t1 graphs\n"
+    assert state()[1] == {None: 1, "urn:hot": 1}
+    assert call("dataset-export", "nquads") == rdf
+    print("WAL-only depth floor leaves both base snapshots and shallow WAL unchanged")
 
 
 def versioned_backup(binary, root):
@@ -4311,6 +4359,7 @@ if __name__ == "__main__":
         shacl_literal_targets(binary, Path(temp) / "literal-targets")
         versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
         scoped_wal_compaction(binary, Path(temp) / "scoped-wal-compaction")
+        targeted_wal_compaction_by_depth(binary, Path(temp) / "targeted-wal-compaction")
         graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
         scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")

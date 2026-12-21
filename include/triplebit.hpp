@@ -978,6 +978,10 @@ public:
     static std::optional<std::size_t> compact_graph_wal(const std::filesystem::path& directory,
         std::string_view graph, std::size_t graph_workspace, bool yield_to_writes = false,
         std::optional<std::string_view> expected_version = {});
+    // Compact only WAL chains at or above the requested floor (at least two).
+    static std::optional<std::size_t> compact_wal_min_segments(const std::filesystem::path& directory,
+        std::size_t minimum_segments, std::size_t graph_workspace, bool yield_to_writes,
+        std::optional<std::string_view> expected_version = {}, std::optional<std::string_view> graph = {});
     static Transaction begin(const std::filesystem::path& directory);
     // Normal SPARQL transaction with a local catalog precondition at begin
     // and under the publication lock, including a no-op commit.
@@ -1016,7 +1020,8 @@ private:
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},
-                                                       std::optional<std::string_view> selected_graph = {});
+                                                       std::optional<std::string_view> selected_graph = {},
+                                                       std::size_t minimum_segments = 2);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},
