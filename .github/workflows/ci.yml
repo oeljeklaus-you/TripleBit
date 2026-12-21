@@ -32,7 +32,15 @@ jobs:
           echo "Standard source install carries the exact Unicode data notice"
           python3 tests/managed_recovery.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
           python3 tests/backup_read_takeover.py "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
-      - name: Rehearse upgrade from the released v0.13.0 CLI
+      - uses: actions/setup-java@v4
+        id: rdf4j-java
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: tests/rdf4j-pom.xml
+      - name: Rehearse upgrade from the released v0.13.0 CLI and client SDKs
         if: runner.os == 'Linux'
         run: |
           old="$RUNNER_TEMP/triplebit-v0130"
@@ -49,9 +57,28 @@ jobs:
           (cd "$old"; echo "788df14fc3e117d1d49322f453373416f61903fe0ebb46f28488f9df2238241f  $wheel" | sha256sum -c -)
           python3 -m venv "$old/python"
           "$old/python/bin/python" -m pip install --no-index --no-deps "$old/$wheel"
+          jar=triplebit-client-0.13.0.jar
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$jar" -o "$old/$jar"
+          (cd "$old"; echo "c2e2651ab3f70ab0f32e1d666a8ace75649c311f1e92f95845b73d8478815d6f  $jar" | sha256sum -c -)
+          mkdir "$old/java-deps"
+          for part in annotations core databind; do
+            dependency="jackson-$part"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 2 --connect-timeout 10 --max-time 90 \
+              "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/$dependency/2.17.2/$dependency-2.17.2.jar" \
+              -o "$old/java-deps/$dependency-2.17.2.jar"
+          done
+          (cd "$old/java-deps"; sha256sum -c - <<'SUMS'
+          873a606e23507969f9bbbea939d5e19274a88775ea5a169ba7e2d795aa5156e1  jackson-annotations-2.17.2.jar
+          721a189241dab0525d9e858e5cb604d3ecc0ede081e2de77d6f34fa5779a5b46  jackson-core-2.17.2.jar
+          c04993f33c0f845342653784f14f38373d005280e6359db5f808701cfae73c0c  jackson-databind-2.17.2.jar
+          SUMS
+          )
           python3 tests/candidate_upgrade_rollback.py --released "$old/bin/triplebit" \
             --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit" --check-v0130-expanded-quota \
-            --released-python "$old/python/bin/python"
+            --released-python "$old/python/bin/python" --released-java "$old/$jar" \
+            --released-java-deps "$old/java-deps"
       - name: Verify opt-in resident source install and disk-only restart
         run: |
           opt_in="$RUNNER_TEMP/triplebit-resident"
@@ -220,14 +247,6 @@ jobs:
       - name: Verify bounded disk queries above the memory budget
         if: runner.os == 'Linux'
         run: python3 tests/benchmark_disk.py build/triplebit
-      - uses: actions/setup-java@v4
-        id: rdf4j-java
-        if: runner.os == 'Linux'
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-          cache-dependency-path: tests/rdf4j-pom.xml
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

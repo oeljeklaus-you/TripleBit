@@ -1,6 +1,7 @@
 """Rehearse an operator upgrade and pre-cutover rollback with two real CLIs."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -65,6 +66,47 @@ assert client.query('ASK { <urn:released-client> <urn:p> "after restore" }') is 
     print("Installed v0.13.0 Python client reads recovered WAL data and writes through the candidate service")
 
 
+def released_java_boundary(old_jar, dependencies, candidate, archive, archive_id, root):
+    restored = root / "released-java-restore"
+    run(candidate, "dataset-restore", archive, restored, "--expect-archive-id", archive_id)
+    python_root = Path(__file__).resolve().parents[1] / "python"
+    # Compile against the released jar only; do not use a method added in
+    # the working tree or accidentally load this checkout's SDK classes.
+    source = root / "ReleasedJavaClient.java"
+    source.write_text(r"""
+import java.net.URI;
+import org.triplebit.sdk.TripleBitClient;
+
+class ReleasedJavaClient {
+    static void check(boolean value) {
+        if (!value) throw new AssertionError("released Java read/write mismatch");
+    }
+
+    public static void main(String[] args) throws Exception {
+        var client = new TripleBitClient(URI.create(args[0]));
+        check(client.ask("ASK { GRAPH <urn:rehearsal:named> { <urn:wal> <urn:p> \"from WAL\" } }"));
+        check(!client.ask("ASK { <urn:old-later> <urn:p> \"only on old\" }"));
+        client.update("INSERT DATA { <urn:released-java> <urn:p> \"after restore\" }");
+        check(client.ask("ASK { <urn:released-java> <urn:p> \"after restore\" }"));
+    }
+}
+""", encoding="utf-8")
+    jars = [old_jar] + [
+        (dependencies / f"jackson-{module}-2.17.2.jar").resolve(strict=True)
+        for module in ("annotations", "core", "databind")
+    ]
+    classpath = os.pathsep.join(map(str, jars))
+    with service(candidate, restored, python_root, writable=True) as (_, port):
+        subprocess.run(["java", "--class-path", classpath, source, f"http://127.0.0.1:{port}"],
+                       cwd=root, check=True, timeout=45)
+    observed = quads(candidate, restored)
+    assert len(observed) == 4 and sum("urn:released-java" in row for row in observed) == 1
+    assert json.loads(run(candidate, "dataset-write-receipts", restored))["used"] == 0
+    run(candidate, "dataset-checkpoint", restored)
+    assert quads(candidate, restored) == observed and "verified" in run(candidate, "dataset-verify", restored)
+    print("Published v0.13.0 Java SDK reads recovered WAL data and writes through the candidate service")
+
+
 def recorded_archive_boundary(released, candidate, root):
     source, archive, rejected, restored = (root / name for name in (
         "recorded-source", "recorded-archive", "old-recorded-restore", "recorded-restored"))
@@ -98,7 +140,7 @@ def recorded_archive_boundary(released, candidate, root):
     print("v0.13.0 rejects receipt-bearing backups without publishing; the candidate restores and deduplicates")
 
 
-def rehearse(released, candidate, root, *, check_expanded_quota=False, released_python=None):
+def rehearse(released, candidate, root, *, check_expanded_quota=False, released_python=None, released_java=None, java_dependencies=None):
     old, backup, new, rollback = (root / name for name in ("old", "backup", "candidate", "rollback"))
     urn = "<urn:rehearsal:named>"
     run(released, "dataset-create", old)
@@ -235,6 +277,9 @@ def rehearse(released, candidate, root, *, check_expanded_quota=False, released_
     if released_python is not None:
         released_python_boundary(released_python, candidate, backup, archive_id, root)
         assert snapshot_tree(backup) == stored and quads(released, old) == old_before
+    if released_java is not None:
+        released_java_boundary(released_java, java_dependencies, candidate, backup, archive_id, root)
+        assert snapshot_tree(backup) == stored and quads(released, old) == old_before
     print("Previous release restores a receipt-free candidate archive and resumes writes independently")
     print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
 
@@ -243,11 +288,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--released", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--released-java", type=Path, help="the verified v0.13.0 Java SDK jar")
+    parser.add_argument("--released-java-deps", type=Path, help="directory with the v0.13.0 SDK runtime dependencies")
     parser.add_argument("--released-python", type=Path, help="isolated Python with the v0.13.0 wheel installed")
     parser.add_argument("--check-v0130-expanded-quota", action="store_true",
                         help="check expanded live catalogs and receipt-bearing archive boundaries with v0.13.0")
     args = parser.parse_args()
+    if bool(args.released_java) != bool(args.released_java_deps):
+        parser.error("--released-java and --released-java-deps are required together")
     with tempfile.TemporaryDirectory() as dest:
         rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest),
                  check_expanded_quota=args.check_v0130_expanded_quota,
-                 released_python=args.released_python.absolute() if args.released_python else None)
+                 released_python=args.released_python.absolute() if args.released_python else None,
+                 released_java=args.released_java.resolve(strict=True) if args.released_java else None,
+                 java_dependencies=args.released_java_deps.resolve(strict=True) if args.released_java_deps else None)
