@@ -125,6 +125,41 @@ def extras_profile(binary, db):
                 assert isomorphic(Graph().parse(data=result, format=wire_format), expected), (graph, media, result)
 
 
+def installed_migration_profile(binary, root, *, extras):
+    # Run packaged launchers from a directory that contains no source modules.
+    source, target, document = (root / name for name in ("source", "target", "transfer.trig"))
+    cli(binary, "dataset-create", source)
+    cli(binary, "dataset-create", target)
+    update = root / "seed.ru"
+    update.write_text('CREATE GRAPH <urn:migration:empty>; INSERT DATA { '
+                      '<urn:s> <urn:p> "default" . GRAPH <urn:migration:named> { <urn:s> <urn:p> "named" } }')
+    cli(binary, "dataset-update", source, update)
+    source_version = json.loads(cli(binary, "dataset-list", source, "--json"))["version"]
+    cli(binary, "dataset-export", source, "trig", "--expect-version", source_version,
+        "--graph-memory-mib", "1", "--sequential-graphs", "--output", document)
+    target_version = json.loads(cli(binary, "dataset-list", target, "--json"))["version"]
+    launcher = Path(sys.executable).with_name("triplebit-rdf-import")
+    command = [launcher, target, "trig", document, "--binary", binary, "--expect-version", target_version]
+    pristine = (target / "HEAD").read_bytes()
+    preview = subprocess.run([*command, "--dry-run"], cwd=root, capture_output=True, timeout=30)
+    assert (target / "HEAD").read_bytes() == pristine
+    if not extras:
+        assert preview.returncode == 2 and not preview.stdout and b"install triplebit-http[rdf]" in preview.stderr
+        print("Installed bare profile refuses RDF import without touching the target")
+        return
+    assert preview.returncode == 0, preview.stderr
+    receipt = json.loads(preview.stdout)
+    assert (receipt["status"], receipt["version"], receipt["staged_inserted"]) == ("preview", target_version, 2)
+    subprocess.run(command, cwd=root, check=True, capture_output=True, timeout=30)
+    assert cli(binary, "dataset-export", target, "trig") == document.read_bytes()
+    assert b"<urn:migration:empty>" in cli(binary, "dataset-list", target)
+    committed = (target / "HEAD").read_bytes()
+    assert committed != pristine
+    stale = subprocess.run(command, cwd=root, capture_output=True, timeout=30)
+    assert stale.returncode == 4 and not stale.stdout and (target / "HEAD").read_bytes() == committed
+    print("Installed RDF import previews, confirms and rejects replay of the stale destination version")
+
+
 def multipart_profile(binary, db, *, extras):
     """Exercise the shipped parser as a separate process from the installed service."""
     graph = "urn:installed:multipart"
@@ -179,4 +214,5 @@ if __name__ == "__main__":
         else:
             bare_profile(binary, db, args.old_python.absolute() if args.old_python else None)
         multipart_profile(binary, db, extras=extras)
+        installed_migration_profile(binary, Path(tmp), extras=extras)
     print(f"Installed wheel {args.profile} profile verified against {binary.name}; wheel SHA256={revision}")
