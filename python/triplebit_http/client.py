@@ -1,7 +1,7 @@
 """Synchronous client for the TripleBit v1 HTTP service."""
 from collections.abc import Sequence
 from dataclasses import dataclass
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 from itertools import islice
 import json
 import re
@@ -17,6 +17,7 @@ from .shortest_path import ShortestPathResult, decode_shortest_path
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
+_GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _WRITE_ID = re.compile(r"[0-9a-f]{32}")
@@ -132,6 +133,33 @@ class Client:
             headers["X-TripleBit-Query-ID"] = query_id
         url = self.endpoint + ("?" + urlencode(parameters) if parameters else "")
         return self._request(Request(url, data=sparql.encode("utf-8"), headers=headers))
+
+    def get_graph(self, iri: str | None = None) -> str:
+        """Read one managed graph as N-Triples, not a union or an external URL.
+
+        Omit iri for the default graph. For a named graph use the raw absolute
+        IRI without angle brackets. An empty graph returns an empty string;
+        a missing named graph raises ServiceError with status 404.
+        """
+        if iri is None:
+            selector = "default"
+        else:
+            if not isinstance(iri, str):
+                raise TypeError("expected a named graph IRI string or None")
+            if resource(iri)[1:-1] != iri:
+                raise ValueError("expected an unbracketed absolute named graph IRI")
+            selector = urlencode({"graph": iri})
+        url = self.endpoint.removesuffix("/sparql") + "/data?" + selector
+        request = Request(url, method="GET", headers={"Accept": "application/n-triples"})
+        try:
+            media, content = self._request(request, maximum=_GRAPH_STORE_MAX_BYTES,
+                                           response_kind="Graph Store", expected_status=200,
+                                           strict_document=True)
+        except (UnicodeDecodeError, IncompleteRead):
+            raise ServiceError(200, "response_format", "malformed Graph Store response") from None
+        if media != "application/n-triples":
+            raise ServiceError(200, "response_format", "expected N-Triples Graph Store response")
+        return content
 
     def list_graphs(self, *, limit: int = 50,
                     cursor: GraphCatalogCursor | None = None) -> GraphCatalogPage:
@@ -344,7 +372,7 @@ class Client:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
     def _request(self, request, *, maximum=None, response_kind="response", local_read=False,
-                 local_receipt=False, expected_status=None):
+                 local_receipt=False, expected_status=None, strict_document=False):
         send = urlopen
         if local_read:
             send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
@@ -360,9 +388,8 @@ class Client:
             response = send(request, timeout=self.timeout)
         except HTTPError as exc:
             with exc:
-                if local_read or local_receipt:
-                    # Accept only a bounded problem from the exact local API.
-                    # A generic 404 is not proof of a missing write receipt.
+                if local_read or local_receipt or strict_document:
+                    # A generic HTTP error is not a typed problem from the API.
                     if (exc.headers.get("X-TripleBit-API-Version") != "1"
                             or exc.headers.get_content_type() != "application/json"):
                         raise ServiceError(exc.code, "response_format", "invalid local API error") from None
@@ -397,11 +424,17 @@ class Client:
             if response.headers.get("X-TripleBit-API-Version") != "1":
                 raise ServiceError(response.status, "version_mismatch", "expected TripleBit HTTP API v1")
             if expected_status is not None and response.status != expected_status:
-                raise ServiceError(response.status, "unexpected_status", "unexpected local API response status")
+                raise ServiceError(response.status, "unexpected_status", "unexpected API response status")
             content = response.read() if maximum is None else response.read(maximum + 1)
             if maximum is not None and len(content) > maximum:
                 raise ServiceError(response.status, "response_too_large",
                                    f"{response_kind} response exceeds {maximum} bytes")
+            if strict_document and response.headers.get("Content-Length") is not None:
+                # A bounded http.client read can return short bytes when a
+                # fixed-length peer closes prematurely; never hand those out as RDF.
+                declared = response.headers["Content-Length"]
+                if not re.fullmatch(r"[0-9]{1,20}", declared) or int(declared) != len(content):
+                    raise ServiceError(response.status, "response_format", "truncated or invalid Graph Store response")
             return response.headers.get_content_type(), content.decode("utf-8")
 
     def query(self, sparql: str, *, query_id: str | None = None,

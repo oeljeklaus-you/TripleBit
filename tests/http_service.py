@@ -2072,7 +2072,51 @@ def neighborhood_sdk_bad_responses():
     print("Python SDK rejects unbounded or inconsistent neighborhood replies")
 
 
+def graph_store_sdk_bad_responses():
+    from triplebit_http import Client
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Reply(BaseHTTPRequestHandler):
+        def do_GET(self):
+            _, selector = self.path.split("?")
+            self.send_response(404 if selector.endswith("broken-error") else 200)
+            self.send_header("X-TripleBit-API-Version", "1")
+            media = "application/n-triples" if not selector.endswith("broken-error") else "application/json"
+            if selector.endswith("wrong-media"):
+                media = "text/html"
+            self.send_header("Content-Type", media)
+            if selector.endswith("truncated"):
+                self.send_header("Content-Length", "20000")
+            self.end_headers()
+            try:
+                if selector.endswith("oversized"):
+                    for _ in range(257):
+                        self.wfile.write(b"x" * 65536)
+                else:
+                    self.wfile.write(b"\xff" if selector.endswith("bad-utf8") else b" " * 8193)
+            except (BrokenPipeError, ConnectionResetError):
+                # The client closes the stream once its limit is reached.
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Reply)
+    server_thread = Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    try:
+        client = Client("http://127.0.0.1:" + str(server.server_port))
+        expect_error(lambda: client.get_graph("urn:oversized"), 200, "response_too_large")
+        expect_error(lambda: client.get_graph("urn:wrong-media"), 200, "response_format")
+        expect_error(lambda: client.get_graph("urn:bad-utf8"), 200, "response_format")
+        expect_error(lambda: client.get_graph("urn:truncated"), 200, "response_format")
+        expect_error(lambda: client.get_graph("urn:broken-error"), 404, "response_format")
+    finally:
+        server.shutdown()
+        server_thread.join()
+        server.server_close()
+
+
 def graph_store(binary, directory):
+    from triplebit_http import Client
+
     dataset = directory / "graph-store"
     subprocess.run([binary, "dataset-create", dataset], check=True)
     graph = quote("urn:graph:one", safe="")
@@ -2085,6 +2129,29 @@ def graph_store(binary, directory):
         return urlopen(Request(url + target, data=body, method=method, headers=headers))
 
     with serving(binary, dataset, True, dataset=True) as url:
+        client = Client(url)
+        assert client.get_graph() == ""
+        client.update("""CREATE GRAPH <urn:py-gsp:empty>;
+            INSERT DATA {
+                <urn:py-gsp:default> <urn:gsp-p> "默认" .
+                GRAPH <urn:py-gsp:encoded%2F+&name#北京> { <urn:py-gsp:only> <urn:gsp-p> "苏州"@zh . }
+            }""")
+        snapshot = (dataset / "HEAD").read_bytes()
+        assert client.get_graph() == '<urn:py-gsp:default> <urn:gsp-p> "默认" .\n'
+        assert client.get_graph("urn:py-gsp:encoded%2F+&name#北京") == (
+            '<urn:py-gsp:only> <urn:gsp-p> "苏州"@zh .\n')
+        assert client.get_graph("urn:py-gsp:empty") == ""
+        expect_error(lambda: client.get_graph("urn:py-gsp:missing"), 404, "graph_not_found")
+        for invalid in ("", "relative", "<urn:bracketed>", "urn:has space"):
+            try:
+                client.get_graph(invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("accepted invalid graph selector")
+        assert (dataset / "HEAD").read_bytes() == snapshot
+        print("Python Graph Store reads exactly one graph and distinguishes empty and missing graphs")
+        client.update("CLEAR DEFAULT; DROP GRAPH <urn:py-gsp:empty>; DROP GRAPH <urn:py-gsp:encoded%2F+&name#北京>")
         try:
             request(url, "GET", path)
         except HTTPError as error:
@@ -2315,6 +2382,8 @@ def api_authentication(binary, directory):
             operator = Client(url, token=token["operator"])
             assert reader.query("ASK { <urn:auth-probe> <urn:p> <urn:o> }") is True
             assert reader.list_graphs().graphs == (None,)
+            assert "<urn:auth-probe> <urn:p> <urn:o> ." in reader.get_graph()
+            expect_error(Client(url).get_graph, 401, "unauthenticated")
             assert operator.list_queries() == ()
             expect_error(lambda: reader.list_queries(), 403, "forbidden")
             expect_error(lambda: reader.update("CLEAR DEFAULT"), 403, "forbidden")
@@ -4106,6 +4175,7 @@ if __name__ == "__main__":
         managed_graph_catalog(args.binary.resolve(), Path(temp))
         graph_catalog_sdk_bad_responses()
         neighborhood_sdk_bad_responses()
+        graph_store_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
         graph_store_multipart(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

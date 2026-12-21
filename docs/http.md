@@ -28,6 +28,14 @@ RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
 
+Python clients can call `client.get_graph()` for the default graph or
+`client.get_graph("urn:catalog")` for one registered name, as N-Triples.
+The SDK limits buffered success responses to 16 MiB; the server can enforce
+a lower limit. A registered empty graph returns an empty string and a
+missing named graph returns `ServiceError(404, "graph_not_found", ...)`.
+These reads use ordinary Graph Store permissions; see the separate
+graph-export-only profile for its fixed download route.
+
 ### Bounded multipart Graph Store POST
 
 Starting in v0.7.0, the service accepts a flat `multipart/form-data` POST to one
