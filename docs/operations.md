@@ -784,11 +784,17 @@ nonblocking, and it is not used together with `--wal-only`.
 
 ### Progress output is best effort
 
-Checkpoint and vacuum `--progress` report JSON lines on stderr. If stderr
+Checkpoint, vacuum, managed backup and restore `--progress` report JSON lines on stderr. If stderr
 is a pipe that cannot accept an entire progress line, the CLI skips the
 line rather than waiting while it holds maintenance locks. The command's
 exit status and stdout result remain authoritative; do not treat a missing
 progress event as a failure or a successful publication.
+
+For `dataset-backup`, put `--progress` after the other options. Backup and
+restore emit `started`, one `graph_copied` per privately staged graph,
+`publishing`, and `complete` only after the destination rename and parent
+directory sync. Events carry graph counts, not RDF data. The input version
+guards and receipt output on stdout do not change.
 
 ### Let managed writes take priority over full checkpoint publication
 

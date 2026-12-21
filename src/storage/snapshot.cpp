@@ -3339,7 +3339,8 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root,
 DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
     std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom,
-    std::optional<std::size_t> restore_limit) {
+    std::optional<std::size_t> restore_limit, const DatasetStore::DatasetCopyObserver& progress) {
+    using Phase = DatasetStore::DatasetCopyProgress::Phase;
     const bool restore = operation == DatasetCopy::Restore;
     const auto selected_limit = checked_receipt_limit(restore_limit.value_or(default_receipt_limit));
     std::optional<DatasetReaderLock> reader;
@@ -3357,6 +3358,8 @@ DatasetCopyResult write_dataset_copy(
                 std::to_string(remaining) + " available, " + std::to_string(minimum_receipt_headroom) + " required");
         }
     }
+    const auto total = input.graphs.size();
+    if (progress) progress({Phase::Started, 0, total});
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
     for (const auto& ref : input.receipt_pages)
         for (auto& row : load_receipt_page(source, input, ref))
@@ -3374,6 +3377,7 @@ DatasetCopyResult write_dataset_copy(
         const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
         Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
+        if (progress) progress({Phase::GraphCopied, output.graphs.size(), total});
     }
     if (restore) {
         output.receipt_limit = selected_limit;

@@ -21,6 +21,6 @@ struct DatasetCopyResult {
 DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
     std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom,
-    std::optional<std::size_t> restore_limit);
+    std::optional<std::size_t> restore_limit, const DatasetStore::DatasetCopyObserver& progress);
 
 }  // namespace triplebit::detail

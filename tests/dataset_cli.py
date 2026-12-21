@@ -1400,6 +1400,71 @@ def saturated_maintenance_progress(binary, root):
     print("Checkpoint and vacuum finish while optional progress pipes remain full")
 
 
+def dataset_copy_progress(binary, root):
+    import os
+    import shutil
+
+    source, archive, restored = (root / n for n in ("source", "archive", "restored"))
+    root.mkdir()
+
+    def run(*args, body=None, code=0):
+        out = subprocess.run([binary, *args], input=body, text=True, capture_output=True, timeout=20)
+        assert out.returncode == code, (args, out.returncode, out.stderr)
+        return out
+
+    def expected_trace(operation):
+        return [dict(operation=operation, phase=phase, copied_graphs=copied, total_graphs=2)
+                for phase, copied in (("started", 0), ("graph_copied", 1), ("graph_copied", 2),
+                                      ("publishing", 2), ("complete", 2))]
+
+    run("dataset-create", source)
+    stale = json.loads(run("dataset-list", source, "--json").stdout)["version"]
+    run("dataset-update", source, "-", body="INSERT DATA { <urn:d> <urn:p> <urn:o> . "
+        "GRAPH <urn:n> { <urn:s> <urn:p> <urn:o> } }")
+    head = (source / "HEAD").read_bytes()
+    rdf = run("dataset-export", source, "nquads").stdout
+    pinned = json.loads(run("dataset-list", source, "--json").stdout)["version"]
+    backup = run("dataset-backup", source, archive, "--expect-version", pinned, "--with-archive-id", "--progress")
+    assert [json.loads(line) for line in backup.stderr.splitlines()] == expected_trace("backup")
+    receipt = json.loads(backup.stdout)
+    assert receipt["source_version"] == pinned and receipt["graphs"] == 2
+    legacy = run("dataset-backup", source, root / "version-only", "--with-version", "--progress")
+    assert json.loads(legacy.stdout) == {"status": "backed_up", "source_version": pinned, "graphs": 2}
+    assert [json.loads(line) for line in legacy.stderr.splitlines()] == expected_trace("backup")
+    attempt = run("dataset-backup", source, root / "stale", "--expect-version", stale, "--progress", code=4)
+    assert not attempt.stdout and not attempt.stderr.startswith("{") and not (root / "stale").exists()
+    assert not run("dataset-backup", source, root / "duplicate", "--progress", "--progress", code=1).stdout
+    assert not (root / "duplicate").exists()
+
+    restore = run("dataset-restore", archive, restored, "--expect-archive-id", receipt["archive_id"],
+                  "--with-receipt", "--progress")
+    assert [json.loads(line) for line in restore.stderr.splitlines()] == expected_trace("restore")
+    assert json.loads(restore.stdout)["archive_id"] == receipt["archive_id"]
+    assert run("dataset-export", restored, "nquads").stdout == rdf
+
+    pipe_r, pipe_w = os.pipe()
+    os.close(pipe_r)
+    silent = root / "closed-observer"
+    try:
+        answer = subprocess.run([binary, "dataset-backup", source, silent, "--progress"],
+                                stdout=subprocess.PIPE, stderr=pipe_w, timeout=10)
+        assert answer.returncode == 0 and not answer.stdout
+    finally:
+        os.close(pipe_w)
+    assert run("dataset-backup-verify", silent).stdout == "verified\t2 graphs\n"
+
+    damaged = root / "damaged"
+    shutil.copytree(archive, damaged)
+    with next(damaged.glob("graph-*.tb")).open("ab") as out:
+        out.write(b"corrupt")
+    invalid = run("dataset-restore", damaged, root / "never-published", "--progress", "--with-receipt", code=1)
+    events = [json.loads(line) for line in invalid.stderr.splitlines() if line.startswith("{")]
+    assert events and all(e["phase"] not in ("publishing", "complete") for e in events)
+    assert not invalid.stdout and not (root / "never-published").exists()
+    assert not list(root.glob(".triplebit-copy-*")) and (source / "HEAD").read_bytes() == head
+    print("Backup and restore progress remains advisory and completes only after durable publication")
+
+
 def managed_query_open_deadline(binary, root):
     import fcntl
 
@@ -4474,6 +4539,7 @@ if __name__ == "__main__":
         checkpoint_by_wal_depth(binary, Path(temp) / "checkpoint-by-wal-depth")
         checkpoint_plan_without_graph_payloads(binary, Path(temp) / "checkpoint-plan")
         saturated_maintenance_progress(binary, Path(temp) / "saturated-maintenance-progress")
+        dataset_copy_progress(binary, Path(temp) / "dataset-copy-progress")
         managed_query_open_deadline(binary, Path(temp) / "managed-query-open-deadline")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")

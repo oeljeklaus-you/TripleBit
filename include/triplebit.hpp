@@ -787,6 +787,13 @@ public:
     static VacuumPreview preview_vacuum(const std::filesystem::path& directory, VacuumPolicy policy,
                                         std::optional<std::string_view> expected_version = {},
                                         const std::function<void(const VacuumProgress&)>& observer = {});
+    struct DatasetCopyProgress {
+        enum class Phase { Started, GraphCopied, Publishing, Complete };
+        Phase phase;
+        std::size_t copied_graphs, total_graphs;
+    };
+    // Progress is advisory; observer failures do not alter publication.
+    using DatasetCopyObserver = std::function<void(const DatasetCopyProgress&)>;
     // Both operations publish to a new directory and verify graphs one at a time.
     static void backup(const std::filesystem::path& directory, const std::filesystem::path& destination);
     struct BackupResult {
@@ -832,6 +839,9 @@ public:
     static BackupArchiveReceipt backup_with_archive_id(
         const std::filesystem::path& directory, const std::filesystem::path& destination,
         std::optional<std::string_view> expected_source_version = {});
+    static BackupArchiveReceipt backup_with_archive_id(
+        const std::filesystem::path& directory, const std::filesystem::path& destination,
+        std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer);
     static BackupArchiveVerification verify_backup_archive(
         const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
     struct BackupArchiveReceiptUsage {
@@ -890,6 +900,10 @@ public:
         const std::filesystem::path& backup, const std::filesystem::path& destination,
         std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
         std::optional<std::string_view> expected_archive_id = {});
+    static RestoreReceiptWithUsage restore_with_receipt_usage(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+        std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer);
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

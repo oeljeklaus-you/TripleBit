@@ -45,7 +45,16 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
                                       detail::DatasetCopy operation,
                                       std::optional<std::string_view> expected_input_id = {},
                                       std::size_t minimum_receipt_headroom = 0,
-                                      std::optional<std::size_t> restore_limit = {}) {
+                                      std::optional<std::size_t> restore_limit = {},
+                                      const DatasetStore::DatasetCopyObserver& observer = {}) {
+    using Phase = DatasetStore::DatasetCopyProgress::Phase;
+    bool reporting = static_cast<bool>(observer);
+    DatasetStore::DatasetCopyObserver notify;
+    if (reporting) notify = [&](const auto& event) {
+        if (!reporting) return;
+        try { observer(event); }
+        catch (...) { reporting = false; }
+    };
     const auto input = fs::canonical(source);
     auto target = fs::absolute(destination);
     if (target.filename().empty() && target.has_relative_path()) target = target.parent_path();
@@ -56,7 +65,8 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     detail::DatasetCopyResult copied{};
     try {
         copied = detail::write_dataset_copy(input, staging, operation, expected_input_id,
-                                            minimum_receipt_headroom, restore_limit);
+                                            minimum_receipt_headroom, restore_limit, notify);
+        if (notify) notify({Phase::Publishing, copied.graphs, copied.graphs});
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
         publish_directory(staging, target);
     } catch (...) {
@@ -71,6 +81,7 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     ::close(fd);
     if (error) throw std::system_error(error, std::generic_category(), "sync published dataset destination");
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyPublished);
+    if (notify) notify({Phase::Complete, copied.graphs, copied.graphs});
     return copied;
 }
 
@@ -90,7 +101,14 @@ DatasetStore::BackupResult DatasetStore::backup_versioned(const std::filesystem:
 DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
     const std::filesystem::path& directory, const std::filesystem::path& destination,
     std::optional<std::string_view> expected_source_version) {
-    auto copied = copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_source_version);
+    return backup_with_archive_id(directory, destination, expected_source_version, {});
+}
+
+DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
+    const std::filesystem::path& directory, const std::filesystem::path& destination,
+    std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer) {
+    auto copied = copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_source_version,
+                               0, {}, observer);
     return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 
@@ -128,8 +146,16 @@ DatasetStore::RestoreReceiptWithUsage DatasetStore::restore_with_receipt_usage(
     const std::filesystem::path& backup, const std::filesystem::path& destination,
     std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
     std::optional<std::string_view> expected_archive_id) {
+    return restore_with_receipt_usage(backup, destination, minimum_remaining, restore_limit,
+                                      expected_archive_id, {});
+}
+
+DatasetStore::RestoreReceiptWithUsage DatasetStore::restore_with_receipt_usage(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+    std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer) {
     auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore,
-                               expected_archive_id, minimum_remaining, restore_limit);
+                               expected_archive_id, minimum_remaining, restore_limit, observer);
     return {{std::move(copied.input_id), std::move(copied.output_id), copied.graphs},
             copied.receipt_used, copied.receipt_limit};
 }

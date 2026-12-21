@@ -71,7 +71,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
-           " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
+           " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]] [--progress]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
@@ -79,7 +79,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph DEFAULT|'<iri>'] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-backup-compare-graph <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> --graph DEFAULT|'<iri>' [--graph-memory-mib <N>] [--sample-limit <1..20>]\n"
         << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--output <file>]\n"
-        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
+        << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096] [--progress]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
         << "    [--text-predicate <iri>] [--lang <range>] [--limit N] [--candidates N] [--vector-budget N]\n"
@@ -1117,6 +1117,26 @@ void maintenance_progress_line(const std::string& line) {
     if (change && ::fcntl(STDERR_FILENO, F_SETFL, old_flags | O_NONBLOCK) == -1) return;
     (void)::write(STDERR_FILENO, line.data(), line.size());
     if (change) (void)::fcntl(STDERR_FILENO, F_SETFL, old_flags);
+}
+
+triplebit::DatasetStore::DatasetCopyObserver copy_progress(bool enabled, const char* operation) {
+    if (!enabled) return {};
+    std::signal(SIGPIPE, SIG_IGN);
+    return [operation](const triplebit::DatasetStore::DatasetCopyProgress& event) {
+        using Phase = triplebit::DatasetStore::DatasetCopyProgress::Phase;
+        auto phase = "started";
+        switch (event.phase) {
+            case Phase::Started: break;
+            case Phase::GraphCopied: phase = "graph_copied"; break;
+            case Phase::Publishing: phase = "publishing"; break;
+            case Phase::Complete: phase = "complete"; break;
+        }
+        std::ostringstream line;
+        line << "{\"operation\":\"" << operation << "\",\"phase\":\"" << phase
+             << "\",\"copied_graphs\":" << event.copied_graphs
+             << ",\"total_graphs\":" << event.total_graphs << "}\n";
+        maintenance_progress_line(line.str());
+    };
 }
 
 void checkpoint_progress(const triplebit::DatasetStore::CheckpointProgress& event) {
@@ -2674,13 +2694,17 @@ int main(int argc, char** argv) {
             if (argc == 4) {
                 triplebit::DatasetStore::backup(argv[2], argv[3]);
             } else {
-                const bool archive = std::string_view(argv[argc - 1]) == "--with-archive-id";
-                const int end = argc - (archive ? 1 : 0);
+                const bool progress = std::string_view(argv[argc - 1]) == "--progress";
+                const int stop = argc - (progress ? 1 : 0);
+                const bool archive = std::string_view(argv[stop - 1]) == "--with-archive-id";
+                const int end = stop - (archive ? 1 : 0);
                 if (archive && end == 5)
                     throw std::invalid_argument("--with-archive-id alone or after --expect-version <token>");
                 const auto expected = end == 4 ? std::optional<std::string_view>{}
                                                : catalog_receipt_options(end, argv, 4);
-                const auto backup = triplebit::DatasetStore::backup_with_archive_id(argv[2], argv[3], expected);
+                const auto backup = triplebit::DatasetStore::backup_with_archive_id(
+                    argv[2], argv[3], expected, copy_progress(progress, "backup"));
+                if (end == 4 && !archive) return 0;
                 // Emit the opt-in archive ID only after publication and sync.
                 std::cout << "{\"status\":\"backed_up\",\"source_version\":";
                 json_string(std::cout, backup.source_version);
@@ -2788,11 +2812,12 @@ int main(int argc, char** argv) {
             }
         } else if (command == "dataset-restore" && argc >= 4) {
             std::optional<std::string_view> expected;
-            bool with_receipt = false, with_usage = false;
+            bool with_receipt = false, with_usage = false, progress = false;
             std::optional<std::size_t> minimum, restore_limit;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view flag(argv[i]);
                 if (flag == "--with-receipt" && !with_receipt) with_receipt = true;
+                else if (flag == "--progress" && !progress) progress = true;
                 else if (flag == "--with-receipt-usage" && !with_usage) with_usage = true;
                 else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
                          !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
@@ -2806,7 +2831,7 @@ int main(int argc, char** argv) {
             if (with_usage && !with_receipt)
                 throw std::invalid_argument("--with-receipt-usage requires --with-receipt for restore");
             const auto result = triplebit::DatasetStore::restore_with_receipt_usage(
-                argv[2], argv[3], minimum.value_or(0), restore_limit, expected);
+                argv[2], argv[3], minimum.value_or(0), restore_limit, expected, copy_progress(progress, "restore"));
             const auto& receipt = result.receipt;
             // Never re-read the destination to construct this receipt: another
             // writer may already have advanced it after durable publication.
