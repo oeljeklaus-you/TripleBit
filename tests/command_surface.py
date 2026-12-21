@@ -549,6 +549,13 @@ def checked(binary, root):
         "dataset_version": pin, "differences": []}
     assert not run("dataset-backup-compare-counts", "backup-data", "restored-data",
                    "--expect-archive-id", archive_id, code=1, error="requires --expect-archive-id")
+    exact = ("dataset-backup-compare-graph", "backup-data", "restored-data",
+             "--expect-archive-id", archive_id, "--expect-version", pin)
+    assert json.loads(run(*exact, "--graph", "<urn:empty>")) == {
+        "status": "match", "check": "ground_rdf_triples", "archive_id": archive_id,
+        "dataset_version": pin, "scope": "single_graph", "graph": "urn:empty",
+        "archive_only": 0, "dataset_only": 0}
+    assert not run(*exact, code=1, error="requires --graph")
     assert run("dataset-verify", "restored-data") == "verified\t4 graphs\n"
     stats_query = "SELECT ?s ?o { ?s <urn:p> ?o }"
     assert "distinct_subjects=" not in run("dataset-explain", "restored-data", "-", data=stats_query)

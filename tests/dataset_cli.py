@@ -393,6 +393,34 @@ def backup_compare_counts(binary, root):
     assert not call("dataset-backup-compare-counts", archive, target, "--expect-archive-id", "other",
                     "--expect-version", current, code=4)
     assert pin(target) == current
+    exact = ("dataset-backup-compare-graph", archive, target, "--expect-archive-id", archive_id)
+    def ground(ver, graph="DEFAULT", code=0, **kw):
+        return call(*exact, "--expect-version", ver, "--graph", graph,
+                    "--graph-memory-mib", "1", code=code, **kw)
+
+    assert json.loads(ground(current, "<urn:n>")) == {
+        "status": "match", "check": "ground_rdf_triples", "archive_id": archive_id,
+        "dataset_version": current, "scope": "single_graph", "graph": "urn:n",
+        "archive_only": 0, "dataset_only": 0}
+    assert not ground(baseline, code=4)
+    assert not ground(current, "<urn:does-not-exist>", code=1)
+    assert not call(*exact, "--expect-version", current, code=1)
+    call("dataset-update", target, "-", data="""
+      CREATE GRAPH <urn:empty>;
+      DELETE DATA { GRAPH <urn:n> { <urn:s> <urn:p> <urn:o> } };
+      INSERT DATA { GRAPH <urn:n> { <urn:s> <urn:p> <urn:changed> } }""")
+    changed = pin(target)
+    assert json.loads(ground(changed, "<urn:empty>"))["status"] == "match"
+    assert json.loads(call(*args, "--expect-version", changed, "--graph", "<urn:n>"))["status"] == "match"
+    mismatch = json.loads(ground(changed, "<urn:n>", code=1))
+    assert (mismatch["status"], mismatch["archive_only"], mismatch["dataset_only"]) == ("mismatch", 1, 1)
+    call("dataset-update", target, "-", data="INSERT DATA { _:b <urn:p> <urn:o> . }")
+    blank = pin(target)
+    rejected = subprocess.run([binary, *exact, "--expect-version", blank, "--graph", "DEFAULT"],
+                              capture_output=True, text=True, timeout=25)
+    assert rejected.returncode == 1 and not rejected.stdout and "blank nodes" in rejected.stderr
+    assert pin(target) == blank
+    print("Exact ground graph comparison catches term changes even when counts match")
     print("Backup comparison reports versioned count differences and distinguishes empty and missing graphs")
 
 

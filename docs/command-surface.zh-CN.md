@@ -46,6 +46,7 @@
 | `dataset-backup-list` | `triplebit dataset-backup-list data.backup` | 仅从备份目录读取图名与归档编号，支持固定编号分页，不校验图快照。 |
 | `dataset-backup-export` | `triplebit dataset-backup-export data.backup --graph DEFAULT` | 只校验并读取备份中的一张图，直接导出 Turtle，无需还原。支持归档编号校验与原子文件输出。 |
 | `dataset-backup-compare-counts` | `triplebit dataset-backup-compare-counts data.backup restored --expect-archive-id ID --expect-version TOKEN` | 对比已校验备份和指定目录版本的图名及三元组数量；不代表 RDF 内容一致。 |
+| `dataset-backup-compare-graph` | `triplebit dataset-backup-compare-graph data.backup restored --expect-archive-id ID --expect-version TOKEN --graph DEFAULT` | 在大小限制内，精确比对单个无空白节点的图所包含的 RDF 三元组。 |
 | `dataset-backup-query` | `triplebit dataset-backup-query data.backup check.rq --graph DEFAULT` | 查询备份中已校验的一张图，无需还原；该图作为本次查询的默认图。 |
 | `dataset-backup-verify` | `triplebit dataset-backup-verify data.backup` | 恢复前只读校验备份目录、图快照和索引，成功时输出图数。 可读取或核对已保存的归档编号。 `--with-receipt-usage` 可在不实际还原的情况下查询回执用量和还原后的容量。 `--restore-receipt-limit` 可显式选择 1024 或 4096。 用 `--graph DEFAULT|'<iri>'`（可加 `--expect-archive-id`）仅校验指定图，不代表整个归档通过。 |
 | `dataset-restore` | `triplebit dataset-restore data.backup restored-data` | 校验后恢复至新托管目录。 可用 `--expect-archive-id ID` 拒绝拿错备份；`--with-receipt` 返回已恢复的新目录版本。`--require-receipt-headroom N` 要求恢复后至少有 N 个可用回执名额。 `--restore-receipt-limit` 可显式选择 1024 或 4096。 |

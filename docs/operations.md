@@ -787,6 +787,24 @@ the graph; the report marks `scope: "single_graph"` and does not validate
 the other graphs. This is a name-and-count check, not a proof that RDF
 terms or receipts match. It does not alter either input.
 
+### Compare one graph's exact RDF terms after restore
+
+```sh
+bin/triplebit dataset-backup-compare-graph backup-001 data/restored \
+  --expect-archive-id "$archive_id" --expect-version "$restored_version" --graph DEFAULT
+```
+
+Use `--graph '<absolute-iri>'` for a named graph or add
+`--graph-memory-mib 64` for the restored graph's disk workspace. Both graph
+versions must exist. The command compares sets of RDF terms, independent
+of insertion order, not numeric value equivalence, and reports the count
+of triples found only on each side. It does not print the triples.
+Match exits 0, mismatch exits 1 with a JSON report, and a stale pin exits
+4 without a report. Blank nodes are not supported; the command also
+rejects inputs over 100,000 triples or 16 MiB of term text per graph.
+These are comparison limits, not total process memory limits. It does
+not check other graphs, receipts, or archive components.
+
 ### Count a verified archived graph
 
 Add `--with-triple-count` after a scoped archive ID check, for example:
