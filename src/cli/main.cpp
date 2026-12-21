@@ -36,7 +36,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
-        << "  triplebit dataset-info <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
+        << "  triplebit dataset-info <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
@@ -2071,6 +2071,21 @@ int main(int argc, char** argv) {
                 for (const auto& graph : graphs)
                     std::cout << (graph.name.empty() ? "DEFAULT" : graph.name) << '\t'
                               << graph.triples << '\t' << graph.wal_segments << '\n';
+            } else if (std::string_view(argv[3]) == "--with-version" || std::string_view(argv[3]) == "--expect-version") {
+                const auto expected = catalog_receipt_options(argc, argv, 3);
+                const auto report = triplebit::DatasetStore::info_versioned(argv[2], expected);
+                std::cout << "{\"scope\":\"dataset\",\"version\":";
+                json_string(std::cout, report.version);
+                std::cout << ",\"graphs\":[";
+                bool first = true;
+                for (const auto& graph : report.graphs) {
+                    if (!first) std::cout << ',';
+                    first = false;
+                    std::cout << "{\"graph\":";
+                    json_graph_name(std::cout, graph.name);
+                    std::cout << ",\"triples\":" << graph.triples << ",\"wal_segments\":" << graph.wal_segments << '}';
+                }
+                std::cout << "]}\n";
             } else {
                 const auto [name, expected] = graph_maintenance_scope(argc, argv);
                 const auto [version, graph] = triplebit::DatasetStore::info_graph(argv[2], name, expected);

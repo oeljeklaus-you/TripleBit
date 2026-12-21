@@ -663,6 +663,13 @@ public:
         std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version = {});
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
+    struct VersionedInfo {
+        std::string version;
+        std::vector<GraphInfo> graphs;
+    };
+    // Count committed triples after WAL replay, using one catalog pin.
+    static VersionedInfo info_versioned(const std::filesystem::path& directory,
+                                        std::optional<std::string_view> expected_version = {});
     struct ScopedGraphInfo {
         std::string version;
         GraphInfo graph;

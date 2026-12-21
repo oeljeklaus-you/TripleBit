@@ -3666,16 +3666,23 @@ DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem
 }
 
 std::vector<DatasetStore::GraphInfo> DatasetStore::info(const std::filesystem::path& directory) {
+    return info_versioned(directory).graphs;
+}
+
+DatasetStore::VersionedInfo DatasetStore::info_versioned(const std::filesystem::path& directory,
+                                                         std::optional<std::string_view> expected_version) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for dataset info");
     std::vector<GraphInfo> graphs;
     graphs.reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
         const auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
         graphs.push_back({name, graph.size(), entry.segments.size()});
     }
-    return graphs;
+    return {std::move(head.id), std::move(graphs)};
 }
 
 DatasetStore::ScopedGraphInfo DatasetStore::info_graph(const std::filesystem::path& directory,

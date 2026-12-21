@@ -231,6 +231,41 @@ def scoped_cli_sparql_read(binary, root):
     print("Managed CLI single-graph query and diagnostics read one graph's WAL without unrelated components")
 
 
+def versioned_dataset_info(binary, root):
+    def call(command, *options, body=None, code=0):
+        r = subprocess.run([binary, command, root, *options], input=body,
+                           text=True, capture_output=True, timeout=20)
+        assert r.returncode == code, (options, r.returncode, r.stderr)
+        if code:
+            assert not r.stdout, r.stdout
+        return r.stdout
+
+    call("dataset-create")
+    initial = json.loads(call("dataset-list", "--json"))["version"]
+    call("dataset-update", "-", body="""CREATE GRAPH <urn:empty>;
+       INSERT DATA { <urn:d> <urn:p> <urn:o> .
+         GRAPH <urn:n%2F北京> { <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> } }""")
+    current = json.loads(call("dataset-list", "--json"))["version"]
+    tsv = [row.split("\t") for row in call("dataset-info").splitlines()[1:]]
+    expected = {"scope": "dataset", "version": current, "graphs": [
+        {"graph": None if name == "DEFAULT" else name[1:-1], "triples": int(triples), "wal_segments": int(wal)}
+        for name, triples, wal in tsv]}
+    got = json.loads(call("dataset-info", "--with-version"))
+    assert got == expected and [g["triples"] for g in got["graphs"]] == [1, 0, 2]
+    assert json.loads(call("dataset-info", "--expect-version", current)) == got
+    component = next(root.glob("graph-*.tb"))
+    held = component.with_suffix(".held")
+    component.rename(held)
+    try:
+        call("dataset-info", "--expect-version", initial, code=4)
+        call("dataset-info", "--expect-version", current, code=1)
+    finally:
+        held.rename(component)
+    assert json.loads(call("dataset-info", "--with-version")) == got
+    call("dataset-info", "--with-version", "--expect-version", current, code=1)
+    print("Whole-dataset info reports all committed graph counts from one reviewed catalog")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -943,7 +978,10 @@ def info_one_graph(binary, root):
     assert json.loads(call("dataset-info", "--graph", "<urn:empty>")) == report(first, "urn:empty", 0, 0)
     assert call("dataset-info").splitlines() == [
         "graph\ttriples\twal_segments", "DEFAULT\t1\t1", f"{name}\t1\t2", "<urn:empty>\t0\t0"]
-    for bad_args in (("--graph", "<urn:missing>"), ("--graph", "relative"), ("--expect-version", first),
+    full = json.loads(call("dataset-info", "--expect-version", first))
+    assert full["scope"] == "dataset" and full["version"] == first
+    assert {"graph": iri, "triples": 1, "wal_segments": 2} in full["graphs"]
+    for bad_args in (("--graph", "<urn:missing>"), ("--graph", "relative"), ("--expect-version",),
                      ("--graph", name, "--expect-version", ""), ("--graph", name, "--graph", "DEFAULT")):
         call("dataset-info", *bad_args, code=1)
     hidden = default.with_suffix(".held")
@@ -3740,6 +3778,7 @@ if __name__ == "__main__":
         fixed_predicate_join_counts(binary, Path(temp) / "join-counts")
         buffered_disk_wal_lexing(binary, Path(temp) / "buffered-wal-lexing")
         append_ground_graph(binary, Path(temp) / "ground-append")
+        versioned_dataset_info(binary, Path(temp) / "versioned-dataset-info")
         verify_one_graph(binary, Path(temp) / "verify")
         analyze_one_graph(binary, Path(temp) / "analyze")
         shacl_relationship_targets(binary, Path(temp) / "relationships")

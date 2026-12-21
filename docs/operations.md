@@ -747,6 +747,17 @@ dataset or copy write receipts. With `--output` only a successful export
 replaces the external destination. Omit it to stream RDF to stdout.
 A stale archive ID exits 4 before opening the selected snapshot.
 
+### Count committed triples in a reviewed catalog
+
+`dataset-info data/managed --with-version` reports a JSON list of all graphs
+with their committed triple and WAL segment counts. Use
+`--expect-version "$version"` to require one reviewed version. It rejects
+a stale version before reading graph files and emits no partial report if
+a graph cannot be opened or its WAL cannot be replayed. This is not full
+integrity verification. It reads each graph including its WAL; use
+`dataset-list` for a lighter catalog-only inventory or `dataset-info --graph`
+to count only one graph.
+
 ### Export the complete dataset from a reviewed catalog
 
 ```sh
