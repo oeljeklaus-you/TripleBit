@@ -721,16 +721,20 @@ preflight for the whole archive; run the unscoped verification for that.
 ### Export the complete dataset from a reviewed catalog
 
 ```sh
-bin/triplebit dataset-export data/managed nquads --expect-version "$version" > transfer.nq
-bin/triplebit dataset-export data/managed trig --graph-memory-mib 64 --expect-version "$version" > transfer.trig
+bin/triplebit dataset-export data/managed nquads --expect-version "$version" --output transfer.nq
+bin/triplebit dataset-export data/managed trig --graph-memory-mib 64 --expect-version "$version" --output transfer.trig
 ```
 
 The version from a catalog receipt can pin either whole-dataset format.
 The CLI acquires all graph views under one catalog pin before emitting RDF.
 An already stale version exits 4 with empty stdout, before opening graph
 components. This preserves a single generation even if writes occur
-after acquisition. Check the exit code before consuming the output; an
-I/O or output error during serialization can still leave a partial file.
+after acquisition. Use `--output` for a regular file outside the dataset
+directory. The CLI writes privately beside it and replaces the destination
+only after a successful flush and close. A stale export, missing snapshot,
+or write failure leaves an existing file untouched. Do not redirect stdout
+over a previous export: the shell truncates it before TripleBit runs.
+This is atomic replacement, not a power-loss durability guarantee.
 
 ### Inspect WAL backlog by graph
 

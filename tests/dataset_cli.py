@@ -662,6 +662,11 @@ def versioned_whole_dataset_export(binary, root):
     call("dataset-update", "-", body='INSERT DATA { GRAPH <urn:portable> { <urn:new> <urn:p> "later" } }')
     second = json.loads(call("dataset-list", "--json"))["version"]
     head = (root / "HEAD").read_bytes()
+    output = root.parent / "transfer.rdf"
+    output.write_text("prior good export\n")
+    saved = output.read_bytes()
+    def no_staging():
+        assert not list(root.parent.glob(".triplebit-export-*"))
     moved = default.with_suffix(".held")
     default.rename(moved)
     try:
@@ -669,6 +674,13 @@ def versioned_whole_dataset_export(binary, root):
             for mode in ((), ("--graph-memory-mib", "1")):
                 call("dataset-export", format, "--expect-version", first, *mode, code=4)
                 call("dataset-export", format, "--expect-version", second, *mode, code=1)
+                call("dataset-export", format, "--expect-version", first, *mode,
+                     "--output", output, code=4)
+                assert output.read_bytes() == saved
+                call("dataset-export", format, "--expect-version", second, *mode,
+                     "--output", output, code=1)
+                assert output.read_bytes() == saved
+                no_staging()
     finally:
         moved.rename(default)
     assert (root / "HEAD").read_bytes() == head
@@ -676,8 +688,35 @@ def versioned_whole_dataset_export(binary, root):
         for format in ("nquads", "trig"):
             latest = call("dataset-export", format, "--expect-version", second, *mode)
             assert latest == call("dataset-export", format, *mode) and '"later"' in latest
+            assert not call("dataset-export", format, "--expect-version", second, *mode, "--output", output)
+            assert output.read_text() == latest
+            no_staging()
     call("dataset-export", "trig", "--expect-version", "", code=1)
     call("dataset-export", "nquads", "--expect-version", first, "--expect-version", second, code=1)
+    clean = output.read_bytes()
+    linked = root.parent / "linked.rdf"
+    linked.symlink_to(output)
+    call("dataset-export", "trig", "--output", linked, code=1)
+    call("dataset-export", "trig", "--output", root.parent, code=1)
+    call("dataset-export", "trig", "--output", root / "HEAD", code=1)
+    call("dataset-export", "trig", "--output", output, "--output", linked, code=1)
+    assert (root / "HEAD").read_bytes() == head and output.read_bytes() == clean and linked.is_symlink()
+    import resource
+    import signal
+    def limit_file_size():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (32, 32))
+    limited = subprocess.run([binary, "dataset-export", root, "trig", "--output", output],
+                             capture_output=True, timeout=30, preexec_fn=limit_file_size)
+    assert limited.returncode == 1 and b"output write failed" in limited.stderr, limited
+    assert output.read_bytes() == clean and not limited.stdout
+    no_staging()
+    turtle_args = ("turtle", "--graph", "urn:portable", "--expect-version", second)
+    text = call("dataset-export", *turtle_args)
+    assert text and not call("dataset-export", *turtle_args, "--output", output)
+    assert output.read_text() == text
+    no_staging()
+    print("Atomic dataset export preserves previous output on stale versions, snapshot failure, and write failure")
     print("Whole-dataset N-Quads and TriG exports use the reviewed catalog or emit no RDF")
 
 

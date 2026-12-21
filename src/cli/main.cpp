@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -48,7 +49,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N>  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>]\n"
@@ -267,8 +268,12 @@ void print_profile(std::ostream& out, const triplebit::Query& query, const tripl
     }
 }
 
+void write_rdf_triple(std::ostream& out, const triplebit::Store::Row& row) {
+    out << row[0] << ' ' << row[1] << ' ' << row[2] << " .\n";
+}
+
 void print_triple(const triplebit::Store::Row& row) {
-    std::cout << row[0] << ' ' << row[1] << ' ' << row[2] << " .\n";
+    write_rdf_triple(std::cout, row);
 }
 
 void print_row(const triplebit::Store::Row& row) {
@@ -1448,28 +1453,78 @@ int append_ground_graph(const char* directory, std::string_view name, std::size_
     return 0;
 }
 
-void export_dataset(const triplebit::Dataset& dataset, std::string_view format) {
+void export_dataset(const triplebit::Dataset& dataset, std::string_view format, std::ostream& out) {
     // N-Triples statement spelling is also valid Turtle. Use a single captured
     // Dataset for graph discovery and scans so every block has one generation.
     const auto triples = export_triples();
     dataset.visit_graphs([&](std::string_view name, const triplebit::Store& graph) {
         if (format == "turtle" && !name.empty()) return;
         const bool block = format == "trig" && !name.empty();
-        if (block) std::cout << name << " {\n";
+        if (block) out << name << " {\n";
         graph.select(triples, [&](const auto& row) {
             if (format == "nquads" && !name.empty())
-                std::cout << row[0] << ' ' << row[1] << ' ' << row[2] << ' ' << name << " .\n";
-            else print_triple(row);
+                out << row[0] << ' ' << row[1] << ' ' << row[2] << ' ' << name << " .\n";
+            else write_rdf_triple(out, row);
         });
-        if (block) std::cout << "}\n";
+        if (block) out << "}\n";
     });
 }
+
+// Stage privately on the destination filesystem, and rename only after the
+// serializer flushes and closes successfully. This is publication, not fsync.
+class ExportFile {
+public:
+    ExportFile(const std::filesystem::path& dataset, const std::filesystem::path& target) {
+        namespace fs = std::filesystem;
+        const auto leaf = target.filename();
+        if (leaf.empty() || leaf == "." || leaf == "..")
+            throw std::invalid_argument("expected an export file path");
+        const auto parent = fs::canonical(target.has_parent_path() ? target.parent_path() : fs::path("."));
+        const auto source = fs::canonical(dataset);
+        const auto relative = parent.lexically_relative(source);
+        if (relative.empty() || *relative.begin() != "..")
+            throw std::invalid_argument("export output must be outside the managed dataset");
+        target_ = parent / leaf;
+        check_target();
+        auto pattern = (parent / ".triplebit-export-XXXXXX").string();
+        if (!::mkdtemp(pattern.data())) throw std::runtime_error("could not create export staging directory");
+        stage_ = std::move(pattern);
+    }
+
+    ~ExportFile() noexcept {
+        std::error_code ignored;
+        if (!stage_.empty()) {
+            std::filesystem::remove(stage_ / "rdf", ignored);
+            std::filesystem::remove(stage_, ignored);
+        }
+    }
+
+    ExportFile(const ExportFile&) = delete;
+    ExportFile& operator=(const ExportFile&) = delete;
+    std::filesystem::path payload() const { return stage_ / "rdf"; }
+
+    void publish() const {
+        namespace fs = std::filesystem;
+        check_target();
+        fs::permissions(payload(), fs::perms::owner_read | fs::perms::owner_write);
+        fs::rename(payload(), target_);
+    }
+
+private:
+    void check_target() const {
+        const auto status = std::filesystem::symlink_status(target_);
+        if (std::filesystem::exists(status) && !std::filesystem::is_regular_file(status))
+            throw std::invalid_argument("export output must be a regular file, not a directory, link or device");
+    }
+
+    std::filesystem::path target_, stage_;
+};
 
 void dataset_export(int argc, char** argv) {
     const std::string_view format = argv[3];
     if (format != "turtle" && format != "nquads" && format != "trig")
         throw std::invalid_argument("expected turtle, nquads or trig");
-    std::optional<std::string> graph;
+    std::optional<std::string> graph, output;
     std::optional<std::string_view> expected;
     std::size_t workspace = 0;
     for (int i = 4; i < argc; i += 2) {
@@ -1488,6 +1543,8 @@ void dataset_export(int argc, char** argv) {
             graph = "<" + std::string(value) + ">";
         } else if (option == "--expect-version" && !expected && !value.empty()) {
             expected = value;
+        } else if (option == "--output" && !output && !value.empty() && !value.starts_with("--")) {
+            output = value;
         } else if (option == "--graph-memory-mib" && workspace == 0) {
             constexpr std::size_t mib = 1024 * 1024;
             workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
@@ -1498,20 +1555,32 @@ void dataset_export(int argc, char** argv) {
     }
     if (expected && format == "turtle" && !graph)
         throw std::invalid_argument("--expect-version requires an explicit --graph on a Turtle export");
-    if (graph) {
-        // Compare and acquire under one reader pin, before emitting RDF.
-        triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
-            .select(export_triples(), print_triple);
-    } else {
-        // Whole-dataset N-Quads and TriG exports acquire every graph from one
-        // exact catalog. Do not emit partial output if the pin is already stale.
-        const auto view = workspace ? triplebit::DatasetStore::open_versioned_disk(argv[2], workspace, expected).first
-            : expected ? triplebit::DatasetStore::open_at(argv[2], *expected)
-                       : triplebit::DatasetStore::open(argv[2]);
-        export_dataset(view, format);
+    const auto serialize = [&](std::ostream& out) {
+        if (graph) {
+            // Compare and acquire under one reader pin, before emitting RDF.
+            triplebit::DatasetStore::open_graph(argv[2], *graph, workspace, expected)
+                .select(export_triples(), [&](const auto& row) { write_rdf_triple(out, row); });
+        } else {
+            // Acquire every graph from a single, possibly explicitly reviewed catalog.
+            const auto view = workspace ? triplebit::DatasetStore::open_versioned_disk(argv[2], workspace, expected).first
+                : expected ? triplebit::DatasetStore::open_at(argv[2], *expected)
+                           : triplebit::DatasetStore::open(argv[2]);
+            export_dataset(view, format, out);
+        }
+        out.flush();
+        if (!out) throw std::runtime_error("output write failed");
+    };
+    if (!output) {
+        serialize(std::cout);
+        return;
     }
-    std::cout.flush();
-    if (!std::cout) throw std::runtime_error("output write failed");
+    const ExportFile staged(argv[2], *output);
+    std::ofstream file(staged.payload(), std::ios::binary);
+    if (!file) throw std::runtime_error("could not open export staging file");
+    serialize(file);
+    file.close();
+    if (!file) throw std::runtime_error("could not close export staging file");
+    staged.publish();
 }
 
 struct ProtocolDataset {
