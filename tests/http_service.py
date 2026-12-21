@@ -1710,20 +1710,30 @@ def managed_coordinated_writes(binary, directory):
         subprocess.run([binary, "dataset-create", dataset], check=True)
         subprocess.run([binary, "dataset-update", dataset, "-"],
                        input=b"INSERT DATA { <urn:seed> <urn:p> <urn:one> }", check=True)
-        options = dict(dataset=True, workers=1, timeout_ms=220, dataset_disk_reads=True,
+        options = dict(dataset=True, workers=1, dataset_disk_reads=True,
                        dataset_bounded_data_writes=bounded, dataset_coordinate_writes=True)
         init = (dataset / "HEAD").read_bytes()
-        with serving(binary, dataset, True, **options) as left, serving(binary, dataset, True, **options) as right:
-            a, b = Client(left, timeout=4), Client(right, timeout=4)
-            # With one worker, a read can initialize the native process that
-            # later handles updates. Configuration must survive that reuse.
-            assert b.query("ASK { <urn:seed> <urn:p> <urn:one> }") is True
+        seed_query = "ASK { <urn:seed> <urn:p> <urn:one> }"
+        # Keep a short deadline for the intentional admission refusal. This
+        # phase probes protocol behavior, not the runner's fsync/queue speed.
+        with serving(binary, dataset, True, timeout_ms=220, **options) as url:
+            client = Client(url, timeout=4)
+            assert client.query(seed_query) is True
             with (dataset / "HTTP-WRITER").open("ab") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                expect_error(lambda: b.update("INSERT DATA { <urn:refused> <urn:p> <urn:one> }"),
+                expect_error(lambda: client.update("INSERT DATA { <urn:refused> <urn:p> <urn:one> }"),
                              504, "write_admission_timeout")
                 assert (dataset / "HEAD").read_bytes() == init
-                assert a.query("ASK { <urn:seed> <urn:p> <urn:one> }") is True
+                assert client.query(seed_query) is True
+        # The success phase checks coordination and durability, independent of
+        # the deliberate 220 ms failure deadline. Prewarm both one-worker
+        # services with reads so their native write configuration must survive
+        # process reuse. Both original writes still have to succeed once.
+        with (serving(binary, dataset, True, timeout_ms=2000, **options) as left,
+              serving(binary, dataset, True, timeout_ms=2000, **options) as right):
+            a, b = Client(left, timeout=4), Client(right, timeout=4)
+            assert a.query(seed_query) is True
+            assert b.query(seed_query) is True
             with ThreadPoolExecutor(max_workers=2) as pool:
                 one = pool.submit(a.update, "INSERT DATA { <urn:left> <urn:p> <urn:one> }")
                 two = pool.submit(b.update, "INSERT DATA { <urn:right> <urn:p> <urn:one> }")
