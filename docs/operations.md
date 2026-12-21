@@ -791,6 +791,9 @@ integrity verification. It reads each graph including its WAL; use
 graph at a time. That workspace is per graph and is not a total memory
 limit for the process or the operating system. Use `dataset-list` for a
 lighter catalog-only inventory or `dataset-info --graph` to count only one graph.
+For that single-graph form, append `--graph-memory-mib 64` after the optional
+`--expect-version` to use its disk index without reading other graphs. The
+same per-graph workspace rules apply.
 
 ### Export the complete dataset from a reviewed catalog
 

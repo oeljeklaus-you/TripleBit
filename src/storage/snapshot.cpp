@@ -3688,8 +3688,9 @@ DatasetStore::VersionedInfo DatasetStore::info_versioned(const std::filesystem::
 }
 
 DatasetStore::ScopedGraphInfo DatasetStore::info_graph(const std::filesystem::path& directory,
-                                                       std::string_view graph,
-                                                       std::optional<std::string_view> expected_version) {
+    std::string_view graph, std::optional<std::string_view> expected_version, std::size_t graph_workspace) {
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);
     auto head = detail::read_pinned_dataset(root, reader);
@@ -3700,7 +3701,7 @@ DatasetStore::ScopedGraphInfo DatasetStore::info_graph(const std::filesystem::pa
     // Count the selected graph with its committed WAL; catalog listing alone
     // cannot supply a post-replay triple count.
     const auto& [name, entry] = *found;
-    const auto view = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+    const auto view = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query, graph_workspace);
     return {std::move(head.id), {name, view.size(), entry.segments.size()}};
 }
 

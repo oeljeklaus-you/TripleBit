@@ -1054,7 +1054,12 @@ def info_one_graph(binary, root):
     default.rename(hidden)
     try:
         assert json.loads(call(*args, "--expect-version", first)) == report(first, iri, 1, 2)
+        assert json.loads(call(*args, "--graph-memory-mib", "1")) == report(first, iri, 1, 2)
+        assert json.loads(call(*args, "--expect-version", first, "--graph-memory-mib", "1")) == report(first, iri, 1, 2)
         call("dataset-info", code=1)
+        call("dataset-info", "--graph", "DEFAULT", "--graph-memory-mib", "1", code=1)
+        call(*args, "--graph-memory-mib", "0", code=1)
+        call(*args, "--graph-memory-mib", "1", "--graph-memory-mib", "1", code=1)
     finally:
         hidden.rename(default)
     assert files() == before
@@ -1067,6 +1072,7 @@ def info_one_graph(binary, root):
     selected.rename(hidden)
     try:
         assert "choose a current version for graph info" in call(*args, "--expect-version", first, code=4)
+        call(*args, "--expect-version", first, "--graph-memory-mib", "1", code=4)
         call(*args, "--expect-version", second, code=1)
         assert json.loads(call("dataset-info", "--graph", "DEFAULT", "--expect-version", second)) == report(
             second, None, 2, 2)
