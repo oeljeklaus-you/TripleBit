@@ -46,7 +46,12 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
                                       std::optional<std::string_view> expected_input_id = {},
                                       std::size_t minimum_receipt_headroom = 0,
                                       std::optional<std::size_t> restore_limit = {},
-                                      const DatasetStore::DatasetCopyObserver& observer = {}) {
+                                      const DatasetStore::DatasetCopyObserver& observer = {},
+                                      std::stop_token stop = {}) {
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
     using Phase = DatasetStore::DatasetCopyProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     DatasetStore::DatasetCopyObserver notify;
@@ -65,9 +70,13 @@ detail::DatasetCopyResult copy_dataset(const fs::path& source, const fs::path& d
     detail::DatasetCopyResult copied{};
     try {
         copied = detail::write_dataset_copy(input, staging, operation, expected_input_id,
-                                            minimum_receipt_headroom, restore_limit, notify);
+                                            minimum_receipt_headroom, restore_limit, notify, stop);
+        check();
         if (notify) notify({Phase::Publishing, copied.graphs, copied.graphs});
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetCopyBeforePublish);
+        // Last cancellation point. After entering publication, report the
+        // actual rename/sync outcome, even if the deadline expires.
+        check();
         publish_directory(staging, target);
     } catch (...) {
         std::error_code ignored;
@@ -107,8 +116,15 @@ DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
 DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
     const std::filesystem::path& directory, const std::filesystem::path& destination,
     std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer) {
+    return backup_with_archive_id(directory, destination, expected_source_version, observer, {});
+}
+
+DatasetStore::BackupArchiveReceipt DatasetStore::backup_with_archive_id(
+    const std::filesystem::path& directory, const std::filesystem::path& destination,
+    std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer,
+    std::stop_token stop) {
     auto copied = copy_dataset(directory, destination, detail::DatasetCopy::Backup, expected_source_version,
-                               0, {}, observer);
+                               0, {}, observer, stop);
     return {std::move(copied.input_id), std::move(copied.output_id), copied.graphs};
 }
 
@@ -154,8 +170,17 @@ DatasetStore::RestoreReceiptWithUsage DatasetStore::restore_with_receipt_usage(
     const std::filesystem::path& backup, const std::filesystem::path& destination,
     std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
     std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer) {
+    return restore_with_receipt_usage(backup, destination, minimum_remaining, restore_limit,
+                                      expected_archive_id, observer, {});
+}
+
+DatasetStore::RestoreReceiptWithUsage DatasetStore::restore_with_receipt_usage(
+    const std::filesystem::path& backup, const std::filesystem::path& destination,
+    std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+    std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer,
+    std::stop_token stop) {
     auto copied = copy_dataset(backup, destination, detail::DatasetCopy::Restore,
-                               expected_archive_id, minimum_remaining, restore_limit, observer);
+                               expected_archive_id, minimum_remaining, restore_limit, observer, stop);
     return {{std::move(copied.input_id), std::move(copied.output_id), copied.graphs},
             copied.receipt_used, copied.receipt_limit};
 }

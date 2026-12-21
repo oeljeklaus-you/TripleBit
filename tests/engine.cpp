@@ -5878,6 +5878,51 @@ void managed_read_cancels_inside_one_wal_batch() {
             "cancelled WAL replay leaves durable changes and subsequent reads intact");
 }
 
+void cancelled_dataset_copy_never_publishes_partial_destination() {
+    using triplebit::DatasetStore;
+    using Phase = DatasetStore::DatasetCopyProgress::Phase;
+    const TempDirectory temp;
+    const auto source = temp.path / "source";
+    const auto archive = temp.path / "archive";
+    DatasetStore::create(source, triplebit::Dataset(triplebit::Store{}));
+    {
+        auto tx = DatasetStore::begin(source);
+        std::istringstream insert("INSERT DATA { <urn:s> <urn:p> <urn:o> }");
+        tx.apply_sparql(insert);
+        tx.commit();
+    }
+    std::stop_source backing;
+    bool complete = false;
+    require_error([&] {
+        DatasetStore::backup_with_archive_id(source, archive, {}, [&](const auto& event) {
+            if (event.phase == Phase::Publishing) backing.request_stop();
+            if (event.phase == Phase::Complete) complete = true;
+        }, backing.get_token());
+    }, "cancel just before backup publishes");
+    require(backing.stop_requested() && !complete && !std::filesystem::exists(archive),
+            "cancelled backup leaves no published or completed archive");
+    require(std::distance(std::filesystem::directory_iterator(temp.path),
+                          std::filesystem::directory_iterator{}) == 1, "private backup stage was cleaned up");
+    const auto kept = DatasetStore::backup_with_archive_id(source, archive);
+    const auto target = temp.path / "restored";
+    std::stop_source restoring;
+    require_error([&] {
+        DatasetStore::restore_with_receipt_usage(archive, target, 0, {}, kept.archive_id, [&](const auto& event) {
+            if (event.phase == Phase::GraphCopied) restoring.request_stop();
+            if (event.phase == Phase::Complete) complete = true;
+        }, restoring.get_token());
+    }, "cancel a staged restore");
+    require(restoring.stop_requested() && !complete && !std::filesystem::exists(target),
+            "cancelled restore leaves no published dataset");
+    require(std::distance(std::filesystem::directory_iterator(temp.path),
+                          std::filesystem::directory_iterator{}) == 2, "private restore stage was cleaned up");
+    std::stop_source late;
+    const auto published = DatasetStore::restore_with_receipt_usage(archive, target, 0, {}, kept.archive_id,
+        [&](const auto& event) { if (event.phase == Phase::Complete) late.request_stop(); }, late.get_token());
+    require(late.stop_requested() && DatasetStore::verify_versioned(target, published.receipt.restored_version).graphs == 1,
+            "cancellation after durable publication does not override success");
+}
+
 void archived_query_open_cancels_during_index_check() {
     using triplebit::DatasetStore;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6635,6 +6680,7 @@ int main(int argc, char** argv) {
         managed_eager_decode_honors_cancellation();
         managed_read_cancels_inside_one_wal_batch();
         archived_query_open_cancels_during_index_check();
+        cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

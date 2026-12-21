@@ -842,6 +842,10 @@ public:
     static BackupArchiveReceipt backup_with_archive_id(
         const std::filesystem::path& directory, const std::filesystem::path& destination,
         std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer);
+    static BackupArchiveReceipt backup_with_archive_id(
+        const std::filesystem::path& directory, const std::filesystem::path& destination,
+        std::optional<std::string_view> expected_source_version, const DatasetCopyObserver& observer,
+        std::stop_token stop);
     static BackupArchiveVerification verify_backup_archive(
         const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
     struct BackupArchiveReceiptUsage {
@@ -904,6 +908,11 @@ public:
         const std::filesystem::path& backup, const std::filesystem::path& destination,
         std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
         std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer);
+    static RestoreReceiptWithUsage restore_with_receipt_usage(
+        const std::filesystem::path& backup, const std::filesystem::path& destination,
+        std::size_t minimum_remaining, std::optional<std::size_t> restore_limit,
+        std::optional<std::string_view> expected_archive_id, const DatasetCopyObserver& observer,
+        std::stop_token stop);
     // Compact changed graphs and publish one catalog. Returns the number compacted.
     // graph_workspace limits each graph's working memory. The catalog is held separately.
     static std::size_t checkpoint(const std::filesystem::path& directory, std::size_t graph_workspace = 0);

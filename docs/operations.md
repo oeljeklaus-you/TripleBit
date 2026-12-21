@@ -790,11 +790,17 @@ line rather than waiting while it holds maintenance locks. The command's
 exit status and stdout result remain authoritative; do not treat a missing
 progress event as a failure or a successful publication.
 
-For `dataset-backup`, put `--progress` after the other options. Backup and
-restore emit `started`, one `graph_copied` per privately staged graph,
+Backup and restore emit `started`, one `graph_copied` per privately staged graph,
 `publishing`, and `complete` only after the destination rename and parent
 directory sync. Events carry graph counts, not RDF data. The input version
 guards and receipt output on stdout do not change.
+
+For managed backup and restore, `--timeout-ms N` sets a cooperative
+pre-publication budget. Expiry before the directory rename exits 1 and
+cleans up private staging without publishing a destination. Blocking file
+operations and a single in-progress graph encoding cannot be interrupted.
+Once publication starts, the command reports its actual rename and sync
+outcome, not a late cancellation; there is no total latency guarantee.
 
 ### Let managed writes take priority over full checkpoint publication
 

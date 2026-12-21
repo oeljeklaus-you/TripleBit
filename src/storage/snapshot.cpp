@@ -3339,13 +3339,15 @@ DatasetHead read_dataset_backup(const std::filesystem::path& root,
 DatasetCopyResult write_dataset_copy(
     const std::filesystem::path& source, const std::filesystem::path& staging, DatasetCopy operation,
     std::optional<std::string_view> expected_input_id, std::size_t minimum_receipt_headroom,
-    std::optional<std::size_t> restore_limit, const DatasetStore::DatasetCopyObserver& progress) {
+    std::optional<std::size_t> restore_limit, const DatasetStore::DatasetCopyObserver& progress, std::stop_token stop) {
     using Phase = DatasetStore::DatasetCopyProgress::Phase;
     const bool restore = operation == DatasetCopy::Restore;
     const auto selected_limit = checked_receipt_limit(restore_limit.value_or(default_receipt_limit));
     std::optional<DatasetReaderLock> reader;
-    if (!restore) reader.emplace(source);
-    auto input = restore ? read_dataset_backup(source, expected_input_id) : read_pinned_dataset(source, *reader);
+    check_read_stop(stop);
+    if (!restore) reader.emplace(source, DatasetReaderLock::Mode::Reader, stop);
+    auto input = restore ? read_dataset_backup(source, expected_input_id, stop)
+                         : read_pinned_dataset(source, *reader, stop);
     // Compare inside the live reader pin, before opening any graph. Restore
     // checks the same immutable archive catalog it will use to read graphs.
     if (!restore && expected_input_id && *expected_input_id != input.id)
@@ -3360,10 +3362,13 @@ DatasetCopyResult write_dataset_copy(
     }
     const auto total = input.graphs.size();
     if (progress) progress({Phase::Started, 0, total});
+    check_read_stop(stop);
     const Descriptor dir(::open(staging.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset staging directory");
-    for (const auto& ref : input.receipt_pages)
+    for (const auto& ref : input.receipt_pages) {
+        check_read_stop(stop);
         for (auto& row : load_receipt_page(source, input, ref))
             input.receipts.emplace(std::move(row.id), std::move(row.receipt));
+    }
     DatasetHead output{dataset_id(), {}, restore, std::move(input.receipts)};
     if (restore) {
         DatasetReaderLock::create(staging);
@@ -3371,13 +3376,14 @@ DatasetCopyResult write_dataset_copy(
     }
     for (const auto& [name, entry] : input.graphs) {
         if (!restore && entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
-        auto graph = verified_dataset_graph(source, entry);
+        auto graph = verified_dataset_graph(source, entry, stop);
         auto identity = new_identity();
         if (!restore) identity.version |= backup_flag;
         const auto filename = "graph-" + output.component_stem(identity, output.graphs.size()) + ".tb";
         Snapshot::publish(graph, staging / filename, dir.get(), identity, true);
         output.graphs.emplace(name, DatasetGraph{filename, identity, {}, entry.blanks});
         if (progress) progress({Phase::GraphCopied, output.graphs.size(), total});
+        check_read_stop(stop);
     }
     if (restore) {
         output.receipt_limit = selected_limit;

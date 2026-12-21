@@ -1431,13 +1431,17 @@ def dataset_copy_progress(binary, root):
     legacy = run("dataset-backup", source, root / "version-only", "--with-version", "--progress")
     assert json.loads(legacy.stdout) == {"status": "backed_up", "source_version": pinned, "graphs": 2}
     assert [json.loads(line) for line in legacy.stderr.splitlines()] == expected_trace("backup")
+    for operation, input_path in (("dataset-backup", source), ("dataset-restore", archive)):
+        for opts in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "1", "--timeout-ms", "2")):
+            assert not run(operation, input_path, root / "bad-budget", *opts, code=1).stdout
+            assert not (root / "bad-budget").exists()
     attempt = run("dataset-backup", source, root / "stale", "--expect-version", stale, "--progress", code=4)
     assert not attempt.stdout and not attempt.stderr.startswith("{") and not (root / "stale").exists()
     assert not run("dataset-backup", source, root / "duplicate", "--progress", "--progress", code=1).stdout
     assert not (root / "duplicate").exists()
 
     restore = run("dataset-restore", archive, restored, "--expect-archive-id", receipt["archive_id"],
-                  "--with-receipt", "--progress")
+                  "--with-receipt", "--progress", "--timeout-ms", "5000")
     assert [json.loads(line) for line in restore.stderr.splitlines()] == expected_trace("restore")
     assert json.loads(restore.stdout)["archive_id"] == receipt["archive_id"]
     assert run("dataset-export", restored, "nquads").stdout == rdf
