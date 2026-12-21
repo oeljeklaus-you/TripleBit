@@ -149,6 +149,49 @@ def preview_validated_sparql_update(binary, root):
     print("Managed SPARQL Update preview and commit enforce the same staged SHACL constraints")
 
 
+def versioned_sparql_read(binary, root):
+    def call(command, *options, query=None, code=0, path=None):
+        r = subprocess.run([binary, command, path if path is not None else root, *options],
+                           input=query, text=True, capture_output=True, timeout=20)
+        assert r.returncode == code, (options, r.returncode, r.stderr)
+        if code:
+            assert not r.stdout, r.stdout
+        return r
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""INSERT DATA {
+      <urn:root> <urn:left> <urn:node> .
+      GRAPH <urn:named> { <urn:node> <urn:right> <urn:answer> }
+    }""")
+    initial = json.loads(call("dataset-list", "--json").stdout)["version"]
+    plan = "SELECT ?end WHERE { <urn:root> <urn:left> ?n . GRAPH <urn:named> { ?n <urn:right> ?end } }"
+    for disk in ((), ("--graph-memory-mib", "1")):
+        flag = ("--expect-version", initial, *disk)
+        plain = call("dataset-query", "-", *disk, "--format", "json", query=plan).stdout
+        assert call("dataset-query", "-", *flag, "--format", "json", query=plan).stdout == plain
+        assert json.loads(plain)["results"]["bindings"] == [{"end": {"type": "uri", "value": "urn:answer"}}]
+        assert call("dataset-profile", "-", *flag, query=plan).stdout == "<urn:answer>\n"
+        assert "scope=managed-dataset query_executed=false" in call("dataset-explain", "-", *flag, query=plan).stdout
+    call("dataset-update", "-", query="CREATE GRAPH <urn:unrelated>")
+    head = (root / "HEAD").read_bytes()
+    payload = next(root.glob("graph-*.tb"))
+    held = payload.with_suffix(".held")
+    payload.rename(held)
+    try:
+        for command in ("dataset-query", "dataset-profile", "dataset-explain"):
+            for disk in ((), ("--graph-memory-mib", "1")):
+                call(command, "-", "--expect-version", initial, *disk, query="not SPARQL", code=4)
+    finally:
+        held.rename(payload)
+    assert (root / "HEAD").read_bytes() == head
+    for options in (("--expect-version",), ("--expect-version", ""), ("--expect-version", initial, "--expect-version", initial)):
+        call("dataset-query", "-", *options, query=plan, code=1)
+    ordinary = call("query", "-", "--expect-version", initial, query=plan,
+                    code=1, path=root / "standalone-does-not-exist.tb")
+    assert "unexpected or duplicate query option" in ordinary.stderr
+    print("Managed CLI query, plan, and profile can read one checked catalog in eager and disk modes")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3680,6 +3723,7 @@ if __name__ == "__main__":
         versioned_backup(binary, Path(temp) / "versioned-backup")
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
+        versioned_sparql_read(binary, Path(temp) / "versioned-sparql-read")
         preview_sparql_update(binary, Path(temp) / "preview-sparql-update")
         preview_validated_sparql_update(binary, Path(temp) / "preview-validated-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")

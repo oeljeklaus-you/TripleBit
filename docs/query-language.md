@@ -752,6 +752,14 @@ Both commands accept `-` for standard input. A managed query opens its default
 and named graphs together in memory. It accepts `--threads` and `--timeout-ms`.
 Graph names, including empty named graphs, remain in the catalog until dropped.
 
+Use `--expect-version TOKEN` on `dataset-query`, `dataset-explain` or
+`dataset-profile` to read the exact local catalog from `dataset-list --json`.
+Both eager and `--graph-memory-mib` readers check the token using the same pin
+as graph acquisition. An older token exits 4 before opening graph payloads,
+parsing SPARQL or writing query output. On success the usual result or
+diagnostic output is unchanged. The pin protects the selected read from later
+commits; it does not wait for, or reopen, a different catalog version.
+
 Both `query` and `dataset-query` accept `--format csv` for SELECT.
 This streams a UTF-8 header and CSV records with CRLF to stdout using the
 [SPARQL CSV format](https://www.w3.org/TR/sparql11-results-csv-tsv/).
