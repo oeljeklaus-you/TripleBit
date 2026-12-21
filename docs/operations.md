@@ -486,6 +486,14 @@ catalog leaves the earlier read service usable. It does not transfer
 unbacked writes, promote a writer, automate client cutover, test separate
 machines, or establish a recovery time or data-loss guarantee.
 
+The installed-CLI fixture also runs an explicitly writable test against a
+different restored copy on loopback. A new recorded write is accepted,
+its receipt survives service restart, and an exact replay does not add
+another triple or consume another receipt slot. The offline original,
+both backups, and the read-only restore are left unchanged. This is a
+single-host recovery drill, not automatic promotion or replay of writes
+acknowledged after the chosen backup.
+
 #### Rehearse net edits between two backups
 
 The [small local test](../tests/managed_recovery.py) verifies two selected

@@ -54,16 +54,30 @@ def service(binary, dataset, python_root, *, writable=False, options=()):
                     process.wait(timeout=5)
 
 
-def post(port, operation, *, update=False, status=200):
+def post(port, operation, *, update=False, status=200, write_id=None):
     conn = HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         media = "application/sparql-update" if update else "application/sparql-query"
-        conn.request("POST", "/v1/sparql", operation.encode("utf-8"),
-                     {"Content-Type": media, "Accept": "application/sparql-results+json"})
+        headers = {"Content-Type": media, "Accept": "application/sparql-results+json"}
+        if write_id is not None:
+            headers["X-TripleBit-Write-ID"] = write_id
+        conn.request("POST", "/v1/sparql", operation.encode("utf-8"), headers)
         response = conn.getresponse()
         payload = response.read()
         assert response.status == status, (response.status, status, payload)
         assert response.getheader("X-TripleBit-API-Version") == "1"
+        return payload
+    finally:
+        conn.close()
+
+
+def receipt(port, write_id):
+    conn = HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("GET", f"/v1/write-receipts/{write_id}")
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+        assert response.status == 200, (response.status, payload)
         return payload
     finally:
         conn.close()
@@ -125,6 +139,8 @@ def exercise(binary, python_root, root):
         assert cli("dataset-list", destination).splitlines() == ["DEFAULT", "<urn:take:empty>", f"<{GRAPH}>"]
         out = cli("dataset-export", destination, "nquads").splitlines()
         assert sorted(out) == sorted(expected), out
+
+        return restored_version
 
     cli("dataset-create", primary)
     first_rows = [BASE + " .", NAMED + f" <{GRAPH}> .", OBSOLETE + f" <{GRAPH}> ."]
@@ -218,6 +234,40 @@ def exercise(binary, python_root, root):
         denied = post(port, f"INSERT DATA {{ {THIRD} }}", update=True, status=403)
         assert json.loads(denied)["code"] == "read_only"
         ask(port, THIRD, False)
+    # The read-only replica remains unchanged. A distinct synthetic restore
+    # receives the first new write only after its pinned verification.
+    writer = root / "writer-b"
+    protected = {path: files(path) for path in (reader_a, reader_b, relocated)}
+    restored_version = restore(relocated, writer, second_rows, id_b, b)
+    usage = json.loads(cli("dataset-write-receipts", writer))
+    assert (usage["version"], usage["used"], usage["remaining"]) == (restored_version, 0, 1024)
+    flags = ("--dataset-coordinate-writes", "--dataset-write-receipts", "--require-receipt-headroom", "1023")
+    write_id = "69ef3704873c45dfa5ea23346d2243b6"
+    # A fresh blank node would create an extra triple if replayed as a new update.
+    write_body = 'INSERT DATA { _:resume <urn:take:resume> "fresh after restore" }'
+    with service(binary, writer, python_root, writable=True, options=flags) as (_, port):
+        ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
+        assert not post(port, write_body, update=True, status=204, write_id=write_id)
+        committed = receipt(port, write_id)
+        assert committed["previous_version"] == restored_version and committed["inserted"] == 1
+        assert committed["deleted"] == 0 and committed["committed_version"] != restored_version
+        state = json.loads(cli("dataset-write-receipts", writer))
+        assert (state["version"], state["used"], state["remaining"]) == (committed["committed_version"], 1, 1023)
+
+    with service(binary, writer, python_root, writable=True, options=flags) as (_, port):
+        old_head = (writer / "HEAD").read_bytes()
+        assert receipt(port, write_id) == committed
+        assert not post(port, write_body, update=True, status=204, write_id=write_id)
+        rejected = post(port, write_body + " ", update=True, status=409, write_id=write_id)
+        assert json.loads(rejected)["code"] == "write_request_mismatch"
+        assert (writer / "HEAD").read_bytes() == old_head and receipt(port, write_id) == committed
+        assert json.loads(cli("dataset-write-receipts", writer)) == state
+        rows = json.loads(post(port, 'SELECT ?s { ?s <urn:take:resume> "fresh after restore" }'))
+        assert len(rows["results"]["bindings"]) == 1
+        ask(port, f"GRAPH <{GRAPH}> {{ {THIRD} }}", False)
+    assert all(files(path) == original for path, original in protected.items())
+    print("Independent HTTP restore accepts one first recorded write; restart and replay preserve its receipt")
+
     assert all(files(path) == original for path, original in untouched.items())
     assert not primary.exists()
     print("Backup-only read takeover verified after primary stop: two versions, exact RDF, "
