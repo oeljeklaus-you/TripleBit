@@ -192,6 +192,45 @@ def versioned_sparql_read(binary, root):
     print("Managed CLI query, plan, and profile can read one checked catalog in eager and disk modes")
 
 
+def scoped_cli_sparql_read(binary, root):
+    def call(command, *options, query=None, code=0):
+        r = subprocess.run([binary, command, root, *options], input=query,
+                           text=True, capture_output=True, timeout=20)
+        assert r.returncode == code, (options, r.returncode, r.stderr)
+        if code:
+            assert not r.stdout, r.stdout
+        return r
+
+    call("dataset-create")
+    default, = root.glob("graph-*.tb")
+    call("dataset-update", "-", query="""INSERT DATA {
+        <urn:d> <urn:p> "default" .
+        GRAPH <urn:g> { <urn:n> <urn:p> "selected" }
+    }""")
+    v = json.loads(call("dataset-list", "--json").stdout)["version"]
+    q = "SELECT ?o WHERE { ?s <urn:p> ?o }"
+    assert call("dataset-query", "-", "--graph", "DEFAULT", query=q).stdout == '"default"\n'
+    head = (root / "HEAD").read_bytes()
+    held = default.with_suffix(".held")
+    default.rename(held)
+    try:
+        for disk in ((), ("--graph-memory-mib", "1")):
+            args = ("-", "--graph", "<urn:g>", "--expect-version", v, *disk)
+            assert call("dataset-query", *args, query=q).stdout == '"selected"\n'
+            assert call("dataset-query", *args, query="ASK { GRAPH <urn:g> { ?s ?p ?o } }").stdout == "false\n"
+            assert "scope=managed-single-graph query_executed=false" in call("dataset-explain", *args, query=q).stdout
+            p = call("dataset-profile", *args, query=q)
+            assert p.stdout == '"selected"\n' and "scope=managed-single-graph query_executed=true" in p.stderr
+    finally:
+        held.rename(default)
+    assert (root / "HEAD").read_bytes() == head
+    call("dataset-query", "-", "--graph", "<urn:unknown>", query=q, code=1)
+    call("dataset-query", "-", "--graph", "<urn:g>", "--graph", "DEFAULT", query=q, code=1)
+    call("dataset-update", "-", query="DROP GRAPH <urn:g>")
+    call("dataset-query", "-", "--graph", "<urn:g>", "--expect-version", v, query=q, code=4)
+    print("Managed CLI single-graph query and diagnostics read one graph's WAL without unrelated components")
+
+
 def verify_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -3724,6 +3763,7 @@ if __name__ == "__main__":
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
         versioned_sparql_read(binary, Path(temp) / "versioned-sparql-read")
+        scoped_cli_sparql_read(binary, Path(temp) / "scoped-cli-sparql-read")
         preview_sparql_update(binary, Path(temp) / "preview-sparql-update")
         preview_validated_sparql_update(binary, Path(temp) / "preview-validated-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")

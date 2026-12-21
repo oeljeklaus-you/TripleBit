@@ -50,10 +50,10 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>]\n"
-        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
-        << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
+        << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
@@ -309,7 +309,7 @@ struct QueryOptions {
     bool timing = false, progress = false, no_locked_rebuild = false, pin_inputs = false;
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
-    std::optional<std::string_view> checkpoint_version, checkpoint_graph, read_version;
+    std::optional<std::string_view> checkpoint_version, checkpoint_graph, read_version, read_graph;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
@@ -351,6 +351,12 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             if (value.empty() || value.starts_with("--"))
                 throw std::invalid_argument("expected a nonempty managed read catalog version");
             options.read_version = value;
+        } else if (allow_read_version && option == "--graph" && !options.read_graph) {
+            const std::string_view value(argv[i + 1]);
+            if (value == "DEFAULT") options.read_graph = std::string_view{};
+            else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri)
+                options.read_graph = value;
+            else throw std::invalid_argument("expected DEFAULT or a named read graph IRI");
         } else if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--graph" &&
                    !options.checkpoint_graph) {
             const std::string_view value(argv[i + 1]);
@@ -2717,6 +2723,9 @@ int main(int argc, char** argv) {
             auto store = [&] {
                 using triplebit::DatasetStore;
                 if (!managed) return triplebit::Dataset(graph);
+                if (options.read_graph)
+                    return triplebit::Dataset(DatasetStore::open_graph(
+                        argv[2], *options.read_graph, options.graph_workspace, options.read_version));
                 if (options.read_version && options.graph_workspace)
                     return DatasetStore::open_versioned_disk(argv[2], options.graph_workspace, options.read_version).first;
                 if (options.read_version) return DatasetStore::open_at(argv[2], *options.read_version);
@@ -2731,7 +2740,8 @@ int main(int argc, char** argv) {
                 if (explaining) {
                     const auto plan = store.explain(query, threads);
                     if (managed) {
-                        std::cout << "scope=managed-dataset query_executed=false\n";
+                        std::cout << (options.read_graph ? "scope=managed-single-graph" : "scope=managed-dataset")
+                                  << " query_executed=false\n";
                         if (plan.strategy == triplebit::QueryPlan::Strategy::Algebra)
                             std::cout << "algebra_operator_estimates=unavailable\n";
                     }
@@ -2751,7 +2761,8 @@ int main(int argc, char** argv) {
                                 std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
                             }
                             if (managed) {
-                                std::cerr << "scope=managed-dataset query_executed=true\n";
+                                std::cerr << (options.read_graph ? "scope=managed-single-graph" : "scope=managed-dataset")
+                                          << " query_executed=true\n";
                                 if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
                                     const auto has_estimates = std::any_of(profile.operators.begin(), profile.operators.end(),
                                         [](const auto& node) { return node.scan_candidate_upper_bound.has_value(); });

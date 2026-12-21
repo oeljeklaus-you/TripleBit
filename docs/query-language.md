@@ -760,6 +760,13 @@ parsing SPARQL or writing query output. On success the usual result or
 diagnostic output is unchanged. The pin protects the selected read from later
 commits; it does not wait for, or reopen, a different catalog version.
 
+Use `--graph DEFAULT` or `--graph '<absolute-iri>'` on those three managed
+commands to open just one physical graph, including its WAL. It becomes the
+query's default graph; no other graphs are registered in that view, so use
+a plain triple pattern instead of `GRAPH <iri> { ... }` to read the selected
+triples. The option can be combined with `--expect-version` and
+`--graph-memory-mib`. Without it the entire managed dataset remains visible.
+
 Both `query` and `dataset-query` accept `--format csv` for SELECT.
 This streams a UTF-8 header and CSV records with CRLF to stdout using the
 [SPARQL CSV format](https://www.w3.org/TR/sparql11-results-csv-tsv/).
