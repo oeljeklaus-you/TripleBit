@@ -4451,7 +4451,8 @@ def write_receipt_usage_cli(binary, directory):
 
 
 def recorded_write_python_sdk(binary, directory):
-    from triplebit_http import Client, ServiceError, WriteOutcomeUnknown, WriteReceipt
+    from triplebit_http import Client, RecordedWriteConflict, ServiceError, WriteOutcomeUnknown, WriteReceipt
+    from triplebit_http.server import engine_problem
     base = directory / "sdk-receipts"
     subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
     profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True)
@@ -4522,6 +4523,38 @@ def recorded_write_python_sdk(binary, directory):
         with patch.object(client, "_request", side_effect=ServiceError(504, "write_admission_timeout", "not started")) as sender:
             expect_error(lambda: client.update_recorded(data, request_id=key), 504, "write_admission_timeout")
             sender.assert_called_once()
+        native = "dataset transaction conflict: head changed after begin"
+        assert engine_problem(native, managed_update=True).write_outcome == "not_committed"
+        assert engine_problem(native).write_outcome is None
+        assert engine_problem("opaque transaction conflict error", managed_update=True).write_outcome is None
+        for status, code, message, outcome, typed in (
+                (409, "conflict", "snapshot changed during update", "not_committed", True),
+                (409, "conflict", "snapshot changed during update", None, False),
+                (409, "write_request_mismatch", "already used", "not_committed", False)):
+            from urllib.error import HTTPError
+            from io import BytesIO
+            from email.message import Message
+            headers = Message()
+            headers["X-TripleBit-API-Version"] = "1"
+            headers["Content-Type"] = "application/json"
+            body = {"code": code, "message": message}
+            if outcome is not None:
+                body["write_outcome"] = outcome
+            response = HTTPError(url + "/v1/sparql", status, message, headers,
+                                 BytesIO(json.dumps(body).encode()))
+            with patch("triplebit_http.client.build_opener") as opener:
+                sender = opener.return_value.open
+                sender.side_effect = response
+                try:
+                    client.update_recorded(data, request_id=key)
+                except ServiceError as error:
+                    assert isinstance(error, RecordedWriteConflict) is typed
+                    assert (error.status, error.code) == (status, code)
+                    if typed:
+                        assert error.request_id == key and error.write_outcome == "not_committed"
+                else:
+                    raise AssertionError("recorded write error reported success")
+                sender.assert_called_once()
     with serving(binary, base, True, **profile) as url:
         assert Client(url).write_receipt(key) == receipt
         exact = subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10)

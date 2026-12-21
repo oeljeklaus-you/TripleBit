@@ -1,6 +1,6 @@
 """TripleBit v1 HTTP client. Requires Python 3.10 or newer."""
 from .client import (ActiveQuery, CheckpointCandidate, CheckpointPlan, Client, DatasetReadiness,
-                     GraphCatalogCursor, GraphCatalogPage, ServiceError, Table,
+                     GraphCatalogCursor, GraphCatalogPage, RecordedWriteConflict, ServiceError, Table,
                      WriteOutcomeUnknown, WriteReceipt, WriteReceiptUsage)
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
@@ -11,6 +11,6 @@ __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage",
-    "NeighborhoodEdge", "NeighborhoodResult", "ServiceError", "ShortestPathEdge", "ShortestPathResult", "Table",
+    "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

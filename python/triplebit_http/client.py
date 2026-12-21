@@ -33,10 +33,19 @@ _CATALOG_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 class ServiceError(RuntimeError):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, *, write_outcome: str | None = None):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.write_outcome = write_outcome
+
+
+class RecordedWriteConflict(ServiceError):
+    """The server rejected this attempt before publication; the SDK did not retry."""
+
+    def __init__(self, request_id: str, message: str):
+        super().__init__(409, "conflict", message, write_outcome="not_committed")
+        self.request_id = request_id
 
 
 class WriteOutcomeUnknown(ServiceError):
@@ -581,7 +590,10 @@ class Client:
                         if self._token is not None:
                             code = code.replace(self._token, "[redacted]")
                             message = message.replace(self._token, "[redacted]")
-                        raise ServiceError(exc.code, code, message) from None
+                        outcome = ("not_committed" if local_receipt and response_kind == "recorded write"
+                                   and (exc.code, code) == (409, "conflict")
+                                   and error.get("write_outcome") == "not_committed" else None)
+                        raise ServiceError(exc.code, code, message, write_outcome=outcome) from None
                     try:
                         error = json.load(exc)
                         code, message = error["code"], error["message"]
@@ -665,9 +677,9 @@ class Client:
     def update_recorded(self, sparql: str, *, request_id: str) -> None:
         """Submit a recorded write once. Keep request_id before calling.
 
+        A confirmed pre-publication conflict raises RecordedWriteConflict.
         A network failure or unverified response raises WriteOutcomeUnknown.
-        The SDK never retries the POST. Look up the same ID before deciding
-        what to do next.
+        The SDK never retries the POST. Retain the same ID and exact body.
         """
         _validate_write_id(request_id)
         origin = self._receipt_origin()
@@ -682,6 +694,8 @@ class Client:
             if content:
                 raise ServiceError(204, "response_format", "unexpected recorded write response body")
         except ServiceError as error:
+            if (error.status, error.code, error.write_outcome) == (409, "conflict", "not_committed"):
+                raise RecordedWriteConflict(request_id, str(error)) from error
             if ((error.status >= 500 and (error.status, error.code) not in (
                     (503, "busy"), (504, "write_admission_timeout"), (507, "write_receipt_capacity")))
                     or error.code in ("redirect_refused", "response_format", "version_mismatch",

@@ -998,6 +998,12 @@ require full-dataset write capability.
   catalog. The default is 1,024; 4,096 is an explicit operator choice.
   Existing receipts still work. There is no automatic expiry or eviction.
   This prototype is not sized for sustained recorded writes.
+- A managed update rejected by a native pre-publication conflict returns 409
+  `conflict` with optional `"write_outcome": "not_committed"`. This applies
+  to that attempt only, not to other attempts under the same ID. It does
+  not imply that re-evaluating an update against a newer catalog is appropriate.
+  If the caller explicitly retries a recorded write, reuse the original ID and
+  exact request bytes. A 409 without the field is not this confirmation.
 
 Recorded commits opt into a catalog format older tools cannot read. Use the
 matching tool version for maintenance/backup/restore; ordinary unrecorded
@@ -1029,6 +1035,10 @@ Both methods use an explicit numeric loopback origin and refuse redirects.
 `update_recorded` makes only one POST attempt. A typed pre-admission refusal,
 changed body under the same ID, or a full receipt store remains a `ServiceError`;
 an ambiguous outcome preserves the original ID in `WriteOutcomeUnknown`.
+For a confirmed pre-publication 409, Python raises `RecordedWriteConflict`
+(a `ServiceError` with the same status and code) carrying the original ID.
+The SDK still never retries. Missing confirmation leaves the original error
+classification unchanged.
 
 To monitor capacity from Python, use the same local endpoint with a named
 `receipt_monitor` credential rather than sharing a write credential:

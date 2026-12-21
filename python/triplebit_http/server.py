@@ -33,13 +33,14 @@ from socketserver import TCPServer
 
 
 class Problem(Exception):
-    def __init__(self, status, code, message):
+    def __init__(self, status, code, message, *, write_outcome=None):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.write_outcome = write_outcome
 
 
-def engine_problem(message):
+def engine_problem(message, *, managed_update=False):
     if message.startswith("line "):
         return Problem(400, "invalid_sparql", message)
     if message == "write receipt not observed":
@@ -52,6 +53,13 @@ def engine_problem(message):
         return Problem(409, "stale_dataset", "fixed catalog version is no longer available")
     if message == "fixed catalog requires SELECT or ASK":
         return Problem(400, "query_form", message)
+    # These exact native managed conflict paths are checked before publication.
+    # A generic error that merely contains these words does not prove an outcome.
+    if managed_update and (message in (
+            "dataset transaction conflict: head changed after begin",
+            "dataset transaction conflict: dataset identity changed after begin",
+    ) or message.startswith("dataset transaction conflict: edited graph changed after begin: ")):
+        return Problem(409, "conflict", "snapshot changed during update", write_outcome="not_committed")
     if "transaction conflict" in message:
         return Problem(409, "conflict", "snapshot changed during update")
     if message == "managed write admission timed out before transaction":
@@ -1030,7 +1038,7 @@ class Endpoint(HTTPServer):
                 detail = child.stdout.read(length)
                 if len(detail) != length:
                     raise EOFError
-                raise engine_problem(detail.decode("utf-8", "replace"))
+                raise engine_problem(detail.decode("utf-8", "replace"), managed_update=self.dataset and update)
             reply = re.fullmatch(rb"OK ([a-z+/.-]+) (\d+) (\d+) (\d+) (\d+)\n", header)
             if not reply or int(reply[5]) > 16 * 1024 * 1024:
                 raise ValueError("invalid engine frame")
@@ -1262,7 +1270,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def problem(self, err, *, no_store=False):
-        data = json.dumps({"code": err.code, "message": str(err)}).encode()
+        problem = {"code": err.code, "message": str(err)}
+        if err.write_outcome is not None:
+            problem["write_outcome"] = err.write_outcome
+        data = json.dumps(problem).encode()
         self.reply(err.status, "application/json", len(data), no_store=no_store,
                    retry_after=1 if err.code == "busy" else None)
         if self.command != "HEAD":
