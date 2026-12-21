@@ -1774,6 +1774,71 @@ def managed_disk_read_deadline(binary, directory):
     print("Managed disk HTTP deadline includes reader-pin acquisition; subsequent reads recover")
 
 
+def fixed_catalog_readiness(binary, directory):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "fixed-ready"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    token = json.loads(subprocess.check_output([binary, "dataset-health", dataset, "--with-version"]))["version"]
+    options = dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version=token)
+
+    def probe(url, path, status, bearer=None):
+        headers = {} if bearer is None else {"Authorization": "Bearer " + bearer}
+        try:
+            response = urlopen(Request(url + path, headers=headers), timeout=5)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.code == status and response.headers.get("Cache-Control") == "no-store"
+            return json.load(response)
+
+    try:
+        Endpoint(binary, dataset, dataset=True, fixed_catalog_readiness=True)
+    except ValueError as error:
+        assert "requires a fixed catalog version" in str(error)
+    else:
+        raise AssertionError("fixed readiness accepted without a version")
+    with serving(binary, dataset, False, **options) as url:
+        assert probe(url, "/v1/ready", 404)["code"] == "not_found"
+
+    with serving(binary, dataset, False, fixed_catalog_readiness=True, **options) as url:
+        expected = {"status": "ready", "check": "metadata", "graphs": 1,
+                    "named_graphs": 0, "wal_segments": 0, "version": token}
+        assert probe(url, "/v1/ready", 200) == expected
+        assert probe(url, "/v1/metrics", 404)["code"] == "not_found"
+        assert probe(url, "/v1/ready?unrelated=1", 404)["code"] == "not_found"
+        base, = dataset.glob("graph-*.tb")
+        displaced = base.with_suffix(".held")
+        base.rename(displaced)
+        try:
+            assert probe(url, "/v1/ready", 503) == {
+                "status": "not_ready", "check": "metadata", "reason": "metadata_unavailable"}
+        finally:
+            displaced.rename(base)
+        assert probe(url, "/v1/ready", 200) == expected
+
+        secrets_by_role = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+        config = directory / "fixed-readiness-auth.json"
+        config.write_text(json.dumps({"version": 1, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(secret.encode("ascii")).hexdigest()}
+            for role, secret in secrets_by_role.items()
+        ]}), encoding="ascii")
+        config.chmod(0o600)
+        with serving(binary, dataset, False, fixed_catalog_readiness=True,
+                     auth_policy=AuthPolicy.load(config), **options) as protected:
+            assert probe(protected, "/v1/ready", 401)["code"] == "unauthenticated"
+            assert probe(protected, "/v1/ready", 403, secrets_by_role["read"])["code"] == "forbidden"
+            assert probe(protected, "/v1/ready", 200, secrets_by_role["operator"]) == expected
+
+        subprocess.run([binary, "dataset-update", dataset, "-"],
+                       input=b"INSERT DATA { <urn:after> <urn:p> <urn:o> }", check=True)
+        assert probe(url, "/v1/live", 200) == {"status": "alive"}
+        assert probe(url, "/v1/ready", 503) == {
+            "status": "not_ready", "check": "metadata", "reason": "stale_dataset"}
+    print("Fixed-catalog readiness is opt-in, checks the exact version and preserves operator gating")
+
+
 def managed_readiness(binary, directory):
     from triplebit_http import Client
     from triplebit_http.server import Endpoint
@@ -4199,6 +4264,7 @@ if __name__ == "__main__":
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))
         sdk_evidence_response_bound()
+        fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         managed_readiness(args.binary.resolve(), Path(temp))
         managed_graph_catalog(args.binary.resolve(), Path(temp))
         graph_catalog_sdk_bad_responses()

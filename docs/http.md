@@ -203,8 +203,15 @@ same expected version when it opens the catalog. If the catalog advances,
 queries return HTTP 409 with `stale_dataset` and no results; the service
 does not follow the new version or retain an old snapshot indefinitely.
 
-Only loopback `/v1/sparql` SELECT/ASK and liveness are available in this
-mode; liveness does not report whether the catalog is still at that version.
+By default only loopback `/v1/sparql` SELECT/ASK and liveness are available.
+Liveness does not report whether the catalog is still at that version.
+Opt in with `--fixed-catalog-readiness` to also enable `GET /v1/ready`.
+That probe checks the exact catalog token and its component metadata before
+reporting a version. If the catalog advances, it returns HTTP 503 with
+reason `stale_dataset` and does not report readiness for the new catalog.
+A missing or damaged component also returns 503. The response is not
+cached and is not a full integrity check. When API authentication is enabled,
+the same operator credential requirement applies as on ordinary readiness.
 Writes, dataset selectors, readiness, graph export and exploration are
 unavailable. Generic local credentials still apply if configured. This
 option cannot be combined with graph-scoped credentials or resident and

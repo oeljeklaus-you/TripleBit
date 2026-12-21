@@ -416,12 +416,16 @@ class Endpoint(HTTPServer):
                  evidence_indexes=(), evidence_filters=(),
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
-                 auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False, dataset_write_receipts=False):
+                 auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False,
+                 dataset_write_receipts=False, fixed_catalog_readiness=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
         self.fixed_catalog_version = fixed_catalog_version
+        if fixed_catalog_readiness and fixed_catalog_version is None:
+            raise ValueError("fixed-catalog readiness requires a fixed catalog version")
+        self.fixed_catalog_readiness = fixed_catalog_readiness
         validate_default_read_scope(dataset_scope_default_reads, dataset=dataset, disk=dataset_disk_reads,
                                     fixed_catalog=fixed_catalog_version, auth_policy=auth_policy)
         self.dataset_scope_default_reads = dataset_scope_default_reads
@@ -576,8 +580,10 @@ class Endpoint(HTTPServer):
         return connection, address
 
     def _metadata_probe(self):
-        return subprocess.run([self.binary, "dataset-health", self.snapshot],
-                              stdin=subprocess.DEVNULL, capture_output=True,
+        command = [self.binary, "dataset-health", self.snapshot]
+        if self.fixed_catalog_readiness:
+            command.extend(("--expect-version", self.fixed_catalog_version))
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=READINESS_TIMEOUT_SECONDS)
 
     def readiness(self):
@@ -590,6 +596,8 @@ class Endpoint(HTTPServer):
         try:
             try:
                 probe = self._metadata_probe()
+                if self.fixed_catalog_readiness and probe.returncode == 4 and not probe.stdout.strip():
+                    return unavailable("stale_dataset")
                 result = json.loads(probe.stdout)
             except subprocess.TimeoutExpired:
                 return unavailable("probe_timeout")
@@ -604,6 +612,10 @@ class Endpoint(HTTPServer):
                     or any(type(value) is not int or value < 0 for value in counts.values())
                     or counts["graphs"] != counts["named_graphs"] + 1):
                 return unavailable("probe_failed")
+            if self.fixed_catalog_readiness:
+                if result.get("version") != self.fixed_catalog_version:
+                    return unavailable("probe_failed")
+                counts["version"] = self.fixed_catalog_version
             return 200, {"status": "ready", "check": "metadata", **counts}
         finally:
             self._readiness_lock.release()
@@ -1118,7 +1130,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         # Do not expose a data route that bypasses the pinned native worker.
         if ((self.command in ("GET", "POST") and self.path.partition("?")[0] == "/v1/sparql")
-                or (self.command == "GET" and self.path == "/v1/live")):
+                or (self.command == "GET" and self.path == "/v1/live")
+                or (self.server.fixed_catalog_readiness and self.command == "GET" and self.path == "/v1/ready")):
             return True
         self.close_connection = True
         self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
@@ -1933,6 +1946,8 @@ def main():
                         help="open only the default graph for eligible simple SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
+    parser.add_argument("--fixed-catalog-readiness", action="store_true",
+                        help="enable an exact-version /v1/ready in fixed-catalog mode")
     parser.add_argument("--dataset-bounded-data-writes", action="store_true",
                         help="opt in to bounded disk views for simple single-graph DATA writes")
     parser.add_argument("--dataset-coordinate-writes", action="store_true",
@@ -1953,6 +1968,8 @@ def main():
     args = parser.parse_args()
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
+    if args.fixed_catalog_readiness and args.fixed_catalog_version is None:
+        parser.error("--fixed-catalog-readiness requires --fixed-catalog-version")
     if args.dataset_bounded_data_writes and not (args.dataset and args.allow_update):
         parser.error("--dataset-bounded-data-writes requires --dataset and --allow-update")
     if args.dataset_coordinate_writes and not (args.dataset and args.allow_update):
@@ -2002,6 +2019,7 @@ def main():
                                 args.memory_explorer_graph, service_base=args.service_base, auth_policy=policy,
                                 auth_audit=audit, dataset_bounded_data_writes=args.dataset_bounded_data_writes,
                                 fixed_catalog_version=args.fixed_catalog_version,
+                                fixed_catalog_readiness=args.fixed_catalog_readiness,
                                 dataset_coordinate_writes=args.dataset_coordinate_writes,
                                 dataset_scope_default_reads=args.dataset_scope_default_reads,
                                 dataset_write_receipts=args.dataset_write_receipts)
