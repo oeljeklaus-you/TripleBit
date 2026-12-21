@@ -695,6 +695,14 @@ This is cooperative cancellation: it does not interrupt an individual
 filesystem call, and it does not count HTTP queue time or cap write or
 maintenance duration.
 
+Managed CLI `dataset-query` and `dataset-profile` use the same
+`--timeout-ms` budget for acquiring the reader pin, replaying WAL, and
+executing the query when `--graph-memory-mib` selects disk access. This
+also applies to explicitly selected graphs. An admission timeout emits no
+result and does not replace an existing output file. The timeout is
+cooperative and does not interrupt an operating-system call; it does not
+bound eager catalog loading.
+
 ### HTTP write backpressure
 
 Managed SPARQL HTTP updates use `--timeout-ms` to bound waiting at the

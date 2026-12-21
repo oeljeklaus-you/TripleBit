@@ -3085,26 +3085,33 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument(std::string(command) +
                     " opens the complete managed dataset in memory and does not accept snapshot overrides");
             auto graph = managed ? triplebit::Store{} : open_for_query(argv[2], options);
-            auto store = [&] {
+            const auto open_store = [&](std::stop_token stop) {
                 using triplebit::DatasetStore;
                 if (!managed) return triplebit::Dataset(graph);
                 if (backup_query)
                     return triplebit::Dataset(DatasetStore::open_backup_graph(argv[2], *options.read_graph,
                                                                             options.read_version));
-                if (options.read_graph)
+                if (options.read_graph) {
+                    if (stop.stop_possible() && options.graph_workspace)
+                        return triplebit::Dataset(DatasetStore::open_versioned_disk_graph(argv[2],
+                            *options.read_graph, options.graph_workspace, options.read_version, stop).first);
                     return triplebit::Dataset(DatasetStore::open_graph(
                         argv[2], *options.read_graph, options.graph_workspace, options.read_version));
-                if (options.read_version && options.graph_workspace)
-                    return DatasetStore::open_versioned_disk(argv[2], options.graph_workspace, options.read_version).first;
+                }
+                if (options.graph_workspace && (options.read_version || stop.stop_possible()))
+                    return DatasetStore::open_versioned_disk(
+                        argv[2], options.graph_workspace, options.read_version, stop).first;
                 if (options.read_version) return DatasetStore::open_at(argv[2], *options.read_version);
                 if (options.graph_workspace) return DatasetStore::open_disk(argv[2], options.graph_workspace);
                 return DatasetStore::open(argv[2]);
-            }();
-            for (const auto& [name, path] : options.named_graphs) {
-                store.add_graph(name, open_for_query(path.c_str(), options));
-            }
-            with_input(argv[3], [&](std::istream& input) {
-                const auto query = triplebit::parse_query(input);
+            };
+            const auto with_store = [&](std::stop_token stop, const auto& action) {
+                auto store = open_store(stop);
+                for (const auto& [name, path] : options.named_graphs)
+                    store.add_graph(name, open_for_query(path.c_str(), options));
+                with_input(argv[3], [&](std::istream& input) { action(store, triplebit::parse_query(input)); });
+            };
+            const auto execute = [&](triplebit::Dataset& store, const triplebit::Query& query, std::stop_token stop) {
                 if (explaining) {
                     const auto plan = store.explain(query, threads);
                     if (managed) {
@@ -3115,51 +3122,61 @@ int main(int argc, char** argv) {
                     }
                     print_plan(std::cout, query, plan);
                 } else {
-                    with_deadline(options.timeout, [&](std::stop_token stop) {
-                        if (command == "protocol-query") {
-                            const auto result = protocol_query(store, query, threads, stop,
-                                [](std::string_view text) { std::cout << text; });
-                            std::cerr << "workspace=" << result.workspace << " spill=" << result.spill << '\n'
-                                      << "response_type=" << result.media << '\n';
-                        } else if (profiling) {
-                            const auto emit = query.returns_graph() ? print_triple : print_row;
-                            const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
-                                                              : store.profile(query, emit, threads, stop, managed);
-                            if (query.form == triplebit::Query::Form::Ask) {
-                                std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
-                            }
-                            if (managed) {
-                                std::cerr << (options.read_graph ? "scope=managed-single-graph" : "scope=managed-dataset")
-                                          << " query_executed=true\n";
-                                if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
-                                    const auto has_estimates = std::any_of(profile.operators.begin(), profile.operators.end(),
-                                        [](const auto& node) { return node.scan_candidate_upper_bound.has_value(); });
-                                    std::cerr << "algebra_operator_estimates="
-                                              << (has_estimates ? "indexed-scans-only" : "unavailable")
-                                              << " graph_operator_details="
-                                              << (profile.operators.empty() ? "unavailable" : "available")
-                                              << " projection_operator_details=unavailable\n";
-                                } else {
-                                    std::cerr << "operator_elapsed_ns=unavailable\n";
-                                }
-                            }
-                            print_profile(std::cerr, query, profile);
-                        } else {
-                            const auto render = [&](std::ostream& out) {
-                                switch (options.format) {
-                                    case QueryOptions::Format::Csv: print_csv(store, query, threads, stop, out); break;
-                                    case QueryOptions::Format::Xml: print_xml(store, query, threads, stop, out); break;
-                                    case QueryOptions::Format::Json: print_json(store, query, threads, stop, out); break;
-                                    case QueryOptions::Format::Tsv: print_tsv(store, query, threads, stop, out); break;
-                                    case QueryOptions::Format::Native: print_query(store, query, threads, stop, out); break;
-                                }
-                            };
-                            if (options.output) write_export(argv[2], options.output, render);
-                            else render(std::cout);
+                    if (command == "protocol-query") {
+                        const auto result = protocol_query(store, query, threads, stop,
+                            [](std::string_view text) { std::cout << text; });
+                        std::cerr << "workspace=" << result.workspace << " spill=" << result.spill << '\n'
+                                  << "response_type=" << result.media << '\n';
+                    } else if (profiling) {
+                        const auto emit = query.returns_graph() ? print_triple : print_row;
+                        const auto profile = options.join ? graph.profile_join(query, *options.join, emit, stop)
+                                                          : store.profile(query, emit, threads, stop, managed);
+                        if (query.form == triplebit::Query::Form::Ask) {
+                            std::cout << (profile.output_rows != 0 ? "true" : "false") << '\n';
                         }
-                    });
+                        if (managed) {
+                            std::cerr << (options.read_graph ? "scope=managed-single-graph" : "scope=managed-dataset")
+                                      << " query_executed=true\n";
+                            if (profile.plan.strategy == triplebit::QueryPlan::Strategy::Algebra) {
+                                const auto has_estimates = std::any_of(profile.operators.begin(), profile.operators.end(),
+                                    [](const auto& node) { return node.scan_candidate_upper_bound.has_value(); });
+                                std::cerr << "algebra_operator_estimates="
+                                          << (has_estimates ? "indexed-scans-only" : "unavailable")
+                                          << " graph_operator_details="
+                                          << (profile.operators.empty() ? "unavailable" : "available")
+                                          << " projection_operator_details=unavailable\n";
+                            } else {
+                                std::cerr << "operator_elapsed_ns=unavailable\n";
+                            }
+                        }
+                        print_profile(std::cerr, query, profile);
+                    } else {
+                        const auto render = [&](std::ostream& out) {
+                            switch (options.format) {
+                                case QueryOptions::Format::Csv: print_csv(store, query, threads, stop, out); break;
+                                case QueryOptions::Format::Xml: print_xml(store, query, threads, stop, out); break;
+                                case QueryOptions::Format::Json: print_json(store, query, threads, stop, out); break;
+                                case QueryOptions::Format::Tsv: print_tsv(store, query, threads, stop, out); break;
+                                case QueryOptions::Format::Native: print_query(store, query, threads, stop, out); break;
+                            }
+                        };
+                        if (options.output) write_export(argv[2], options.output, render, stop);
+                        else render(std::cout);
+                    }
                 }
-            });
+            };
+            // Disk catalog access is cancellable. Use the same budget for
+            // acquiring its reader pin, replaying WAL, and executing the query.
+            if (managed && !backup_query && options.graph_workspace && options.timeout.count()) {
+                with_deadline(options.timeout, [&](std::stop_token stop) {
+                    with_store(stop, [&](auto& store, const auto& query) { execute(store, query, stop); });
+                });
+            } else {
+                with_store({}, [&](auto& store, const auto& query) {
+                    if (explaining) execute(store, query, {});
+                    else with_deadline(options.timeout, [&](std::stop_token stop) { execute(store, query, stop); });
+                });
+            }
         } else if (command == "info" && argc >= 3) {
             std::cout << "triples\t" << open_for_query(argv[2], query_options(argc, argv, 3, false)).size() << '\n';
         } else {

@@ -1272,6 +1272,38 @@ def saturated_maintenance_progress(binary, root):
     print("Checkpoint and vacuum finish while optional progress pipes remain full")
 
 
+def managed_query_open_deadline(binary, root):
+    import fcntl
+
+    def call(*args, sparql=None, code=0):
+        r = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                           text=True, capture_output=True, timeout=10)
+        assert r.returncode == code, (args, r.returncode, r.stderr)
+        return r
+
+    call("dataset-create")
+    call("dataset-update", "-", sparql='INSERT DATA { <urn:s> <urn:p> <urn:o> }')
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    target = root.parent / "prior-query-result.json"
+    target.write_bytes(b"previous verified results\n")
+    query = "ASK { <urn:s> <urn:p> <urn:o> }"
+    base = ("-", "--graph-memory-mib", "1", "--expect-version", version)
+    with (root / "READERS").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for command, scope in (("dataset-query", ()), ("dataset-query", ("--graph", "DEFAULT")),
+                               ("dataset-profile", ()), ("dataset-profile", ("--graph", "DEFAULT"))):
+            flags = (*base, *scope, "--timeout-ms", "100")
+            if command == "dataset-query":
+                flags += ("--output", target, "--format", "json")
+            result = call(command, *flags, sparql=query, code=1)
+            assert "query timed out" in result.stderr and not result.stdout
+            assert target.read_bytes() == b"previous verified results\n"
+            assert not list(root.parent.glob(".triplebit-export-*"))
+    for scope in ((), ("--graph", "DEFAULT")):
+        assert call("dataset-query", *base, *scope, "--timeout-ms", "5000", sparql=query).stdout == "true\n"
+    print("Managed disk query and profile deadlines cover reader admission before result publication")
+
+
 def info_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -4182,6 +4214,7 @@ if __name__ == "__main__":
         sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
         full_checkpoint_yield(binary, Path(temp) / "full-checkpoint-yield")
         saturated_maintenance_progress(binary, Path(temp) / "saturated-maintenance-progress")
+        managed_query_open_deadline(binary, Path(temp) / "managed-query-open-deadline")
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")
