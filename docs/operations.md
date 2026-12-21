@@ -337,6 +337,14 @@ to zero. Without an explicit limit, the report uses this binary's restore defaul
 not the quota that was configured on the source. A receipt-free archive reports zero used.
 Bare verification and the existing archive-ID output are unchanged.
 
+To make that preflight a pass/fail check, use
+`dataset-backup-verify backup-001 --expect-archive-id "$archive_id" --require-receipt-headroom 100`.
+It verifies the complete archive, includes the capacity report and the
+required minimum on success, and exits 1 without success JSON if there
+are too few slots. It never creates a destination. Use the same archive
+ID, minimum and optional `--restore-receipt-limit` when restoring so the
+copy checks the requirement again.
+
 #### Require free receipt slots during restore
 
 If a restored dataset must accept at least a certain number of new recorded

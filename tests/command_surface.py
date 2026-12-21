@@ -427,12 +427,28 @@ def checked(binary, root):
                    "--with-receipt-usage", code=1, error="invalid dataset-backup-verify option")
     assert not run("dataset-backup-verify", "backup-data", "--expect-archive-id",
                    "--with-receipt-usage", code=1, error="missing archive ID")
+    gate = ("dataset-backup-verify", "backup-data", "--expect-archive-id", archive_id,
+            "--require-receipt-headroom")
+    assert json.loads(run(*gate, "1024")) == {**checked_archive, "required_receipt_headroom": 1024}
+    assert json.loads(run(*gate, "0")) == {**checked_archive, "required_receipt_headroom": 0}
+    expected_expanded = {"used": 0, "limit": 4096, "remaining": 4096}
+    assert json.loads(run(*gate, "4096", "--restore-receipt-limit", "4096")) == {
+        **prior_verify, "receipt_usage_after_restore": expected_expanded, "required_receipt_headroom": 4096}
+    assert not run(*gate, "1025", code=1, error="1024 available, 1025 required")
+    assert not run(*gate, "-1", code=1, error="nonnegative receipt headroom")
+    assert not run(*gate, "0", "--require-receipt-headroom", "0", code=1, error="invalid dataset-backup-verify option")
+    assert not run("dataset-backup-verify", "backup-data", "--expect-archive-id", "wrong",
+                   "--require-receipt-headroom", "0", code=4, error="backup archive ID does not match")
+    assert not run("dataset-backup-verify", "backup-data", "--with-archive-id",
+                   "--require-receipt-headroom", "0", code=1, error="cannot be combined")
+    assert set(root.iterdir()) == siblings and {p.name: p.read_bytes() for p in backup.iterdir()} == backup_files
     assert not run("dataset-backup-verify", "data", code=1, error="open dataset head")
     for name in ("BACKUP", next(p.name for p in backup.glob("graph-*.tb"))):
         (backup / name).write_bytes(backup_files[name][:8])
         assert not run("dataset-backup-verify", "backup-data", code=1, error="triplebit:")
         assert not run("dataset-backup-verify", "backup-data", "--with-receipt-usage",
                        code=1, error="triplebit:")
+        assert not run(*gate, "0", code=1, error="triplebit:")
         assert (backup / name).read_bytes() == backup_files[name][:8]
         assert not run("dataset-restore", "backup-data", "rejected-restore", code=1, error="triplebit:")
         assert not run("dataset-restore", "backup-data", "rejected-restore", "--require-receipt-headroom",

@@ -65,7 +65,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
         << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
@@ -2325,7 +2325,7 @@ int main(int argc, char** argv) {
                 std::cout << result.str() << "}\n";
             } else {
                 bool usage = false, archive_id = false;
-                std::optional<std::size_t> restore_limit;
+                std::optional<std::size_t> restore_limit, minimum;
                 std::optional<std::string_view> expected;
                 for (int i = 3; i < argc; ++i) {
                     const std::string_view flag(argv[i]);
@@ -2335,25 +2335,32 @@ int main(int argc, char** argv) {
                              !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
                     else if (flag == "--restore-receipt-limit" && !restore_limit && i + 1 < argc)
                         restore_limit = receipt_limit_option(argv[++i]);
+                    else if (flag == "--require-receipt-headroom" && !minimum && i + 1 < argc)
+                        minimum = number_option(argv[++i], std::numeric_limits<std::size_t>::max(),
+                                                "expected a nonnegative receipt headroom", true);
                     else throw std::invalid_argument("invalid dataset-backup-verify option or missing archive ID");
                 }
-                if (archive_id && (expected || usage)) {
+                if (archive_id && (expected || usage || minimum)) {
                     throw std::invalid_argument("--with-archive-id cannot be combined with other options");
                 }
-                if (restore_limit && !usage)
-                    throw std::invalid_argument("--restore-receipt-limit requires --with-receipt-usage for verification");
+                if (restore_limit && !usage && !minimum)
+                    throw std::invalid_argument("--restore-receipt-limit requires --with-receipt-usage or --require-receipt-headroom for verification");
                 const auto check = restore_limit
                     ? triplebit::DatasetStore::verify_backup_receipt_usage_for_limit(argv[2], *restore_limit, expected)
                     : triplebit::DatasetStore::verify_backup_receipt_usage(argv[2], expected);
+                const auto remaining = check.used < check.restore_limit ? check.restore_limit - check.used : 0;
+                if (minimum && remaining < *minimum)
+                    throw std::runtime_error("insufficient write receipt headroom after restore: " +
+                        std::to_string(remaining) + " available, " + std::to_string(*minimum) + " required");
                 std::cout << "{\"status\":\"verified\",\"archive_id\":";
                 json_string(std::cout, check.archive.archive_id);
                 std::cout << ",\"graphs\":" << check.archive.graphs;
-                if (usage) {
+                if (usage || minimum) {
                     std::cout << ",\"receipt_usage_after_restore\":{\"used\":" << check.used
                               << ",\"limit\":" << check.restore_limit
-                              << ",\"remaining\":" << (check.used < check.restore_limit ? check.restore_limit - check.used : 0)
-                              << '}';
+                              << ",\"remaining\":" << remaining << '}';
                 }
+                if (minimum) std::cout << ",\"required_receipt_headroom\":" << *minimum;
                 std::cout << "}\n";
             }
         } else if (command == "dataset-restore" && argc >= 4) {
