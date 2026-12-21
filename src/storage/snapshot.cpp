@@ -4307,7 +4307,8 @@ std::optional<std::size_t> DatasetStore::compact_graph_wal(const std::filesystem
     std::optional<std::string_view> expected_version) {
     if (expected_version && expected_version->empty())
         throw std::invalid_argument("expected a nonempty WAL catalog version");
-    return compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version, graph);
+    const auto name = detail::graph_name(graph);
+    return compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version, name);
 }
 
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,

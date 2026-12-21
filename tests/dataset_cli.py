@@ -1096,7 +1096,10 @@ def scoped_wal_compaction(binary, root):
         moved.rename(named_base)
     next_version, segments = info("DEFAULT")
     assert next_version != version and segments == 1 and info(named) == (next_version, 2)
-    assert call("dataset-checkpoint", "--wal-only", "--graph", named,
+    # Use an escaped spelling to verify the same normalization as health/info.
+    alias = r"<urn:wal-\u0067raph>"
+    assert info(alias) == info(named)
+    assert call("dataset-checkpoint", "--wal-only", "--graph", alias,
                 "--expect-version", next_version, "--yield-to-writes").stdout == "compacted WAL\t1 graphs\n"
     final_version, segments = info(named)
     assert final_version != next_version and segments == 1 and info("DEFAULT") == (final_version, 1)
