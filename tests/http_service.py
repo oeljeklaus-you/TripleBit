@@ -1775,6 +1775,7 @@ def managed_disk_read_deadline(binary, directory):
 
 
 def fixed_catalog_readiness(binary, directory):
+    from triplebit_http import Client, DatasetReadiness
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.server import Endpoint
 
@@ -1801,11 +1802,15 @@ def fixed_catalog_readiness(binary, directory):
         raise AssertionError("fixed readiness accepted without a version")
     with serving(binary, dataset, False, **options) as url:
         assert probe(url, "/v1/ready", 404)["code"] == "not_found"
+        expect_error(Client(url).dataset_readiness, 404, "not_found")
 
     with serving(binary, dataset, False, fixed_catalog_readiness=True, **options) as url:
         expected = {"status": "ready", "check": "metadata", "graphs": 1,
                     "named_graphs": 0, "wal_segments": 0, "version": token}
+        client = Client(url)
         assert probe(url, "/v1/ready", 200) == expected
+        assert client.dataset_readiness() == DatasetReadiness(True, graphs=1, named_graphs=0,
+                                                              wal_segments=0, version=token)
         assert probe(url, "/v1/metrics", 404)["code"] == "not_found"
         assert probe(url, "/v1/ready?unrelated=1", 404)["code"] == "not_found"
         base, = dataset.glob("graph-*.tb")
@@ -1814,6 +1819,7 @@ def fixed_catalog_readiness(binary, directory):
         try:
             assert probe(url, "/v1/ready", 503) == {
                 "status": "not_ready", "check": "metadata", "reason": "metadata_unavailable"}
+            assert client.dataset_readiness() == DatasetReadiness(False, "metadata_unavailable")
         finally:
             displaced.rename(base)
         assert probe(url, "/v1/ready", 200) == expected
@@ -1830,13 +1836,64 @@ def fixed_catalog_readiness(binary, directory):
             assert probe(protected, "/v1/ready", 401)["code"] == "unauthenticated"
             assert probe(protected, "/v1/ready", 403, secrets_by_role["read"])["code"] == "forbidden"
             assert probe(protected, "/v1/ready", 200, secrets_by_role["operator"]) == expected
+            expect_error(Client(protected).dataset_readiness, 401, "unauthenticated")
+            expect_error(Client(protected, token=secrets_by_role["read"]).dataset_readiness, 403, "forbidden")
+            assert Client(protected, token=secrets_by_role["operator"]).dataset_readiness() == client.dataset_readiness()
 
         subprocess.run([binary, "dataset-update", dataset, "-"],
                        input=b"INSERT DATA { <urn:after> <urn:p> <urn:o> }", check=True)
         assert probe(url, "/v1/live", 200) == {"status": "alive"}
         assert probe(url, "/v1/ready", 503) == {
             "status": "not_ready", "check": "metadata", "reason": "stale_dataset"}
+        assert client.dataset_readiness() == DatasetReadiness(False, "stale_dataset")
+    with serving(binary, dataset, False, dataset=True) as standard:
+        assert Client(standard).dataset_readiness() == DatasetReadiness(True, graphs=1, named_graphs=0, wal_segments=1)
     print("Fixed-catalog readiness is opt-in, checks the exact version and preserves operator gating")
+    print("Python readiness SDK preserves metadata reasons, fixed versions, and permission errors")
+
+
+def readiness_sdk_bad_responses():
+    from triplebit_http import Client
+
+    ready = {"status": "ready", "check": "metadata", "graphs": 2, "named_graphs": 1, "wal_segments": 0}
+    not_ready = {"status": "not_ready", "check": "metadata", "reason": "stale_dataset"}
+    fixtures = [
+        (200, "1", {**ready, "graphs": True}, "response_format"),
+        (200, "1", {**ready, "named_graphs": 2}, "response_format"),
+        (200, "1", {**ready, "version": "invalid"}, "response_format"),
+        (200, "1", not_ready, "response_format"),
+        (503, "1", ready, "response_format"),
+        (503, "1", {**not_ready, "version": "1-2"}, "response_format"),
+        (503, "0", not_ready, "version_mismatch"),
+        (503, "1", {**not_ready, "padding": "x" * 9000}, "response_too_large"),
+        (302, "1", None, "redirect_refused"),
+    ]
+
+    class Probe(BaseHTTPRequestHandler):
+        def do_GET(self):
+            status, version, body, _ = fixtures.pop(0)
+            assert self.path == "/v1/ready" and self.headers.get("Accept") == "application/json"
+            self.send_response(status)
+            self.send_header("X-TripleBit-API-Version", version)
+            self.send_header("Content-Type", "application/json")
+            if status == 302:
+                self.send_header("Location", "/should-not-be-followed")
+            self.end_headers()
+            if body is not None:
+                self.wfile.write(json.dumps(body).encode("utf-8"))
+
+    with HTTPServer(("127.0.0.1", 0), Probe) as server:
+        cases = [(status, code) for status, _, _, code in fixtures]
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            client = Client(f"http://127.0.0.1:{server.server_port}")
+            for status, code in cases:
+                expect_error(client.dataset_readiness, status, code)
+            assert not fixtures
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def managed_readiness(binary, directory):
@@ -4265,6 +4322,7 @@ if __name__ == "__main__":
         managed_evidence(args.binary.resolve(), Path(temp))
         sdk_evidence_response_bound()
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
+        readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))
         managed_graph_catalog(args.binary.resolve(), Path(temp))
         graph_catalog_sdk_bad_responses()

@@ -212,6 +212,14 @@ reason `stale_dataset` and does not report readiness for the new catalog.
 A missing or damaged component also returns 503. The response is not
 cached and is not a full integrity check. When API authentication is enabled,
 the same operator credential requirement applies as on ordinary readiness.
+
+Python operators can call `client.dataset_readiness()` on either kind of
+managed service. It returns `DatasetReadiness(ready=True, ...)` with the
+component counts and the exact version when the fixed probe supplies it.
+A structured HTTP 503 returns `ready=False` with its reason;
+HTTP 401/403, version mismatches and invalid responses raise `ServiceError`.
+Use this for polling, not as a guarantee that a later query still uses
+the same catalog.
 Writes, dataset selectors, readiness, graph export and exploration are
 unavailable. Generic local credentials still apply if configured. This
 option cannot be combined with graph-scoped credentials or resident and

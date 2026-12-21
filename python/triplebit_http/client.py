@@ -17,6 +17,10 @@ from .shortest_path import ShortestPathResult, decode_shortest_path
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
+_READINESS_MAX_BYTES = 8192
+_NOT_READY_REASONS = frozenset({
+    "stale_dataset", "metadata_unavailable", "probe_busy", "probe_timeout", "probe_failed",
+})
 _GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
 _BOUND_GRAPH_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
@@ -88,6 +92,17 @@ class ActiveQuery:
     id: str
     state: str
     elapsed_ms: int
+
+
+@dataclass(frozen=True)
+class DatasetReadiness:
+    """Metadata readiness; counts and an optional version only accompany success."""
+    ready: bool
+    reason: str | None = None
+    graphs: int | None = None
+    named_graphs: int | None = None
+    wal_segments: int | None = None
+    version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -337,6 +352,42 @@ class Client:
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
 
+    def dataset_readiness(self) -> DatasetReadiness:
+        """Probe managed metadata readiness without performing a query or write.
+
+        A structured HTTP 503 is returned as a not-ready result. Authentication,
+        authorization, transport and malformed responses remain errors.
+        """
+        url = self.endpoint.removesuffix("/sparql") + "/ready"
+        request = Request(url, method="GET", headers={"Accept": "application/json"})
+        try:
+            status, media, content = self._request(request, maximum=_READINESS_MAX_BYTES,
+                                                   response_kind="dataset readiness", readiness_probe=True)
+        except (UnicodeDecodeError, IncompleteRead):
+            raise ServiceError(0, "response_format", "incomplete or malformed dataset readiness response") from None
+        keys = ("graphs", "named_graphs", "wal_segments")
+        try:
+            data = json.loads(content) if media == "application/json" else None
+            if not isinstance(data, dict) or data.get("check") != "metadata":
+                raise ValueError("expected a metadata readiness probe")
+            if status == 503:
+                reason = data.get("reason")
+                if (data.get("status") != "not_ready" or not isinstance(reason, str)
+                        or reason not in _NOT_READY_REASONS or any(k in data for k in (*keys, "version"))):
+                    raise ValueError("invalid not-ready result")
+                return DatasetReadiness(False, reason=reason)
+            counts = {k: data.get(k) for k in keys}
+            if (data.get("status") != "ready" or "reason" in data
+                    or any(type(v) is not int or v < 0 for v in counts.values())
+                    or counts["graphs"] != counts["named_graphs"] + 1):
+                raise ValueError("invalid ready result")
+            version = data.get("version")
+            if "version" in data and (not isinstance(version, str) or not VERSION_TOKEN.fullmatch(version)):
+                raise ValueError("invalid ready version")
+            return DatasetReadiness(True, **counts, version=version)
+        except (ValueError, RecursionError):
+            raise ServiceError(status, "response_format", "invalid dataset readiness response") from None
+
     def list_queries(self) -> tuple[ActiveQuery, ...]:
         url = self.endpoint.removesuffix("/sparql") + "/queries"
         media, text = self._request(Request(url, method="GET"))
@@ -387,7 +438,7 @@ class Client:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
     def _request(self, request, *, maximum=None, response_kind="response", local_read=False,
-                 local_receipt=False, expected_status=None, strict_document=False):
+                 local_receipt=False, expected_status=None, strict_document=False, readiness_probe=False):
         send = urlopen
         if local_read:
             send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
@@ -399,58 +450,65 @@ class Client:
             send = self._auth_opener.open
         elif local_receipt:
             send = build_opener(ProxyHandler({}), _RejectRedirects("write receipt requests")).open
+        elif readiness_probe:
+            send = build_opener(_RejectRedirects("readiness probes")).open
         try:
             response = send(request, timeout=self.timeout)
         except HTTPError as exc:
-            with exc:
-                if local_read or local_receipt or strict_document:
-                    # A generic HTTP error is not a typed problem from the API.
-                    if (exc.headers.get("X-TripleBit-API-Version") != "1"
-                            or exc.headers.get_content_type() != "application/json"):
-                        raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+            if readiness_probe and exc.code == 503:
+                response = exc
+            else:
+                with exc:
+                    if local_read or local_receipt or strict_document or readiness_probe:
+                        # A generic HTTP error is not a typed problem from the API.
+                        if (exc.headers.get("X-TripleBit-API-Version") != "1"
+                                or exc.headers.get_content_type() != "application/json"):
+                            raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+                        try:
+                            body = exc.read(8193)
+                            if len(body) > 8192:
+                                raise ValueError("local API error exceeds 8192 bytes")
+                            error = json.loads(body.decode("utf-8"))
+                            code, message = error["code"], error["message"]
+                            if not isinstance(code, str) or not isinstance(message, str):
+                                raise ValueError("invalid error fields")
+                            if local_read and (exc.code == 409) != (code == "stale_dataset"):
+                                raise ValueError("unexpected error status/code")
+                        except (ValueError, KeyError, TypeError, RecursionError):
+                            raise ServiceError(exc.code, "response_format", "invalid local API error") from None
+                        if self._token is not None:
+                            code = code.replace(self._token, "[redacted]")
+                            message = message.replace(self._token, "[redacted]")
+                        raise ServiceError(exc.code, code, message) from None
                     try:
-                        body = exc.read(8193)
-                        if len(body) > 8192:
-                            raise ValueError("local API error exceeds 8192 bytes")
-                        error = json.loads(body.decode("utf-8"))
+                        error = json.load(exc)
                         code, message = error["code"], error["message"]
-                        if not isinstance(code, str) or not isinstance(message, str):
-                            raise ValueError("invalid error fields")
-                        if local_read and (exc.code == 409) != (code == "stale_dataset"):
-                            raise ValueError("unexpected error status/code")
-                    except (ValueError, KeyError, TypeError, RecursionError):
-                        raise ServiceError(exc.code, "response_format", "invalid local API error") from None
-                    if self._token is not None:
-                        code = code.replace(self._token, "[redacted]")
-                        message = message.replace(self._token, "[redacted]")
-                    raise ServiceError(exc.code, code, message) from None
-                try:
-                    error = json.load(exc)
-                    code, message = error["code"], error["message"]
-                except (ValueError, KeyError, TypeError):
-                    code, message = "http_error", exc.reason
-                if self._auth_opener is not None:
-                    # A peer can echo a header in an error response; don't surface it.
-                    code = str(code).replace(self._token, "[redacted]")
-                    message = str(message).replace(self._token, "[redacted]")
-                    raise ServiceError(exc.code, code, message) from None
-                raise ServiceError(exc.code, code, str(message)) from exc
+                    except (ValueError, KeyError, TypeError):
+                        code, message = "http_error", exc.reason
+                    if self._auth_opener is not None:
+                        # A peer can echo a header in an error response; don't surface it.
+                        code = str(code).replace(self._token, "[redacted]")
+                        message = str(message).replace(self._token, "[redacted]")
+                        raise ServiceError(exc.code, code, message) from None
+                    raise ServiceError(exc.code, code, str(message)) from exc
         with response:
             if response.headers.get("X-TripleBit-API-Version") != "1":
                 raise ServiceError(response.status, "version_mismatch", "expected TripleBit HTTP API v1")
-            if expected_status is not None and response.status != expected_status:
+            if (expected_status is not None and response.status != expected_status
+                    or readiness_probe and response.status not in (200, 503)):
                 raise ServiceError(response.status, "unexpected_status", "unexpected API response status")
             content = response.read() if maximum is None else response.read(maximum + 1)
             if maximum is not None and len(content) > maximum:
                 raise ServiceError(response.status, "response_too_large",
                                    f"{response_kind} response exceeds {maximum} bytes")
-            if strict_document and response.headers.get("Content-Length") is not None:
+            if (strict_document or readiness_probe) and response.headers.get("Content-Length") is not None:
                 # A bounded http.client read can return short bytes when a
-                # fixed-length peer closes prematurely; never hand those out as RDF.
+                # fixed-length peer closes prematurely; never accept an incomplete document.
                 declared = response.headers["Content-Length"]
                 if not re.fullmatch(r"[0-9]{1,20}", declared) or int(declared) != len(content):
-                    raise ServiceError(response.status, "response_format", "truncated or invalid RDF document response")
-            return response.headers.get_content_type(), content.decode("utf-8")
+                    raise ServiceError(response.status, "response_format", f"truncated or invalid {response_kind} response")
+            decoded = response.headers.get_content_type(), content.decode("utf-8")
+            return (response.status, *decoded) if readiness_probe else decoded
 
     def query(self, sparql: str, *, query_id: str | None = None,
               default_graph_uris: Sequence[str] = (),
