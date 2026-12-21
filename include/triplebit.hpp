@@ -773,6 +773,9 @@ public:
     // Validate the backup catalog and each referenced backup snapshot and index.
     // No destination or staging directory is created. Returns the number of graphs.
     static std::size_t verify_backup(const std::filesystem::path& backup);
+    // Verify only the selected archive snapshot and index; not an archive-wide check.
+    static std::string verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+        std::optional<std::string_view> expected_archive_id = {});
     struct BackupGraphPage {
         std::string archive_id;
         std::vector<std::string> names;

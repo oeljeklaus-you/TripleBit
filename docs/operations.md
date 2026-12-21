@@ -706,6 +706,18 @@ another archive, that ID prevents pagination from silently mixing the two
 backups. This does not open the listed graph snapshots and cannot confirm
 recoverability. Use `dataset-backup-verify` before relying on the backup.
 
+To diagnose one graph without opening unrelated snapshots, use the archive ID
+from the listing:
+
+~~~sh
+bin/triplebit dataset-backup-verify backup-001 --graph '<urn:orders>' --expect-archive-id "$archive_id"
+~~~
+
+Use DEFAULT for the default graph. The JSON result has scope "single_graph"
+and certifies only that graph's snapshot and index. A stale archive ID exits
+with code 4 before opening the selected snapshot. This is not a restore
+preflight for the whole archive; run the unscoped verification for that.
+
 ### Export the complete dataset from a reviewed catalog
 
 ```sh

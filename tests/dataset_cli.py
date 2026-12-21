@@ -1308,7 +1308,7 @@ def versioned_backup(binary, root):
     id_a = json.loads(call("dataset-backup-verify", archive, "--with-archive-id").stdout)["archive_id"]
     id_b = json.loads(call("dataset-backup-verify", receipt_archive, "--with-archive-id").stdout)["archive_id"]
     assert id_a != id_b
-    component = next(archive.glob("*.tb"))
+    component, = archive.glob("*-0.tb")  # Default graph is archived at ordinal zero.
     hidden = component.with_suffix(".held")
     component.rename(hidden)
     try:
@@ -1320,6 +1320,13 @@ def versioned_backup(binary, root):
             **first_page, "graphs": ["urn:records"], "next_offset": None}
         assert not call("dataset-backup-list", receipt_archive, *page_args, code=4).stdout
         assert not call("dataset-backup-verify", archive, code=1).stdout
+        scoped = ("--graph", "<urn:records>", "--expect-archive-id", id_a)
+        proof = {"status": "verified", "scope": "single_graph", "archive_id": id_a, "graph": "urn:records"}
+        assert json.loads(call("dataset-backup-verify", archive, *scoped).stdout) == proof
+        assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT", code=1).stdout
+        assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT",
+                        "--expect-archive-id", id_b, code=4).stdout
+        assert not call("dataset-backup-verify", receipt_archive, *scoped, code=4).stdout
     finally:
         hidden.rename(component)
     for flags in (("--offset", "1"), ("--limit", "101"), ("--expect-archive-id", ""),
@@ -1328,6 +1335,13 @@ def versioned_backup(binary, root):
         assert not call("dataset-backup-list", archive, *flags, code=1).stdout
     assert (archive / "BACKUP").read_bytes() == backup_bytes
     print("Backup graph inventory pins archive pages without opening graph snapshots")
+    default_proof = {"status": "verified", "scope": "single_graph", "archive_id": id_a, "graph": None}
+    assert json.loads(call("dataset-backup-verify", archive, "--graph", "DEFAULT").stdout) == default_proof
+    for flags in (("<urn:absent>",), ("urn:records",), ("DEFAULT", "--expect-archive-id", ""),
+                  ("DEFAULT", "--with-receipt-usage"), ("DEFAULT", "--expect-version", id_a),
+                  ("DEFAULT", "--expect-archive-id", "--bogus")):
+        assert not call("dataset-backup-verify", archive, "--graph", *flags, code=1).stdout
+    print("Scoped archive verification checks only the reviewed graph and refuses stale archive IDs")
     call("dataset-restore", archive, restored)
     assert contents(restored) == expected
     catalog = json.loads(call("dataset-list", restored, "--json").stdout)

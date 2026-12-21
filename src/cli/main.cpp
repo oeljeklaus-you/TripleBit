@@ -65,6 +65,7 @@ void usage(std::ostream& out) {
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage [--restore-receipt-limit 1024|4096]]]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
         << "  triplebit analyze <database.tb>\n"
         << "  triplebit hybrid-search <database.tb> <embedding-iri> <json-array|-> <text> [--filter <query.rq>]\n"
@@ -750,18 +751,22 @@ std::optional<std::string_view> catalog_receipt_options(int argc, char* argv[], 
     throw std::invalid_argument("expected --with-version or --expect-version and a nonempty catalog version");
 }
 
-// Local graph maintenance accepts the same scope and optional pinned version.
-std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_scope(int argc, char* argv[]) {
+// Local graph maintenance accepts the same scope and each catalog's optional pin.
+std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_scope(
+    int argc, char* argv[], bool archive = false) {
+    const std::string_view pin = archive ? "--expect-archive-id" : "--expect-version";
     if ((argc != 5 && argc != 7) || std::string_view(argv[3]) != "--graph")
-        throw std::invalid_argument("expected --graph DEFAULT or a named IRI, optionally with --expect-version");
+        throw std::invalid_argument("expected --graph DEFAULT or a named IRI, optionally with " + std::string(pin));
     std::string_view name(argv[4]);
     if (name == "DEFAULT") name = {};
     else if (triplebit::detail::rdf_value(name).kind != triplebit::detail::RdfKind::Iri)
         throw std::invalid_argument("expected DEFAULT or a named graph IRI");
     std::optional<std::string_view> expected;
     if (argc == 7) {
-        if (std::string_view(argv[5]) != "--expect-version" || !*argv[6])
-            throw std::invalid_argument("expected --expect-version and a nonempty catalog version");
+        if (std::string_view(argv[5]) != pin || !*argv[6] ||
+            (archive && std::string_view(argv[6]).starts_with("--")))
+            throw std::invalid_argument("expected " + std::string(pin) +
+                (archive ? " and a nonempty archive ID" : " and a nonempty catalog version"));
         expected = argv[6];
     }
     return {name, expected};
@@ -2111,6 +2116,15 @@ int main(int argc, char** argv) {
             if (argc == 3) {
                 const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
                 std::cout << "verified\t" << count << " graphs\n";
+            } else if (std::string_view(argv[3]) == "--graph") {
+                const auto [name, expected] = graph_maintenance_scope(argc, argv, true);
+                const auto id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected);
+                std::ostringstream result;
+                result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"archive_id\":";
+                json_string(result, id);
+                result << ",\"graph\":";
+                json_graph_name(result, name);
+                std::cout << result.str() << "}\n";
             } else {
                 bool usage = false, archive_id = false;
                 std::optional<std::size_t> restore_limit;
