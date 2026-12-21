@@ -43,8 +43,15 @@ jobs:
           (cd "$old"; echo "cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1  $asset" | sha256sum -c -)
           tar -xzf "$old/$asset" -C "$old" manifest.json bin/triplebit
           python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["source"] == "81879f045b1be8be6e19e3afdcdc39c49adda829" and m["version"] == "0.13.0"' "$old/manifest.json"
+          wheel=triplebit_http-0.13.0-py3-none-any.whl
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$wheel" -o "$old/$wheel"
+          (cd "$old"; echo "788df14fc3e117d1d49322f453373416f61903fe0ebb46f28488f9df2238241f  $wheel" | sha256sum -c -)
+          python3 -m venv "$old/python"
+          "$old/python/bin/python" -m pip install --no-index --no-deps "$old/$wheel"
           python3 tests/candidate_upgrade_rollback.py --released "$old/bin/triplebit" \
-            --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit" --check-v0130-expanded-quota
+            --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit" --check-v0130-expanded-quota \
+            --released-python "$old/python/bin/python"
       - name: Verify opt-in resident source install and disk-only restart
         run: |
           opt_in="$RUNNER_TEMP/triplebit-resident"

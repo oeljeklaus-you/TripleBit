@@ -35,6 +35,36 @@ def compare_graph(binary, archive, restored, archive_id, pin, graph, *flags, sta
                status=status, report=status == 1)
 
 
+def released_python_boundary(old_python, candidate, archive, archive_id, root):
+    restored = root / "released-python-restore"
+    run(candidate, "dataset-restore", archive, restored, "--expect-archive-id", archive_id)
+    python_root = Path(__file__).resolve().parents[1] / "python"
+    script = r"""
+from importlib.metadata import version
+from pathlib import Path
+import sys
+from triplebit_http import Client, __file__
+
+assert version("triplebit-http") == "0.13.0"
+assert Path(__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+client = Client(sys.argv[1])
+rows = client.query('SELECT ?o { GRAPH <urn:rehearsal:named> { <urn:wal> <urn:p> ?o } }')
+assert rows.columns == ("o",) and rows.rows == (('"from WAL"',),), rows
+assert client.query('ASK { <urn:old-later> <urn:p> "only on old" }') is False
+client.update('INSERT DATA { <urn:released-client> <urn:p> "after restore" }')
+assert client.query('ASK { <urn:released-client> <urn:p> "after restore" }') is True
+"""
+    with service(candidate, restored, python_root, writable=True) as (_, port):
+        subprocess.run([old_python, "-I", "-c", script, f"http://127.0.0.1:{port}"],
+                       cwd=root, check=True, timeout=30)
+    before = quads(candidate, restored)
+    assert len(before) == 4 and sum("urn:released-client" in row for row in before) == 1
+    assert json.loads(run(candidate, "dataset-write-receipts", restored))["used"] == 0
+    run(candidate, "dataset-checkpoint", restored)
+    assert quads(candidate, restored) == before and "verified" in run(candidate, "dataset-verify", restored)
+    print("Installed v0.13.0 Python client reads recovered WAL data and writes through the candidate service")
+
+
 def recorded_archive_boundary(released, candidate, root):
     source, archive, rejected, restored = (root / name for name in (
         "recorded-source", "recorded-archive", "old-recorded-restore", "recorded-restored"))
@@ -68,7 +98,7 @@ def recorded_archive_boundary(released, candidate, root):
     print("v0.13.0 rejects receipt-bearing backups without publishing; the candidate restores and deduplicates")
 
 
-def rehearse(released, candidate, root, *, check_expanded_quota=False):
+def rehearse(released, candidate, root, *, check_expanded_quota=False, released_python=None):
     old, backup, new, rollback = (root / name for name in ("old", "backup", "candidate", "rollback"))
     urn = "<urn:rehearsal:named>"
     run(released, "dataset-create", old)
@@ -202,6 +232,9 @@ def rehearse(released, candidate, root, *, check_expanded_quota=False):
         print("v0.13.0 refuses a candidate restore configured for 4,096 receipt slots")
         recorded_archive_boundary(released, candidate, root)
         assert snapshot_tree(expanded) == expanded_before and quads(candidate, expanded) == candidate_before
+    if released_python is not None:
+        released_python_boundary(released_python, candidate, backup, archive_id, root)
+        assert snapshot_tree(backup) == stored and quads(released, old) == old_before
     print("Previous release restores a receipt-free candidate archive and resumes writes independently")
     print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
 
@@ -210,9 +243,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--released", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--released-python", type=Path, help="isolated Python with the v0.13.0 wheel installed")
     parser.add_argument("--check-v0130-expanded-quota", action="store_true",
                         help="check expanded live catalogs and receipt-bearing archive boundaries with v0.13.0")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as dest:
         rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest),
-                 check_expanded_quota=args.check_v0130_expanded_quota)
+                 check_expanded_quota=args.check_v0130_expanded_quota,
+                 released_python=args.released_python.absolute() if args.released_python else None)

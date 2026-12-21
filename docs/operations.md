@@ -364,7 +364,12 @@ An independent negative control changes one named-graph term without
 changing the counts: count comparison still passes but the pinned RDF
 check fails and pin reuse is rejected. A separately restored catalog opened by the old binary
 must match the original backup, without either the later old-source write
-or the candidate write. This rehearses a rollback **before cutover**. It
+or the candidate write. This rehearses a rollback **before cutover**.
+The pinned Linux rehearsal also runs the published v0.13.0 Python wheel
+from a separate virtual environment. It queries a catalog restored from
+the old backup, writes one ordinary HTTP update through the candidate,
+and checks the result after checkpoint and reopen. It does not exercise
+new receipt APIs from an older client. It
 does not authorize switching production, opening candidate-written files
 with the old binary or discarding new writes in a production rollback.
 
