@@ -94,6 +94,21 @@ ordering.
 
 For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.12.0/docs/container.md). It does not change the release archive or host access policies.
 
+### Verify a Linux candidate before publishing
+
+```sh
+python3 tools/candidate_rehearsal.py --ref HEAD --output /tmp/triplebit-candidate --jobs 4
+```
+
+This pins one Git revision, makes two independent standard Linux builds,
+compares artifact bytes, and tests the installed CLI and Python SDK
+including backup and restore. The destination must not already exist.
+The finished directory contains the packages and
+`candidate-verification.json`, with the revision and artifact hashes.
+A missing report means verification or delivery did not finish.
+It creates no tag, changes no version, and uploads no release. The
+report is evidence for one build host, not a substitute for cross-platform CI.
+
 ### Install the separate Linux resident preview
 
 Download `TripleBit-0.12.0-linux-x86_64-resident-preview.tar.gz` and
