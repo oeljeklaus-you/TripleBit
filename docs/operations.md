@@ -683,12 +683,13 @@ without rebuilding the whole snapshot. An incompatible base, a larger tail,
 or unavailable pins keep the conservative retry behavior. The default command
 does not opt in and the v5 snapshot and WAL formats are unchanged.
 
-### Read deadlines during managed disk recovery
+### Read deadlines while opening managed views
 
-For the managed HTTP server with `--dataset-disk-reads`, the existing
-`--timeout-ms` budget covers both opening the committed disk view and
-executing the query. Waiting for the reader pin (for example, during
-vacuum), traversing the catalog and replaying WAL check the deadline.
+For managed HTTP reads, the existing `--timeout-ms` budget covers both
+opening the committed view and executing the query. This applies to the
+default eager profile and to `--dataset-disk-reads`, whether or not the
+request supplies graph selectors. Waiting for the reader pin (for example,
+during vacuum), traversing the catalog and replaying WAL check the deadline.
 A timed-out read returns HTTP 504 with code `timeout` and does not change
 the catalog or return a partial result. Later requests can reuse the worker.
 This is cooperative cancellation: it does not interrupt an individual

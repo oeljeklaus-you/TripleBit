@@ -2089,7 +2089,6 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     throw std::invalid_argument("fixed catalog requires SELECT or ASK");
                 std::optional<triplebit::Dataset> dataset;
                 if (!managed) dataset.emplace(reader->view());
-                else if (!options.graph_workspace && !selection) dataset.emplace(triplebit::DatasetStore::open(path));
                 with_deadline(options.timeout, [&](std::stop_token stop) {
                     if (selection) {
                         dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
@@ -2109,7 +2108,10 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         dataset.emplace(triplebit::DatasetStore::open_versioned_disk_graph(
                             path, "", options.graph_workspace, {}, stop).first);
                     } else if (!dataset) {
-                        dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
+                        if (options.graph_workspace)
+                            dataset.emplace(triplebit::DatasetStore::open_disk(path, options.graph_workspace, stop));
+                        else
+                            dataset.emplace(triplebit::DatasetStore::open_eager(path, {}, stop));
                     }
                     result = protocol_query(*dataset, query, options.threads, stop, [&](std::string_view part) {
                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
