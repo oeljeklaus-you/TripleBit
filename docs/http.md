@@ -597,7 +597,9 @@ files, validate payloads, or schedule or execute maintenance.
 The route is not available in anonymous, graph-scoped, or
 fixed-catalog read-takeover profiles. The Python SDK accepts the same
 options via `Client(..., token=operator_token).checkpoint_plan(mode="wal",
-min_wal_segments=64)` and returns a typed, immutable plan.
+min_wal_segments=64)` and returns a typed, immutable plan. The Java
+SDK exposes the same preview through
+`client.checkpointPlan(CheckpointPlan.Mode.WAL, 64, null, null)`.
 
 ## Managed graph catalog
 

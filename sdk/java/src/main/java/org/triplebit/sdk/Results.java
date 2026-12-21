@@ -139,6 +139,56 @@ final class Results {
         return new GraphCatalogPage(version, graphs, continuation);
     }
 
+    static CheckpointPlan checkpointPlan(byte[] body, CheckpointPlan.Mode mode, int floor, String graph,
+                                         String requestedVersion) throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid checkpoint plan JSON");
+        }
+        if (root == null || !root.isObject()) throw invalid("Expected a checkpoint plan object");
+        String scope = mode == CheckpointPlan.Mode.WAL ? "wal_compaction_plan" : "checkpoint_plan";
+        String version = root.path("version").textValue();
+        JsonNode minimum = root.path("min_wal_segments"), skipped = root.path("skipped_graphs");
+        JsonNode entries = root.path("eligible_graphs");
+        if (!scope.equals(root.path("scope").textValue()) || !GraphCatalogCursor.validVersion(version)
+                || requestedVersion != null && !requestedVersion.equals(version)
+                || !minimum.isIntegralNumber() || !minimum.canConvertToInt() || minimum.intValue() != floor
+                || !u64(skipped) || !skipped.canConvertToLong() || !entries.isArray())
+            throw invalid("Invalid checkpoint plan metadata");
+
+        List<CheckpointPlan.Candidate> graphs = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        String expectedGraph = "DEFAULT".equals(graph) ? null : graph;
+        for (JsonNode entry : entries) {
+            var nameNode = entry.path("graph");
+            String name = nameNode.textValue();
+            var segments = entry.path("wal_segments");
+            if (!nameNode.isNull() && (!nameNode.isTextual() || !CheckpointPlan.validGraph(name))
+                    || !names.add(name) || !u64(segments) || !segments.canConvertToLong() || segments.longValue() < floor
+                    || graph != null && !Objects.equals(expectedGraph, name))
+                throw invalid("Invalid checkpoint plan graph");
+            graphs.add(new CheckpointPlan.Candidate(name, segments.longValue()));
+        }
+        if (graph != null && (graphs.size() > 1 || skipped.longValue() != 1 - graphs.size()))
+            throw invalid("Invalid scoped checkpoint graph count");
+        Integer limit = null;
+        Boolean exceeded = null;
+        if (mode == CheckpointPlan.Mode.WAL) {
+            var max = root.path("eligible_graph_limit");
+            var over = root.path("graph_limit_exceeded");
+            if (!max.isIntegralNumber() || !max.canConvertToInt() || max.intValue() < 1
+                    || !over.isBoolean() || over.booleanValue() != (graphs.size() > max.intValue()))
+                throw invalid("Invalid WAL-only graph limit");
+            limit = max.intValue();
+            exceeded = over.booleanValue();
+        } else if (root.has("eligible_graph_limit") || root.has("graph_limit_exceeded")) {
+            throw invalid("Unexpected WAL-only graph limit");
+        }
+        return new CheckpointPlan(version, mode, floor, graphs, skipped.longValue(), limit, exceeded);
+    }
+
     static NeighborhoodResult neighborhood(byte[] body, String requestedRoot, NeighborhoodOptions options)
             throws ServiceException {
         var result = json(body, "neighborhood");

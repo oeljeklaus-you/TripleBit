@@ -316,6 +316,33 @@ public final class TripleBitClient {
         return decode(boundedGet(route, "Graph catalog response"), body -> Results.graphCatalog(body, limit, cursor));
     }
 
+    /** Preview a full checkpoint across the committed catalog without changing it. */
+    public CheckpointPlan checkpointPlan() throws IOException, InterruptedException {
+        return checkpointPlan(CheckpointPlan.Mode.FULL, null, null, null);
+    }
+
+    /**
+     * Preview maintenance using an operator credential. Null graph selects all graphs;
+     * pass DEFAULT for the default graph or a raw absolute IRI for a named graph.
+     * A non-null version rejects a catalog that changed since it was reviewed.
+     */
+    public CheckpointPlan checkpointPlan(CheckpointPlan.Mode mode, Integer minWalSegments,
+                                         String graph, String version) throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Checkpoint preview requires an operator credential");
+        Objects.requireNonNull(mode, "mode");
+        int floor = minWalSegments == null ? mode.floor() : minWalSegments;
+        if (floor < mode.floor()) throw new IllegalArgumentException("Invalid minimum WAL segment count");
+        if (graph != null && !"DEFAULT".equals(graph) && !CheckpointPlan.validGraph(graph))
+            throw new IllegalArgumentException("Expected DEFAULT or a named graph IRI");
+        if (version != null) checkedGraphVersion(version);
+        StringJoiner params = new StringJoiner("&").add("mode=" + mode.wire());
+        if (minWalSegments != null) params.add("min_wal_segments=" + floor);
+        if (graph != null) params.add("graph=" + URLEncoder.encode(graph, StandardCharsets.UTF_8));
+        if (version != null) params.add("version=" + version);
+        return decode(boundedGet("maintenance/checkpoint?" + params, "Checkpoint plan response"),
+                body -> Results.checkpointPlan(body, mode, floor, graph, version));
+    }
+
     /** Discover neighboring resources with an eight-hop, 200-edge default budget. */
     public NeighborhoodResult neighborhood(String node) throws IOException, InterruptedException {
         return neighborhood(node, NeighborhoodOptions.defaults());
@@ -424,7 +451,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts" -> true;
+                    "/v1/write-receipts", "/v1/maintenance/checkpoint" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };

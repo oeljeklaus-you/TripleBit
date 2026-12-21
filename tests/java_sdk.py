@@ -167,6 +167,39 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
         run_fixture(reopened, "reopened")
 
 
+def checkpoint_plan(binary, work, classpath, sdk):
+    from triplebit_http.auth import AuthPolicy
+
+    dataset = work / "checkpoint-plan-db"
+    subprocess.run([binary, "dataset-create", dataset], check=True, timeout=15)
+
+    def version():
+        return json.loads(subprocess.check_output([binary, "dataset-list", dataset, "--json"], timeout=15))["version"]
+
+    stale = version()
+    for update in (
+        b"CREATE GRAPH <urn:hot>; INSERT DATA { <urn:a> <urn:p> <urn:b> }",
+        b"INSERT DATA { GRAPH <urn:hot> { <urn:a> <urn:p> <urn:o> } }",
+        b"INSERT DATA { GRAPH <urn:hot> { <urn:b> <urn:p> <urn:o> } }",
+    ):
+        subprocess.run([binary, "dataset-update", dataset, "-"], input=update, check=True, timeout=15)
+    pin = version()
+    head = (dataset / "HEAD").read_bytes()
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+    config = work / "checkpoint-plan-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()
+    ]}), encoding="ascii")
+    config.chmod(0o600)
+    with serving(binary, dataset, False, dataset=True, auth_policy=AuthPolicy.load(config)) as url:
+        subprocess.run(["java", "-cp", classpath,
+                        str(sdk / "src/test/fixtures/InstalledCheckpointPlan.java"), url, pin, stale],
+                       env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                            "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+    assert (dataset / "HEAD").read_bytes() == head
+
+
 def receipt_usage(binary, work, classpath, sdk):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -432,6 +465,7 @@ def run(binary):
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
+        checkpoint_plan(binary, work, package_classpath, sdk)
         verify_receipt_recovery_point(binary, work)
 
 
