@@ -425,6 +425,21 @@ binaries for every process that opens the destination. Lowering a quota does
 not remove retained receipts and is not a way to downgrade the binaries.
 See [receipt index compatibility](receipt-index-experiment.md).
 
+#### Distinguish checkpoint conflicts from lost write replies
+
+A write staged against an old catalog can be refused with an explicit
+transaction conflict after a checkpoint, even if the checkpoint changed
+only the physical files. This is a pre-publication refusal, not a lost
+acknowledged write. The recorded-write recovery fixture confirms that no
+receipt or RDF is published for that refused attempt. A fresh transaction
+using the same logical request ID and bytes then commits once; subsequent
+replay returns the original receipt without another change.
+
+Do not infer this outcome from a timeout, connection failure, or missing
+receipt. For an ambiguous request, inspect the same ID and follow the
+[write-result lookup procedure](http.md#experimental-write-result-lookup)
+before deciding what to do.
+
 #### Check receipt capacity before serving writes
 
 After a restore, a recorded-write service can require free receipt slots

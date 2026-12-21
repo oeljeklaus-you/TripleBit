@@ -229,6 +229,50 @@ void recorded_checkpoint_recovery() {
     check(receipts.back().previous_version == reopened, "new recorded no-op resumes from recovered version");
     verify("after new receipt");
     std::cout << "Paged write receipts survive checkpoint interruptions, vacuum and exact replay\n";
+
+    // An ordinary write can stage against a catalog that is subsequently
+    // replaced by maintenance, even though checkpoint does not change RDF.
+    {
+        auto dirty = DatasetStore::begin(path);
+        std::istringstream op(R"(INSERT DATA { GRAPH <urn:recorded:named> {
+            <urn:maintenance> <urn:recorded:dirty> "next checkpoint" } })");
+        dirty.apply_sparql(op);
+        dirty.commit();
+    }
+    const auto late = R"(INSERT DATA { _:attempt <urn:recorded:late> "once" })";
+    const auto late_query = R"(SELECT ?s { ?s <urn:recorded:late> "once" })";
+    auto staged = DatasetStore::begin(path);
+    std::istringstream first(late);
+    staged.apply_sparql(first);
+    const auto before_conflict = DatasetStore::committed_version(path);
+    check(DatasetStore::checkpoint(path, workspace) == 1, "unrelated named graph checkpoints during staged write");
+    const auto conflict_head = DatasetStore::committed_version(path);
+    check(conflict_head != before_conflict, "checkpoint advances catalog");
+    bool refused = false;
+    try { staged.commit_recorded(key(42), digest); }
+    catch (const std::runtime_error& error) {
+        refused = std::string_view(error.what()) == "dataset transaction conflict: head changed after begin";
+        if (!refused) throw;
+    }
+    check(refused && DatasetStore::committed_version(path) == conflict_head &&
+          !DatasetStore::recorded_write(path, key(42)) && rows(DatasetStore::open(path), late_query).empty(),
+          "explicit pre-publication conflict leaves no receipt or RDF");
+    const auto attempt = [&] {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream again(late);
+        tx.apply_sparql(again);
+        return tx.commit_recorded(key(42), digest);
+    };
+    const auto committed = attempt();
+    const auto repeated = attempt();
+    receipts.push_back(committed);
+    check(committed.previous_version == conflict_head && committed.changes.inserted == 1 &&
+          repeated.committed_version == committed.committed_version &&
+          DatasetStore::committed_version(path) == committed.committed_version &&
+          rows(DatasetStore::open(path), late_query).size() == 1,
+          "an explicitly refused write can be submitted at a fresh catalog and replayed only once");
+    verify("after checkpoint conflict and fresh retry");
+    std::cout << "A recorded write refused by checkpoint has no effect and its fresh retry commits once\n";
 }
 
 class GatedSource : public std::streambuf {
