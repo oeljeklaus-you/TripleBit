@@ -2031,18 +2031,22 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             if (expected_version && header[0] != 'Q')
                 throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
             if (header[0] == 'K') {
-                const auto receipt = triplebit::DatasetStore::recorded_write(path, request.str());
-                if (!receipt) throw std::runtime_error("write receipt not observed");
-                std::ostringstream json;
-                json_write_receipt(json, request.str(), receipt);
-                result.media = "application/json";
-                output = std::move(json).str();
+                with_deadline(options.timeout, [&](std::stop_token stop) {
+                    const auto receipt = triplebit::DatasetStore::recorded_write(path, request.str(), stop);
+                    if (!receipt) throw std::runtime_error("write receipt not observed");
+                    std::ostringstream json;
+                    json_write_receipt(json, request.str(), receipt);
+                    result.media = "application/json";
+                    output = std::move(json).str();
+                });
             } else if (header[0] == 'S') {
                 if (size != 0) throw std::invalid_argument("receipt usage frame must be empty");
-                std::ostringstream json;
-                json_write_receipt_usage(json, triplebit::DatasetStore::write_receipt_usage(path));
-                result.media = "application/json";
-                output = std::move(json).str();
+                with_deadline(options.timeout, [&](std::stop_token stop) {
+                    std::ostringstream json;
+                    json_write_receipt_usage(json, triplebit::DatasetStore::write_receipt_usage(path, stop));
+                    result.media = "application/json";
+                    output = std::move(json).str();
+                });
             } else if (header[0] == 'R') {
                 triplebit::DatasetStore::update_recorded(path, request, key, digest, options.timeout);
             } else if (header[0] == 'U' || header[0] == 'W') {

@@ -571,7 +571,10 @@ did not start its transaction before the native admission deadline. For
 ordinary managed updates this one deadline includes the dataset reader pin
 (which may wait for vacuum), optional shared writer coordination, and the
 write gate. A recorded update includes the initial receipt lookup and recheck
-in that same deadline. Receipt status reads have separate semantics. The
+in that same deadline. Receipt status and capacity reads use the service
+read time budget, including waiting for the reader pin and catalog lock.
+A 504 `timeout` from one of these reads does not establish the write outcome
+and is not a `receipt_not_observed` response. The admission
 deadline does not include HTTP queue time, interrupt filesystem calls, or
 bound an admitted update once its SPARQL starts. A
 transport failure or a 504 without that code does not prove an update was

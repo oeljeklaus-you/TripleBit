@@ -547,6 +547,8 @@ public:
     // The absence of a receipt is not proof that a request still in flight failed.
     static std::optional<RecordedWrite> recorded_write(const std::filesystem::path& directory,
                                                        std::string_view request_id);
+    static std::optional<RecordedWrite> recorded_write(const std::filesystem::path& directory,
+                                                       std::string_view request_id, std::stop_token stop);
     // Replay an existing receipt or admit one coordinated SPARQL write. A positive
     // timeout covers both the first receipt lookup and acquisition of a write view.
     static RecordedWrite update_recorded(const std::filesystem::path& directory,
@@ -559,6 +561,7 @@ public:
     };
     // Capture receipt counts from one committed catalog, not service configuration.
     static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory);
+    static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory, std::stop_token stop);
     // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
     // Restore uses the default policy; a larger quota must be selected again explicitly.
     static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);

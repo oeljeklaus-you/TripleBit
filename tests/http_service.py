@@ -4020,6 +4020,46 @@ def recorded_write_preflight_deadline(binary, directory):
     print("Recorded writes bound both preflight locks and preserve gate-free exact replay")
 
 
+def receipt_status_read_deadline(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+
+    base = directory / "receipt-status-read-deadline"
+    subprocess.run([binary, "dataset-create", base], check=True, timeout=10)
+    rid, missing = "c" * 32, "d" * 32
+    token = secrets.token_urlsafe(32)
+    auth = directory / "receipt-status-deadline-auth.json"
+    auth.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()},
+    ]}))
+    auth.chmod(0o600)
+    options = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   auth_policy=AuthPolicy.load(auth))
+    with serving(binary, base, True, timeout_ms=2000, **options) as url:
+        client = Client(url, token=token, timeout=4)
+        client.update_recorded("INSERT DATA { <urn:receipt> <urn:p> <urn:once> }", request_id=rid)
+        receipt, usage = client.write_receipt(rid), client.write_receipt_usage()
+        assert receipt is not None and usage.used == 1
+    before = (base / "HEAD").read_bytes()
+
+    with serving(binary, base, True, timeout_ms=180, **options) as url:
+        client = Client(url, token=token, timeout=3)
+        for gate in (base / "READERS", base):
+            fd = os.open(gate, os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                expect_error(lambda: client.write_receipt(rid), 504, "timeout")
+                expect_error(lambda: client.write_receipt(missing), 504, "timeout")
+                expect_error(client.write_receipt_usage, 504, "timeout")
+                assert (base / "HEAD").read_bytes() == before
+            finally:
+                os.close(fd)
+            assert client.write_receipt(rid) == receipt
+            assert client.write_receipt(missing) is None
+            assert client.write_receipt_usage() == usage
+    print("Receipt status and usage deadlines distinguish contention from an absent receipt")
+
+
 def recorded_managed_http_write(binary, directory):
     from triplebit_http.auth import AuthPolicy
     from socket import create_connection
@@ -4458,6 +4498,7 @@ if __name__ == "__main__":
         managed_write_admission_deadline(args.binary.resolve(), Path(temp))
         managed_coordinated_writes(args.binary.resolve(), Path(temp))
         recorded_write_preflight_deadline(args.binary.resolve(), Path(temp))
+        receipt_status_read_deadline(args.binary.resolve(), Path(temp))
         recorded_managed_http_write(args.binary.resolve(), Path(temp))
         scoped_receipt_monitor(args.binary.resolve(), Path(temp))
         write_receipt_usage_cli(args.binary.resolve(), Path(temp))

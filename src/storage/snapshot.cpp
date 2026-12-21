@@ -135,24 +135,26 @@ void check_write_admission(const AdmissionDeadline& deadline) {
 class SnapshotWriterLock {
 public:
     explicit SnapshotWriterLock(const std::filesystem::path& path, int mode = LOCK_EX,
-                                AdmissionDeadline deadline = {})
+                                AdmissionDeadline deadline = {}, std::stop_token stop = {})
         : directory_(::open(parent_of(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                      "open snapshot directory") {
         // Lock the directory inode, which remains stable across snapshot renames.
-        if (!deadline) {
+        if (!deadline && !stop.stop_possible()) {
             change_mode(mode);
             return;
         }
         for (;;) {
+            check_read_stop(stop);
             check_write_admission(deadline);
             if (::flock(directory_.get(), mode | LOCK_NB) == 0) {
+                check_read_stop(stop);
                 check_write_admission(deadline);
                 return;
             }
             if (errno == EINTR) continue;
             if (errno != EWOULDBLOCK && errno != EAGAIN) io_error("lock snapshot directory");
-            std::this_thread::sleep_until(
-                std::min(*deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(2)));
+            const auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+            std::this_thread::sleep_until(deadline ? std::min(next, *deadline) : next);
         }
     }
 
@@ -3592,12 +3594,21 @@ DatasetStore::GraphValidation DatasetStore::validate_graph(
 
 std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(
     const std::filesystem::path& directory, std::string_view request_id) {
+    return recorded_write(directory, request_id, {});
+}
+
+std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(
+    const std::filesystem::path& directory, std::string_view request_id, std::stop_token stop) {
     if (!detail::fixed_lower_hex(request_id, 32)) throw std::invalid_argument("invalid write request ID");
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
-    const auto head = detail::read_pinned_dataset(root, reader);
-    return detail::lookup_receipt(root, head, request_id);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH, {}, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    detail::check_read_stop(stop);
+    auto result = detail::lookup_receipt(root, head, request_id);
+    detail::check_read_stop(stop);
+    return result;
 }
 
 DatasetStore::RecordedWrite DatasetStore::update_recorded(
@@ -3633,10 +3644,17 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded(
 }
 
 DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::filesystem::path& directory) {
+    return write_receipt_usage(directory, {});
+}
+
+DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::filesystem::path& directory,
+                                                                 std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH, {}, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    detail::check_read_stop(stop);
     return {head.id, head.receipt_count(), head.receipt_limit};
 }
 
