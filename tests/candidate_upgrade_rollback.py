@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from backup_read_takeover import post, receipt, service
+
 
 def run(binary, *args, data=None, status=0, report=False):
     result = subprocess.run([binary, *args], input=data, capture_output=True, text=True, timeout=30)
@@ -31,6 +33,39 @@ def compare_graph(binary, archive, restored, archive_id, pin, graph, *flags, sta
                "--expect-archive-id", archive_id, "--expect-version", pin,
                "--graph", graph, "--graph-memory-mib", "1", *flags,
                status=status, report=status == 1)
+
+
+def recorded_archive_boundary(released, candidate, root):
+    source, archive, rejected, restored = (root / name for name in (
+        "recorded-source", "recorded-archive", "old-recorded-restore", "recorded-restored"))
+    python_root = Path(__file__).resolve().parents[1] / "python"
+    options = ("--dataset-coordinate-writes", "--dataset-write-receipts")
+    request_id = "01" * 16
+    change = 'INSERT DATA { _:source <urn:recorded:p> "captured" }'
+    run(candidate, "dataset-create", source)
+    with service(candidate, source, python_root, writable=True, options=options) as (_, port):
+        assert not post(port, change, update=True, status=204, write_id=request_id)
+        captured = receipt(port, request_id)
+    expected = quads(candidate, source)
+    assert len(expected) == 1 and captured["inserted"] == 1
+    archive_id = json.loads(run(candidate, "dataset-backup", source, archive,
+                                "--with-archive-id"))["archive_id"]
+    original = snapshot_tree(archive)
+    for args in (("dataset-backup-verify", archive), ("dataset-restore", archive, rejected)):
+        result = subprocess.run([released, *args], capture_output=True, text=True, timeout=30)
+        assert result.returncode == 1 and not result.stdout, (args, result.returncode, result.stdout)
+        assert "invalid dataset head" in result.stderr, (args, result.stderr)
+        assert not rejected.exists() and snapshot_tree(archive) == original
+    run(candidate, "dataset-restore", archive, restored, "--expect-archive-id", archive_id)
+    assert quads(candidate, restored) == expected
+    restored_head = (restored / "HEAD").read_bytes()
+    with service(candidate, restored, python_root, writable=True, options=options) as (_, port):
+        assert receipt(port, request_id) == captured
+        assert not post(port, change, update=True, status=204, write_id=request_id)
+        assert receipt(port, request_id) == captured
+    assert (restored / "HEAD").read_bytes() == restored_head and quads(candidate, restored) == expected
+    assert snapshot_tree(archive) == original
+    print("v0.13.0 rejects receipt-bearing backups without publishing; the candidate restores and deduplicates")
 
 
 def rehearse(released, candidate, root, *, check_expanded_quota=False):
@@ -165,6 +200,7 @@ def rehearse(released, candidate, root, *, check_expanded_quota=False):
         assert failure.returncode == 1 and not failure.stdout, (failure.returncode, failure.stdout, failure.stderr)
         assert "invalid dataset head" in failure.stderr
         print("v0.13.0 refuses a candidate restore configured for 4,096 receipt slots")
+        recorded_archive_boundary(released, candidate, root)
         assert snapshot_tree(expanded) == expanded_before and quads(candidate, expanded) == candidate_before
     print("Previous release restores a receipt-free candidate archive and resumes writes independently")
     print("Released backup to candidate restore and old-binary rollback preserve exact RDF and isolate new writes")
@@ -175,7 +211,7 @@ if __name__ == "__main__":
     parser.add_argument("--released", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--check-v0130-expanded-quota", action="store_true",
-                        help="require the previous CLI to reject the expanded live catalog")
+                        help="check expanded live catalogs and receipt-bearing archive boundaries with v0.13.0")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as dest:
         rehearse(args.released.resolve(), args.candidate.resolve(), Path(dest),

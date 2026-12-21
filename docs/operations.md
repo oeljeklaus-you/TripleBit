@@ -371,7 +371,12 @@ with the old binary or discarding new writes in a production rollback.
 The drill also tests a separate, **receipt-free** interchange case: the
 candidate backs up its checked catalog after a write; the old binary
 verifies that archive, restores it into a new directory, and resumes
-writes there. The candidate and archive stay untouched. This exercises
+writes there. The candidate and archive stay untouched. A separate recorded-write fixture verifies
+that v0.13.0 refuses to verify or restore an archive that contains a durable
+write receipt, without publishing a destination. The candidate restores that
+same archive and replays the recorded operation without another write. Keep a
+matching candidate binary when recovering from such archives; do not substitute
+the previous binary. This exercises
 the fixture's RDF and empty named graphs, not compatibility with paged
 write receipts, expanded receipt quotas, other new on-disk features, or
 a live post-cutover downgrade. On the pinned v0.13.0 Linux build, add
