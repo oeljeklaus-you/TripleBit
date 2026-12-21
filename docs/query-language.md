@@ -930,3 +930,17 @@ transaction. It appends triples, preserves blank node identity throughout the
 document, and creates empty named TriG graphs. Parse failures leave existing
 data intact. Managed graph names must be IRIs. The native exporter has no
 Python dependency.
+
+For a reviewed migration into an existing dataset, use the **destination**
+version from `triplebit dataset-list data --json`:
+
+```sh
+triplebit-rdf-import data trig transfer.trig --expect-version "$target_version" --dry-run
+triplebit-rdf-import data trig transfer.trig --expect-version "$target_version"
+```
+
+The first command returns the native staged change counts without committing.
+The second appends one transaction only if the destination still matches;
+a stale version exits 4 without publishing any data. Reuse the same input
+file unchanged when approving the preview. The version checks the target
+catalog, not the input file. The parser still reads the document into memory.

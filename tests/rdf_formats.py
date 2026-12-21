@@ -15,10 +15,10 @@ def exercise(binary, directory):
     def cli(*args, data=None):
         return subprocess.run([binary, *args], input=data, text=True, check=True, capture_output=True).stdout
 
-    def load(db, fmt, text, check=True):
+    def load(db, fmt, text, *flags, check=True):
         return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_import", db, fmt, "-", "--binary", binary,
-                               "--base", "https://example.org/base/"], env=env, input=text, text=True,
-                              capture_output=True, check=check)
+                               "--base", "https://example.org/base/", *flags], env=env, input=text, text=True,
+                              capture_output=True, check=check, timeout=20)
 
     def export_graph(db, fmt, *args):
         return subprocess.run([sys.executable, "-m", "triplebit_http.rdf_export", db, fmt,
@@ -49,6 +49,30 @@ def exercise(binary, directory):
     assert any(row[-1] == '"001"^^<http://www.w3.org/2001/XMLSchema#integer>' for row in expected)
     names = "SELECT ?g { GRAPH ?g {} } ORDER BY ?g"
     assert "<urn:test:empty>" in cli("dataset-query", original, "-", data=names)
+    version = json.loads(cli("dataset-list", original, "--json"))["version"]
+    staged_file = directory / "staged.trig"
+    cli("dataset-export", original, "trig", "--expect-version", version, "--graph-memory-mib", "1",
+        "--sequential-graphs", "--output", staged_file)
+    guarded = directory / "guarded-restore"
+    cli("dataset-create", guarded)
+    target_pin = json.loads(cli("dataset-list", guarded, "--json"))["version"]
+    baseline = (guarded / "HEAD").read_bytes()
+    data = staged_file.read_text(encoding="utf-8")
+    missing = load(guarded, "trig", data, "--dry-run", check=False)
+    assert missing.returncode == 2 and not missing.stdout and "requires --expect-version" in missing.stderr
+    args = ("--expect-version", target_pin)
+    preview = json.loads(load(guarded, "trig", data, *args, "--dry-run").stdout)
+    assert preview["status"] == "preview" and preview["version"] == target_pin
+    assert preview["staged_inserted"] == 5 and preview["staged_deleted"] == 0
+    assert (guarded / "HEAD").read_bytes() == baseline and cli("dataset-list", guarded) == "DEFAULT\n"
+    load(guarded, "trig", data, *args)
+    assert dump(guarded) == expected and "<urn:test:empty>" in cli("dataset-query", guarded, "-", data=names)
+    advanced = (guarded / "HEAD").read_bytes()
+    for flags in (args, (*args, "--dry-run")):
+        stale = load(guarded, "trig", data, *flags, check=False)
+        assert stale.returncode == 4 and not stale.stdout and stale.stderr, stale
+    assert (guarded / "HEAD").read_bytes() == advanced and dump(guarded) == expected
+    print("Sequential TriG migration previews without writing, then refuses to replay on a stale target pin")
     for fmt in ("trig", "nquads", "turtle"):
         for reader, flags in (("eager", ()), ("disk", ("--graph-memory-mib", "1"))):
             copy = directory / f"{fmt}-{reader}"

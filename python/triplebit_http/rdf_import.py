@@ -154,8 +154,16 @@ def main():
     parser.add_argument("format", choices=formats)
     parser.add_argument("document", help="a local file, or - for standard input")
     parser.add_argument("--base", help="base IRI for relative references")
+    parser.add_argument("--expect-version", metavar="TOKEN",
+                        help="import only into this committed catalog version")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="return a staged changes report without committing; requires --expect-version")
     parser.add_argument("--binary", default=shutil.which("triplebit") or "triplebit")
     args = parser.parse_args()
+    if args.expect_version is not None and (not args.expect_version or args.expect_version.startswith("--")):
+        parser.error("--expect-version requires a nonempty version token")
+    if args.dry_run and args.expect_version is None:
+        parser.error("--dry-run requires --expect-version")
     try:
         import rdflib
     except ImportError:
@@ -172,7 +180,15 @@ def main():
         with tempfile.TemporaryFile("w+", encoding="utf-8") as request:
             write_update(graph, request)
             request.seek(0)
-            subprocess.run([args.binary, "dataset-update", args.dataset, "-"], stdin=request, check=True)
+            command = [args.binary, "dataset-update", args.dataset, "-"]
+            if args.expect_version is not None:
+                command.extend(("--expect-version", args.expect_version))
+            if args.dry_run:
+                command.append("--dry-run")
+            result = subprocess.run(command, stdin=request)
+            if args.expect_version is not None and result.returncode == 4:
+                parser.exit(4)
+            result.check_returncode()
     except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"RDF import failed: {error}\n")
 
