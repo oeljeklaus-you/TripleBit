@@ -1654,6 +1654,17 @@ def versioned_backup(binary, root):
         scoped = ("--graph", "<urn:records>", "--expect-archive-id", id_a)
         proof = {"status": "verified", "scope": "single_graph", "archive_id": id_a, "graph": "urn:records"}
         assert json.loads(call("dataset-backup-verify", archive, *scoped).stdout) == proof
+        assert json.loads(call("dataset-backup-verify", archive, *scoped, "--with-triple-count").stdout) == {
+            **proof, "triples": 1}
+        empty_proof = json.loads(call("dataset-backup-verify", archive, "--graph", "<urn:empty>",
+                                     "--expect-archive-id", id_a, "--with-triple-count").stdout)
+        assert empty_proof == {**proof, "graph": "urn:empty", "triples": 0}
+        assert not call("dataset-backup-verify", archive, "--graph", "<urn:records>",
+                        "--with-triple-count", code=1).stdout
+        assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT",
+                        "--expect-archive-id", id_b, "--with-triple-count", code=4).stdout
+        assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT",
+                        "--expect-archive-id", id_a, "--with-triple-count", code=1).stdout
         assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT", code=1).stdout
         assert not call("dataset-backup-verify", archive, "--graph", "DEFAULT",
                         "--expect-archive-id", id_b, code=4).stdout

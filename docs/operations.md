@@ -758,6 +758,14 @@ and certifies only that graph's snapshot and index. A stale archive ID exits
 with code 4 before opening the selected snapshot. This is not a restore
 preflight for the whole archive; run the unscoped verification for that.
 
+### Count a verified archived graph
+
+Add `--with-triple-count` after a scoped archive ID check, for example:
+`dataset-backup-verify backup-001 --graph '<urn:orders>' --expect-archive-id "$archive_id" --with-triple-count`.
+The JSON includes `triples`, including zero for a registered empty graph.
+The command verifies and opens that one snapshot in memory before counting.
+It does not verify unrelated graphs, restore the archive, or create output files.
+
 ### Extract a single graph from a backup as Turtle
 
 ~~~sh

@@ -67,7 +67,7 @@ void usage(std::ostream& out) {
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
         << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-backup-query <backup-dir> <query.rq|-> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--output <file>]\n"
         << "  triplebit dataset-restore <backup-dir> <new-dataset-dir> [--expect-archive-id <id>] [--with-receipt [--with-receipt-usage]] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]\n"
@@ -2367,13 +2367,26 @@ int main(int argc, char** argv) {
                 const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
                 std::cout << "verified\t" << count << " graphs\n";
             } else if (std::string_view(argv[3]) == "--graph") {
-                const auto [name, expected] = graph_maintenance_scope(argc, argv, true);
-                const auto id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected);
+                const bool with_count = argc >= 6 && std::string_view(argv[argc - 1]) == "--with-triple-count";
+                const auto [name, expected] = graph_maintenance_scope(argc - (with_count ? 1 : 0), argv, true);
+                if (with_count && !expected)
+                    throw std::invalid_argument("--with-triple-count requires --expect-archive-id");
+                std::optional<std::uint64_t> count;
+                std::string id;
+                if (with_count) {
+                    // The same native archive read checks the expected ID and
+                    // verifies the selected snapshot and index before counting.
+                    count = triplebit::DatasetStore::open_backup_graph(argv[2], name, expected).size();
+                    id = *expected;
+                } else {
+                    id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected);
+                }
                 std::ostringstream result;
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"archive_id\":";
                 json_string(result, id);
                 result << ",\"graph\":";
                 json_graph_name(result, name);
+                if (count) result << ",\"triples\":" << *count;
                 std::cout << result.str() << "}\n";
             } else {
                 bool usage = false, archive_id = false;
