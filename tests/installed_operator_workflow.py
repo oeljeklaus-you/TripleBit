@@ -1,5 +1,6 @@
 """Exercise a clean native CLI and offline Python-wheel install as an operator."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -497,14 +498,95 @@ def workflow(binary, launcher, root):
     print("Installed operator ties SHACL data and rules to a committed version")
 
 
+def receipt_restore(binary, launcher, root):
+    """Exercise the expanded restore through the installed CLI and installed wheel."""
+    from triplebit_http import Client, __file__ as module_path
+
+    module = Path(module_path).resolve()
+    assert module.is_relative_to(Path(sys.prefix).resolve()), module
+    assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve(), launcher
+    print(f"Installed receipt client: {module}")
+
+    def run(*args):
+        return subprocess.check_output([binary, *args], cwd=root, text=True, timeout=30)
+
+    def usage(dataset):
+        return json.loads(run("dataset-write-receipts", dataset))
+
+    @contextmanager
+    def writer(dataset):
+        with subprocess.Popen([launcher, dataset, "--binary", binary, "--dataset", "--port", "0",
+                               "--allow-update", "--dataset-coordinate-writes", "--dataset-write-receipts"],
+                              cwd=root, stdout=subprocess.PIPE, text=True) as process:
+            try:
+                with selectors.DefaultSelector() as ready:
+                    ready.register(process.stdout, selectors.EVENT_READ)
+                    assert ready.select(15), "installed receipt service did not start"
+                endpoint = process.stdout.readline().strip()
+                assert endpoint.startswith("http://127.0.0.1:"), endpoint
+                yield Client(endpoint, timeout=10)
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+
+    source, archive, restored = (root / name for name in ("receipt-source", "receipt-backup", "receipt-restored"))
+    run("dataset-create", source)
+    run("dataset-write-receipt-limit", source, "4096")
+    seed = "INSERT DATA { <urn:installed-receipt> <urn:test> <urn:seed> }"
+    oldest = "0" * 32
+    with writer(source) as client:
+        for index in range(1070):
+            client.update_recorded(seed, request_id=f"{index:032x}")
+        archived_receipt = client.write_receipt(oldest)
+        assert archived_receipt is not None and archived_receipt.inserted == 1
+    backup = json.loads(run("dataset-backup", source, archive, "--with-archive-id"))
+    archive_id = backup["archive_id"]
+    counts = {"used": 1070, "limit": 4096, "remaining": 3026}
+    forecast = json.loads(run("dataset-backup-verify", archive, "--expect-archive-id", archive_id,
+                              "--with-receipt-usage", "--restore-receipt-limit", "4096"))
+    assert forecast["receipt_usage_after_restore"] == counts, forecast
+    receipt = json.loads(run("dataset-restore", archive, restored, "--expect-archive-id", archive_id,
+                             "--restore-receipt-limit", "4096", "--require-receipt-headroom", "3026",
+                             "--with-receipt"))
+    assert receipt["archive_id"] == archive_id and receipt["status"] == "restored", receipt
+    assert usage(restored) == {"version": receipt["restored_version"], **counts}
+    fresh = "f" * 32
+    insert = "INSERT DATA { _:fresh <urn:test> <urn:restored-write> }"
+    query = "SELECT ?s WHERE { ?s <urn:test> <urn:restored-write> }"
+    with writer(restored) as client:
+        assert client.write_receipt(oldest) == archived_receipt
+        assert client.write_receipt(fresh) is None and not client.query(query).rows
+        client.update_recorded(insert, request_id=fresh)
+        committed = client.write_receipt(fresh)
+        assert committed is not None and (committed.inserted, committed.deleted) == (1, 0)
+        assert committed.previous_version == receipt["restored_version"]
+        assert len(client.query(query).rows) == 1
+    after = {"version": committed.committed_version, "used": 1071, "limit": 4096, "remaining": 3025}
+    assert usage(restored) == after
+    head = (restored / "HEAD").read_bytes()
+    with writer(restored) as client:
+        assert client.write_receipt(fresh) == committed
+        client.update_recorded(insert, request_id=fresh)
+        assert client.write_receipt(fresh) == committed
+        assert len(client.query(query).rows) == 1
+    assert (restored / "HEAD").read_bytes() == head and usage(restored) == after
+    print("Installed receipt restore passed: 1070/4096, first write 1071/4096, replay unchanged")
+
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("wheel", type=Path)
     parser.add_argument("source")
+    parser.add_argument("--receipt-restore-only", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory() as temp:
-        workflow(args.binary.resolve(), args.launcher.absolute(), Path(temp))
+        root = Path(temp)
+        binary, launcher = args.binary.resolve(), args.launcher.absolute()
+        if not args.receipt_restore_only:
+            workflow(binary, launcher, root)
+        receipt_restore(binary, launcher, root)
     digest = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
     print(f"Clean operator workflow passed: {platform.system()} {platform.machine()} source={args.source} wheel SHA256={digest}")
