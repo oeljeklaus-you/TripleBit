@@ -1287,6 +1287,61 @@ def checkpoint_by_wal_depth(binary, root):
     print("WAL-depth checkpoint skips shallow graphs and preserves exact reopened RDF")
 
 
+def checkpoint_plan_without_graph_payloads(binary, root):
+    import fcntl
+    import os
+
+    def call(*args, data=None, code=0):
+        r = subprocess.run([binary, args[0], root, *args[1:]], input=data, text=True,
+                           capture_output=True, timeout=10)
+        assert r.returncode == code, (args, r.returncode, r.stderr)
+        if code:
+            assert not r.stdout
+        return r.stdout
+
+    call("dataset-create")
+    call("dataset-update", "-", data="CREATE GRAPH <urn:hot>; CREATE GRAPH <urn:empty>")
+    call("dataset-update", "-", data='INSERT DATA { <urn:default> <urn:p> "one" }')
+    for n in range(2):
+        call("dataset-update", "-", data=f'INSERT DATA {{ GRAPH <urn:hot> {{ <urn:{n}> <urn:p> "{n}" }} }}')
+    pin = json.loads(call("dataset-list", "--json"))["version"]
+    head = (root / "HEAD").read_bytes()
+    plan = ("dataset-checkpoint", "--dry-run", "--min-wal-segments", "2")
+    report = {"scope": "checkpoint_plan", "version": pin, "min_wal_segments": 2,
+              "eligible_graphs": [{"graph": "urn:hot", "wal_segments": 2}], "skipped_graphs": 2}
+    assert json.loads(call(*plan, "--expect-version", pin)) == report
+    assert json.loads(call(*plan, "--graph", "DEFAULT")) == {**report, "eligible_graphs": [], "skipped_graphs": 1}
+    assert json.loads(call(*plan, "--graph", "<urn:hot>")) == {**report, "skipped_graphs": 0}
+    for flags in (("--graph", "<urn:missing>"), ("--timing",), ("--memory-mib", "1"), ("--progress",),
+                  ("--yield-to-writes",), ("--no-locked-rebuild",), ("--dry-run",)):
+        call(*plan, *flags, code=1)
+    call("dataset-checkpoint", "--wal-only", "--dry-run", code=1)
+
+    components = sorted([*root.glob("graph-*.tb"), *root.glob("delta-*.txn")])
+    assert components
+    for path in components:
+        path.rename(path.with_suffix(path.suffix + ".held"))
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        moved = sorted(p.name for p in root.iterdir())
+        assert json.loads(call(*plan, "--expect-version", pin)) == report
+        assert (root / "HEAD").read_bytes() == head
+        assert sorted(p.name for p in root.iterdir()) == moved
+    finally:
+        os.close(fd)
+        for path in components:
+            path.with_suffix(path.suffix + ".held").rename(path)
+
+    rdf = call("dataset-export", "nquads")
+    assert call("dataset-checkpoint", "--min-wal-segments", "2", "--expect-version", pin) == "checkpointed\t1 graphs\n"
+    call(*plan, "--expect-version", pin, code=4)
+    call("dataset-checkpoint", "--min-wal-segments", "2", "--expect-version", pin, code=4)
+    assert json.loads(call(*plan))["eligible_graphs"] == []
+    assert call("dataset-export", "nquads") == rdf
+    print("Checkpoint preview pins one catalog without opening graph components or publishing")
+
+
 def saturated_maintenance_progress(binary, root):
     import os
 
@@ -4272,6 +4327,7 @@ if __name__ == "__main__":
         sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
         full_checkpoint_yield(binary, Path(temp) / "full-checkpoint-yield")
         checkpoint_by_wal_depth(binary, Path(temp) / "checkpoint-by-wal-depth")
+        checkpoint_plan_without_graph_payloads(binary, Path(temp) / "checkpoint-plan")
         saturated_maintenance_progress(binary, Path(temp) / "saturated-maintenance-progress")
         managed_query_open_deadline(binary, Path(temp) / "managed-query-open-deadline")
         info_one_graph(binary, Path(temp) / "info-graph")

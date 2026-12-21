@@ -946,6 +946,15 @@ public:
         std::size_t graph_workspace, CheckpointPolicy policy = CheckpointPolicy::EnsureProgress,
         std::optional<std::string_view> expected_version = {},
         const std::function<void(const CheckpointProgress&)>& observer = {});
+    struct CheckpointPlan {
+        std::string version;
+        std::size_t min_wal_segments;
+        std::vector<std::pair<std::string, std::size_t>> eligible; // Graph name and committed segment count.
+        std::size_t skipped_graphs;
+    };
+    // Read one catalog only; do not open graph snapshots or WAL files.
+    static CheckpointPlan checkpoint_plan(const std::filesystem::path& directory, std::size_t minimum_segments = 1,
+        std::optional<std::string_view> expected_version = {}, std::optional<std::string_view> graph = {});
     // Rebuild only graphs at or above a positive WAL depth in the pinned catalog.
     // A graph below that floor keeps its existing snapshot and WAL.
     static CheckpointResult checkpoint_min_wal_segments(const std::filesystem::path& directory,

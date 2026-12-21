@@ -66,6 +66,7 @@ void usage(std::ostream& out) {
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -325,6 +326,7 @@ struct QueryOptions {
     std::string_view write_graph;
     std::optional<std::string_view> checkpoint_version, checkpoint_graph, read_version, read_graph, output;
     std::optional<std::size_t> minimum_checkpoint_segments;
+    bool checkpoint_dry_run = false;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
@@ -343,6 +345,11 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
         }
         if (maintenance == MaintenanceDetail::StandaloneCheckpoint && option == "--pin-inputs" && !options.pin_inputs) {
             options.pin_inputs = true;
+            continue;
+        }
+        if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--dry-run" &&
+            !options.checkpoint_dry_run) {
+            options.checkpoint_dry_run = true;
             continue;
         }
         if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--progress" && !options.progress) {
@@ -2508,6 +2515,26 @@ int main(int argc, char** argv) {
             std::cout << "compacted WAL\t" << *count << " graphs\n";
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
+            if (options.checkpoint_dry_run) {
+                if (options.progress || options.timing || options.memory || options.yield_to_writes ||
+                    options.no_locked_rebuild)
+                    throw std::invalid_argument("checkpoint --dry-run does not accept execution options");
+                const auto plan = triplebit::DatasetStore::checkpoint_plan(argv[2],
+                    options.minimum_checkpoint_segments.value_or(1), options.checkpoint_version, options.checkpoint_graph);
+                std::cout << "{\"scope\":\"checkpoint_plan\",\"version\":";
+                json_string(std::cout, plan.version);
+                std::cout << ",\"min_wal_segments\":" << plan.min_wal_segments << ",\"eligible_graphs\":[";
+                bool comma = false;
+                for (const auto& [graph, segments] : plan.eligible) {
+                    if (comma) std::cout.put(',');
+                    comma = true;
+                    std::cout << "{\"graph\":";
+                    json_graph_name(std::cout, graph);
+                    std::cout << ",\"wal_segments\":" << segments << '}';
+                }
+                std::cout << "],\"skipped_graphs\":" << plan.skipped_graphs << "}\n";
+                return 0;
+            }
             // A closed observer pipe must not terminate a maintenance write.
             if (options.progress) std::signal(SIGPIPE, SIG_IGN);
             const std::function<void(const triplebit::DatasetStore::CheckpointProgress&)> observer =

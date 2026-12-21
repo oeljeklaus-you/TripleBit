@@ -4299,6 +4299,30 @@ DatasetStore::CheckpointResult DatasetStore::checkpoint_graph(
     return result;
 }
 
+DatasetStore::CheckpointPlan DatasetStore::checkpoint_plan(
+    const std::filesystem::path& directory, std::size_t minimum_segments,
+    std::optional<std::string_view> expected_version, std::optional<std::string_view> graph) {
+    if (minimum_segments == 0) throw std::invalid_argument("expected a positive WAL segment threshold");
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty checkpoint catalog version");
+    const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto captured = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != captured.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for checkpoint");
+    if (name && !captured.graphs.contains(*name))
+        throw std::invalid_argument("unknown scoped checkpoint graph");
+    CheckpointPlan plan{captured.id, minimum_segments, {}, 0};
+    for (const auto& [graph_name, entry] : captured.graphs) {
+        if (name && graph_name != *name) continue;
+        if (entry.segments.size() >= minimum_segments)
+            plan.eligible.emplace_back(graph_name, entry.segments.size());
+        else ++plan.skipped_graphs;
+    }
+    return plan;
+}
+
 DatasetStore::CheckpointResult DatasetStore::checkpoint_min_wal_segments(
     const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
     CheckpointPolicy policy, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,

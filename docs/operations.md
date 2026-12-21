@@ -822,6 +822,20 @@ to reject a stale version even when there is no eligible graph. With no
 eligible graph, the command returns zero without publishing. It does not
 replace `dataset-verify` or apply to `--wal-only`.
 
+Preview the same selection without touching the graph components:
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --dry-run --min-wal-segments 128
+```
+
+The JSON gives the captured `version`, `min_wal_segments`, `eligible_graphs`
+with committed segment counts, and `skipped_graphs` within the requested
+scope. The default threshold is one. Pass the preview version as
+`--expect-version` on the real checkpoint to reject a later catalog. The
+preview takes a reader pin but neither acquires the publication lock nor
+stages or validates graph files. It does not accept execution options such
+as `--yield-to-writes` or `--memory-mib`; use those on the real command.
+
 ### Restrict a full checkpoint to one catalog version
 
 Use an inspected catalog version when maintenance must not publish against
