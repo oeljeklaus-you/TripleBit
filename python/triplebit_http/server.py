@@ -78,6 +78,7 @@ GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
 GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
 GRAPH_STORE_VERSION_HEADER = "X-TripleBit-Expect-Version"
+GRAPH_STORE_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 GRAPH_QUERY_ROUTE = "/v1/query-graph"
 GRAPH_QUERY_MAX_REQUEST_BYTES = 64 * 1024
 GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
@@ -1187,7 +1188,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             super().log_error(format, *args)
 
-    def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None):
+    def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None,
+              graph_version=None):
         self.send_response(status)
         # This handler serves one request per connection. Tell pooled HTTP/1.1
         # clients not to reuse the socket while the HTTP/1.0 handler closes it.
@@ -1203,6 +1205,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Retry-After", str(retry_after))
         if backend is not None:
             self.send_header("X-TripleBit-Exploration-Backend", backend)
+        if graph_version is not None:
+            self.send_header(GRAPH_STORE_RESPONSE_VERSION, graph_version)
         if workbench:
             self.send_header("Content-Security-Policy", WORKBENCH_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -1311,7 +1315,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format") from None
             if len(body) > 16 * 1024 * 1024:
                 raise Problem(413, "result_too_large", "result exceeds 16 MiB")
-        self.reply(200, media + "; charset=utf-8", len(body), no_store=version is not None)
+        self.reply(200, media + "; charset=utf-8", len(body), no_store=version is not None,
+                   graph_version=version)
         if not head_only:
             self.wfile.write(body)
 

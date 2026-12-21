@@ -33,7 +33,9 @@ unrelated graph payloads are not opened. A stale version returns 409
 graph at the reviewed version returns 404. These responses use
 `Cache-Control: no-store`. This is not an HTTP cache validator or a write
 precondition; mutations with the header are rejected. Unpinned requests
-retain the ordinary behavior.
+retain the ordinary behavior. A successful pinned response includes a single
+`X-TripleBit-Dataset-Version` header with the matched version.
+
 RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
@@ -43,6 +45,9 @@ Python clients can call `client.get_graph()` for the default graph or
 The SDK limits buffered success responses to 16 MiB; the server can enforce
 a lower limit. A registered empty graph returns an empty string and a
 missing named graph returns `ServiceError(404, "graph_not_found", ...)`.
+Use `client.get_graph("urn:catalog", version=page.version)` for a pinned
+read. The client rejects a legacy server or response that does not confirm
+the requested version. It does not retry at a different version.
 These reads use ordinary Graph Store permissions; see the separate
 graph-export-only profile for its fixed download route.
 

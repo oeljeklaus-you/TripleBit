@@ -22,6 +22,8 @@ _NOT_READY_REASONS = frozenset({
     "stale_dataset", "metadata_unavailable", "probe_busy", "probe_timeout", "probe_failed",
 })
 _GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+_GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version"
+_GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 _BOUND_GRAPH_MAX_BYTES = 1024 * 1024
 _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
@@ -150,13 +152,17 @@ class Client:
         url = self.endpoint + ("?" + urlencode(parameters) if parameters else "")
         return self._request(Request(url, data=sparql.encode("utf-8"), headers=headers))
 
-    def get_graph(self, iri: str | None = None) -> str:
+    def get_graph(self, iri: str | None = None, *, version: str | None = None) -> str:
         """Read one managed graph as N-Triples, not a union or an external URL.
 
         Omit iri for the default graph. For a named graph use the raw absolute
         IRI without angle brackets. An empty graph returns an empty string;
-        a missing named graph raises ServiceError with status 404.
+        a missing named graph raises ServiceError with status 404. Set version
+        to a graph catalog page's version to require that exact catalog. A
+        stale version is never retried and a missing confirmation is an error.
         """
+        if version is not None and (not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version)):
+            raise ValueError("invalid dataset version")
         if iri is None:
             selector = "default"
         else:
@@ -166,7 +172,7 @@ class Client:
                 raise ValueError("expected an unbracketed absolute named graph IRI")
             selector = urlencode({"graph": iri})
         url = self.endpoint.removesuffix("/sparql") + "/data?" + selector
-        return self._read_graph_document(url, "application/n-triples", _GRAPH_STORE_MAX_BYTES)
+        return self._read_graph_document(url, "application/n-triples", _GRAPH_STORE_MAX_BYTES, version=version)
 
     def export_bound_graph(self) -> str:
         """Fetch Turtle chosen by a loopback graph-export-only credential.
@@ -180,11 +186,16 @@ class Client:
         return self._read_graph_document(self._auth_origin + "/v1/export-graph", "text/turtle",
                                          _BOUND_GRAPH_MAX_BYTES)
 
-    def _read_graph_document(self, url: str, accept: str, maximum: int) -> str:
-        request = Request(url, method="GET", headers={"Accept": accept})
+    def _read_graph_document(self, url: str, accept: str, maximum: int, *, version: str | None = None) -> str:
+        headers = {"Accept": accept}
+        options = {}
+        if version is not None:
+            headers[_GRAPH_EXPECT_VERSION] = version
+            options["graph_version"] = version
+        request = Request(url, method="GET", headers=headers)
         try:
             media, content = self._request(request, maximum=maximum, response_kind="RDF document",
-                                           expected_status=200, strict_document=True)
+                                           expected_status=200, strict_document=True, **options)
         except (UnicodeDecodeError, IncompleteRead):
             raise ServiceError(200, "response_format", "malformed RDF document response") from None
         if media != accept:
@@ -438,7 +449,8 @@ class Client:
             raise ServiceError(200, "response_format", "invalid evidence response") from cause
 
     def _request(self, request, *, maximum=None, response_kind="response", local_read=False,
-                 local_receipt=False, expected_status=None, strict_document=False, readiness_probe=False):
+                 local_receipt=False, expected_status=None, strict_document=False, readiness_probe=False,
+                 graph_version=None):
         send = urlopen
         if local_read:
             send = build_opener(ProxyHandler({}), _RejectRedirects("local reads")).open
@@ -452,6 +464,8 @@ class Client:
             send = build_opener(ProxyHandler({}), _RejectRedirects("write receipt requests")).open
         elif readiness_probe:
             send = build_opener(_RejectRedirects("readiness probes")).open
+        elif graph_version is not None:
+            send = build_opener(_RejectRedirects("version-pinned graph reads")).open
         try:
             response = send(request, timeout=self.timeout)
         except HTTPError as exc:
@@ -497,6 +511,8 @@ class Client:
             if (expected_status is not None and response.status != expected_status
                     or readiness_probe and response.status not in (200, 503)):
                 raise ServiceError(response.status, "unexpected_status", "unexpected API response status")
+            if graph_version is not None and response.headers.get_all(_GRAPH_RESPONSE_VERSION) != [graph_version]:
+                raise ServiceError(response.status, "response_format", "missing or mismatched graph dataset version")
             content = response.read() if maximum is None else response.read(maximum + 1)
             if maximum is not None and len(content) > maximum:
                 raise ServiceError(response.status, "response_too_large",

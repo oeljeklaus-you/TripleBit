@@ -2217,6 +2217,12 @@ def graph_store_sdk_bad_responses():
             if selector.endswith("wrong-media"):
                 media = "text/html"
             self.send_header("Content-Type", media)
+            if selector.endswith("wrong-version"):
+                self.send_header("X-TripleBit-Dataset-Version", "1-3")
+            if selector.endswith("double-version"):
+                assert self.headers.get_all("X-TripleBit-Expect-Version") == ["1-2"]
+                self.send_header("X-TripleBit-Dataset-Version", "1-2")
+                self.send_header("X-TripleBit-Dataset-Version", "1-2")
             if selector.endswith("truncated"):
                 self.send_header("Content-Length", "20000")
             self.end_headers()
@@ -2240,6 +2246,16 @@ def graph_store_sdk_bad_responses():
         expect_error(lambda: client.get_graph("urn:bad-utf8"), 200, "response_format")
         expect_error(lambda: client.get_graph("urn:truncated"), 200, "response_format")
         expect_error(lambda: client.get_graph("urn:broken-error"), 404, "response_format")
+        for graph in ("urn:old-server", "urn:wrong-version", "urn:double-version"):
+            expect_error(lambda: client.get_graph(graph, version="1-2"), 200, "response_format")
+        with patch.object(client, "_request") as send:
+            try:
+                client.get_graph("urn:graph", version="1-2\nInjected: x")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid version should fail before sending")
+            send.assert_not_called()
     finally:
         server.shutdown()
         server_thread.join()
@@ -2285,7 +2301,11 @@ def pinned_graph_store(binary, directory):
             with request(url, "GET", name, reviewed) as response:
                 expected = b'<urn:only> <urn:p> "selected" .\n'
                 assert response.read() == expected and response.headers["Cache-Control"] == "no-store"
+                assert response.headers.get_all("X-TripleBit-Dataset-Version") == [reviewed]
+            assert client.get_graph("urn:graph:pin%2F+&北京", version=reviewed) == expected.decode("utf-8")
+            assert client.get_graph("urn:graph:empty", version=reviewed) == ""
             with request(url, "HEAD", name, reviewed) as response:
+                assert response.headers.get_all("X-TripleBit-Dataset-Version") == [reviewed]
                 assert int(response.headers["Content-Length"]) == len(expected) and not response.read()
             with request(url, "GET", empty, reviewed) as response:
                 assert response.status == 200 and not response.read()
@@ -2301,6 +2321,8 @@ def pinned_graph_store(binary, directory):
         current = client.list_graphs().version
         error(url, "GET", name, reviewed, 409, "stale_dataset")
         error(url, "HEAD", name, reviewed, 409, "stale_dataset")
+        expect_error(lambda: client.get_graph("urn:graph:pin%2F+&北京", version=reviewed), 409, "stale_dataset")
+        expect_error(lambda: client.get_graph("urn:graph:pin%2F+&北京", version=current), 404, "graph_not_found")
         error(url, "GET", name, current, 404, "graph_not_found")
     print("Graph Store pins GET and HEAD to one catalog without opening unrelated graphs")
 
