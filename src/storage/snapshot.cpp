@@ -3870,17 +3870,37 @@ DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usag
     return verify_backup_receipt_usage_for_limit(backup, detail::default_receipt_limit, expected_archive_id);
 }
 
-DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage_for_limit(
-    const std::filesystem::path& backup, std::size_t restore_limit,
-    std::optional<std::string_view> expected_archive_id) {
+namespace {
+
+DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesystem::path& backup,
+    std::size_t restore_limit, std::optional<std::string_view> expected_archive_id,
+    std::vector<DatasetStore::GraphInfo>* counts) {
     detail::checked_receipt_limit(restore_limit);
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id);
+    if (counts) counts->reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
-        detail::verified_dataset_graph(root, entry);
+        const auto view = detail::verified_dataset_graph(root, entry);
+        if (counts) counts->push_back({name, view.size(), 0});
     }
     // The ID alone does not verify component integrity.
     return {{std::move(head.id), head.graphs.size()}, head.receipt_count(), restore_limit};
+}
+
+}  // namespace
+
+DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage_for_limit(
+    const std::filesystem::path& backup, std::size_t restore_limit,
+    std::optional<std::string_view> expected_archive_id) {
+    return verify_backup_contents(backup, restore_limit, expected_archive_id, nullptr);
+}
+
+DatasetStore::BackupInventory DatasetStore::verify_backup_inventory(const std::filesystem::path& backup,
+    std::optional<std::string_view> expected_archive_id, std::optional<std::size_t> restore_limit) {
+    std::vector<GraphInfo> graphs;
+    auto usage = verify_backup_contents(backup, restore_limit.value_or(detail::default_receipt_limit),
+                                        expected_archive_id, &graphs);
+    return {std::move(usage), std::move(graphs)};
 }
 
 std::size_t DatasetStore::vacuum(const std::filesystem::path& directory) {

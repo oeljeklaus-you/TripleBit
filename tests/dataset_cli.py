@@ -1651,6 +1651,7 @@ def versioned_backup(binary, root):
             **first_page, "graphs": ["urn:records"], "next_offset": None}
         assert not call("dataset-backup-list", receipt_archive, *page_args, code=4).stdout
         assert not call("dataset-backup-verify", archive, code=1).stdout
+        assert not call("dataset-backup-verify", archive, "--with-graph-counts", code=1).stdout
         scoped = ("--graph", "<urn:records>", "--expect-archive-id", id_a)
         proof = {"status": "verified", "scope": "single_graph", "archive_id": id_a, "graph": "urn:records"}
         assert json.loads(call("dataset-backup-verify", archive, *scoped).stdout) == proof
@@ -1697,6 +1698,16 @@ def versioned_backup(binary, root):
         assert not call("dataset-backup-list", archive, *flags, code=1).stdout
     assert (archive / "BACKUP").read_bytes() == backup_bytes
     print("Backup graph inventory pins archive pages without opening graph snapshots")
+    counts = call("dataset-backup-verify", archive, "--expect-archive-id", id_a, "--with-graph-counts",
+                  "--require-receipt-headroom", "1", "--restore-receipt-limit", "4096")
+    assert json.loads(counts.stdout) == {
+        "status": "verified", "archive_id": id_a, "graphs": 3, "required_receipt_headroom": 1,
+        "receipt_usage_after_restore": {"used": 0, "limit": 4096, "remaining": 4096},
+        "graph_counts": [{"graph": None, "triples": 1}, {"graph": "urn:empty", "triples": 0},
+                         {"graph": "urn:records", "triples": 1}]}
+    call("dataset-backup-verify", archive, "--expect-archive-id", id_b, "--with-graph-counts", code=4)
+    call("dataset-backup-verify", archive, "--with-graph-counts", "--with-graph-counts", code=1)
+    print("Whole-archive inventory verifies all graph counts before reporting restore capacity")
     default_proof = {"status": "verified", "scope": "single_graph", "archive_id": id_a, "graph": None}
     assert json.loads(call("dataset-backup-verify", archive, "--graph", "DEFAULT").stdout) == default_proof
     for flags in (("<urn:absent>",), ("urn:records",), ("DEFAULT", "--expect-archive-id", ""),

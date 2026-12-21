@@ -758,6 +758,16 @@ and certifies only that graph's snapshot and index. A stale archive ID exits
 with code 4 before opening the selected snapshot. This is not a restore
 preflight for the whole archive; run the unscoped verification for that.
 
+### Inventory every graph in a verified archive
+
+Use `dataset-backup-verify backup-001 --expect-archive-id "$archive_id" --with-graph-counts`
+for one JSON report with the exact verified count of each archived graph,
+including the default and registered empty graphs. It verifies and counts
+all archived snapshots before emitting the report. Add a restore receipt
+headroom requirement if the same preflight should check capacity too. No
+dataset is restored and no partial inventory is emitted on verification
+failure. Use `dataset-backup-list` when only names are needed.
+
 ### Count a verified archived graph
 
 Add `--with-triple-count` after a scoped archive ID check, for example:

@@ -816,6 +816,14 @@ public:
         std::size_t used;
         std::size_t restore_limit;
     };
+    struct BackupInventory {
+        BackupArchiveReceiptUsage usage;
+        std::vector<GraphInfo> graphs;
+    };
+    // Verify and count each archived graph from the same reviewed catalog.
+    // An archive has no live WAL; per-graph wal_segments is always zero.
+    static BackupInventory verify_backup_inventory(const std::filesystem::path& backup,
+        std::optional<std::string_view> expected_archive_id = {}, std::optional<std::size_t> restore_limit = {});
     // Verify the whole archive, then report retained receipts and the quota
     // a fresh restore would use. No data is restored or changed.
     static BackupArchiveReceiptUsage verify_backup_receipt_usage(
