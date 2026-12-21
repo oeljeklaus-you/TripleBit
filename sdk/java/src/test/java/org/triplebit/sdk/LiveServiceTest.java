@@ -39,6 +39,33 @@ class LiveServiceTest {
         assertEquals("invalid_sparql", invalid.code());
     }
 
+    @Test void readsExactlyOneGraphUsingGraphStore() throws Exception {
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        writer.update("""
+                CREATE GRAPH <urn:java-gsp:empty>;
+                INSERT DATA {
+                  <urn:java-gsp:default> <urn:gsp-p> "默认" .
+                  GRAPH <urn:java-gsp:selected%2F+&name#北京> {
+                    <urn:java-gsp:only> <urn:gsp-p> "苏州"@zh .
+                  }
+                  GRAPH <urn:java-gsp:other> { <urn:java-gsp:other> <urn:gsp-p> "wrong graph" . }
+                }
+                """);
+
+        for (String endpoint : List.of("triplebit.readonly", "triplebit.diskReadonly")) {
+            var reader = new TripleBitClient(URI.create(System.getProperty(endpoint)));
+            assertEquals("<urn:java-gsp:only> <urn:gsp-p> \"苏州\"@zh .",
+                    reader.getNamedGraph("urn:java-gsp:selected%2F+&name#北京").strip(), endpoint);
+            String defaultGraph = reader.getDefaultGraph();
+            assertTrue(defaultGraph.contains("<urn:java-gsp:default> <urn:gsp-p> \"默认\" ."), endpoint);
+            assertFalse(defaultGraph.contains("urn:java-gsp:only"), endpoint);
+            assertEquals("", reader.getNamedGraph("urn:java-gsp:empty"), endpoint);
+            var missing = assertThrows(ServiceException.class, () -> reader.getNamedGraph("urn:java-gsp:missing"));
+            assertEquals(404, missing.status(), endpoint);
+            assertEquals("graph_not_found", missing.code(), endpoint);
+        }
+    }
+
     @Test void selectsOnlyRequestedGraphsInBothReadModes() throws Exception {
         var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
         writer.update("CREATE GRAPH <urn:scoped:empty>");

@@ -50,6 +50,9 @@ class GraphCatalogTest {
         var client = new TripleBitClient(URI.create("http://127.0.0.1:1"));
         assertThrows(IllegalArgumentException.class, () -> client.listGraphs(0));
         assertThrows(IllegalArgumentException.class, () -> client.listGraphs(101));
+        for (String invalid : List.of("", "relative", "<urn:test>", "urn:bad%zz")) {
+            assertThrows(IllegalArgumentException.class, () -> client.getNamedGraph(invalid), invalid);
+        }
         assertThrows(IllegalArgumentException.class, () -> new GraphCatalogCursor("1/2", 5));
         assertThrows(IllegalArgumentException.class, () -> new GraphCatalogCursor("1-2", 0));
     }
@@ -73,6 +76,30 @@ class GraphCatalogTest {
                     Duration.ofSeconds(5));
             var error = assertThrows(ServiceException.class, client::listGraphs);
             assertEquals(200, error.status());
+            assertEquals("response_too_large", error.code());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test void rejectsOversizedChunkedGraphDocument() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/data", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().add("Content-Type", "application/n-triples");
+                exchange.getResponseHeaders().add("X-TripleBit-API-Version", "1");
+                exchange.sendResponseHeaders(200, 0);
+                byte[] chunk = new byte[64 * 1024];
+                for (int i = 0; i <= 256; i++) exchange.getResponseBody().write(chunk);
+            } catch (IOException expectedAfterClientCancels) {
+                // The body subscriber can cancel as soon as the size limit is exceeded.
+            }
+        });
+        server.start();
+        try {
+            var client = new TripleBitClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                    Duration.ofSeconds(5));
+            var error = assertThrows(ServiceException.class, client::getDefaultGraph);
             assertEquals("response_too_large", error.code());
         } finally {
             server.stop(0);

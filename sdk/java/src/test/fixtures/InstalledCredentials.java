@@ -18,6 +18,7 @@ class InstalledCredentials {
         String old = reader.listGraphs().version();
         denied(401, "unauthenticated", () -> anonymous.update(insert));
         denied(401, "unauthenticated", anonymous::listGraphs);
+        denied(401, "unauthenticated", () -> anonymous.getNamedGraph(graph));
         denied(403, "forbidden", () -> reader.update(insert));
         denied(403, "read_only", () -> noUpdates.update(insert));
         check(old.equals(reader.listGraphs().version()), "a denied request changed the catalog");
@@ -28,6 +29,13 @@ class InstalledCredentials {
                 new ReadDataset(List.of(graph), List.of())), "authenticated scoped ASK did not see the write");
         check(reader.select("SELECT ?s { GRAPH <" + graph + "> { ?s <urn:p> <urn:o> } }")
                 .rows().size() == 1, "authenticated SELECT did not see the write");
+        String committed = reader.listGraphs().version();
+        check(reader.getNamedGraph(graph).strip().equals("<urn:java-credential:s> <urn:p> <urn:o> ."),
+                "authenticated Graph Store read did not see the selected graph");
+        check(!reader.getDefaultGraph().contains("<urn:java-credential:s>"),
+                "Graph Store default read leaked the named graph");
+        check(committed.equals(reader.listGraphs().version()), "Graph Store read advanced the catalog");
+        System.out.println("Packaged Java SDK reads exactly one managed graph with a read credential");
         check(!reader.explain("SELECT ?s { ?s ?p ?o }").isBlank(), "authenticated EXPLAIN is empty");
         System.out.println("Packaged Java SDK authenticates to the loopback API and enforces role and write gates");
     }

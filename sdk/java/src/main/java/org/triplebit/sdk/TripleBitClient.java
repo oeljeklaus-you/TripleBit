@@ -21,6 +21,7 @@ public final class TripleBitClient {
     private static final String QUERY = "application/sparql-query";
     private static final String RESULTS = "application/sparql-results+json";
     private static final String TRIPLES = "application/n-triples";
+    private static final int GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024;
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -98,6 +99,33 @@ public final class TripleBitClient {
     /** Return CONSTRUCT or DESCRIBE as UTF-8 N-Triples from an explicit managed read dataset. */
     public String graph(String sparql, ReadDataset dataset) throws IOException, InterruptedException {
         return new String(post(scopedQuery(dataset), QUERY, sparql, TRIPLES), StandardCharsets.UTF_8);
+    }
+
+    /** Read the entire default graph using the managed Graph Store Protocol, as N-Triples. */
+    public String getDefaultGraph() throws IOException, InterruptedException {
+        return readStoredGraph("data?default");
+    }
+
+    /**
+     * Read one locally registered named graph as N-Triples. Pass the raw absolute
+     * IRI, without angle brackets or query-parameter escaping. The IRI is a
+     * selector, not a URL to fetch. Missing graphs return a typed service error.
+     */
+    public String getNamedGraph(String iri) throws IOException, InterruptedException {
+        try {
+            if (iri == null || !URI.create(iri).isAbsolute())
+                throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("Expected a raw absolute named graph IRI");
+        }
+        return readStoredGraph("data?graph=" + URLEncoder.encode(iri, StandardCharsets.UTF_8));
+    }
+
+    private String readStoredGraph(String route) throws IOException, InterruptedException {
+        var req = request(route).header("Accept", TRIPLES).GET().build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Graph Store response",
+                GRAPH_STORE_MAX_BYTES), TRIPLES);
+        return new String(body, StandardCharsets.UTF_8);
     }
 
     /** Execute one SPARQL Update request. A transport failure can occur after commit. */
@@ -352,7 +380,7 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/sparql", "/v1/explain", "/v1/graphs", "/v1/neighborhood", "/v1/write-receipts" -> true;
+            case "/v1/sparql", "/v1/data", "/v1/explain", "/v1/graphs", "/v1/neighborhood", "/v1/write-receipts" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };

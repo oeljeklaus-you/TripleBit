@@ -69,6 +69,25 @@ class Example {
 
 The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeconds(60))` to change it. Structured service errors expose their HTTP status and code, such as `403/read_only`. I/O failures propagate as `IOException` and interruption as `InterruptedException`. After a lost update response, check the data before sending the write again. Each request checks the API version on success.
 
+## Read a managed graph directly
+
+Use the Graph Store Protocol to download a single graph as N-Triples,
+without building a SPARQL query:
+
+```java
+String defaults = client.getDefaultGraph();
+String catalog = client.getNamedGraph("urn:catalog");
+```
+
+Supply the exact registered, unescaped IRI (without angle brackets). The
+default graph, an empty named graph and a missing graph are distinct:
+empty graphs return an empty document and missing graphs return a
+`ServiceException` with status 404 and code `graph_not_found`.
+The SDK caps the buffered document at 16 MiB; the server may enforce
+a smaller limit. Ordinary loopback read credentials still require server
+permission to call Graph Store; the separate export-only profile does not
+authorize this route.
+
 ## Authenticate to a local service
 
 Use the v0.12.0 SDK and service. Start the service with the optional
