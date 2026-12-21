@@ -66,6 +66,25 @@ class LiveServiceTest {
         }
     }
 
+    @Test void readsGraphAtOneReviewVersionAndRejectsAStaleView() throws Exception {
+        var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
+        var reader = new TripleBitClient(URI.create(System.getProperty("triplebit.diskReadonly")));
+        String name = "urn:java-pinned%2F+&南京";
+        writer.update("CREATE GRAPH <urn:java-pinned-empty>; INSERT DATA { GRAPH <" + name +
+                "> { <urn:java-pinned-row> <urn:p> \"selected\" } }");
+        String checked = reader.listGraphs().version();
+        assertEquals("<urn:java-pinned-row> <urn:p> \"selected\" .\n", reader.getNamedGraph(name, checked));
+        assertEquals("", reader.getNamedGraph("urn:java-pinned-empty", checked));
+        writer.update("DROP GRAPH <" + name + ">");
+        var stale = assertThrows(ServiceException.class, () -> reader.getNamedGraph(name, checked));
+        assertEquals(409, stale.status());
+        assertEquals("stale_dataset", stale.code());
+        String current = reader.listGraphs().version();
+        var missing = assertThrows(ServiceException.class, () -> reader.getNamedGraph(name, current));
+        assertEquals(404, missing.status());
+        assertEquals("graph_not_found", missing.code());
+    }
+
     @Test void selectsOnlyRequestedGraphsInBothReadModes() throws Exception {
         var writer = new TripleBitClient(URI.create(System.getProperty("triplebit.writable")));
         writer.update("CREATE GRAPH <urn:scoped:empty>");

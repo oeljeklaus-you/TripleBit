@@ -84,7 +84,11 @@ default graph, an empty named graph and a missing graph are distinct:
 empty graphs return an empty document and missing graphs return a
 `ServiceException` with status 404 and code `graph_not_found`.
 The SDK caps the buffered document at 16 MiB; the server may enforce
-a smaller limit. Ordinary loopback read credentials still require server
+a smaller limit. To read at a single catalog version, use
+`var page = client.listGraphs();` then `client.getNamedGraph("urn:catalog", page.version())`
+or `client.getDefaultGraph(page.version())`. The SDK refuses stale versions
+and successful responses that do not confirm the requested version.
+Ordinary loopback read credentials still require server
 permission to call Graph Store; the separate export-only profile does not
 authorize this route.
 

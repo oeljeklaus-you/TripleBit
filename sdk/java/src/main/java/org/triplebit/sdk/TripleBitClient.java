@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.StringJoiner;
@@ -24,6 +25,8 @@ public final class TripleBitClient {
     private static final String TURTLE = "text/turtle";
     private static final int GRAPH_EXPORT_MAX_BYTES = 1024 * 1024;
     private static final int GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024;
+    private static final String GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version";
+    private static final String GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -105,7 +108,12 @@ public final class TripleBitClient {
 
     /** Read the entire default graph using the managed Graph Store Protocol, as N-Triples. */
     public String getDefaultGraph() throws IOException, InterruptedException {
-        return readStoredGraph("data?default");
+        return readStoredGraph("data?default", null);
+    }
+
+    /** Read the default graph only at this reviewed catalog version. */
+    public String getDefaultGraph(String version) throws IOException, InterruptedException {
+        return readStoredGraph("data?default", checkedGraphVersion(version));
     }
 
     /**
@@ -114,13 +122,31 @@ public final class TripleBitClient {
      * selector, not a URL to fetch. Missing graphs return a typed service error.
      */
     public String getNamedGraph(String iri) throws IOException, InterruptedException {
+        return readStoredGraph(namedGraphRoute(iri), null);
+    }
+
+    /**
+     * Read the named graph only at this reviewed catalog version.
+     * A stale catalog or missing version confirmation never falls back to a new read.
+     */
+    public String getNamedGraph(String iri, String version) throws IOException, InterruptedException {
+        return readStoredGraph(namedGraphRoute(iri), checkedGraphVersion(version));
+    }
+
+    private static String checkedGraphVersion(String version) {
+        if (!GraphCatalogCursor.validVersion(version))
+            throw new IllegalArgumentException("Expected a valid dataset version");
+        return version;
+    }
+
+    private static String namedGraphRoute(String iri) {
         try {
             if (iri == null || !URI.create(iri).isAbsolute())
                 throw new IllegalArgumentException();
         } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException("Expected a raw absolute named graph IRI");
         }
-        return readStoredGraph("data?graph=" + URLEncoder.encode(iri, StandardCharsets.UTF_8));
+        return "data?graph=" + URLEncoder.encode(iri, StandardCharsets.UTF_8);
     }
 
     /**
@@ -129,17 +155,19 @@ public final class TripleBitClient {
      */
     public String exportBoundGraph() throws IOException, InterruptedException {
         if (token == null) throw new IllegalArgumentException("Bound graph export requires a local API credential");
-        return readGraphDocument("export-graph", TURTLE, GRAPH_EXPORT_MAX_BYTES);
+        return readGraphDocument("export-graph", TURTLE, GRAPH_EXPORT_MAX_BYTES, null);
     }
 
-    private String readStoredGraph(String route) throws IOException, InterruptedException {
-        return readGraphDocument(route, TRIPLES, GRAPH_STORE_MAX_BYTES);
+    private String readStoredGraph(String route, String version) throws IOException, InterruptedException {
+        return readGraphDocument(route, TRIPLES, GRAPH_STORE_MAX_BYTES, version);
     }
 
-    private String readGraphDocument(String route, String accept, int maxBytes)
+    private String readGraphDocument(String route, String accept, int maxBytes, String version)
             throws IOException, InterruptedException {
-        var req = request(route).header("Accept", accept).GET().build();
-        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "RDF document response", maxBytes), accept);
+        var req = request(route).header("Accept", accept).GET();
+        if (version != null) req.header(GRAPH_EXPECT_VERSION, version);
+        byte[] body = send(req.build(), info -> new CatalogBody(info.statusCode(), "RDF document response", maxBytes),
+                accept, http, false, version);
         return new String(body, StandardCharsets.UTF_8);
     }
 
@@ -414,6 +442,12 @@ public final class TripleBitClient {
 
     private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept,
                         HttpClient transport, boolean strictLocalRead) throws IOException, InterruptedException {
+        return send(request, handler, accept, transport, strictLocalRead, null);
+    }
+
+    private byte[] send(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler, String accept,
+                        HttpClient transport, boolean strictLocalRead, String graphVersion)
+            throws IOException, InterruptedException {
         HttpResponse<byte[]> response;
         try {
             response = transport.send(request, handler);
@@ -436,7 +470,12 @@ public final class TripleBitClient {
         }
         try {
             if (strictLocalRead && response.statusCode() >= 300) throw localReadError(response);
-            return checkedBody(response, accept);
+            var body = checkedBody(response, accept);
+            if (graphVersion != null &&
+                    !response.headers().allValues(GRAPH_RESPONSE_VERSION).equals(List.of(graphVersion))) {
+                throw new ServiceException(response.statusCode(), "response_format", "Missing or mismatched graph dataset version");
+            }
+            return body;
         } catch (ServiceException error) {
             throw protectedError(error);
         }

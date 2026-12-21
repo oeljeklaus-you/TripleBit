@@ -106,6 +106,44 @@ class GraphCatalogTest {
         }
     }
 
+    @Test void requiresOneExactGraphVersionEcho() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/v1/data", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                var query = exchange.getRequestURI().getRawQuery();
+                var header = exchange.getRequestHeaders().getFirst("X-TripleBit-Expect-Version");
+                var metadata = exchange.getResponseHeaders();
+                metadata.add("X-TripleBit-API-Version", "1");
+                metadata.add("Content-Type", "application/n-triples");
+                if ("1-2".equals(header)) {
+                    if (query.equals("default") || query.endsWith("repeat")) metadata.add("X-TripleBit-Dataset-Version", header);
+                    if (query.endsWith("repeat")) metadata.add("X-TripleBit-Dataset-Version", header);
+                    if (query.endsWith("mismatch")) metadata.add("X-TripleBit-Dataset-Version", "1-3");
+                }
+                byte[] body = "<urn:a> <urn:p> <urn:o> .\n".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try {
+            var client = new TripleBitClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            assertEquals("<urn:a> <urn:p> <urn:o> .\n", client.getDefaultGraph("1-2"));
+            for (String name : List.of("urn:legacy", "urn:mismatch", "urn:repeat")) {
+                var error = assertThrows(ServiceException.class, () -> client.getNamedGraph(name, "1-2"));
+                assertEquals(200, error.status());
+                assertEquals("response_format", error.code());
+            }
+            assertThrows(IllegalArgumentException.class, () -> client.getNamedGraph("urn:one", "1-2\nInjected: x"));
+            assertThrows(IllegalArgumentException.class, () -> client.getDefaultGraph(null));
+            assertEquals(4, requests.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private static GraphCatalogPage decode(String body, GraphCatalogCursor cursor) throws Exception {
         return Results.graphCatalog(body.getBytes(StandardCharsets.UTF_8), 2, cursor);
     }
