@@ -946,6 +946,12 @@ public:
         std::size_t graph_workspace, CheckpointPolicy policy = CheckpointPolicy::EnsureProgress,
         std::optional<std::string_view> expected_version = {},
         const std::function<void(const CheckpointProgress&)>& observer = {});
+    // Rebuild only graphs at or above a positive WAL depth in the pinned catalog.
+    // A graph below that floor keeps its existing snapshot and WAL.
+    static CheckpointResult checkpoint_min_wal_segments(const std::filesystem::path& directory,
+        std::size_t minimum_segments, std::size_t graph_workspace, CheckpointPolicy policy,
+        std::optional<std::string_view> expected_version = {}, std::optional<std::string_view> graph = {},
+        const std::function<void(const CheckpointProgress&)>& observer = {});
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
@@ -996,7 +1002,8 @@ private:
                                        CheckpointTiming* timing, bool* defer_on_conflict,
                                        std::optional<std::string_view> expected_version = {},
                                        std::optional<std::string_view> selected_graph = {},
-                                       bool yield_to_writes = false);
+                                       bool yield_to_writes = false,
+                                       std::optional<std::size_t> minimum_segments = {});
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},

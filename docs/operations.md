@@ -806,6 +806,22 @@ must honor the catalog's `WRITERS` lock. A new writer can still wait for
 a publication already admitted, and unrelated writers can still conflict
 with each other. This is not a request latency guarantee.
 
+### Checkpoint only graphs with a deep WAL
+
+```sh
+bin/triplebit dataset-checkpoint data/managed --min-wal-segments 128 --yield-to-writes --memory-mib 64
+```
+
+A full checkpoint can take a positive per-graph WAL segment floor. It
+compacts only graphs at or above that floor in the captured catalog. A
+shallower graph keeps its current snapshot and WAL; a graph that crosses the
+floor after capture is a candidate for a later run. This is a count of
+segments, not bytes or elapsed time, and does not set up a scheduler.
+Combine it with `--graph` to check just one graph, or with `--expect-version`
+to reject a stale version even when there is no eligible graph. With no
+eligible graph, the command returns zero without publishing. It does not
+replace `dataset-verify` or apply to `--wal-only`.
+
 ### Restrict a full checkpoint to one catalog version
 
 Use an inspected catalog version when maintenance must not publish against

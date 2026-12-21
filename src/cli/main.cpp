@@ -65,7 +65,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -324,6 +324,7 @@ struct QueryOptions {
     std::chrono::milliseconds timeout{};
     std::string_view write_graph;
     std::optional<std::string_view> checkpoint_version, checkpoint_graph, read_version, read_graph, output;
+    std::optional<std::size_t> minimum_checkpoint_segments;
     enum class Format { Native, Csv, Xml, Json, Tsv } format = Format::Native;
     std::optional<triplebit::Store::JoinAlgorithm> join;
     std::vector<std::pair<std::string, std::string>> named_graphs;
@@ -385,6 +386,10 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             else if (triplebit::detail::rdf_value(value).kind == triplebit::detail::RdfKind::Iri)
                 options.read_graph = value;
             else throw std::invalid_argument("expected DEFAULT or a named read graph IRI");
+        } else if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--min-wal-segments" &&
+                   !options.minimum_checkpoint_segments) {
+            options.minimum_checkpoint_segments = number_option(argv[i + 1],
+                std::numeric_limits<std::size_t>::max(), "expected a positive --min-wal-segments value");
         } else if (maintenance == MaintenanceDetail::DatasetCheckpoint && option == "--graph" &&
                    !options.checkpoint_graph) {
             const std::string_view value(argv[i + 1]);
@@ -2516,8 +2521,11 @@ int main(int argc, char** argv) {
             const auto defer_message = options.yield_to_writes
                 ? "checkpoint deferred: write admission busy or catalog changed before publication; retry later\n"
                 : "checkpoint deferred: dataset changed before publication; retry later\n";
-            if (options.checkpoint_graph || options.yield_to_writes) {
-                const auto result = options.checkpoint_graph
+            if (options.checkpoint_graph || options.yield_to_writes || options.minimum_checkpoint_segments) {
+                const auto result = options.minimum_checkpoint_segments
+                    ? triplebit::DatasetStore::checkpoint_min_wal_segments(argv[2], *options.minimum_checkpoint_segments,
+                        options.memory, policy, options.checkpoint_version, options.checkpoint_graph, observer)
+                    : options.checkpoint_graph
                     ? triplebit::DatasetStore::checkpoint_graph(argv[2], *options.checkpoint_graph,
                         options.memory, policy, options.checkpoint_version, observer)
                     : triplebit::DatasetStore::checkpoint_with_policy(argv[2], options.memory,

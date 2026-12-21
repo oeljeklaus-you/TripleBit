@@ -40,7 +40,7 @@
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr；内存模式已执行的单三元组索引扫描另报候选行上界。 |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 可用 `--validate` 对提交做 SHACL 子集校验。 |
 | `dataset-transaction` | `triplebit dataset-transaction data edits.txn` | 单脚本内显式 BEGIN、文件式 SPARQL 更新和暂存查询、COMMIT 或 ROLLBACK；提交前校验脚本结束。 也支持[按图直接写入，可核对本地目录版本并输出提交回执](operations.md#concurrent-managed-graph-edits)。 |
-| `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 WAL-only 模式可在内存参数前加 `--yield-to-writes`；若有活跃写事务，推迟发布并返回退出码 75。 |
+| `dataset-checkpoint` | `triplebit dataset-checkpoint data --memory-mib 8` | 压实托管图，内存参数限制逐图工作区；可选 `--progress` 在标准错误输出逐行 JSON，`--timing` 在标准输出报告各阶段耗时。 `--no-locked-rebuild` 遇到必须持写锁重新构建的冲突时不发布，返回退出码 75，可稍后重试。正常发布仍可能等待写锁。 WAL-only 模式可在内存参数前加 `--yield-to-writes`；若有活跃写事务，推迟发布并返回退出码 75。 完整检查点可用 `--min-wal-segments <N>`，只压实固定目录版本中 WAL 段数达到阈值的图。 |
 | `dataset-vacuum` | `triplebit dataset-vacuum data` | 回收旧文件，活跃读者或备份可能阻止操作；可选 `--progress` 显示验证和回收进度，`--expect-version TOKEN` 仅回收已核对目录版本的旧文件；`--dry-run` 预览可回收文件但不删除。 |
 | `dataset-backup` | `triplebit dataset-backup data data.backup` | 备份已提交目录到新路径；`--with-version` 输出回执，`--expect-version TOKEN` 拒绝已变化的源目录。 [备份指定已核对的目录版本](operations.md#back-up-an-inspected-catalog-version) 可选 `--with-archive-id` 在回执中同时输出归档编号。 |
 | `dataset-backup-list` | `triplebit dataset-backup-list data.backup` | 仅从备份目录读取图名与归档编号，支持固定编号分页，不校验图快照。 |

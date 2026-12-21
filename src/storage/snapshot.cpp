@@ -4299,11 +4299,30 @@ DatasetStore::CheckpointResult DatasetStore::checkpoint_graph(
     return result;
 }
 
+DatasetStore::CheckpointResult DatasetStore::checkpoint_min_wal_segments(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    CheckpointPolicy policy, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    const std::function<void(const CheckpointProgress&)>& observer) {
+    if (minimum_segments == 0) throw std::invalid_argument("expected a positive WAL segment threshold");
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty checkpoint catalog version");
+    const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
+    CheckpointResult result;
+    const auto start = detail::CheckpointClock::now();
+    auto* defer = policy != CheckpointPolicy::EnsureProgress ? &result.deferred : nullptr;
+    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer,
+        &result.timing, defer, expected_version, name ? std::optional<std::string_view>(*name) : std::nullopt,
+        policy == CheckpointPolicy::YieldToWrites, minimum_segments);
+    result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return result;
+}
+
 std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                           const std::function<void(const CheckpointProgress&)>& observer,
                                           CheckpointTiming* timing, bool* defer_on_conflict,
                                           std::optional<std::string_view> expected_version,
-                                          std::optional<std::string_view> selected_graph, bool yield_to_writes) {
+                                          std::optional<std::string_view> selected_graph, bool yield_to_writes,
+                                          std::optional<std::size_t> minimum_segments) {
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -4367,7 +4386,8 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             throw std::invalid_argument("unknown scoped checkpoint graph");
         const auto changed = static_cast<std::size_t>(std::count_if(captured.graphs.begin(), captured.graphs.end(),
             [&](const auto& item) {
-                return (!selected_graph || item.first == *selected_graph) && !item.second.segments.empty();
+                return (!selected_graph || item.first == *selected_graph) &&
+                    item.second.segments.size() >= minimum_segments.value_or(1);
             }));
         notify(Phase::Started, 0, changed);
         if (changed == 0) {
@@ -4387,7 +4407,9 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         std::vector<Replacement> staged;
         staged.reserve(changed);
         for (const auto& [name, entry] : captured.graphs) {
-            if (selected_graph && name != *selected_graph) continue;
+            if ((selected_graph && name != *selected_graph) ||
+                (minimum_segments && entry.segments.size() < *minimum_segments))
+                continue;
             const auto open_start = now();
             if (entry.segments.empty()) {
                 detail::dataset_base(root, entry);

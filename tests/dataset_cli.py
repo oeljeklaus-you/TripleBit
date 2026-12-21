@@ -1231,6 +1231,62 @@ def full_checkpoint_yield(binary, root):
     print("Full checkpoint yields to a writer without publishing and resumes after admission clears")
 
 
+def checkpoint_by_wal_depth(binary, root):
+    import fcntl
+
+    def call(*args, data=None, code=0):
+        r = subprocess.run([binary, args[0], root, *args[1:]], input=data, text=True,
+                           capture_output=True, timeout=20)
+        assert r.returncode == code, (args, r.returncode, r.stderr)
+        return r.stdout
+
+    def report():
+        return json.loads(call("dataset-info", "--with-version"))
+
+    def depths():
+        return {g["graph"]: g["wal_segments"] for g in report()["graphs"]}
+
+    call("dataset-create")
+    call("dataset-update", "-", data="CREATE GRAPH <urn:hot>; CREATE GRAPH <urn:empty>")
+    stale = report()["version"]
+    call("dataset-update", "-", data='INSERT DATA { <urn:default> <urn:p> "one" }')
+    for n in range(3):
+        call("dataset-update", "-", data=f'INSERT DATA {{ GRAPH <urn:hot> {{ <urn:hot:{n}> <urn:p> "{n}" }} }}')
+    prior = (root / "HEAD").read_bytes()
+    pin = report()["version"]
+    base_files = {p.name for p in root.glob("graph-*.tb")}
+    rdf = call("dataset-export", "nquads")
+    assert depths() == {None: 1, "urn:empty": 0, "urn:hot": 3}
+
+    threshold = ("--min-wal-segments", "3")
+    for flags in (("--min-wal-segments", "0"), ("--min-wal-segments", "-1"),
+                  (*threshold, *threshold), ("--wal-only", *threshold),
+                  (*threshold, "--graph", "<urn:missing>")):
+        assert not call("dataset-checkpoint", *flags, code=1)
+    assert not call("dataset-checkpoint", *threshold, "--graph", "DEFAULT", "--expect-version", stale, code=4)
+    assert call("dataset-checkpoint", *threshold, "--graph", "DEFAULT", "--expect-version", pin) == "checkpointed\t0 graphs\n"
+    assert call("dataset-checkpoint", "--min-wal-segments", "4") == "checkpointed\t0 graphs\n"
+    with (root / "WRITERS").open("rb") as gate:
+        fcntl.flock(gate, fcntl.LOCK_SH)
+        stats = json.loads(call("dataset-checkpoint", *threshold, "--timing", "--yield-to-writes", code=75))
+        assert stats["deferred"] and stats["compacted_graphs"] == 0
+        assert len(stats["attempts"]) == 1 and stats["attempts"][0]["staged_graphs"] == 1
+    assert (root / "HEAD").read_bytes() == prior
+    assert {p.name for p in root.glob("graph-*.tb")} == base_files
+
+    stats = json.loads(call("dataset-checkpoint", *threshold, "--memory-mib", "1", "--timing",
+                            "--yield-to-writes", "--expect-version", pin))
+    assert not stats["deferred"] and stats["compacted_graphs"] == 1
+    assert len({p.name for p in root.glob("graph-*.tb")} - base_files) == 1
+    assert depths() == {None: 1, "urn:empty": 0, "urn:hot": 0}
+    assert call("dataset-export", "nquads") == rdf
+    assert call("dataset-verify") == "verified\t3 graphs\n"
+    assert call("dataset-checkpoint") == "checkpointed\t1 graphs\n"
+    assert depths() == {None: 0, "urn:empty": 0, "urn:hot": 0}
+    assert call("dataset-export", "nquads") == rdf
+    print("WAL-depth checkpoint skips shallow graphs and preserves exact reopened RDF")
+
+
 def saturated_maintenance_progress(binary, root):
     import os
 
@@ -4215,6 +4271,7 @@ if __name__ == "__main__":
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         sequential_whole_export(binary, Path(temp) / "sequential-whole-export")
         full_checkpoint_yield(binary, Path(temp) / "full-checkpoint-yield")
+        checkpoint_by_wal_depth(binary, Path(temp) / "checkpoint-by-wal-depth")
         saturated_maintenance_progress(binary, Path(temp) / "saturated-maintenance-progress")
         managed_query_open_deadline(binary, Path(temp) / "managed-query-open-deadline")
         info_one_graph(binary, Path(temp) / "info-graph")
