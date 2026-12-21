@@ -414,10 +414,14 @@ to execute the request in a staged transaction, report JSON and roll back
 without publishing. The staged insert/delete counts include intermediate
 edits, not the net difference: inserting then deleting the same triple
 can count once in each direction. Registered/removed arrays compare
-named graph presence before and after staging. The preview does not run
-`--validate`; those flags cannot be combined. Use the same request and
-mapped LOAD files when committing, since the token pins the catalog, not
-the input files. A request may update several graphs. Write targets include the default graph,
+named graph presence before and after staging. Combine with
+`--validate DEFAULT|'<data-iri>' '<shapes-iri>'` to check the staged update
+under the same SHACL rules as a real commit. Success includes
+`"shacl_conforms":true`; violations emit the normal SHACL report to stderr
+and exit 3, without producing a successful preview or publishing. Use the
+same validation scope, request and mapped LOAD files when committing,
+since the token pins the catalog, not the input files. A request may
+update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads
 the default graph, or the WITH graph when specified. An explicit template
 GRAPH can direct writes to a different named graph. INSERT DATA and INSERT

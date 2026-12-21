@@ -107,7 +107,7 @@ def preview_sparql_update(binary, root):
     call("dataset-update", "-", "--dry-run", *opts,
          input_=script + "; DROP GRAPH <urn:absent>", rc=1)
     call("dataset-update", "-", "--dry-run", input_=script, rc=1)
-    call("dataset-update", "-", "--dry-run", *opts, "--validate", "DEFAULT", "<urn:shape>",
+    call("dataset-update", "-", "--dry-run", *opts, "--validate", "DEFAULT", "<urn:missing-shapes>",
          input_=script, rc=1)
     assert names() == files_before and (root / "HEAD").read_bytes() == base
     call("dataset-update", "-", *opts, input_=script)
@@ -116,6 +116,37 @@ def preview_sparql_update(binary, root):
     assert "<urn:obsolete>" not in call("dataset-export", "trig")
     call("dataset-update", "-", "--dry-run", *opts, input_=script, rc=4)
     print("Managed SPARQL Update preview shows staged edits and named graph changes without publication")
+
+
+def preview_validated_sparql_update(binary, root):
+    def call(command, *options, query=None, code=0):
+        r = subprocess.run([binary, command, root, *options], input=query,
+                           text=True, capture_output=True, timeout=15)
+        assert r.returncode == code, (options, r.returncode, r.stderr)
+        return r
+
+    call("dataset-create")
+    call("dataset-update", "-", query="""PREFIX sh: <http://www.w3.org/ns/shacl#>
+      INSERT DATA { <urn:order> <urn:status> "open" .
+        GRAPH <urn:shapes> { <urn:shape> sh:targetNode <urn:order> ;
+            sh:path <urn:status> ; sh:minCount 1 . }
+      }""")
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    flags = ("--expect-version", version, "--validate", "DEFAULT", "<urn:shapes>")
+    before = {q.name: q.read_bytes() for q in root.iterdir() if q.is_file()}
+    remove = 'DELETE DATA { <urn:order> <urn:status> "open" }'
+    rejected_preview = call("dataset-update", "-", "--dry-run", *flags, query=remove, code=3)
+    rejected_commit = call("dataset-update", "-", *flags, query=remove, code=3)
+    assert not rejected_preview.stdout and not rejected_commit.stdout
+    rejected_report = json.loads(rejected_preview.stderr)
+    assert rejected_report == json.loads(rejected_commit.stderr) and not rejected_report["conforms"]
+    valid = remove + '; INSERT DATA { <urn:order> <urn:status> "closed" }'
+    report = json.loads(call("dataset-update", "-", "--dry-run", *flags, query=valid).stdout)
+    assert report["shacl_conforms"] is True and report["staged_inserted"] == report["staged_deleted"] == 1
+    assert {q.name: q.read_bytes() for q in root.iterdir() if q.is_file()} == before
+    call("dataset-update", "-", *flags, query=valid)
+    assert call("dataset-query", "-", query='ASK { <urn:order> <urn:status> "closed" }').stdout == "true\n"
+    print("Managed SPARQL Update preview and commit enforce the same staged SHACL constraints")
 
 
 def verify_one_graph(binary, root):
@@ -3650,6 +3681,7 @@ if __name__ == "__main__":
         versioned_shacl(binary, Path(temp) / "shacl-catalog")
         versioned_sparql_update(binary, Path(temp) / "guarded-sparql-update")
         preview_sparql_update(binary, Path(temp) / "preview-sparql-update")
+        preview_validated_sparql_update(binary, Path(temp) / "preview-validated-sparql-update")
         export_one_graph(binary, Path(temp) / "export-graph")
         versioned_whole_dataset_export(binary, Path(temp) / "versioned-whole-export")
         info_one_graph(binary, Path(temp) / "info-graph")

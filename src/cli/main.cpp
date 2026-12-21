@@ -562,8 +562,8 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
     }
     if (options.with_receipt && !options.expected_version)
         throw std::invalid_argument("--with-receipt requires --expect-version and BEGIN GRAPH EDITS");
-    if (options.dry_run && (!options.expected_version || options.validation))
-        throw std::invalid_argument("--dry-run requires --expect-version and cannot be combined with --validate");
+    if (options.dry_run && !options.expected_version)
+        throw std::invalid_argument("--dry-run requires --expect-version");
     return options;
 }
 
@@ -2129,6 +2129,10 @@ int main(int argc, char** argv) {
                 if (options.dry_run) {
                     const auto initial = tx.named_graphs();
                     const auto edits = apply_managed_update(tx, request, options.documents);
+                    if (options.validation) {
+                        const auto& [data, shapes] = *options.validation;
+                        tx.validate_staged(data, shapes);
+                    }
                     const auto staged = tx.named_graphs();
                     tx.rollback();
                     const auto names_only_in = [&](const auto& names, const auto& excluded) {
@@ -2150,6 +2154,7 @@ int main(int argc, char** argv) {
                     names_only_in(staged, initial);
                     std::cout << ",\"removed_graphs\":";
                     names_only_in(initial, staged);
+                    if (options.validation) std::cout << ",\"shacl_conforms\":true";
                     std::cout << "}\n";
                     return;
                 }

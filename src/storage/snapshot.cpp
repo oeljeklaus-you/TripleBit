@@ -4944,28 +4944,33 @@ DatasetStore::RecordedWrite DatasetStore::Transaction::commit_recorded(
     return result;
 }
 
+void DatasetStore::Transaction::validate_staged(std::string_view data_graph,
+                                               std::string_view shapes_graph) const {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    if (state_->graph_edits)
+        throw std::logic_error("SHACL validation requires a normal dataset transaction");
+    if (shapes_graph.empty() || data_graph == shapes_graph)
+        throw std::invalid_argument("SHACL requires a separate named shapes graph");
+    const std::string data(data_graph), shapes(shapes_graph);
+    if (!state_->head.graphs.contains(data) || !state_->head.graphs.contains(shapes))
+        throw std::invalid_argument("SHACL data or shapes graph does not exist");
+    if (state_->changes.contains(shapes))
+        throw std::invalid_argument("cannot change the shapes graph in a validated transaction");
+    // Read only the two selected graph views. The reader pin already
+    // protects their committed components from vacuum; staged edits are
+    // included, not confused with a new view of the live database.
+    auto violations = [&] {
+        Dataset scoped(graph_view(data));
+        scoped.add_graph(shapes, graph_view(shapes));
+        return validate_shacl(scoped, "", shapes);
+    }();
+    if (!violations.empty()) throw ShaclViolation(std::move(violations));
+}
+
 Store::UpdateResult DatasetStore::Transaction::commit_validated(std::string_view data_graph,
                                                                std::string_view shapes_graph) {
-    if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
-        if (state_->graph_edits)
-            throw std::logic_error("SHACL validation requires a normal dataset transaction");
-        if (shapes_graph.empty() || data_graph == shapes_graph)
-            throw std::invalid_argument("SHACL requires a separate named shapes graph");
-        const std::string data(data_graph), shapes(shapes_graph);
-        if (!state_->head.graphs.contains(data) || !state_->head.graphs.contains(shapes))
-            throw std::invalid_argument("SHACL data or shapes graph does not exist");
-        if (state_->changes.contains(shapes))
-            throw std::invalid_argument("cannot change the shapes graph in a validated transaction");
-        // Read only the two selected graph views. The reader pin already
-        // protects their committed components from vacuum; staged edits are
-        // included, not confused with a new view of the live database.
-        auto violations = [&] {
-            Dataset scoped(graph_view(data));
-            scoped.add_graph(shapes, graph_view(shapes));
-            return validate_shacl(scoped, "", shapes);
-        }();
-        if (!violations.empty()) throw ShaclViolation(std::move(violations));
+        validate_staged(data_graph, shapes_graph);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetValidated);
         return commit_impl(true);
     } catch (...) {

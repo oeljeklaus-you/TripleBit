@@ -1004,6 +1004,9 @@ public:
     // graph and publish only if the captured catalog is still current.
     // Empty data_graph denotes the default; only normal transactions apply.
     Store::UpdateResult commit_validated(std::string_view data_graph, std::string_view shapes_graph);
+    // Apply the same validation to the staged view, without publishing or
+    // closing the transaction. Throws ShaclViolation on nonconformance.
+    void validate_staged(std::string_view data_graph, std::string_view shapes_graph) const;
     void rollback() noexcept;
 
 private:
