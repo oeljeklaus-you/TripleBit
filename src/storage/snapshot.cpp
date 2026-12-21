@@ -134,11 +134,25 @@ void check_write_admission(const AdmissionDeadline& deadline) {
 
 class SnapshotWriterLock {
 public:
+    enum class Wait { Block, Try };
+    SnapshotWriterLock(const std::filesystem::path& path, Wait wait)
+        : SnapshotWriterLock(path, LOCK_EX, {}, {}, wait) {}
+
     explicit SnapshotWriterLock(const std::filesystem::path& path, int mode = LOCK_EX,
-                                AdmissionDeadline deadline = {}, std::stop_token stop = {})
+                                AdmissionDeadline deadline = {}, std::stop_token stop = {},
+                                Wait wait = Wait::Block)
         : directory_(::open(parent_of(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC),
                      "open snapshot directory") {
         // Lock the directory inode, which remains stable across snapshot renames.
+        if (wait == Wait::Try) {
+            while (::flock(directory_.get(), mode | LOCK_NB) != 0) {
+                if (errno == EINTR) continue;
+                if (errno != EWOULDBLOCK && errno != EAGAIN) io_error("lock snapshot directory");
+                locked_ = false;
+                break;
+            }
+            return;
+        }
         if (!deadline && !stop.stop_possible()) {
             change_mode(mode);
             return;
@@ -167,9 +181,11 @@ public:
     }
 
     int parent_fd() const { return directory_.get(); }
+    bool locked() const { return locked_; }
 
 private:
     const Descriptor directory_;
+    bool locked_ = true;
 };
 
 // Independent of the snapshot publication lock and reader/vacuum pin.
@@ -4689,10 +4705,12 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     if (staged.empty() && !expected_version) return 0;
 
     if (!staged.empty()) detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
-    // Do not hold the admission gate exclusively while waiting for unrelated
-    // publishers. A writer might already hold the shared gate while waiting
-    // for this directory lock; the exclusive try must never block.
-    const detail::SnapshotWriterLock lock(path);
+    // A yielding compactor must not queue behind a publisher or wait for
+    // the admission gate while holding the publication lock. Ordinary
+    // compaction still waits and retains its existing rebase rules.
+    using Wait = detail::SnapshotWriterLock::Wait;
+    const detail::SnapshotWriterLock lock(path, yield_to_writes ? Wait::Try : Wait::Block);
+    if (!lock.locked()) return std::nullopt;
     if (staged.empty()) {
         check(detail::read_pinned_dataset(root, pin).id);
         return 0;

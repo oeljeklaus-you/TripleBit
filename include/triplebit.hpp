@@ -966,12 +966,12 @@ public:
     // Skips graphs that have fewer than two segments.
     static constexpr std::size_t max_wal_compaction_graphs = 32;
     static std::size_t compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace);
-    // Returns nullopt if a managed transaction is active when ready to publish.
+    // Returns nullopt if the publication lock or managed write gate is busy.
     // Reads still proceed; a zero result means there was nothing to compact.
     static std::optional<std::size_t> try_compact_wal(const std::filesystem::path& directory,
                                                       std::size_t graph_workspace);
     // Never rebase a reviewed WAL compaction on a different catalog.
-    // In yield mode a busy write gate returns nullopt before publishing.
+    // Yield mode returns nullopt rather than waiting for either publication gate.
     static std::optional<std::size_t> compact_wal_at(const std::filesystem::path& directory,
         std::string_view expected_version, std::size_t graph_workspace, bool yield_to_writes = false);
     // Compact only the selected graph's WAL. An empty graph name selects DEFAULT.

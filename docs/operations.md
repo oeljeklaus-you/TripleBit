@@ -1075,10 +1075,12 @@ transaction is active:
 bin/triplebit dataset-checkpoint data/managed --wal-only --yield-to-writes --memory-mib 64
 ```
 
-Exit **75** means publication did not start; the catalog and WAL remain
-intact. Retry later with backoff. Deferral can recur during sustained writes.
-Read-only requests do not hold the write-admission gate. A new writer can
-wait for an already admitted publication to finish; no latency bound is implied. The feature requires all
+Exit **75** means this command did not publish. With this policy, it does
+not queue for the publication lock or the write-admission gate. Retry later
+with backoff; deferral can recur during sustained writes. Read-only requests
+do not hold the write-admission gate. This is not a total latency bound:
+staging still reads and validates graph data, and a new writer can wait for
+an already admitted publication to finish. The feature requires all
 writers to use a version that honors the dataset's `WRITERS` lock. Upgrade
 writers before opting in, and never remove the lock file while the dataset
 is in use. The legacy WAL-only behavior remains the default.
@@ -1087,7 +1089,8 @@ Add `--expect-version TOKEN` when compacting WAL for a reviewed catalog.
 The command compares the token before opening graph data and again under
 the publication lock, including for a no-op. A stale token returns exit 4
 without publishing or rebasing onto intervening writes. The optional
-`--yield-to-writes` admission check can still defer publication (exit 75).
+`--yield-to-writes` policy can return 75 if the final publication lock or
+write-admission gate is busy, instead of waiting for the final version check.
 This does not change normal writer-versus-writer conflicts.
 
 For a large dataset whose other graphs do not need compaction, select just

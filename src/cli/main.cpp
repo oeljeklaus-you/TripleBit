@@ -2550,7 +2550,7 @@ int main(int argc, char** argv) {
             else if (yield) count = triplebit::DatasetStore::try_compact_wal(argv[2], memory);
             else count = triplebit::DatasetStore::compact_wal(argv[2], memory);
             if (!count) {
-                std::cerr << "WAL compaction deferred: managed write admission busy\n";
+                std::cerr << "WAL compaction deferred: managed write admission busy or publication lock busy\n";
                 return 75;
             }
             std::cout << "compacted WAL\t" << *count << " graphs\n";

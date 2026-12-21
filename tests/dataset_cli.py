@@ -1999,10 +1999,11 @@ def scoped_wal_compaction(binary, root):
 
 def targeted_wal_compaction_by_depth(binary, root):
     import fcntl
+    import os
 
-    def call(*args, body=None, code=0):
+    def call(*args, body=None, code=0, timeout=30):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=body, text=True,
-                                capture_output=True, timeout=30)
+                                capture_output=True, timeout=timeout)
         assert result.returncode == code, (args, result.returncode, result.stderr)
         assert code == 0 or not result.stdout
         return result.stdout
@@ -2029,12 +2030,24 @@ def targeted_wal_compaction_by_depth(binary, root):
         call("dataset-checkpoint", "--wal-only", *opts, code=1)
     call(*threshold, "--graph", "DEFAULT", "--expect-version", stale, code=4)
     assert call(*threshold, "--graph", "DEFAULT", "--expect-version", version) == "compacted WAL\t0 graphs\n"
+    components = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    directory_fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(directory_fd, fcntl.LOCK_EX)
+        call(*threshold, "--yield-to-writes", "--expect-version", version, code=75, timeout=3)
+        call(*threshold, "--graph", "DEFAULT", "--yield-to-writes",
+             "--expect-version", version, code=75, timeout=3)
+        call(*threshold, "--yield-to-writes", "--expect-version", stale, code=4, timeout=3)
+    finally:
+        os.close(directory_fd)
+    assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == components
     with (root / "WRITERS").open("rb") as gate:
         fcntl.flock(gate, fcntl.LOCK_SH)
         call(*threshold, "--yield-to-writes", "--expect-version", version, code=75)
     assert (root / "HEAD").read_bytes() == head
     assert call(*threshold, "--yield-to-writes", "--expect-version", version) == "compacted WAL\t1 graphs\n"
     current, counts = state()
+    assert call(*threshold, "--yield-to-writes", "--expect-version", current) == "compacted WAL\t0 graphs\n"
     assert current != version and counts == {None: 2, "urn:hot": 1}
     assert {p.name: p.read_bytes() for p in root.glob("graph-*.tb")} == bases
     assert call("dataset-export", "nquads") == rdf
