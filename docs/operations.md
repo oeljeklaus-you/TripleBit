@@ -1057,6 +1057,16 @@ bytes, and the selected workspace (64 MiB per graph by default). Use a full
 checkpoint to handle an oversized net result. This mode does not accept the
 full-checkpoint `--progress` or `--timing` options.
 
+Use `--wal-only --dry-run` to see the candidates without opening graph or
+WAL payloads. It returns a `wal_compaction_plan` with the captured `version`,
+WAL depth floor, eligible graphs and depths, and the count of skipped graphs
+inside the requested scope. `eligible_graph_limit` and
+`graph_limit_exceeded` identify when too many graphs are selected. Restrict
+the scope or increase the floor, then pass the new preview version as
+`--expect-version` when running the actual compaction. This is a catalog
+preview, not an estimate of bytes or a guarantee that payload validation,
+workspace limits, or concurrent publication will succeed.
+
 For a running service, opt in to deferring publication when a managed write
 transaction is active:
 

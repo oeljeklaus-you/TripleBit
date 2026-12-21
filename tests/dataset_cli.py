@@ -1315,7 +1315,7 @@ def checkpoint_plan_without_graph_payloads(binary, root):
     for flags in (("--graph", "<urn:missing>"), ("--timing",), ("--memory-mib", "1"), ("--progress",),
                   ("--yield-to-writes",), ("--no-locked-rebuild",), ("--dry-run",)):
         call(*plan, *flags, code=1)
-    call("dataset-checkpoint", "--wal-only", "--dry-run", code=1)
+    call("dataset-checkpoint", "--wal-only", "--dry-run", "--memory-mib", "1", code=1)
 
     components = sorted([*root.glob("graph-*.tb"), *root.glob("delta-*.txn")])
     assert components
@@ -2043,6 +2043,71 @@ def targeted_wal_compaction_by_depth(binary, root):
     assert state()[1] == {None: 1, "urn:hot": 1}
     assert call("dataset-export", "nquads") == rdf
     print("WAL-only depth floor leaves both base snapshots and shallow WAL unchanged")
+
+
+def preview_wal_compaction(binary, root):
+    import fcntl
+    import os
+
+    def call(*args, body=None, code=0):
+        result = subprocess.run([binary, args[0], root, *args[1:]], input=body, text=True,
+                                capture_output=True, timeout=30)
+        assert result.returncode == code, (args, result.returncode, result.stderr)
+        assert code == 0 or not result.stdout
+        return result.stdout
+
+    preview = ("dataset-checkpoint", "--wal-only", "--dry-run")
+    call("dataset-create")
+    stale = json.loads(call("dataset-list", "--json"))["version"]
+    assert json.loads(call(*preview)) == {
+        "scope": "wal_compaction_plan", "version": stale, "min_wal_segments": 2,
+        "eligible_graphs": [], "skipped_graphs": 1, "eligible_graph_limit": 32, "graph_limit_exceeded": False,
+    }
+    names = [f"urn:graph:{i:02}" for i in range(33)]
+    call("dataset-update", "-", body="; ".join(f"CREATE GRAPH <{g}>" for g in names))
+    for i in range(2):
+        call("dataset-update", "-", body="INSERT DATA { " +
+             " ".join(f'GRAPH <{g}> {{ <urn:s:{i}> <urn:p> <urn:o> }}' for g in names) + " }")
+    version = json.loads(call("dataset-list", "--json"))["version"]
+    head = (root / "HEAD").read_bytes()
+    rdf = call("dataset-export", "nquads")
+    whole = {"scope": "wal_compaction_plan", "version": version, "min_wal_segments": 2,
+             "eligible_graphs": [{"graph": g, "wal_segments": 2} for g in names], "skipped_graphs": 1,
+             "eligible_graph_limit": 32, "graph_limit_exceeded": True}
+    bases = {p.name: p.read_bytes() for p in root.glob("graph-*.tb")}
+    parts = [*root.glob("graph-*.tb"), *root.glob("delta-*.txn")]
+    assert len(parts) > 33
+    for path in parts:
+        path.rename(path.with_suffix(path.suffix + ".held"))
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_set = sorted(p.name for p in root.iterdir())
+        assert json.loads(call(*preview, "--expect-version", version)) == whole
+        assert json.loads(call(*preview, "--min-wal-segments", "3")) == {
+            **whole, "min_wal_segments": 3, "eligible_graphs": [], "skipped_graphs": 34,
+            "graph_limit_exceeded": False,
+        }
+        assert sorted(p.name for p in root.iterdir()) == file_set and (root / "HEAD").read_bytes() == head
+    finally:
+        os.close(fd)
+        for path in parts:
+            path.with_suffix(path.suffix + ".held").rename(path)
+
+    for opts in (("--yield-to-writes",), ("--memory-mib", "8"), ("--dry-run",), ("--timing",)):
+        call(*preview, *opts, code=1)
+    call(*preview, "--expect-version", stale, code=4)
+    call("dataset-checkpoint", "--wal-only", "--expect-version", version, code=1)
+    assert (root / "HEAD").read_bytes() == head
+    selected = ("--graph", "<urn:graph:00>", "--expect-version", version)
+    assert json.loads(call(*preview, *selected)) == {
+        **whole, "eligible_graphs": whole["eligible_graphs"][:1], "skipped_graphs": 0,
+        "graph_limit_exceeded": False,
+    }
+    assert call("dataset-checkpoint", "--wal-only", *selected) == "compacted WAL\t1 graphs\n"
+    assert call("dataset-export", "nquads") == rdf
+    assert {p.name: p.read_bytes() for p in root.glob("graph-*.tb")} == bases
+    print("WAL-only preview reports pinned candidates and the execution graph limit without reading payloads")
 
 
 def versioned_backup(binary, root):
@@ -4360,6 +4425,7 @@ if __name__ == "__main__":
         versioned_checkpoint(binary, Path(temp) / "versioned-checkpoint")
         scoped_wal_compaction(binary, Path(temp) / "scoped-wal-compaction")
         targeted_wal_compaction_by_depth(binary, Path(temp) / "targeted-wal-compaction")
+        preview_wal_compaction(binary, Path(temp) / "preview-wal-compaction")
         graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
         scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")

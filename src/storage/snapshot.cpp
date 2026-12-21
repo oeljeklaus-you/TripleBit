@@ -4673,8 +4673,9 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     std::uint64_t bytes_left = 1024 * 1024;
     for (const auto& [name, entry] : captured.graphs) {
         if ((selected_graph && name != *selected_graph) || entry.segments.size() < minimum_segments) continue;
-        if (staged.size() == 32)
-            throw std::runtime_error("managed WAL compaction supports up to 32 graphs; run a full checkpoint");
+        if (staged.size() == max_wal_compaction_graphs)
+            throw std::runtime_error("managed WAL compaction supports up to " +
+                                     std::to_string(max_wal_compaction_graphs) + " graphs; run a full checkpoint");
         const auto base = detail::dataset_base(root, entry);
         const auto journal = detail::dataset_journal(root, entry, graph_workspace);
         const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal);

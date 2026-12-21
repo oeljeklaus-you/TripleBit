@@ -68,6 +68,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]]\n"
@@ -804,6 +805,29 @@ void json_graph_name(std::ostream& out, std::string_view name) {
         throw std::runtime_error("invalid named graph in catalog");
     json_string(out, triplebit::detail::unescape(value.lexical, std::pmr::get_default_resource()));
 }
+
+void print_checkpoint_plan(const triplebit::DatasetStore::CheckpointPlan& plan, bool wal_only) {
+    std::cout << (wal_only ? "{\"scope\":\"wal_compaction_plan\",\"version\":"
+                           : "{\"scope\":\"checkpoint_plan\",\"version\":");
+    json_string(std::cout, plan.version);
+    std::cout << ",\"min_wal_segments\":" << plan.min_wal_segments << ",\"eligible_graphs\":[";
+    bool comma = false;
+    for (const auto& [graph, segments] : plan.eligible) {
+        if (comma) std::cout.put(',');
+        comma = true;
+        std::cout << "{\"graph\":";
+        json_graph_name(std::cout, graph);
+        std::cout << ",\"wal_segments\":" << segments << '}';
+    }
+    std::cout << "],\"skipped_graphs\":" << plan.skipped_graphs;
+    if (wal_only) {
+        constexpr auto limit = triplebit::DatasetStore::max_wal_compaction_graphs;
+        std::cout << ",\"eligible_graph_limit\":" << limit << ",\"graph_limit_exceeded\":"
+                  << (plan.eligible.size() > limit ? "true" : "false");
+    }
+    std::cout << "}\n";
+}
+
 
 // Whole-catalog receipts are opt-in and either use the current pin or compare
 // an expectation. Keeping these mutually exclusive also catches wrong scopes.
@@ -2485,13 +2509,14 @@ int main(int argc, char** argv) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
-            bool yield = false;
+            bool yield = false, preview = false;
             std::size_t memory = 0;
             std::optional<std::string_view> expected, graph;
             std::optional<std::size_t> minimum_segments;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view option = argv[i];
                 if (option == "--yield-to-writes" && !yield) yield = true;
+                else if (option == "--dry-run" && !preview) preview = true;
                 else if (option == "--graph" && !graph && i + 1 < argc) {
                     const std::string_view name(argv[++i]);
                     if (name == "DEFAULT") graph = std::string_view{};
@@ -2507,7 +2532,14 @@ int main(int argc, char** argv) {
                                                   "expected a positive --memory-mib value");
                 } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                            !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
+                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
+            }
+            if (preview) {
+                if (yield || memory)
+                    throw std::invalid_argument("WAL-only --dry-run does not accept execution options");
+                print_checkpoint_plan(triplebit::DatasetStore::checkpoint_plan(
+                    argv[2], minimum_segments.value_or(2), expected, graph), true);
+                return 0;
             }
             if (!memory) memory = 64 * 1024 * 1024;
             std::optional<std::size_t> count;
@@ -2530,18 +2562,7 @@ int main(int argc, char** argv) {
                     throw std::invalid_argument("checkpoint --dry-run does not accept execution options");
                 const auto plan = triplebit::DatasetStore::checkpoint_plan(argv[2],
                     options.minimum_checkpoint_segments.value_or(1), options.checkpoint_version, options.checkpoint_graph);
-                std::cout << "{\"scope\":\"checkpoint_plan\",\"version\":";
-                json_string(std::cout, plan.version);
-                std::cout << ",\"min_wal_segments\":" << plan.min_wal_segments << ",\"eligible_graphs\":[";
-                bool comma = false;
-                for (const auto& [graph, segments] : plan.eligible) {
-                    if (comma) std::cout.put(',');
-                    comma = true;
-                    std::cout << "{\"graph\":";
-                    json_graph_name(std::cout, graph);
-                    std::cout << ",\"wal_segments\":" << segments << '}';
-                }
-                std::cout << "],\"skipped_graphs\":" << plan.skipped_graphs << "}\n";
+                print_checkpoint_plan(plan, false);
                 return 0;
             }
             // A closed observer pipe must not terminate a maintenance write.

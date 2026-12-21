@@ -964,6 +964,7 @@ public:
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
+    static constexpr std::size_t max_wal_compaction_graphs = 32;
     static std::size_t compact_wal(const std::filesystem::path& directory, std::size_t graph_workspace);
     // Returns nullopt if a managed transaction is active when ready to publish.
     // Reads still proceed; a zero result means there was nothing to compact.
