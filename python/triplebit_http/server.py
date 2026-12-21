@@ -1889,6 +1889,23 @@ class Handler(BaseHTTPRequestHandler):
         self.graph_request("put")
 
 
+def require_receipt_headroom(binary, dataset, minimum):
+    """Check the native catalog before opening the listener; do not reserve slots."""
+    unavailable = "cannot verify write receipt headroom at startup"
+    try:
+        result = subprocess.run([binary, "dataset-write-receipts", dataset], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=READINESS_TIMEOUT_SECONDS)
+        usage = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        raise ValueError(unavailable) from error
+    if not isinstance(usage, dict) or type(usage.get("remaining")) is not int or usage["remaining"] < 0:
+        raise ValueError(unavailable)
+    remaining = usage["remaining"]
+    if remaining < minimum:
+        raise ValueError(f"insufficient write receipt headroom at startup: {remaining} available, {minimum} required")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot")
@@ -1897,6 +1914,8 @@ def main():
     parser.add_argument("--allow-update", action="store_true")
     parser.add_argument("--dataset-write-receipts", action="store_true",
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
+    parser.add_argument("--require-receipt-headroom", type=int, metavar="N",
+                        help="refuse to start a recorded-write service unless N receipt slots are free")
     parser.add_argument("--auth-config", type=Path, metavar="FILE",
                         help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
@@ -1941,6 +1960,11 @@ def main():
     if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.dataset_bounded_data_writes
                                         or args.fixed_catalog_version is not None):
         parser.error("--dataset-write-receipts requires coordinated ordinary managed updates")
+    if args.require_receipt_headroom is not None:
+        if not args.dataset_write_receipts:
+            parser.error("--require-receipt-headroom requires --dataset-write-receipts")
+        if args.require_receipt_headroom < 0:
+            parser.error("--require-receipt-headroom must be nonnegative")
     if args.auth_audit_log is not None and args.auth_config is None:
         parser.error("--auth-audit-log requires --auth-config")
     with ExitStack() as resources:
@@ -1964,6 +1988,8 @@ def main():
                 parser.error("--dataset-coordinate-writes does not support graph-scoped credentials")
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
+            if args.require_receipt_headroom is not None:
+                require_receipt_headroom(args.binary, args.snapshot, args.require_receipt_headroom)
             audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:

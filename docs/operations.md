@@ -371,6 +371,24 @@ binaries for every process that opens the destination. Lowering a quota does
 not remove retained receipts and is not a way to downgrade the binaries.
 See [receipt index compatibility](receipt-index-experiment.md).
 
+#### Check receipt capacity before serving writes
+
+After a restore, a recorded-write service can require free receipt slots
+before it opens its loopback listener:
+
+```sh
+triplebit-serve data/restored-dataset --dataset --allow-update \
+  --dataset-coordinate-writes --dataset-write-receipts --require-receipt-headroom 100
+```
+
+If the catalog cannot be checked or has fewer than 100 free slots, the launcher
+exits without listening. An exact match starts normally. This check is opt-in,
+read-only, and runs only at startup. It does not reserve slots or prevent
+another process from using them. Runtime receipt limits still apply; use the
+ordinary launcher without this flag for recovery work that only replays old IDs.
+Run `triplebit dataset-write-receipts data/restored-dataset` to inspect the
+current catalog separately.
+
 #### Verify the restored catalog from its receipt
 
 With `--with-receipt`, a successful restore prints one JSON object with

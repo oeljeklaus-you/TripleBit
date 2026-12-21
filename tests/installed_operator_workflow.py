@@ -513,11 +513,14 @@ def receipt_restore(binary, launcher, root):
     def usage(dataset):
         return json.loads(run("dataset-write-receipts", dataset))
 
+    def writer_command(dataset, *options):
+        return [launcher, dataset, "--binary", binary, "--dataset", "--port", "0",
+                "--allow-update", "--dataset-coordinate-writes", "--dataset-write-receipts", *options]
+
     @contextmanager
-    def writer(dataset):
-        with subprocess.Popen([launcher, dataset, "--binary", binary, "--dataset", "--port", "0",
-                               "--allow-update", "--dataset-coordinate-writes", "--dataset-write-receipts"],
-                              cwd=root, stdout=subprocess.PIPE, text=True) as process:
+    def writer(dataset, *options):
+        with subprocess.Popen(writer_command(dataset, *options), cwd=root, stdout=subprocess.PIPE,
+                              text=True) as process:
             try:
                 with selectors.DefaultSelector() as ready:
                     ready.register(process.stdout, selectors.EVENT_READ)
@@ -570,10 +573,25 @@ def receipt_restore(binary, launcher, root):
         cwd=root, capture_output=True, text=True, timeout=30)
     assert insufficient.returncode and not insufficient.stdout and not insufficient_target.exists(), insufficient
     assert "3026 available, 3027 required" in insufficient.stderr, insufficient
+    def startup_rejected(command, detail):
+        failed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=15)
+        assert failed.returncode == 2 and not failed.stdout and detail in failed.stderr, failed
+
+    guard = "--require-receipt-headroom"
+    expanded_head = (restored / "HEAD").read_bytes()
+    over_head = (over_target / "HEAD").read_bytes()
+    startup_rejected(writer_command(restored, guard, "3027"), "3026 available, 3027 required")
+    startup_rejected(writer_command(over_target, guard, "1"), "0 available, 1 required")
+    startup_rejected(writer_command(root / "missing-catalog", guard, "1"), "cannot verify write receipt headroom")
+    startup_rejected(writer_command(restored, guard, "-1"), "must be nonnegative")
+    startup_rejected([launcher, restored, "--binary", binary, "--dataset", guard, "1"],
+                     "requires --dataset-write-receipts")
+    assert (restored / "HEAD").read_bytes() == expanded_head and usage(restored)["remaining"] == 3026
+    assert (over_target / "HEAD").read_bytes() == over_head and usage(over_target)["remaining"] == 0
     fresh = "f" * 32
     insert = "INSERT DATA { _:fresh <urn:test> <urn:restored-write> }"
     query = "SELECT ?s WHERE { ?s <urn:test> <urn:restored-write> }"
-    with writer(restored) as client:
+    with writer(restored, guard, "3026") as client:
         assert client.write_receipt(oldest) == archived_receipt
         assert client.write_receipt(fresh) is None and not client.query(query).rows
         client.update_recorded(insert, request_id=fresh)
@@ -584,12 +602,14 @@ def receipt_restore(binary, launcher, root):
     after = {"version": committed.committed_version, "used": 1071, "limit": 4096, "remaining": 3025}
     assert usage(restored) == after
     head = (restored / "HEAD").read_bytes()
+    startup_rejected(writer_command(restored, guard, "3026"), "3025 available, 3026 required")
     with writer(restored) as client:
         assert client.write_receipt(fresh) == committed
         client.update_recorded(insert, request_id=fresh)
         assert client.write_receipt(fresh) == committed
         assert len(client.query(query).rows) == 1
     assert (restored / "HEAD").read_bytes() == head and usage(restored) == after
+    print("Installed startup headroom passed: exact capacity serves, lower capacity refuses without changes")
     print("Installed receipt restore passed: 1070/4096, first write 1071/4096, replay unchanged")
 
 
