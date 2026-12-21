@@ -697,6 +697,20 @@ commit, including for a no-op. A stale version exits with code 4 and
 does not append anything. Omit the option for the ordinary graph-scoped
 concurrent behavior.
 
+To preview a batch, add `--dry-run` with the same `--expect-version`:
+
+~~~sh
+bin/triplebit dataset-append-graph data urn:inventory --graph-memory-mib 1 --expect-version "$version" --dry-run < batch.nt
+~~~
+
+The JSON identifies the reviewed version and graph, counts unique input
+triples, and separates those already present from those that would be
+inserted. It reports the pinned view without committing, publishing a WAL
+segment, or changing the catalog. The version pins the catalog, not the
+input file. Keep the exact reviewed batch and graph. To apply it, remove
+`--dry-run` and use the same batch, graph, and version; an intervening
+catalog change will be rejected.
+
 The selected graph's identity and WAL chain are checked at commit. A
 competing edit can cause a conflict. If completion is uncertain after the
 catalog publication stage, verify the committed data before treating a

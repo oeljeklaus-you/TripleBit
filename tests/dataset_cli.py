@@ -3306,7 +3306,7 @@ def append_ground_graph(binary, root):
     beta_snapshot, = set(root.glob("graph-*.tb")) - before_beta
     call("dataset-update", "-", data='''INSERT DATA {
         <urn:default> <urn:p> "default" .
-        GRAPH <urn:append-fixture:alpha> { <urn:a> <urn:p> "initial" }
+        GRAPH <urn:append-fixture:alpha> { <urn:literal> <urn:p> "_:text" }
         GRAPH <urn:append-fixture:beta> { <urn:b> <urn:p> "beta" }
     }''')
     original = set(call("dataset-export", "nquads").splitlines())
@@ -3332,18 +3332,35 @@ def append_ground_graph(binary, root):
 
     # A literal beginning with "_:" is ordinary data, not a blank node.
     literal = '<urn:literal> <urn:p> "_:text" .\n'
-    batch = ground + literal + ground
+    other_graph_only = '<urn:b> <urn:p> "beta" .\n'
+    batch = ground + literal + ground + other_graph_only
     withheld = []
     try:
         for path in (default_snapshot, beta_snapshot):
             held = path.with_suffix(".held")
             path.rename(held)
             withheld.append((path, held))
+        preview_args = (*alpha, "--dry-run", "--expect-version", reviewed)
+        draft = {"status": "preview", "version": reviewed, "graph": "urn:append-fixture:alpha",
+                 "would_insert": 2, "already_present": 1, "unique_input": 3}
+        before_preview = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+        assert json.loads(call(*preview_args, data=batch)) == draft
+        call(*alpha, "--dry-run", "--expect-version", old, data=batch, code=4)
+        call(*preview_args, data=batch + "invalid\n", code=2)
+        call(*alpha, "--dry-run", data=batch, code=1)
+        call(*preview_args, "--dry-run", data=batch, code=1)
+        assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == before_preview
         assert call(*alpha, "--expect-version", reviewed, data=batch) == "2\n"
         after = (root / "HEAD").read_bytes()
         assert after != head
         active = version()
         assert active != reviewed
+        viewed = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+        current_preview = ("dataset-append-graph", "urn:append-fixture:alpha",
+                           "--dry-run", "--expect-version", active, "--graph-memory-mib", "1")
+        assert json.loads(call(*current_preview, data=batch)) == {
+            **draft, "version": active, "would_insert": 0, "already_present": 3}
+        assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == viewed
         call(*alpha, "--expect-version", reviewed, data=batch, code=4)
         assert call(*alpha, "--expect-version", active, data=batch) == "0\n"
         assert call(*alpha, data=batch) == "0\n"
@@ -3351,11 +3368,12 @@ def append_ground_graph(binary, root):
     finally:
         for path, held in reversed(withheld):
             held.rename(path)
-    appended = {line.removesuffix(" .") + " <urn:append-fixture:alpha> ." for line in (ground + literal).splitlines()}
+    appended = {line.removesuffix(" .") + " <urn:append-fixture:alpha> ." for line in (ground + other_graph_only).splitlines()}
     assert set(call("dataset-export", "nquads").splitlines()) == original | appended
     assert "verified\t3 graphs" in call("dataset-verify")
     assert not call(*alpha, "--expect-version", old, data="", code=4)
     assert (root / "HEAD").read_bytes() == after
+    print("Ground append preview reports exact plan counts without publishing WAL or changing HEAD")
     print("Ground append rejects stale catalog versions and accepts a reviewed no-op without publication")
     print("Ground graph append commits only the selected registered graph and retries without changing HEAD")
 
