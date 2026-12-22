@@ -890,9 +890,10 @@ previously failed recorded request exactly once, followed by successful
 Graph Store operations. A restart verifies the full RDF, graph roster and
 both receipts. The 2026-12-22 isolated Linux run passed both cases using the
 installed bare wheel and native Graph Store transaction-status implementation.
-Generic HTTP 500 errors do not assert a precommit outcome; operators should
+The API reports an operating-system ENOSPC as HTTP 507, code
+`storage_full`. For a write, `write_outcome` is `unknown`: operators should
 inspect recorded receipts and reconcile the exact write ID and body rather
-than infer the outcome from a transport or storage error.
+than infer a precommit outcome from a transport or storage error.
 
 
 Local Linux requires user mount namespaces. The test also runs on

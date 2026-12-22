@@ -5592,6 +5592,10 @@ def recorded_write_python_sdk(binary, directory):
         assert engine_problem(native, managed_update=True).write_outcome == "not_committed"
         assert engine_problem(native).write_outcome is None
         assert engine_problem("opaque transaction conflict error", managed_update=True).write_outcome is None
+        # A message containing these words is not a typed operating-system
+        # error from the worker and must not be classified as storage_full.
+        opaque = engine_problem("fake No space left on device", managed_update=True)
+        assert (opaque.status, opaque.code, opaque.write_outcome) == (500, "engine_error", None)
         for status, code, message, outcome, typed in (
                 (409, "conflict", "snapshot changed during update", "not_committed", True),
                 (409, "conflict", "snapshot changed during update", None, False),

@@ -16,7 +16,7 @@ from benchmark_managed_http_mix import native
 
 
 def exercise(binary, launcher, volume, external, pages):
-    from triplebit_http import __file__ as wheel_module
+    from triplebit_http import Client, GraphCreationOutcomeUnknown, WriteOutcomeUnknown, __file__ as wheel_module
 
     assert Path(wheel_module).is_relative_to(sys.prefix), wheel_module
     assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve(), launcher
@@ -103,11 +103,28 @@ def exercise(binary, launcher, volume, external, pages):
             ):
                 status, raw = operation()
                 error = json.loads(raw)
-                assert status == 500 and error["code"] == "engine_error", (label, status, error)
-                errors[label] = {"status": status, "code": error["code"]}
+                assert status == 507 and error["code"] == "storage_full", (label, status, error)
+                assert error["write_outcome"] == "unknown", error
+                errors[label] = {"status": status, "code": error["code"], "write_outcome": error["write_outcome"]}
                 # All failures before publication must leave the prior HEAD.
-                # A generic HTTP error is not by itself a no-commit receipt.
+                # A typed storage capacity error is not by itself a no-commit receipt.
                 assert (db / "HEAD").read_bytes() == head
+            # The SDK preserves uncertainty rather than treating 507 as a
+            # guaranteed rejection or automatically replaying a write.
+            client = Client(f"http://127.0.0.1:{port}", token=token)
+            try:
+                client.update_recorded(second.decode("ascii"), request_id=ids[1])
+            except WriteOutcomeUnknown as problem:
+                assert (problem.status, problem.request_id, problem.cause_code) == (507, ids[1], "storage_full")
+            else:
+                raise AssertionError("recorded write must surface unknown outcome on ENOSPC")
+            try:
+                client.create_graph(replacement)
+            except GraphCreationOutcomeUnknown as problem:
+                assert problem.status == 507 and problem.write_outcome == "unknown", problem
+            else:
+                raise AssertionError("generated graph create must surface unknown outcome on ENOSPC")
+            assert (db / "HEAD").read_bytes() == head
             assert roster() == before
             assert rows() == stable
             assert receipt(port, 0)[0] == 200

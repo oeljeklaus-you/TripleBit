@@ -1117,6 +1117,14 @@ require full-dataset write capability.
   catalog. The default is 1,024; 4,096 is an explicit operator choice.
   Existing receipts still work. There is no automatic expiry or eviction.
   This prototype is not sized for sustained recorded writes.
+- HTTP 507 `storage_full` means the native worker encountered the
+  operating-system ENOSPC error. Unlike `write_receipt_capacity`, it does
+  not prove that a write failed before publication. A write response
+  includes `"write_outcome": "unknown"`; inspect the original write ID and
+  receipt before choosing how to recover. Do not automatically replay a
+  generated-graph POST, for which no write receipt exists. Free storage
+  space before resuming normal writes. This is distinct from an arbitrary
+  error message mentioning disk space.
 - A managed update rejected by a native pre-publication conflict returns 409
   `conflict` with optional `"write_outcome": "not_committed"`. This applies
   to that attempt only, not to other attempts under the same ID. It does

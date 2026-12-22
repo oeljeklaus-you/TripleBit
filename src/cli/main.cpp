@@ -19,6 +19,7 @@
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <fcntl.h>
 #include <limits.h>
@@ -2283,6 +2284,16 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
 #endif
             std::cout << "OK " << result.media << ' ' << result.workspace << ' ' << result.spill << ' '
                       << rss << ' ' << output.size() << '\n' << output;
+        } catch (const std::system_error& error) {
+            default_read_cache.reset();
+            if (error.code() == std::errc::no_space_on_device) {
+                // Preserve the native error category without sending local paths
+                // or inferring a publication outcome from the storage error.
+                std::cout << "ERR STORAGE_FULL 0\n";
+            } else {
+                const auto message = std::string_view(error.what()).substr(0, 8192);
+                std::cout << "ERR " << message.size() << '\n' << message;
+            }
         } catch (const std::exception& error) {
             default_read_cache.reset();
             const auto message = std::string_view(error.what()).substr(0, 8192);

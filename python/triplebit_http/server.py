@@ -1071,6 +1071,12 @@ class Endpoint(HTTPServer):
             child.stdin.write(body)
             child.stdin.flush()
             header = child.stdout.readline(192)
+            if header == b"ERR STORAGE_FULL 0\n":
+                # The worker reports ENOSPC by its native error code, not a
+                # localized exception message. The error may occur around
+                # publication; never promise that a write did not commit.
+                raise Problem(507, "storage_full", "database storage capacity exhausted; free space and check the write result",
+                              write_outcome="unknown" if update else None)
             error = re.fullmatch(rb"ERR ([0-9]{1,4})\n", header)
             if error:
                 length = int(error[1])
