@@ -2594,7 +2594,12 @@ int main(int argc, char** argv) {
                 first = false;
                 json_string(std::cout, id);
             }
-            std::cout << "]}\n";
+            std::cout << "],\"cold_usage\":{\"segments_used\":" << result.segment_ids.size()
+                      << ",\"segments_limit\":" << result.segment_limit
+                      << ",\"segments_remaining\":" << result.segment_limit - result.segment_ids.size()
+                      << ",\"archived_receipts\":" << result.archived_receipts
+                      << ",\"entries_per_segment_limit\":" << result.entries_per_segment_limit
+                      << "}}\n";
         } else if (command == "dataset-write-receipt-segments-compact") {
             if (argc != 5 || std::string_view(argv[3]) != "--expect-version")
                 throw std::invalid_argument("expected dataset-write-receipt-segments-compact <dataset-dir> --expect-version <token>");

@@ -613,9 +613,12 @@ binding the exact segment and resetting only the active receipt count. Prior
 receipt IDs remain authoritative: replay of the same digest succeeds without
 a second write, different content is rejected. Physical active-page files are
 not removed by rotation. The status command fully validates the pinned receipt
-set and lists bound segment IDs, including after a lost response. A stale
-retry with the original token refuses; inspect status rather than invent a new
-token. As with any fsync failure after rename, an error at publication may
+set and lists bound segment IDs, including after a lost response. Its additive `cold_usage` object reports verified
+`archived_receipts`, `segments_used`, `segments_limit`,
+`segments_remaining`, and `entries_per_segment_limit` independently of active
+`receipt_usage`. Small rotations can exhaust segment slots well before the
+maximum theoretical archived row count. A stale retry with the original token
+refuses; inspect status rather than invent a new token. As with any fsync failure after rename, an error at publication may
 leave an uncertain outcome, so independently verify status. The active quota
 stays 1,024/4,096 and cold segments are capped at 64; no automatic retirement,
 no segment eviction, no deletion of cold files. Never manually edit catalogs.

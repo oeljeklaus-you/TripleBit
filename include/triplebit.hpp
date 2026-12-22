@@ -648,6 +648,7 @@ public:
     struct WriteReceiptSegmentStatus {
         WriteReceiptUsage usage;
         std::vector<std::string> segment_ids;
+        std::size_t segment_limit, archived_receipts, entries_per_segment_limit;
     };
     // Full receipt integrity check of a single reader-pinned catalog, usable
     // to find the binding after a lost rotation response.

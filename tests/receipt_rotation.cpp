@@ -167,14 +167,50 @@ void verify_limit(const fs::path& root) {
         require(DatasetStore::recorded_write(live,id(n)).has_value(),"capacity lost a historical receipt");
     std::cout<<"64 cold generations retained; 65th rotation refused without losing the active receipt\n";
     auto status=DatasetStore::write_receipt_segment_status(live);
+    require(status.segment_limit==64 && status.archived_receipts==64 &&
+            status.entries_per_segment_limit==4096 && status.usage.limit==1024,"capacity status");
+    // A cold-segment ceiling is independent of active slots. New recorded
+    // IDs are still writable until active quota fills; never silently evict.
+    for(unsigned n=66;n<=1088;++n)
+        write(live,id(n),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",
+              DatasetStore::committed_version(live));
+    status=DatasetStore::write_receipt_segment_status(live);
+    require(status.segment_ids.size()==64 && status.usage.used==1024 && status.archived_receipts==64,
+            "active and cold capacity counters");
+    const auto old=DatasetStore::recorded_write(live,id(1));
+    require(old.has_value(),"missing cold at active limit");
+    auto replay=write(live,id(1),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",old->previous_version);
+    require(replay.committed_version==old->committed_version &&
+            DatasetStore::committed_version(live)==status.usage.version,"cold replay should succeed at both limits");
+    const auto refuse_fresh=[&] {
+        const auto prior=DatasetStore::committed_version(live);
+        bool rejected=false;
+        try { write(live,id(1089),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",prior); }
+        catch(const std::length_error&) { rejected=true; }
+        require(rejected && DatasetStore::committed_version(live)==prior &&
+                !DatasetStore::recorded_write(live,id(1089)),"full active quota admitted an ID");
+    };
+    refuse_fresh();
+    // Ordinary graph edits do not consume a recorded-write receipt.
+    { auto tx=DatasetStore::begin(live);
+      std::istringstream edit("INSERT DATA { <urn:ordinary-at-limit> <urn:p> <urn:o> }");
+      tx.apply_sparql(edit); require(tx.commit().inserted==1,"ordinary write at limit"); }
+    require(exists(live,"ASK { <urn:ordinary-at-limit> <urn:p> <urn:o> }"),"ordinary write lost");
+    status=DatasetStore::write_receipt_segment_status(live);
+    require(status.usage.used==1024 && status.archived_receipts==64,"ordinary edit changed quotas");
     const auto compacted=DatasetStore::compact_write_receipt_segments(live,status.usage.version);
     require(compacted.segments_before==64 && compacted.segments_after==1 &&
-            compacted.merged_receipts==64 && compacted.usage.used==1,"capacity compaction");
+            compacted.merged_receipts==64 && compacted.usage.used==1024,"capacity compaction");
+    refuse_fresh(); // freeing a cold segment slot is not freeing an active slot
     auto resumed=prepare(root,live,"post-compaction");
     require(rotate(live,resumed).cold_segments==2,"rotation did not resume");
-    for(unsigned n=1;n<=65;++n)
+    write(live,id(1089),std::string(64,'a'),"INSERT DATA { <urn:limit> <urn:p> <urn:o> }",
+          DatasetStore::committed_version(live));
+    status=DatasetStore::write_receipt_segment_status(live);
+    require(status.archived_receipts==1088 && status.usage.used==1,"post-rotation usage");
+    for(unsigned n=1;n<=1089;++n)
         require(DatasetStore::recorded_write(live,id(n)).has_value(),"compaction/rotation lost historical receipt");
-    std::cout<<"64-to-1 consolidation released segment slots; next rotation preserved all 65 receipts\n";
+    std::cout<<"Both quotas enforced independently; old replay and ordinary writes succeed, new IDs refused only at active limit; compaction/rotation preserved all 1089 receipts\n";
 }
 
 void compact_crashes(const fs::path& root) {

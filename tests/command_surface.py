@@ -1611,7 +1611,9 @@ def checked(binary, root):
     assert rotated["receipt_usage"]["used"] == 0 and rotated["receipt_usage"]["remaining"] == 4096
     assert rotated["segment_id"] == report["segment_id"]
     status = json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live"))
-    assert status == {"receipt_usage":rotated["receipt_usage"],"segment_ids":[report["segment_id"]]}
+    assert status == {"receipt_usage":rotated["receipt_usage"],"segment_ids":[report["segment_id"]],
+                      "cold_usage":{"segments_used":1,"segments_limit":64,"segments_remaining":63,
+                                    "archived_receipts":4096,"entries_per_segment_limit":4096}}
     assert json.loads(run("dataset-write-receipt", "full-receipt-live", format(4095,"032x")))["status"] == "committed"
     assert not run(*rotate, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live")) == status

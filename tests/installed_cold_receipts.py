@@ -271,7 +271,9 @@ def real_rotation(binary, launcher, root, bounded):
             segments.append(proof["segment_id"])
             assert commit["previous_version"]==v and commit["rotated_receipts"]==2
             assert commit["receipt_usage"]["used"]==0 and commit["cold_segment_count"]==batch+1
-            assert status(live)=={"receipt_usage":commit["receipt_usage"],"segment_ids":segments}
+            assert status(live)=={"receipt_usage":commit["receipt_usage"],"segment_ids":segments,
+                "cold_usage":{"segments_used":batch+1,"segments_limit":64,"segments_remaining":63-batch,
+                              "archived_receipts":2*(batch+1),"entries_per_segment_limit":4096}}
             cli(*args,wanted=4)
             for rid,(query,ver,receipt) in known.items():
                 assert client.write_receipt(rid)==receipt

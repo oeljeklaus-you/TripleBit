@@ -35,9 +35,10 @@ def summarize(n,effective,mode,operation,values):
                       "p95_ms":values[(samples*95+99)//100-1]}),flush=True)
 
 
-def bench(binary,launcher,fixtures,round_no,samples):
+def bench(binary,launcher,fixtures,round_no,samples,large=False):
     assert Path(wheel_module).is_relative_to(sys.prefix)
-    order=[0,1,8,32,64]
+    total=4096 if large else 64
+    order=[1,64] if large else [0,1,8,32,64]
     if round_no%2: order.reverse()
     for n in order:
         for bounded in (False,True):
@@ -56,28 +57,43 @@ def bench(binary,launcher,fixtures,round_no,samples):
                         "sha256":hashlib.sha256(token.encode()).hexdigest()}]},stream)
                 with service(launcher,binary,live,auth,bounded) as (_,port):
                     client=Client(f"http://127.0.0.1:{port}",token=token)
+                    start=time.perf_counter_ns()
                     old=client.write_receipt(key(16))
+                    if large:
+                        summarize(n,effective,mode,"restart_first_oldest",[(time.perf_counter_ns()-start)/1e6])
                     initial=client.write_receipt_usage()
-                    assert initial.used==(0 if n else 64)
+                    assert initial.used==(0 if n else total)
+                    assert initial.limit==(4096 if large else 1024)
                     for i in range(8): assert client.write_receipt(key((i+1)*16))
-                    for operation in ("known_lookup","gap_lookup","replay","fresh_noop_write"):
+                    operations=["known_lookup","gap_lookup","replay","fresh_noop_write"]
+                    if large: operations[2:2]=["oldest_lookup","newest_lookup","plain_ask","plain_noop_update"]
+                    for operation in operations:
                         values=[]
                         for i in range(samples):
                             if operation=="fresh_noop_write":
                                 version=client.write_receipt_usage().version
                             start=time.perf_counter_ns()
                             if operation=="known_lookup":
-                                result=client.write_receipt(key((i%64+1)*16))
+                                result=client.write_receipt(key(((i*61)%total+1)*16))
                             elif operation=="gap_lookup":
-                                result=client.write_receipt(key((i%63+1)*16+1))
+                                result=client.write_receipt(key(((i*61)%(total-1)+1)*16+1))
+                            elif operation=="oldest_lookup":
+                                result=client.write_receipt(key(16))
+                            elif operation=="newest_lookup":
+                                result=client.write_receipt(key(total*16))
+                            elif operation=="plain_ask":
+                                result=client.query("ASK { <urn:fixed> <urn:p> <urn:o> }")
+                            elif operation=="plain_noop_update":
+                                client.update(QUERY)
                             elif operation=="replay":
                                 client.update_recorded_at(QUERY,request_id=key(16),
                                     expected_version=old.previous_version)
                             else:
-                                client.update_recorded_at(QUERY,request_id=key(4096+i),
+                                client.update_recorded_at(QUERY,request_id=key(total*16+4096+i),
                                     expected_version=version)
                             values.append((time.perf_counter_ns()-start)/1e6)
-                            if operation=="known_lookup": assert result is not None
+                            if operation in ("known_lookup","oldest_lookup","newest_lookup"): assert result is not None
+                            elif operation=="plain_ask": assert result is True
                             elif operation=="gap_lookup": assert result is None
                         summarize(n,effective,mode,operation,values)
                     final=client.write_receipt_usage()
@@ -87,4 +103,4 @@ def bench(binary,launcher,fixtures,round_no,samples):
 
 if __name__=="__main__":
     binary,launcher,fixtures=(Path(p).absolute() for p in sys.argv[1:4])
-    bench(binary,launcher,fixtures,int(sys.argv[4]),int(sys.argv[5]))
+    bench(binary,launcher,fixtures,int(sys.argv[4]),int(sys.argv[5]),len(sys.argv)>6 and sys.argv[6]=="large")

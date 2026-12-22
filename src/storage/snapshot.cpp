@@ -3129,8 +3129,8 @@ std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem:
 
 // Full integrity checks are required for backup, restore, explicit verification
 // and vacuum. Point lookups validate every manifest and any relevant leaf.
-void verify_all_receipts(const std::filesystem::path& root, const DatasetHead& head,
-                         std::stop_token stop = {}) {
+std::size_t verify_all_receipts(const std::filesystem::path& root, const DatasetHead& head,
+                                std::stop_token stop = {}) {
     std::set<std::string> ids;
     for (const auto& [id, value] : head.receipts) ids.insert(id);
     for (const auto& ref : head.receipt_pages) {
@@ -3138,9 +3138,11 @@ void verify_all_receipts(const std::filesystem::path& root, const DatasetHead& h
         for (const auto& row : load_receipt_page(root, head, ref))
             if (!ids.insert(row.id).second) invalid("duplicate active receipt");
     }
+    std::size_t archived_count = 0;
     for (const auto& digest : head.cold_segments) {
         check_read_stop(stop);
         const auto manifest = receipt_archive::read_manifest(root, digest);
+        archived_count += manifest.count;
         for (const auto& ref : manifest.pages) {
             check_read_stop(stop);
             for (const auto& row : receipt_archive::read_leaf(root, ref))
@@ -3148,6 +3150,9 @@ void verify_all_receipts(const std::filesystem::path& root, const DatasetHead& h
         }
     }
     check_read_stop(stop);
+    if (ids.size() != head.receipt_count() + archived_count)
+        invalid("inconsistent verified receipt count");
+    return archived_count;
 }
 
 void copy_cold_receipts(const std::filesystem::path& source, const std::filesystem::path& target,
@@ -4158,8 +4163,9 @@ DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_stat
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
     const auto head = detail::read_pinned_dataset(root, reader, stop);
-    detail::verify_all_receipts(root, head, stop);
-    return {{head.id, head.receipt_count(), head.receipt_limit}, head.cold_segments};
+    const auto archived = detail::verify_all_receipts(root, head, stop);
+    return {{head.id, head.receipt_count(), head.receipt_limit}, head.cold_segments,
+            detail::receipt_archive::max_segments, archived, detail::receipt_archive::max_entries};
 }
 
 DatasetStore::WriteReceiptSegmentCompaction DatasetStore::compact_write_receipt_segments(
