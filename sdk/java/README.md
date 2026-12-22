@@ -69,6 +69,58 @@ class Example {
 
 The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeconds(60))` to change it. Structured service errors expose their HTTP status and code, such as `403/read_only`. I/O failures propagate as `IOException` and interruption as `InterruptedException`. After a lost update response, check the data before sending the write again. Each request checks the API version on success.
 
+## Create a new named graph (source SDK)
+
+A managed server supporting selector-free Graph Store POST can assign a
+new graph IRI directly. Use the current source build of the SDK (this
+method is not part of the previously published v0.12.0 JAR):
+
+```java
+import java.net.URI;
+import org.triplebit.sdk.TripleBitClient;
+import org.triplebit.sdk.GraphCreationOutcomeUnknownException;
+import org.triplebit.sdk.GraphCreationRejectedException;
+
+var client = new TripleBitClient(URI.create("http://127.0.0.1:7878"));
+try {
+    String iri = client.createGraph("<urn:s> <urn:p> \"hello\" .");
+    System.out.println(iri);
+    System.out.println(client.getNamedGraph(iri));
+} catch (GraphCreationRejectedException denied) {
+    System.err.println(denied.status() + " " + denied.code());
+} catch (GraphCreationOutcomeUnknownException unknown) {
+    // The graph may already exist: inspect the graph catalog.
+    // Do not automatically repeat the POST.
+    throw unknown;
+}
+```
+
+The `createGraph(String)` and `createGraph(byte[])` methods also accept
+an optional exact media type: `application/n-triples` (default),
+`text/turtle`, `application/rdf+xml`, or `application/ld+json`.
+The latter three require the server's RDF extra. UTF-8 must be valid,
+the source document is limited to 1 MiB, and an empty N-Triples
+document registers an empty named graph. Multipart remains raw HTTP.
+
+Creation requires a writable managed service at the exact numeric
+loopback HTTP origin with an explicit port. Use `TripleBitClient.withToken`
+with a broad write credential if needed. The operation uses one direct
+socket and one POST, not a JVM-wide proxy, redirect or HTTP retry policy;
+its complete exchange is bounded by the client timeout. The SDK validates
+HTTP API v1, 201, a zero-length response and exactly one canonical UUIDv4
+URN Location. The returned IRI is a graph selector, not a URL to fetch.
+
+Confirmed pre-publication denials produce
+`GraphCreationRejectedException` (`writeOutcome() == "not_committed"`).
+An ambiguous network, timeout, interruption after starting, invalid
+response, or 201 with missing/unusable Location produces
+`GraphCreationOutcomeUnknownException` (`writeOutcome() == "unknown"`).
+The exception's status preserves any observed HTTP 201, but the usable
+identifier is unavailable; this is not a confirmed rejection. Neither
+server-supplied message nor response headers are exposed in these errors.
+There is no request receipt or idempotency key for this operation; a
+catalog inspection is not a proof of absence of an unacknowledged write.
+
 ## Read a managed graph directly
 
 Use the Graph Store Protocol to download a single graph as N-Triples,

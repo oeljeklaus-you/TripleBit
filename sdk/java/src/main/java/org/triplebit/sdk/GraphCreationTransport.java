@@ -1,0 +1,279 @@
+package org.triplebit.sdk;
+
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.StandardProtocolFamily;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Single socket, single non-idempotent POST. Deliberately not HttpClient,
+ * whose retry behavior can be changed by JVM-wide properties. */
+final class GraphCreationTransport {
+    private static final int MAX_DOCUMENT = 1024 * 1024;
+    private static final int MAX_HEADERS = 16 * 1024;
+    private static final int MAX_ERROR = 8192;
+    private static final Set<String> MEDIA = Set.of("application/n-triples", "text/turtle",
+            "application/rdf+xml", "application/ld+json");
+    private static final Pattern IRI = Pattern.compile("urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+    private static final Pattern STATUS = Pattern.compile("HTTP/1[.][01] ([1-5][0-9]{2})(?: [ -~]*)?");
+    private static final Pattern FIELD = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final Set<String> REJECTIONS = Set.of(
+            "400:invalid_rdf", "400:encoding", "400:truncated", "400:invalid_sparql",
+            "400:graph_target", "400:graph_version", "401:unauthenticated", "403:forbidden",
+            "403:read_only", "403:host", "403:origin", "404:not_found", "411:length_required",
+            "413:request_too_large", "415:content_type", "415:rdf_dependency",
+            "503:busy", "503:audit_unavailable", "504:write_admission_timeout");
+
+    private GraphCreationTransport() {}
+
+    private static void checkMedia(String media) {
+        if (media == null || !MEDIA.contains(media))
+            throw new IllegalArgumentException("Unsupported graph creation content type");
+    }
+
+    static byte[] body(String rdf, String media) {
+        checkMedia(media);
+        if (rdf == null) throw new IllegalArgumentException("Expected an RDF document");
+        if (rdf.length() > MAX_DOCUMENT) throw new IllegalArgumentException("Graph creation document exceeds 1 MiB");
+        try {
+            var encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(rdf));
+            if (encoded.remaining() > MAX_DOCUMENT) throw new IllegalArgumentException("Graph creation document exceeds 1 MiB");
+            byte[] copy = new byte[encoded.remaining()];
+            encoded.get(copy);
+            return copy;
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("Expected valid UTF-8 RDF");
+        }
+    }
+
+    static byte[] body(byte[] rdf, String media) {
+        checkMedia(media);
+        if (rdf == null) throw new IllegalArgumentException("Expected an RDF document");
+        if (rdf.length > MAX_DOCUMENT) throw new IllegalArgumentException("Graph creation document exceeds 1 MiB");
+        byte[] copy = rdf.clone();
+        try {
+            utf8(copy);
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("Expected valid UTF-8 RDF");
+        }
+        return copy;
+    }
+
+    private static String utf8(byte[] bytes) throws CharacterCodingException {
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString();
+    }
+
+    static String create(int port, Duration timeout, String token, String media, byte[] body)
+            throws IOException, InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Graph creation not started");
+        long nanos;
+        try { nanos = timeout.toNanos(); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException("Graph creation timeout out of range"); }
+        if (nanos <= 0) throw new IllegalArgumentException("Expected a positive graph creation timeout");
+        Exchange exchange = null;
+        // A new direct numeric-loopback socket per call. No proxy, automatic
+        // redirect, reconnect, authentication negotiation, or JVM retry.
+        try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
+            channel.configureBlocking(false);
+            exchange = new Exchange(channel, selector, nanos);
+            var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
+            if (!channel.connect(address)) {
+                while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
+            }
+            String headers = "POST /v1/data HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                    + "\r\nContent-Type: " + media + "\r\nContent-Length: " + body.length
+                    + "\r\nConnection: close\r\n"
+                    + (token == null ? "" : "Authorization: Bearer " + token + "\r\n") + "\r\n";
+            exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
+            exchange.send(ByteBuffer.wrap(body));
+            return exchange.response();
+        } catch (GraphCreationRejectedException | GraphCreationOutcomeUnknownException known) {
+            throw known;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new GraphCreationOutcomeUnknownException(exchange == null ? 0 : exchange.status, "interrupted");
+        } catch (IOException failed) {
+            throw new GraphCreationOutcomeUnknownException(exchange == null ? 0 : exchange.status,
+                    exchange != null && exchange.expired() ? "timeout" : "transport_error");
+        }
+    }
+
+    private static final class Exchange {
+        private final SocketChannel channel;
+        private final Selector selector;
+        private final SelectionKey key;
+        private final long budget;
+        private final long start = System.nanoTime();
+        private final ByteBuffer input = ByteBuffer.allocate(4096);
+        private int headerBytes = 0;
+        private int status = 0;
+
+        Exchange(SocketChannel channel, Selector selector, long budget) throws IOException {
+            this.channel = channel;
+            this.selector = selector;
+            this.budget = budget;
+            key = channel.register(selector, 0);
+            input.limit(0);
+        }
+
+        boolean expired() { return System.nanoTime() - start >= budget; }
+
+        private long remaining() throws IOException, InterruptedException {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            long left = budget - (System.nanoTime() - start);
+            if (left <= 0) throw unknown("timeout");
+            return left;
+        }
+
+        void await(int op) throws IOException, InterruptedException {
+            key.interestOps(op);
+            try {
+                while (true) {
+                    long left = remaining();
+                    // Round up without overflow; select(0) would wait forever.
+                    long millis = Math.max(1, left / 1_000_000 + (left % 1_000_000 == 0 ? 0 : 1));
+                    selector.select(millis);
+                    boolean ready = key.isValid() && selector.selectedKeys().contains(key)
+                            && (key.readyOps() & op) != 0;
+                    selector.selectedKeys().clear();
+                    remaining();
+                    if (ready) return;
+                }
+            } finally {
+                if (key.isValid()) key.interestOps(0);
+            }
+        }
+
+        void send(ByteBuffer bytes) throws IOException, InterruptedException {
+            while (bytes.hasRemaining()) {
+                remaining();
+                if (channel.write(bytes) == 0) await(SelectionKey.OP_WRITE);
+            }
+        }
+
+        private int nextByte() throws IOException, InterruptedException {
+            remaining();
+            while (!input.hasRemaining()) {
+                input.clear();
+                int n = channel.read(input);
+                input.flip();
+                if (n < 0) throw unknown("response_format");
+                if (n == 0) await(SelectionKey.OP_READ);
+            }
+            return input.get() & 255;
+        }
+
+        private int headerByte() throws IOException, InterruptedException {
+            if (++headerBytes > MAX_HEADERS) throw unknown("response_format");
+            return nextByte();
+        }
+
+        private String line() throws IOException, InterruptedException {
+            var line = new ByteArrayOutputStream();
+            while (true) {
+                int b = headerByte();
+                if (b == '\r') {
+                    if (headerByte() != '\n') throw unknown("response_format");
+                    return line.toString(StandardCharsets.ISO_8859_1);
+                }
+                // No bare LF, control characters or ambiguous line folding.
+                if (b < 32 && b != '\t' || b == 127) throw unknown("response_format");
+                line.write(b);
+            }
+        }
+
+        private String only(Map<String, List<String>> headers, String name) {
+            var entries = headers.get(name);
+            return entries != null && entries.size() == 1 ? entries.get(0) : null;
+        }
+
+        String response() throws IOException, InterruptedException {
+            var statusLine = STATUS.matcher(line());
+            if (!statusLine.matches()) throw unknown("response_format");
+            status = Integer.parseInt(statusLine.group(1));
+            Map<String, List<String>> headers = new HashMap<>();
+            while (true) {
+                String line = line();
+                if (line.isEmpty()) break;
+                int colon = line.indexOf(':');
+                if (colon <= 0 || !FIELD.matcher(line.substring(0, colon)).matches()) throw unknown("response_format");
+                String key = line.substring(0, colon).toLowerCase(Locale.ROOT);
+                // HTTP optional whitespace surrounds a field value.
+                String value = line.substring(colon + 1).replaceAll("^[ \\t]+|[ \\t]+$", "");
+                headers.computeIfAbsent(key, ignored -> new ArrayList<>()).add(value);
+            }
+            if (!"1".equals(only(headers, "x-triplebit-api-version"))) throw unknown("version_mismatch");
+            if (status >= 300 && status < 400) throw unknown("redirect_refused");
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding"))
+                throw unknown("response_format");
+            String length = only(headers, "content-length");
+            String location = only(headers, "location");
+            if (status == 201) {
+                if (!"0".equals(length) || location == null || !IRI.matcher(location).matches()
+                        || input.hasRemaining()) throw unknown("response_format");
+                // Content-Length frames the response. Never use this socket again.
+                return location;
+            }
+            if (status < 400) throw unknown("unexpected_status");
+            String media = only(headers, "content-type");
+            if (headers.containsKey("location") || length == null || !length.matches("[0-9]{1,10}")
+                    || Long.parseLong(length) > MAX_ERROR || media == null
+                    || !"application/json".equalsIgnoreCase(media.split(";", 2)[0].trim()))
+                throw unknown("response_format");
+            byte[] error = new byte[Integer.parseInt(length)];
+            for (int i = 0; i < error.length; i++) error[i] = (byte) nextByte();
+            if (input.hasRemaining()) throw unknown("response_format");
+            String code, outcome;
+            try {
+                var node = JSON.readTree(utf8(error));
+                if (node == null || !node.isObject() || !node.path("code").isTextual()
+                        || !node.path("message").isTextual()) throw unknown("response_format");
+                var names = node.fieldNames();
+                while (names.hasNext())
+                    if (!Set.of("code", "message", "write_outcome").contains(names.next())) throw unknown("response_format");
+                var result = node.get("write_outcome");
+                if (result != null && !result.isNull() && !result.isTextual()) throw unknown("response_format");
+                code = node.get("code").textValue();
+                outcome = result == null || result.isNull() ? null : result.textValue();
+            } catch (IOException | RuntimeException invalid) {
+                throw unknown("response_format");
+            }
+            if (REJECTIONS.contains(status + ":" + code) && (outcome == null || "not_committed".equals(outcome))
+                    || status == 409 && Set.of("graph_exists", "conflict").contains(code)
+                    && "not_committed".equals(outcome)) {
+                throw new GraphCreationRejectedException(status, code);
+            }
+            throw unknown(status >= 500 ? "server_error" : "unconfirmed_rejection");
+        }
+
+        GraphCreationOutcomeUnknownException unknown(String cause) {
+            return new GraphCreationOutcomeUnknownException(status, cause);
+        }
+    }
+}

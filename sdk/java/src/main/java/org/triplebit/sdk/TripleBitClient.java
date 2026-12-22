@@ -149,6 +149,45 @@ public final class TripleBitClient {
         return "data?graph=" + URLEncoder.encode(iri, StandardCharsets.UTF_8);
     }
 
+    /** Create one new named graph from UTF-8 N-Triples, returning its assigned IRI. */
+    public String createGraph(String rdf) throws IOException, InterruptedException {
+        return createGraph(rdf, TRIPLES);
+    }
+
+    /**
+     * Create one new managed named graph from one UTF-8 RDF document (up to
+     * 1 MiB). The exact single-document media type may be application/n-triples,
+     * text/turtle, application/rdf+xml or application/ld+json. The latter three
+     * require the server RDF extra. Only direct numeric-loopback HTTP is used.
+     * An empty document can register an empty graph. The result is a raw IRI,
+     * never fetched as a URL. This operation is non-idempotent; a missing or
+     * unconfirmed acknowledgment raises GraphCreationOutcomeUnknownException
+     * and must not be automatically repeated.
+     */
+    public String createGraph(String rdf, String contentType) throws IOException, InterruptedException {
+        checkGraphCreationOrigin();
+        return GraphCreationTransport.create(base.getPort(), timeout, token, contentType,
+                GraphCreationTransport.body(rdf, contentType));
+    }
+
+    /** Create one new graph from UTF-8 N-Triples bytes. */
+    public String createGraph(byte[] rdf) throws IOException, InterruptedException {
+        return createGraph(rdf, TRIPLES);
+    }
+
+    /** Create one new graph from UTF-8 bytes; input is copied before transmission. */
+    public String createGraph(byte[] rdf, String contentType) throws IOException, InterruptedException {
+        checkGraphCreationOrigin();
+        return GraphCreationTransport.create(base.getPort(), timeout, token, contentType,
+                GraphCreationTransport.body(rdf, contentType));
+    }
+
+    private void checkGraphCreationOrigin() {
+        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))
+            throw new IllegalArgumentException("Graph creation requires http://127.0.0.1 with an explicit port");
+    }
+
     /**
      * Read Turtle from the graph chosen by a dedicated loopback export-only
      * credential. The caller cannot select or override the graph.

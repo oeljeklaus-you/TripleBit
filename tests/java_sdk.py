@@ -423,6 +423,122 @@ def export_bound_graph(binary, work, classpath, sdk):
     assert (dataset / "HEAD").read_bytes() == head
 
 
+def generated_graph_writes(binary, work, classpath, sdk):
+    """Packaged Java SDK, actual atomic CREATE, interruption after native commit."""
+    from base64 import b64decode
+    from importlib.util import find_spec
+    from unittest.mock import patch
+    from uuid import UUID
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.server import Handler
+
+    db = work / "java-generated-graphs"
+    subprocess.run([binary, "dataset-create", db], check=True, timeout=20)
+    seed = '<urn:default> <urn:p> "seed" .\n'
+    payload = '<urn:java-sdk:exact> <urn:p> "Ω" .\n'
+    subprocess.run([binary, "dataset-update", db, "-"],
+                   input=b'INSERT DATA { <urn:default> <urn:p> "seed" . }', check=True, timeout=20)
+    head = db / "HEAD"
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    # Compile the fixture once against the packaged SDK. Every invocation
+    # then runs that class (no repeated source-file compiler startup).
+    fixture_classes = work / "java-generated-fixture"
+    fixture_classes.mkdir()
+    subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", classpath,
+                    "-d", str(fixture_classes), str(sdk / "src/test/fixtures/InstalledGraphCreation.java")],
+                   check=True, timeout=120)
+    fixture_cp = classpath + os.pathsep + str(fixture_classes)
+    def java(mode, url, *args, token=None):
+        env = dict(os.environ)
+        env.pop("TB_SYNTHETIC_GRAPH_TOKEN", None)
+        if token is not None:
+            env["TB_SYNTHETIC_GRAPH_TOKEN"] = token
+        return subprocess.check_output(["java", "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", fixture_cp,
+             "InstalledGraphCreation", mode, url, *args],
+             env=env, text=True, timeout=90).rstrip("\r\n")
+
+    with serving(binary, db, True, dataset=True, dataset_disk_reads=True) as url:
+        output = java("live", url, "rdf" if find_spec("rdflib") is not None else "base")
+        known = {}
+        for row in output.splitlines():
+            iri, encoded = row.split("\t", 1)
+            known[iri] = b64decode(encoded).decode("utf-8")
+        reader = Client(url)
+        assert set(reader.list_graphs().graphs) == {None, *known}
+        assert reader.get_graph() == seed
+        for iri, value in known.items():
+            assert reader.get_graph(iri) == value
+        before = head.read_bytes()
+        with patch("triplebit_http.server.uuid4", return_value=UUID(next(iter(known))[9:])):
+            java("reject", url, "409", "graph_exists")
+        assert head.read_bytes() == before
+
+        replied = []
+        original_reply = Handler.reply
+        def lose_reply(handler, status, media, length, **kwargs):
+            if status == 201 and kwargs.get("graph_location") is not None:
+                replied.append(kwargs["graph_location"])
+                handler.close_connection = True
+                try:
+                    handler.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                return
+            return original_reply(handler, status, media, length, **kwargs)
+
+        with patch.object(Handler, "reply", lose_reply):
+            print(java("lost", url))
+        assert len(replied) == 1 and replied[0] not in known
+        known[replied[0]] = payload
+        assert set(reader.list_graphs().graphs) == {None, *known}
+        assert reader.get_graph(replied[0]) == payload and reader.get_graph() == seed
+        version = reader.list_graphs().version
+
+    before = head.read_bytes()
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        java("reject", url, "403", "read_only")
+        reader = Client(url)
+        assert set(reader.list_graphs().graphs) == {None, *known}
+        assert reader.get_graph() == seed
+        for iri, value in known.items():
+            assert reader.get_graph(iri) == value
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        java("reject", url, "404", "not_found")
+    assert head.read_bytes() == before
+
+    config = work / "java-generated-auth.json"
+    config.touch(mode=0o600)
+    def policy(version, roles, iri=None):
+        rows = []
+        for role in roles:
+            row = {"role": role, "sha256": hashlib.sha256(tokens[role].encode("ascii")).hexdigest()}
+            if version >= 2:
+                row["principal_id"] = "java-create-" + role
+            if version >= 3:
+                row["graph_iri"] = iri
+            rows.append(row)
+        config.write_text(json.dumps({"version": version, "tokens": rows}), encoding="ascii")
+        return AuthPolicy.load(config)
+
+    with serving(binary, db, True, dataset=True, auth_policy=policy(1, ("read", "write"))) as url:
+        java("reject", url, "401", "unauthenticated")
+        java("reject", url, "403", "forbidden", token=tokens["read"])
+        assert head.read_bytes() == before
+        iri = java("auth-create", url, token=tokens["write"])
+        assert iri not in known and Client(url, token=tokens["read"]).get_graph(iri) == payload
+    before = head.read_bytes()
+    for profile in (3, 4, 5):
+        role = "write" if profile == 5 else "read"
+        with AuthorizationAudit(work / f"java-generated-scoped-{profile}.jsonl", version=2) as audit:
+            with serving(binary, db, profile == 5, dataset=True,
+                         auth_policy=policy(profile, (role,), next(iter(known))), auth_audit=audit) as url:
+                java("reject", url, "403", "forbidden", token=tokens[role])
+    assert head.read_bytes() == before
+    print("Packaged Java graph creation verified independent graphs, empty graph, exact content, atomically rejected collision, lost ack one commit, role/scope and reopen")
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -467,6 +583,7 @@ def run(binary):
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)
         verify_receipt_recovery_point(binary, work)
+        generated_graph_writes(binary, work, package_classpath, sdk)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,9 @@ establish that the POST never committed. The separate source-preview
 [Node.js graph writer](../sdk/javascript/README.md#create-a-new-managed-named-graph)
 exposes the equivalent single-attempt `createGraph` method with
 TypeScript declarations; the Node reader classes remain read-only.
+The current [Java source SDK](../sdk/java/README.md#create-a-new-named-graph-source-sdk)
+provides the same operation via `createGraph`, using a dedicated
+single-exchange numeric-loopback socket to avoid JVM-wide retry policies.
 
 For a managed graph read reviewed against a specific catalog, send the
 version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or
