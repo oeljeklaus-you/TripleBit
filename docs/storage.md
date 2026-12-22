@@ -16,6 +16,13 @@ Checkpoint takes the committed chain into a new base; vacuum must not
 remove data pinned by readers. Optional planner statistics follow the
 committed base and WAL and are not required for recovery.
 
+A disk view also keeps a bounded summary of changed predicates and
+predicate/endpoint pairs during WAL replay. A noncolliding slot can prove
+a key was never changed; scans can then bypass an exact WAL index probe
+or an appended-overlay iterator for that key. Changed keys and collisions
+still use the exact index. A zero net delta is not an absence proof, and
+the summary follows the pinned view rather than a later catalog.
+
 [Bounded bulk build and query](snapshot-format.md#bounded-bulk-build) use
 scratch files where appropriate. These workspace guarantees are not a
 process RSS ceiling. Managed queries still open the complete dataset in

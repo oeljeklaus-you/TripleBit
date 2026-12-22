@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "recovery_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -146,7 +147,13 @@ bool Graph::Cursor::next(Triple& triple) {
             if (stats_) stats_->decoded_bytes += offset - start;
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
-            if (disk && graph_->disk_changes_.find(triple).has_value()) continue;
+            if (disk) {
+                const auto& summary = graph_->overlay_estimates_;
+                if (!summary || summary->possibly_touched(triple[1], triple[0], triple[2])) {
+                    if (summary) observe_recovery_stage(RecoveryStage::DiskOverlayLookup);
+                    if (graph_->disk_changes_.find(triple).has_value()) continue;
+                }
+            }
             if (stats_) ++stats_->rows;
             return true;
         }
@@ -290,6 +297,11 @@ bool Graph::Cursor::next_disk_bucket() {
 bool Graph::Cursor::next_overlay(Triple& triple) {
     const auto [s, p, o] = filter;
     if (!overlay_) {
+        const auto& summary = graph_->overlay_estimates_;
+        if (summary) {
+            if (!summary->possibly_touched(p, s, o)) return false;
+            observe_recovery_stage(RecoveryStage::DiskOverlayIteration);
+        }
         overlay_ = graph_->disk_changes_.lower_bound({s, s ? p : 0, s && p ? o : 0});
     }
     bool inserted;

@@ -42,6 +42,8 @@ enum class RecoveryStage {
     DatasetStatisticsCollectBlock,
     DatasetStatisticsBeforePublish,
     DatasetStatisticsOverlayProbe,
+    DiskOverlayLookup,
+    DiskOverlayIteration,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

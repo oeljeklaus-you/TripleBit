@@ -8,7 +8,7 @@
 
 namespace triplebit::detail {
 
-// Bounded, query-planning-only summary of effective WAL operations. A slot
+// Bounded summary of effective WAL operations. A slot
 // remembers one exact key from the beginning of replay; a collision makes
 // the entire slot unknown until the next base generation. Never overwrite a
 // collided slot with a misleading partial count.
@@ -38,6 +38,13 @@ class OverlayEstimates {
             }
             entry.delta += inserted ? 1 : -1;
         }
+        // A noncolliding slot occupied by another key proves this key was
+        // never changed. A zero *net delta* for the same key does not prove
+        // absence: cancelled operations still leave final overlay tags.
+        bool possibly_changed(std::uint64_t key) const {
+            const auto& entry = entries[index(key)];
+            return entry.delta == unknown || entry.key == key;
+        }
         std::optional<std::int64_t> delta(std::uint64_t key) const {
             const auto& entry = entries[index(key)];
             if (entry.delta == unknown) return std::nullopt;
@@ -55,6 +62,14 @@ public:
         predicate_.change(key(predicate), inserted);
         subject_.change(key(predicate, subject), inserted);
         object_.change(key(predicate, object), inserted);
+    }
+    // Safe negative proof only. Collisions and changed keys must use the
+    // exact WAL overlay; do not infer a negative from a zero delta.
+    bool possibly_touched(Id predicate, Id subject = 0, Id object = 0) const {
+        if (predicate == 0) return true;
+        return predicate_.possibly_changed(key(predicate)) &&
+               (subject == 0 || subject_.possibly_changed(key(predicate, subject))) &&
+               (object == 0 || object_.possibly_changed(key(predicate, object)));
     }
     std::optional<std::int64_t> predicate(Id predicate) const {
         return predicate_.delta(key(predicate));

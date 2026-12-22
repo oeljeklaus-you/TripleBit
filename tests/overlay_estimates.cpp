@@ -14,7 +14,12 @@ int main() {
             exact.degree(true, 2, 3) == 1, "positive exact deltas");
     require(exact.predicate(9) == 0 && exact.degree(false, 2, 7) == 0,
             "untouched lookup has zero delta before collision");
+    require(exact.possibly_touched(2, 1, 3) && !exact.possibly_touched(9) &&
+            !exact.possibly_touched(2, 7) && !exact.possibly_touched(2, 0, 7),
+            "unmodified predicates and endpoints are exact negative proofs");
+    require(exact.possibly_touched(0), "unbound predicate cannot skip overlay");
     exact.change(1, 2, 3, false);
+    require(exact.possibly_touched(2, 1, 3), "zero net change is not a negative proof");
     require(exact.predicate(2) == 0 && exact.degree(true, 2, 3) == 0,
             "insert/delete cancels");
     exact.change(1, 2, 3, false);
@@ -29,6 +34,7 @@ int main() {
     for (unsigned p = 1; p <= 130; ++p) many.change(p, p, p, true);
     std::vector<unsigned> poisoned;
     for (unsigned p = 1; p <= 130; ++p) {
+        require(many.possibly_touched(p, p, p), "collision cannot falsely mark a touched triple absent");
         auto v = many.predicate(p);
         require(!v || *v == 1, "exact or unknown predicate");
         if (!v) poisoned.push_back(p);

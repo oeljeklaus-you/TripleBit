@@ -6024,6 +6024,73 @@ void indexed_disk_posting_degree() {
     std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";
 }
 
+void disk_overlay_negative_proofs_preserve_results() {
+    using triplebit::Store;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "overlay-pruning.tb";
+    constexpr std::size_t workspace = 1024 * 1024;
+    std::ostringstream base, added;
+    for (unsigned i = 0; i < 600; ++i)
+        base << "<urn:stable:" << i << "> <urn:stable> <urn:o> .\n";
+    for (unsigned i = 0; i < 150; ++i)
+        base << "<urn:hot:" << i << "> <urn:hot> <urn:o> .\n";
+    for (unsigned i = 0; i < 130; ++i)
+        added << "<urn:new:" << i << "> <urn:hot> <urn:o> .\n";
+    build(base.str()).save(path);
+    const auto old = Store::open_disk(path, workspace);
+    const auto edit = [&](std::string rows, Store::Edit op) {
+        std::istringstream data(rows);
+        Store::edit_snapshot(path, data, op, workspace);
+    };
+    edit("<urn:hot:0> <urn:hot> <urn:o> .\n<urn:hot:1> <urn:hot> <urn:o> .\n", Store::Edit::Delete);
+    edit(added.str(), Store::Edit::Insert);
+    edit("<urn:hot:0> <urn:hot> <urn:o> .\n", Store::Edit::Insert);
+    edit("<urn:new:0> <urn:hot> <urn:o> .\n", Store::Edit::Delete);
+    const auto disk = Store::open_disk(path, workspace);
+    const auto eager = Store::open(path);
+    static thread_local unsigned probes, iterations;
+    struct Reset {
+        decltype(triplebit::detail::recovery_test_hook) previous;
+        ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+    } reset{triplebit::detail::recovery_test_hook};
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DiskOverlayLookup) ++probes;
+        if (stage == Stage::DiskOverlayIteration) ++iterations;
+    };
+    const auto stable = parse("SELECT ?s ?o { ?s <urn:stable> ?o }");
+    probes = iterations = 0;
+    const auto stable_rows = run(disk, stable);
+    require(stable_rows.size() == 600 && stable_rows == run(eager, stable) &&
+            probes == 0 && iterations == 0,
+            "unmodified predicate skips both exact overlay probes and appended overlay scan");
+    const auto hot = parse("SELECT ?s ?o { ?s <urn:hot> ?o }");
+    probes = iterations = 0;
+    const auto hot_rows = run(disk, hot);
+    require(hot_rows.size() == 278 && hot_rows == run(eager, hot) && probes > 0 && iterations > 0,
+            "touched predicate retains exact overlay lookup including zero-net tags");
+    require(run(old, hot).size() == 150, "pinned old generation does not observe changed summary");
+    for (const auto text : {"SELECT ?o { <urn:hot:0> <urn:hot> ?o }",
+                            "SELECT ?o { <urn:new:0> <urn:hot> ?o }",
+                            "SELECT ?s { ?s <urn:hot> <urn:o> }",
+                            "SELECT * { ?s ?p ?o }"}) {
+        const auto q = parse(text);
+        require(run(disk, q) == run(eager, q), "bound/unbound scans preserve exact final RDF bags");
+    }
+    std::ostringstream collisions;
+    for (unsigned i = 0; i < 150; ++i)
+        collisions << "<urn:c:" << i << "> <urn:collision:" << i << "> <urn:o> .\n";
+    edit(collisions.str(), Store::Edit::Insert);
+    const auto collision_disk = Store::open_disk(path, workspace);
+    const auto collision_eager = Store::open(path);
+    require(run(collision_disk, stable) == run(collision_eager, stable) &&
+            run(collision_disk, hot) == run(collision_eager, hot) &&
+            run(collision_disk, parse("SELECT * { ?s ?p ?o }")) ==
+                run(collision_eager, parse("SELECT * { ?s ?p ?o }")),
+            "collisions conservatively retain exact results in all scan directions");
+    std::cout << "Disk overlay negative proofs skip untouched lookups and preserve collisions and cancelled tags\n";
+}
+
 void bounded_builds() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -7763,6 +7830,7 @@ int main(int argc, char** argv) {
         bounded_disk_predicate_filter();
         bounded_disk_object_filter();
         indexed_disk_posting_degree();
+        disk_overlay_negative_proofs_preserve_results();
         bounded_builds();
         disk_distinct_aggregates();
         fitted_chunks();
