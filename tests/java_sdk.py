@@ -208,6 +208,47 @@ def checkpoint_plan(binary, work, classpath, sdk):
     assert (dataset / "HEAD").read_bytes() == head
 
 
+def graph_health(binary, work, classpath, sdk):
+    from triplebit_http.auth import AuthPolicy
+
+    db = work / "graph-health-db"
+    subprocess.run([binary, "dataset-create", db], check=True, timeout=15)
+    def version():
+        return json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"], timeout=15))["version"]
+    stale = version()
+    iri = "https://example.test/health%2F+&name#北京"
+    subprocess.run([binary, "dataset-update", db, "-"], input=f"CREATE GRAPH <{iri}>".encode(), check=True, timeout=15)
+    subprocess.run([binary, "dataset-update", db, "-"],
+                   input=f"INSERT DATA {{ GRAPH <{iri}> {{ <urn:a> <urn:p> <urn:o> }} }}".encode(),
+                   check=True, timeout=15)
+    named, = db.glob("delta-*.txn")
+    subprocess.run([binary, "dataset-update", db, "-"], input=b"INSERT DATA { <urn:def> <urn:p> <urn:o> }",
+                   check=True, timeout=15)
+    default, = set(db.glob("delta-*.txn")) - {named}
+    pin = version()
+    before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+    config = work / "graph-health-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()]}), encoding="ascii")
+    config.chmod(0o600)
+    with serving(binary, db, False, dataset=True, auth_policy=AuthPolicy.load(config)) as url:
+        for state, hidden in (("healthy", None), ("other_missing", default), ("selected_missing", named)):
+            held = hidden.with_suffix(".held") if hidden is not None else None
+            if hidden is not None:
+                hidden.rename(held)
+            try:
+                subprocess.run(["java", "-cp", classpath,
+                                str(sdk / "src/test/fixtures/InstalledGraphHealth.java"), url, pin, stale, iri, state],
+                               env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                    "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+            finally:
+                if held is not None:
+                    held.rename(hidden)
+    assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+
+
 def receipt_usage(binary, work, classpath, sdk):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -590,6 +631,7 @@ def run(binary):
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)
+        graph_health(binary, work, package_classpath, sdk)
         verify_receipt_recovery_point(binary, work)
         generated_graph_writes(binary, work, package_classpath, sdk)
 

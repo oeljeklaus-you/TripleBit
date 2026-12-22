@@ -375,3 +375,21 @@ A null graph denotes the default graph. Counts and logical bytes are
 do not indicate allocated disk space or integrity. A stale cursor returns
 `ServiceException` 409 (`stale_dataset`); discard earlier pages and restart.
 This does not replay or modify data, schedule maintenance, or broaden credentials.
+
+
+### Operator selected-graph health
+
+```java
+var health = operator.graphHealth("urn:catalog", reviewedVersion);
+if (health.ready()) {
+    System.out.println(health.version() + " " + health.walSegments());
+} else {
+    System.out.println(health.reason());
+}
+```
+
+Pass DEFAULT for the default graph or a raw named IRI. Null version
+checks the current committed catalog. A structured not-ready result (503)
+has no successful version or WAL count; stale (409), authorization, and
+invalid service responses remain exceptions. A successful probe concerns
+only one graph's metadata, not full-dataset readiness or RDF integrity.

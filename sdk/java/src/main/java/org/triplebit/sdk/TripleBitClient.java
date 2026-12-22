@@ -360,6 +360,48 @@ public final class TripleBitClient {
         return decode(boundedGet(route, "Graph catalog response"), body -> Results.graphCatalog(body, limit, cursor));
     }
 
+    /** Probe the default graph only, using an operator credential. */
+    public GraphReadiness graphHealth() throws IOException, InterruptedException {
+        return graphHealth("DEFAULT", null);
+    }
+
+    /**
+     * Probe a single graph's metadata, without replay or maintenance. Use DEFAULT
+     * or a raw named graph IRI and optionally pin a reviewed version. A valid
+     * not-ready result (503) is distinct from stale version (409) or authorization.
+     */
+    public GraphReadiness graphHealth(String graph, String version) throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Graph health requires an operator credential");
+        if (!"DEFAULT".equals(graph) && !CheckpointPlan.validGraph(graph))
+            throw new IllegalArgumentException("Expected DEFAULT or a named graph IRI");
+        if (version != null) checkedGraphVersion(version);
+        String route = "maintenance/health?graph=" + URLEncoder.encode(graph, StandardCharsets.UTF_8);
+        if (version != null) route += "&version=" + version;
+        var req = request(route).header("Accept", "application/json").GET().build();
+        HttpResponse<byte[]> response;
+        try {
+            response = localReadTransport().send(req,
+                    info -> new CatalogBody(info.statusCode(), "Graph readiness response", 8192));
+        } catch (IOException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException service) throw protectedError(service);
+            }
+            throw new IOException("Authenticated graph readiness request failed");
+        }
+        int status = response.statusCode();
+        try {
+            if (status != 200 && status != 503) throw localReadError(response);
+            if (!"1".equals(response.headers().firstValue("X-TripleBit-API-Version").orElse(""))
+                    || !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type")
+                        .orElse("").split(";", 2)[0].trim())) {
+                throw new ServiceException(status, "response_format", "Invalid graph readiness media or API version");
+            }
+            return Results.graphReadiness(status, response.body(), "DEFAULT".equals(graph) ? null : graph, version);
+        } catch (ServiceException error) {
+            throw protectedError(error);
+        }
+    }
+
     /** List the first operator WAL inventory page, up to 50 graphs. */
     public GraphWalPage walInventory() throws IOException, InterruptedException {
         return walInventory(50, null);
@@ -519,7 +561,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal" -> true;
+                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };

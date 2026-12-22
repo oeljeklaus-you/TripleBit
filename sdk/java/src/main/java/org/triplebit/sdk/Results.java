@@ -146,6 +146,34 @@ final class Results {
         return new GraphCatalogPage(version, graphs, continuation);
     }
 
+    static GraphReadiness graphReadiness(int status, byte[] body, String graph, String expectedVersion)
+            throws ServiceException {
+        var invalid = new ServiceException(status, "response_format", "Invalid graph readiness response");
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid;
+        }
+        if (root == null || !root.isObject() || !"metadata".equals(root.path("check").textValue())
+                || !"single_graph".equals(root.path("scope").textValue())) throw invalid;
+        JsonNode actual = root.path("graph");
+        if (graph == null ? !actual.isNull() : !graph.equals(actual.textValue())) throw invalid;
+        if (status == 200) {
+            String version = root.path("version").textValue();
+            JsonNode segments = root.path("wal_segments");
+            if (root.size() != 6 || !"ready".equals(root.path("status").textValue())
+                    || !GraphCatalogCursor.validVersion(version) || expectedVersion != null && !expectedVersion.equals(version)
+                    || !u64(segments)) throw invalid;
+            return new GraphReadiness(graph, true, null, version, segments.bigIntegerValue());
+        }
+        String reason = root.path("reason").textValue();
+        if (status != 503 || root.size() != 5 || !"not_ready".equals(root.path("status").textValue())
+                || reason == null || !Set.of("metadata_unavailable", "probe_timeout", "probe_busy", "probe_failed").contains(reason))
+            throw invalid;
+        return new GraphReadiness(graph, false, reason, null, null);
+    }
+
     static GraphWalPage graphWalInventory(byte[] body, int limit, GraphCatalogCursor cursor)
             throws ServiceException {
         JsonNode root;
