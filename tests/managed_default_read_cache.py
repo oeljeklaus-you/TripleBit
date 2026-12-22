@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from urllib.error import HTTPError
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from http_service import serving, expect_error
 from triplebit_http import Client
 from triplebit_http.server import Endpoint

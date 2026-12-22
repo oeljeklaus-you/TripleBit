@@ -2399,17 +2399,19 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             const auto flush_partial = [&] {
                 while (!partial.empty()) {
                     evaluator.check();
-                    auto entry = partial.extract(partial.begin());
                     SortRow record{Text(&memory), sequence++};
-                    key_part(record.data, entry.key());
-                    const auto count = entry.mapped();
-                    // A singleton uses the identical one-byte record as
-                    // the old packed COUNT(*) path. Only actual duplicate
-                    // groups need an eight-byte partial count.
-                    if (count == 1) record.data.push_back(char{0});
-                    else record.data.append(reinterpret_cast<const char*>(&count), sizeof(count));
-                    // Destroy the map node before buffering the sort record.
-                    entry = {};
+                    {
+                        auto entry = partial.extract(partial.begin());
+                        key_part(record.data, entry.key());
+                        const auto count = entry.mapped();
+                        // A singleton uses the identical one-byte record as
+                        // the old packed COUNT(*) path. Only actual duplicate
+                        // groups need an eight-byte partial count.
+                        if (count == 1) record.data.push_back(char{0});
+                        else record.data.append(reinterpret_cast<const char*>(&count), sizeof(count));
+                    }
+                    // Destroy the map node before buffering the sort record,
+                    // rather than assigning a polymorphic node handle.
                     input.add(record);
                 }
             };
