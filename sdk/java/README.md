@@ -355,3 +355,23 @@ System.out.printf("%s/%s used (%s remaining)%n", usage.used(), usage.limit(), us
 The result also includes the committed catalog version. The remaining count
 is zero if existing usage exceeds a reduced limit. Authorization failures and
 disabled endpoints are errors, not zero-usage results.
+
+
+### Operator WAL inventory
+
+Use an operator credential on an authenticated managed service:
+
+```java
+var page = operator.walInventory(50);
+for (var graph : page.graphs()) {
+    System.out.println(graph.graph() + ": " + graph.walSegments()
+        + " segments, " + graph.walLogicalBytes() + " logical bytes");
+}
+// If page.nextCursor() != null, use operator.walInventory(50, page.nextCursor()).
+```
+
+A null graph denotes the default graph. Counts and logical bytes are
+`BigInteger` values (unsigned 64-bit wire integers); they are exact and
+do not indicate allocated disk space or integrity. A stale cursor returns
+`ServiceException` 409 (`stale_dataset`); discard earlier pages and restart.
+This does not replay or modify data, schedule maintenance, or broaden credentials.

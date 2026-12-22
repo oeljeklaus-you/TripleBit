@@ -103,7 +103,11 @@ final class Results {
     }
 
     static GraphCatalogPage graphCatalog(byte[] body, int limit, GraphCatalogCursor cursor) throws ServiceException {
-        JsonNode root = json(body, "graph catalog");
+        return graphCatalog(json(body, "graph catalog"), limit, cursor);
+    }
+
+    private static GraphCatalogPage graphCatalog(JsonNode root, int limit, GraphCatalogCursor cursor)
+            throws ServiceException {
         if (root == null) throw invalid("Expected a graph catalog page");
         String version = root.path("version").textValue();
         JsonNode names = root.path("graphs");
@@ -140,6 +144,36 @@ final class Results {
             continuation = new GraphCatalogCursor(version, next.longValue());
         }
         return new GraphCatalogPage(version, graphs, continuation);
+    }
+
+    static GraphWalPage graphWalInventory(byte[] body, int limit, GraphCatalogCursor cursor)
+            throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid WAL inventory JSON");
+        }
+        if (root == null || !root.isObject() || root.size() != 5) {
+            throw invalid("Invalid WAL inventory object");
+        }
+        GraphCatalogPage catalog = graphCatalog(root, limit, cursor);
+        JsonNode segments = root.path("wal_segments"), sizes = root.path("wal_logical_bytes");
+        if (!segments.isArray() || !sizes.isArray() || segments.size() != catalog.graphs().size()
+                || sizes.size() != catalog.graphs().size()
+                || new HashSet<>(catalog.graphs()).size() != catalog.graphs().size()) {
+            throw invalid("Invalid WAL inventory arrays");
+        }
+        List<GraphWalEntry> entries = new ArrayList<>(catalog.graphs().size());
+        for (int i = 0; i < catalog.graphs().size(); ++i) {
+            JsonNode count = segments.get(i), size = sizes.get(i);
+            if (!u64(count) || !u64(size)
+                    || count.bigIntegerValue().signum() == 0 && size.bigIntegerValue().signum() != 0) {
+                throw invalid("Invalid WAL inventory counters");
+            }
+            entries.add(new GraphWalEntry(catalog.graphs().get(i), count.bigIntegerValue(), size.bigIntegerValue()));
+        }
+        return new GraphWalPage(catalog.version(), entries, catalog.nextCursor());
     }
 
     static CheckpointPlan checkpointPlan(byte[] body, CheckpointPlan.Mode mode, int floor, String graph,

@@ -197,6 +197,14 @@ def checkpoint_plan(binary, work, classpath, sdk):
                         str(sdk / "src/test/fixtures/InstalledCheckpointPlan.java"), url, pin, stale],
                        env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
                             "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+        inventory = json.loads(subprocess.check_output(
+            [binary, "dataset-list", dataset, "--json", "--with-wal-bytes"], timeout=15))
+        assert inventory["graphs"] == [None, "urn:hot"] and inventory["wal_segments"] == [1, 2]
+        subprocess.run(["java", "-cp", classpath,
+                        str(sdk / "src/test/fixtures/InstalledWalInventory.java"), url, pin, stale,
+                        *(str(size) for size in inventory["wal_logical_bytes"])],
+                       env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                            "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
     assert (dataset / "HEAD").read_bytes() == head
 
 

@@ -360,6 +360,30 @@ public final class TripleBitClient {
         return decode(boundedGet(route, "Graph catalog response"), body -> Results.graphCatalog(body, limit, cursor));
     }
 
+    /** List the first operator WAL inventory page, up to 50 graphs. */
+    public GraphWalPage walInventory() throws IOException, InterruptedException {
+        return walInventory(50, null);
+    }
+
+    /** List the first operator WAL inventory page with an explicit limit. */
+    public GraphWalPage walInventory(int limit) throws IOException, InterruptedException {
+        return walInventory(limit, null);
+    }
+
+    /**
+     * Read committed WAL segment counts and logical byte sizes, without reopening
+     * graphs or running maintenance. Continue with nextCursor; a stale_dataset
+     * error (409) invalidates all preceding pages.
+     */
+    public GraphWalPage walInventory(int limit, GraphCatalogCursor cursor) throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("WAL inventory requires an operator credential");
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("Graph catalog limit must be in 1..100");
+        String route = "maintenance/wal?limit=" + limit;
+        if (cursor != null) route += "&offset=" + cursor.offset() + "&version=" + cursor.version();
+        return decode(boundedGet(route, "WAL inventory response"),
+                body -> Results.graphWalInventory(body, limit, cursor));
+    }
+
     /** Preview a full checkpoint across the committed catalog without changing it. */
     public CheckpointPlan checkpointPlan() throws IOException, InterruptedException {
         return checkpointPlan(CheckpointPlan.Mode.FULL, null, null, null);
@@ -495,7 +519,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/maintenance/checkpoint" -> true;
+                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };
