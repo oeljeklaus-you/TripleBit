@@ -98,6 +98,8 @@ MAX_REQUEST_BYTES = 1024 * 1024
 GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
 GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+DIRECT_GRAPH_PREFIX = "/v1/data/named/"
+DIRECT_GRAPH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._~-]{0,127}")
 GRAPH_STORE_VERSION_HEADER = "X-TripleBit-Expect-Version"
 GRAPH_STORE_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 GRAPH_QUERY_ROUTE = "/v1/query-graph"
@@ -509,12 +511,15 @@ class Endpoint(HTTPServer):
                  dataset_scope_named_reads=False,
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
-                 dataset_auto_wal_compact_timeout_ms=None):
+                 dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
         self.fixed_catalog_version = fixed_catalog_version
+        if dataset_direct_graph_store and not dataset:
+            raise ValueError("direct Graph Store requires a managed dataset")
+        self.dataset_direct_graph_store = dataset_direct_graph_store
         if fixed_catalog_readiness and fixed_catalog_version is None:
             raise ValueError("fixed-catalog readiness requires a fixed catalog version")
         self.fixed_catalog_readiness = fixed_catalog_readiness
@@ -531,11 +536,11 @@ class Endpoint(HTTPServer):
                                     updates=updates,
                                     other_features=(evidence_indexes or evidence_filters or
                                                     memory_explorer or memory_predicate or memory_graph or
-                                                    dataset_bounded_data_writes),
+                                                    dataset_bounded_data_writes or dataset_direct_graph_store),
                                     graph_scoped=bool(auth_policy is not None and auth_policy.graph_scoped))
         check_graph_scoped_profile(auth_policy, dataset=dataset, updates=updates,
                                    other_features=bool(service_base or evidence_indexes or evidence_filters
-                                                       or memory_explorer),
+                                                       or memory_explorer or dataset_direct_graph_store),
                                    bounded_data_writes=dataset_bounded_data_writes)
         if auth_policy is not None and auth_policy.graph_append_only and auth_audit is None:
             raise ValueError("graph append credentials require a local authorization audit log")
@@ -1304,8 +1309,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(403, "forbidden", "an operator credential is required")
                 self.audit_authorization("operator", "allow", "authorized")
             elif (self.command == "GET"
-                  and (path in ("/v1/sparql", "/v1/data", GRAPH_CATALOG_ROUTE) or path in EXPLORATION_ROUTES)
-                  or self.command == "HEAD" and path == "/v1/data"
+                  and (path in ("/v1/sparql", GRAPH_CATALOG_ROUTE) or self.graph_store_path(path) or path in EXPLORATION_ROUTES)
+                  or self.command == "HEAD" and self.graph_store_path(path)
                   or self.command == "POST" and path in ("/v1/explain", "/v1/retrieve")):
                 self.audit_authorization("read", "allow", "authorized")
             # Mutations and SPARQL POSTs record their decision only once
@@ -1415,10 +1420,25 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != "http://" + host:
             raise Problem(403, "origin", "cross-origin requests are disabled")
 
+    def graph_store_path(self, path):
+        return path == "/v1/data" or (self.server.dataset_direct_graph_store
+                                     and path.startswith(DIRECT_GRAPH_PREFIX))
+
     def graph_target(self):
         parsed = urlsplit(self.path)
-        if parsed.path != "/v1/data" or not self.server.dataset:
+        if not self.graph_store_path(parsed.path) or not self.server.dataset:
             raise Problem(404, "not_found", "unknown endpoint")
+        if parsed.path.startswith(DIRECT_GRAPH_PREFIX):
+            # One exact, canonical, origin-form request URL identifies one
+            # graph; never decode aliases or derive authority from Host.
+            name = parsed.path.removeprefix(DIRECT_GRAPH_PREFIX)
+            if self.path != parsed.path or self.requestline.split()[1] != parsed.path or not DIRECT_GRAPH_NAME.fullmatch(name):
+                raise Problem(400, "graph_target", "expected a single canonical direct graph path")
+            authority = f"127.0.0.1:{self.server.server_port}"
+            if self.headers.get_all("Host") != [authority]:
+                raise Problem(403, "host", "use the numeric loopback graph address")
+            return f"<http://{authority}{parsed.path}>"
+
         if parsed.query == "default":
             return None
         try:
@@ -1520,7 +1540,7 @@ class Handler(BaseHTTPRequestHandler):
         if not head_only:
             self.wfile.write(body)
 
-    def graph_write(self, graph, replace, *, create_only=False, started=None):
+    def graph_write(self, graph, replace, *, create_only=False, started=None, direct=False):
         if create_only and (len(self.headers.get_all("Content-Type") or []) != 1
                             or self.headers.get_all("Content-Encoding")
                             or self.headers.get_content_charset() not in (None, "utf-8", "utf8")):
@@ -1574,7 +1594,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(415, "rdf_dependency", "install triplebit-http[rdf] for this RDF syntax") from None
             rdflib.NORMALIZE_LITERALS = False
             try:
-                parsed = parse_document(BytesIO(body), syntax, "http://localhost/v1/data")
+                parsed = parse_document(BytesIO(body), syntax, graph[1:-1] if direct else "http://localhost/v1/data")
                 request = StringIO()
                 write_graph_update(parsed, request, graph, replace, create_only=create_only)
                 update = request.getvalue()
@@ -1590,7 +1610,7 @@ class Handler(BaseHTTPRequestHandler):
                    no_store=create_only)
         return status
 
-    def graph_write_multipart(self, graph, started, *, create_only=False):
+    def graph_write_multipart(self, graph, started, *, create_only=False, direct=False):
         fields = self.headers.get_all("Content-Type") or []
         if len(fields) != 1 or self.headers.get_all("Content-Encoding"):
             raise Problem(415, "content_type", "expected unencoded multipart RDF")
@@ -1607,6 +1627,8 @@ class Handler(BaseHTTPRequestHandler):
                    str(Path(__file__).resolve().parents[1]), fields[0], graph or ""]
         if create_only:
             command.append("--create-only")
+        if direct:
+            command.append("--direct-base")
         try:
             worker = subprocess.run(command, input=body, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, timeout=budget)
@@ -1663,6 +1685,7 @@ class Handler(BaseHTTPRequestHandler):
                            and self.path == "/v1/data"
                            and self.requestline.split()[1] == "/v1/data")
             graph = f"<urn:uuid:{uuid4()}>" if create_only else self.graph_target()
+            direct = self.server.dataset_direct_graph_store and self.path.startswith(DIRECT_GRAPH_PREFIX)
             if action in ("get", "head"):
                 self.graph_get(graph, head_only=action == "head", version=versions[0] if versions else None,
                                started=started)
@@ -1672,9 +1695,9 @@ class Handler(BaseHTTPRequestHandler):
                 status = 204
             else:
                 if action == "post" and self.headers.get_content_type() == "multipart/form-data":
-                    status = self.graph_write_multipart(graph, started, create_only=create_only)
+                    status = self.graph_write_multipart(graph, started, create_only=create_only, direct=direct)
                 else:
-                    status = self.graph_write(graph, action == "put", create_only=create_only, started=started)
+                    status = self.graph_write(graph, action == "put", create_only=create_only, started=started, direct=direct)
         except Problem as error:
             status = error.status
             self.problem(error, no_store=bool(versions))
@@ -1898,7 +1921,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, media + "; charset=utf-8", len(data), no_store=True, workbench=True)
                 self.wfile.write(data)
                 return
-            if parsed.path == "/v1/data":
+            if self.graph_store_path(parsed.path):
                 self.graph_request("get")
                 return
             if self.path == "/v1/live" or (self.path == "/v1/ready" and self.server.dataset):
@@ -2010,13 +2033,13 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(time.monotonic() - started, status)
 
     def do_HEAD(self):
-        if urlsplit(self.path).path == "/v1/data":
+        if self.graph_store_path(urlsplit(self.path).path):
             self.graph_request("head")
         else:
             self.problem(Problem(404, "not_found", "unknown endpoint"))
 
     def do_DELETE(self):
-        if urlsplit(self.path).path == "/v1/data":
+        if self.graph_store_path(urlsplit(self.path).path):
             self.graph_request("delete")
             return
         try:
@@ -2107,7 +2130,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/v1/explain":
             self.explain_request(parsed)
             return
-        if parsed.path == "/v1/data":
+        if self.graph_store_path(parsed.path):
             self.graph_request("post")
             return
         started = time.monotonic()
@@ -2269,6 +2292,8 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--queue-size", type=int, default=16)
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
+    parser.add_argument("--dataset-direct-graph-store", action="store_true",
+                        help="opt in to canonical numeric-loopback direct named graph URLs")
     parser.add_argument("--dataset-disk-reads", action="store_true",
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
     parser.add_argument("--dataset-scope-default-reads", action="store_true",
@@ -2305,6 +2330,8 @@ def main():
     parser.add_argument("--memory-explorer-mib", type=int, default=256,
                         help="index allocation budget; total helper RSS can exceed this")
     args = parser.parse_args()
+    if args.dataset_direct_graph_store and not args.dataset:
+        parser.error("--dataset-direct-graph-store requires --dataset")
     if args.dataset_disk_reads and not args.dataset:
         parser.error("--dataset-disk-reads requires --dataset")
     if args.fixed_catalog_readiness and args.fixed_catalog_version is None:
@@ -2337,13 +2364,15 @@ def main():
                                       disk=args.dataset_disk_reads, auth_policy=policy)
             check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
-                                                           or args.evidence_filter or args.memory_explorer),
+                                                           or args.evidence_filter or args.memory_explorer
+                                                           or args.dataset_direct_graph_store),
                                        bounded_data_writes=args.dataset_bounded_data_writes)
             validate_fixed_catalog_mode(args.fixed_catalog_version, dataset=args.dataset,
                                         disk=args.dataset_disk_reads, updates=args.allow_update,
                                         other_features=(args.evidence_index or args.evidence_filter or
                                                         args.memory_explorer or args.memory_explorer_predicate or
-                                                        args.memory_explorer_graph or args.dataset_bounded_data_writes),
+                                                        args.memory_explorer_graph or args.dataset_bounded_data_writes
+                                                        or args.dataset_direct_graph_store),
                                         graph_scoped=bool(policy is not None and policy.graph_scoped))
             if args.dataset_coordinate_writes and policy is not None and policy.graph_scoped:
                 parser.error("--dataset-coordinate-writes does not support graph-scoped credentials")
@@ -2379,7 +2408,8 @@ def main():
                                 dataset_write_receipts=args.dataset_write_receipts,
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
-                                dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms)
+                                dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
+                                dataset_direct_graph_store=args.dataset_direct_graph_store)
         except ValueError as error:
             if args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None:
                 raise

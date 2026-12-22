@@ -132,6 +132,37 @@ the requested version. It does not retry at a different version.
 These reads use ordinary Graph Store permissions; see the separate
 graph-export-only profile for its fixed download route.
 
+### Opt-in direct graph identification
+
+The managed service can additionally address a named graph by its actual
+request IRI, a restricted local subset of the [SPARQL 1.1 Graph Store
+HTTP Protocol](https://www.w3.org/TR/sparql11-http-rdf-update/). Start with
+`--dataset --dataset-direct-graph-store` (and `--allow-update` for writes).
+Use a fixed numeric-loopback port if graph identifiers must remain stable
+across restarts.
+
+```sh
+curl -X PUT -H 'Content-Type: application/n-triples' \
+  --data-binary '<urn:s> <urn:p> <urn:o> .' \
+  http://127.0.0.1:7878/v1/data/named/example
+curl -H 'Accept: application/n-triples' \
+  http://127.0.0.1:7878/v1/data/named/example
+```
+
+The graph name is exactly `http://127.0.0.1:7878/v1/data/named/example`,
+also available through the indirect graph selector or SPARQL. GET, HEAD,
+PUT, POST and DELETE reuse the normal managed Graph Store transaction and
+version semantics. Relative IRIs in an optional RDF parser payload use
+this request IRI as base. The direct route recognizes one ASCII path
+component (1–128 characters, starting with an alphanumeric, followed by
+alphanumerics or `._~-`); encoded aliases, nested paths, queries and
+noncanonical authorities are rejected. No graph IRI is fetched, and the
+graph's authority is the numeric local listener, not inferred from an
+arbitrary Host header. The route is disabled by default, and unavailable
+in fixed-catalog and restricted graph-credential modes. Existing read,
+write, authentication, admission and ordinary indirect routing are
+unchanged. This is not general arbitrary direct HTTP graph naming.
+
 ### Bounded multipart Graph Store POST
 
 Starting in v0.7.0, the service accepts a flat `multipart/form-data` POST to one

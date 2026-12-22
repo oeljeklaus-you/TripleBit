@@ -84,7 +84,7 @@ def _documents(content_type, body):
     raise ValueError
 
 
-def normalize(content_type, body, destination, *, create_only=False):
+def normalize(content_type, body, destination, *, create_only=False, base=_BASE):
     import rdflib
     from rdflib import BNode, Graph, Literal, URIRef
 
@@ -135,7 +135,7 @@ def normalize(content_type, body, destination, *, create_only=False):
     rdflib.NORMALIZE_LITERALS = False
     union = Graph()
     for syntax, document in _documents(content_type, body):
-        graph = BoundedGraph().parse(data=document, format=syntax, publicID=_BASE)
+        graph = BoundedGraph().parse(data=document, format=syntax, publicID=base)
         blanks = {}
 
         def scope(term):
@@ -153,10 +153,15 @@ def main():
     # Paths, filenames and external RDF sources are not accepted by this worker.
     try:
         media, destination, *options = sys.argv[1:]
-        if options not in ([], ["--create-only"]):
+        if options not in ([], ["--create-only"], ["--direct-base"]):
             raise ValueError
+        base = _BASE
+        if options == ["--direct-base"]:
+            if not re.fullmatch(r"<http://127\.0\.0\.1:[0-9]{1,5}/v1/data/named/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}>", destination):
+                raise ValueError
+            base = destination[1:-1]
         result = normalize(media, sys.stdin.buffer.read(MAX_BODY + 1), destination or None,
-                           create_only=bool(options))
+                           create_only=options == ["--create-only"], base=base)
     except ImportError:
         return RDF_EXTRA_REQUIRED
     except Unsupported:

@@ -3367,6 +3367,128 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def direct_graph_store(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+    from importlib.util import find_spec
+
+    dataset = directory / "direct-graph-store"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    route = "/v1/data/named/order-17"
+    one = b"<urn:s> <urn:p> <urn:o> .\n"
+    two = b"<urn:s2> <urn:p> <urn:o2> .\n"
+
+    def call(url, method, target=route, body=None, extra=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        headers = {"Content-Type": "application/n-triples", "Accept": "application/n-triples"}
+        headers.update(extra or {})
+        try:
+            c.request(method, target, body=body, headers=headers)
+            response = c.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            c.close()
+
+    initial = (dataset / "HEAD").read_bytes()
+    with serving(binary, dataset, True, dataset=True) as url:
+        assert call(url, "GET")[0] == 404
+        assert call(url, "PUT", body=one)[0] == 404
+    assert (dataset / "HEAD").read_bytes() == initial
+
+    with serving(binary, dataset, True, dataset=True, dataset_direct_graph_store=True) as url:
+        client = Client(url)
+        iri = url + route
+        assert call(url, "GET")[0] == 404
+        assert call(url, "PUT", body=one)[0] == 201
+        assert call(url, "GET")[2] == one
+        status, headers, body = call(url, "HEAD")
+        assert status == 200 and int(headers["Content-Length"]) == len(one) and body == b""
+        assert client.get_graph(iri) == one.decode()
+        version = json.loads(subprocess.check_output([binary, "dataset-list", dataset, "--json"]))["version"]
+        status, headers, body = call(url, "GET", extra={"X-TripleBit-Expect-Version": version})
+        assert status == 200 and headers["X-TripleBit-Dataset-Version"] == version and body == one
+        assert call(url, "POST", body=two)[0] == 204
+        assert call(url, "GET")[0] == 200
+        assert set(call(url, "GET")[2].splitlines()) == set((one + two).splitlines())
+        assert call(url, "HEAD", extra={"X-TripleBit-Expect-Version": version})[0] == 409
+
+        # Every rejected alias is checked before any graph mutation.
+        before = (dataset / "HEAD").read_bytes()
+        for bad in (route + "?", route + "?default", route + "?graph=urn:x",
+                    "/v1/data/named/%6frder-17", route + "/child", route + "/",
+                    "/v1/data/named/..", "//" + route.lstrip("/"), url + route):
+            assert call(url, "PUT", bad, body=one)[0] in (400, 404), bad
+        assert call(url, "PUT", body=one, extra={"Host": f"localhost:{urlsplit(url).port}"})[0] == 403
+        assert (dataset / "HEAD").read_bytes() == before
+        assert call(url, "PUT", body=two)[0] == 204
+        assert client.get_graph(iri) == two.decode()
+        alt = route + "-other"
+        assert call(url, "POST", alt, body=one)[0] == 201
+        assert client.get_graph(url + alt) == one.decode()
+
+        if find_spec("rdflib") is not None:
+            # A relative RDF IRI in a direct graph payload resolves against
+            # the exact graph request IRI, not the indirect endpoint base.
+            assert call(url, "PUT", body=b"<child> <urn:p> <urn:o> .",
+                        extra={"Content-Type": "text/turtle"})[0] == 204
+            expected = f"<{url}/v1/data/named/child> <urn:p> <urn:o> .\n".encode()
+            assert call(url, "GET")[2] == expected
+            rdfxml = (b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:p="urn:">'
+                      b'<rdf:Description rdf:about="child"><p:p rdf:resource="urn:o"/></rdf:Description></rdf:RDF>')
+            assert call(url, "PUT", body=rdfxml, extra={"Content-Type": "application/rdf+xml"})[0] == 204
+            assert call(url, "GET")[2] == expected
+            jsonld = b'{"@id":"child","urn:p":{"@id":"urn:o"}}'
+            assert call(url, "PUT", body=jsonld, extra={"Content-Type": "application/ld+json"})[0] == 204
+            assert call(url, "GET")[2] == expected
+            multipart = (b'--direct-part\r\nContent-Disposition: form-data; name="rdf"\r\n'
+                         b'Content-Type: text/turtle\r\n\r\n<other> <urn:p> <urn:o> .\r\n--direct-part--\r\n')
+            assert call(url, "POST", body=multipart, extra={
+                "Content-Type": "multipart/form-data; boundary=direct-part"})[0] == 204
+            other = f"<{url}/v1/data/named/other> <urn:p> <urn:o> .\n".encode()
+            assert set(call(url, "GET")[2].splitlines()) == set((expected+other).splitlines())
+        else:
+            assert call(url, "PUT", body=b"<child> <urn:p> <urn:o> .",
+                        extra={"Content-Type": "text/turtle"})[0] == 415
+
+        assert call(url, "DELETE")[0] == 204
+        assert call(url, "GET")[0] == 404 and call(url, "DELETE")[0] == 404
+        assert client.get_graph(url + alt) == one.decode()
+        assert client.get_graph() == ""
+
+    # Use a fresh local credential configuration; a read token cannot
+    # mutate via the direct alias, and graph-scoped modes reject the option.
+    read_token, write_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    auth = directory / "direct-auth.json"
+    fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"version": 1, "tokens": [
+            {"role": "read", "sha256": hashlib.sha256(read_token.encode()).hexdigest()},
+            {"role": "write", "sha256": hashlib.sha256(write_token.encode()).hexdigest()}]}, f)
+    policy = AuthPolicy.load(auth)
+    with serving(binary, dataset, True, dataset=True, dataset_direct_graph_store=True, auth_policy=policy) as url:
+        reader = {"Authorization": f"Bearer {read_token}"}
+        writer = {"Authorization": f"Bearer {write_token}"}
+        assert call(url, "GET")[0] == 401
+        assert call(url, "PUT", body=one, extra=reader)[0] == 403
+        assert call(url, "PUT", body=one, extra=writer)[0] == 201
+        assert call(url, "GET", extra=reader)[2] == one
+        assert call(url, "DELETE", extra=reader)[0] == 403
+        assert call(url, "DELETE", extra=writer)[0] == 204
+    with serving(binary, dataset, False, dataset=True, dataset_direct_graph_store=True) as url:
+        assert call(url, "PUT", body=one)[0] == 403
+    for options in (dict(dataset=False),
+                    dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version="1-2"),
+                    dict(dataset=True, auth_policy=AuthPolicy(3, ()))):
+        try:
+            Endpoint(binary, dataset, dataset_direct_graph_store=True, **options)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("direct Graph Store accepted incompatible data mode")
+    print("Opt-in direct Graph Store maps one canonical URI; CRUD, version, aliases and access checks verified")
+
+
 def slow_request_bodies_do_not_hold_admission(binary, directory):
     from triplebit_http import Client
     dataset = directory / "slow-request-bodies"
@@ -6244,6 +6366,7 @@ if __name__ == "__main__":
         graph_creation_sdk_bad_responses()
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
+        direct_graph_store(args.binary.resolve(), Path(temp))
         slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))
         concurrent_named_graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))

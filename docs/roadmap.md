@@ -209,8 +209,10 @@ or grant access to production systems.
    shared auditing and shared deployment remain open.
 2. **Interchange and integration (P1/P3):** the [bounded multipart merge](http.md#bounded-multipart-graph-store-post)
    covers the eighth pinned indirect Graph Store sequence; [server-generated
-   graph IRIs](http.md) complete the ninth. Direct HTTP graph identification
-   remains outside the current surface.
+   graph IRIs](http.md) complete the ninth. An opt-in [canonical numeric-loopback
+   direct graph route](http.md#opt-in-direct-graph-identification) supports the
+   managed Graph Store methods; arbitrary direct graph names remain outside
+   the current surface.
    Continue client interoperability and add safe opt-in federation only
    for explicitly configured targets, and document or add JS/WASM
    integration as separately tested deliverables. Never enable unrestricted
