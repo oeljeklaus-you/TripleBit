@@ -865,9 +865,12 @@ bin/triplebit dataset-analyze data/managed --graph '<urn:orders>' --expect-versi
 
 The yielding analysis also accepts `--memory-mib N` (before the optional
 timeout). For compacted graphs it streams two ordered disk indexes. With
-live WAL it replays within the selected graph workspace, sorts only effective
-inserts and deletes into two private spilling indexes, merges both directions,
-and spools fixed-size statistics records to learn the live predicate count.
+live WAL it replays within the selected graph workspace, sorts final WAL tags
+into two private spilling indexes and folds them into both base directions
+without a random base probe for each changed triple. When the remaining
+workspace cannot hold the two small initial index maps, it retains the
+net-change probe path to avoid charging cancelled changes. It spools
+fixed-size statistics records to learn the live predicate count.
 It does not checkpoint, change RDF, or materialize the entire graph. The
 statistics sidecar format and publication checks are unchanged. Insufficient
 workspace or scratch space fails before replacing the previous sidecar.

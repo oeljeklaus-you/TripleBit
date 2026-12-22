@@ -129,7 +129,7 @@ struct WalChanges::Tree {
 };
 
 std::size_t WalChanges::size() const { return tree_ ? tree_->count : small_.size(); }
-std::size_t WalChanges::insert_workspace() const { return size() < inline_limit ? 128 : 0; }
+std::size_t WalChanges::insert_workspace() const { return size() < inline_limit ? inline_entry_workspace : 0; }
 
 std::optional<bool> WalChanges::find(const Triple& key) const {
     if (!tree_) {

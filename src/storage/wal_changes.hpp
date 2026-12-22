@@ -30,6 +30,10 @@ public:
 
     std::size_t size() const;
     std::size_t insert_workspace() const;
+    // Upper bound for a new ordered scratch index with this many unique keys.
+    static constexpr std::size_t ordering_workspace(std::size_t entries) {
+        return (entries < inline_limit ? entries : inline_limit) * inline_entry_workspace;
+    }
     std::optional<bool> find(const Triple& key) const;
     // Return the prior tag. An identical tag leaves the value unchanged.
     std::optional<bool> set(const Triple& key, bool inserted);
@@ -37,6 +41,7 @@ public:
 
 private:
     static constexpr std::size_t inline_limit = 64;
+    static constexpr std::size_t inline_entry_workspace = 128;
     Small small_;
     std::shared_ptr<Tree> tree_;
 };

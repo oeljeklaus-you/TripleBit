@@ -6981,6 +6981,70 @@ void disk_statistics_analysis_cancellation(unsigned mode = 0) {
     std::cout << "Disk statistics stream exact bytes and cancel safely with WAL mode " << mode << "\n";
 }
 
+void disk_statistics_final_tags_avoid_base_probes() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "disk-statistics-tags";
+    std::ostringstream initial, additions;
+    for (unsigned i = 0; i < 40; ++i) {
+        initial << "<urn:old:" << i << "> <urn:p> <urn:o> .\n";
+        additions << "<urn:new:" << i << "> <urn:q> <urn:o> .\n";
+    }
+    DatasetStore::create(root, triplebit::Dataset(build(initial.str())));
+    const auto edit = [&](std::string text) {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream update(text);
+        tx.apply_sparql(update);
+        tx.commit();
+    };
+    edit("DELETE DATA { " + initial.str() + " }; INSERT DATA { " + additions.str() + " }");
+    edit("DELETE DATA { " + additions.str() + " }; INSERT DATA { " + initial.str() + " }");
+    const auto eager = DatasetStore::analyze_graph(root, "");
+    require(eager.predicates == 1, "all 80 WAL tags cancel against the base");
+    std::filesystem::path sidecar;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().extension() == ".stats") sidecar = file.path();
+    require(!sidecar.empty(), "eager sidecar exists");
+    const auto prior = read(sidecar);
+    static thread_local unsigned probes;
+    struct Reset {
+        decltype(triplebit::detail::recovery_test_hook) previous;
+        ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+    } reset{triplebit::detail::recovery_test_hook};
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DatasetStatisticsOverlayProbe) ++probes;
+    };
+    probes = 0;
+    const auto direct = DatasetStore::analyze_graph_yielding(root, "", eager.version, 1024 * 1024, {});
+    require(direct && probes == 0 && direct->predicates == 1 && read(sidecar) == prior,
+            "ample workspace merges all final tags without base probes");
+    // Find a workspace that admits replay but not both raw tag maps. Net-zero
+    // tags must still succeed through the former probe path.
+    bool fallback = false;
+    for (std::size_t budget = 65536; budget <= 131072; budget += 1024) {
+        probes = 0;
+        try {
+            const auto result = DatasetStore::analyze_graph_yielding(root, "", eager.version, budget, {});
+            require(result && result->predicates == direct->predicates && read(sidecar) == prior,
+                    "tight workspace must preserve exact sidecar bytes");
+            if (probes != 0) {
+                require(probes == 80, "fallback probes exactly the latest WAL tags");
+                fallback = true;
+                break;
+            }
+        } catch (const std::runtime_error& error) {
+            require(std::string_view(error.what()) ==
+                        "committed WAL exceeds disk query budget; increase the budget or checkpoint",
+                    "only a replay workspace refusal is expected in fallback search");
+            require(read(sidecar) == prior, "workspace refusal leaves statistics untouched");
+        }
+    }
+    require(fallback && DatasetStore::committed_version(root) == eager.version,
+            "net-zero tags retain a successful tighter workspace fallback");
+    std::cout << "WAL statistics folds final tags without base probes, with a tight-workspace fallback\n";
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -7711,6 +7775,7 @@ int main(int argc, char** argv) {
         disk_statistics_analysis_cancellation();
         disk_statistics_analysis_cancellation(1);
         disk_statistics_analysis_cancellation(2);
+        disk_statistics_final_tags_avoid_base_probes();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

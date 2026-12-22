@@ -1188,8 +1188,10 @@ std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const
 std::size_t Snapshot::collect_disk_wal_statistics(const Graph& graph, ScratchFile& spool,
                                                     std::stop_token stop) {
     // The disk cursor appends WAL insertions after the sorted base. Build two
-    // private, spilling indexes of effective changes in base order. Probe the
-    // immutable base to remove cancelled delete/reinsert and insert/delete tags.
+    // private, spilling indexes in base order. When workspace covers both
+    // indexes, fold final WAL tags directly into the merge (including
+    // cancelled delete/reinsert and insert/delete tags). With less spare
+    // workspace probe the base first so net-zero changes consume no entries.
     using Disk = Graph::Disk;
     const auto& disk = *graph.disk_;
     Graph base;
@@ -1198,6 +1200,7 @@ std::size_t Snapshot::collect_disk_wal_statistics(const Graph& graph, ScratchFil
     Graph::Cursor probe;
     WalChanges so, os;
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
+    const bool direct = WalChanges::ordering_workspace(graph.disk_changes_.size()) <= remaining / 2;
     const auto add = [&](WalChanges& order, const Triple& key, bool inserted) {
         const auto bytes = order.insert_workspace();
         if (bytes > remaining) throw std::runtime_error("disk statistics overlay ordering workspace exceeded");
@@ -1209,9 +1212,12 @@ std::size_t Snapshot::collect_disk_wal_statistics(const Graph& graph, ScratchFil
     bool inserted = false;
     while (changes.next(triple, inserted)) {
         check_read_stop(stop);
-        probe.reset(base, triple);
-        Triple found{};
-        if (probe.next(found) == inserted) continue;
+        if (!direct) {
+            observe_recovery_stage(RecoveryStage::DatasetStatisticsOverlayProbe);
+            probe.reset(base, triple);
+            Triple found{};
+            if (probe.next(found) == inserted) continue;
+        }
         add(so, {triple[1], triple[0], triple[2]}, inserted);
         add(os, {triple[1], triple[2], triple[0]}, inserted);
     }
@@ -1285,14 +1291,19 @@ std::size_t Snapshot::collect_disk_wal_statistics(const Graph& graph, ScratchFil
                 return result;
             }
             if (!lane.raw || *lane.change < *lane.raw) {
-                if (!lane.inserted) invalid("disk statistics deletion not found in base");
                 const auto result = lane.change;
+                const bool present = lane.inserted;
+                if (!direct && !present) invalid("disk statistics deletion not found in base");
                 next_change(lane);
-                return result;
+                if (present) return result;
+                continue; // An insertion subsequently deleted, absent in both views.
             }
-            if (lane.inserted) invalid("disk statistics insertion already present in base");
+            const auto result = lane.raw;
+            const bool present = lane.inserted;
+            if (!direct && present) invalid("disk statistics insertion already present in base");
             next_base(lane);
             next_change(lane);
+            if (present) return result; // A deleted and reinserted base row.
         }
         return std::nullopt;
     };
