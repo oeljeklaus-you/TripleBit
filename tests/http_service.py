@@ -3367,6 +3367,69 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def slow_request_bodies_do_not_hold_admission(binary, directory):
+    from triplebit_http import Client
+    dataset = directory / "slow-request-bodies"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=(
+        "INSERT DATA { <urn:initial> <urn:p> <urn:o> . "
+        "GRAPH <urn:slow> { <urn:old> <urn:p> <urn:o> } }"), text=True, check=True)
+    before = (dataset / "HEAD").read_bytes()
+    graph_path = "/v1/data?graph=urn%3Aslow"
+    with serving(binary, dataset, True, dataset=True, timeout_ms=350, workers=2, queue_size=0) as url:
+        port = urlsplit(url).port
+
+        def drip(method, target, media):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            done = Event()
+            started = time.monotonic()
+            conn.putrequest(method, target)
+            conn.putheader("Content-Type", media)
+            conn.putheader("Content-Length", "4096")
+            conn.endheaders()
+            conn.send(b" ")
+            # Each fragment arrives well inside the normal socket's idle
+            # timeout. Only an absolute body deadline frees the admitted slot.
+            def sender():
+                while not done.wait(0.04):
+                    try:
+                        conn.send(b" ")
+                    except OSError:
+                        return
+            thread = Thread(target=sender)
+            thread.start()
+            try:
+                response = conn.getresponse()
+                assert response.status == 504, (method, target, response.status)
+                assert json.loads(response.read())["code"] == "timeout"
+                assert time.monotonic() - started < 2, (method, target)
+            finally:
+                done.set()
+                thread.join(timeout=2)
+                conn.close()
+
+        for method, target, media in (
+            ("POST", "/v1/sparql", "application/sparql-query"),
+            ("POST", "/v1/sparql", "application/sparql-update"),
+            ("POST", "/v1/sparql", "application/x-www-form-urlencoded"),
+            ("POST", "/v1/explain", "application/sparql-query"),
+            ("PUT", graph_path, "application/n-triples"),
+            ("POST", graph_path, "application/n-triples"),
+        ):
+            drip(method, target, media)
+            assert (dataset / "HEAD").read_bytes() == before
+
+        # No blocked writer/reader admission remains after the timeouts.
+        client = Client(url)
+        assert client.get_graph("urn:slow") == "<urn:old> <urn:p> <urn:o> .\n"
+        assert client.get_graph() == "<urn:initial> <urn:p> <urn:o> .\n"
+        client.update("INSERT DATA { <urn:retry> <urn:p> <urn:o> }")
+        assert "<urn:retry>" in client.get_graph()
+    exact = subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True)
+    assert len(exact.splitlines()) == 3 and "<urn:retry>" in exact and "<urn:old>" in exact
+    print("Slow SPARQL/Explain/Graph Store bodies time out before dispatch; admission and exact reopen preserved")
+
+
 def concurrent_named_graph_store(binary, directory):
     """Another process can change a named graph after parsing, before the writer begins."""
     from importlib.util import find_spec
@@ -6181,6 +6244,7 @@ if __name__ == "__main__":
         graph_creation_sdk_bad_responses()
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
+        slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))
         concurrent_named_graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))
         pinned_graph_store(args.binary.resolve(), Path(temp))

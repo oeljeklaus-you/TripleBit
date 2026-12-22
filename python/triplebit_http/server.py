@@ -1435,7 +1435,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, "graph_iri", "graph name must be an absolute IRI")
         return "<" + iri + ">"
 
-    def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None, *, operation="evidence request"):
+    def read_body(self, limit=MAX_REQUEST_BYTES, deadline=None, *, operation="request body"):
         if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length") or []) != 1:
             raise Problem(411, "length_required", "a single Content-Length is required")
         value = self.headers["Content-Length"]
@@ -1444,28 +1444,32 @@ class Handler(BaseHTTPRequestHandler):
                        else f"{operation} exceeds {limit // 1024} KiB")
             raise Problem(413, "request_too_large", message)
         length = int(value)
+        # An idle socket timeout alone is reset by every successful read:
+        # a dripping client could hold both request and write admission forever.
         if deadline is None:
-            body = self.rfile.read(length)
-        else:
-            previous = self.connection.gettimeout()
-            body = bytearray()
-            try:
-                while len(body) < length:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise TimeoutError
-                    self.connection.settimeout(remaining)
-                    chunk = self.rfile.read1(min(65536, length - len(body)))
-                    if not chunk:
-                        break
-                    body.extend(chunk)
-            except TimeoutError:
-                raise Problem(504, "timeout", f"{operation} exceeded its time budget") from None
-            finally:
-                self.connection.settimeout(previous)
+            deadline = time.monotonic() + self.server.timeout_ms / 1000
+        previous = self.connection.gettimeout()
+        body = bytearray()
+        try:
+            while len(body) < length:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                self.connection.settimeout(min(remaining, previous) if previous is not None else remaining)
+                chunk = self.rfile.read1(min(65536, length - len(body)))
+                if not chunk:
+                    break
+                body.extend(chunk)
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+        except TimeoutError:
+            self.close_connection = True
+            raise Problem(504, "timeout", f"{operation} exceeded its time budget") from None
+        finally:
+            self.connection.settimeout(previous)
         if len(body) != length:
             raise Problem(400, "truncated", "incomplete request")
-        return body
+        return bytes(body)
 
     def engine(self, update, body):
         with tempfile.TemporaryFile() as output:
@@ -1527,14 +1531,14 @@ class Handler(BaseHTTPRequestHandler):
         syntax = formats.get(media)
         if syntax is None:
             raise Problem(415, "content_type", "expected an RDF graph media type")
-        deadline = started + self.server.timeout_ms / 1000 if create_only else None
-        body = self.read_body(deadline=deadline, operation="graph creation")
+        deadline = started + self.server.timeout_ms / 1000
+        body = self.read_body(deadline=deadline, operation="graph creation" if create_only else "graph update")
         try:
             body.decode("utf-8")
         except UnicodeDecodeError:
             raise Problem(400, "encoding", "expected UTF-8") from None
         if syntax == "nt":
-            timeout = self.server.timeout_ms / 1000 if deadline is None else deadline - time.monotonic()
+            timeout = deadline - time.monotonic()
             if timeout <= 0:
                 raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
             try:
@@ -1579,7 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
         encoded = update.encode("utf-8")
         if len(encoded) > MAX_REQUEST_BYTES:
             raise Problem(413, "request_too_large", "normalized graph update exceeds 1 MiB")
-        if deadline is not None and deadline <= time.monotonic():
+        if deadline <= time.monotonic():
             raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
         status = self.graph_mutation(graph, b"P" if replace else b"A", encoded, create_only=create_only)
         self.reply(status, None, 0, graph_location=graph[1:-1] if create_only else None,
@@ -2042,7 +2046,7 @@ class Handler(BaseHTTPRequestHandler):
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            body = self.read_body()
+            body = self.read_body(deadline=started + self.server.timeout_ms / 1000, operation="explain request")
             try:
                 body.decode("utf-8")
             except UnicodeDecodeError:
@@ -2076,7 +2080,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
             deadline = started + self.server.timeout_ms / 1000
-            body = self.read_body(EVIDENCE_REQUEST_BYTES, deadline)
+            body = self.read_body(EVIDENCE_REQUEST_BYTES, deadline, operation="evidence request")
             output = self.server.retrieve(body, started, self.headers.get("X-TripleBit-Query-ID"))
             status = 200
             self.reply(status, "application/json", len(output), no_store=True)
@@ -2162,7 +2166,7 @@ class Handler(BaseHTTPRequestHandler):
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            body = self.read_body()
+            body = self.read_body(deadline=started + self.server.timeout_ms / 1000, operation="SPARQL request")
             try:
                 text = body.decode("utf-8")
             except UnicodeDecodeError:

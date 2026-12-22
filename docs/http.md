@@ -208,7 +208,13 @@ remove or replace `HTTP-WRITER` or `WRITERS` while the dataset is in use.
 No format or default behavior changes.
 
 Memory and query time budgets default to 64 MiB and 30 seconds. Request
-bodies are limited to 1 MiB, and response bodies to 16 MiB. The database
+bodies are limited to 1 MiB, and response bodies to 16 MiB. SPARQL POST,
+Explain and Graph Store request bodies use an absolute `--timeout-ms`
+budget from admission in addition to the existing idle timeout. Incomplete
+bodies return 504 `timeout` without dispatching an engine write; admission
+is released and the connection closes. This is a request-body bound, not a
+guarantee covering header arrival, post-dispatch write confirmation or
+total round-trip time. The database
 workspace budget covers engine-managed allocations; result spooling,
 process memory and OS caches are separate. Use this endpoint within a
 trusted local deployment.
