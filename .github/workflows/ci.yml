@@ -252,6 +252,12 @@ jobs:
       - name: Verify real filesystem ENOSPC recovery in an isolated volume
         if: runner.os == 'Linux' && github.event_name == 'push'
         run: sh tests/run_enospc.sh --github-hosted build/triplebit
+      - name: Verify installed HTTP ENOSPC and receipt recovery
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: |
+          base="$RUNNER_TEMP/triplebit-clean-install"
+          sh tests/run_http_enospc.sh --github-hosted \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/python" "$base/service/bin/triplebit-serve"
       - name: Verify checkpoint overlapping reads and writes
         if: runner.os == 'Linux'
         run: |

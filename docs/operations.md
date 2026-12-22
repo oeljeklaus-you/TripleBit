@@ -873,6 +873,28 @@ incomplete generation or destination. After removing the filler, the
 same operations succeed and the complete data and graph names are
 rechecked from new CLI processes. It never fills the workspace disk.
 
+The installed HTTP service has a separate real full-volume check:
+
+```sh
+sh tests/run_http_enospc.sh /path/to/bin/triplebit \
+  /path/to/venv/bin/python /path/to/venv/bin/triplebit-serve
+```
+
+This creates two fresh, private 8 MiB tmpfs instances in turn, with zero
+and one available pages at the start of the fault. A recorded update and
+explicit named Graph Store create, replace and delete requests must return
+an error and leave the committed HEAD, RDF, registered graph names and
+receipt usage unchanged. A previously committed request ID remains
+replayable. Removing the filler allows the same service to accept the
+previously failed recorded request exactly once, followed by successful
+Graph Store operations. A restart verifies the full RDF, graph roster and
+both receipts. The 2026-12-22 isolated Linux run passed both cases using the
+installed bare wheel and native Graph Store transaction-status implementation.
+Generic HTTP 500 errors do not assert a precommit outcome; operators should
+inspect recorded receipts and reconcile the exact write ID and body rather
+than infer the outcome from a transport or storage error.
+
+
 Local Linux requires user mount namespaces. The test also runs on
 GitHub-hosted Linux push builds: elevated privileges are used only to
 create the private mount, then the test and database run as the normal
