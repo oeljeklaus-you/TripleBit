@@ -4849,6 +4849,80 @@ void disk_queries() {
         const auto query = parse(text);
         require(run(disk, query) == run(eager, query), "disk/eager query mismatch");
     }
+    const auto wide_disk = Store::open_disk(path, 1024 * 1024);
+    for (const auto text : {
+        "SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o",
+        "SELECT ?o (COUNT(*) AS ?n) (COUNT(?o) AS ?same) { ?s <urn:p> ?o } GROUP BY ?o HAVING (COUNT(?s) = 9000)",
+        "SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o ORDER BY DESC(?n) LIMIT 1",
+        "SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:missing> ?o } GROUP BY ?o",
+        "SELECT ?s (COUNT(?o) AS ?n) { ?s <urn:p> ?o } GROUP BY ?s ORDER BY DESC(?s) LIMIT 7 OFFSET 1"
+    }) {
+        const auto query = parse(text);
+        require(run(wide_disk, query) == run(eager, query), "bounded disk ID count or fallback differs from eager");
+    }
+    const auto grouped_id_profile = wide_disk.profile(
+        parse("SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o"), [](const auto&) {});
+    require(grouped_id_profile.algebra.aggregate_input_rows == 9000 &&
+        grouped_id_profile.algebra.aggregate_groups == 1 && grouped_id_profile.algebra.group_spill_runs == 0 &&
+        std::find(grouped_id_profile.plan.operators.begin(), grouped_id_profile.plan.operators.end(),
+            "bounded-group-id-count") != grouped_id_profile.plan.operators.end(),
+        "bounded disk ID count avoids intermediate binding spills");
+    const auto grouped_fallback = wide_disk.profile(
+        parse("SELECT ?s (COUNT(?o) AS ?n) { ?s <urn:p> ?o } GROUP BY ?s"), [](const auto&) {});
+    require(grouped_fallback.algebra.aggregate_input_rows == 9000 &&
+        grouped_fallback.algebra.aggregate_groups == 9000 && grouped_fallback.output_rows == 9000,
+        "bounded ID count replays high-cardinality groups without loss");
+    // Both cursor directions must include WAL insertions and tombstones, and
+    // materialize RDF terms (not IDs) in the existing encoded group-key order.
+    {
+        using triplebit::Dataset;
+        using triplebit::DatasetStore;
+        const auto root = temp.path / "grouped-managed";
+        constexpr std::size_t workspace = 1024 * 1024;
+        const std::string base = "<urn:a> <urn:p> <urn:x> .\n<urn:b> <urn:p> <urn:x> .\n"
+                                 "<urn:c> <urn:p> \"x\"@en .\n<urn:a> <urn:p> \"x\" .\n";
+        const std::string new_rows = "<urn:b> <urn:p> <urn:x> .\n<urn:c> <urn:p> \"x\"@en .\n"
+                                     "<urn:a> <urn:p> \"x\" .\n<urn:b> <urn:p> \"x\" .\n"
+                                     "<urn:d> <urn:p> <urn:new> .\n";
+        DatasetStore::create(root, Dataset(build(base)));
+        const auto before = DatasetStore::open_disk(root, workspace);
+        auto tx = DatasetStore::begin_graph_edits(root, workspace);
+        std::istringstream remove("<urn:a> <urn:p> <urn:x> .\n");
+        std::istringstream insert("<urn:b> <urn:p> \"x\" .\n<urn:d> <urn:p> <urn:new> .\n");
+        tx.apply("", remove, Store::Edit::Delete);
+        tx.apply("", insert, Store::Edit::Insert);
+        const auto delta = tx.commit();
+        require(delta.deleted == 1 && delta.inserted == 2, "group WAL fixture edits committed");
+        const auto changed = DatasetStore::open_disk(root, workspace);
+        for (const auto query_text : {
+            "SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o",
+            "SELECT ?s (COUNT(?o) AS ?n) { ?s <urn:p> ?o } GROUP BY ?s",
+            "SELECT ?o (COUNT(?missing) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o",
+            "SELECT ?o (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o",
+            "SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o FILTER(isIRI(?o)) } GROUP BY ?o",
+            "SELECT ?o (COUNT(* ) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o ORDER BY DESC(?n) OFFSET 1 LIMIT 2"
+        }) {
+            const auto query = parse(query_text);
+            const auto ordered = [&](const Dataset& dataset) {
+                Rows rows;
+                dataset.select(query, [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+                return rows;
+            };
+            require(ordered(before) == ordered(Dataset(build(base))) &&
+                    ordered(changed) == ordered(Dataset(build(new_rows))),
+                    "disk group IDs preserve exact pinned WAL and eager ordering");
+        }
+        std::stop_source stop;
+        stop.request_stop();
+        bool cancelled = false, emitted = false;
+        try {
+            changed.select(parse("SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o"),
+                           [&](const auto&) { emitted = true; }, 1, stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && !emitted, "cancelled ID group scan emits nothing");
+    }
     const auto point = parse("SELECT ?o { <http://example.org/node/17> <urn:p> ?o }");
     const auto profile = disk.profile(point, [](const auto&) {}, 8);
     require(profile.workers == 1 && profile.output_rows == 1 &&

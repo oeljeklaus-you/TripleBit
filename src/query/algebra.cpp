@@ -1892,10 +1892,30 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
         }
     }
     const auto count_scan = spillable || source.correlation ? std::nullopt : plan_count_scan(graph, root, query, workers);
+    // A single mandatory fixed-predicate triple binds both endpoints in
+    // every solution. For non-distinct counts of either endpoint (or *),
+    // aggregate exact dictionary IDs before materializing group terms.
+    const auto id_group_candidate = [&] {
+        if (!graph.on_disk() || parent_memory || source.correlation || !source.scope.empty() ||
+            limit < 256 * 1024 || query.group_by.size() != 1 || !query.group_expressions.empty() ||
+            query.aggregates.empty() || root.steps.size() != 1 || !root.filters.empty() ||
+            root.has_anonymous) return false;
+        const auto& step = root.steps.front();
+        const auto& [s, p, o] = step.pattern;
+        if (step.kind != Query::Step::Kind::Triple || step.has_path() ||
+            p.variable || !s.variable || !o.variable || s.text == o.text ||
+            (query.group_by.front() != s.text && query.group_by.front() != o.text)) return false;
+        return std::all_of(query.aggregates.begin(), query.aggregates.end(), [&](const auto& spec) {
+            return spec.kind == Query::Aggregate::Kind::Count && !spec.distinct &&
+                (spec.star || (spec.expression.op == Op::Term && spec.expression.term.variable &&
+                    (spec.expression.term.text == s.text || spec.expression.term.text == o.text)));
+        });
+    }();
     if (plan) {
         plan->strategy = QueryPlan::Strategy::Algebra;
         plan->workers = count_scan ? count_scan->workers : 1;
         if (count_scan) plan->operators.emplace_back("count-id-scan");
+        if (id_group_candidate) plan->operators.emplace_back("bounded-group-id-count");
         if (!skip_solutions) {
             if (const auto probe = filter_probe(source.graph, root))
                 plan->operators.emplace_back("filter-index-probe ?" + std::string(probe->variable));
@@ -2318,7 +2338,63 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 return consume(extended);
             });
         };
-        if (count_scan) {
+        // Keep a small bounded ID table; if cardinality or lexical keys
+        // exceed its allowance, discard the trial before producing any rows
+        // and replay the original spillable grouping path. No result is
+        // emitted until the complete scan and key materialization succeed.
+        Budget id_group_memory(id_group_candidate ? std::min<std::size_t>(limit / 8, 64 * 1024) : 0,
+                               nullptr, &memory);
+        std::pmr::map<Text, std::uint64_t> id_groups(&id_group_memory);
+        std::uint64_t id_rows = 0;
+        bool id_group_complete = false;
+        if (id_group_candidate) {
+            auto work = clock.measure(Phase::Group);
+            try {
+                const auto& [s, p, o] = root.steps.front().pattern;
+                const auto predicate = graph.lookup(p.text);
+                if (predicate) {
+                    std::pmr::map<Id, std::uint64_t> counts(&id_group_memory);
+                    Graph::Cursor cursor;
+                    const bool group_object = query.group_by.front() == o.text;
+                    cursor.reset(graph, {0, predicate, 0}, group_object, stats ? &stats->scans : nullptr);
+                    Triple triple;
+                    while (cursor.next(triple)) {
+                        evaluator.check();
+                        ++counts[triple[group_object ? 2 : 0]];
+                        ++id_rows;
+                    }
+                    while (!counts.empty()) {
+                        evaluator.check();
+                        auto count = counts.extract(counts.begin());
+                        Text term(&id_group_memory), key(&id_group_memory);
+                        graph.read_term(count.key(), term);
+                        key_part(key, term);
+                        id_groups[std::move(key)] += count.mapped();
+                    }
+                }
+                id_group_complete = true;
+            } catch (const BudgetExceeded&) {
+                id_groups.clear();
+            }
+        }
+        if (id_group_complete) {
+            if (stats) {
+                stats->aggregate_input_rows = id_rows;
+                stats->aggregate_groups = id_groups.size();
+            }
+            while (!id_groups.empty()) {
+                evaluator.check();
+                auto node = id_groups.extract(id_groups.begin());
+                AggregateGroup group(&memory, query.aggregates);
+                std::string_view key = node.key();
+                group.values.try_emplace(query.group_by.front(), next_part(key));
+                for (auto& accumulator : group.accumulators) accumulator.add_count(node.mapped());
+                if (emit_group(group)) {
+                    finish_graph();
+                    return;
+                }
+            }
+        } else if (count_scan) {
             auto work = clock.measure(Phase::Aggregate);
             const auto result = run_count_scan(graph, *count_scan, profile, stop);
             if (stats) {
