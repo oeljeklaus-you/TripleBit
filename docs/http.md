@@ -25,7 +25,33 @@ are validated before a graph change is submitted. Invalid documents return
 HEAD returns GET's negotiated headers without a body. Each read resolves
 the graph name and exports only that graph from one catalog snapshot.
 A registered empty graph returns 200; a missing named graph returns 404.
-Direct graph URLs and server-assigned graph IRIs are not supported.
+A POST to exactly `/v1/data` (no query string) instead creates a new
+named graph and returns HTTP 201 with an absolute `urn:uuid:...`
+identifier in the `Location` header and an empty response body. Use
+that identifier as the raw graph name in `GET /v1/data?graph=<encoded-IRI>`
+or `client.get_graph(iri)`; it is not a URL for the server to fetch.
+For example:
+
+```sh
+curl -i -X POST http://127.0.0.1:7878/v1/data \
+  -H 'Content-Type: application/n-triples' \
+  --data-binary '<urn:a> <urn:p> "hello" .'
+# Copy the returned Location IRI into the graph parameter.
+curl -G http://127.0.0.1:7878/v1/data \
+  --data-urlencode 'graph=urn:uuid:REPLACE-WITH-RETURNED-IDENTIFIER'
+```
+
+The generated name and document are created in one strict native
+transaction. A collision returns 409 (`graph_exists`) without modifying
+the existing graph; invalid input is rejected before submission. An
+empty RDF document may create a registered empty graph. Creation uses
+the same write admission, authentication, content and size restrictions
+as other managed graph mutations, and does not grant scoped or read-only
+credentials any new permission. The literal target is required: malformed,
+empty or repeated explicit selectors are not requests to create a graph.
+No direct graph URLs are exposed. A missing response after a write may
+mean the graph was committed; retrying the POST can create another graph.
+There is no write receipt or idempotency key for this operation.
 
 For a managed graph read reviewed against a specific catalog, send the
 version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or
@@ -57,7 +83,8 @@ graph-export-only profile for its fixed download route.
 ### Bounded multipart Graph Store POST
 
 Starting in v0.7.0, the service accepts a flat `multipart/form-data` POST to one
-explicit graph target when the RDF extra is installed. Parts must declare
+explicit graph target (or a new graph via selector-free POST) when the RDF
+extra is installed. Parts must declare
 UTF-8 Turtle or N-Triples. Filenames are ignored, and nested parts, content
 or transfer encodings, multipart PUT, and dataset documents are not
 supported. The request is limited to 64 KiB, eight parts and 2 KiB of headers

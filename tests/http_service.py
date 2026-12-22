@@ -2640,6 +2640,206 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def generated_graph_store(binary, directory):
+    """Generated locations are identifiers, and CREATE + upload is atomic."""
+    from importlib.util import find_spec
+    from uuid import UUID
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint, Problem, MAX_REQUEST_BYTES
+
+    db = directory / "generated-graphs"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    head = db / "HEAD"
+    payload = b'_:person <urn:p> "value" .'
+    known = {}
+    available = find_spec("rdflib") is not None
+
+    def request(url, status, *, target="/v1/data", method="POST", body=payload,
+                media="application/n-triples", code=None, extra=None, generated=False):
+        headers = {"Content-Type": media, **(extra or {})}
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        try:
+            conn.request(method, target, body=body, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            assert response.status == status, (target, response.status, status, data[:300])
+            locations = response.headers.get_all("Location") or []
+            if generated:
+                assert status == 201 and len(locations) == 1 and not data
+                location = locations[0]
+                assert location.startswith("urn:uuid:") and UUID(location[9:]).version == 4
+                assert location == "urn:uuid:" + str(UUID(location[9:]))
+                assert response.headers["Cache-Control"] == "no-store"
+                assert response.headers["Content-Length"] == "0"
+                return location
+            assert not locations, locations
+            if code:
+                assert json.loads(data)["code"] == code, data
+            return data
+        finally:
+            conn.close()
+
+    boundary = "generated-graph-proof"
+    multipart_media = "multipart/form-data; boundary=" + boundary
+    def multipart(parts):
+        return b"".join(
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=graph\r\n"
+             f"Content-Type: {media}\r\n\r\n").encode() + body + b"\r\n"
+            for media, body in parts
+        ) + f"--{boundary}--\r\n".encode()
+
+    multi = multipart([("application/n-triples", b'_:same <urn:p> "one" .'),
+                       ("text/turtle", b'_:same <urn:p> "two" .')])
+    documents = [("application/n-triples", payload),
+                 ("text/turtle", b'@prefix e: <urn:e:> . e:s e:p "turtle" .'),
+                 ("application/rdf+xml", b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:p="urn:x:"><rdf:Description rdf:about="urn:x:s"><p:p>xml</p:p></rdf:Description></rdf:RDF>'),
+                 ("application/ld+json", b'{"@id":"urn:x:s","urn:x:p":"json"}'),
+                 (multipart_media, multi)]
+    with serving(binary, db, True, dataset=True, dataset_disk_reads=True,
+                 dataset_bounded_data_writes=True, workers=4) as url:
+        client = Client(url)
+        client.update('INSERT DATA { <urn:seed> <urn:p> "default" . }')
+        default = client.get_graph()
+        one = request(url, 201, generated=True)
+        two = request(url, 201, generated=True)
+        assert one != two
+        for iri in (one, two):
+            known[iri] = client.get_graph(iri)
+            assert known[iri].startswith("_:") and known[iri].endswith(' <urn:p> "value" .\n')
+        assert client.query(f'ASK {{ GRAPH <{one}> {{ ?b <urn:p> "value" }} GRAPH <{two}> {{ ?b <urn:p> "value" }} }}') is False
+        empty = request(url, 201, body=b"", generated=True)
+        known[empty] = client.get_graph(empty)
+        assert known[empty] == ""
+        if available:
+            for media, doc in documents[1:]:
+                iri = request(url, 201, media=media, body=doc, generated=True)
+                known[iri] = client.get_graph(iri)
+            from rdflib import Graph, Literal, URIRef
+            merged = Graph().parse(data=known[iri], format="nt")
+            first, = merged.subjects(URIRef("urn:p"), Literal("one"))
+            second, = merged.subjects(URIRef("urn:p"), Literal("two"))
+            assert first != second and len(merged) == 2
+        else:
+            before = head.read_bytes()
+            request(url, 415, media="text/turtle", body=b"<urn:s> <urn:p> <urn:o> .", code="rdf_dependency")
+            request(url, 415, media=multipart_media, body=multi, code="rdf_dependency")
+            assert head.read_bytes() == before
+
+        # A generated-name collision is a strict CREATE failure inside the
+        # same native transaction, across all available parsing paths.
+        before = head.read_bytes()
+        with patch("triplebit_http.server.uuid4", return_value=UUID(one[9:])):
+            for media, doc in (documents if available else documents[:1]):
+                failure = request(url, 409, body=doc, media=media, code="graph_exists")
+                assert json.loads(failure)["write_outcome"] == "not_committed"
+                assert head.read_bytes() == before and client.get_graph(one) == known[one]
+
+        for target in ("/v1/data?", "/v1/data?graph=", "/v1/data?graph=urn:a&graph=urn:b",
+                       "/v1/data?default&graph=urn:a", "/v1/data?other=x", url + "/v1/data",
+                       "//v1/data"):
+            request(url, 400, target=target, code="graph_target")
+        for method in ("GET", "HEAD", "PUT", "DELETE"):
+            request(url, 400, method=method, body=None if method in ("GET", "HEAD", "DELETE") else payload,
+                    code="graph_target" if method != "HEAD" else None)
+        request(url, 400, body=b'<urn:first> <urn:p> <urn:o> .\n<urn:incomplete> <urn:p>', code="invalid_rdf")
+        request(url, 400, body=b"\xff", code="encoding")
+        request(url, 415, media="text/plain", code="content_type")
+        request(url, 415, media="application/n-triples; charset=iso-8859-1", code="content_type")
+        request(url, 415, extra={"Content-Encoding": "gzip"}, code="content_type")
+        request(url, 413, body=b"", extra={"Content-Length": str(MAX_REQUEST_BYTES + 1)}, code="request_too_large")
+        # The source document fits, but strict CREATE plus the normalized
+        # INSERT must also fit before submission.
+        prefix, suffix = b'<urn:s> <urn:p> "', b'" .\n'
+        fits = prefix + b"x" * (MAX_REQUEST_BYTES - len(prefix) - len(suffix)) + suffix
+        request(url, 413, body=fits, code="request_too_large")
+        request(url, 403, extra={"Host": "untrusted.invalid"}, code="host")
+        request(url, 403, extra={"Origin": "https://untrusted.invalid"}, code="origin")
+        version = client.list_graphs().version
+        request(url, 400, extra={"X-TripleBit-Expect-Version": version}, code="graph_version")
+        request(url, 400, extra={"X-TripleBit-Write-ID": "a" * 32}, code="write_request_id")
+        if available:
+            request(url, 400, media="text/turtle", body=b"<urn:s> <urn:p>", code="invalid_rdf")
+            request(url, 400, media="application/ld+json", body=b'{"@context":"file:///missing"}', code="invalid_rdf")
+            request(url, 400, media=multipart_media,
+                    body=multipart([("application/n-triples", payload), ("text/turtle", b"<urn:s> <urn:p>")]),
+                    code="invalid_rdf")
+        assert head.read_bytes() == before
+
+        # A dispatched failure must not be turned into a successful 201 or
+        # emit a Location header. Actual native conflict was tested above.
+        with patch.object(Endpoint, "execute", side_effect=Problem(503, "engine_unavailable", "test fault")):
+            request(url, 503, code="engine_unavailable")
+        assert head.read_bytes() == before
+
+        def create(index):
+            data = f'<urn:c{index}> <urn:p> "concurrent" .\n'
+            return request(url, 201, body=data.encode(), generated=True), data
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for iri, data in pool.map(create, range(4)):
+                assert iri not in known
+                known[iri] = data
+                assert client.get_graph(iri) == data
+        assert client.get_graph() == default
+        assert set(client.list_graphs().graphs) == {None, *known}
+        version = client.list_graphs().version
+
+    before = head.read_bytes()
+    # The persisted catalog and all graph contents survive a service reopen.
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        assert set(client.list_graphs().graphs) == {None, *known}
+        for iri, value in known.items():
+            assert client.get_graph(iri) == value
+        assert client.get_graph() == default
+        request(url, 403, code="read_only")
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        request(url, 404, code="not_found")
+    assert head.read_bytes() == before
+
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "operator", "write")}
+    auth = directory / "generated-auth.json"
+    auth.touch(mode=0o600)
+    auth.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()]}), encoding="utf-8")
+    with serving(binary, db, True, dataset=True, auth_policy=AuthPolicy.load(auth)) as url:
+        request(url, 401, code="unauthenticated")
+        for role in ("read", "operator"):
+            request(url, 403, code="forbidden", extra={"Authorization": "Bearer " + tokens[role]})
+        assert head.read_bytes() == before
+        iri = request(url, 201, generated=True, extra={"Authorization": "Bearer " + tokens["write"]})
+        assert Client(url, token=tokens["read"]).get_graph(iri).endswith(' <urn:p> "value" .\n')
+
+    before = head.read_bytes()
+    # Timeout while reading a partial request or parsing before submission.
+    with serving(binary, db, True, dataset=True, timeout_ms=250) as url:
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            conn.putrequest("POST", "/v1/data")
+            conn.putheader("Content-Type", "application/n-triples")
+            conn.putheader("Content-Length", "50")
+            conn.endheaders(b"<")
+            response = conn.getresponse()
+            assert response.status == 504 and json.loads(response.read())["code"] == "timeout"
+            assert not response.headers.get_all("Location")
+        finally:
+            conn.close()
+        run = subprocess.run
+        def slow(args, **kwargs):
+            if len(args) > 1 and args[1] == "protocol-normalize-nt":
+                return run([sys.executable, "-I", "-c", "import time; time.sleep(5)"], **kwargs)
+            return run(args, **kwargs)
+        with patch("triplebit_http.server.subprocess.run", side_effect=slow):
+            request(url, 504, code="timeout")
+    assert head.read_bytes() == before
+    standalone = directory / "generated-standalone.tb"
+    subprocess.run([binary, "build", "-", standalone], input=b"", check=True)
+    with serving(binary, standalone, True) as url:
+        request(url, 404, code="not_found")
+    print("Generated Graph Store locations: strict atomic CREATE, unique concurrent names, parser and auth failures, reopen and timeout passed")
+
+
 def api_authentication(binary, directory):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -3896,6 +4096,7 @@ def graph_store_multipart(binary, directory):
                 binary, db, version == 5, dataset=True,
                 auth_policy=policy(version, (key,)), auth_audit=log) as url:
             send(url, 403, key, code="forbidden")
+            send(url, 403, key, target="/v1/data", code="forbidden")
     assert head.read_bytes() == before
 
     audit_path = work / "authorization.jsonl"
@@ -3904,7 +4105,7 @@ def graph_store_multipart(binary, directory):
         send(url, 401, None, code="unauthenticated")
         send(url, 403, "read", code="forbidden")
         send(url, 415, method="PUT", code="content_type")
-        send(url, 400, target="/v1/data", code="graph_target")
+        send(url, 400, target="/v1/data?graph=", code="graph_target")
         send(url, 415, extra={"Content-Encoding": "gzip"}, code="content_type")
         send(url, 413, body=b" " * (multipart_graph.MAX_BODY + 1), code="request_too_large")
         available = find_spec("rdflib") is not None
@@ -5114,6 +5315,7 @@ if __name__ == "__main__":
         neighborhood_sdk_bad_responses()
         graph_store_sdk_bad_responses()
         graph_store(args.binary.resolve(), Path(temp))
+        generated_graph_store(args.binary.resolve(), Path(temp))
         pinned_graph_store(args.binary.resolve(), Path(temp))
         graph_store_multipart(args.binary.resolve(), Path(temp))
     print("HTTP API and SDK passed")

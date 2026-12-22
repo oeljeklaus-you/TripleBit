@@ -67,6 +67,10 @@ def engine_problem(message, *, managed_update=False):
             "dataset transaction conflict: dataset identity changed after begin",
     ) or message.startswith("dataset transaction conflict: edited graph changed after begin: ")):
         return Problem(409, "conflict", "snapshot changed during update", write_outcome="not_committed")
+    if managed_update and message.startswith("dataset graph already exists: "):
+        # Strict CREATE is evaluated inside the managed transaction. Never
+        # retry it as CREATE SILENT or append to the conflicting graph.
+        return Problem(409, "graph_exists", "named graph already exists", write_outcome="not_committed")
     if "transaction conflict" in message:
         return Problem(409, "conflict", "snapshot changed during update")
     if message == "managed write admission timed out before transaction":
@@ -1276,7 +1280,7 @@ class Handler(BaseHTTPRequestHandler):
             super().log_error(format, *args)
 
     def reply(self, status, media, length, *, no_store=False, retry_after=None, workbench=False, backend=None,
-              graph_version=None):
+              graph_version=None, graph_location=None):
         self.send_response(status)
         # This handler serves one request per connection. Tell pooled HTTP/1.1
         # clients not to reuse the socket while the HTTP/1.0 handler closes it.
@@ -1294,6 +1298,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-TripleBit-Exploration-Backend", backend)
         if graph_version is not None:
             self.send_header(GRAPH_STORE_RESPONSE_VERSION, graph_version)
+        if graph_location is not None:
+            self.send_header("Location", graph_location)
         if workbench:
             self.send_header("Content-Security-Policy", WORKBENCH_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -1408,23 +1414,33 @@ class Handler(BaseHTTPRequestHandler):
         if not head_only:
             self.wfile.write(body)
 
-    def graph_write(self, graph, replace):
+    def graph_write(self, graph, replace, *, create_only=False, started=None):
+        if create_only and (len(self.headers.get_all("Content-Type") or []) != 1
+                            or self.headers.get_all("Content-Encoding")
+                            or self.headers.get_content_charset() not in (None, "utf-8", "utf8")):
+            raise Problem(415, "content_type", "expected unencoded UTF-8 RDF graph media type")
         media = self.headers.get_content_type()
         formats = {"application/n-triples": "nt", "text/turtle": "turtle",
                    "application/rdf+xml": "xml", "application/ld+json": "json-ld"}
         syntax = formats.get(media)
         if syntax is None:
             raise Problem(415, "content_type", "expected an RDF graph media type")
-        body = self.read_body()
+        deadline = started + self.server.timeout_ms / 1000 if create_only else None
+        body = self.read_body(deadline=deadline, operation="graph creation")
         try:
             body.decode("utf-8")
         except UnicodeDecodeError:
             raise Problem(400, "encoding", "expected UTF-8") from None
-        existed = self.graph_exists(graph)
+        # The generated identifier must be created strictly by the same
+        # native transaction that inserts its content, never by preflight.
+        existed = not create_only and self.graph_exists(graph)
         if syntax == "nt":
+            timeout = self.server.timeout_ms / 1000 if deadline is None else deadline - time.monotonic()
+            if timeout <= 0:
+                raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
             try:
                 normalized = subprocess.run([self.server.binary, "protocol-normalize-nt"], input=body,
-                                            capture_output=True, timeout=self.server.timeout_ms / 1000)
+                                            capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget") from None
             except OSError:
@@ -1441,7 +1457,8 @@ class Handler(BaseHTTPRequestHandler):
                 if replace:
                     operations.append("CLEAR DEFAULT;")
             else:
-                operations.append(f"CREATE SILENT GRAPH {graph};")
+                create = "CREATE" if create_only else "CREATE SILENT"
+                operations.append(f"{create} GRAPH {graph};")
                 if replace:
                     operations.append(f"CLEAR GRAPH {graph};")
             operations.append("INSERT DATA {\n" + prefix + normalized.stdout.decode("utf-8") + suffix + "}")
@@ -1456,17 +1473,22 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 parsed = parse_document(BytesIO(body), syntax, "http://localhost/v1/data")
                 request = StringIO()
-                write_graph_update(parsed, request, graph, replace)
+                write_graph_update(parsed, request, graph, replace, create_only=create_only)
                 update = request.getvalue()
             except Exception as error:
                 raise Problem(400, "invalid_rdf", str(error)) from None
         encoded = update.encode("utf-8")
         if len(encoded) > MAX_REQUEST_BYTES:
             raise Problem(413, "request_too_large", "normalized graph update exceeds 1 MiB")
+        if deadline is not None and deadline <= time.monotonic():
+            raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
         self.engine(True, encoded)
-        self.reply(204 if existed else 201, None, 0)
+        status = 204 if existed else 201
+        self.reply(status, None, 0, graph_location=graph[1:-1] if create_only else None,
+                   no_store=create_only)
+        return status
 
-    def graph_write_multipart(self, graph, existed, started):
+    def graph_write_multipart(self, graph, existed, started, *, create_only=False):
         fields = self.headers.get_all("Content-Type") or []
         if len(fields) != 1 or self.headers.get_all("Content-Encoding"):
             raise Problem(415, "content_type", "expected unencoded multipart RDF")
@@ -1481,6 +1503,8 @@ class Handler(BaseHTTPRequestHandler):
                    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
                    "from triplebit_http.multipart_graph import main; raise SystemExit(main())",
                    str(Path(__file__).resolve().parents[1]), fields[0], graph or ""]
+        if create_only:
+            command.append("--create-only")
         try:
             worker = subprocess.run(command, input=body, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, timeout=budget)
@@ -1501,7 +1525,10 @@ class Handler(BaseHTTPRequestHandler):
         if deadline <= time.monotonic():
             raise Problem(504, "timeout", "multipart graph parsing exceeded its time budget")
         self.engine(True, worker.stdout)
-        self.reply(204 if existed else 201, None, 0)
+        status = 204 if existed else 201
+        self.reply(status, None, 0, graph_location=graph[1:-1] if create_only else None,
+                   no_store=create_only)
+        return status
 
     def graph_delete(self, graph):
         if graph is None:
@@ -1529,7 +1556,14 @@ class Handler(BaseHTTPRequestHandler):
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            graph = self.graph_target()
+            # Only the literal, selector-free POST creates an assigned
+            # name. /v1/data?, an empty graph=, duplicated parameters,
+            # normalized/absolute-form aliases and every other method
+            # still take the ordinary strict selector validation.
+            create_only = (action == "post" and self.server.dataset
+                           and self.path == "/v1/data"
+                           and self.requestline.split()[1] == "/v1/data")
+            graph = f"<urn:uuid:{uuid4()}>" if create_only else self.graph_target()
             if action in ("get", "head"):
                 self.graph_get(graph, head_only=action == "head", version=versions[0] if versions else None,
                                started=started)
@@ -1538,12 +1572,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.graph_delete(graph)
                 status = 204
             else:
-                existed = self.graph_exists(graph)
                 if action == "post" and self.headers.get_content_type() == "multipart/form-data":
-                    self.graph_write_multipart(graph, existed, started)
+                    existed = not create_only and self.graph_exists(graph)
+                    status = self.graph_write_multipart(graph, existed, started, create_only=create_only)
                 else:
-                    self.graph_write(graph, action == "put")
-                status = 204 if existed else 201
+                    status = self.graph_write(graph, action == "put", create_only=create_only, started=started)
         except Problem as error:
             status = error.status
             self.problem(error, no_store=bool(versions))

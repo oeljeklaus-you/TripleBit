@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 from urllib.error import HTTPError
+from urllib.parse import quote
+from uuid import UUID
 from urllib.request import Request, urlopen
 
 from rdflib import Graph, Namespace, RDF
@@ -18,9 +20,6 @@ MF = Namespace("http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#")
 HT = Namespace("http://www.w3.org/2011/http#")
 CNT = Namespace("http://www.w3.org/2011/content#")
 STATUS = {"OK": 200, "Created": 201, "Accepted": 202, "NoContent": 204, "NotFound": 404}
-EXCLUDED = {
-    "post_get_new_graph": "POST to an unnamed target does not allocate a graph IRI",
-}
 
 
 def headers(fixture, node):
@@ -34,10 +33,14 @@ def request_sequence(fixture, entry, endpoint):
     connection = fixture.value(entry, MF.action, any=False)
     requests = fixture.value(connection, HT.requests, any=False)
     count = 0
+    location = None
     for request in fixture.items(requests):
         path = str(fixture.value(request, HT.absolutePath, any=False))
-        assert path.startswith("/gsp?") and "$LOCATION$" not in path, path
         method = str(fixture.value(request, HT.methodName, any=False))
+        assert path.startswith("/gsp?") or (path == "/gsp" and method == "POST"), path
+        if "$LOCATION$" in path:
+            assert location is not None and path == "/gsp?graph=$LOCATION$"
+            path = path.replace("$LOCATION$", quote(location, safe=""))
         body = fixture.value(request, HT.body, any=False)
         text = fixture.value(body, CNT.chars, any=False) if body is not None else None
         expected = fixture.value(request, HT.resp, any=False)
@@ -53,6 +56,14 @@ def request_sequence(fixture, entry, endpoint):
             assert response.status in statuses, (str(entry), method, path, response.status, statuses, payload[:300])
             if method == "HEAD":
                 assert not payload, str(entry)
+            expected_location = fixture.value(expected, MF.expectedLocation, any=False)
+            if expected_location is not None:
+                assert str(expected_location) == "$LOCATION$" and response.status == 201
+                locations = response.headers.get_all("Location") or []
+                assert len(locations) == 1 and locations[0].startswith("urn:uuid:")
+                location = locations[0]
+                ident = UUID(location.removeprefix("urn:uuid:"))
+                assert ident.version == 4 and location == "urn:uuid:" + str(ident)
             for name, wanted in headers(fixture, expected).items():
                 if name == "content-type":
                     assert response.headers.get_content_type() == wanted.partition(";")[0], str(entry)
@@ -76,20 +87,16 @@ def check(binary, manifest):
     entries = list(graph.items(graph.value(root, MF.entries, any=False)))
     assert len(entries) == 9
     with tempfile.TemporaryDirectory() as tmp:
-        requests, passed, excluded = 0, 0, set()
+        requests, passed = 0, 0
         for entry in entries:
             name = str(entry).rsplit("#", 1)[1]
-            if name in EXCLUDED:
-                print(f"{name}: excluded: {EXCLUDED[name]}")
-                excluded.add(name)
-                continue
             db = Path(tmp) / name
             subprocess.run([binary, "dataset-create", db], check=True, timeout=30)
             with serving(binary, db, True, dataset=True) as endpoint:
                 requests += request_sequence(graph, entry, endpoint)
             print(f"{name}: passed")
             passed += 1
-        assert excluded == set(EXCLUDED) and passed == 8
+        assert passed == len(entries) == 9
         print(f"{passed} Graph Store sequences passed across {requests} requests")
 
 

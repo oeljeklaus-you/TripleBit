@@ -137,15 +137,18 @@ def write_update(default, target):
     target.write("}\n")
 
 
-def write_graph_update(graph, target, graph_name, replace):
-    """Write one atomic graph replacement or append as SPARQL Update."""
+def write_graph_update(graph, target, graph_name, replace, *, create_only=False):
+    """Write one atomic graph creation, replacement or append as SPARQL Update."""
+    if create_only and (graph_name is None or replace):
+        raise ValueError("strict creation requires a new named graph")
     term = _term_writer()
     if graph_name is None:
         if replace:
             target.write("CLEAR DEFAULT;\n")
         prefix = suffix = ""
     else:
-        target.write(f"CREATE SILENT GRAPH {graph_name};\n")
+        create = "CREATE" if create_only else "CREATE SILENT"
+        target.write(f"{create} GRAPH {graph_name};\n")
         if replace:
             target.write(f"CLEAR GRAPH {graph_name};\n")
         prefix, suffix = f"GRAPH {graph_name} {{\n", "}\n"

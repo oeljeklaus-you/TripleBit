@@ -84,7 +84,7 @@ def _documents(content_type, body):
     raise ValueError
 
 
-def normalize(content_type, body, destination):
+def normalize(content_type, body, destination, *, create_only=False):
     import rdflib
     from rdflib import BNode, Graph, Literal, URIRef
 
@@ -144,7 +144,7 @@ def normalize(content_type, body, destination):
         for subject, predicate, obj in graph:
             union.add((scope(subject), predicate, scope(obj)))
     output = Output()
-    write_graph_update(union, output, destination, False)
+    write_graph_update(union, output, destination, False, create_only=create_only)
     return output.data
 
 
@@ -152,8 +152,11 @@ def main():
     # Called only by the HTTP process with its already validated graph target.
     # Paths, filenames and external RDF sources are not accepted by this worker.
     try:
-        media, destination = sys.argv[1:]
-        result = normalize(media, sys.stdin.buffer.read(MAX_BODY + 1), destination or None)
+        media, destination, *options = sys.argv[1:]
+        if options not in ([], ["--create-only"]):
+            raise ValueError
+        result = normalize(media, sys.stdin.buffer.read(MAX_BODY + 1), destination or None,
+                           create_only=bool(options))
     except ImportError:
         return RDF_EXTRA_REQUIRED
     except Unsupported:
