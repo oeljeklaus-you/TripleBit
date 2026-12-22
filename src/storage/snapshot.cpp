@@ -3730,6 +3730,238 @@ std::pair<Store, std::string> DatasetStore::open_versioned_disk_graph(
     return {Store(std::move(view)), std::move(head.id)};
 }
 
+namespace {
+using ComponentStamp = std::array<std::uint64_t, 7>;
+
+// Take a stamp from the actual pinned descriptor, not a path that could
+// have been replaced between open and validation.
+ComponentStamp descriptor_stamp(int fd) {
+    struct stat info {};
+    if (::fstat(fd, &info) != 0) detail::io_error("stat cached read component");
+    if (!S_ISREG(info.st_mode) || info.st_size < 0) detail::invalid("expected regular cached read component");
+#ifdef __APPLE__
+    const auto modified = info.st_mtimespec, changed = info.st_ctimespec;
+#else
+    const auto modified = info.st_mtim, changed = info.st_ctim;
+#endif
+    return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
+        static_cast<std::uint64_t>(info.st_size), static_cast<std::uint64_t>(modified.tv_sec),
+        static_cast<std::uint64_t>(modified.tv_nsec), static_cast<std::uint64_t>(changed.tv_sec),
+        static_cast<std::uint64_t>(changed.tv_nsec)};
+}
+
+void require_component_stamp(const std::filesystem::path& path, const ComponentStamp& stamp) {
+    if (detail::wal_fingerprint(path) != stamp) detail::invalid("cached read component changed");
+}
+
+// A bounded streaming hash chain across the raw bytes of the actual
+// graph or WAL component. Fixed chunk boundaries and the exact length in its stamp bind
+// the full payload, without materializing a whole segment. pread does
+// not consume the descriptor used for the checked replay on a miss.
+std::string component_content_digest(int fd, std::uint64_t length, std::stop_token stop) {
+    constexpr std::size_t digest_bytes = index_file::checksum_size;
+    std::array<char, digest_bytes + 8192> buffer{};
+    std::uint64_t offset = 0;
+    while (offset < length) {
+        detail::check_read_stop(stop);
+        const auto bytes = static_cast<std::size_t>(std::min<std::uint64_t>(8192, length - offset));
+        std::size_t done = 0;
+        while (done < bytes) {
+            const auto n = ::pread(fd, buffer.data() + digest_bytes + done, bytes - done,
+                                   static_cast<off_t>(offset + done));
+            if (n < 0 && errno == EINTR) { detail::check_read_stop(stop); continue; }
+            if (n < 0) detail::io_error("read cached component bytes");
+            if (n == 0) detail::invalid("truncated cached component");
+            done += static_cast<std::size_t>(n);
+        }
+        const auto digest = index_file::sha256(std::string_view(buffer.data(), digest_bytes + bytes));
+        std::copy(digest.begin(), digest.end(), buffer.begin());
+        offset += bytes;
+    }
+    return std::string(buffer.data(), digest_bytes);
+}
+
+struct CachedWalMark {
+    ComponentStamp stamp;
+    std::string digest;
+    bool operator==(const CachedWalMark&) const = default;
+};
+
+CachedWalMark verify_wal_mark(const std::filesystem::path& path, int fd, std::uint64_t size, std::stop_token stop) {
+    const auto stamp = descriptor_stamp(fd);
+    if (stamp[2] != size) detail::invalid("cached WAL size changed");
+    auto digest = component_content_digest(fd, size, stop);
+    if (descriptor_stamp(fd) != stamp) detail::invalid("cached WAL payload changed");
+    require_component_stamp(path, stamp);
+    return {stamp, std::move(digest)};
+}
+} // namespace
+
+struct DatasetStore::DefaultReadCache::State {
+    std::filesystem::path root;
+    std::string version;
+    detail::DatasetGraph entry;
+    std::size_t workspace;
+    ComponentStamp base;
+    std::string base_digest;
+    std::vector<std::uint64_t> layout;
+    std::vector<CachedWalMark> wal;
+    Store store;
+};
+
+DatasetStore::DefaultReadCache::DefaultReadCache() = default;
+DatasetStore::DefaultReadCache::~DefaultReadCache() = default;
+void DatasetStore::DefaultReadCache::reset() { state_.reset(); }
+
+std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
+    const std::filesystem::path& directory, std::size_t workspace,
+    DefaultReadCache& cache, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    // This is an optional replay cache, not a second source of truth.
+    // No lock survives this call, and no other graph may enter this cache.
+    try {
+        if (workspace < detail::minimum_disk_budget)
+            throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
+        detail::check_read_stop(stop);
+        const auto root = std::filesystem::canonical(directory);
+        const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+        auto head = detail::read_pinned_dataset(root, reader, stop);
+        if (expected_version && *expected_version != head.id) throw StaleDatasetVersion();
+        const auto& entry = head.graphs.at("");
+        const auto fresh = [&]() {
+            cache.reset();
+            auto view = std::make_shared<detail::Graph>(detail::open_versioned_disk_view(root, entry, workspace, stop));
+            detail::check_read_stop(stop);
+            return std::pair<Store, std::string>{Store(std::move(view)), head.id};
+        };
+        constexpr std::size_t max_segments = 64, max_name_bytes = 8192;
+        constexpr std::uint64_t max_payload_bytes = 16 * 1024 * 1024;
+        constexpr std::uint64_t max_base_bytes = 64 * 1024 * 1024;
+        const auto path = detail::dataset_base(root, entry);
+        const auto stats_path = std::filesystem::path(path.string() + ".stats");
+        // Statistics can change independently of HEAD. The initial cache
+        // slice declines such views instead of caching advisory sidecars.
+        const auto has_stats = [&] {
+            return std::filesystem::symlink_status(stats_path).type() != std::filesystem::file_type::not_found;
+        };
+        if (workspace < 1024 * 1024 || entry.segments.empty() || entry.segments.size() > max_segments || has_stats())
+            return fresh();
+        std::size_t names = entry.base.size() + entry.blanks.origin.size() + entry.blanks.escape.size();
+        for (const auto& segment : entry.segments) {
+            if (segment.size() > max_name_bytes || names > max_name_bytes - segment.size()) return fresh();
+            names += segment.size();
+        }
+        if (names > max_name_bytes) return fresh();
+        detail::Descriptor base_fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                                   "pin cached base");
+        const auto base_stamp = descriptor_stamp(base_fd.get());
+        require_component_stamp(path, base_stamp);
+        if (base_stamp[2] > max_base_bytes) return fresh();
+        auto base_digest = component_content_digest(base_fd.get(), base_stamp[2], stop);
+        if (descriptor_stamp(base_fd.get()) != base_stamp)
+            detail::invalid("cached base payload changed");
+        require_component_stamp(path, base_stamp);
+        std::array<unsigned char, detail::magic.size() + 1 + detail::identity_bytes> header{};
+        std::size_t read = 0;
+        while (read < header.size()) {
+            detail::check_read_stop(stop);
+            const auto n = ::pread(base_fd.get(), header.data() + read, header.size() - read, static_cast<off_t>(read));
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) detail::io_error("read cached base identity");
+            if (n == 0) detail::invalid("truncated cached base identity");
+            read += static_cast<std::size_t>(n);
+        }
+        if (!std::equal(detail::magic.begin(), detail::magic.end(), header.begin()) ||
+            header[detail::magic.size()] != 5 ||
+            detail::decode_identity(header.data() + detail::magic.size() + 1) != entry.identity)
+            detail::invalid("cached base identity differs from catalog");
+        auto disk = detail::Snapshot::open_disk_layout(base_fd);
+        // The newly opened base checks header/footer and layout CRCs even
+        // on a cache hit. An unchanged view still reads base data and
+        // individual record/chunk CRCs from its owned immutable descriptor.
+        std::vector<std::uint64_t> layout{disk->triples, disk->base_end};
+        for (const auto& section : disk->sections) {
+            layout.push_back(section.offset);
+            layout.push_back(section.count);
+        }
+        require_component_stamp(path, base_stamp);
+        auto journal = detail::dataset_journal(root, entry, workspace, stop);
+        detail::PinnedWal pins;
+        std::vector<CachedWalMark> marks;
+        pins.reserve(entry.segments.size());
+        marks.reserve(entry.segments.size());
+        std::uint64_t total = 0;
+        for (const auto& segment : entry.segments) {
+            detail::check_read_stop(stop);
+            const auto wal = root / segment;
+            auto pinned = detail::pin_wal_segment(wal);
+            if (pinned.second > max_payload_bytes - total) {
+                pins.clear();
+                disk.reset();
+                return fresh();
+            }
+            total += pinned.second;
+            marks.push_back(verify_wal_mark(wal, pinned.first.get(), pinned.second, stop));
+            pins.push_back(std::move(pinned));
+        }
+        if (has_stats()) {
+            pins.clear();
+            disk.reset();
+            return fresh();
+        }
+        require_component_stamp(path, base_stamp);
+        for (std::size_t i = 0; i < entry.segments.size(); ++i) {
+            detail::check_read_stop(stop);
+            require_component_stamp(root / entry.segments[i], marks[i].stamp);
+        }
+        if (const auto& previous = cache.state_;
+            previous && previous->root == root && previous->version == head.id &&
+            previous->workspace == workspace && detail::same_dataset_graph(previous->entry, entry) &&
+            previous->base == base_stamp && previous->base_digest == base_digest &&
+            previous->layout == layout && previous->wal == marks) {
+            detail::check_read_stop(stop);
+            return {previous->store, head.id};
+        }
+        cache.reset();
+        // Hashing and native CRC-checked replay use the same pinned input
+        // descriptors. A second raw-byte check before admission prevents
+        // a changed path or payload from publishing an unverified view.
+        auto graph = detail::Snapshot::open_disk(std::move(disk), workspace, journal, stop, &pins, true);
+        detail::Snapshot::expose_dataset_blanks(graph, entry.blanks);
+        require_component_stamp(path, base_stamp);
+        detail::Descriptor verify_base(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                                       "recheck cached base");
+        if (descriptor_stamp(verify_base.get()) != base_stamp ||
+            component_content_digest(verify_base.get(), base_stamp[2], stop) != base_digest ||
+            descriptor_stamp(verify_base.get()) != base_stamp)
+            detail::invalid("cached base changed during replay");
+        require_component_stamp(path, base_stamp);
+        for (std::size_t i = 0; i < entry.segments.size(); ++i) {
+            const auto wal = root / entry.segments[i];
+            auto pinned = detail::pin_wal_segment(wal);
+            if (verify_wal_mark(wal, pinned.first.get(), pinned.second, stop) != marks[i])
+                detail::invalid("cached WAL changed during replay");
+        }
+        if (has_stats()) {
+            graph = detail::Graph{};
+            return fresh();
+        }
+        require_component_stamp(path, base_stamp);
+        for (std::size_t i = 0; i < entry.segments.size(); ++i) {
+            detail::check_read_stop(stop);
+            require_component_stamp(root / entry.segments[i], marks[i].stamp);
+        }
+        detail::check_read_stop(stop);
+        Store store(std::make_shared<detail::Graph>(std::move(graph)));
+        cache.state_ = std::make_unique<DefaultReadCache::State>(
+            DefaultReadCache::State{root, head.id, entry, workspace, base_stamp,
+                                    std::move(base_digest), std::move(layout), std::move(marks), store});
+        return {std::move(store), head.id};
+    } catch (...) {
+        cache.reset();
+        throw;
+    }
+}
+
 Dataset DatasetStore::open_protocol_sources(const std::filesystem::path& directory,
                                              const std::vector<std::string>& defaults,
                                              const std::vector<std::string>& named,

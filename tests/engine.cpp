@@ -5828,6 +5828,41 @@ void managed_eager_decode_honors_cancellation() {
             "cancellation leaves the catalog and later eager reads unchanged");
 }
 
+void managed_default_cache_cancellation() {
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-default-cache";
+    DatasetStore::create(path, triplebit::Dataset(build("<urn:seed> <urn:p> <urn:o> .")));
+    auto tx = DatasetStore::begin(path);
+    std::istringstream insert("INSERT DATA { <urn:cached> <urn:p> <urn:o> }");
+    tx.apply_sparql(insert);
+    tx.commit();
+    DatasetStore::DefaultReadCache cache;
+    constexpr std::size_t workspace = 1024 * 1024;
+    const auto ask = parse("ASK { <urn:cached> <urn:p> <urn:o> }");
+    const auto [first, version] = DatasetStore::open_cached_default_disk(path, workspace, cache);
+    require(first.ask(ask), "managed replay cache initial view");
+    require(DatasetStore::open_cached_default_disk(path, workspace, cache, version).first.ask(ask),
+            "managed replay cache exact current version");
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    require_error([&] {
+        DatasetStore::open_cached_default_disk(path, workspace, cache, version, cancelled.get_token());
+    }, "cancelled managed cache acquisition rejects instead of reusing a view");
+    require(DatasetStore::open_cached_default_disk(path, workspace, cache, version).first.ask(ask),
+            "managed replay cache recovers from cancellation");
+    auto change = DatasetStore::begin(path);
+    std::istringstream delete_statement("DELETE DATA { <urn:cached> <urn:p> <urn:o> }");
+    change.apply_sparql(delete_statement);
+    change.commit();
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        DatasetStore::open_cached_default_disk(path, workspace, cache, version);
+    }, "fixed cache rejects advancing catalog");
+    require(!DatasetStore::open_cached_default_disk(path, workspace, cache).first.ask(ask) && first.ask(ask),
+            "fresh catalog sees update and previously acquired view remains immutable");
+    std::cout << "Managed cached default view honours cancellation and fixed-version freshness\n";
+}
+
 void managed_read_cancels_inside_one_wal_batch() {
     using triplebit::DatasetStore;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6678,6 +6713,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
+        managed_default_cache_cancellation();
         managed_read_cancels_inside_one_wal_batch();
         archived_query_open_cancels_during_index_check();
         cancelled_dataset_copy_never_publishes_partial_destination();

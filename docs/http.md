@@ -1121,3 +1121,38 @@ This is a read-only snapshot; remaining slots are not reserved. Usage can
 exceed the admission limit after a quota reset or large restore. In that case
 `remaining` is zero, and existing receipts are retained. Treat authorization
 or endpoint errors as monitoring failures, not as an empty receipt store.
+
+#### Experimental verified default graph replay reuse
+
+Add `--dataset-reuse-default-reads` to the existing
+`--dataset --dataset-disk-reads --dataset-scope-default-reads` profile
+to let each native worker retain at most one already-verified default
+disk view. It is **off by default**, not a general managed graph cache.
+Only queries already eligible for scoped default SELECT/ASK can reuse
+the view. Other queries, explicit graph selectors and writes clear the
+worker cache and use their existing path. Graph-scoped credentials
+remain incompatible with the default-scope profile. Fixed-catalog
+mode still checks the expected whole-catalog token before reading.
+
+Every eligible request acquires a **fresh** native catalog reader pin,
+checks the committed version and the exact graph entry, validates
+current base identity and disk layout CRC, and checks bounded raw-byte
+cryptographic fingerprints and file identity/size/mtime/ctime for the
+base and each WAL component. On a cache miss the checked native replay
+uses pinned WAL descriptors, then rechecks the raw bytes and file
+identities before retaining the view. Missing, corrupt, or replaced
+components cannot be silently hidden by the cache. A mismatch clears
+the old view and uses checked native replay, or reports the normal
+error if the component is invalid. The reader lock is released at the
+end of acquisition; an old owned descriptor can remain open until
+the next request or worker shutdown, but does not prevent catalog
+publication or vacuum unlink.
+
+This initial slice declines graph workspaces below 1 MiB, zero WAL,
+more than 64 segments, more than 16 MiB raw WAL, base files over 64 MiB,
+excessive component metadata, and graphs with statistics sidecars.
+The normal read path handles those cases. Fingerprinting uses fixed
+8 KiB chunks and bounded metadata; it can add work to a small-WAL
+read, and does not optimize newly committed versions. The maintained
+graph retains the existing per-graph workspace, with small fixed
+per-worker fingerprinting scratch and one cache entry in addition.

@@ -730,6 +730,25 @@ public:
     static std::pair<Store, std::string> open_versioned_disk_graph(
         const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Opt-in, single-worker cache for the default disk graph only. Every
+    // call revalidates the catalog and WAL component bytes under a fresh
+    // pin; the retained view owns no catalog reader lock.
+    class DefaultReadCache {
+    public:
+        DefaultReadCache();
+        ~DefaultReadCache();
+        DefaultReadCache(const DefaultReadCache&) = delete;
+        DefaultReadCache& operator=(const DefaultReadCache&) = delete;
+        void reset();
+    private:
+        friend class DatasetStore;
+        struct State;
+        std::unique_ptr<State> state_;
+    };
+    static std::pair<Store, std::string> open_cached_default_disk(
+        const std::filesystem::path& directory, std::size_t graph_workspace,
+        DefaultReadCache& cache, std::optional<std::string_view> expected_version = {},
+        std::stop_token stop = {});
     // Collect the named sources required by a protocol dataset from one pinned
     // catalog. The resulting Dataset's ordinary default graph is empty; the
     // query supplies the protocol's default-merge and named visibility clauses.

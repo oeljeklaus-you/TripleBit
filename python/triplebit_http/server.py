@@ -476,7 +476,7 @@ class Endpoint(HTTPServer):
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
                  auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False,
-                 dataset_write_receipts=False, fixed_catalog_readiness=False,
+                 dataset_reuse_default_reads=False, dataset_write_receipts=False, fixed_catalog_readiness=False,
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None):
@@ -490,7 +490,10 @@ class Endpoint(HTTPServer):
         self.fixed_catalog_readiness = fixed_catalog_readiness
         validate_default_read_scope(dataset_scope_default_reads, dataset=dataset, disk=dataset_disk_reads,
                                     auth_policy=auth_policy)
+        if dataset_reuse_default_reads and not dataset_scope_default_reads:
+            raise ValueError("default read reuse requires --dataset-scope-default-reads")
         self.dataset_scope_default_reads = dataset_scope_default_reads
+        self.dataset_reuse_default_reads = dataset_reuse_default_reads
         validate_fixed_catalog_mode(fixed_catalog_version, dataset=dataset, disk=dataset_disk_reads,
                                     updates=updates,
                                     other_features=(evidence_indexes or evidence_filters or
@@ -1049,6 +1052,8 @@ class Endpoint(HTTPServer):
                     args.extend(("--expect-version", self.fixed_catalog_version))
                 if self.dataset_scope_default_reads:
                     args.append("--scope-default-reads")
+                if self.dataset_reuse_default_reads:
+                    args.append("--reuse-default-reads")
                 args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
@@ -2123,6 +2128,8 @@ def main():
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
     parser.add_argument("--dataset-scope-default-reads", action="store_true",
                         help="open only the default graph for eligible simple SELECT/ASK with --dataset-disk-reads")
+    parser.add_argument("--dataset-reuse-default-reads", action="store_true",
+                        help="opt in to verified replay reuse for scoped default graph disk reads")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--fixed-catalog-readiness", action="store_true",
@@ -2218,6 +2225,7 @@ def main():
                                 fixed_catalog_readiness=args.fixed_catalog_readiness,
                                 dataset_coordinate_writes=args.dataset_coordinate_writes,
                                 dataset_scope_default_reads=args.dataset_scope_default_reads,
+                                dataset_reuse_default_reads=args.dataset_reuse_default_reads,
                                 dataset_write_receipts=args.dataset_write_receipts,
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
