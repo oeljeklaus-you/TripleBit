@@ -951,8 +951,10 @@ struct Snapshot {
 
     static std::size_t analyze(const std::filesystem::path& path);
     static std::size_t save_statistics(const std::filesystem::path& target, const Graph& graph,
-                                       const Journal& journal, int parent_fd, std::string_view temporary_tag = {});
-    static std::size_t stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp);
+                                       const Journal& journal, int parent_fd, std::string_view temporary_tag = {},
+                                       std::stop_token stop = {});
+    static std::size_t stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp,
+                                        std::stop_token stop = {});
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access, std::stop_token stop = {});
     static Graph read(Descriptor& fd, Access access, std::stop_token stop = {});
@@ -1171,16 +1173,21 @@ std::size_t Snapshot::analyze(const std::filesystem::path& path) {
 }
 
 std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const Graph& graph,
-                                      const Journal& journal, int parent_fd, std::string_view temporary_tag) {
+                                      const Journal& journal, int parent_fd, std::string_view temporary_tag,
+                                      std::stop_token stop) {
     TemporaryPath temp(parent_of(target), temporary_tag);
-    const auto count = stage_statistics(graph, journal, temp);
+    const auto count = stage_statistics(graph, journal, temp, stop);
+    observe_recovery_stage(RecoveryStage::DatasetStatisticsBeforePublish);
+    check_read_stop(stop);
     temp.replace(target.string() + ".stats");
     if (::fsync(parent_fd) != 0) io_error("sync predicate statistics");
     return count;
 }
 
-std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp) {
-    const auto statistics = graph.collect_statistics();
+std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp,
+                                       std::stop_token stop) {
+    const auto statistics = graph.collect_statistics(stop);
+    check_read_stop(stop);
     Descriptor fd(temp.create(), "create predicate statistics");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -1190,6 +1197,7 @@ std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journa
     out.number<std::uint64_t>(journal.segments.size());
     out.number<std::uint64_t>(statistics.size());
     for (const auto& entry : statistics) {
+        check_read_stop(stop);
         out.number(entry.predicate);
         out.number(entry.rows);
         for (const auto& end : {entry.subjects, entry.objects}) {
@@ -1200,6 +1208,7 @@ std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journa
     }
     out.finish();
     sync_and_close(file);
+    check_read_stop(stop);
     return statistics.size();
 }
 
@@ -3457,14 +3466,15 @@ Graph open_dataset_graph(const std::filesystem::path& root, const DatasetGraph& 
 }
 
 std::size_t save_dataset_graph_statistics(const std::filesystem::path& root, const DatasetGraph& entry,
-                                          bool vacuumable, int parent_fd) {
+                                          bool vacuumable, int parent_fd, std::stop_token stop = {}) {
+    check_read_stop(stop);
     const auto base = dataset_base(root, entry);
-    auto journal = dataset_journal(root, entry, 0);
-    const auto graph = Snapshot::recover(base, journal, Snapshot::Access::Query);
+    auto journal = dataset_journal(root, entry, 0, stop);
+    const auto graph = Snapshot::recover(base, journal, Snapshot::Access::Query, stop);
     scope_dataset_statistics(journal, entry);
     return Snapshot::save_statistics(
         base, graph, journal, parent_fd,
-        vacuumable ? identity_generation(entry.identity) : std::string{});
+        vacuumable ? identity_generation(entry.identity) : std::string{}, stop);
 }
 
 Graph verified_dataset_graph(const std::filesystem::path& root, const DatasetGraph& entry, std::stop_token stop = {}) {
@@ -4890,49 +4900,66 @@ std::size_t DatasetStore::analyze(const std::filesystem::path& directory) {
 DatasetStore::AnalyzeGraphResult DatasetStore::analyze_graph(const std::filesystem::path& directory,
                                                                  std::string_view graph,
                                                                  std::optional<std::string_view> expected_version) {
+    return analyze_graph(directory, graph, expected_version, {});
+}
+
+DatasetStore::AnalyzeGraphResult DatasetStore::analyze_graph(const std::filesystem::path& directory,
+    std::string_view graph, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     // Keep the same lock order as whole-dataset analyze: the catalog cannot
     // change between computing the statistics and publishing the sidecar.
-    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::SnapshotWriterLock lock(root / "HEAD", LOCK_SH, {}, stop);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for analysis");
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
-    const auto count = detail::save_dataset_graph_statistics(root, found->second, head.vacuumable, lock.parent_fd());
+    const auto count = detail::save_dataset_graph_statistics(root, found->second, head.vacuumable, lock.parent_fd(), stop);
     return {std::move(head.id), count};
 }
 
 std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yielding(
     const std::filesystem::path& directory, std::string_view graph,
     std::optional<std::string_view> expected_version) {
+    return analyze_graph_yielding(directory, graph, expected_version, {});
+}
+
+std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yielding(
+    const std::filesystem::path& directory, std::string_view graph,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     // Protect the immutable input generation against reclamation, but allow
     // ordinary catalog writers while preparing and syncing statistics.
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for analysis");
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
     const auto& entry = found->second;
     const auto base = detail::dataset_base(root, entry);
-    auto journal = detail::dataset_journal(root, entry, 0);
-    const auto view = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query);
+    auto journal = detail::dataset_journal(root, entry, 0, stop);
+    const auto view = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query, stop);
     detail::scope_dataset_statistics(journal, entry);
     detail::TemporaryPath staged(root, head.vacuumable ? detail::identity_generation(entry.identity) : std::string{});
-    const auto count = detail::Snapshot::stage_statistics(view, journal, staged);
+    const auto count = detail::Snapshot::stage_statistics(view, journal, staged, stop);
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetStatisticsStaged);
 
     // Never wait for the publication lock while holding the reader pin:
     // vacuum may own that lock while waiting for readers to leave.
     using Lock = detail::SnapshotWriterLock;
-    const Lock lock(root / "HEAD", LOCK_SH, {}, {}, Lock::Wait::Try);
+    detail::check_read_stop(stop);
+    const Lock lock(root / "HEAD", LOCK_SH, {}, stop, Lock::Wait::Try);
+    detail::check_read_stop(stop);
     if (!lock.locked()) return std::nullopt;
-    const auto current = detail::read_pinned_dataset(root, reader);
+    const auto current = detail::read_pinned_dataset(root, reader, stop);
     if (current.id != head.id)
         throw StaleDatasetVersion("dataset changed; discard staged graph statistics");
+    detail::observe_recovery_stage(detail::RecoveryStage::DatasetStatisticsBeforePublish);
+    detail::check_read_stop(stop);
     staged.replace(base.string() + ".stats");
     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync predicate statistics");
     return AnalyzeGraphResult{std::move(head.id), count};

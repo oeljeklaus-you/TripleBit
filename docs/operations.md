@@ -849,7 +849,19 @@ catalog version before replacing the sidecar. A busy lock exits 75, and
 a changed catalog exits 4; neither returns a success receipt or replaces
 the previous statistics. Retry using the new catalog version when ready.
 Initial reader admission can still wait during exclusive vacuum.
-The legacy blocking mode and whole-dataset analyze remain unchanged.
+The legacy blocking mode and whole-dataset analyze remain unchanged unless
+a scoped analysis additionally specifies a positive trailing
+`--timeout-ms N`. This applies to both scoped modes and covers lock
+admission, reading the pinned catalog, graph/WAL recovery, statistics
+collection and preparation before atomic replacement. Cancellation exits
+1 without a success receipt or a replacement sidecar. A completed rename
+still finishes its directory sync rather than reporting false cancellation.
+The whole-catalog analyze command does not accept this timeout because
+it can publish multiple independent sidecars.
+
+```sh
+bin/triplebit dataset-analyze data/managed --graph '<urn:orders>' --expect-version "$version" --yield-to-writes --timeout-ms 30000
+```
 
 To inspect only one graph's committed triple and WAL segment counts:
 

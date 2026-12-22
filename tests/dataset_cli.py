@@ -664,6 +664,29 @@ def analyze_one_graph(binary, root):
     call("dataset-analyze", "--yield-to-writes", code=1)
     call(*args, "--yield-to-writes", "--yield-to-writes", code=1)
     assert files() == before_yield
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for flags in ((), ("--yield-to-writes",)):
+            timed = call(*args, "--expect-version", second, *flags, "--timeout-ms", "100", code=1)
+            assert "graph statistics analysis timed out" in timed.stderr
+            assert files() == before_yield
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        timed = call(*args, "--expect-version", second, "--timeout-ms", "100", code=1)
+        assert "graph statistics analysis timed out" in timed.stderr
+        assert files() == before_yield
+    finally:
+        os.close(fd)
+    assert json.loads(call(*args, "--expect-version", second, "--timeout-ms", "10000").stdout) == report(second, iri, 2)
+    assert json.loads(call(*args, "--yield-to-writes", "--timeout-ms", "10000").stdout) == report(second, iri, 2)
+    call(*args, "--expect-version", first, "--yield-to-writes", "--timeout-ms", "10000", code=4)
+    call("dataset-analyze", "--timeout-ms", "100", code=1)
+    for invalid in (("--timeout-ms", "0"), ("--timeout-ms",), ("--timeout-ms", "bad"),
+                    ("--timeout-ms", "100", "--timeout-ms", "100")):
+        call(*args, *invalid, code=1)
+    assert files() == before_yield
+    print("Scoped statistics deadline covers writer and reader admission without sidecar changes")
     print("Single-graph analysis can defer a competing publication without replacing statistics")
     print("Single-graph analyze refreshes only the pinned graph's planner statistics")
 

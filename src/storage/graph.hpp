@@ -85,7 +85,7 @@ private:
     struct Disk;
 
     using BlankEncoder = std::function<std::string(std::string_view)>;
-    std::vector<PredicateStats> collect_statistics() const;
+    std::vector<PredicateStats> collect_statistics(std::stop_token stop = {}) const;
     std::vector<PredicateStats> statistics_;
     std::optional<DatasetBlanks> visible_blanks_;
     void translate_blanks(const BlankEncoder& encode);

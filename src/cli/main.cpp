@@ -48,7 +48,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes]]\n"
+        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes] [--timeout-ms N]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
@@ -2629,15 +2629,24 @@ int main(int argc, char** argv) {
                 std::cout << result.str() << "}\n";
             }
         } else if (command == "dataset-analyze" && argc >= 3) {
-            if (argc == 3) {
+            std::chrono::milliseconds timeout{};
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
+            }
+            if (limit == 3) {
+                if (timeout.count()) throw std::invalid_argument("analysis timeout requires --graph");
                 const auto count = triplebit::DatasetStore::analyze(argv[2]);
                 std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
             } else {
-                const bool yield = std::string_view(argv[argc - 1]) == "--yield-to-writes";
-                const auto [name, expected] = graph_maintenance_scope(argc - (yield ? 1 : 0), argv);
+                const bool yield = std::string_view(argv[limit - 1]) == "--yield-to-writes";
+                const auto [name, expected] = graph_maintenance_scope(limit - (yield ? 1 : 0), argv);
                 std::optional<triplebit::DatasetStore::AnalyzeGraphResult> analyzed;
-                if (yield) analyzed = triplebit::DatasetStore::analyze_graph_yielding(argv[2], name, expected);
-                else analyzed = triplebit::DatasetStore::analyze_graph(argv[2], name, expected);
+                with_deadline(timeout, [&](std::stop_token stop) {
+                    if (yield) analyzed = triplebit::DatasetStore::analyze_graph_yielding(argv[2], name, expected, stop);
+                    else analyzed = triplebit::DatasetStore::analyze_graph(argv[2], name, expected, stop);
+                }, "graph statistics analysis timed out");
                 if (!analyzed) {
                     std::cerr << "graph statistics deferred: publication lock busy\n";
                     return 75;

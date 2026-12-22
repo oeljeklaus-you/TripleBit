@@ -6839,6 +6839,72 @@ void graph_analysis_yields_to_concurrent_publication() {
     std::cout << "Scoped statistics analysis yields to writers and rejects stale staged files\n";
 }
 
+void scoped_statistics_analysis_cancels_without_publication() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "cancel-analysis";
+    std::ostringstream input;
+    for (unsigned i = 0; i < 1500; ++i)
+        input << "<urn:stats:" << i << "> <urn:p> <urn:o> .\n";
+    DatasetStore::create(root, triplebit::Dataset(build(input.str())));
+    const auto initial = DatasetStore::analyze_graph(root, "");
+    require(initial.predicates == 1, "initial statistics fixture");
+    std::filesystem::path sidecar;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().extension() == ".stats") sidecar = file.path();
+    require(!sidecar.empty(), "prior statistics exist");
+    const auto original = read(sidecar);
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream update("INSERT DATA { <urn:new> <urn:q> <urn:o> }");
+        tx.apply_sparql(update);
+        tx.commit();
+    }
+    const auto version = DatasetStore::committed_version(root);
+    static thread_local std::stop_source* cancellation;
+    static thread_local Stage trigger;
+    static thread_local unsigned seen;
+    for (const bool yielding : {false, true}) {
+        for (const auto point : {Stage::DatasetStatisticsCollectBlock, Stage::DatasetStatisticsBeforePublish}) {
+            std::stop_source stop;
+            cancellation = &stop;
+            trigger = point;
+            seen = 0;
+            struct Reset {
+                decltype(triplebit::detail::recovery_test_hook) previous;
+                ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+            } reset{triplebit::detail::recovery_test_hook};
+            triplebit::detail::recovery_test_hook = [](Stage phase) {
+                if (phase == trigger && ++seen == (trigger == Stage::DatasetStatisticsCollectBlock ? 2u : 1u))
+                    cancellation->request_stop();
+            };
+            bool cancelled = false;
+            try {
+                if (yielding) (void)DatasetStore::analyze_graph_yielding(root, "", version, stop.get_token());
+                else (void)DatasetStore::analyze_graph(root, "", version, stop.get_token());
+            } catch (const std::runtime_error& error) {
+                cancelled = std::string_view(error.what()) == "query cancelled";
+            }
+            require(cancelled && seen == (point == Stage::DatasetStatisticsCollectBlock ? 2u : 1u) &&
+                        read(sidecar) == original && DatasetStore::committed_version(root) == version,
+                    "analysis cancellation preserves the old statistics and committed catalog");
+            for (const auto& file : std::filesystem::directory_iterator(root))
+                require(!file.path().filename().string().starts_with(".triplebit-"), "cancelled statistics stage removed");
+        }
+    }
+    std::stop_source stopped;
+    stopped.request_stop();
+    require_error([&] { (void)DatasetStore::analyze_graph(root, "", version, stopped.get_token()); },
+                  "pre-cancelled analysis does not start");
+    require_error([&] { (void)DatasetStore::analyze_graph_yielding(root, "", version, stopped.get_token()); },
+                  "pre-cancelled yielding analysis does not start");
+    const auto refreshed = DatasetStore::analyze_graph_yielding(root, "", version);
+    require(refreshed && refreshed->predicates == 2 && refreshed->version == version && read(sidecar) != original &&
+            DatasetStore::verify_versioned(root, version).graphs == 1, "retry refreshes current statistics");
+    std::cout << "Scoped statistics cancel during collection and before publication, without sidecar changes\n";
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -7564,6 +7630,7 @@ int main(int argc, char** argv) {
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
         graph_analysis_yields_to_concurrent_publication();
+        scoped_statistics_analysis_cancels_without_publication();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

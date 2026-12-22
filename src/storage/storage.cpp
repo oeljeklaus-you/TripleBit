@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "recovery_test.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/syntax.hpp"
 
@@ -531,11 +532,17 @@ void Graph::seal_indexes() {
     }
 }
 
-std::vector<Graph::PredicateStats> Graph::collect_statistics() const {
-    const auto summarize = [](const Direction& direction) {
+std::vector<Graph::PredicateStats> Graph::collect_statistics(std::stop_token stop) const {
+    const auto check = [&] {
+        if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+    };
+    check();
+    const auto summarize = [&](const Direction& direction) {
         EndpointStats stats;
         Id previous = 0, frequency = 0;
         for (const auto& block : direction.blocks) {
+            observe_recovery_stage(RecoveryStage::DatasetStatisticsCollectBlock);
+            check();
             std::size_t offset = 0;
             for (std::size_t row = 0; row < block.size; ++row) {
                 const auto key = block.decode(offset).first;
@@ -554,8 +561,11 @@ std::vector<Graph::PredicateStats> Graph::collect_statistics() const {
     };
     std::vector<PredicateStats> result;
     result.reserve(buckets_.size());
-    for (const auto& [predicate, bucket] : buckets_)
+    for (const auto& [predicate, bucket] : buckets_) {
+        check();
         result.push_back({predicate, bucket.size, summarize(bucket.so), summarize(bucket.os)});
+    }
+    check();
     return result;
 }
 

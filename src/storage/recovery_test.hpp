@@ -39,6 +39,8 @@ enum class RecoveryStage {
     DiskConstantReuse,
     DiskOptionalSubjectReuse,
     DatasetStatisticsStaged,
+    DatasetStatisticsCollectBlock,
+    DatasetStatisticsBeforePublish,
 };
 
 // An in-process test may stop its child at a precise publication boundary.
