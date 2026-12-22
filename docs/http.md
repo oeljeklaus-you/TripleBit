@@ -613,13 +613,21 @@ treat a role or credential label as a verified user identity, or an allow
 record as evidence that a query succeeded or a transaction committed.
 
 The service syncs each event before continuing. A removed, replaced,
-insecure or failed sink makes protected work at those gates return 503
+insecure, unexpectedly truncated or enlarged, or failed sink makes
+protected work at those gates return 503
 (`audit_unavailable`) until the service is restarted with a new path.
 The anonymous liveness endpoint does not report the health of the audit
 sink. A failed write can leave a partial final line: keep it for
 investigation and do not append another service run to it. Plan disk
-capacity and operator-managed retention; sync adds latency, with no
-automatic rotation, tamper evidence, or transaction audit guarantee.
+capacity and operator-managed retention. Optionally set
+`--auth-audit-max-bytes N` (positive bytes, requires the audit log). The
+service refuses the operation before a complete record would exceed N,
+without truncating or overwriting earlier records. A record that fits
+exactly is allowed. Restore service by restarting with a new owner-only
+file and enough capacity; preserve prior logs. Size checks detect
+unexpected byte-count changes but are not cryptographic tamper detection
+or a defense against a malicious storage administrator. Sync adds latency;
+there is no automatic rotation or transaction audit guarantee.
 
 
 ## Protocol v1

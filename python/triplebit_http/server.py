@@ -2464,6 +2464,8 @@ def main():
                         help="require API credentials from an owner-only role and digest file")
     parser.add_argument("--auth-audit-log", type=Path, metavar="NEW_FILE",
                         help="sync authorization decisions to a new owner-only local file; requires --auth-config")
+    parser.add_argument("--auth-audit-max-bytes", type=int, metavar="N",
+                        help="fail closed before the audit would exceed N bytes; requires --auth-audit-log")
     parser.add_argument("--service-base", metavar="IRI",
                         help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
@@ -2537,6 +2539,11 @@ def main():
             parser.error("invalid startup catalog version")
     if args.auth_audit_log is not None and args.auth_config is None:
         parser.error("--auth-audit-log requires --auth-config")
+    if args.auth_audit_max_bytes is not None:
+        if args.auth_audit_log is None:
+            parser.error("--auth-audit-max-bytes requires --auth-audit-log")
+        if not 1 <= args.auth_audit_max_bytes <= 2**63 - 1:
+            parser.error("--auth-audit-max-bytes must be in 1..9223372036854775807")
     with ExitStack() as resources:
         try:
             service_base_prologue(args.service_base)
@@ -2571,7 +2578,8 @@ def main():
             if args.require_receipt_headroom is not None or args.expect_startup_version is not None:
                 require_receipt_headroom(args.binary, args.snapshot, args.require_receipt_headroom,
                                          args.expect_startup_version)
-            audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version))
+            audit = (resources.enter_context(AuthorizationAudit(args.auth_audit_log, version=policy.audit_version,
+                                                                  max_bytes=args.auth_audit_max_bytes))
                      if args.auth_audit_log is not None else None)
         except ValueError as error:
             parser.error(str(error))

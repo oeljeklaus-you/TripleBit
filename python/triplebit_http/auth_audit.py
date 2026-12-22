@@ -34,10 +34,14 @@ class AuthorizationAudit:
     }
     _roles = frozenset((None, "read", "write", "operator", "receipt_monitor"))
 
-    def __init__(self, path: Path, *, version: int = 1):
+    def __init__(self, path: Path, *, version: int = 1, max_bytes: int | None = None):
         if type(version) is not int or version not in (1, 2):
             raise ValueError("invalid authorization audit version")
+        if max_bytes is not None and (type(max_bytes) is not int or not 1 <= max_bytes <= 2**63 - 1):
+            raise ValueError("authorization audit maximum bytes must be in 1..9223372036854775807")
         self._version = version
+        self._max_bytes = max_bytes
+        self._size = 0
         self._name = path.name
         self._directory = self._fd = None
         self._lock = Lock()
@@ -52,7 +56,7 @@ class AuthorizationAudit:
             self._check_directory()
             self._fd = os.open(self._name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                0o600, dir_fd=self._directory)
-            self._check_file()
+            self._check_file(0)
             # Make the new name durable before the service begins using it.
             os.fsync(self._directory)
         except OSError:
@@ -83,11 +87,12 @@ class AuthorizationAudit:
         if directory.st_uid != os.geteuid() or directory.st_mode & 0o022:
             raise OSError("unsafe audit directory")
 
-    def _check_file(self):
+    def _check_file(self, expected_size):
         info = os.fstat(self._fd)
         current = os.stat(self._name, dir_fd=self._directory, follow_symlinks=False)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
-                or info.st_nlink != 1 or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)):
+                or info.st_nlink != 1 or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)
+                or info.st_size != expected_size or current.st_size != expected_size):
             raise OSError("unsafe audit file")
 
     def record(self, action: str, role: str | None, decision: str, reason: str,
@@ -102,7 +107,7 @@ class AuthorizationAudit:
                 raise AuditUnavailable()
             try:
                 self._check_directory()
-                self._check_file()
+                self._check_file(self._size)
                 body = {
                     "version": self._version, "event": "authorization", "sequence": self._sequence + 1,
                     "unix_ms": time.time_ns() // 1_000_000,
@@ -111,11 +116,18 @@ class AuthorizationAudit:
                 if self._version == 2:
                     body["principal_id"] = principal_id
                 line = json.dumps(body, separators=(",", ":")).encode("ascii") + b"\n"
+                next_size = self._size + len(line)
+                if self._max_bytes is not None and next_size > self._max_bytes:
+                    # A full audit never overwrites, rotates or appends a partial record.
+                    raise OSError("authorization audit maximum bytes reached")
                 # Append exactly one record; never follow a short write with
                 # another event or silently allow unaudited protected work.
                 if os.write(self._fd, line) != len(line):
                     raise OSError("short authorization audit write")
                 os.fsync(self._fd)
+                self._check_directory()
+                self._check_file(next_size)
+                self._size = next_size
                 self._sequence += 1
             except OSError:
                 self._broken = True

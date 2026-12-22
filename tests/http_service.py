@@ -4462,6 +4462,122 @@ def api_authentication(binary, directory):
     print("Loopback API credentials enforce authentication, roles, no-store and write gates")
 
 
+def bounded_authorization_audit(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit, AuditUnavailable
+
+    work = (root / "bounded-audit").resolve()
+    work.mkdir(mode=0o700)
+    base = work / "dataset"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    token = secrets.token_urlsafe(32)
+    cfg = work / "roles.json"
+    cfg.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}))
+    cfg.chmod(0o600)
+    policy = AuthPolicy.load(cfg)
+    def files():
+        return {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    def update(url):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            c.request("POST", "/v1/sparql", b"INSERT DATA { <urn:blocked> <urn:p> <urn:o> }",
+                      {"Authorization": "Bearer " + token, "Content-Type": "application/sparql-update"})
+            response = c.getresponse()
+            return response.status, response.read()
+        finally:
+            c.close()
+    def reject(url):
+        before = files()
+        status, body = update(url)
+        assert status == 503 and json.loads(body)["code"] == "audit_unavailable", (status, body)
+        assert files() == before
+        with urlopen(url + "/v1/live", timeout=5) as response:
+            assert response.status == 200
+
+    sample = work / "sample.jsonl"
+    with AuthorizationAudit(sample) as audit, patch("triplebit_http.auth_audit.time.time_ns", return_value=1234567890123000000):
+        audit.record("write", "write", "allow", "authorized")
+    line = sample.read_bytes()
+    exact = work / "exact.jsonl"
+    with AuthorizationAudit(exact, max_bytes=len(line)) as audit, patch("triplebit_http.auth_audit.time.time_ns", return_value=1234567890123000000):
+        audit.record("write", "write", "allow", "authorized")
+        assert exact.read_bytes() == line
+        for _ in range(2):
+            try:
+                audit.record("write", "write", "allow", "authorized")
+            except AuditUnavailable:
+                pass
+            else:
+                raise AssertionError("full audit accepted an event")
+        assert exact.read_bytes() == line
+    for invalid in (0, -1, True, 2**63, 1.0):
+        path = work / "invalid.jsonl"
+        try:
+            AuthorizationAudit(path, max_bytes=invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid cap accepted")
+        assert not path.exists()
+
+    capped = work / "capped.jsonl"
+    with AuthorizationAudit(capped, max_bytes=1) as audit, serving(
+            binary, base, True, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+        reject(url)
+        reject(url)
+        assert capped.read_bytes() == b""
+
+    for change in ("truncate", "append"):
+        path = work / (change + ".jsonl")
+        with AuthorizationAudit(path) as audit, serving(
+                binary, base, True, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+            audit.record("write", "write", "allow", "authorized")
+            original = path.read_bytes()
+            inode = path.stat().st_ino
+            if change == "truncate":
+                path.write_bytes(original[:-2])
+            else:
+                with path.open("ab") as f:
+                    f.write(b"external append\n")
+            assert path.stat().st_ino == inode
+            altered = path.read_bytes()
+            reject(url)
+            assert path.read_bytes() == altered
+            # Restoring the byte count later does not revive the failed sink.
+            path.write_bytes(original)
+            reject(url)
+            assert path.read_bytes() == original
+
+    # CLI validation must happen before file creation and bind.
+    command = [sys.executable, "-m", "triplebit_http.server", base, "--binary", binary,
+               "--dataset", "--port", "0", "--auth-config", cfg]
+    path = work / "cli-invalid.jsonl"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    for flags in (["--auth-audit-max-bytes", "1024"],
+                  ["--auth-audit-log", path, "--auth-audit-max-bytes", "0"]):
+        proc = subprocess.run([*command, *flags], env=env, capture_output=True, timeout=10)
+        assert proc.returncode == 2 and b"--auth-audit-max-bytes" in proc.stderr and not path.exists()
+    # Check launcher option on a real protected request as well.
+    path = work / "cli-capped.jsonl"
+    proc = subprocess.Popen([*command, "--allow-update", "--auth-audit-log", path,
+                             "--auth-audit-max-bytes", "1"], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    try:
+        import select
+        ready, _, _ = select.select([proc.stdout], [], [], 10)
+        assert ready, "server did not start"
+        url = proc.stdout.readline().strip()
+        assert url.startswith("http://127.0.0.1:")
+        reject(url)
+        assert not path.read_bytes()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        proc.communicate(timeout=10)
+    print("Audit capacity and same-inode size changes fail closed without a partial append or dataset mutation")
+
+
 def api_authorization_audit(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
@@ -6742,6 +6858,7 @@ if __name__ == "__main__":
         exercise(args.binary.resolve(), Path(temp))
         api_authentication(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
+        bounded_authorization_audit(args.binary.resolve(), Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
         api_bound_graph_query(args.binary.resolve(), Path(temp))
