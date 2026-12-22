@@ -95,6 +95,10 @@ if(BUILD_TESTING)
     target_link_libraries(triplebit_vacuum_prepare PRIVATE triplebit_core)
     add_test(NAME managed_vacuum_prepare COMMAND triplebit_vacuum_prepare)
     set_tests_properties(managed_vacuum_prepare PROPERTIES TIMEOUT 60)
+    add_executable(triplebit_overlay_estimates_test tests/overlay_estimates.cpp)
+    target_include_directories(triplebit_overlay_estimates_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(triplebit_overlay_estimates_test PRIVATE triplebit_core)
+    add_test(NAME overlay_estimates COMMAND triplebit_overlay_estimates_test)
     add_executable(triplebit_tests tests/engine.cpp)
     target_include_directories(triplebit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_tests PRIVATE triplebit_core)
@@ -132,6 +136,9 @@ if(BUILD_TESTING)
                          "$<TARGET_FILE:triplebit>")
         add_test(NAME managed_join_degree_cache
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_join_degree_cache.py"
+                         "$<TARGET_FILE:triplebit>")
+        add_test(NAME managed_wal_selectivity
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_wal_selectivity.py"
                          "$<TARGET_FILE:triplebit>")
         add_test(NAME local_recovery_report_json
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_read_handoff_report.py"

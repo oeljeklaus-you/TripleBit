@@ -594,11 +594,41 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
             entry = {endpoint, predicate, rows};
             return rows;
         };
-        auto count = predicate != 0
-            ? (base_predicate_rows ? *base_predicate_rows : disk_base_predicate_rows(predicate))
-            : disk_->triples;
-        if (subject != 0 && predicate != 0) count = std::min(count, degree(false, subject));
-        if (object != 0 && predicate != 0) count = std::min(count, degree(true, object));
+        const auto conservative = [&](std::uint64_t base) {
+            if (base >= triple_count_ || disk_insertions_ >= triple_count_ - base) return triple_count_;
+            return base + disk_insertions_;
+        };
+        // The summary is exact only for a slot that has never collided.
+        // An unknown or inconsistent delta reverts to the existing safe
+        // global insertion bound. Keep an originally nonzero bound
+        // nonzero even when a planning hint reaches zero, so a hint can
+        // never introduce new zero-pruning behavior.
+        const auto adjusted = [&](std::uint64_t base, std::optional<std::int64_t> delta) {
+            const auto fallback = conservative(base);
+            if (!delta) return fallback;
+            std::uint64_t rows;
+            if (*delta < 0) {
+                const auto removed = static_cast<std::uint64_t>(-*delta);
+                if (removed > base) return fallback;
+                rows = base - removed;
+            } else {
+                const auto added = static_cast<std::uint64_t>(*delta);
+                if (base > triple_count_ || added > triple_count_ - base) return fallback;
+                rows = base + added;
+            }
+            if (rows > triple_count_ || rows > fallback) return fallback;
+            return rows == 0 && fallback != 0 ? std::uint64_t{1} : rows;
+        };
+        if (predicate != 0) {
+            const auto base = base_predicate_rows ? *base_predicate_rows : disk_base_predicate_rows(predicate);
+            auto count = adjusted(base, overlay_estimates_ ? overlay_estimates_->predicate(predicate) : std::nullopt);
+            if (subject != 0) count = std::min(count, adjusted(degree(false, subject),
+                overlay_estimates_ ? overlay_estimates_->degree(false, predicate, subject) : std::nullopt));
+            if (object != 0) count = std::min(count, adjusted(degree(true, object),
+                overlay_estimates_ ? overlay_estimates_->degree(true, predicate, object) : std::nullopt));
+            return count;
+        }
+        auto count = disk_->triples;
         if (predicate == 0 && subject != 0) {
             const auto [first, last] = disk_->postings(false, subject);
             if (first == last) count = 0;
@@ -609,8 +639,7 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
             if (first == last) count = 0;
             if (last - first == 1) count = std::min(count, disk_->record(Disk::Incoming, first)[2]);
         }
-        if (count >= triple_count_ || disk_insertions_ >= triple_count_ - count) return triple_count_;
-        return count + disk_insertions_;
+        return conservative(count);
     }
     auto count = triple_count_;
     if (predicate != 0) {

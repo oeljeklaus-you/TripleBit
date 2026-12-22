@@ -2350,6 +2350,12 @@ void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, 
         if (graph.triple_count_ == 0) invalid("WAL triple count underflow");
         --graph.triple_count_;
     }
+    // Fixed <= 4 KiB of the existing per-disk-view 64 KiB reserve.
+    // A copied query view can never observe mutations to this summary.
+    if (!graph.overlay_estimates_) graph.overlay_estimates_ = std::make_shared<OverlayEstimates>();
+    else if (!graph.overlay_estimates_.unique())
+        graph.overlay_estimates_ = std::make_shared<OverlayEstimates>(*graph.overlay_estimates_);
+    graph.overlay_estimates_->change(triple[0], triple[1], triple[2], inserted);
 }
 
 Graph Snapshot::open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal) {

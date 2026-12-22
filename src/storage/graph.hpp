@@ -3,6 +3,7 @@
 #include "dataset_blanks.hpp"
 #include "wal_dictionary.hpp"
 #include "wal_changes.hpp"
+#include "overlay_estimates.hpp"
 
 #include <triplebit.hpp>
 
@@ -183,6 +184,7 @@ private:
     WalDictionary wal_terms_;
     WalChanges disk_changes_;
     std::uint64_t disk_insertions_ = 0;
+    std::shared_ptr<OverlayEstimates> overlay_estimates_;
 };
 
 class Graph::ScanChunk {
