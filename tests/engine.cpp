@@ -2030,6 +2030,96 @@ void managed_durable_write_receipt() {
     std::cout << "Managed durable write receipts co-publish with graph data and survive copy/reopen\n";
 }
 
+void bounded_recorded_wal_staging() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "recorded-stage";
+    DatasetStore::create(root, Dataset(build("<urn:s> <urn:p> <urn:old> .\n")));
+    const std::string request_id(32, 'a'), digest(64, 'b');
+    const auto before = read(root / "HEAD");
+    const auto submit = [&] {
+        std::istringstream update("DELETE DATA { <urn:s> <urn:p> <urn:old> }; "
+                                  "INSERT DATA { <urn:s> <urn:p> <urn:new> }");
+        return DatasetStore::update_recorded(root, update, request_id, digest,
+                                             std::chrono::milliseconds(5000), 1024 * 1024);
+    };
+    crash_at(RecoveryStage::DatasetGraphEditsStaged, [&] { submit(); });
+    require(read(root / "HEAD") == before && !DatasetStore::recorded_write(root, request_id) &&
+            DatasetStore::open(root).ask(parse("ASK { <urn:s> <urn:p> <urn:old> }")) &&
+            !DatasetStore::open(root).ask(parse("ASK { <urn:s> <urn:p> <urn:new> }")) &&
+            DatasetStore::vacuum(root) == 1,
+            "pre-staged recorded WAL crash leaves no receipt or visible data and one reclaimable file");
+
+    std::promise<void> staged, resume;
+    auto stage = staged.get_future();
+    auto release = resume.get_future();
+    auto worker = std::async(std::launch::async, [&] {
+        static thread_local std::function<void()> after_stage;
+        after_stage = [&] { staged.set_value(); release.wait(); };
+        triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
+            if (point == RecoveryStage::DatasetGraphEditsStaged) after_stage();
+        };
+        return submit();
+    });
+    const auto ready = stage.wait_for(std::chrono::seconds(10));
+    auto reader = std::async(std::launch::async, [&] {
+        return !DatasetStore::recorded_write(root, request_id) &&
+            DatasetStore::open_disk(root, 1024 * 1024).ask(parse("ASK { <urn:s> <urn:p> <urn:old> }"));
+    });
+    const auto read_ready = reader.wait_for(std::chrono::seconds(10));
+    resume.set_value();
+    require(ready == std::future_status::ready && read_ready == std::future_status::ready && reader.get(),
+            "recorded WAL is synced without excluding old-catalog receipt or graph readers");
+    const auto committed = worker.get();
+    const auto stored = DatasetStore::recorded_write(root, request_id);
+    require(stored && stored->committed_version == committed.committed_version &&
+            committed.changes.inserted == 1 && committed.changes.deleted == 1 &&
+            DatasetStore::open_disk(root, 1024 * 1024).ask(parse("ASK { <urn:s> <urn:p> <urn:new> }")) &&
+            !DatasetStore::open(root).ask(parse("ASK { <urn:s> <urn:p> <urn:old> }")),
+            "bounded recorded WAL and receipt publish together exactly once");
+    require(submit().committed_version == committed.committed_version && DatasetStore::verify(root) == 1,
+            "same request ID replays the committed receipt without a second write");
+    // An uncoordinated writer can advance the catalog during staging. A
+    // recorded request validated against the old catalog must not adopt
+    // its staged WAL or publish a receipt.
+    const std::string stale_id(32, 'c');
+    std::promise<void> stale_stage, stale_release;
+    auto stale_ready = stale_stage.get_future(), stale_resume = stale_release.get_future();
+    auto stale_worker = std::async(std::launch::async, [&] {
+        static thread_local std::function<void()> after_stage;
+        after_stage = [&] { stale_stage.set_value(); stale_resume.wait(); };
+        triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
+            if (point == RecoveryStage::DatasetGraphEditsStaged) after_stage();
+        };
+        std::istringstream update("INSERT DATA { <urn:stale> <urn:p> <urn:value> }");
+        try {
+            DatasetStore::update_recorded(root, update, stale_id, digest,
+                                          std::chrono::milliseconds(5000), 1024 * 1024);
+        } catch (const std::runtime_error& error) {
+            return std::string_view(error.what()).starts_with("dataset transaction conflict");
+        }
+        return false;
+    });
+    const auto stale_status = stale_ready.wait_for(std::chrono::seconds(10));
+    auto advance = std::async(std::launch::async, [&] {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream update("INSERT DATA { <urn:other> <urn:p> <urn:value> }");
+        tx.apply_sparql(update);
+        return tx.commit().inserted;
+    });
+    const auto advance_status = advance.wait_for(std::chrono::seconds(10));
+    stale_release.set_value();
+    require(stale_status == std::future_status::ready && advance_status == std::future_status::ready &&
+            advance.get() == 1 && stale_worker.get() &&
+            !DatasetStore::recorded_write(root, stale_id) &&
+            !DatasetStore::open(root).ask(parse("ASK { <urn:stale> <urn:p> <urn:value> }")),
+            "advancing the catalog rejects a pre-staged stale recorded write");
+    std::cout << "Bounded recorded WAL pre-staging preserves crash and reader-lock semantics\n";
+}
+
 void managed_paged_receipt_roundtrip() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -6948,6 +7038,7 @@ int main(int argc, char** argv) {
         managed_version_guarded_sparql_update();
         managed_graph_edit_commit_receipt();
         managed_durable_write_receipt();
+        bounded_recorded_wal_staging();
         managed_paged_receipt_roundtrip();
         managed_dataset_sparql_updates();
         managed_protocol_update_scope();

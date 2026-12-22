@@ -6396,11 +6396,16 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     if (!require_current_catalog && no_writes && (!state->graph_edits || state->changes.empty()))
         return state->result;
     using detail::ManagedWritePhase;
-    const auto probe = state->graph_edits ? detail::managed_write_probe : nullptr;
-    if (state->graph_edits && !no_writes) {
+    // The bounded recorded DATA path touches only one existing graph and
+    // must validate its exact catalog before publication. Like raw edits, its
+    // WAL can be fsynced while the independent reader pin protects the staged
+    // file, without holding HEAD's exclusive publication lock.
+    const bool stage_before_head_lock = state->graph_edits || (recorded && state->graph_workspace != 0);
+    const auto probe = stage_before_head_lock ? detail::managed_write_probe : nullptr;
+    if (stage_before_head_lock && !no_writes) {
         if (probe) probe(ManagedWritePhase::StageWal, 0);
-        // Raw edits have a fixed graph identity and WAL sequence. The reader
-        // pin protects staged files from vacuum until commit or cleanup.
+        // A stale catalog never adopts these staged components. No receipt
+        // or graph data becomes visible before the existing HEAD publication.
         for (auto& [name, change] : state->changes) {
             if (change.batches.empty()) continue;
             const auto& graph = state->head.graphs.at(name);

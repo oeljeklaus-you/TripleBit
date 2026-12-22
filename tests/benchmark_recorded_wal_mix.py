@@ -1,6 +1,7 @@
 """Compare recorded, durable mixed HTTP traffic with auto WAL maintenance off/on.
 
-Same installed service, starting catalog and offered slots; verify every
+Same installed service, starting catalog and offered slots, optionally two
+native binaries at the same threshold; verify every
 acknowledgment and receipt after reopen. Do not retry unknown write outcomes.
 """
 import argparse
@@ -117,7 +118,7 @@ def run(binary, launcher, root, args):
                 if line.startswith((MAINT, WAL + "_active", WAL + "_duration_seconds", OVERLAP))
                 for name, value in [line.rsplit(" ", 1)]}
 
-    def depth(db):
+    def depth(binary, db):
         return json.loads(native(binary, "dataset-health", db))["wal_segments"]
 
     def usage(port):
@@ -125,9 +126,8 @@ def run(binary, launcher, root, args):
         assert code == 200
         return json.loads(raw)["used"]
 
-    def arm(db, threshold):
+    def arm(binary, db, threshold, mode):
         enabled = threshold is not None
-        mode = "off" if not enabled else (f"auto-{threshold}" if args.baseline_threshold is not None else "auto")
         assert inventory(binary, db) == start_version and exact_quads(binary, db, points + edits(BATCH, 0)) == start_proof
         common = ("--workers", "4", "--memory-mib", "64", "--timeout-ms", "15000")
         maintenance = ("--dataset-auto-wal-compact-segments", str(threshold),
@@ -135,7 +135,7 @@ def run(binary, launcher, root, args):
                        "--dataset-auto-wal-compact-timeout-ms", "5000") if enabled else ()
         with service(launcher, binary, db, auth, True, extra_flags=common + maintenance) as (_, port):
             assert query(port, 0) == 0 and usage(port) == 0
-            depth_before, counts_before = depth(db), metrics(port)
+            depth_before, counts_before = depth(binary, db), metrics(port)
             assert depth_before == 0
             before_host = host()
             times = {}
@@ -217,7 +217,7 @@ def run(binary, launcher, root, args):
             counts_after = metrics(port)
             after_host = host()
             assert query(port, args.items - 1) == last and usage(port) == last
-            depth_after = depth(db)
+            depth_after = depth(binary, db)
 
         proven = exact_quads(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
         version = inventory(binary, db)
@@ -230,7 +230,7 @@ def run(binary, launcher, root, args):
                 record = json.loads(raw)
                 assert (code, record["status"], record["inserted"], record["deleted"]) == (200, "committed", 9, 8)
             assert inventory(binary, db) == version
-        final_depth = depth(db)
+        final_depth = depth(binary, db)
         if not enabled:
             assert final_depth == last
 
@@ -261,12 +261,19 @@ def run(binary, launcher, root, args):
                 "host_start": before_host, "host_end": after_host, "maintenance_observation": observation}
 
     baseline, candidate = args.baseline_threshold, args.threshold
-    for trial, order in enumerate(((baseline, candidate), (candidate, baseline))):
+    if args.baseline_binary is not None:
+        baseline = candidate
+        variants = ((args.baseline_binary.resolve(), baseline, "baseline-binary"),
+                    (binary, candidate, "candidate-binary"))
+    else:
+        variants = ((binary, baseline, "off" if baseline is None else f"auto-{baseline}"),
+                    (binary, candidate, "auto" if baseline is None else f"auto-{candidate}"))
+    for trial, order in enumerate((variants, tuple(reversed(variants)))):
         arms = []
-        for threshold in order:
-            db = root / f"{trial}-{'off' if threshold is None else threshold}"
+        for arm_binary, threshold, mode in order:
+            db = root / f"{trial}-{mode}"
             shutil.copytree(seed, db)
-            result = arm(db, threshold)
+            result = arm(arm_binary, db, threshold, mode)
             arms.append(result)
             print(json.dumps({"type": "arm", "trial": trial, **result}, sort_keys=True), flush=True)
             shutil.rmtree(db)
@@ -278,7 +285,8 @@ def run(binary, launcher, root, args):
     print(json.dumps({"type": "final", "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                       "items": args.items, "seconds": args.seconds, "readers": args.readers,
                       "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2,
-                      "baseline_threshold": baseline, "threshold": candidate}, sort_keys=True), flush=True)
+                      "baseline_threshold": baseline, "threshold": candidate,
+                      "baseline_binary_sha256": hashlib.sha256(variants[0][0].read_bytes()).hexdigest()}, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
@@ -292,7 +300,10 @@ if __name__ == "__main__":
     p.add_argument("--write-rate", type=int, default=2)
     p.add_argument("--threshold", type=int, default=8, help="candidate automatic-compaction WAL threshold")
     p.add_argument("--baseline-threshold", type=int, help="compare two enabled thresholds instead of off/on")
+    p.add_argument("--baseline-binary", type=Path, help="compare an older native binary at the candidate threshold")
     a = p.parse_args()
+    if a.baseline_binary is not None and a.baseline_threshold is not None:
+        p.error("binary comparison uses the same threshold; omit --baseline-threshold")
     if not 2 <= a.threshold <= 4096 or (a.baseline_threshold is not None and
             (not 2 <= a.baseline_threshold <= 4096 or a.baseline_threshold == a.threshold)):
         p.error("thresholds must be distinct in 2..4096 (or omit baseline to compare off/on)")
