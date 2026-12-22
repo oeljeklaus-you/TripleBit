@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the same numeric JOIN with two native binaries and a Jena oracle."""
+"""Compare the same read query with two native binaries and a Jena oracle."""
 import argparse
 import json
 from pathlib import Path
@@ -36,7 +36,7 @@ def fixture(path, items, repeated):
     return triples
 
 
-def compare(work, baseline, candidate, jena, items, samples, repeated):
+def compare(work, baseline, candidate, jena, items, samples, repeated, case="numeric_join"):
     source = work / "data.nt"
     expected_count = fixture(source, items, repeated)
     initial_hash = digest(source)
@@ -51,7 +51,7 @@ def compare(work, baseline, candidate, jena, items, samples, repeated):
         return json.loads(run(jena / "tdb2.tdbquery", "--loc", tdb, "--query", rq, "--results=JSON"))
 
     checked_count(oracle(COUNT_QUERY.decode(), "count"), expected_count, "Jena")
-    query = CASES["numeric_join"]
+    query = CASES[case]
     truth = result(oracle(query, "range"))
     assert truth[1], "empty benchmark result"
     expected_rows = sum(truth[1].values())
@@ -80,7 +80,7 @@ def compare(work, baseline, candidate, jena, items, samples, repeated):
     return {"fixture": "repeated-16" if repeated else "distributed-997", "items": items,
             "triples": expected_count, "expected_rows": expected_rows,
             "input_sha256": initial_hash, "snapshot_sha256": snapshot_hash,
-            "query": query, "samples": samples, "pairs": pairs,
+            "case": case, "query": query, "samples": samples, "pairs": pairs,
             "binary_sha256": {name: digest(exe) for name, exe in binaries.items()}}
 
 
@@ -92,6 +92,7 @@ if __name__ == "__main__":
     p.add_argument("--items", type=int, default=65536)
     p.add_argument("--samples", type=int, default=100)
     p.add_argument("--fixture", choices=("both", "repeated-16", "distributed-997"), default="both")
+    p.add_argument("--case", choices=tuple(CASES), default="numeric_join")
     a = p.parse_args()
     if not (1024 <= a.items <= 65536 and 1 <= a.samples <= 100):
         p.error("bounded synthetic fixture only")
@@ -102,5 +103,5 @@ if __name__ == "__main__":
         if a.fixture not in ("both", "repeated-16" if repeated else "distributed-997"):
             continue
         with TemporaryDirectory(prefix="triplebit-range-guard-cache-") as tmp:
-            report = compare(Path(tmp), baseline, candidate, jena, a.items, a.samples, repeated)
+            report = compare(Path(tmp), baseline, candidate, jena, a.items, a.samples, repeated, a.case)
         print(json.dumps(report, sort_keys=True), flush=True)

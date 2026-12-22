@@ -5473,6 +5473,50 @@ void bounded_disk_range_guards() {
     std::cout << "Disk integer range precheck preserves bags, arithmetic and optional fallback\n";
 }
 
+void bounded_disk_constant_reuse() {
+    using triplebit::Store;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "constant-reuse.tb";
+    std::ostringstream source;
+    source << "<urn:a> <urn:edge> <urn:b> .\n"
+           << "<urn:b> <urn:edge> <urn:c> .\n"
+           << "<urn:c> <urn:edge> <urn:d> .\n";
+    for (unsigned i = 0; i < 20; ++i)
+        source << "<urn:root> <urn:p" << i << "> <urn:answer> .\n";
+    const auto eager = build(source.str());
+    eager.save(path);
+    const auto disk = Store::open_disk(path, 1024 * 1024);
+
+    static thread_local std::size_t actual = 0, reused = 0;
+    const auto observer = [](RecoveryStage stage) {
+        if (stage == RecoveryStage::DiskConstantLookup) ++actual;
+        if (stage == RecoveryStage::DiskConstantReuse) ++reused;
+    };
+    const auto count = [&](const triplebit::Query& query) {
+        actual = reused = 0;
+        const auto previous = triplebit::detail::recovery_test_hook;
+        triplebit::detail::recovery_test_hook = observer;
+        auto got = run(disk, query);
+        triplebit::detail::recovery_test_hook = previous;
+        require(got == run(eager, query), "cached constant preparation preserves the exact bag");
+        return got;
+    };
+    const auto chain = parse("SELECT ?d { <urn:a> <urn:edge> ?b . ?b <urn:edge> ?c . ?c <urn:edge> ?d }");
+    require(count(chain) == Rows{{"<urn:d>"}} && actual == 2 && reused == 2,
+            "three-hop basic pattern resolves repeated predicate once");
+    const auto missing = parse("SELECT ?y { ?x <urn:missing> ?y . ?y <urn:missing> ?z }");
+    require(count(missing).empty() && actual == 1 && reused == 1,
+            "same missing constant is cached without inventing RDF results");
+    std::ostringstream wide;
+    wide << "SELECT ?answer { ";
+    for (unsigned i = 0; i < 20; ++i) wide << "<urn:root> <urn:p" << i << "> ?answer . ";
+    wide << "<urn:root> <urn:p0> ?answer . }";
+    require(count(parse(wide.str())) == Rows{{"<urn:answer>"}} && actual == 21 && reused == 21,
+            "bounded constant cache keeps early entries and resolves excess keys normally");
+    std::cout << "Disk basic constant lookup reuse preserves positive, negative and over-capacity results\n";
+}
+
 void bounded_disk_predicate_filter() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -7227,6 +7271,7 @@ int main(int argc, char** argv) {
         lexical_aggregate_batches();
         disk_queries();
         bounded_disk_range_guards();
+        bounded_disk_constant_reuse();
         bounded_disk_predicate_filter();
         bounded_disk_object_filter();
         indexed_disk_posting_degree();
