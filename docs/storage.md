@@ -25,6 +25,12 @@ are not probed on every row. Changed keys and collisions
 still use the exact index. A zero net delta is not an absence proof, and
 the summary follows the pinned view rather than a later catalog.
 
+Bounded disk writes reuse exact positive term-ID lookups within a large
+input batch. The small fixed cache starts after a few rows, stores only
+canonical, already-encoded lexical keys, and is discarded with the
+batch. A missing term, a collision, or a long term uses the existing
+lookup; no negative results or transaction state are cached.
+
 [Bounded bulk build and query](snapshot-format.md#bounded-bulk-build) use
 scratch files where appropriate. These workspace guarantees are not a
 process RSS ceiling. Managed queries still open the complete dataset in

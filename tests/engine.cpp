@@ -6092,6 +6092,66 @@ void disk_overlay_negative_proofs_preserve_results() {
     std::cout << "Disk overlay negative proofs skip untouched lookups and preserve collisions and cancelled tags\n";
 }
 
+void disk_write_term_cache_preserves_exact_edits() {
+    using triplebit::Store;
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    constexpr std::size_t workspace = 1024 * 1024;
+    const auto path = temp.path / "write-cache.tb";
+    build("<urn:original> <urn:p> <urn:o> .").save(path);
+    static thread_local unsigned hits, misses;
+    struct Reset {
+        decltype(triplebit::detail::recovery_test_hook) previous;
+        ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+    } reset{triplebit::detail::recovery_test_hook};
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DiskWriteTermCacheHit) ++hits;
+        if (stage == Stage::DiskWriteTermCacheMiss) ++misses;
+    };
+    hits = misses = 0;
+    std::istringstream small("<urn:small> <urn:p> <urn:o> .");
+    require(Store::edit_snapshot(path, small, Store::Edit::Insert, workspace) == 1 &&
+            hits == 0 && misses == 0, "small write does not warm batch dictionary cache");
+    const std::string long_term = "<urn:" + std::string(120, 'x') + ">";
+    std::ostringstream batch;
+    for (unsigned i = 0; i < 200; ++i)
+        batch << "<urn:new:" << i << "> <urn:p> <urn:o> .\n";
+    batch << "<urn:new:199> <urn:p> <urn:o> .\n"
+          << long_term << " <urn:p> <urn:o> .\n"
+          << long_term << " <urn:p> <urn:o> .\n"
+          << "_:b <urn:p> \"word\"@EN .\n_:b <urn:p> \"word\"@en .\n"
+          << "<urn:self> <urn:self> <urn:self> .\n";
+    const auto rows = batch.str();
+    hits = misses = 0;
+    std::istringstream large(rows);
+    require(Store::edit_snapshot(path, large, Store::Edit::Insert, workspace) == 203 &&
+            hits > 300 && misses > 100, "batch reuses many positive term IDs without caching absent terms");
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto view = Store::open_disk(path, workspace);
+    require(view.size() == 205 && run(view, all) == run(Store::open(path), all),
+            "cache handles canonical aliases, long terms, repeated terms and duplicate rows");
+    std::istringstream remove(rows);
+    require(Store::edit_snapshot(path, remove, Store::Edit::Delete, workspace) == 203,
+            "delete batch finds exact persisted IDs and ignores duplicates");
+    require(Store::verify(path) == 2 && view.size() == 205, "delete preserves pinned prior view, fails no durable checks");
+    const auto dataset = temp.path / "write-cache-dataset";
+    DatasetStore::create(dataset, triplebit::Dataset(Store{}));
+    {
+        auto tx = DatasetStore::begin_graph_edits(dataset, workspace);
+        std::istringstream input(rows);
+        hits = misses = 0;
+        require(tx.apply("", input, Store::Edit::Insert) == 203 && hits > 300 && misses > 100,
+                "managed disk writes reuse batch-local encoded dictionary terms");
+        tx.commit();
+    }
+    const auto disk = DatasetStore::open_graph(dataset, "", workspace);
+    require(disk.size() == 203 && run(disk, all) == run(DatasetStore::open_graph(dataset, ""), all),
+            "managed blank identity and complete RDF agree with eager reopen");
+    require(DatasetStore::verify(dataset) == 1, "managed cached write verifies after reopen");
+    std::cout << "Disk write batch term cache preserves positive IDs, misses, canonical terms and managed blanks\n";
+}
+
 void bounded_builds() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -7832,6 +7892,7 @@ int main(int argc, char** argv) {
         bounded_disk_object_filter();
         indexed_disk_posting_degree();
         disk_overlay_negative_proofs_preserve_results();
+        disk_write_term_cache_preserves_exact_edits();
         bounded_builds();
         disk_distinct_aggregates();
         fitted_chunks();

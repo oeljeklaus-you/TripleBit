@@ -2664,7 +2664,43 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
     auto spool = batches.empty() ? nullptr : batches.front().spool;
     off_t start = 0;
     std::uint64_t changed = 0;
+    // IDs in a writable disk view are append-only. Cache exact successful
+    // lookups within this batch (after canonical/blank encoding), never
+    // misses; a later row may allocate a previously missing term.
+    // Leave the first few rows of a small transaction on the original path.
+    constexpr unsigned cache_warmup = 8;
+    unsigned observed = 0;
+    static_assert(sizeof(ReplayTermCache) <= 4096);
+    std::optional<ReplayTermCache> resolved;
+    const auto remember = [&](std::string_view term, Id id) {
+        if (!resolved || !id) return;
+        if (auto* slot = resolved->slot(term, true)) {
+            std::copy(term.begin(), term.end(), slot->key.begin());
+            slot->length = term.size();
+            slot->id = id;
+        }
+    };
+    const auto resolve = [&](std::string_view term) {
+        if (resolved) {
+            if (auto* slot = resolved->slot(term, true)) {
+                if (slot->matches(term)) {
+                    observe_recovery_stage(RecoveryStage::DiskWriteTermCacheHit);
+                    return slot->id;
+                }
+                observe_recovery_stage(RecoveryStage::DiskWriteTermCacheMiss);
+                const auto id = graph.lookup(term);
+                if (id) {
+                    std::copy(term.begin(), term.end(), slot->key.begin());
+                    slot->length = term.size();
+                    slot->id = id;
+                }
+                return id;
+            }
+        }
+        return graph.lookup(term);
+    };
     parse_triples(input, [&](const LexicalTriple& lexical) {
+        if (!resolved && observed++ == cache_warmup) resolved.emplace();
         std::array<std::optional<std::string>, 3> canonical;
         std::array<const std::string*, 3> terms{};
         Triple triple{};
@@ -2674,7 +2710,7 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
             else
                 canonical[i] = canonical_term(lexical[i]);
             terms[i] = canonical[i] ? &*canonical[i] : &lexical[i];
-            triple[i] = graph.lookup(*terms[i]);
+            triple[i] = resolve(*terms[i]);
             if (!triple[i] && !inserted) return;
         }
         bool present = false;
@@ -2707,6 +2743,7 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
                     charge(graph.wal_terms_.append_workspace());
                     triple[i] = add_disk_term(graph, term);
                 }
+                remember(term, triple[i]);
             }
             if (i != 0) spool->write(" ", 1);
             spool->write(term.data(), term.size());

@@ -45,6 +45,8 @@ enum class RecoveryStage {
     DiskOverlayLookup,
     DiskOverlayIteration,
     DiskOverlayBucketProbe,
+    DiskWriteTermCacheHit,
+    DiskWriteTermCacheMiss,
 };
 
 // An in-process test may stop its child at a precise publication boundary.
