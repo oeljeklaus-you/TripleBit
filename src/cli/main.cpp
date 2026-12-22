@@ -50,6 +50,12 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
+        << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
+        << "  triplebit dataset-write-receipt-segment-stage <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id>\n"
+        << "  triplebit dataset-write-receipt-segment-verify <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
+        << "  triplebit dataset-write-receipt-archive-preflight <dataset-dir> <backup-dir> --expect-version <token> --expect-archive-id <id>\n"
+        << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token>\n"
+        << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
         << "  triplebit dataset-write-receipt <dataset-dir> <request-id>\n"
         << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
@@ -2097,8 +2103,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                      std::optional<std::string_view> expected_version = {},
                      bool scope_default_reads = false, bool coordinate_writes = false, bool write_receipts = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
-    if (write_receipts && (!managed || !coordinate_writes || bounded_data_writes || expected_version))
-        throw std::invalid_argument("write receipts require coordinated ordinary managed updates");
+    if (write_receipts && (!managed || !coordinate_writes || expected_version))
+        throw std::invalid_argument("write receipts require coordinated managed updates");
     if (expected_version && (!managed || bounded_data_writes || coordinate_writes || !options.graph_workspace))
         throw std::invalid_argument("fixed catalog version requires read-only managed disk queries");
     if (scope_default_reads && (!managed || !options.graph_workspace))
@@ -2107,19 +2113,41 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
-        if (header.size() < 3 || header[1] != ' ' || std::string_view(write_receipts ? "QUDWRKS" : "QUDW").find(header[0]) == std::string_view::npos)
+        if (header.size() < 3 || header[1] != ' ' || std::string_view(write_receipts ? "QUDWRKST" : "QUDW").find(header[0]) == std::string_view::npos)
             throw std::runtime_error("invalid worker frame");
         const auto length = std::string_view(header).substr(2);
-        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024 + (header[0] == 'R' ? 96 : 0), "invalid worker request size");
+        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024 + (header[0] == 'T' ? 138 : header[0] == 'R' ? 96 : 0), "invalid worker request size");
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), body.size())) throw std::runtime_error("truncated worker frame");
         try {
             std::string output;
-            if (header[0] == 'R' && body.size() <= 96)
+            const bool fenced = header[0] == 'T';
+            const bool recorded = fenced || header[0] == 'R';
+            if (recorded && body.size() <= 96)
                 throw std::invalid_argument("invalid recorded write frame");
-            const auto key = header[0] == 'R' ? body.substr(0, 32) : std::string{};
-            const auto digest = header[0] == 'R' ? body.substr(32, 64) : std::string{};
-            std::istringstream request(header[0] == 'R' ? body.substr(96) : std::move(body));
+            std::size_t request_start = recorded ? 96 : 0;
+            std::string version;
+            if (fenced) {
+                const auto end = body.find('\n', request_start);
+                if (end == std::string::npos || end - request_start > 41 || end + 1 >= body.size())
+                    throw std::invalid_argument("invalid fenced write frame");
+                version = body.substr(request_start, end - request_start);
+                const auto dash = version.find('-');
+                const auto digit_segment = [](std::string_view segment) {
+                    return !segment.empty() && segment.size() <= 20 &&
+                        segment.find_first_not_of("0123456789") == std::string_view::npos;
+                };
+                if (dash == std::string::npos ||
+                    !digit_segment(std::string_view(version).substr(0, dash)) ||
+                    !digit_segment(std::string_view(version).substr(dash + 1)))
+                    throw std::invalid_argument("invalid fenced write version");
+                request_start = end + 1;
+            }
+            if (recorded && body.size() - request_start > 1024 * 1024)
+                throw std::invalid_argument("recorded write body is too large");
+            const auto key = recorded ? body.substr(0, 32) : std::string{};
+            const auto digest = recorded ? body.substr(32, 64) : std::string{};
+            std::istringstream request(recorded ? body.substr(request_start) : std::move(body));
             ProtocolResult result{"-", 0, 0};
             if (expected_version && header[0] != 'Q')
                 throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
@@ -2140,8 +2168,12 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     result.media = "application/json";
                     output = std::move(json).str();
                 });
-            } else if (header[0] == 'R') {
-                triplebit::DatasetStore::update_recorded(path, request, key, digest, options.timeout);
+            } else if (fenced) {
+                triplebit::DatasetStore::update_recorded_at(path, request, key, digest, version, options.timeout,
+                                                           bounded_data_writes ? options.memory : 0);
+            } else if (recorded) {
+                triplebit::DatasetStore::update_recorded(path, request, key, digest, options.timeout,
+                                                        bounded_data_writes ? options.memory : 0);
             } else if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");
@@ -2491,6 +2523,71 @@ int main(int argc, char** argv) {
             const auto receipt = triplebit::DatasetStore::recorded_write(argv[2], argv[3]);
             json_write_receipt(std::cout, argv[3], receipt);
             std::cout << '\n';
+        } else if (command == "dataset-write-receipt-policy") {
+            if (argc != 3 && (argc != 6 || std::string_view(argv[3]) != "--require-fenced" ||
+                                          std::string_view(argv[4]) != "--expect-version"))
+                throw std::invalid_argument("expected dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]");
+            const auto policy = argc == 3 ? triplebit::DatasetStore::write_receipt_policy(argv[2])
+                : triplebit::DatasetStore::enable_fenced_receipts(argv[2], argv[5]);
+            std::cout << "{\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, policy.usage);
+            std::cout << ",\"require_fenced_receipts\":" << (policy.require_fenced_receipts ? "true" : "false") << "}\n";
+        } else if (command == "dataset-backup-write-receipt") {
+            if (argc != 6 || std::string_view(argv[4]) != "--expect-archive-id")
+                throw std::invalid_argument("expected dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>");
+            const auto receipt = triplebit::DatasetStore::backup_recorded_write(argv[2], argv[5], argv[3]);
+            std::cout << "{\"archive_id\":";
+            json_string(std::cout, argv[5]);
+            std::cout << ",\"scope\":\"archive_catalog\",\"receipt\":";
+            json_write_receipt(std::cout, argv[3], receipt);
+            if (receipt) {
+                std::cout << ",\"digest\":";
+                json_string(std::cout, receipt->digest);
+            }
+            std::cout << "}\n";
+        } else if (command == "dataset-write-receipt-segment-stage" ||
+                   command == "dataset-write-receipt-segment-verify") {
+            const bool stage = command == "dataset-write-receipt-segment-stage";
+            if (argc != (stage ? 9 : 11) || std::string_view(argv[5]) != "--expect-version" ||
+                std::string_view(argv[7]) != "--expect-archive-id" ||
+                (!stage && std::string_view(argv[9]) != "--expect-segment-id"))
+                throw std::invalid_argument("expected dataset, backup, candidate, --expect-version TOKEN --expect-archive-id ID and --expect-segment-id SHA256 for verify");
+            const auto report = stage
+                ? triplebit::DatasetStore::stage_write_receipt_segment(argv[2], argv[6], argv[3], argv[8], argv[4])
+                : triplebit::DatasetStore::verify_write_receipt_segment(argv[2], argv[6], argv[3], argv[8], argv[4], argv[10]);
+            std::cout << "{\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, report.preflight.usage);
+            std::cout << ",\"archive_id\":";
+            json_string(std::cout, report.preflight.archive_id);
+            std::cout << ",\"segment_id\":";
+            json_string(std::cout, report.segment_id);
+            std::cout << ",\"matched_receipts\":" << report.preflight.matched_receipts
+                      << ",\"verified_archive_graphs\":" << report.preflight.archive_graphs
+                      << ",\"scope\":\"unbound_segment_candidate\",\"rotation_authorized\":false}\n";
+        } else if (command == "dataset-write-receipt-archive-preflight") {
+            if (argc != 8 || std::string_view(argv[4]) != "--expect-version" ||
+                             std::string_view(argv[6]) != "--expect-archive-id")
+                throw std::invalid_argument("expected dataset-write-receipt-archive-preflight <dataset-dir> <backup-dir> --expect-version <token> --expect-archive-id <id>");
+            const auto report = triplebit::DatasetStore::preflight_write_receipt_archive(
+                argv[2], argv[5], argv[3], argv[7]);
+            std::cout << "{\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, report.usage);
+            std::cout << ",\"archive_id\":";
+            json_string(std::cout, report.archive_id);
+            std::cout << ",\"verified_archive_graphs\":" << report.archive_graphs
+                      << ",\"matched_receipts\":" << report.matched_receipts
+                      << ",\"scope\":\"receipt_set_only\",\"rotation_authorized\":false}\n";
+        } else if (command == "dataset-write-receipt-preflight") {
+            if (argc != 5 || std::string_view(argv[3]) != "--expect-version")
+                throw std::invalid_argument(
+                    "expected dataset-write-receipt-preflight <dataset-dir> --expect-version <token>");
+            const auto report = triplebit::DatasetStore::preflight_write_receipt_rotation(argv[2], argv[4]);
+            std::cout << "{\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, report.usage);
+            std::cout << ",\"verified_pages\":" << report.verified_pages << ",\"verified_inline\":"
+                      << report.verified_inline << ",\"permanent_reader_lock\":"
+                      << (report.permanent_reader_lock ? "true" : "false")
+                      << ",\"rotation_authorized\":false}\n";
         } else if (command == "dataset-write-receipt-limit") {
             if (argc != 4) throw std::invalid_argument("expected dataset-write-receipt-limit <dataset-dir> <1024|4096>");
             const std::string_view limit(argv[3]);

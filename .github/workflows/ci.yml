@@ -123,10 +123,9 @@ jobs:
           fi
           PYTHONPATH="$GITHUB_WORKSPACE/python" python3 experiments/memory/resident_upgrade_test.py \
             "$old_cli" "$baseline/env/bin/python" "$current/bin/triplebit" "$current/libexec/triplebit/memory_worker"
-      - name: Verify the clean macOS operator install from source
-        if: runner.os == 'macOS'
+      - name: Verify the clean operator install from source
         run: |
-          base="$RUNNER_TEMP/triplebit-macos-install"
+          base="$RUNNER_TEMP/triplebit-clean-install"
           mkdir -p "$base/wheels"
           python3 -m venv "$base/build-tools"
           "$base/build-tools/bin/python" -m pip install setuptools==75.8.0 wheel==0.45.1
@@ -140,6 +139,12 @@ jobs:
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64 --bounded
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_fenced_write_recovery.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_cold_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/python_shortest_path.py build/triplebit
@@ -559,6 +564,10 @@ jobs:
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
           "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" 64
+          "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" 64 --bounded
+          "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_fenced_write_recovery.py" \
+            "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve"
       - name: Prepare the Java SDK Maven cache input
         if: steps.version.outputs.publish == 'true'
         run: python3 .github/scripts/java-maven-cache-key.py sdk/java/pom.xml tests/java_sdk.py .triplebit-ci/java-maven-cache.xml

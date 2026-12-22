@@ -7,6 +7,7 @@
 #include "managed_write_probe.hpp"
 #include "replay_term_cache.hpp"
 #include "receipt_page.hpp"
+#include "receipt_archive.hpp"
 #include "rdf/rdf_value.hpp"
 #include "sparql/iri_reference.hpp"
 #include "sparql/syntax.hpp"
@@ -2819,6 +2820,10 @@ constexpr std::string_view paged_receipt_dataset_magic = "TBDSET05";
 constexpr std::string_view quota_receipt_dataset_magic = "TBDSET06";
 constexpr std::string_view receipt_backup_magic = "TBDBAK03";
 constexpr std::string_view large_receipt_backup_magic = "TBDBAK04";
+constexpr std::string_view fenced_receipt_dataset_magic = "TBDSET07";
+constexpr std::string_view fenced_receipt_backup_magic = "TBDBAK05";
+constexpr std::string_view cold_receipt_dataset_magic = "TBDSET08";
+constexpr std::string_view cold_receipt_backup_magic = "TBDBAK06";
 constexpr std::size_t legacy_receipt_limit = 1024;
 constexpr std::size_t max_persisted_receipts = 4096;
 constexpr std::size_t default_receipt_limit = legacy_receipt_limit;
@@ -2875,6 +2880,8 @@ struct DatasetHead {
     std::vector<ReceiptRef> receipt_pages{};
     std::size_t paged_count = 0;
     std::size_t receipt_limit = default_receipt_limit;
+    bool require_fenced_receipts = false;
+    std::vector<std::string> cold_segments{};
 
     std::size_t receipt_count() const { return receipt_pages.empty() ? receipts.size() : paged_count; }
 
@@ -2962,9 +2969,13 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     Reader input(file.get(), static_cast<std::uint64_t>(info.st_size));
     const auto format = input.text(magic.size());
     const bool large_backup = magic == dataset_backup_magic && format == large_receipt_backup_magic;
-    const bool has_receipts = large_backup ||
+    const bool cold_backup = magic == dataset_backup_magic && format == cold_receipt_backup_magic;
+    const bool cold_live = magic == dataset_magic && format == cold_receipt_dataset_magic;
+    const bool fenced_backup = cold_backup || (magic == dataset_backup_magic && format == fenced_receipt_backup_magic);
+    const bool fenced_live = cold_live || (magic == dataset_magic && format == fenced_receipt_dataset_magic);
+    const bool has_receipts = large_backup || fenced_backup ||
         format == (magic == dataset_magic ? receipt_dataset_magic : receipt_backup_magic);
-    const bool has_explicit_quota = magic == dataset_magic && format == quota_receipt_dataset_magic;
+    const bool has_explicit_quota = fenced_live || (magic == dataset_magic && format == quota_receipt_dataset_magic);
     const bool paged = has_explicit_quota || (magic == dataset_magic && format == paged_receipt_dataset_magic);
     const bool current = format == magic || has_receipts || paged;
     const bool v2 = magic == dataset_magic && format == dataset_v2_magic;
@@ -2973,6 +2984,7 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     const unsigned vacuumable = current ? input.number<std::uint8_t>() : static_cast<unsigned>(v2);
     if (vacuumable > 1) invalid("invalid dataset head flags");
     DatasetHead head{input.text(input.varint()), {}, vacuumable != 0};
+    head.require_fenced_receipts = fenced_backup || fenced_live;
     const auto graphs = input.varint();
     for (std::uint64_t i = 0; i < graphs; ++i) {
         check_read_stop(stop);
@@ -3007,7 +3019,8 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     if (!head.graphs.contains("")) invalid("missing default graph in dataset head");
     if (has_receipts) {
         const auto count = input.varint();
-        if (count == 0 || count > (large_backup ? max_persisted_receipts : legacy_receipt_limit) ||
+        if ((!fenced_backup && count == 0) ||
+            count > ((large_backup || fenced_backup) ? max_persisted_receipts : legacy_receipt_limit) ||
             (large_backup && count <= legacy_receipt_limit)) invalid("invalid dataset receipt count");
         const auto version = [&] {
             const auto size = input.varint();
@@ -3037,8 +3050,10 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
     if (paged) {
         if (!head.vacuumable) invalid("paged receipts require a reader lock");
         if (has_explicit_quota) {
-            if (input.varint() != expanded_receipt_limit) invalid("unsupported dataset receipt quota");
-            head.receipt_limit = expanded_receipt_limit;
+            const auto quota = input.varint();
+            if (quota != expanded_receipt_limit && (!fenced_live || quota != default_receipt_limit))
+                invalid("unsupported dataset receipt quota");
+            head.receipt_limit = static_cast<std::size_t>(quota);
         }
         const auto total = input.varint();
         const auto pages = input.varint();
@@ -3060,6 +3075,19 @@ DatasetHead read_dataset_head(const std::filesystem::path& path, std::string_vie
             head.receipt_pages.push_back(std::move(ref));
         }
         if (head.paged_count != total) invalid("inconsistent paged receipt total");
+    }
+    if (cold_live || cold_backup) {
+        if (head.vacuumable != cold_live) invalid("invalid cold receipt catalog flags");
+        const auto count = input.varint();
+        if (!count || count > receipt_archive::max_segments) invalid("invalid cold receipt segment count");
+        std::set<std::string> unique;
+        for (std::uint64_t i = 0; i < count; ++i) {
+            check_read_stop(stop);
+            auto digest = input.text(index_file::checksum_size);
+            if (!fixed_lower_hex(digest, index_file::checksum_size) || !unique.insert(digest).second)
+                invalid("invalid cold receipt segment reference");
+            head.cold_segments.push_back(std::move(digest));
+        }
     }
     input.finish(false);
     return head;
@@ -3084,14 +3112,59 @@ auto lower_receipt_page(const DatasetHead& head, std::string_view id) {
 
 std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem::path& root,
                                                           const DatasetHead& head, std::string_view id) {
+    std::optional<DatasetStore::RecordedWrite> active;
     if (head.receipt_pages.empty()) {
         const auto found = head.receipts.find(id);
-        if (found != head.receipts.end()) return found->second;
-        return std::nullopt;
+        if (found != head.receipts.end()) active = found->second;
+    } else {
+        const auto page = lower_receipt_page(head, id);
+        if (page != head.receipt_pages.end() && page->first <= id)
+            active = receipt_page::find(load_receipt_page(root, head, *page), id);
     }
-    const auto page = lower_receipt_page(head, id);
-    if (page == head.receipt_pages.end() || page->first > id) return std::nullopt;
-    return receipt_page::find(load_receipt_page(root, head, *page), id);
+    if (head.cold_segments.empty()) return active;
+    auto archived = receipt_archive::lookup_segments(root, head.cold_segments, id);
+    if (active && archived) invalid("duplicate active and cold receipt");
+    return active ? active : archived;
+}
+
+// Full integrity checks are required for backup, restore, explicit verification
+// and vacuum. Point lookups validate every manifest and any relevant leaf.
+void verify_all_receipts(const std::filesystem::path& root, const DatasetHead& head,
+                         std::stop_token stop = {}) {
+    std::set<std::string> ids;
+    for (const auto& [id, value] : head.receipts) ids.insert(id);
+    for (const auto& ref : head.receipt_pages) {
+        check_read_stop(stop);
+        for (const auto& row : load_receipt_page(root, head, ref))
+            if (!ids.insert(row.id).second) invalid("duplicate active receipt");
+    }
+    for (const auto& digest : head.cold_segments) {
+        check_read_stop(stop);
+        const auto manifest = receipt_archive::read_manifest(root, digest);
+        for (const auto& ref : manifest.pages) {
+            check_read_stop(stop);
+            for (const auto& row : receipt_archive::read_leaf(root, ref))
+                if (!ids.insert(row.id).second) invalid("duplicate active or cold receipt");
+        }
+    }
+    check_read_stop(stop);
+}
+
+void copy_cold_receipts(const std::filesystem::path& source, const std::filesystem::path& target,
+                        const DatasetHead& head, std::stop_token stop) {
+    for (const auto& digest : head.cold_segments) {
+        check_read_stop(stop);
+        const auto manifest = receipt_archive::read_manifest(source, digest);
+        std::vector<receipt_page::Entry> rows;
+        rows.reserve(manifest.count);
+        for (const auto& ref : manifest.pages) {
+            check_read_stop(stop);
+            auto entries = receipt_archive::read_leaf(source, ref);
+            for (auto& entry : entries) rows.push_back(std::move(entry));
+        }
+        if (receipt_archive::stage(target, manifest.source_version, rows, stop) != digest)
+            invalid("cold receipt copy identity mismatch");
+    }
 }
 
 ReceiptRef stage_receipt_page(const std::filesystem::path& root, const DatasetHead& head,
@@ -3180,11 +3253,21 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(value.size());
         out.bytes(value.data(), value.size());
     };
-    const bool has_explicit_quota = head.receipt_limit != default_receipt_limit;
-    if (has_explicit_quota || !head.receipt_pages.empty()) {
+    const bool fenced_live = head.require_fenced_receipts && magic == dataset_magic;
+    const bool fenced_backup = head.require_fenced_receipts && magic == dataset_backup_magic;
+    const bool cold = !head.cold_segments.empty();
+    if (cold && (!head.require_fenced_receipts || head.cold_segments.size() > receipt_archive::max_segments))
+        throw std::logic_error("invalid cold receipt catalog target");
+    const bool has_explicit_quota = fenced_live || head.receipt_limit != default_receipt_limit;
+    if (fenced_backup) {
+        if (head.vacuumable || !head.receipt_pages.empty() || head.receipts.size() > max_persisted_receipts)
+            throw std::logic_error("invalid fenced backup target");
+        magic = cold ? cold_receipt_backup_magic : fenced_receipt_backup_magic;
+    } else if (fenced_live || has_explicit_quota || !head.receipt_pages.empty()) {
         if (magic != dataset_magic || !head.vacuumable || !head.receipts.empty())
             throw std::logic_error("invalid paged catalog target");
-        magic = has_explicit_quota ? quota_receipt_dataset_magic : paged_receipt_dataset_magic;
+        magic = fenced_live ? (cold ? cold_receipt_dataset_magic : fenced_receipt_dataset_magic) :
+            (has_explicit_quota ? quota_receipt_dataset_magic : paged_receipt_dataset_magic);
     } else if (!head.receipts.empty()) {
         const auto count = head.receipts.size();
         if (count > max_persisted_receipts || (magic == dataset_magic && count > legacy_receipt_limit))
@@ -3207,7 +3290,7 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
         out.varint(graph.segments.size());
         for (const auto& segment : graph.segments) text(segment);
     }
-    if (!head.receipts.empty()) {
+    if (fenced_backup || !head.receipts.empty()) {
         out.varint(head.receipts.size());
         for (const auto& [id, entry] : head.receipts) {
             out.bytes(id.data(), id.size());
@@ -3227,6 +3310,15 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
             out.bytes(ref.last.data(), ref.last.size());
             out.bytes(ref.checksum.data(), ref.checksum.size());
             out.varint(ref.count);
+        }
+    }
+    if (cold) {
+        out.varint(head.cold_segments.size());
+        std::set<std::string> unique;
+        for (const auto& digest : head.cold_segments) {
+            if (!fixed_lower_hex(digest, index_file::checksum_size) || !unique.insert(digest).second)
+                throw std::logic_error("invalid cold receipt reference");
+            out.bytes(digest.data(), digest.size());
         }
     }
     out.finish();
@@ -3373,6 +3465,7 @@ DatasetCopyResult write_dataset_copy(
                 std::to_string(remaining) + " available, " + std::to_string(minimum_receipt_headroom) + " required");
         }
     }
+    verify_all_receipts(source, input, stop);
     const auto total = input.graphs.size();
     if (progress) progress({Phase::Started, 0, total});
     check_read_stop(stop);
@@ -3383,6 +3476,9 @@ DatasetCopyResult write_dataset_copy(
             input.receipts.emplace(std::move(row.id), std::move(row.receipt));
     }
     DatasetHead output{dataset_id(), {}, restore, std::move(input.receipts)};
+    output.require_fenced_receipts = input.require_fenced_receipts;
+    output.cold_segments = input.cold_segments;
+    copy_cold_receipts(source, staging, input, stop);
     if (restore) {
         DatasetReaderLock::create(staging);
         const DatasetWriteAdmission admission(staging);
@@ -3401,7 +3497,8 @@ DatasetCopyResult write_dataset_copy(
     if (restore) {
         output.receipt_limit = selected_limit;
         if (!output.receipts.empty() &&
-            (output.receipts.size() > legacy_receipt_limit || selected_limit != default_receipt_limit)) {
+            (output.require_fenced_receipts || output.receipts.size() > legacy_receipt_limit ||
+             selected_limit != default_receipt_limit)) {
             page_inline_receipts(staging, output);
             if (::fsync(dir.get()) != 0) io_error("sync restored receipt pages");
         }
@@ -3435,6 +3532,7 @@ struct DatasetStore::Transaction::State {
     bool graph_edits = false;
     std::size_t graph_workspace = 0;
     bool require_expected_version = false;
+    bool recorded_fence_checked = false;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -3702,6 +3800,36 @@ std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(
 DatasetStore::RecordedWrite DatasetStore::update_recorded(
     const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
     std::string_view digest, std::chrono::milliseconds admission_timeout) {
+    return update_recorded_impl(directory, request, request_id, digest, {}, admission_timeout, 0);
+}
+
+DatasetStore::RecordedWrite DatasetStore::update_recorded(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data) {
+    return update_recorded_impl(directory, request, request_id, digest, {}, admission_timeout, prefer_disk_data);
+}
+
+DatasetStore::RecordedWrite DatasetStore::update_recorded_at(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout) {
+    return update_recorded_at(directory, request, request_id, digest, expected_version, admission_timeout, 0);
+}
+
+DatasetStore::RecordedWrite DatasetStore::update_recorded_at(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
+    std::size_t prefer_disk_data) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    return update_recorded_impl(directory, request, request_id, digest, expected_version, admission_timeout,
+                                prefer_disk_data);
+}
+
+DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
+    std::size_t prefer_disk_data) {
+    if (prefer_disk_data && prefer_disk_data < detail::minimum_disk_budget)
+        throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     const auto deadline = detail::write_admission_deadline(admission_timeout);
     if (!detail::fixed_lower_hex(request_id, 32) || !detail::fixed_lower_hex(digest, 64))
         throw std::invalid_argument("invalid write request ID or digest");
@@ -3727,7 +3855,12 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded(
     const auto prior = detail::lookup_receipt(tx.state_->root, tx.state_->head, request_id);
     detail::check_write_admission(deadline);
     if (const auto saved = verify(prior)) return *saved;
-    tx.apply_sparql(request);
+    if (!expected_version.empty() && expected_version != tx.state_->head.id)
+        throw StaleDatasetVersion("recorded write catalog version is stale");
+    if (tx.state_->head.require_fenced_receipts && expected_version.empty())
+        throw std::invalid_argument("recorded writes require the original catalog version");
+    tx.state_->recorded_fence_checked = !expected_version.empty();
+    tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
     return tx.commit_recorded(request_id, digest);
 }
 
@@ -3744,6 +3877,219 @@ DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::fil
     const auto head = detail::read_pinned_dataset(root, reader, stop);
     detail::check_read_stop(stop);
     return {head.id, head.receipt_count(), head.receipt_limit};
+}
+
+DatasetStore::WriteReceiptPolicy DatasetStore::write_receipt_policy(const std::filesystem::path& directory) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto head = detail::read_pinned_dataset(root, reader);
+    return {{head.id, head.receipt_count(), head.receipt_limit}, head.require_fenced_receipts};
+}
+
+DatasetStore::WriteReceiptPolicy DatasetStore::enable_fenced_receipts(
+    const std::filesystem::path& directory, std::string_view expected_version) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root);
+    const auto path = root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (head.id != expected_version) throw StaleDatasetVersion("receipt policy version is stale");
+    if (head.require_fenced_receipts)
+        return {{head.id, head.receipt_count(), head.receipt_limit}, true};
+    if (!head.vacuumable || !reader.present()) throw std::runtime_error("fenced receipts require a permanent reader lock");
+    for (const auto& ref : head.receipt_pages) (void)detail::load_receipt_page(root, head, ref);
+    if (!head.receipts.empty()) {
+        detail::page_inline_receipts(root, head);
+        if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync receipt pages before changing policy");
+    }
+    head.require_fenced_receipts = true;
+    head.id = detail::dataset_id();
+    detail::publish_dataset_head(path, head, lock.parent_fd());
+    return {{head.id, head.receipt_count(), head.receipt_limit}, true};
+}
+
+DatasetStore::WriteReceiptRotationPreflight DatasetStore::preflight_write_receipt_rotation(
+    const std::filesystem::path& directory, std::string_view expected_version, std::stop_token stop) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    if (head.id != expected_version) throw StaleDatasetVersion("receipt rotation preflight version is stale");
+    // Receipt pages are immutable and protected by the reader pin; do not
+    // hold the publication lock across file reads. A writer can still publish
+    // a new HEAD. This report always describes the version we actually opened.
+    std::size_t pages = 0;
+    for (const auto& ref : head.receipt_pages) {
+        detail::check_read_stop(stop);
+        (void)detail::load_receipt_page(root, head, ref);
+        ++pages;
+    }
+    detail::verify_all_receipts(root, head, stop);
+    detail::check_read_stop(stop);
+    return {{head.id, head.receipt_count(), head.receipt_limit}, pages, head.receipts.size(),
+            head.vacuumable && reader.present()};
+}
+
+std::optional<DatasetStore::RecordedWrite> DatasetStore::backup_recorded_write(
+    const std::filesystem::path& backup, std::string_view expected_archive_id,
+    std::string_view request_id, std::stop_token stop) {
+    if (expected_archive_id.empty()) throw std::invalid_argument("expected a nonempty archive ID");
+    if (!detail::fixed_lower_hex(request_id, 32)) throw std::invalid_argument("invalid write request ID");
+    const auto root = std::filesystem::canonical(backup);
+    const auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
+    auto result = detail::lookup_receipt(root, head, request_id);
+    detail::check_read_stop(stop);
+    return result;
+}
+
+namespace {
+
+namespace cold = detail::receipt_archive;
+
+bool path_contains(const std::filesystem::path& parent, const std::filesystem::path& child) {
+    return std::mismatch(parent.begin(), parent.end(), child.begin(), child.end()).first == parent.end();
+}
+
+// The stage store is separate from both catalogs. Never create a candidate
+// inside a managed dataset/backup, or adopt an unrelated existing directory.
+// Cooperating operators own these private directories; do not support
+// concurrent external directory replacement or arbitrary symlink trees.
+std::filesystem::path receipt_candidate_directory(const std::filesystem::path& requested,
+    const std::filesystem::path& live, const std::filesystem::path& archive, bool create) {
+    namespace fs = std::filesystem;
+    if (requested.empty()) throw std::invalid_argument("expected a receipt candidate directory");
+    auto absolute = fs::absolute(requested).lexically_normal();
+    if (absolute.filename().empty()) absolute = absolute.parent_path();
+    if (absolute.filename().empty()) throw std::invalid_argument("expected a private receipt candidate subdirectory");
+    const auto parent = fs::canonical(absolute.parent_path());
+    const auto candidate = parent / absolute.filename();
+    const auto type = fs::symlink_status(candidate).type();
+    if (type != fs::file_type::not_found && type != fs::file_type::directory)
+        throw std::invalid_argument("receipt candidate must be a private directory, not a link or file");
+    if (path_contains(live, candidate) || path_contains(candidate, live) ||
+        path_contains(archive, candidate) || path_contains(candidate, archive))
+        throw std::invalid_argument("receipt candidate directory must be separate from both catalogs");
+    if (type == fs::file_type::not_found) {
+        if (!create) throw std::runtime_error("receipt candidate directory does not exist");
+        if (::mkdir(candidate.c_str(), 0700) != 0) detail::io_error("create private receipt candidate");
+        cold::sync_root(parent);
+    }
+    struct stat info {};
+    if (::lstat(candidate.c_str(), &info) != 0) detail::io_error("stat receipt candidate");
+    if (!S_ISDIR(info.st_mode) || (info.st_mode & 077) != 0 || info.st_uid != ::geteuid())
+        throw std::invalid_argument("receipt candidate directory must be private and operator owned");
+    const auto object_name = [](std::string_view name, std::string_view prefix, std::string_view suffix) {
+        return name.starts_with(prefix) && name.ends_with(suffix) &&
+            name.size() == prefix.size() + index_file::checksum_size + suffix.size() &&
+            detail::fixed_lower_hex(name.substr(prefix.size(), index_file::checksum_size),
+                                    index_file::checksum_size);
+    };
+    for (const auto& file : fs::directory_iterator(candidate)) {
+        auto name = file.path().filename().string();
+        // Interrupted publication may leave an inert temporary file. Accept
+        // only our own reserved prefix and never interpret it as authority.
+        if (file.symlink_status().type() != fs::file_type::regular ||
+            !(object_name(name, "cold-receipt-leaf-", ".tbp") ||
+              object_name(name, "cold-receipt-segment-", ".tbr") ||
+              name.starts_with(".triplebit-cold-receipt-leaf-") ||
+              name.starts_with(".triplebit-cold-receipt-segment-")))
+            throw std::invalid_argument("receipt candidate contains unrelated or nonregular files");
+    }
+    return candidate;
+}
+
+DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
+    const std::filesystem::path& directory, std::string_view expected_version,
+    const std::filesystem::path& backup, std::string_view expected_archive_id,
+    const std::optional<std::filesystem::path>& candidate,
+    std::optional<std::string_view> expected_segment_id, std::stop_token stop) {
+    if (expected_version.empty() || expected_archive_id.empty())
+        throw std::invalid_argument("expected a nonempty dataset version and archive ID");
+    if (expected_segment_id && !detail::fixed_lower_hex(*expected_segment_id, index_file::checksum_size))
+        throw std::invalid_argument("invalid expected cold receipt segment ID");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto live = detail::read_pinned_dataset(root, reader, stop);
+    if (live.id != expected_version) throw StaleDatasetVersion("receipt archive preflight version is stale");
+    if (!live.require_fenced_receipts || !reader.present())
+        throw std::runtime_error("receipt archive preflight requires protected live catalog");
+    const auto archive_root = std::filesystem::canonical(backup);
+    // Use the same parsed archive for receipt matching and component checks.
+    const auto archive = detail::read_dataset_backup(archive_root, expected_archive_id, stop);
+    if (!archive.require_fenced_receipts)
+        throw std::runtime_error("receipt archive preflight requires protected backup");
+    if (archive.cold_segments != live.cold_segments)
+        throw std::runtime_error("archive cold receipt set differs from pinned catalog");
+    detail::verify_all_receipts(root, live, stop);
+    detail::verify_all_receipts(archive_root, archive, stop);
+    if (archive.receipt_count() != live.receipt_count())
+        throw std::runtime_error("archive receipt count differs from pinned catalog");
+    std::size_t matched = 0;
+    std::vector<detail::receipt_page::Entry> rows;
+    if (candidate) rows.reserve(live.receipt_count());
+    const auto match = [&](std::string_view id, const DatasetStore::RecordedWrite& value) {
+        detail::check_read_stop(stop);
+        const auto found = archive.receipts.find(id);
+        if (found == archive.receipts.end() || !cold::equal(found->second, value))
+            throw std::runtime_error("archive receipt content differs from pinned catalog");
+        ++matched;
+        if (candidate) rows.push_back({std::string(id), value});
+    };
+    for (const auto& [id, value] : live.receipts) match(id, value);
+    for (const auto& ref : live.receipt_pages) {
+        detail::check_read_stop(stop);
+        for (const auto& row : detail::load_receipt_page(root, live, ref)) match(row.id, row.receipt);
+    }
+    if (matched != live.receipt_count())
+        throw std::runtime_error("incomplete receipt archive comparison");
+    for (const auto& [name, graph] : archive.graphs)
+        (void)detail::verified_dataset_graph(archive_root, graph, stop);
+    detail::check_read_stop(stop);
+    DatasetStore::WriteReceiptSegmentPreparation report{
+        {{live.id, live.receipt_count(), live.receipt_limit}, archive.id, archive.graphs.size(), matched}, {}};
+    if (candidate) {
+        if (rows.empty()) throw std::invalid_argument("no receipts to stage or verify");
+        // Unlike the pure read-only preflight, a candidate operation rejects
+        // if a newer catalog was observed before or after materialization.
+        const auto require_current = [&] {
+            if (detail::read_pinned_dataset(root, reader, stop).id != expected_version)
+                throw StaleDatasetVersion("receipt segment candidate version is stale");
+        };
+        require_current();
+        const auto destination = receipt_candidate_directory(*candidate, root, archive_root, !expected_segment_id);
+        report.segment_id = expected_segment_id ? std::string(*expected_segment_id)
+            : cold::stage(destination, live.id, rows, stop);
+        cold::verify_exact(destination, report.segment_id, live.id, rows, stop);
+        require_current();
+    }
+    detail::check_read_stop(stop);
+    return report;
+}
+
+} // namespace
+
+DatasetStore::WriteReceiptArchivePreflight DatasetStore::preflight_write_receipt_archive(
+    const std::filesystem::path& directory, std::string_view expected_version,
+    const std::filesystem::path& backup, std::string_view expected_archive_id, std::stop_token stop) {
+    return compare_receipt_archive(directory, expected_version, backup, expected_archive_id, {}, {}, stop).preflight;
+}
+
+DatasetStore::WriteReceiptSegmentPreparation DatasetStore::stage_write_receipt_segment(
+    const std::filesystem::path& directory, std::string_view expected_version,
+    const std::filesystem::path& backup, std::string_view expected_archive_id,
+    const std::filesystem::path& candidate, std::stop_token stop) {
+    return compare_receipt_archive(directory, expected_version, backup, expected_archive_id, candidate, {}, stop);
+}
+
+DatasetStore::WriteReceiptSegmentPreparation DatasetStore::verify_write_receipt_segment(
+    const std::filesystem::path& directory, std::string_view expected_version,
+    const std::filesystem::path& backup, std::string_view expected_archive_id,
+    const std::filesystem::path& candidate, std::string_view expected_segment_id, std::stop_token stop) {
+    return compare_receipt_archive(directory, expected_version, backup, expected_archive_id,
+                                   candidate, expected_segment_id, stop);
 }
 
 DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
@@ -4024,7 +4370,7 @@ DatasetStore::VerificationResult DatasetStore::verify_versioned(
         throw StaleDatasetVersion("dataset changed; choose a current version for verification");
     // Keep the reader pin through full index verification and WAL replay.
     // A writer may publish a newer catalog, but vacuum cannot retire this one.
-    for (const auto& ref : head.receipt_pages) (void)detail::load_receipt_page(root, head, ref);
+    detail::verify_all_receipts(root, head);
     for (const auto& [name, entry] : head.graphs) {
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
         detail::verified_dataset_graph(root, entry);
@@ -4131,6 +4477,7 @@ DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesy
     detail::checked_receipt_limit(restore_limit);
     const auto root = std::filesystem::canonical(backup);
     auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
+    detail::verify_all_receipts(root, head, stop);
     if (counts) counts->reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
         const auto view = detail::verified_dataset_graph(root, entry, stop);
@@ -4307,6 +4654,20 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
             plan.live.insert(filename);
             (void)detail::load_receipt_page(root, head, ref);
         }
+        // Cold files are deliberately not eligible for reclamation yet.
+        // Track referenced immutable objects for the optimistic vacuum path.
+        for (const auto& digest : head.cold_segments) {
+            const auto filename = detail::receipt_archive::manifest_path(root, digest).filename().string();
+            track(filename, true);
+            plan.live.insert(filename);
+            const auto manifest = detail::receipt_archive::read_manifest(root, digest);
+            for (const auto& ref : manifest.pages) {
+                const auto leaf = detail::receipt_archive::leaf_path(root, ref.checksum).filename().string();
+                track(leaf, true);
+                plan.live.insert(leaf);
+            }
+        }
+        detail::verify_all_receipts(root, head);
         notify(Phase::Verifying);
         for (const auto& [name, entry] : head.graphs) {
             detail::verified_dataset_graph(root, entry);
@@ -5459,6 +5820,8 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
             *recorded = *prior;
             return recorded->changes;
         }
+        if (current.require_fenced_receipts && !state->recorded_fence_checked)
+            throw std::invalid_argument("recorded writes require the original catalog version");
         if (current.receipt_count() >= current.receipt_limit)
             throw std::length_error("managed write receipt capacity reached");
     }

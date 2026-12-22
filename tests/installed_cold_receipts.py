@@ -1,0 +1,228 @@
+"""Exercise managed cold-catalog compatibility, not a production rotation API.
+
+A test-only backup fixture binds a previously verified segment and removes
+the corresponding inline rows. All receipts are actual installed HTTP writes.
+Restore, lookup, writes, vacuum, backup and second restore use public APIs.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import secrets
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import zlib
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from installed_http_crash_receipts import service
+from triplebit_http import Client, ServiceError, __file__ as wheel_module
+
+
+def graph_end(body):
+    pos = 9
+    def varint():
+        nonlocal pos
+        result, shift = 0, 0
+        while True:
+            byte = body[pos]
+            pos += 1
+            result |= (byte & 127) << shift
+            if byte < 128:
+                return result
+            shift += 7
+    def text():
+        nonlocal pos
+        size = varint()
+        pos += size
+    text() # catalog ID
+    for _ in range(varint()):
+        text()
+        text()
+        pos += 24
+        text()
+        text()
+        for _ in range(varint()):
+            text()
+    return pos
+
+
+def seal(path, body):
+    path.write_bytes(body + struct.pack("<I", zlib.crc32(body)))
+
+
+def rehearse(binary, launcher, root, bounded):
+    assert Path(wheel_module).is_relative_to(sys.prefix)
+    token = secrets.token_urlsafe(32)
+    auth = root / "auth.json"
+    fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"version": 1, "tokens": [{"role": "write",
+                  "sha256": hashlib.sha256(token.encode()).hexdigest()}]}, stream)
+    live, archive, candidate, fixture, restored, portable, second = (
+        root / n for n in ("live", "archive", "candidate", "fixture", "restored", "portable", "second"))
+    def cli(*args, wanted=0):
+        proc = subprocess.run([binary, *map(str,args)], capture_output=True, timeout=30)
+        assert proc.returncode == wanted, (args, proc.returncode, proc.stdout, proc.stderr)
+        return proc.stdout
+    def obj(*args):
+        return json.loads(cli(*args))
+    def rdf(path):
+        return sorted(cli("dataset-export", path, "nquads").splitlines())
+    def version(path):
+        return obj("dataset-write-receipts", path)["version"]
+    def archive_id(path):
+        return obj("dataset-backup-verify", path, "--with-archive-id")["archive_id"]
+    cli("dataset-create", live)
+    old = [("1"*32, "INSERT DATA { <urn:cold:one> <urn:p> <urn:o> }"),
+           ("2"*32, "INSERT DATA { <urn:cold:two> <urn:p> <urn:o> }")]
+    known = {}
+    with service(launcher,binary,live,auth,bounded) as (_, port):
+        client = Client(f"http://127.0.0.1:{port}", token=token)
+        for rid, query in old:
+            v = client.write_receipt_usage().version
+            client.update_recorded_at(query, request_id=rid, expected_version=v)
+            known[rid] = v, client.write_receipt(rid)
+    cli("dataset-write-receipt-policy",live,"--require-fenced","--expect-version",version(live))
+    cli("dataset-backup",live,archive)
+    v, aid = version(live), archive_id(archive)
+    candidate_id = obj("dataset-write-receipt-segment-stage",live,archive,candidate,
+                       "--expect-version",v,"--expect-archive-id",aid)["segment_id"]
+    shutil.copytree(archive,fixture)
+    for p in candidate.glob("cold-receipt-*"):
+        shutil.copy2(p,fixture/p.name)
+    original = (fixture/"BACKUP").read_bytes()[:-4]
+    assert original.startswith(b"TBDBAK05")
+    end = graph_end(original)
+    assert original[end] == 2
+    prefix = b"TBDBAK06"+original[8:end]
+    trailer = b"\x01"+candidate_id.encode()
+    # Prove duplicate active/cold references in a fabricated catalog are invalid.
+    seal(fixture/"BACKUP",b"TBDBAK06"+original[8:]+trailer)
+    cli("dataset-backup-verify",fixture,wanted=1)
+    # Test-only fixture: no live publication or actual receipt removal is enabled.
+    seal(fixture/"BACKUP",prefix+b"\x00"+trailer)
+    cli("dataset-backup-verify",fixture)
+    seal(fixture/"BACKUP",prefix+b"\x00\x02"+candidate_id.encode()*2)
+    cli("dataset-backup-verify",fixture,wanted=1)
+    seal(fixture/"BACKUP",prefix+b"\x00"+trailer)
+    cli("dataset-restore",fixture,restored)
+    assert (restored/"HEAD").read_bytes().startswith(b"TBDSET08")
+    assert rdf(restored) == rdf(live)
+    assert obj("dataset-write-receipts",restored)["used"] == 0
+    shutil.rmtree(candidate)
+    shutil.rmtree(fixture)
+    fresh = "3"*32
+    with service(launcher,binary,restored,auth,bounded) as (_, port):
+        client = Client(f"http://127.0.0.1:{port}",token=token)
+        for rid, query in old:
+            prior, record = known[rid]
+            assert client.write_receipt(rid) == record
+            client.update_recorded_at(query,request_id=rid,expected_version=prior)
+            assert client.write_receipt(rid) == record
+        try:
+            client.update_recorded_at("INSERT DATA { <urn:wrong> <urn:p> <urn:o> }",
+                                      request_id=old[0][0],expected_version=client.write_receipt_usage().version)
+        except ServiceError as err:
+            assert err.status == 409, err
+        else:
+            raise AssertionError("cold ID reused with different content")
+        assert client.write_receipt_usage().used == 0
+        client.update_recorded_at("INSERT DATA { <urn:new> <urn:p> <urn:o> }",
+                                  request_id=fresh,expected_version=client.write_receipt_usage().version)
+        fresh_receipt = client.write_receipt(fresh)
+        assert client.write_receipt_usage().used == 1
+    original_rdf = rdf(restored)
+    assert len(original_rdf) == 3
+    files = {p.name: p.read_bytes() for p in restored.glob("cold-receipt-*")}
+    cli("dataset-verify",restored)
+    live_leaf = next(restored.glob("cold-receipt-leaf-*"))
+    live_saved = live_leaf.read_bytes()
+    head = (restored/"HEAD").read_bytes()
+    with service(launcher,binary,restored,auth,bounded) as (_,port):
+        client = Client(f"http://127.0.0.1:{port}",token=token)
+        original_version = client.write_receipt_usage().version
+        live_leaf.unlink()
+        cli("dataset-write-receipt",restored,old[0][0],wanted=1)
+        cli("dataset-verify",restored,wanted=1)
+        cli("dataset-vacuum",restored,wanted=1)
+        try:
+            client.update_recorded_at("INSERT DATA { <urn:bad> <urn:p> <urn:o> }",
+                                      request_id="15"+"0"*30,expected_version=original_version)
+        except ServiceError as err:
+            assert err.status >= 400
+        else:
+            raise AssertionError("a missing relevant cold leaf allowed a recorded write")
+        assert (restored/"HEAD").read_bytes() == head
+        live_leaf.write_bytes(live_saved)
+        manifest = next(restored.glob("cold-receipt-segment-*"))
+        saved_manifest = manifest.read_bytes()
+        manifest.unlink()
+        try:
+            client.update_recorded_at("INSERT DATA { <urn:bad> <urn:p> <urn:o> }",
+                                      request_id="f"*32,expected_version=original_version)
+        except ServiceError as err:
+            assert err.status >= 400
+        else:
+            raise AssertionError("a missing manifest allowed a fresh recorded write")
+        assert (restored/"HEAD").read_bytes() == head
+        manifest.write_bytes(saved_manifest)
+    cli("dataset-vacuum",restored)
+    assert files == {p.name:p.read_bytes() for p in restored.glob("cold-receipt-*")}
+    cli("dataset-backup",restored,portable)
+    assert (portable/"BACKUP").read_bytes().startswith(b"TBDBAK06")
+    assert files == {p.name:p.read_bytes() for p in portable.glob("cold-receipt-*")}
+    new_stage = root/"new-stage"
+    new_proof = obj("dataset-write-receipt-segment-stage",restored,portable,new_stage,
+                    "--expect-version",version(restored),"--expect-archive-id",archive_id(portable))
+    assert new_proof["matched_receipts"] == 1
+    next_id = new_proof["segment_id"]
+    leaf = next(portable.glob("cold-receipt-leaf-*"))
+    saved = leaf.read_bytes()
+    leaf.write_bytes(b"corrupt")
+    cli("dataset-backup-verify",portable,wanted=1)
+    cli("dataset-restore",portable,root/"corrupt-restore",wanted=1)
+    assert not (root/"corrupt-restore").exists()
+    leaf.write_bytes(saved)
+    cli("dataset-restore",portable,second)
+    shutil.rmtree(restored)
+    # A second synthetic binding exercises two generations and full disjointness.
+    multi = root/"multi"
+    shutil.copytree(portable,multi)
+    for p in new_stage.glob("cold-receipt-*"):
+        shutil.copy2(p,multi/p.name)
+    body = (multi/"BACKUP").read_bytes()[:-4]
+    end = graph_end(body)
+    assert body[end] == 1 and body[-65:] == trailer
+    seal(multi/"BACKUP",body[:end]+b"\x00\x02"+candidate_id.encode()+next_id.encode())
+    cli("dataset-backup-verify",multi)
+    multi_live = root/"multi-live"
+    cli("dataset-restore",multi,multi_live)
+    assert obj("dataset-write-receipts",multi_live)["used"] == 0
+    assert rdf(multi_live) == original_rdf
+    with service(launcher,binary,multi_live,auth,bounded) as (_,port):
+        client = Client(f"http://127.0.0.1:{port}",token=token)
+        assert client.write_receipt(fresh) == fresh_receipt
+        for rid, query in old:
+            assert client.write_receipt(rid) == known[rid][1]
+    shutil.rmtree(portable)
+    assert rdf(second) == original_rdf
+    with service(launcher,binary,second,auth,bounded) as (_,port):
+        client = Client(f"http://127.0.0.1:{port}",token=token)
+        assert client.write_receipt_usage().used == 1
+        assert client.write_receipt(fresh) == fresh_receipt
+        for rid, query in old:
+            prior, record = known[rid]
+            assert client.write_receipt(rid) == record
+            client.update_recorded_at(query,request_id=rid,expected_version=prior)
+    assert rdf(second) == original_rdf
+    print(f"bounded={bounded}: catalog fixture preserves real cold IDs, one new active receipt, portable double restore and corruption rejection")
+
+
+if __name__ == "__main__":
+    binary,launcher = (Path(p).absolute() for p in sys.argv[1:3])
+    for bounded in (False, True):
+        with TemporaryDirectory(prefix="triplebit-cold-fixture-") as root:
+            rehearse(binary,launcher,Path(root),bounded)

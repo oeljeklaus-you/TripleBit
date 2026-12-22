@@ -554,6 +554,22 @@ public:
     static RecordedWrite update_recorded(const std::filesystem::path& directory,
                                          std::istream& request, std::string_view request_id,
                                          std::string_view digest, std::chrono::milliseconds admission_timeout = {});
+    // Prefer a bounded disk view only for the existing eligible ground DATA subset.
+    static RecordedWrite update_recorded(const std::filesystem::path& directory,
+                                         std::istream& request, std::string_view request_id,
+                                         std::string_view digest, std::chrono::milliseconds admission_timeout,
+                                         std::size_t prefer_disk_data);
+    // Replays an existing receipt, or admits a first recorded write only
+    // against the exact expected catalog. A historical restore uses a new
+    // catalog version, so a missing receipt cannot authorize an old request.
+    static RecordedWrite update_recorded_at(
+        const std::filesystem::path& directory, std::istream& request,
+        std::string_view request_id, std::string_view digest, std::string_view expected_version,
+        std::chrono::milliseconds admission_timeout = {});
+    static RecordedWrite update_recorded_at(
+        const std::filesystem::path& directory, std::istream& request,
+        std::string_view request_id, std::string_view digest, std::string_view expected_version,
+        std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data);
     struct WriteReceiptUsage {
         std::string version;
         std::size_t used;
@@ -562,6 +578,57 @@ public:
     // Capture receipt counts from one committed catalog, not service configuration.
     static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory);
     static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory, std::stop_token stop);
+    struct WriteReceiptPolicy {
+        WriteReceiptUsage usage;
+        bool require_fenced_receipts;
+    };
+    static WriteReceiptPolicy write_receipt_policy(const std::filesystem::path& directory);
+    // One-way opt-in. Existing receipts survive; older binaries reject the new format.
+    static WriteReceiptPolicy enable_fenced_receipts(
+        const std::filesystem::path& directory, std::string_view expected_version);
+    struct WriteReceiptRotationPreflight {
+        WriteReceiptUsage usage;
+        std::size_t verified_pages;
+        std::size_t verified_inline;
+        bool permanent_reader_lock;
+    };
+    // Verify all receipt rows at one exact, reader-pinned catalog. Read-only:
+    // this neither authorizes retirement nor creates recoverable archive evidence.
+    static WriteReceiptRotationPreflight preflight_write_receipt_rotation(
+        const std::filesystem::path& directory, std::string_view expected_version, std::stop_token stop = {});
+    // Read one receipt from the specified archive catalog, without restoring.
+    // Missing means not observed in this archive, not that it never committed.
+    static std::optional<RecordedWrite> backup_recorded_write(
+        const std::filesystem::path& backup, std::string_view expected_archive_id,
+        std::string_view request_id, std::stop_token stop = {});
+    struct WriteReceiptArchivePreflight {
+        WriteReceiptUsage usage;
+        std::string archive_id;
+        std::size_t archive_graphs;
+        std::size_t matched_receipts;
+    };
+    // Verify archive graph components and exact receipt content against a
+    // reader-pinned protected catalog. Does not establish RDF equivalence,
+    // source version provenance, or authorization to retire receipts.
+    static WriteReceiptArchivePreflight preflight_write_receipt_archive(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        const std::filesystem::path& backup, std::string_view expected_archive_id,
+        std::stop_token stop = {});
+    struct WriteReceiptSegmentPreparation {
+        WriteReceiptArchivePreflight preflight;
+        std::string segment_id;
+    };
+    // Stage/verify an isolated candidate from exact protected catalogs.
+    // Does not modify the managed HEAD, bind a segment, or reclaim receipts.
+    static WriteReceiptSegmentPreparation stage_write_receipt_segment(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        const std::filesystem::path& backup, std::string_view expected_archive_id,
+        const std::filesystem::path& candidate, std::stop_token stop = {});
+    static WriteReceiptSegmentPreparation verify_write_receipt_segment(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        const std::filesystem::path& backup, std::string_view expected_archive_id,
+        const std::filesystem::path& candidate, std::string_view expected_segment_id,
+        std::stop_token stop = {});
     // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
     // Restore uses the default policy; a larger quota must be selected again explicitly.
     static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);
@@ -1092,6 +1159,10 @@ private:
                                                        std::size_t minimum_segments = 2,
                                                        WalCompactionReceipt* receipt = nullptr,
                                                        std::stop_token stop = {});
+    static RecordedWrite update_recorded_impl(
+        const std::filesystem::path& directory, std::istream& request,
+        std::string_view request_id, std::string_view digest, std::string_view expected_version,
+        std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

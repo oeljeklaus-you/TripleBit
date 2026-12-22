@@ -1,0 +1,289 @@
+#pragma once
+
+#include "storage/receipt_page.hpp"
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <set>
+#include <span>
+#include <stop_token>
+
+namespace triplebit::detail::receipt_archive {
+
+namespace page = receipt_page;
+namespace fs = std::filesystem;
+
+// A bounded, immutable, content-addressed cold segment. The caller must
+// durably bind its checksum in a protected catalog before it is authoritative.
+// This component does not change HEAD or free active receipt capacity.
+constexpr std::string_view magic = "TBRCAR01";
+constexpr std::size_t max_entries = 4096;
+constexpr std::size_t max_pages = (max_entries + page::capacity - 1) / page::capacity;
+constexpr std::size_t ref_bytes = 32 + 32 + index_file::checksum_size + 4;
+constexpr std::size_t file_limit = magic.size() + 4 + page::version_limit + 8
+    + max_pages * ref_bytes + index_file::checksum_size;
+constexpr std::size_t max_segments = 64; // Explicit bounded prototype; no automatic eviction.
+
+struct Ref {
+    std::string first;
+    std::string last;
+    std::string checksum;
+    std::size_t count;
+};
+
+struct Manifest {
+    std::string source_version;
+    std::size_t count;
+    std::vector<Ref> pages;
+};
+
+[[noreturn]] inline void invalid() {
+    throw std::runtime_error("invalid cold receipt segment");
+}
+
+inline void check_stop(std::stop_token stop) {
+    if (stop.stop_requested()) throw std::runtime_error("cold receipt segment operation cancelled");
+}
+
+inline fs::path manifest_path(const fs::path& root, std::string_view checksum) {
+    if (!page::hex(checksum, index_file::checksum_size)) invalid();
+    return root / ("cold-receipt-segment-" + std::string(checksum) + ".tbr");
+}
+
+inline fs::path leaf_path(const fs::path& root, std::string_view checksum) {
+    if (!page::hex(checksum, index_file::checksum_size)) invalid();
+    return root / ("cold-receipt-leaf-" + std::string(checksum) + ".tbp");
+}
+
+inline void check_manifest(const Manifest& m) {
+    if (!page::version(m.source_version) || m.count == 0 || m.count > max_entries ||
+        m.pages.size() != (m.count + page::capacity - 1) / page::capacity) invalid();
+    std::size_t total = 0;
+    std::string_view prior;
+    for (const auto& p : m.pages) {
+        const auto expected = std::min(page::capacity, m.count - total);
+        if (!page::hex(p.first, 32) || !page::hex(p.last, 32) ||
+            !page::hex(p.checksum, index_file::checksum_size) || p.first <= prior ||
+            p.first > p.last || p.count != expected ||
+            ((p.first == p.last) != (p.count == 1))) invalid();
+        total += p.count;
+        prior = p.last;
+    }
+    if (total != m.count) invalid();
+}
+
+inline page::Blob seal_manifest(const Manifest& m) {
+    check_manifest(m);
+    std::string bytes(magic);
+    index_file::append_term(bytes, m.source_version);
+    index_file::append_number(bytes, m.count);
+    index_file::append_number(bytes, m.pages.size());
+    for (const auto& p : m.pages) {
+        bytes.append(p.first);
+        bytes.append(p.last);
+        bytes.append(p.checksum);
+        index_file::append_number(bytes, p.count);
+    }
+    auto digest = index_file::sha256(bytes);
+    bytes.append(digest);
+    return {std::move(bytes), std::move(digest)};
+}
+
+inline Manifest open_manifest(std::string_view bytes, std::string_view expected_digest) {
+    if (!page::hex(expected_digest, index_file::checksum_size) ||
+        bytes.size() > file_limit || bytes.size() < magic.size() + index_file::checksum_size)
+        invalid();
+    const auto body = bytes.substr(0, bytes.size() - index_file::checksum_size);
+    if (!body.starts_with(magic) || bytes.substr(body.size()) != expected_digest ||
+        index_file::sha256(body) != expected_digest) invalid();
+    index_file::IndexInput in{body.substr(magic.size()), "cold receipt manifest"};
+    Manifest m{in.term(), in.number(), {}};
+    const auto n = in.count(ref_bytes);
+    if (n > max_pages || in.pending.size() != n * ref_bytes) invalid();
+    const auto take = [&](std::size_t length) {
+        if (length > in.pending.size()) invalid();
+        std::string value(in.pending.substr(0, length));
+        in.pending.remove_prefix(length);
+        return value;
+    };
+    m.pages.reserve(n);
+    for (std::size_t i = 0; i < n; ++i)
+        m.pages.push_back({take(32), take(32), take(index_file::checksum_size), in.number()});
+    if (!in.pending.empty()) invalid();
+    check_manifest(m);
+    return m;
+}
+
+inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
+    auto path = manifest_path(root, digest);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) index_file::index_io("open cold receipt manifest");
+    struct Handle { int fd; ~Handle() { ::close(fd); } } handle{fd};
+    struct stat info {};
+    if (::fstat(fd, &info) != 0) index_file::index_io("stat cold receipt manifest");
+    if (!S_ISREG(info.st_mode) || info.st_size <= 0 ||
+        info.st_size > static_cast<off_t>(file_limit)) invalid();
+    std::array<char, file_limit + 1> bytes {};
+    std::size_t used = 0;
+    while (used < bytes.size()) {
+        const auto n = ::read(fd, bytes.data() + used, bytes.size() - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) index_file::index_io("read cold receipt manifest");
+        if (n == 0) break;
+        used += static_cast<std::size_t>(n);
+    }
+    if (used != static_cast<std::size_t>(info.st_size)) invalid();
+    return open_manifest(std::string_view(bytes.data(), used), digest);
+}
+
+inline std::vector<page::Entry> read_leaf(const fs::path& root, const Ref& ref) {
+    auto rows = page::load(leaf_path(root, ref.checksum), ref.checksum);
+    if (rows.size() != ref.count || rows.front().id != ref.first || rows.back().id != ref.last)
+        invalid();
+    return rows;
+}
+
+// Only a cooperating, immutable segment store is supported. A file from
+// an interrupted prior stage can be reused after its expected digest and
+// structure are verified. Never replace a previously published name.
+inline void create_or_reuse(const fs::path& path, std::string_view bytes, std::string_view kind) {
+    try {
+        index_file::publish_index(path, bytes, kind);
+    } catch (const std::system_error& e) {
+        if (e.code() != std::error_code(EEXIST, std::generic_category())) throw;
+        // The caller reopens and verifies the content-addressed object below.
+    }
+}
+
+inline void sync_root(const fs::path& root) {
+    const int fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) index_file::index_io("open cold receipt directory");
+    const auto result = ::fsync(fd);
+    const auto saved = errno;
+    ::close(fd);
+    if (result != 0) { errno = saved; index_file::index_io("sync cold receipt directory"); }
+}
+
+// Stage an exact, already sorted bounded set. Pass the pinned live version;
+// it is bound into the segment digest but is not independently authenticated
+// until the managed catalog records that digest. Failed stages can leave
+// unreferenced immutable objects, not a published catalog change.
+inline std::string stage(const fs::path& root, std::string_view source_version,
+                         std::span<const page::Entry> rows, std::stop_token stop = {},
+                         const std::function<void(std::size_t)>& after_leaf = {}) {
+    check_stop(stop);
+    if (rows.empty() || rows.size() > max_entries || !page::version(source_version)) invalid();
+    Manifest manifest{std::string(source_version), rows.size(), {}};
+    std::string_view prior;
+    for (const auto& row : rows) {
+        check_stop(stop);
+        page::check(row, prior);
+        prior = row.id;
+    }
+    for (std::size_t start = 0; start < rows.size(); start += page::capacity) {
+        check_stop(stop);
+        const auto chunk = rows.subspan(start, std::min(page::capacity, rows.size() - start));
+        std::vector<page::Entry> entries(chunk.begin(), chunk.end());
+        const auto blob = page::seal(entries);
+        Ref ref{entries.front().id, entries.back().id, blob.checksum, entries.size()};
+        create_or_reuse(leaf_path(root, ref.checksum), blob.bytes, "cold-receipt-leaf");
+        (void)read_leaf(root, ref);
+        manifest.pages.push_back(std::move(ref));
+        if (after_leaf) after_leaf(manifest.pages.size());
+    }
+    // Persist reused leaf directory entries before linking the manifest.
+    sync_root(root);
+    check_stop(stop);
+    const auto blob = seal_manifest(manifest);
+    create_or_reuse(manifest_path(root, blob.checksum), blob.bytes, "cold-receipt-segment");
+    (void)read_manifest(root, blob.checksum);
+    sync_root(root);
+    return blob.checksum;
+}
+
+inline bool equal(const DatasetStore::RecordedWrite& a, const DatasetStore::RecordedWrite& b) {
+    return a.digest == b.digest && a.previous_version == b.previous_version &&
+        a.committed_version == b.committed_version && a.changes.deleted == b.changes.deleted &&
+        a.changes.inserted == b.changes.inserted;
+}
+
+inline std::optional<DatasetStore::RecordedWrite> lookup_verified_manifest(
+    const fs::path& root, const Manifest& m, std::string_view id) {
+    const auto it = std::lower_bound(m.pages.begin(), m.pages.end(), id,
+        [](const Ref& p, std::string_view key) { return p.last < key; });
+    if (it == m.pages.end() || it->first > id) return std::nullopt;
+    return page::find(read_leaf(root, *it), id);
+}
+
+// A point lookup checks the referenced manifest and the selected leaf, not
+// unrelated leaves. Before admitting a segment to a catalog, verify_exact
+// must check every leaf. Missing/corrupt selected objects are errors.
+inline std::optional<DatasetStore::RecordedWrite> lookup(
+    const fs::path& root, std::string_view digest, std::string_view id) {
+    if (!page::hex(id, 32)) invalid();
+    return lookup_verified_manifest(root, read_manifest(root, digest), id);
+}
+
+inline void verify_exact(const fs::path& root, std::string_view digest,
+                         std::string_view source_version, std::span<const page::Entry> expected,
+                         std::stop_token stop = {}) {
+    check_stop(stop);
+    const auto m = read_manifest(root, digest);
+    if (m.source_version != source_version || m.count != expected.size()) invalid();
+    std::size_t i = 0;
+    for (const auto& ref : m.pages) {
+        check_stop(stop);
+        for (const auto& row : read_leaf(root, ref)) {
+            if (row.id != expected[i].id || !equal(row.receipt, expected[i].receipt)) invalid();
+            ++i;
+        }
+    }
+    if (i != expected.size()) invalid();
+    check_stop(stop);
+}
+
+// Admission-time full integrity and uniqueness proof for a bounded set of
+// candidate segments. Unlike a point lookup, this reads every leaf, so a
+// missing or corrupt unrelated leaf also fails closed. A future catalog
+// publisher must compare the exact current version again under its lock.
+inline std::size_t verify_disjoint(const fs::path& root, std::span<const std::string> digests,
+                                   std::stop_token stop = {}) {
+    check_stop(stop);
+    if (digests.size() > max_segments) invalid();
+    std::set<std::string_view> seen_segments;
+    std::set<std::string> seen_ids;
+    for (const auto& digest : digests) {
+        check_stop(stop);
+        if (!seen_segments.insert(digest).second) invalid();
+        const auto m = read_manifest(root, digest);
+        for (const auto& ref : m.pages) {
+            check_stop(stop);
+            for (const auto& row : read_leaf(root, ref))
+                if (!seen_ids.insert(row.id).second) invalid();
+        }
+    }
+    check_stop(stop);
+    return seen_ids.size();
+}
+
+// Candidate multi-generation lookup. Never select one of two bindings for
+// the same ID, even if they have identical digests. This does not replace a
+// future admission-time global disjointness and backup/restore check.
+inline std::optional<DatasetStore::RecordedWrite> lookup_segments(
+    const fs::path& root, std::span<const std::string> digests, std::string_view id) {
+    if (!page::hex(id, 32) || digests.size() > max_segments) invalid();
+    std::set<std::string_view> seen;
+    std::optional<DatasetStore::RecordedWrite> result;
+    for (const auto& digest : digests) {
+        if (!seen.insert(digest).second) invalid();
+        auto found = lookup(root, digest, id);
+        if (found) {
+            if (result) invalid();
+            result = std::move(found);
+        }
+    }
+    return result;
+}
+
+} // namespace triplebit::detail::receipt_archive

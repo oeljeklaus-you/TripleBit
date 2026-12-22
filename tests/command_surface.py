@@ -1483,6 +1483,15 @@ def checked(binary, root):
     original = head.read_bytes()
     before = json.loads(run("dataset-write-receipts", "receipts"))
     assert (before["used"], before["limit"], before["remaining"]) == (0, 1024, 1024)
+    check = ("dataset-write-receipt-preflight", "receipts", "--expect-version")
+    assert json.loads(run(*check, before["version"])) == {
+        "receipt_usage": before, "verified_pages": 0, "verified_inline": 0,
+        "permanent_reader_lock": True, "rotation_authorized": False,
+    }
+    run(*check, "0-0", code=4, error="preflight version is stale")
+    assert head.read_bytes() == original
+    policy = json.loads(run("dataset-write-receipt-policy", "receipts"))
+    assert policy == {"receipt_usage": before, "require_fenced_receipts": False}
     request_id = "0123456789abcdef0123456789abcdef"
     lookup = json.loads(run("dataset-write-receipt", "receipts", request_id))
     assert lookup["status"] == "not_observed" and lookup["request_id"] == request_id
@@ -1495,6 +1504,102 @@ def checked(binary, root):
     reset = json.loads(run("dataset-write-receipt-limit", "receipts", "1024"))
     assert reset["version"] != expanded["version"] and reset["limit"] == 1024
     run("dataset-write-receipt-limit", "receipts", "2048", code=1, error="1024 or 4096")
+
+    # The archive ID can be recovered after the creation reply was lost.
+    current = json.loads(run("dataset-write-receipt-policy", "receipts", "--require-fenced",
+                             "--expect-version", reset["version"]))["receipt_usage"]
+    run("dataset-backup", "receipts", "empty-receipt-archive")
+    archive_id = json.loads(run("dataset-backup-verify", "empty-receipt-archive",
+                                "--with-archive-id"))["archive_id"]
+    lookup_archive = ("dataset-backup-write-receipt", "empty-receipt-archive", request_id,
+                      "--expect-archive-id")
+    assert json.loads(run(*lookup_archive, archive_id)) == {
+        "archive_id": archive_id, "scope": "archive_catalog", "receipt": lookup}
+    assert not run(*lookup_archive, "wrong", code=4, error="archive ID does not match")
+    archive_check = ("dataset-write-receipt-archive-preflight", "receipts", "empty-receipt-archive",
+                     "--expect-version")
+    assert json.loads(run(*archive_check, current["version"], "--expect-archive-id", archive_id)) == {
+        "receipt_usage": current, "archive_id": archive_id, "matched_receipts": 0,
+        "verified_archive_graphs": 1, "scope": "receipt_set_only", "rotation_authorized": False}
+    assert not run(*archive_check, reset["version"], "--expect-archive-id", archive_id,
+                   code=4, error="preflight version is stale")
+
+    # Synthetic full-capacity archive fixture: construct structurally valid
+    # inline rows, restore through the real engine, then back up its pages.
+    # This is a format/coverage regression, not 4096 real HTTP commits.
+    import shutil
+    full = root / "full-receipt-archive"
+    shutil.copytree(root / "empty-receipt-archive", full)
+    empty_catalog = (full / "BACKUP").read_bytes()
+    assert empty_catalog.startswith(b"TBDBAK05") and empty_catalog[-5:-4] == b"\0"
+    full_rows = b"".join(
+        format(n, "032x").encode() + hashlib.sha256(str(n).encode()).hexdigest().encode()
+        + b"\x031-1\x031-2\0\0" for n in range(4096))
+    sealed = empty_catalog[:-5] + b"\x80\x20" + full_rows
+    (full / "BACKUP").write_bytes(sealed + struct.pack("<I", zlib.crc32(sealed)))
+    run("dataset-restore", "full-receipt-archive", "full-receipt-live", "--restore-receipt-limit", "4096")
+    full_version = json.loads(run("dataset-write-receipts", "full-receipt-live"))
+    assert full_version["used"] == 4096 and full_version["remaining"] == 0
+    run("dataset-backup", "full-receipt-live", "full-receipt-backed-up")
+    full_id = json.loads(run("dataset-backup-verify", "full-receipt-backed-up", "--with-archive-id"))["archive_id"]
+    full_before = {p.name: p.read_bytes() for p in (root / "full-receipt-live").iterdir() if p.is_file()}
+    full_proof = json.loads(run("dataset-write-receipt-archive-preflight", "full-receipt-live",
+                              "full-receipt-backed-up", "--expect-version", full_version["version"],
+                              "--expect-archive-id", full_id))
+    assert full_proof["matched_receipts"] == 4096 and not full_proof["rotation_authorized"]
+    assert full_before == {p.name: p.read_bytes() for p in (root / "full-receipt-live").iterdir() if p.is_file()}
+    tail = json.loads(run("dataset-backup-write-receipt", "full-receipt-backed-up",
+                          format(4095, "032x"), "--expect-archive-id", full_id))
+    assert tail["digest"] == hashlib.sha256(b"4095").hexdigest()
+
+    # Full receipt segment candidate: immutable source token and bytes, no
+    # rotation or capacity change, no writes to either input directory.
+    segment_stage = ("dataset-write-receipt-segment-stage", "full-receipt-live",
+                     "full-receipt-backed-up", "cold-candidate", "--expect-version", full_version["version"],
+                     "--expect-archive-id", full_id)
+    original_backup = {p.name:p.read_bytes() for p in (root / "full-receipt-backed-up").iterdir() if p.is_file()}
+    report = json.loads(run(*segment_stage))
+    assert report["scope"] == "unbound_segment_candidate" and report["matched_receipts"] == 4096
+    assert not report["rotation_authorized"] and report["receipt_usage"] == full_version
+    assert len(report["segment_id"]) == 64
+    candidate = root / "cold-candidate"
+    assert len(list(candidate.glob("cold-receipt-leaf-*.tbp"))) == 128
+    original_candidate = {p.name:p.read_bytes() for p in candidate.iterdir()}
+    assert json.loads(run(*segment_stage)) == report
+    segment_verify = ("dataset-write-receipt-segment-verify", *segment_stage[1:],
+                      "--expect-segment-id", report["segment_id"])
+    assert json.loads(run(*segment_verify)) == report
+    assert original_candidate == {p.name:p.read_bytes() for p in candidate.iterdir()}
+    assert full_before == {p.name:p.read_bytes() for p in (root / "full-receipt-live").iterdir() if p.is_file()}
+    assert original_backup == {p.name:p.read_bytes() for p in (root / "full-receipt-backed-up").iterdir() if p.is_file()}
+    assert not run(*segment_verify[:-1], "0"*64, code=1, error="open cold receipt manifest")
+    leaf = next(candidate.glob("cold-receipt-leaf-*.tbp"))
+    saved_leaf = leaf.read_bytes()
+    leaf.unlink()
+    assert not run(*segment_verify, code=1, error="open receipt leaf")
+    # Restaging missing content restores the same candidate identity.
+    assert json.loads(run(*segment_stage)) == report and leaf.read_bytes() == saved_leaf
+    leaf.write_bytes(b"corrupt")
+    assert not run(*segment_verify, code=1, error="invalid receipt leaf")
+    assert not run(*segment_stage, code=1, error="invalid receipt leaf")
+    assert leaf.read_bytes() == b"corrupt"
+    leaf.write_bytes(saved_leaf)  # Synthetic fixture restoration.
+    for unsafe in ("full-receipt-live", "full-receipt-live/nested", "full-receipt-backed-up/nested", "."):
+        assert not run(*segment_stage[:3], unsafe, *segment_stage[4:], code=1,
+                       error="separate from both catalogs")
+    assert not (root / "full-receipt-live/nested").exists()
+    unrelated = root / "unrelated-candidate"
+    unrelated.mkdir(mode=0o700)
+    (unrelated / "unrelated").write_text("keep")
+    assert not run(*segment_stage[:3], "unrelated-candidate", *segment_stage[4:], code=1, error="unrelated")
+    assert list(unrelated.iterdir()) == [unrelated / "unrelated"]
+    link = root / "candidate-link"
+    link.symlink_to(candidate, target_is_directory=True)
+    assert not run(*segment_stage[:3], "candidate-link", *segment_stage[4:], code=1, error="not a link")
+    assert not run("dataset-write-receipt-segment-stage", "receipts", "empty-receipt-archive",
+                   "empty-stage", "--expect-version", current["version"], "--expect-archive-id", archive_id,
+                   code=1, error="no receipts")
+    assert not (root / "empty-stage").exists()
 
     run("dataset-create", "append-surface")
     run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")

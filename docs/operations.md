@@ -482,6 +482,132 @@ the catalog normally. Runtime receipt limits still apply. The ordinary launcher
 without the headroom flag can replay old IDs, but it also accepts
 new IDs while space remains. To look up an old ID without starting a writer,
 run `triplebit dataset-write-receipt data/restored-dataset <request-id>`.
+For a new or upgraded deployment that explicitly opts into strict receipt
+admission, inspect `dataset-write-receipt-policy data`, then enable it using
+the current version reported by that command:
+
+```sh
+triplebit dataset-write-receipt-policy data --require-fenced --expect-version TOKEN
+```
+
+This one-way change preserves existing receipts and data but updates the catalog
+format; older binaries cannot open the protected catalog or protected backups.
+Upgrade every writer and reader first. Unknown recorded IDs must now use the
+original catalog version, even if they enter the engine through the old
+native transaction API. Known identical receipts remain replayable; normal
+writes without receipts are unchanged. Protected archives retain the policy after
+restore, but the archive still receives a fresh catalog version. For a legacy
+archive, restore **into an isolated directory**, inspect the policy and explicitly
+enable it before bringing that database into service if strict admission is
+required. This operation neither rotates nor discards any receipts.
+
+For an integrity check before planning receipt rotation, pass the committed catalog
+version from `dataset-write-receipts` to:
+
+```sh
+triplebit dataset-write-receipt-preflight data/restored-dataset --expect-version TOKEN
+```
+
+It verifies all active receipt pages or the inline rows on one reader-pinned
+catalog and reports used slots and verified page/inline counts. A stale version
+or unreadable page fails without a partial report. Concurrent commits are not
+blocked for the scan; the output describes only the pinned version. The command
+does not change HEAD or delete receipts. `rotation_authorized: false` is explicit:
+this does not verify an archive or establish that old retries can be rejected safely.
+
+For a protected live dataset and a retained protected backup, inspect an
+individual archived receipt without restoring the graph data:
+
+```sh
+triplebit dataset-backup-write-receipt backup-001 REQUEST_ID --expect-archive-id ARCHIVE_ID
+triplebit dataset-write-receipt-archive-preflight data backup-001 --expect-version TOKEN --expect-archive-id ARCHIVE_ID
+```
+
+The lookup reads the archive catalog only; it returns the stored request digest,
+commit versions and changes if present. `not_observed` means absent in that
+archive, not proof that the request never committed. The second command reads
+one pinned live catalog, compares every receipt ID and all stored fields
+(including the digest), and verifies each archived graph component. Both
+catalogs must have the persistent fenced-receipt policy. Different counts,
+different content, invalid graph components or stale expected IDs fail without
+a success report. Use an immutable, operator-controlled backup directory.
+
+If the backup creation reply was lost, recover the archive ID using full
+verification. A subsequent exact receipt-set comparison can establish coverage
+at the pinned live version; it cannot reconstruct the original backup source
+version, or prove equality of RDF content. A plain graph update can change the
+live version without changing receipt rows. A writer can publish a newer catalog
+during or after the scan; the returned version names only the pinned catalog.
+This operation never publishes a new HEAD, rotates a receipt, or grants
+permission to do so. The returned `rotation_authorized` remains false.
+
+**Cold-segment candidate preparation (not receipt rotation):** the native
+receipt archive component now stages a bounded sorted set (up to 4,096 receipts)
+into immutable content-addressed leaves; a manifest SHA-256 binds the source
+version, total row count, non-overlapping ID ranges, and every leaf digest.
+Files are synced before publication and an interrupted stage may leave
+unreferenced leaves. Repeating the same stage verifies and reuses those leaves.
+No name is overwritten; missing, substituted, truncated or invalid objects
+fail verification. The exact-match check compares each ID, payload digest,
+previous/committed version and change counts. Point reads verify the requested
+manifest and candidate leaf, whereas full admission verification checks every
+leaf and detects duplicate IDs across an explicitly bounded set of segments.
+An unreferenced segment, even a valid one, does not establish commit authority.
+The native regression covers 4,096 rows per segment, disjoint and conflicting
+generations, corrupted components, and interruption before manifest publication.
+
+With a verified protected backup and a protected live dataset, an operator can
+prepare a separate candidate (new private directory, or reuse a private
+candidate directory from an earlier interrupted stage):
+
+```sh
+triplebit dataset-write-receipt-segment-stage data backup-001 candidate-001 --expect-version TOKEN --expect-archive-id ARCHIVE_ID
+triplebit dataset-write-receipt-segment-verify data backup-001 candidate-001 --expect-version TOKEN --expect-archive-id ARCHIVE_ID --expect-segment-id SEGMENT_SHA256
+```
+
+The stage operation compares all rows and verifies all backup graph components
+before creating a candidate. It requires nonempty receipt rows. Both operations
+pin the exact live catalog and check that its version still matches before
+and after candidate processing. A concurrent write may invalidate the returned
+version immediately after this final check; no publication or admission
+decision may rely on the report without reacquiring the version under lock.
+A stale operation may leave an unreferenced candidate, but emits no success
+report. The candidate must be outside and not contain either input directory;
+it must be private and operator-owned, and only contain recognized immutable
+cold-segment objects or inert interrupted-stage temporary files. It cannot
+overwrite a pre-existing conflicting object. Verification never creates a
+missing candidate. The JSON result has `scope: "unbound_segment_candidate"`
+and `rotation_authorized: false`, so the checksum identifies only a candidate,
+not an authoritative receipt or published commit.
+
+The opt-in POSIX qualification `tests/receipt_candidate_race.py` stops a
+real staging process after candidate leaves appear but before its manifest,
+commits an ordinary graph write, resumes staging, and requires a stale
+exit with no success JSON, unchanged active capacity, and retained graph
+commits. The 4,096 receipt rows are synthetic format test data.
+
+The experimental managed catalog reader recognizes `TBDSET08` and portable
+backup `TBDBAK06`, which bind at most 64 immutable segment checksums in the
+protected catalog (no external receipt path). The existing active quota counts
+only active receipts. Lookup validates each referenced manifest and any leaf
+whose range covers the request ID; full verify, backup, restore, archive
+preflight and vacuum validate every referenced leaf and reject duplicate
+bindings across active and cold storage. Backups and restores reproduce the
+exact segment identities and copy their files into the new root. Vacuum
+conservatively retains cold files, including unreferenced ones. Archive
+preflight additionally requires identical cold references; its
+`matched_receipts` field counts the active rows only.
+
+This format is exercised by a test-only synthetic catalog binding created
+from real recorded HTTP writes, through the installed CLI and isolated wheel
+(`tests/installed_cold_receipts.py`). The test covers ordinary and bounded
+workers, multiple cold generations, portable backup/restore, duplicate
+binding and missing/corrupt object rejection. No operator-facing publication
+or retirement command is enabled. Existing 1,024/4,096 active limits remain
+unchanged. Do not manually move, retire or delete live receipts. A separately
+verified atomic binding procedure and crash/race qualification are still
+required before active capacity can be reclaimed safely.
+
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
 separately.
 

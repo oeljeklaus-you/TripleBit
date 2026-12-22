@@ -23,6 +23,12 @@
 | `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时；`--pin-inputs` 允许首次准备在固定最多 64 个 WAL 文件后释放共享锁。 |
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-write-receipts` | `triplebit dataset-write-receipts data` | 只读查询已提交目录版本、回执已用量、上限和剩余量。 |
+| `dataset-backup-write-receipt` | `triplebit dataset-backup-write-receipt backup REQUEST_ID --expect-archive-id ID` | 读取指定归档目录回执（缺失仅表示未观察到），不核验图组件。 |
+| `dataset-write-receipt-segment-stage` | `triplebit dataset-write-receipt-segment-stage data backup candidate --expect-version TOKEN --expect-archive-id ID` | 在独立私有目录准备已验证但尚未绑定的冷段，不改变 HEAD 或配额。 |
+| `dataset-write-receipt-segment-verify` | `triplebit dataset-write-receipt-segment-verify data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 对保护版指定目录、归档及候选段重新核验完整回执内容，不授权回收。 |
+| `dataset-write-receipt-archive-preflight` | `triplebit dataset-write-receipt-archive-preflight data backup --expect-version TOKEN --expect-archive-id ID` | 核验归档图组件与保护版回执集合完全一致；不证明 RDF 或原始源版本一致，不授权回收。 |
+| `dataset-write-receipt-preflight` | `triplebit dataset-write-receipt-preflight data --expect-version TOKEN` | 核验指定目录版本下的回执；不授权也不执行回收。 |
+| `dataset-write-receipt-policy` | `triplebit dataset-write-receipt-policy data` | 读取或明确开启持久化回执版本保护。 |
 | `dataset-write-receipt-limit` | `triplebit dataset-write-receipt-limit data 4096` | 将回执上限设为 1024 或 4096，不删除已有回执。[扩容前请检查兼容性](receipt-index-experiment.md)。 |
 | `dataset-write-receipt` | `triplebit dataset-write-receipt data 0123456789abcdef0123456789abcdef` | 按 ID 查询已提交回执。`not_observed` 不代表写入失败。 |
 | `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |

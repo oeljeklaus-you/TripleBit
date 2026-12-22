@@ -955,6 +955,10 @@ surface unchanged. This uses the same optional `query_id` and
 
 On a disposable loopback managed dataset, run the service with
 `--dataset --allow-update --dataset-coordinate-writes --dataset-write-receipts`.
+Add `--dataset-bounded-data-writes` to prefer the per-graph disk path for
+eligible ground DATA batches. A request that needs ordinary SPARQL evaluation
+still uses the ordinary path; write changes and the receipt are committed
+together on either path.
 
 On the database host, `triplebit dataset-write-receipts <dataset-dir>` reports
 `version`, `used`, `limit`, and `remaining` from one committed catalog. It is a
@@ -1044,6 +1048,29 @@ The Java SDK exposes the same distinction as
 `RecordedWriteConflictException` (a `ServiceException` with the same status
 and code, carrying the original ID). Neither SDK retries. Missing
 confirmation leaves the original error classification unchanged.
+
+### Optional recorded writes fenced to the original catalog
+
+With receipts enabled, POST a direct `application/sparql-update` body to
+`/v1/recorded-sparql` with `X-TripleBit-Write-ID` and exactly one
+`X-TripleBit-Write-Expect-Version` header. Use the version from
+`GET /v1/write-receipts` and persist it alongside the request ID and exact
+update **before** sending the first attempt. The Python equivalent is
+`client.update_recorded_at(sparql, request_id=request_id, expected_version=version)`.
+This endpoint never falls back to the legacy SPARQL route, including when the
+server predates this route. It uses the same authorization as recorded writes. When bounded DATA writes are enabled, eligible
+updates can use the bounded worker after the same catalog and replay checks;
+other updates continue through ordinary SPARQL.
+
+A matching saved receipt is returned as HTTP 204 without writing again, even
+after the version changes. An ID already used for different content is rejected.
+If no receipt is found and the exact version is no longer current, the service
+returns HTTP 409 `stale_write_catalog` with `write_outcome: not_committed`.
+That describes **this attempt**, not what happened before a backup was restored.
+Do not refresh the version after an uncertain outcome or fall back to an
+unfenced write. Even unrelated commits can make the original version stale.
+This check does not reclaim receipt slots, change backup format, or alter
+the legacy route's behavior for its existing callers.
 
 To monitor capacity from Python, use the same local endpoint with a named
 `receipt_monitor` credential rather than sharing a write credential:

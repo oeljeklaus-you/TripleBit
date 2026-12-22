@@ -22,6 +22,7 @@ _NOT_READY_REASONS = frozenset({
     "stale_dataset", "metadata_unavailable", "probe_busy", "probe_timeout", "probe_failed",
 })
 _GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+_WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 _GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version"
 _GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 _BOUND_GRAPH_MAX_BYTES = 1024 * 1024
@@ -591,7 +592,7 @@ class Client:
                             code = code.replace(self._token, "[redacted]")
                             message = message.replace(self._token, "[redacted]")
                         outcome = ("not_committed" if local_receipt and response_kind == "recorded write"
-                                   and (exc.code, code) == (409, "conflict")
+                                   and (exc.code, code) in ((409, "conflict"), (409, "stale_write_catalog"), (409, "fenced_receipts_required"))
                                    and error.get("write_outcome") == "not_committed" else None)
                         raise ServiceError(exc.code, code, message, write_outcome=outcome) from None
                     try:
@@ -681,13 +682,32 @@ class Client:
         A network failure or unverified response raises WriteOutcomeUnknown.
         The SDK never retries the POST. Retain the same ID and exact body.
         """
+        self._send_recorded_update(sparql, request_id=request_id)
+
+    def update_recorded_at(self, sparql: str, *, request_id: str, expected_version: str) -> None:
+        """Replay an existing receipt or submit once at the exact original catalog version.
+
+        Obtain the version from write_receipt_usage before the first attempt.
+        Persist it with the ID and exact request body. Never refresh the version or
+        fall back to update_recorded merely because the earlier outcome is unknown.
+        A stale_write_catalog response rejects this attempt; it does not establish
+        whether the request was committed on the history preceding a restore.
+        """
+        if not isinstance(expected_version, str) or not _CATALOG_VERSION.fullmatch(expected_version):
+            raise ValueError("expected the original dataset catalog version")
+        self._send_recorded_update(sparql, request_id=request_id, expected_version=expected_version)
+
+    def _send_recorded_update(self, sparql: str, *, request_id: str, expected_version: str | None = None) -> None:
         _validate_write_id(request_id)
         origin = self._receipt_origin()
         body = sparql.encode("utf-8")
         if not body or len(body) > 1024 * 1024:
             raise ValueError("recorded update must contain 1 to 1048576 UTF-8 bytes")
-        request = Request(origin + "/v1/sparql", data=body, method="POST", headers={
-            "Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": request_id})
+        route = "/v1/sparql" if expected_version is None else "/v1/recorded-sparql"
+        headers = {"Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": request_id}
+        if expected_version is not None:
+            headers[_WRITE_EXPECT_VERSION] = expected_version
+        request = Request(origin + route, data=body, method="POST", headers=headers)
         try:
             _, content = self._request(request, maximum=_WRITE_RECEIPT_MAX_BYTES, local_receipt=True,
                                        response_kind="recorded write", expected_status=204)

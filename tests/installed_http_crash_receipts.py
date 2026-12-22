@@ -21,11 +21,12 @@ from benchmark_managed_maintenance import exact_quads, inventory
 
 
 @contextmanager
-def service(launcher, binary, dataset, auth):
+def service(launcher, binary, dataset, auth, bounded):
+    flags = ["--dataset-bounded-data-writes"] if bounded else []
     with TemporaryDirectory() as work, (Path(work) / "service.log").open("w+b") as log:
         with subprocess.Popen(
             [launcher, dataset, "--binary", binary, "--port", "0", "--dataset", "--dataset-disk-reads",
-             "--dataset-coordinate-writes", "--dataset-write-receipts", "--allow-update", "--auth-config", auth],
+             "--dataset-coordinate-writes", "--dataset-write-receipts", "--allow-update", "--auth-config", auth, *flags],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True,
         ) as child:
             try:
@@ -47,7 +48,7 @@ def service(launcher, binary, dataset, auth):
                         child.wait(timeout=10)
 
 
-def rehearse(binary, launcher, root, items):
+def rehearse(binary, launcher, root, items, bounded):
     from triplebit_http import __file__ as wheel_module
 
     assert Path(wheel_module).is_relative_to(sys.prefix), wheel_module
@@ -80,10 +81,16 @@ def rehearse(binary, launcher, root, items):
     receipts = {}
     route = "/v1/write-receipts"
     for round_id in range(1, 4):
-        with service(launcher, binary, dataset, auth) as (child, port):
+        with service(launcher, binary, dataset, auth, bounded) as (child, port):
             for batch in range(12 * (round_id - 1) + 1, 12 * round_id + 1):
                 update = graph_update("DELETE", edits(8, batch - 1)) + "; " + graph_update(
                     "INSERT", edits(8, batch) + [ledger_entry(batch)])
+                if bounded and batch == 12:
+                    # Explicit WHERE is ineligible for bounded DATA, but the recorded mode still handles it.
+                    update = (f"DELETE {{ GRAPH {HOT} {{ " + " . ".join(edits(8, batch - 1))
+                              + f" . }} }} INSERT {{ GRAPH {HOT} {{ "
+                              + " . ".join(edits(8, batch) + [ledger_entry(batch)])
+                              + " . } } WHERE {}")
                 payload, key = update.encode("ascii"), f"{batch:032x}"
                 assert call(port, "POST", "/v1/sparql", payload, key) == (204, None), batch
                 receipts[key] = payload
@@ -91,7 +98,7 @@ def rehearse(binary, launcher, root, items):
             assert child.wait(timeout=10) == -signal.SIGKILL
         version = inventory(binary, dataset)
         proof = exact_quads(binary, dataset, points + edits(8, batch) + [ledger_entry(i) for i in range(1, batch + 1)])
-        with service(launcher, binary, dataset, auth) as (_, port):
+        with service(launcher, binary, dataset, auth, bounded) as (_, port):
             for rid in receipts:
                 status, receipt = call(port, "GET", f"{route}/{rid}")
                 assert status == 200, (rid, status, receipt)
@@ -110,8 +117,9 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("launcher", type=Path)
     parser.add_argument("items", type=int)
+    parser.add_argument("--bounded", action="store_true", help="also enable bounded DATA writes")
     args = parser.parse_args()
     if not 64 <= args.items <= 500000:
         parser.error("items must be 64..500000")
     with TemporaryDirectory(prefix="triplebit-installed-crash-") as directory:
-        rehearse(args.binary.resolve(), args.launcher.absolute(), Path(directory), args.items)
+        rehearse(args.binary.resolve(), args.launcher.absolute(), Path(directory), args.items, args.bounded)

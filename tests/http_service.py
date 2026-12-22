@@ -4331,6 +4331,356 @@ def recorded_managed_http_write(binary, directory):
     print("HTTP write receipts: lost reply, exact reopen, write authorization, no-store, replay and full capacity verified")
 
 
+def fenced_recorded_http_write(binary, directory):
+    from triplebit_http import Client, ServiceError
+    from triplebit_http.auth import AuthPolicy
+
+    base, archive, restored = (directory / name for name in ("fence-live", "fence-old", "fence-restore"))
+
+    def cli(*args):
+        return subprocess.check_output([binary, *args], timeout=15)
+
+    cli("dataset-create", base)
+    cli("dataset-backup", base, archive)
+    roles = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    config = directory / "fence-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in roles.items()]}))
+    config.chmod(0o600)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   auth_policy=AuthPolicy.load(config), timeout_ms=5000)
+
+    def raw(url, payload, headers=(), route="/v1/recorded-sparql"):
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=8)
+        try:
+            conn.putrequest("POST", route)
+            conn.putheader("Content-Type", "application/sparql-update")
+            conn.putheader("Content-Length", str(len(payload)))
+            for key, value in headers:
+                conn.putheader(key, value)
+            conn.endheaders(payload)
+            reply = conn.getresponse()
+            body = reply.read()
+            return reply.status, json.loads(body) if body else None
+        finally:
+            conn.close()
+
+    rid, absent, fresh = "1" * 32, "2" * 32, "3" * 32
+    data = "INSERT DATA { <urn:fenced> <urn:shipped> <urn:already> }"
+    other = "INSERT DATA { <urn:fenced> <urn:shipped> <urn:fresh> }"
+    with serving(binary, base, True, **profile) as url:
+        writer = Client(url, token=roles["write"])
+        version = writer.write_receipt_usage().version
+        auth = ("Authorization", "Bearer " + roles["write"])
+        ver = ("X-TripleBit-Write-Expect-Version", version)
+        key = ("X-TripleBit-Write-ID", rid)
+        for headers, route, code in (
+            ((auth, key), "/v1/recorded-sparql", "write_catalog_version"),
+            ((auth, ver), "/v1/recorded-sparql", "write_request_id"),
+            ((auth, ver, ver, key), "/v1/recorded-sparql", "write_catalog_version"),
+            ((auth, ("X-TripleBit-Write-Expect-Version", "invalid"), key), "/v1/recorded-sparql", "write_catalog_version"),
+            ((auth, ver, key), "/v1/sparql", "fenced_write_target"),
+            ((auth, ver, key), "/v1/recorded-sparql?", "fenced_write_target"),
+        ):
+            status, error = raw(url, data.encode(), headers, route)
+            assert (status, error["code"]) == (400, code), error
+        assert raw(url, data.encode(), (ver, key))[0] == 401
+        assert raw(url, data.encode(), (("Authorization", "Bearer " + roles["read"]), ver, key))[0] == 403
+        assert writer.write_receipt_usage().version == version
+        writer.update_recorded_at(data, request_id=rid, expected_version=version)
+        current = writer.write_receipt_usage().version
+        assert current != version
+        assert writer.write_receipt(rid).committed_version == current
+        writer.update_recorded_at(data, request_id=rid, expected_version=version)
+        expect_error(lambda: writer.update_recorded_at(other, request_id=rid, expected_version=version),
+                     409, "write_request_mismatch")
+        expect_error(lambda: writer.update_recorded_at(other, request_id=absent, expected_version=version),
+                     409, "stale_write_catalog")
+        assert writer.write_receipt_usage().version == current
+        assert writer.write_receipt(absent) is None
+
+        # Publish a new catalog after the HTTP request entered the native
+        # coordinator, but before it opens a transaction. The initial lookup
+        # alone must not authorize a write against the newly published HEAD.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with (base / "WRITERS").open("rb") as hold:
+                fcntl.flock(hold, fcntl.LOCK_EX)
+                future = pool.submit(raw, url, other.encode(), (
+                    auth, ("X-TripleBit-Write-Expect-Version", current), ("X-TripleBit-Write-ID", absent)))
+                deadline = time.monotonic() + 3
+                gate = base / "HTTP-WRITER"
+                while True:
+                    try:
+                        with gate.open("rb") as observe:
+                            fcntl.flock(observe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        break
+                    assert time.monotonic() < deadline, "write did not reach native coordination"
+                    time.sleep(.01)
+                changed = json.loads(cli("dataset-write-receipt-limit", base, "4096"))
+                assert changed["version"] != current and changed["used"] == 1
+                fcntl.flock(hold, fcntl.LOCK_UN)
+            status, error = future.result(timeout=8)
+        assert (status, error["code"], error["write_outcome"]) == (409, "stale_write_catalog", "not_committed")
+        assert writer.write_receipt_usage().version == changed["version"]
+        assert writer.write_receipt(absent) is None
+        assert b"<urn:fresh>" not in cli("dataset-export", base, "nquads")
+
+    cli("dataset-restore", archive, restored)
+    with serving(binary, restored, False, dataset=True) as disabled:
+        status, error = raw(disabled, data.encode(), (ver, key))
+        assert (status, error["code"]) == (404, "not_found")
+    with serving(binary, restored, True, **profile) as url:
+        writer = Client(url, token=roles["write"])
+        recovered = writer.write_receipt_usage().version
+        assert recovered not in (version, current)
+        try:
+            writer.update_recorded_at(data, request_id=rid, expected_version=version)
+        except ServiceError as error:
+            assert (error.status, error.code, error.write_outcome) == (409, "stale_write_catalog", "not_committed")
+        else:
+            raise AssertionError("old request rewrote a restored dataset")
+        assert writer.write_receipt(rid) is None
+        assert writer.write_receipt_usage().version == recovered
+        assert not cli("dataset-export", restored, "nquads").strip()
+        writer.update_recorded_at(other, request_id=fresh, expected_version=recovered)
+        assert b"<urn:fenced> <urn:shipped> <urn:fresh> ." in cli("dataset-export", restored, "nquads")
+        assert writer.write_receipt_usage().used == 1
+
+
+def persisted_recorded_write_policy(binary, directory):
+    from triplebit_http import Client, ServiceError
+    from triplebit_http.auth import AuthPolicy
+    token = secrets.token_urlsafe(32)
+    config = directory / "fenced-policy-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}))
+    config.chmod(0o600)
+    live = directory / "fenced-policy"
+    archive = directory / "fenced-policy-backup"
+    restored = directory / "fenced-policy-restored"
+    legacy = directory / "legacy-policy-backup"
+    old_restored = directory / "legacy-policy-restored"
+    def cli(*args):
+        return subprocess.check_output([binary, *args], timeout=20)
+    def policy(path):
+        return json.loads(cli("dataset-write-receipt-policy", path))
+    def enable(path, version):
+        return json.loads(cli("dataset-write-receipt-policy", path, "--require-fenced", "--expect-version", version))
+    def snapshot(path):
+        return (path / "HEAD").read_bytes(), cli("dataset-export", path, "nquads")
+    cli("dataset-create", live)
+    assert not policy(live)["require_fenced_receipts"]
+    cli("dataset-backup", live, legacy)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   dataset_bounded_data_writes=True, timeout_ms=5000, auth_policy=AuthPolicy.load(config))
+    rid = "1" * 32
+    unseen = "2" * 32
+    data = "INSERT DATA { <urn:policy> <urn:p> <urn:retained> }"
+    new = "INSERT DATA { <urn:policy> <urn:p> <urn:fresh> }"
+    with serving(binary, live, True, **profile) as url:
+        writer = Client(url, token=token)
+        writer.update_recorded(data, request_id=rid)
+        old = writer.write_receipt_usage().version
+        before = snapshot(live)
+        rejected = subprocess.run([binary, "dataset-write-receipt-policy", live,
+                        "--require-fenced", "--expect-version", "0-0"], capture_output=True, timeout=10)
+        assert rejected.returncode == 4 and not rejected.stdout and snapshot(live) == before
+        # An old-style HTTP request already inside the native writer admission
+        # cannot slip through a concurrent policy activation.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with (live / "WRITERS").open("rb") as hold:
+                fcntl.flock(hold, fcntl.LOCK_EX)
+                future = pool.submit(writer.update_recorded, new, request_id=unseen)
+                deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        with (live / "HTTP-WRITER").open("rb") as observe:
+                            fcntl.flock(observe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        break
+                    assert time.monotonic() < deadline, "request did not reach native admission"
+                    time.sleep(.01)
+                state = enable(live, old)
+                fcntl.flock(hold, fcntl.LOCK_UN)
+            expect_error(lambda: future.result(timeout=8), 409, "fenced_receipts_required")
+        assert state["require_fenced_receipts"] is True
+        current = state["receipt_usage"]["version"]
+        assert current != old and state["receipt_usage"]["used"] == 1
+        after = snapshot(live)
+        assert after[1] == before[1] and after[0].startswith(b"TBDSET07")
+        assert enable(live, current) == state and snapshot(live) == after
+        writer.update_recorded(data, request_id=rid)
+        try:
+            writer.update_recorded(new, request_id=unseen)
+        except ServiceError as err:
+            assert (err.status, err.code, err.write_outcome) == (409, "fenced_receipts_required", "not_committed")
+        else:
+            raise AssertionError("unfenced legacy write bypassed persisted policy")
+        assert writer.write_receipt(unseen) is None and snapshot(live) == after
+        writer.update_recorded_at(new, request_id=unseen, expected_version=current)
+        writer.update("INSERT DATA { <urn:ordinary> <urn:p> <urn:o> }")
+        assert policy(live)["require_fenced_receipts"] is True
+        assert writer.write_receipt_usage().used == 2
+    contents = snapshot(live)[1]
+    cli("dataset-write-receipt-limit", live, "4096")
+    cli("dataset-checkpoint", live, "--memory-mib", "64")
+    assert policy(live)["require_fenced_receipts"] is True
+    cli("dataset-backup", live, archive)
+    assert (archive / "BACKUP").read_bytes().startswith(b"TBDBAK05")
+    cli("dataset-backup-verify", archive)
+    cli("dataset-restore", archive, restored)
+    state = policy(restored)
+    assert state["require_fenced_receipts"] is True
+    assert state["receipt_usage"]["used"] == 2 and snapshot(restored)[1] == contents
+    assert state["receipt_usage"]["limit"] == 1024  # Existing explicit restore quota semantics.
+    with serving(binary, restored, True, **profile) as url:
+        writer = Client(url, token=token)
+        writer.update_recorded(data, request_id=rid)
+        expect_error(lambda: writer.update_recorded(new, request_id="3"*32), 409, "fenced_receipts_required")
+        writer.update_recorded_at("INSERT DATA { <urn:restored> <urn:p> <urn:o> }",
+                                  request_id="3"*32, expected_version=state["receipt_usage"]["version"])
+    cli("dataset-restore", legacy, old_restored)
+    assert policy(old_restored)["require_fenced_receipts"] is False
+    assert enable(old_restored, policy(old_restored)["receipt_usage"]["version"])["require_fenced_receipts"]
+    # Empty protected backup must remain protected even with no receipt rows.
+    empty_archive = directory / "empty-protected-backup"
+    empty_restore = directory / "empty-protected-restore"
+    cli("dataset-backup", old_restored, empty_archive)
+    cli("dataset-restore", empty_archive, empty_restore)
+    assert policy(empty_restore)["require_fenced_receipts"] is True
+    assert policy(empty_restore)["receipt_usage"]["used"] == 0
+    print("Persisted receipt policy survives checkpoint, quota, empty/populated backup and restore")
+
+
+def receipt_archive_preflight(binary, directory):
+    import shutil, struct, zlib
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    token = secrets.token_urlsafe(32)
+    config = directory / "archive-preflight-auth.json"
+    config.write_text(json.dumps({"version":1,"tokens":[{"role":"write","sha256":hashlib.sha256(token.encode()).hexdigest()}]}))
+    config.chmod(0o600)
+    live, archive, stale, legacy, alternative = (directory / name for name in
+        ("archive-live", "archive-good", "archive-stale", "archive-legacy", "archive-alternative"))
+    def cli(*args, code=0, data=None):
+        p = subprocess.run([binary, *args], input=data, capture_output=True, timeout=30)
+        assert p.returncode == code, (args, p.returncode, p.stderr)
+        if code:
+            assert not p.stdout
+            return p.stderr
+        return p.stdout
+    def usage(path):
+        return json.loads(cli("dataset-write-receipts", path))
+    def aid(path):
+        return json.loads(cli("dataset-backup-verify", path, "--with-archive-id"))["archive_id"]
+    def files(path):
+        return {str(p.relative_to(path)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in path.rglob("*") if p.is_file()}
+    def verify(path, archive_id, version=None, code=0):
+        return cli("dataset-write-receipt-archive-preflight", live, path, "--expect-version",
+                   version or usage(live)["version"], "--expect-archive-id", archive_id, code=code)
+    def lookup(path, archive_id, rid):
+        return json.loads(cli("dataset-backup-write-receipt", path, rid, "--expect-archive-id", archive_id))
+    cli("dataset-create", live)
+    cli("dataset-backup", live, legacy)
+    legacy_id = aid(legacy)
+    assert b"protected live" in verify(legacy, legacy_id, code=1)
+    cli("dataset-write-receipt-policy", live, "--require-fenced", "--expect-version", usage(live)["version"])
+    assert b"protected backup" in verify(legacy, legacy_id, code=1)
+    cli("dataset-backup", live, stale)
+    stale_id = aid(stale)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   dataset_bounded_data_writes=True, timeout_ms=5000, auth_policy=AuthPolicy.load(config))
+    rid = "a" * 32
+    payload = "INSERT DATA { <urn:archive> <urn:p> <urn:o> }"
+    with serving(binary, live, True, **profile) as url:
+        writer = Client(url, token=token)
+        writer.update_recorded_at(payload, request_id=rid, expected_version=usage(live)["version"])
+    assert b"receipt count differs" in verify(stale, stale_id, code=1)
+    # Discard creation response, recover the archive ID and compare full rows.
+    cli("dataset-backup", live, archive)
+    archive_id = aid(archive)
+    version = usage(live)["version"]
+    before_live, before_archive = files(live), files(archive)
+    report = json.loads(verify(archive, archive_id, version))
+    assert report["matched_receipts"] == 1 and report["rotation_authorized"] is False
+    assert report["scope"] == "receipt_set_only" and report["verified_archive_graphs"] == 1
+    row = lookup(archive, archive_id, rid)
+    assert row["receipt"] == json.loads(cli("dataset-write-receipt", live, rid))
+    assert row["digest"] == hashlib.sha256(b"TripleBit direct managed SPARQL update v1\x00" + payload.encode()).hexdigest()
+    assert lookup(archive, archive_id, "b"*32)["receipt"]["status"] == "not_observed"
+    assert files(live) == before_live and files(archive) == before_archive
+    candidate = directory / "cold-stage"
+    def stage(path=archive, expected_id=archive_id, expected_version=version, out=candidate, code=0):
+        return cli("dataset-write-receipt-segment-stage", live, path, out, "--expect-version",
+                   expected_version, "--expect-archive-id", expected_id, code=code)
+    def verify_segment(seg, expected_version=version, code=0):
+        return cli("dataset-write-receipt-segment-verify", live, archive, candidate,
+                   "--expect-version", expected_version, "--expect-archive-id", archive_id,
+                   "--expect-segment-id", seg, code=code)
+    staged = json.loads(stage())
+    assert staged["scope"] == "unbound_segment_candidate" and not staged["rotation_authorized"]
+    assert staged["matched_receipts"] == 1 and staged["receipt_usage"] == usage(live)
+    seg = staged["segment_id"]
+    before_segment = files(candidate)
+    assert json.loads(verify_segment(seg)) == staged
+    assert files(live) == before_live and files(archive) == before_archive and files(candidate) == before_segment
+    # Same count and same request identifier do not suffice: altered digest.
+    damaged = directory / "archive-wrong-digest"
+    shutil.copytree(archive, damaged)
+    catalog = damaged / "BACKUP"
+    original = catalog.read_bytes()
+    digest = row["digest"].encode()
+    assert original.count(digest) == 1
+    changed = original[:-4].replace(digest, b"0"*64)
+    catalog.write_bytes(changed + struct.pack("<I", zlib.crc32(changed)))
+    assert b"receipt content differs" in verify(damaged, archive_id, code=1)
+    assert b"receipt content differs" in stage(damaged, out=directory / "bad-digest-stage", code=1)
+    assert not (directory / "bad-digest-stage").exists()
+    # Same count and different identifier from another real protected database.
+    other = directory / "archive-other-live"
+    cli("dataset-restore", stale, other)
+    with serving(binary, other, True, **profile) as url:
+        Client(url, token=token).update_recorded_at(payload, request_id="b"*32, expected_version=usage(other)["version"])
+    cli("dataset-backup", other, alternative)
+    assert b"receipt content differs" in verify(alternative, aid(alternative), code=1)
+    assert b"receipt content differs" in stage(alternative, aid(alternative), out=directory / "bad-id-stage", code=1)
+    assert not (directory / "bad-id-stage").exists()
+    # Matching receipt rows are insufficient when an archive graph is damaged.
+    damaged_graph = directory / "archive-corrupt-graph"
+    shutil.copytree(archive, damaged_graph)
+    next(damaged_graph.glob("graph-*.tb")).write_bytes(b"truncated")
+    verify(damaged_graph, archive_id, code=1)
+    stage(damaged_graph, out=directory / "bad-graph-stage", code=1)
+    assert not (directory / "bad-graph-stage").exists()
+    # A regular graph write invalidates the old exact version, even though
+    # receipt set equality can be re-established at the new version.
+    cli("dataset-update", live, "-", data=b"INSERT DATA { <urn:ordinary> <urn:p> <urn:o> }")
+    assert b"version is stale" in verify(archive, archive_id, version, code=4)
+    assert json.loads(verify(archive, archive_id))["matched_receipts"] == 1
+    assert b"version is stale" in stage(out=directory / "stale-stage", code=4)
+    assert not (directory / "stale-stage").exists()
+    assert b"version is stale" in verify_segment(seg, code=4)
+    # Same receipt set can stage at new catalog version, with distinct digest.
+    latest = usage(live)["version"]
+    next_stage = json.loads(stage(expected_version=latest))
+    assert next_stage["segment_id"] != seg
+    verify_segment(seg, expected_version=latest, code=1)
+    assert json.loads(verify_segment(next_stage["segment_id"], expected_version=latest)) == next_stage
+    # Staging is not rotation: old IDs are still observed after new graph write.
+    assert json.loads(cli("dataset-write-receipt", live, rid)) == row["receipt"]
+    # A newly recorded write after backup invalidates even current-version proof.
+    with serving(binary, live, True, **profile) as url:
+        Client(url, token=token).update_recorded_at(payload, request_id="c"*32, expected_version=usage(live)["version"])
+    assert b"receipt count differs" in verify(archive, archive_id, code=1)
+    assert b"receipt count differs" in stage(expected_version=usage(live)["version"],
+                                              out=directory / "late-stage", code=1)
+    assert not (directory / "late-stage").exists()
+    print("Archive receipt lookup and exact read-only preflight: lost reply, competing receipt, content, graph integrity, version")
+
+
 def scoped_receipt_monitor(binary, directory):
     from triplebit_http import Client, WriteReceiptUsage
     from triplebit_http.auth import AuthPolicy
@@ -4485,6 +4835,78 @@ def write_receipt_usage_cli(binary, directory):
     assert lookup(base, rid) == lookup(restored, rid) == receipt
     assert lookup(restored, "e" * 32) == dict(status="not_observed", request_id="e" * 32)
     print("Receipt CLI usage and lookup: empty, no-op, replay, reopened, restored and invalid arguments verified")
+
+
+def write_receipt_rotation_preflight(binary, directory):
+    from triplebit_http import Client
+
+    dataset = directory / "receipt-rotation-preflight"
+    archive = directory / "receipt-rotation-preflight-archive"
+    restored = directory / "receipt-rotation-preflight-restored"
+
+    def cli(*args):
+        return subprocess.check_output([binary, *args], timeout=20)
+
+    def usage(path):
+        return json.loads(cli("dataset-write-receipts", path))
+
+    def preflight(path, version):
+        return [binary, "dataset-write-receipt-preflight", path, "--expect-version", version]
+
+    def verify(path, expected):
+        report = json.loads(subprocess.check_output(preflight(path, expected["version"]), timeout=20))
+        assert report["receipt_usage"] == expected
+        assert report["permanent_reader_lock"] is True
+        assert report["rotation_authorized"] is False
+        assert report["verified_inline"] == 0
+        return report
+
+    def contents(path):
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in path.iterdir() if p.is_file()}
+
+    cli("dataset-create", dataset)
+    initial = usage(dataset)
+    assert verify(dataset, initial)["verified_pages"] == 0
+    noop = "PREFIX ex: <urn:example:> # no operations"
+    with serving(binary, dataset, True, dataset=True, dataset_coordinate_writes=True,
+                 dataset_write_receipts=True, timeout_ms=5000) as url:
+        client = Client(url)
+        for number in range(1, 81):
+            client.update_recorded(noop, request_id=f"{number:032x}")
+    current = usage(dataset)
+    assert current["used"] == 80 and current["version"] != initial["version"]
+    before = contents(dataset)
+    assert verify(dataset, current)["verified_pages"] >= 2
+    assert verify(dataset, current)["verified_pages"] >= 2
+    assert contents(dataset) == before
+
+    stale = subprocess.run(preflight(dataset, initial["version"]), capture_output=True, timeout=20)
+    assert stale.returncode != 0 and not stale.stdout and b"preflight version is stale" in stale.stderr
+    assert contents(dataset) == before
+
+    cli("dataset-backup", dataset, archive)
+    cli("dataset-restore", archive, restored)
+    report = usage(restored)
+    before = contents(restored)
+    checked = json.loads(subprocess.check_output(preflight(restored, report["version"]), timeout=20))
+    assert checked["verified_inline"] == 80 and checked["verified_pages"] == 0
+    assert checked["receipt_usage"]["used"] == 80 and checked["rotation_authorized"] is False
+    assert contents(restored) == before
+
+    # Injury is limited to a synthetic copy and validates detection, not repair.
+    import shutil
+    broken = directory / "receipt-rotation-preflight-damaged"
+    shutil.copytree(dataset, broken)
+    # Remove every page so at least one catalog-referenced page is missing.
+    for page in broken.glob("receipt-*.tbp"):
+        page.unlink()
+    damaged_before = contents(broken)
+    assert usage(broken) == current  # Usage is deliberately the cheap metadata-only path.
+    refused = subprocess.run(preflight(broken, current["version"]), capture_output=True, timeout=20)
+    assert refused.returncode != 0 and not refused.stdout and b"open receipt leaf" in refused.stderr
+    assert contents(broken) == damaged_before
+    assert json.loads(cli("dataset-write-receipt", dataset, f"{1:032x}"))["status"] == "committed"
+    print("Receipt rotation preflight verifies pinned live pages and restored inline receipts, without mutation")
 
 
 def recorded_write_python_sdk(binary, directory):
@@ -4672,8 +5094,12 @@ if __name__ == "__main__":
         recorded_write_preflight_deadline(args.binary.resolve(), Path(temp))
         receipt_status_read_deadline(args.binary.resolve(), Path(temp))
         recorded_managed_http_write(args.binary.resolve(), Path(temp))
+        fenced_recorded_http_write(args.binary.resolve(), Path(temp))
+        persisted_recorded_write_policy(args.binary.resolve(), Path(temp))
+        receipt_archive_preflight(args.binary.resolve(), Path(temp))
         scoped_receipt_monitor(args.binary.resolve(), Path(temp))
         write_receipt_usage_cli(args.binary.resolve(), Path(temp))
+        write_receipt_rotation_preflight(args.binary.resolve(), Path(temp))
         recorded_write_python_sdk(args.binary.resolve(), Path(temp))
         managed_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))

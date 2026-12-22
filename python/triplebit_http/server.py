@@ -49,6 +49,12 @@ def engine_problem(message, *, managed_update=False):
         return Problem(409, "write_request_mismatch", "request ID already used for a different update")
     if message == "managed write receipt capacity reached":
         return Problem(507, "write_receipt_capacity", "receipt storage is full; this update was not committed")
+    if managed_update and message == "recorded writes require the original catalog version":
+        return Problem(409, "fenced_receipts_required", "new recorded writes require the original catalog version",
+                       write_outcome="not_committed")
+    if managed_update and message == "recorded write catalog version is stale":
+        return Problem(409, "stale_write_catalog", "no receipt and the original catalog version is no longer current",
+                       write_outcome="not_committed")
     if message == "fixed catalog version is stale":
         return Problem(409, "stale_dataset", "fixed catalog version is no longer available")
     if message == "fixed catalog requires SELECT or ASK":
@@ -79,6 +85,8 @@ def engine_problem(message, *, managed_update=False):
 
 WRITE_RECEIPT_USAGE_ROUTE = "/v1/write-receipts"
 WRITE_RECEIPT_ROUTE = WRITE_RECEIPT_USAGE_ROUTE + "/"
+FENCED_WRITE_ROUTE = "/v1/recorded-sparql"
+WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 WRITE_REQUEST_HEADER = "X-TripleBit-Write-ID"
 WRITE_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -509,9 +517,8 @@ class Endpoint(HTTPServer):
                                           or (auth_policy is not None and auth_policy.graph_scoped)):
             raise ValueError("coordinated writes require a writable managed dataset without graph-scoped credentials")
         self.dataset_coordinate_writes = dataset_coordinate_writes
-        if dataset_write_receipts and (not dataset_coordinate_writes or dataset_bounded_data_writes
-                                       or fixed_catalog_version is not None):
-            raise ValueError("write receipts require coordinated ordinary managed updates")
+        if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
+            raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
@@ -1111,7 +1118,7 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
         if self.headers.get_all(WRITE_REQUEST_HEADER) and (
-                self.command != "POST" or self.path.partition("?")[0] != "/v1/sparql"):
+                self.command != "POST" or self.path.partition("?")[0] not in ("/v1/sparql", FENCED_WRITE_ROUTE)):
             self.close_connection = True
             self.problem(Problem(400, "write_request_id", "write ID requires a direct SPARQL update"), no_store=True)
             return False
@@ -1519,7 +1526,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.release_writer()
             self.server.metrics.record(time.monotonic() - started, status)
 
-    def sparql_execute(self, update, body, selectors=(), *, request_id=None):
+    def sparql_execute(self, update, body, selectors=(), *, request_id=None, write_version=None):
         if selectors and not self.server.dataset:
             raise Problem(400, "unsupported_dataset", "protocol selection requires a managed dataset")
         body = self.server.with_service_base(body)
@@ -1531,8 +1538,11 @@ class Handler(BaseHTTPRequestHandler):
         with tempfile.TemporaryFile() as output:
             if request_id is not None:
                 digest = sha256(b"TripleBit direct managed SPARQL update v1\x00" + body).hexdigest()
-                frame = (request_id + digest).encode("ascii") + body
-                self.server.execute(True, frame, output, receipt_opcode=b"R")
+                prefix = request_id + digest
+                if write_version is not None:
+                    prefix += write_version + "\n"
+                frame = prefix.encode("ascii") + body
+                self.server.execute(True, frame, output, receipt_opcode=b"T" if write_version is not None else b"R")
                 self.reply(204, None, 0, no_store=True)
                 return 204
             if selectors:
@@ -1931,11 +1941,25 @@ class Handler(BaseHTTPRequestHandler):
         status = 500
         admitted = writer = False
         request_ids = self.headers.get_all(WRITE_REQUEST_HEADER) or []
-        request_id = None
+        request_id = write_version = None
+        fenced = parsed.path == FENCED_WRITE_ROUTE
         try:
             self.check_origin()
-            if parsed.path != "/v1/sparql":
+            if parsed.path != "/v1/sparql" and not fenced:
                 raise Problem(404, "not_found", "unknown endpoint")
+            versions = self.headers.get_all(WRITE_EXPECT_VERSION) or []
+            if fenced:
+                if not self.server.dataset_write_receipts:
+                    raise Problem(404, "not_found", "unknown endpoint")
+                if self.path != FENCED_WRITE_ROUTE or self.requestline.split()[1] != FENCED_WRITE_ROUTE:
+                    raise Problem(400, "fenced_write_target", "use the exact recorded SPARQL endpoint")
+                if len(versions) != 1 or not _VERSION.fullmatch(versions[0]):
+                    raise Problem(400, "write_catalog_version", "expected one original catalog version")
+                if not request_ids:
+                    raise Problem(400, "write_request_id", "fenced writes require a write ID")
+                write_version = versions[0]
+            elif versions:
+                raise Problem(400, "fenced_write_target", "use the recorded SPARQL endpoint for versioned writes")
             operations, selectors, using = parse_protocol_parameters(parsed.query)
             if operations:
                 raise Problem(400, "protocol_parameters", "POST operation must be in the request body")
@@ -1996,8 +2020,12 @@ class Handler(BaseHTTPRequestHandler):
                     selectors = selectors or body_selectors
                     self.audit_authorization("read", "allow", "authorized")
                 body = operations[0][1].encode("utf-8")
-            status = (self.sparql_execute(update, body, selectors) if request_id is None
-                      else self.sparql_execute(update, body, selectors, request_id=request_id))
+            if fenced:
+                status = self.sparql_execute(update, body, selectors, request_id=request_id, write_version=write_version)
+            elif request_id is not None:
+                status = self.sparql_execute(update, body, selectors, request_id=request_id)
+            else:
+                status = self.sparql_execute(update, body, selectors)
         except Problem as err:
             status = err.status
             # A refused form update may have reserved a general slot
@@ -2009,7 +2037,7 @@ class Handler(BaseHTTPRequestHandler):
             if writer:
                 self.server.release_writer()
                 writer = False
-            self.problem(err, no_store=bool(request_ids))
+            self.problem(err, no_store=fenced or bool(request_ids))
         finally:
             if admitted:
                 self.server.admission.release()
@@ -2102,9 +2130,8 @@ def main():
         parser.error("--dataset-bounded-data-writes requires --dataset and --allow-update")
     if args.dataset_coordinate_writes and not (args.dataset and args.allow_update):
         parser.error("--dataset-coordinate-writes requires --dataset and --allow-update")
-    if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.dataset_bounded_data_writes
-                                        or args.fixed_catalog_version is not None):
-        parser.error("--dataset-write-receipts requires coordinated ordinary managed updates")
+    if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.fixed_catalog_version is not None):
+        parser.error("--dataset-write-receipts requires coordinated managed updates")
     if args.require_receipt_headroom is not None:
         if not args.dataset_write_receipts:
             parser.error("--require-receipt-headroom requires --dataset-write-receipts")
