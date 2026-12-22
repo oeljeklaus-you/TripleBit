@@ -37,3 +37,25 @@ TMPDIR=/path/to/ext4 python3 tests/benchmark_range_guard_cache.py \
   /path/to/apache-jena-5.4.0/bin --items 65536 --samples 100 \
   --fixture distributed-997 --case optional_bound
 ```
+
+## Independent repeat
+
+The same two native binary digests, 294,912 input triples, 2,048 output
+rows, and Jena 5.4.0 oracle were used for another 400 timed reads.
+The HTTP harness used the same current repository source for both arms,
+not an installed wheel; the synthetic snapshot was rebuilt, so its
+digest is not the first run's digest. Within the repeat, both binaries
+used the exact same snapshot and all result bags matched. See [repeat
+raw samples](p2-optional-constant-cache-repeat.json).
+
+| Order | Baseline median / p95 ms | Candidate median / p95 ms | Median reduction |
+|---|---:|---:|---:|
+| A/B | 432.172 / 906.440 | 308.704 / 641.346 | 28.6% |
+| B/A | 328.789 / 698.678 | 325.787 / 712.712 | 0.9% |
+
+The candidate median was lower in every arm across the two sessions,
+but the magnitude is not stable. The repeat p95 improved in A/B and
+worsened in B/A; three of four arms overall had worse p95. Linux
+load average was sampled during the repeat; CPU/I/O pressure counters
+were unavailable, and neither the load average nor elapsed timings
+identify the cause of the tails. There is no repeatable p95 reduction.
