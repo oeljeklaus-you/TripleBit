@@ -98,8 +98,8 @@ def main():
     o = p.parse_args()
     if o.smoke:
         o.seconds, o.items = 6, 64
-    if not (o.smoke or 120 <= o.seconds <= 600 and 32768 <= o.items <= 65536):
-        p.error("a full drill requires 120..600 seconds and 32768..65536 static points")
+    if not (o.smoke or 120 <= o.seconds <= 600 and 32768 <= o.items <= 500000):
+        p.error("a full drill requires 120..600 seconds and 32768..500000 static points")
     o.readers, o.workers, o.queue, o.batch = 3, 4, 16, 8
     o.reads_per_client_second, o.writes_per_second = 4, 2
     binary = o.binary.resolve(strict=True)

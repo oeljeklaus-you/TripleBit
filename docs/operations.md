@@ -838,7 +838,12 @@ restored archive. Check `all_offered_completed` separately from the restore
 checks: a verified backup is not evidence that the service completed every
 offered request. Use `--smoke` for a small correctness check; it does not require
 overlap and is not performance evidence. This is a single-host drill, not a
-production availability or replication test.
+production availability or replication test. The default uses 65,536 static
+points; pass `--items 500000` for the larger synthetic workload and budget
+additional time for setup, verification and restore outside the measured
+window. To rehearse an installation, run with its extracted CLI and an
+isolated Python environment containing its wheel, without setting
+`PYTHONPATH=python`.
 
 ### Let managed writes take priority over full checkpoint publication
 
