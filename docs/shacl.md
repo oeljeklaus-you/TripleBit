@@ -206,8 +206,8 @@ validation including reader admission, selected graph replay, rule
 compilation and focus checks. Timeout exits 1 without a partial validation
 report. A stale expected version still exits 4; a completed report with
 violations still exits 3. This does not change checked-write validation
-or commit semantics.
-
+or commit semantics. Authenticated HTTP operators can invoke the same
+read-only validation via [the validation endpoint](http.md#operator-shacl-validation).
 
 Either option adds `version`, `data_graph` and `shapes_graph` to both
 conforming and violating reports. Graph names are raw IRIs; `data_graph`

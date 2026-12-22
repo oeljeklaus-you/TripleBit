@@ -2358,6 +2358,104 @@ def managed_graph_health_http(binary, directory):
     print("Operator selected-graph health is versioned, independent, bounded and read-only")
 
 
+def managed_shacl_http(binary, directory):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    base = directory / "shacl-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    good = "https://example.test/graph%2F+&good#北京"
+    shapes = "urn:rules"
+    subprocess.run([binary, "dataset-update", base, "-"], input=f"""
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        INSERT DATA {{
+          <urn:focus> <urn:other> <urn:value> .
+          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> }}
+          GRAPH <{shapes}> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
+          }}
+          GRAPH <urn:invalid> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
+          }}
+        }}""".encode(), check=True)
+    version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor", "scoped")}
+    config = directory / "shacl-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(tokens[role].encode()).hexdigest()}
+        for role in ("operator", "read", "write", "receipt_monitor")]}))
+    config.chmod(0o600)
+    route = "/v1/maintenance/validate"
+
+    def target(data="DEFAULT", rules=shapes, pin=version):
+        return route + "?" + urlencode({"data": data, "shapes": rules, **({"version": pin} if pin else {})})
+
+    def request(url, path=None, role="operator", method="GET", body=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=6)
+        try:
+            c.request(method, path or target(), body, {} if role is None else {"Authorization": "Bearer " + tokens[role]})
+            r = c.getresponse()
+            return r.status, r.getheader("Cache-Control"), json.loads(r.read())
+        finally:
+            c.close()
+
+    def native(data, code):
+        result = subprocess.run([binary, "dataset-validate", base, data, "<" + shapes + ">",
+                                 "--expect-version", version, "--graph-memory-mib", "1"], capture_output=True)
+        assert result.returncode == code, result.stderr
+        return json.loads(result.stdout)
+
+    failed, passed = native("DEFAULT", 3), native("<" + good + ">", 0)
+    assert not failed["conforms"] and len(failed["results"]) == 1
+    assert passed["conforms"] and not passed["results"]
+    with serving(binary, base, False, dataset=True) as url:
+        assert request(url, role=None)[:2] == (404, "no-store")
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=350)
+    with serving(binary, base, False, **opts) as url:
+        assert request(url, role=None)[:2] == (401, "no-store")
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[:2] == (403, "no-store")
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[:2] == (400, "no-store")
+        for query in ("", "data=DEFAULT", "data=relative&shapes=urn:rules", "data=DEFAULT&shapes=DEFAULT",
+                      "data=urn:rules&shapes=urn:rules", "data=DEFAULT&shapes=urn:rules&version=bad",
+                      "data=DEFAULT&shapes=urn:rules&data=DEFAULT", "data=DEFAULT&shapes=urn%ZZ"):
+            assert request(url, route + "?" + query)[:2] == (400, "no-store"), query
+        assert request(url) == (200, "no-store", failed)
+        assert request(url, target(good)) == (200, "no-store", passed)
+        assert request(url, target(good, pin=None)) == (200, "no-store", passed)
+        assert request(url, target(pin=stale))[:2] == (409, "no-store")
+        assert request(url, target("urn:missing"))[:2] == (404, "no-store")
+        assert request(url, target(rules="urn:invalid"))[:2] == (400, "no-store")
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            started = time.monotonic()
+            timed = request(url)
+            assert timed[:2] == (504, "no-store") and "results" not in timed[2], timed
+            assert time.monotonic() - started < 2
+        assert request(url) == (200, "no-store", failed)
+    scoped = directory / "shacl-scoped.json"
+    scoped.write_text(json.dumps({"version": 3, "tokens": [{
+        "role": "read", "principal_id": "scoped", "graph_iri": good,
+        "sha256": hashlib.sha256(tokens["scoped"].encode()).hexdigest()}]}))
+    scoped.chmod(0o600)
+    with serving(binary, base, False, dataset=True, auth_policy=AuthPolicy.load(scoped)) as url:
+        assert request(url, role="scoped")[0] == 403
+    with serving(binary, base, False, **opts, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        assert request(url)[0] == 404
+
+    class BadReceipt(Endpoint):
+        def _managed_read(self, *args, **kwargs):
+            return json.dumps(failed).encode(), 0
+
+    with serving(binary, base, False, endpoint=BadReceipt, **opts) as url:
+        assert request(url)[:2] == (500, "no-store")
+    assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+    print("Operator SHACL validation matches pinned native results, authorization and deadlines without writes")
+
+
 def fixed_catalog_readiness(binary, directory):
     from triplebit_http import Client, DatasetReadiness
     from triplebit_http.auth import AuthPolicy
@@ -6618,6 +6716,7 @@ if __name__ == "__main__":
         managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
         managed_wal_inventory_http(args.binary.resolve(), Path(temp))
         managed_graph_health_http(args.binary.resolve(), Path(temp))
+        managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

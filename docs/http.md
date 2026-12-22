@@ -799,6 +799,33 @@ SDK uses `operator.graph_health("urn:catalog", version=reviewed_version)`
 and returns an immutable `GraphReadiness` result; authorization and stale
 version errors are not interpreted as not-ready graph data.
 
+## Operator SHACL validation
+
+For an authenticated managed dataset, an operator may perform read-only
+validation of one graph against a separate named shapes graph:
+
+```http
+GET /v1/maintenance/validate?data=DEFAULT&shapes=urn%3Arules
+```
+
+Use URL-encoded raw graph IRIs (no angle brackets) for named graphs and
+the optional `version` returned by the catalog to pin the reviewed
+snapshot. Both conforming and nonconforming reports return HTTP 200;
+`conforms`, `results`, `version`, `data_graph` (null for default), and
+`shapes_graph` are the same JSON fields as native `dataset-validate
+--with-version`. This is a TripleBit-specific JSON endpoint for the
+supported [SHACL subset](shacl.md), not a general SHACL RDF report.
+
+A stale version returns 409, a nonexistent graph 404, invalid selectors
+or unsupported shapes 400, native validation budget refusal 422,
+oversized report (8 MiB) 413, and deadline expiry 504. A partial or
+invalid engine report is never returned as a successful report.
+The configured graph workspace applies per selected graph; the operation
+shares the normal read admission and request deadline. GET responses
+are marked no-store. Anonymous, graph-scoped and fixed-catalog services
+cannot use the route; no writes, automatic repairs, or other graph
+validation are performed.
+
 ## Operator WAL inventory
 
 Authenticated managed endpoints expose a bodyless

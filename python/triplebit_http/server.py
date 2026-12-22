@@ -190,6 +190,8 @@ GRAPH_CATALOG_ROUTE = "/v1/graphs"
 CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
+SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
+SHACL_REPORT_MAX_BYTES = 8 * 1024 * 1024
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -255,6 +257,30 @@ def graph_health_args(query):
     if version is not None and not _VERSION.fullmatch(version):
         invalid()
     return graph, version
+
+
+def shacl_validate_args(query):
+    def invalid():
+        raise Problem(400, "shacl_parameters", "expected distinct data and shapes graphs, and optional catalog version")
+
+    try:
+        if len(query) > 16384 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True,
+                          errors="strict", max_num_fields=3)
+    except ValueError:
+        invalid()
+    options = dict(pairs)
+    if (len(options) != len(pairs) or options.keys() - {"data", "shapes", "version"}
+            or not {"data", "shapes"} <= options.keys() or not all(options.values())):
+        invalid()
+    data, shapes, version = options["data"], options["shapes"], options.get("version")
+    if ((data != "DEFAULT" and not valid_export_graph_iri(data)) or not valid_export_graph_iri(shapes)
+            or data == shapes or (version is not None and not _VERSION.fullmatch(version))):
+        invalid()
+    args = ["DEFAULT" if data == "DEFAULT" else "<" + data + ">", "<" + shapes + ">"]
+    args.extend(("--expect-version", version) if version is not None else ("--with-version",))
+    return args, None if data == "DEFAULT" else data, shapes, version
 
 
 def checkpoint_plan_args(query):
@@ -976,16 +1002,18 @@ class Endpoint(HTTPServer):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         checkpoint_plan = command == "dataset-checkpoint"
+        validation = command == "dataset-validate"
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-checkpoint": "checkpoint preview",
+                     "dataset-validate": "SHACL validation",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
-        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -1038,10 +1066,12 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
-                                size = 16 if graph_store else 1
+                                size = 16 if graph_store else 8 if validation else 1
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
                         code = child.wait(timeout=remaining())
+                        if validation and code in (0, 3):
+                            return output, code
                         if code == 0:
                             return (output, "disk") if report_backend else output
                         if graph_store:
@@ -1071,10 +1101,21 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; restart graph listing")
                         if code == 4 and checkpoint_plan:
                             raise Problem(409, "stale_dataset", "dataset changed; refresh the checkpoint preview")
+                        if code == 4 and validation:
+                            raise Problem(409, "stale_dataset", "dataset changed; refresh SHACL validation")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
                         error = errors.read(1024).strip()
+                        if code == 1 and validation:
+                            if error == b"triplebit: SHACL data or shapes graph does not exist":
+                                raise Problem(404, "graph_not_found", "SHACL data or shapes graph does not exist")
+                            if error == b"triplebit: SHACL validation timed out":
+                                raise Problem(504, "timeout", "SHACL validation exceeded its time budget")
+                            if error.startswith(b"triplebit: unsupported or invalid SHACL shapes: "):
+                                raise Problem(400, "invalid_shacl", "unsupported or invalid SHACL shapes")
+                            if error.startswith(b"triplebit: SHACL ") and b"exceed" in error and b"supported" in error:
+                                raise Problem(422, "validation_budget", "SHACL validation exceeded its supported budget")
                         if code == 1 and evidence and error in (
                             b"triplebit: query vector dimension differs from index",
                             b"triplebit: candidate budget is smaller than requested hits",
@@ -1391,7 +1432,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1416,7 +1457,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -1913,6 +1954,7 @@ class Handler(BaseHTTPRequestHandler):
     def maintenance_get(self, parsed):
         wal = parsed.path == WAL_INVENTORY_ROUTE
         health = parsed.path == GRAPH_HEALTH_ROUTE
+        validation = parsed.path == SHACL_VALIDATE_ROUTE
         started, status, admitted = time.monotonic(), 500, False
         try:
             self.check_origin()
@@ -1923,9 +1965,10 @@ class Handler(BaseHTTPRequestHandler):
             if (self.headers.get_all("Content-Length") not in (None, ["0"])
                     or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
                 self.close_connection = True
-                raise Problem(400, "graph_health_parameters" if health else
+                raise Problem(400, "graph_health_parameters" if health else "shacl_parameters" if validation else
                               "graph_catalog_parameters" if wal else "checkpoint_plan_parameters",
                               "expected a bodyless graph health GET" if health else
+                              "expected a bodyless SHACL validation GET" if validation else
                               "expected a bodyless WAL inventory GET" if wal else
                               "expected a bodyless checkpoint preview GET")
             if health:
@@ -1935,13 +1978,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(status, "application/json", len(output), no_store=True)
                 self.wfile.write(output)
                 return
-            args = ([*graph_catalog_args(parsed.query), "--with-wal-bytes"] if wal
-                    else checkpoint_plan_args(parsed.query))
+            if validation:
+                args, data, shapes, expected = shacl_validate_args(parsed.query)
+                args.extend(("--timeout-ms", str(self.server.timeout_ms)))
+                args.extend(("--graph-memory-mib", str(self.server.memory_mib)))
+            else:
+                args = ([*graph_catalog_args(parsed.query), "--with-wal-bytes"] if wal
+                        else checkpoint_plan_args(parsed.query))
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            output = self.server._managed_read("dataset-list" if wal else "dataset-checkpoint", args, started)
+            if validation:
+                output, code = self.server._managed_read("dataset-validate", args, started)
+                try:
+                    report = json.loads(output)
+                    if (not isinstance(report, dict) or set(report) != {"conforms", "version", "data_graph", "shapes_graph", "results"}
+                            or report["data_graph"] != data
+                            or report["shapes_graph"] != shapes or not isinstance(report["version"], str)
+                            or not _VERSION.fullmatch(report["version"]) or (expected is not None and report["version"] != expected)
+                            or type(report["conforms"]) is not bool or not isinstance(report["results"], list)
+                            or report["conforms"] != (not report["results"]) or report["conforms"] != (code == 0)
+                            or any(not isinstance(row, dict) for row in report["results"])):
+                        raise ValueError
+                except (ValueError, TypeError, KeyError):
+                    raise Problem(500, "engine_error", "invalid SHACL validation receipt") from None
+            else:
+                output = self.server._managed_read("dataset-list" if wal else "dataset-checkpoint", args, started)
             status = 200
             self.reply(status, "application/json", len(output), no_store=True)
             self.wfile.write(output)
@@ -2007,7 +2070,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
             return
-        if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE):
+        if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE):
             self.maintenance_get(parsed)
             return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
