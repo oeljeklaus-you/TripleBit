@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare previous and candidate native group counts on one frozen snapshot."""
+"""Compare previous and candidate native reads on one frozen snapshot."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ from lubm_scale import digest, run
 from s3_http_reads import percentiles, server
 
 
-def compare(work, binaries, jena, items, samples):
+def compare(work, binaries, jena, items, samples, case="group_count"):
     source = work / "source.nt"
     count = data_file(source, items)
     snap = work / "source.tb"
@@ -22,7 +22,7 @@ def compare(work, binaries, jena, items, samples):
     snapshot_hash = digest(snap)
     tdb = work / "tdb"
     run(jena / "tdb2.tdbloader", "--loc", tdb, source)
-    queries = {"group_count": CASES["group_count"], "point": CASES["point"]}
+    queries = {case: CASES[case], "point": CASES["point"]}
     expected = {}
     for key, query in {"count": COUNT_QUERY.decode(), **queries}.items():
         rq = work / (key + ".rq")
@@ -69,6 +69,7 @@ def main():
     parser.add_argument("jena_bin", type=Path)
     parser.add_argument("--items", type=int, default=65536)
     parser.add_argument("--samples", type=int, default=100)
+    parser.add_argument("--case", choices=("group_count", "numeric_join"), default="group_count")
     args = parser.parse_args()
     if args.items < 1024 or not 1 <= args.samples <= 100:
         parser.error("requires at least 1024 items and 1–100 samples")
@@ -78,7 +79,7 @@ def main():
     with TemporaryDirectory(prefix="triplebit-group-count-") as temp:
         report = compare(Path(temp), {"baseline": args.baseline.resolve(),
                                      "candidate": args.candidate.resolve()},
-                         jena, args.items, args.samples)
+                         jena, args.items, args.samples, args.case)
     print(json.dumps(report))
 
 

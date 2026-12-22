@@ -761,6 +761,8 @@ private:
     struct RangeGuard {
         std::size_t value_slot, center_slot;
         std::int32_t upper_offset, lower_offset;
+        Id cached_center_id = 0;
+        std::optional<std::int32_t> cached_center;
     };
 
     static std::optional<std::int32_t> small_integer(std::string_view term) {
@@ -778,11 +780,14 @@ private:
         return x.op == Op::Term && x.term.variable;
     }
 
-    static std::optional<RangeGuard> compile_range(const Query::Expression& filter,
+    static std::optional<RangeGuard> compile_range(const Query::Expression& first,
+                                                    const Query::Expression& second,
                                                     const std::vector<std::string_view>& columns) {
-        if (filter.op != Op::And || filter.args.size() != 2) return std::nullopt;
-        const auto& hi = filter.args[0];
-        const auto& lo = filter.args[1];
+        // A pure conjunction may put either bound first. Retain the same
+        // strict comparison and arithmetic restrictions.
+        const bool reversed = first.op == Op::Greater && second.op == Op::Less;
+        const auto& hi = reversed ? second : first;
+        const auto& lo = reversed ? first : second;
         const auto part = [](const auto& e, Op cmp, Op math) -> std::optional<std::int32_t> {
             if (e.op != cmp || e.args.size() != 2 || !variable(e.args[0])) return std::nullopt;
             const auto& r = e.args[1];
@@ -829,15 +834,43 @@ private:
         std::array<RangeGuard, 4> ranges{};
         std::size_t range_count = 0;
         if (filtered) {
+            // Flatten only AND, not OR/NOT or arbitrary calls. All leaves
+            // must be simple term comparisons or complete strict integer
+            // windows before any guard is permitted to reject a row.
+            std::array<const Query::Expression*, 12> leaves{};
+            std::size_t count = 0;
+            const auto flatten = [&](auto&& self, const Query::Expression& expr) -> bool {
+                if (expr.op == Op::And && expr.args.size() == 2)
+                    return self(self, expr.args[0]) && self(self, expr.args[1]);
+                if (count == leaves.size()) return false;
+                leaves[count++] = &expr;
+                return true;
+            };
+            bool safe = true;
             for (const auto& filter : filtered->filters) {
-                if (const auto range = compile_range(filter, columns)) {
-                    ranges[range_count++] = *range;
-                } else if ((filter.op != Op::Equal && filter.op != Op::NotEqual) ||
-                           filter.args.size() != 2 || filter.args[0].op != Op::Term || filter.args[1].op != Op::Term) {
-                    range_count = 0;
-                    break;
-                }
+                if (!flatten(flatten, filter)) { safe = false; break; }
             }
+            std::array<bool, 12> paired{};
+            for (std::size_t i = 0; safe && i < count; ++i) {
+                if (paired[i]) continue;
+                const auto& expr = *leaves[i];
+                if ((expr.op == Op::Equal || expr.op == Op::NotEqual) &&
+                    expr.args.size() == 2 && expr.args[0].op == Op::Term && expr.args[1].op == Op::Term)
+                    continue;
+                if (range_count == ranges.size()) { safe = false; break; }
+                bool found = false;
+                for (std::size_t j = i + 1; j < count; ++j) {
+                    if (paired[j]) continue;
+                    if (const auto range = compile_range(expr, *leaves[j], columns)) {
+                        ranges[range_count++] = *range;
+                        paired[j] = true;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) safe = false;
+            }
+            if (!safe) range_count = 0;
         }
         JoinGuard guard;
         if (range_count) guard = [&](std::span<const Id> bound_ids, std::span<const std::size_t> introduced) {
@@ -845,12 +878,20 @@ private:
                 return std::find(introduced.begin(), introduced.end(), slot) != introduced.end();
             };
             for (std::size_t i = 0; i < range_count; ++i) {
-                const auto& range = ranges[i];
+                auto& range = ranges[i];
                 if (!bound_ids[range.value_slot] || !bound_ids[range.center_slot] ||
                     (!new_binding(range.value_slot) && !new_binding(range.center_slot))) continue;
                 auto work = clock_.measure(Phase::Filter);
+                const auto center_id = bound_ids[range.center_slot];
+                // This cache belongs to one mandatory BGP on one immutable
+                // graph view. A different center ID always refreshes it.
+                if (range.cached_center_id != center_id) {
+                    range.cached_center = small_integer(name(source, center_id));
+                    range.cached_center_id = center_id;
+                }
+                const auto center = range.cached_center;
+                if (!center) continue;
                 const auto value = small_integer(name(source, bound_ids[range.value_slot]));
-                const auto center = small_integer(name(source, bound_ids[range.center_slot]));
                 // Widen before arithmetic; out-of-profile terms still reach
                 // the ordinary final evaluator, which sees all passing rows.
                 if (value && center &&
@@ -2381,6 +2422,9 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
             if (stats) {
                 stats->aggregate_input_rows = id_rows;
                 stats->aggregate_groups = id_groups.size();
+                // The ID table holds one logical row per distinct group.
+                // Preserve the existing grouping profile contract.
+                stats->group_peak_rows = std::max(stats->group_peak_rows, id_groups.size());
             }
             while (!id_groups.empty()) {
                 evaluator.check();

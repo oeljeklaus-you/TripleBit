@@ -4863,7 +4863,8 @@ void disk_queries() {
     const auto grouped_id_profile = wide_disk.profile(
         parse("SELECT ?o (COUNT(?s) AS ?n) { ?s <urn:p> ?o } GROUP BY ?o"), [](const auto&) {});
     require(grouped_id_profile.algebra.aggregate_input_rows == 9000 &&
-        grouped_id_profile.algebra.aggregate_groups == 1 && grouped_id_profile.algebra.group_spill_runs == 0 &&
+        grouped_id_profile.algebra.aggregate_groups == 1 && grouped_id_profile.algebra.group_peak_rows == 1 &&
+        grouped_id_profile.algebra.group_spill_runs == 0 &&
         std::find(grouped_id_profile.plan.operators.begin(), grouped_id_profile.plan.operators.end(),
             "bounded-group-id-count") != grouped_id_profile.plan.operators.end(),
         "bounded disk ID count avoids intermediate binding spills");
@@ -5175,18 +5176,45 @@ void bounded_disk_range_guards() {
         "FILTER(?s != <urn:seed>) ";
     const auto query = parse("SELECT ?s { " + body +
         "FILTER(?v < (?original + 10) && ?v > (?original - 10)) } ORDER BY ?s");
-    // Reversing the conjuncts preserves this deterministic filter but
-    // deliberately bypasses the narrow optimization.
-    const auto control = parse("SELECT ?s { " + body +
+    // The reordered conjunction is equally safe; separate filters remain
+    // a deliberately unoptimized control for this narrow guard.
+    const auto reversed = parse("SELECT ?s { " + body +
         "FILTER(?v > (?original - 10) && ?v < (?original + 10)) } ORDER BY ?s");
+    const auto control = parse("SELECT ?s { " + body +
+        "FILTER(?v > (?original - 10)) FILTER(?v < (?original + 10)) } ORDER BY ?s");
     const Rows want{{"<urn:decimal>"}, {"<urn:decimal>"}, {"<urn:good>"},
                     {"<urn:good>"}, {"<urn:wide>"}, {"<urn:wide>"}};
     Rows observed, unpruned;
     const auto optimized = disk.profile(query, [&](const auto& row) { observed.emplace_back(row.begin(), row.end()); });
     const auto baseline = disk.profile(control, [&](const auto& row) { unpruned.emplace_back(row.begin(), row.end()); });
-    require(observed == want && unpruned == want && run(eager, query) == want &&
+    Rows reverse_rows;
+    const auto reverse_profile = disk.profile(reversed, [&](const auto& row) {
+        reverse_rows.emplace_back(row.begin(), row.end());
+    });
+    const auto nested = parse(
+        "SELECT ?s { <urn:seed> <urn:feature> ?feature . ?s <urn:feature> ?feature . "
+        "<urn:seed> <urn:score> ?original . ?s <urn:score> ?v . ?s <urn:label> ?label . "
+        "FILTER(?s != <urn:seed> && ?v > (?original - 10) && ?v < (?original + 10)) } ORDER BY ?s");
+    Rows nested_rows;
+    const auto nested_profile = disk.profile(nested, [&](const auto& row) {
+        nested_rows.emplace_back(row.begin(), row.end());
+    });
+    require(observed == want && reverse_rows == want && nested_rows == want && unpruned == want &&
+            run(eager, query) == want && run(eager, reversed) == want && run(eager, nested) == want &&
+            optimized.bgp_rows == reverse_profile.bgp_rows && optimized.bgp_rows == nested_profile.bgp_rows &&
             optimized.bgp_rows < baseline.bgp_rows,
-            "bounded integer range precheck preserves arithmetic, bag, errors and wider fallback");
+            "both integer range orders and nested pure conjunction preserve arithmetic, bag, errors and fallback");
+    const auto unsafe = parse("SELECT ?s { " + body +
+        "FILTER((?v > (?original - 10) && ?v < (?original + 10)) || isIRI(?s)) }");
+    require(run(disk, unsafe) == run(eager, unsafe), "range guard cannot prune disjunction");
+    // Multiple possible centers exercise ID-keyed cache refresh; the wide,
+    // decimal and invalid terms must still reach the general evaluator.
+    const auto multiple_centers = parse(
+        "SELECT ?seed ?s ?v ?original { ?seed <urn:feature> ?f . ?s <urn:feature> ?f . "
+        "?seed <urn:score> ?original . ?s <urn:score> ?v . "
+        "FILTER(?s != ?seed) FILTER(?v > (?original - 10) && ?v < (?original + 10)) }");
+    require(run(disk, multiple_centers) == run(eager, multiple_centers),
+            "range guard cache refresh preserves different centers");
 
     // This filter inside OPTIONAL must be evaluated with the final joined
     // row; it may not consume the left row when the range does not pass.
