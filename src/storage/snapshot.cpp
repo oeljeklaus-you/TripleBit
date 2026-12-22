@@ -6539,7 +6539,8 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
         auto position = state_->changes.find(name);
         if (position == state_->changes.end()) {
             const auto workspace = state_->graph_workspace;
-            const auto probe = state_->graph_edits ? detail::managed_write_probe : nullptr;
+            const auto probe = (state_->graph_edits ||
+                (workspace != 0 && !state_->recorded_absence_checked.empty())) ? detail::managed_write_probe : nullptr;
             if (probe) probe(detail::ManagedWritePhase::OpenGraph, entry->second.segments.size());
             auto base = workspace ?
                 detail::Snapshot::open_disk_writer(detail::dataset_base(state_->root, entry->second), workspace,
