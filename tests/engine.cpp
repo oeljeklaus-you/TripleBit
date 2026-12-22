@@ -5570,6 +5570,43 @@ void bounded_disk_constant_reuse() {
     std::cout << "Disk basic and algebra constant lookup reuse preserves positive, negative and graph-scoped results\n";
 }
 
+void disk_optional_seeded_match() {
+    const TempDirectory temp;
+    const auto path = temp.path / "optional-seeded.tb";
+    const auto eager = build("<urn:a> <urn:p> <urn:x> .\n"
+                             "<urn:a> <urn:p> <urn:y> .\n"
+                             "<urn:b> <urn:p> <urn:z> .\n"
+                             "<urn:a> <urn:q> <urn:a> .\n");
+    eager.save(path);
+    const auto disk = triplebit::Store::open_disk(path, 1024 * 1024);
+    const auto check = [&](std::string_view text, const Rows& expected) {
+        const auto query = parse(std::string(text));
+        require(run(eager, query) == expected && run(disk, query) == expected,
+                "seeded OPTIONAL retains the full left binding and exact bag");
+    };
+    check("SELECT ?s ?left ?o { VALUES (?s ?left) { (<urn:a> <urn:l>) (<urn:a> <urn:l>) "
+          "(<urn:missing> <urn:m>) } OPTIONAL { ?s <urn:p> ?o } }",
+          {{"<urn:a>", "<urn:l>", "<urn:x>"}, {"<urn:a>", "<urn:l>", "<urn:x>"},
+           {"<urn:a>", "<urn:l>", "<urn:y>"}, {"<urn:a>", "<urn:l>", "<urn:y>"},
+           {"<urn:missing>", "<urn:m>", ""}});
+    check("SELECT ?s ?o ?x { VALUES (?s ?o) { (<urn:a> <urn:x>) (<urn:a> <urn:z>) } "
+          "OPTIONAL { ?s <urn:p> ?o } OPTIONAL { ?s <urn:q> ?x } }",
+          {{"<urn:a>", "<urn:x>", "<urn:a>"}, {"<urn:a>", "<urn:z>", "<urn:a>"}});
+    check("SELECT ?s ?o { VALUES ?s { <urn:a> <urn:b> } OPTIONAL { ?s <urn:p> ?o "
+          "FILTER(?o = <urn:x>) } }", {{"<urn:a>", "<urn:x>"}, {"<urn:b>", ""}});
+    check("SELECT ?s ?o { VALUES ?s { <urn:a> <urn:b> } OPTIONAL { ?s <urn:p> ?o . "
+          "?s <urn:q> ?s } }", {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:y>"}, {"<urn:b>", ""}});
+    check("SELECT ?s { VALUES ?s { <urn:a> <urn:b> } OPTIONAL { ?s <urn:q> _:anonymous } }",
+          {{"<urn:a>"}, {"<urn:b>"}});
+    const auto query = parse("SELECT ?s ?o { VALUES ?s { <urn:a> <urn:b> <urn:missing> } "
+                             "OPTIONAL { ?s <urn:p> ?o } }");
+    const auto profile = disk.profile(query, [](const auto&) {});
+    require(profile.algebra.optional_matches == 3 && profile.algebra.optional_fallbacks == 1,
+            "seeded matched row reuse preserves profile match and fallback counts");
+    require(disk.ask(parse("ASK { VALUES ?s { <urn:a> } OPTIONAL { ?s <urn:p> ?o } "
+                           "FILTER(?o = <urn:x>) }")), "early ASK stop traverses a reused binding");
+}
+
 void bounded_disk_predicate_filter() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -7325,6 +7362,7 @@ int main(int argc, char** argv) {
         disk_queries();
         bounded_disk_range_guards();
         bounded_disk_constant_reuse();
+        disk_optional_seeded_match();
         bounded_disk_predicate_filter();
         bounded_disk_object_filter();
         indexed_disk_posting_degree();

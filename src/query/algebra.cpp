@@ -1434,11 +1434,24 @@ private:
         const auto phase = optional ? Phase::Optional : Phase::Join;
         auto work = clock_.measure(phase);
         const bool flat = optional && plain_triples(*step.group);
+        // A single unfiltered plain triple is seeded with the entire left
+        // binding; scan() only adds compatible terms, and group() does not
+        // project any of them away. Reuse that completed row rather than
+        // allocating and merging another map per match. Correlation,
+        // anonymous variables, filters and other algebra retain the general
+        // join, including the existing blank-scope handling.
+        const bool reuse_seeded = flat && source.graph.on_disk() && !source.correlation &&
+            !step.group->has_anonymous && step.group->filters.empty() && step.group->steps.size() == 1;
         bool matched = false;
         Binding empty(memory_);
         const auto& seed = flat ? row : empty;
         if (group(source, *step.group, seed, [&](const Binding& right) {
             auto match = clock_.measure(phase);
+            if (reuse_seeded) {
+                matched = true;
+                if (profile_) ++profile_->algebra.optional_matches;
+                return proceed(right);
+            }
             Binding joined(row, memory_);
             if (!compatible(right, joined) || (optional && !passes(source, *step.group, joined))) return false;
             matched = true;
