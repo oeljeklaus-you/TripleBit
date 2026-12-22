@@ -1078,6 +1078,39 @@ request must leave the version unchanged; the same ID with a different
 request body must be rejected. This is not a power-loss or storage-device
 failure test, and it does not interrupt an unacknowledged update.
 
+### Rehearse mixed reads, maintenance and unanswered writes across service crashes
+
+Run the installed binary and wheel against a disposable synthetic catalog:
+
+```sh
+/path/to/venv/bin/python -I tests/installed_mixed_crash_soak.py \
+  /path/to/bin/triplebit /path/to/venv/bin/triplebit-serve \
+  --items 32768 --seconds 40 --rounds 3 --rate 2
+```
+
+Each round runs two independent readers that check a stable point and two
+epoch witnesses in a single query, a serial recorded bounded-DATA writer,
+and an enabled yielding WAL-only maintenance controller. An additional
+update is sent but its response is intentionally left unread before killing
+the service process group. After restart, check its original receipt and
+resubmit the same key and exact body, regardless of whether the first
+request committed. This resolves the uncertain outcome before advancing
+the ledger. A previous acknowledged receipt is replayed as well. Reader
+transport losses after the intentional crash are counted separately.
+
+Every round verifies the reopened graph roster, exact sorted N-Quads and
+pinned catalog integrity. The final backup is restored and every receipt
+and RDF triple is checked again. JSON records report confirmed reads,
+acknowledged writes, confirmed precommit conflicts, whether unanswered
+updates committed before the crash, maintenance outcomes and latency
+where there are enough samples. The workload does not promise an exact
+offered rate; it sends one update at a time. A crash after sending a
+request is not proof that the engine reached a particular internal phase.
+`--smoke` uses a small short check rather than performance evidence.
+This is a single-host process failure test, not a power-loss, device
+failure, replication or production SLA test.
+See [one measured installed soak](benchmarks/p3-installed-mixed-crash-soak.md) for exact outcomes and limitations.
+
 ### Let managed writes take priority over full checkpoint publication
 
 ```sh

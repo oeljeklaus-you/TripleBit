@@ -1,0 +1,156 @@
+{
+  "date": "2026-12-22",
+  "environment": "isolated Linux x86_64 cloud, installed Python wheel, synthetic loopback",
+  "round_results": [
+    {
+      "acknowledged": 80,
+      "confirmed_precommit_conflicts": 0,
+      "last_epoch": 81,
+      "maintenance": {
+        "triplebit_managed_wal_maintenance_runs_total{result=\"compacted\"}": 10,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"deferred\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"failed\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"skipped\"}": 27,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"timeout\"}": 0
+      },
+      "quads": 32857,
+      "readers": [
+        {
+          "busy": 0,
+          "last_epoch": 79,
+          "latency": {
+            "p50_ms": 26.18,
+            "p95_ms": 137.406,
+            "p99_ms": null
+          },
+          "reads": 313,
+          "transport_lost_at_crash": 0
+        },
+        {
+          "busy": 0,
+          "last_epoch": 79,
+          "latency": {
+            "p50_ms": 24.299,
+            "p95_ms": 144.422,
+            "p99_ms": null
+          },
+          "reads": 316,
+          "transport_lost_at_crash": 0
+        }
+      ],
+      "round": 1,
+      "sorted_rdf_sha256": "feda60abe23b80d48e94b744508ec63c7436dc89e58191c2eb1bb0730f124676",
+      "unanswered_committed": false,
+      "write_latency": {
+        "p50_ms": 30.195,
+        "p95_ms": null,
+        "p99_ms": null
+      }
+    },
+    {
+      "acknowledged": 80,
+      "confirmed_precommit_conflicts": 0,
+      "last_epoch": 162,
+      "maintenance": {
+        "triplebit_managed_wal_maintenance_runs_total{result=\"compacted\"}": 10,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"deferred\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"failed\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"skipped\"}": 27,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"timeout\"}": 0
+      },
+      "quads": 32938,
+      "readers": [
+        {
+          "busy": 0,
+          "last_epoch": 161,
+          "latency": {
+            "p50_ms": 31.457,
+            "p95_ms": 151.614,
+            "p99_ms": null
+          },
+          "reads": 297,
+          "transport_lost_at_crash": 1
+        },
+        {
+          "busy": 0,
+          "last_epoch": 161,
+          "latency": {
+            "p50_ms": 33.055,
+            "p95_ms": 149.216,
+            "p99_ms": null
+          },
+          "reads": 298,
+          "transport_lost_at_crash": 1
+        }
+      ],
+      "round": 2,
+      "sorted_rdf_sha256": "097436ab54c310a6fb78a61fb0e23e06d4adb15764a88bf3d873fc131bc5b721",
+      "unanswered_committed": false,
+      "write_latency": {
+        "p50_ms": 42.951,
+        "p95_ms": null,
+        "p99_ms": null
+      }
+    },
+    {
+      "acknowledged": 80,
+      "confirmed_precommit_conflicts": 0,
+      "last_epoch": 243,
+      "maintenance": {
+        "triplebit_managed_wal_maintenance_runs_total{result=\"compacted\"}": 10,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"deferred\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"failed\"}": 0,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"skipped\"}": 28,
+        "triplebit_managed_wal_maintenance_runs_total{result=\"timeout\"}": 0
+      },
+      "quads": 33019,
+      "readers": [
+        {
+          "busy": 0,
+          "last_epoch": 243,
+          "latency": {
+            "p50_ms": 33.931,
+            "p95_ms": 113.53,
+            "p99_ms": null
+          },
+          "reads": 316,
+          "transport_lost_at_crash": 1
+        },
+        {
+          "busy": 0,
+          "last_epoch": 243,
+          "latency": {
+            "p50_ms": 33.401,
+            "p95_ms": 100.827,
+            "p99_ms": null
+          },
+          "reads": 317,
+          "transport_lost_at_crash": 0
+        }
+      ],
+      "round": 3,
+      "sorted_rdf_sha256": "2a8447f04adb3520f2dcc79352e69933bacec5ccffa9f4797fc4d88649873276",
+      "unanswered_committed": true,
+      "write_latency": {
+        "p50_ms": 41.556,
+        "p95_ms": null,
+        "p99_ms": null
+      }
+    }
+  ],
+  "source_commit": "f0a2c44cf979bdef5c9832dde6b1bbb1f064b882",
+  "summary": {
+    "binary_sha256": "0960f8d719bc7dd8f4b496f521ae3e5b2c260a33cfff763e7c0c591e8e5efe8d",
+    "confirmed_reads": 1857,
+    "format": "triplebit-installed-mixed-crash-soak-v1",
+    "items": 32768,
+    "rate": 2,
+    "recorded_batches": 243,
+    "restored": {
+      "quads": 33019,
+      "sorted_rdf_sha256": "2a8447f04adb3520f2dcc79352e69933bacec5ccffa9f4797fc4d88649873276"
+    },
+    "rounds": 3,
+    "seconds_per_round": 40
+  }
+}

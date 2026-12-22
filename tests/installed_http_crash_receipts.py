@@ -21,8 +21,8 @@ from benchmark_managed_maintenance import exact_quads, inventory
 
 
 @contextmanager
-def service(launcher, binary, dataset, auth, bounded):
-    flags = ["--dataset-bounded-data-writes"] if bounded else []
+def service(launcher, binary, dataset, auth, bounded, *, extra_flags=()):
+    flags = (["--dataset-bounded-data-writes"] if bounded else []) + list(extra_flags)
     with TemporaryDirectory() as work, (Path(work) / "service.log").open("w+b") as log:
         with subprocess.Popen(
             [launcher, dataset, "--binary", binary, "--port", "0", "--dataset", "--dataset-disk-reads",
