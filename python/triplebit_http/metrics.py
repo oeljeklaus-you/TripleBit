@@ -44,6 +44,7 @@ class Metrics:
         self.requests = self.errors = self.spill = self.workspace_peak = 0
         self.child_peak = 0
         self.rejected_connections = 0
+        self.header_timeouts = 0
         self.request_duration = _Histogram()
         self.worker_queue = {operation: _Histogram() for operation in ("read", "update")}
         self.worker_duration = {operation: _Histogram() for operation in ("read", "update")}
@@ -86,6 +87,10 @@ class Metrics:
     def reject_connection(self):
         with self._lock:
             self.rejected_connections += 1
+
+    def header_timeout(self):
+        with self._lock:
+            self.header_timeouts += 1
 
     def query_stats(self, workspace, spill, rss):
         with self._lock:
@@ -140,6 +145,7 @@ class Metrics:
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
+            ("request_header_timeouts_total", "counter", self.header_timeouts),
             ("requests_total", "counter", self.requests),
             ("errors_total", "counter", self.errors),
             ("uptime_seconds", "gauge", time.monotonic() - self.started),

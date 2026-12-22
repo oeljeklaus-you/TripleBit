@@ -246,9 +246,11 @@ bodies are limited to 1 MiB, and response bodies to 16 MiB. SPARQL POST,
 Explain and Graph Store request bodies use an absolute `--timeout-ms`
 budget from admission in addition to the existing idle timeout. Incomplete
 bodies return 504 `timeout` without dispatching an engine write; admission
-is released and the connection closes. This is a request-body bound, not a
-guarantee covering header arrival, post-dispatch write confirmation or
-total round-trip time. The database
+is released and the connection closes. A separate absolute request-line
+and header deadline defaults to ten seconds (override with
+`--request-header-timeout-ms 100..60000`). Incomplete headers are closed
+before application dispatch, even if bytes arrive continually. Neither
+bound guarantees post-dispatch write confirmation or total round-trip time. The database
 workspace budget covers engine-managed allocations; result spooling,
 process memory and OS caches are separate. A recognized native workspace
 refusal during an ordinary read or Graph Store export returns 422
@@ -1013,6 +1015,7 @@ for end-to-end p95 in seconds.
 | Metric | Meaning |
 | --- | --- |
 | `triplebit_rejected_connections_total` | Connections or parsed requests rejected because service admission was full |
+| `triplebit_request_header_timeouts_total` | Connections whose absolute request-line/header deadline expired before application dispatch |
 | `triplebit_errors_total` | SPARQL requests returning HTTP 4xx or 5xx |
 | `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest observed engine child, including live workers after responses |
 | `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from io import BytesIO, StringIO
+from io import BufferedReader, BytesIO, RawIOBase, StringIO
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
@@ -527,7 +527,8 @@ class Endpoint(HTTPServer):
                  dataset_scope_named_reads=False,
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
-                 dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False):
+                 dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
+                 request_header_timeout_ms=10000):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -605,6 +606,9 @@ class Endpoint(HTTPServer):
             if len(set(memory_predicate)) != len(memory_predicate):
                 raise ValueError("duplicate memory explorer predicates")
         self.metrics = Metrics()
+        if type(request_header_timeout_ms) is not int or not 100 <= request_header_timeout_ms <= 60000:
+            raise ValueError("request header timeout must be in 100..60000 ms")
+        self.request_header_timeout_ms = request_header_timeout_ms
         if memory_mib < 1 or timeout_ms < 1:
             raise ValueError("memory and time budgets must be positive")
         self.memory_mib = memory_mib
@@ -1254,12 +1258,74 @@ def check_graph_scoped_profile(policy, *, dataset, updates, other_features, boun
         raise ValueError("graph-scoped credentials require a read-only managed dataset without other API features")
 
 
+class HeaderDeadlineReader(RawIOBase):
+    """Non-owning raw socket reader with one absolute header budget.
+
+    BufferedReader retains any body bytes read with the final header chunk.
+    No extra thread or timer is created per connection. Once parsing is done
+    the normal idle timeout and per-body deadlines take over.
+    """
+
+    def __init__(self, connection, timeout_ms, metrics):
+        super().__init__()
+        self.connection = connection
+        self.deadline = time.monotonic() + timeout_ms / 1000
+        self.metrics = metrics
+        self.expired = False
+
+    def readable(self):
+        return True
+
+    def _expire(self):
+        if not self.expired:
+            self.expired = True
+            self.metrics.header_timeout()
+
+    def readinto(self, buffer):
+        if self.deadline is None:
+            return self.connection.recv_into(buffer)
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            self._expire()
+            raise TimeoutError("request header deadline exceeded")
+        idle = self.connection.gettimeout()
+        deadline_is_limit = idle is None or remaining <= idle
+        self.connection.settimeout(remaining if deadline_is_limit else idle)
+        try:
+            return self.connection.recv_into(buffer)
+        except TimeoutError:
+            if deadline_is_limit or time.monotonic() >= self.deadline:
+                self._expire()
+            raise
+        finally:
+            self.connection.settimeout(idle)
+
+    def complete_header(self):
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            self._expire()
+        self.deadline = None
+        return not self.expired
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"TripleBit/{__version__}"
 
+    def setup(self):
+        super().setup()
+        # The base handler has not read from its makefile yet; replace it
+        # without closing the server-owned connection.
+        self.rfile.close()
+        self.header_reader = HeaderDeadlineReader(self.connection, self.server.request_header_timeout_ms,
+                                                   self.server.metrics)
+        self.rfile = BufferedReader(self.header_reader)
+
     def parse_request(self):
         self.export_graph_iri = self.query_graph_iri = self.append_graph_iri = None
-        if not super().parse_request():
+        parsed = super().parse_request()
+        if not self.header_reader.complete_header():
+            self.close_connection = True
+            return False
+        if not parsed:
             return False
         if self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE and self.command != "GET":
             self.close_connection = True
@@ -2311,6 +2377,8 @@ def main():
                         help="optional HTTP(S) base for relative SPARQL IRIs; never fetched")
     parser.add_argument("--memory-mib", type=int, default=64)
     parser.add_argument("--timeout-ms", type=int, default=30000)
+    parser.add_argument("--request-header-timeout-ms", type=int, default=10000,
+                        help="absolute request-line and header admission deadline (100..60000 ms)")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--queue-size", type=int, default=16)
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
@@ -2352,6 +2420,8 @@ def main():
     parser.add_argument("--memory-explorer-mib", type=int, default=256,
                         help="index allocation budget; total helper RSS can exceed this")
     args = parser.parse_args()
+    if not 100 <= args.request_header_timeout_ms <= 60000:
+        parser.error("--request-header-timeout-ms must be in 100..60000")
     if args.dataset_direct_graph_store and not args.dataset:
         parser.error("--dataset-direct-graph-store requires --dataset")
     if args.dataset_disk_reads and not args.dataset:
@@ -2431,7 +2501,8 @@ def main():
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
                                 dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
-                                dataset_direct_graph_store=args.dataset_direct_graph_store)
+                                dataset_direct_graph_store=args.dataset_direct_graph_store,
+                                request_header_timeout_ms=args.request_header_timeout_ms)
         except ValueError as error:
             if args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None:
                 raise

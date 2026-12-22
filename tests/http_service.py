@@ -3559,6 +3559,62 @@ def native_workspace_refusal_is_not_corruption(binary, directory):
     print("Committed WAL workspace refusal maps to 422, missing files remain 500, larger budget reopens exact RDF")
 
 
+def slow_request_headers_release_connection_slots(binary, directory):
+    import socket
+    from triplebit_http import Client
+    dataset = directory / "slow-headers"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    before = (dataset / "HEAD").read_bytes()
+    with serving(binary, dataset, True, dataset=True, workers=1, queue_size=0,
+                 request_header_timeout_ms=350) as url:
+        port = urlsplit(url).port
+
+        def drip(initial, data):
+            conn = socket.create_connection(("127.0.0.1", port), timeout=3)
+            done = Event()
+            started = time.monotonic()
+            conn.sendall(initial)
+
+            def sender():
+                while not done.wait(.04):
+                    try:
+                        conn.sendall(data)
+                    except OSError:
+                        return
+            thread = Thread(target=sender)
+            thread.start()
+            try:
+                # An incomplete request line/header does not warrant a
+                # success response. The server closes the connection.
+                received = b""
+                while True:
+                    block = conn.recv(4096)
+                    if not block:
+                        break
+                    received += block
+                assert not received or b" 200 " not in received and b" 204 " not in received
+                assert time.monotonic() - started < 2
+            finally:
+                done.set()
+                thread.join(timeout=2)
+                conn.close()
+
+        drip(b"POST /v1/sparql", b" ")
+        drip((f"POST /v1/sparql HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+              "Content-Type: application/sparql-update\r\nX-Slow: ").encode(), b"x")
+        assert (dataset / "HEAD").read_bytes() == before
+        with urlopen(url + "/v1/metrics", timeout=5) as response:
+            text = response.read().decode()
+        assert "triplebit_request_header_timeouts_total 2\n" in text, text
+        # A complete request including body bytes may arrive in one read.
+        client = Client(url)
+        client.update("INSERT DATA { <urn:after> <urn:p> <urn:o> }")
+        assert client.query("ASK { <urn:after> <urn:p> <urn:o> }") is True
+    assert subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True) == (
+        "<urn:after> <urn:p> <urn:o> .\n")
+    print("Absolute request-line/header deadline closes dripping connections, preserves normal buffered bodies and exact writes")
+
+
 def slow_request_bodies_do_not_hold_admission(binary, directory):
     from triplebit_http import Client
     dataset = directory / "slow-request-bodies"
@@ -6438,6 +6494,7 @@ if __name__ == "__main__":
         graph_store(args.binary.resolve(), Path(temp))
         direct_graph_store(args.binary.resolve(), Path(temp))
         native_workspace_refusal_is_not_corruption(args.binary.resolve(), Path(temp))
+        slow_request_headers_release_connection_slots(args.binary.resolve(), Path(temp))
         slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))
         concurrent_named_graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))
