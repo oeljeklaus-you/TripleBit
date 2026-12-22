@@ -5863,6 +5863,99 @@ void managed_default_cache_cancellation() {
     std::cout << "Managed cached default view honours cancellation and fixed-version freshness\n";
 }
 
+void managed_default_cache_append() {
+    using namespace triplebit;
+    using Stage = detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-default-append";
+    constexpr std::size_t workspace = 1024 * 1024;
+    DatasetStore::create(path, Dataset(build("_:local <urn:p> <urn:seed> .")));
+    const auto edit = [&](std::string data, Store::Edit action = Store::Edit::Insert) {
+        auto tx = DatasetStore::begin_graph_edits(path, workspace);
+        std::istringstream input(std::move(data));
+        require(tx.apply("", input, action) > 0, "managed append fixture edit");
+        tx.commit();
+    };
+    static thread_local unsigned extensions, refills;
+    static thread_local std::stop_source* cancellation;
+    extensions = refills = 0;
+    cancellation = nullptr;
+    struct Reset { ~Reset() { detail::recovery_test_hook = nullptr; } } reset;
+    detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::ManagedDefaultReplaySuffix) ++extensions;
+        if (stage == Stage::WalReplayPayloadRefill && cancellation && ++refills == 2)
+            cancellation->request_stop();
+    };
+    DatasetStore::DefaultReadCache cache;
+    const auto all = parse("SELECT * { ?s ?p ?o }");
+    const auto matches = [&] {
+        auto actual = run(DatasetStore::open_cached_default_disk(path, workspace, cache).first, all);
+        auto expected = run(DatasetStore::open_graph(path, "", workspace), all);
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        return actual == expected;
+    };
+    edit("_:local <urn:q> <urn:first> .");
+    require(matches() && extensions == 0, "cold managed cache reads physical blank labels");
+    edit("_:local <urn:q> <urn:second> .");
+    edit("_:local <urn:q> <urn:first> .", Store::Edit::Delete);
+    require(matches() && extensions == 1, "strict multi-segment suffix with local blank labels");
+    {
+        const auto prior = DatasetStore::open_cached_default_disk(path, workspace, cache).first;
+        const auto new_fact = parse("ASK { ?s <urn:q> <urn:third> }");
+        edit("_:local <urn:q> <urn:third> .");
+        require(matches() && extensions == 1 && !prior.ask(new_fact),
+                "retained Store prevents mutating the cached graph");
+    }
+    edit("_:local <urn:q> <urn:third> .", Store::Edit::Delete);
+    require(matches() && extensions == 2, "sole-owned cache resumes suffix reuse");
+    // Damage the new suffix after a valid old view, then repair it.
+    std::set<std::filesystem::path> before;
+    for (const auto& f : std::filesystem::directory_iterator(path))
+        if (f.path().extension() == ".txn") before.insert(f.path());
+    edit("<urn:new> <urn:p> <urn:o> .");
+    std::filesystem::path suffix;
+    for (const auto& f : std::filesystem::directory_iterator(path))
+        if (f.path().extension() == ".txn" && !before.contains(f.path())) suffix = f.path();
+    require(!suffix.empty(), "new suffix component");
+    auto original = read(suffix), damaged = original;
+    damaged.back() ^= 1;
+    write(suffix, damaged);
+    require_error([&] { (void)DatasetStore::open_cached_default_disk(path, workspace, cache); },
+                  "corrupt new suffix fails instead of returning an old or partial view");
+    require(extensions == 3, "corrupt suffix reached checked replay");
+    write(suffix, original);
+    require(matches() && extensions == 3, "failed extension discarded the mutable overlay");
+    // Two payload refills guarantee cancellation after replay actually began.
+    std::string batch;
+    for (int i = 0; i < 600; ++i)
+        batch += "<urn:batch:" + std::to_string(i) + "> <urn:p> <urn:o> .\n";
+    edit(batch);
+    std::stop_source source;
+    cancellation = &source;
+    try {
+        (void)DatasetStore::open_cached_default_disk(path, workspace, cache, {}, source.get_token());
+        require(false, "cancelled suffix must not return results");
+    } catch (const std::runtime_error& error) {
+        require(refills == 2 && std::string_view(error.what()) == "query cancelled",
+                "cancelled inside suffix payload");
+    }
+    cancellation = nullptr;
+    require(extensions == 4 && matches() && extensions == 4,
+            "cancelled suffix discarded partial overlay and fully reopens");
+    const auto prior_version = DatasetStore::open_cached_default_disk(path, workspace, cache).second;
+    edit("<urn:last> <urn:p> <urn:o> .");
+    require_error<StaleDatasetVersion>([&] {
+        (void)DatasetStore::open_cached_default_disk(path, workspace, cache, prior_version);
+    }, "stale fixed catalog cannot use a new prefix");
+    require(matches() && extensions == 4, "fixed stale rejection clears cache");
+    DatasetStore::checkpoint(path);
+    DatasetStore::vacuum(path);
+    edit("<urn:after> <urn:p> <urn:o> .");
+    require(matches() && extensions == 4, "checkpoint/GC replaces prefix");
+    std::cout << "Managed default replay suffix preserves blanks, old views, cancellation, CRC and fixed version\n";
+}
+
 void managed_read_cancels_inside_one_wal_batch() {
     using triplebit::DatasetStore;
     using Stage = triplebit::detail::RecoveryStage;
@@ -6714,6 +6807,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
         managed_default_cache_cancellation();
+        managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();
         archived_query_open_cancels_during_index_check();
         cancelled_dataset_copy_never_publishes_partial_destination();

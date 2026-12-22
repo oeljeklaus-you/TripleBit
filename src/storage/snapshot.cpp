@@ -984,6 +984,14 @@ struct Snapshot {
                            std::stop_token stop, PinnedWal* pins = nullptr, bool buffered_wal = false);
     static void replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip = 0,
                                    std::stop_token stop = {}, PinnedWal* pins = nullptr, bool buffered_wal = false);
+    static void replay_managed_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
+                                           std::stop_token stop, PinnedWal& pins) {
+        // Managed disk dictionaries retain physical labels. Disable the
+        // visible-label lookup translation for native WAL replay and expose
+        // the unchanged catalog namespace again only after success.
+        graph.visible_blanks_.reset();
+        replay_disk_suffix(graph, journal, skip, stop, &pins, true);
+    }
     static Graph open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal);
     static void reserve_disk_write(Graph& graph, const Journal& journal);
     static void publish(const Graph& graph, const std::filesystem::path& path, int parent_fd,
@@ -1122,7 +1130,8 @@ void rebind_segments(const std::filesystem::path& root, const Journal& journal,
 template<class Apply>
 void replay_journal(const Journal& journal, Apply apply, std::stop_token stop = {},
                     PinnedWal* pins = nullptr, std::size_t skip = 0) {
-    if (pins && pins->size() != journal.segments.size()) invalid("pinned WAL catalog differs");
+    if (skip > journal.segments.size() || (pins && pins->size() != journal.segments.size() - skip))
+        invalid("pinned WAL catalog differs");
     std::size_t ordinal = 0;
     auto first = journal.segments.begin();
     std::advance(first, skip);
@@ -2491,7 +2500,7 @@ Graph Snapshot::open_disk(std::shared_ptr<Graph::Disk> disk, std::size_t budget,
 void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
                                   std::stop_token stop, PinnedWal* pins, bool buffered_wal) {
     // A reused graph has already charged its verified prefix.
-    if (skip > journal.segments.size() || (skip != 0 && pins)) invalid("invalid disk replay range");
+    if (skip > journal.segments.size()) invalid("invalid disk replay range");
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
     const auto charge = [&](std::size_t bytes) {
         if (bytes > remaining) overlay_budget();
@@ -3921,12 +3930,41 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
             detail::check_read_stop(stop);
             return {previous->store, head.id};
         }
-        cache.reset();
-        // Hashing and native CRC-checked replay use the same pinned input
-        // descriptors. A second raw-byte check before admission prevents
-        // a changed path or payload from publishing an unverified view.
-        auto graph = detail::Snapshot::open_disk(std::move(disk), workspace, journal, stop, &pins, true);
-        detail::Snapshot::expose_dataset_blanks(graph, entry.blanks);
+        // Only a strict append to the identical physical graph can extend
+        // the overlay. Both old component names and raw contents must match.
+        // If a caller retained the prior Store, preserve its immutable view.
+        const auto& previous = cache.state_;
+        const bool extend = previous && previous->store.graph_.use_count() == 1 &&
+            previous->root == root && previous->version != head.id &&
+            previous->workspace == workspace && previous->entry.base == entry.base &&
+            previous->entry.identity == entry.identity &&
+            previous->entry.blanks.origin == entry.blanks.origin &&
+            previous->entry.blanks.escape == entry.blanks.escape &&
+            previous->base == base_stamp && previous->base_digest == base_digest &&
+            previous->layout == layout && previous->wal.size() == previous->entry.segments.size() &&
+            previous->wal.size() < marks.size() &&
+            std::equal(previous->entry.segments.begin(), previous->entry.segments.end(), entry.segments.begin()) &&
+            std::equal(previous->wal.begin(), previous->wal.end(), marks.begin());
+        std::shared_ptr<detail::Graph> graph;
+        if (extend) {
+            const auto skip = previous->wal.size();
+            graph = std::const_pointer_cast<detail::Graph>(std::move(previous->store.graph_));
+            cache.reset(); // No half-replayed Store can survive any failure.
+            detail::PinnedWal suffix;
+            suffix.reserve(pins.size() - skip);
+            for (std::size_t i = skip; i < pins.size(); ++i) suffix.push_back(std::move(pins[i]));
+            pins.clear();
+            disk.reset();
+            detail::observe_recovery_stage(detail::RecoveryStage::ManagedDefaultReplaySuffix);
+            detail::Snapshot::replay_managed_disk_suffix(*graph, journal, skip, stop, suffix);
+        } else {
+            cache.reset();
+            graph = std::make_shared<detail::Graph>(
+                detail::Snapshot::open_disk(std::move(disk), workspace, journal, stop, &pins, true));
+        }
+        // Hashing and native CRC-checked replay use the same pinned inputs.
+        // Recheck all raw bytes before admission, including the old prefix.
+        detail::Snapshot::expose_dataset_blanks(*graph, entry.blanks);
         require_component_stamp(path, base_stamp);
         detail::Descriptor verify_base(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
                                        "recheck cached base");
@@ -3942,7 +3980,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
                 detail::invalid("cached WAL changed during replay");
         }
         if (has_stats()) {
-            graph = detail::Graph{};
+            graph.reset();
             return fresh();
         }
         require_component_stamp(path, base_stamp);
@@ -3951,7 +3989,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
             require_component_stamp(root / entry.segments[i], marks[i].stamp);
         }
         detail::check_read_stop(stop);
-        Store store(std::make_shared<detail::Graph>(std::move(graph)));
+        Store store(std::move(graph));
         cache.state_ = std::make_unique<DefaultReadCache::State>(
             DefaultReadCache::State{root, head.id, entry, workspace, base_stamp,
                                     std::move(base_digest), std::move(layout), std::move(marks), store});

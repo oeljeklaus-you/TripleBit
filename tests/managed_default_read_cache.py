@@ -113,6 +113,27 @@ def main():
                 cli("dataset-update",db,"-",data=b"INSERT DATA { <urn:new> <urn:p> <urn:o> }")
                 pending.result(timeout=30)
             assert values(client)==next_values
+            # A new corrupt suffix cannot publish a partially extended
+            # view. Repair forces a full admission; a corrupt old prefix
+            # on a later version must also decline extension.
+            previous_wals=set(db.glob("delta-*.txn"))
+            cli("dataset-update",db,"-",data=b"INSERT DATA { <urn:suffix> <urn:p> <urn:o> }")
+            new_wals=set(db.glob("delta-*.txn"))-previous_wals
+            assert len(new_wals)==1
+            appended=new_wals.pop(); good=appended.read_bytes()
+            bad=bytearray(good);bad[-1]^=1;appended.write_bytes(bad)
+            expect_error(lambda:values(client),500,"engine_error")
+            appended.write_bytes(good)
+            next_values.add("<urn:suffix>")
+            assert values(client)==next_values
+            cli("dataset-update",db,"-",data=b"INSERT DATA { <urn:prefix-check> <urn:p> <urn:o> }")
+            bad=bytearray(original);bad[-1]^=1
+            stamp=wal.stat();wal.write_bytes(bad)
+            os.utime(wal,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+            expect_error(lambda:values(client),500,"engine_error")
+            wal.write_bytes(original)
+            next_values.add("<urn:prefix-check>")
+            assert values(client)==next_values
             # Worker-local write resets cache; checkpoint and vacuum must
             # not be blocked by a retained native catalog reader lock.
             client.update("DELETE DATA { <urn:seed> <urn:p> <urn:o> }")

@@ -1140,7 +1140,14 @@ current base identity and disk layout CRC, and checks bounded raw-byte
 cryptographic fingerprints and file identity/size/mtime/ctime for the
 base and each WAL component. On a cache miss the checked native replay
 uses pinned WAL descriptors, then rechecks the raw bytes and file
-identities before retaining the view. Missing, corrupt, or replaced
+identities before retaining the view. A new catalog may extend an existing
+view only when the default graph's base, identity, blank namespace and
+verified WAL prefix are unchanged, the catalog adds a strict suffix, and
+no prior Store handle shares that view. Only the suffix is replayed using
+fresh pinned descriptors; all component bytes are still rechecked. A
+failed or cancelled extension discards the partly replayed overlay.
+Checkpoint, compaction, restoration or altered prefix uses full validation.
+Missing, corrupt, or replaced
 components cannot be silently hidden by the cache. A mismatch clears
 the old view and uses checked native replay, or reports the normal
 error if the component is invalid. The reader lock is released at the
@@ -1153,6 +1160,6 @@ more than 64 segments, more than 16 MiB raw WAL, base files over 64 MiB,
 excessive component metadata, and graphs with statistics sidecars.
 The normal read path handles those cases. Fingerprinting uses fixed
 8 KiB chunks and bounded metadata; it can add work to a small-WAL
-read, and does not optimize newly committed versions. The maintained
+read; pure-append reuse does not eliminate hashing of previous components. The maintained
 graph retains the existing per-graph workspace, with small fixed
 per-worker fingerprinting scratch and one cache entry in addition.
