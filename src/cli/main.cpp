@@ -78,7 +78,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
+        << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run] [--reclaim-cold]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]] [--progress] [--timeout-ms <N>]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
@@ -2865,17 +2865,19 @@ int main(int argc, char** argv) {
                 std::cout << "checkpointed\t" << count << " graphs\n";
             }
         } else if (command == "dataset-vacuum" && argc >= 3) {
-            bool progress = false, prepare_first = false, dry_run = false;
+            bool progress = false, prepare_first = false, dry_run = false, reclaim_cold = false;
             std::optional<std::string_view> expected;
             for (int i = 3; i < argc; ++i) {
                 const std::string_view flag = argv[i];
                 if (flag == "--progress" && !progress) progress = true;
                 else if (flag == "--verify-before-exclusive" && !prepare_first) prepare_first = true;
                 else if (flag == "--dry-run" && !dry_run) dry_run = true;
+                else if (flag == "--reclaim-cold" && !reclaim_cold) reclaim_cold = true;
                 else if (flag == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                          !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected dataset-vacuum --progress, --verify-before-exclusive, --dry-run or --expect-version <token> without duplicates");
+                else throw std::invalid_argument("expected dataset-vacuum --progress, --verify-before-exclusive, --dry-run, --reclaim-cold or --expect-version <token> without duplicates");
             }
+            if (reclaim_cold && !expected) throw std::invalid_argument("--reclaim-cold requires --expect-version");
             if (progress) std::signal(SIGPIPE, SIG_IGN);
             using Policy = triplebit::DatasetStore::VacuumPolicy;
             const std::function<void(const triplebit::DatasetStore::VacuumProgress&)> observer =
@@ -2886,17 +2888,25 @@ int main(int argc, char** argv) {
                 return 75;
             };
             if (dry_run) {
-                const auto preview = triplebit::DatasetStore::preview_vacuum(argv[2], policy, expected, observer);
+                const auto preview = reclaim_cold
+                    ? triplebit::DatasetStore::preview_vacuum_cold_at(argv[2], *expected, policy, observer)
+                    : triplebit::DatasetStore::preview_vacuum(argv[2], policy, expected, observer);
                 if (preview.deferred) return deferred();
                 std::cout << "{\"status\":\"preview\",\"version\":";
                 json_string(std::cout, preview.version);
                 std::cout << ",\"reclaimable_files\":" << preview.reclaimable_files
                           << ",\"reclaimable_logical_bytes\":" << preview.reclaimable_logical_bytes
                           << ",\"would_remove_graph_owners\":"
-                          << (preview.would_remove_graph_owners ? "true" : "false") << "}\n";
+                          << (preview.would_remove_graph_owners ? "true" : "false");
+                if (reclaim_cold) std::cout << ",\"reclaimable_cold_files\":" << preview.reclaimable_cold_files
+                    << ",\"reclaimable_cold_logical_bytes\":" << preview.reclaimable_cold_logical_bytes
+                    << ",\"unverified_cold_files\":" << preview.unverified_cold_files;
+                std::cout << "}\n";
             } else {
-                const auto result = expected ? triplebit::DatasetStore::vacuum_at(argv[2], *expected, policy, observer)
-                                             : triplebit::DatasetStore::vacuum_with_policy(argv[2], policy, observer);
+                const auto result = reclaim_cold
+                    ? triplebit::DatasetStore::vacuum_cold_at(argv[2], *expected, policy, observer)
+                    : (expected ? triplebit::DatasetStore::vacuum_at(argv[2], *expected, policy, observer)
+                                : triplebit::DatasetStore::vacuum_with_policy(argv[2], policy, observer));
                 if (result.deferred) return deferred();
                 std::cout << "removed\t" << result.removed_files << " files\n";
             }

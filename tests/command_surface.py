@@ -1622,6 +1622,15 @@ def checked(binary, root):
     unchanged = json.loads(run(*compact, rotated["receipt_usage"]["version"]))
     assert unchanged["status"] == "unchanged" and unchanged["segments_before"] == unchanged["segments_after"] == 1
     assert unchanged["merged_receipts"] == 0 and unchanged["receipt_usage"] == rotated["receipt_usage"]
+    cold_gc = ("dataset-vacuum", "full-receipt-live", "--reclaim-cold")
+    assert not run(*cold_gc, code=1, error="requires --expect-version")
+    assert not run(*cold_gc, "--expect-version", full_version["version"], code=4, error="current version")
+    gc_token = rotated["receipt_usage"]["version"]
+    cold_preview = json.loads(run(*cold_gc, "--expect-version", gc_token, "--dry-run"))
+    assert cold_preview["reclaimable_cold_files"] == 0
+    assert cold_preview["reclaimable_cold_logical_bytes"] == 0 and cold_preview["unverified_cold_files"] == 0
+    untouched = json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live"))
+    assert untouched == status
 
     run("dataset-create", "append-surface")
     run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")

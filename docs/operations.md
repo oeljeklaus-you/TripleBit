@@ -593,8 +593,9 @@ only active receipts. Lookup validates each referenced manifest and any leaf
 whose range covers the request ID; full verify, backup, restore, archive
 preflight and vacuum validate every referenced leaf and reject duplicate
 bindings across active and cold storage. Backups and restores reproduce the
-exact segment identities and copy their files into the new root. Vacuum
-conservatively retains cold files, including unreferenced ones. Archive
+exact segment identities and copy their files into the new root. By default
+vacuum retains cold files, including unreferenced ones. The explicit opt-in
+described below can reclaim verified unreferenced objects. Archive
 preflight additionally requires identical cold references; its
 `matched_receipts` field counts the active rows only.
 
@@ -621,7 +622,7 @@ maximum theoretical archived row count. A stale retry with the original token
 refuses; inspect status rather than invent a new token. As with any fsync failure after rename, an error at publication may
 leave an uncertain outcome, so independently verify status. The active quota
 stays 1,024/4,096 and cold segments are capped at 64; no automatic retirement,
-no segment eviction, no deletion of cold files. Never manually edit catalogs.
+no segment eviction, no deletion of cold files during rotation. Never manually edit catalogs.
 The installed CLI and wheel tests include both synthetic malformed-format
 fixtures and real HTTP writes rotated through the public command.
 
@@ -639,11 +640,62 @@ and row equality under the publication lock before replacing its references.
 Every receipt's digest, original versions and counts survive; the active
 receipt count and quota remain unchanged. When no group fits, the command
 returns `unchanged` without publishing another version. Old files are not
-deleted (including unreferenced failed-stage files); this feature reduces
-manifest lookups and frees segment slots, not disk bytes. Refresh the backup
+deleted by compaction (including unreferenced failed-stage files); this feature
+reduces manifest lookups and frees segment slots, not disk bytes. Refresh the backup
 after compaction before another rotation: preflight intentionally requires
 the current cold identities, even if an older backup is independently valid.
 As with rotation, inspect status after an uncertain publication response.
+
+#### Explicit cold-object reclamation
+
+After rotation or compaction, obsolete content-addressed cold objects can
+remain on disk. The default vacuum behavior does not remove them. To reclaim
+only verified unreferenced cold objects along with normal obsolete managed
+components, use an exact current version and opt in:
+
+```sh
+triplebit dataset-vacuum data --expect-version TOKEN --reclaim-cold --dry-run
+triplebit dataset-vacuum data --expect-version TOKEN --reclaim-cold
+```
+
+The protected managed catalog and all live graph, WAL, active receipt and
+cold receipt references are verified. Cold candidates are recognized only
+by exact reserved content-addressed filenames, regular-file identity, valid
+bounded structure and matching digest; an orphan manifest's own bytes are
+verified independently of its unreferenced leaves. Shared leaves referenced
+by any current segment cannot be reclaimed. Symlinks, malformed names,
+unvalidated/corrupt unreferenced objects and interrupted temporary files are
+retained. In particular this is not a filesystem cleaner for external backup
+directories. Both standard and verify-before-exclusive policies use the
+catalog version, directory identity, reader pin and exclusive writer/reader
+locks. A busy reader (including an in-progress backup/rotation) causes refusal
+or deferral; a stale token cannot authorize cleanup. The current HEAD is
+synced before each cleanup pass. Crash after a partial unlink leaves the live
+catalog intact; retry at its current version to finish.
+
+The opt-in preview adds `reclaimable_cold_files`,
+`reclaimable_cold_logical_bytes` (file lengths, not physical disk blocks)
+and `unverified_cold_files` (unreferenced reserved-looking files retained
+because they cannot be validated). These cold counts are included in the
+normal total candidate counts. Existing preview fields and default behavior
+are unchanged. Like existing managed maintenance, this assumes cooperating
+operators and immutable managed files; arbitrary concurrent external filesystem
+edits are unsupported.
+
+A local native regression pauses a pre-compaction backup before copying
+its cold segments, publishes compaction, requires vacuum to defer while the
+old catalog is pinned, then lets the backup finish. After source cleanup the
+independent old archive still restores its original two cold segment
+identities and all 64 historical receipt fields. A second vacuum is a no-op.
+
+A local qualification copied the 4,096-real-receipt benchmark's 64-to-1
+compacted catalog. After ordinary vacuum it held 193 cold files. The opt-in
+preview predicted 64 obsolete cold objects and 24,813 logical bytes, exactly
+matching the removal: 129 bound files remained (one manifest, 128 shared
+leaves). All 4,096 receipt fields and RDF were compared again after cleanup.
+This is a catalog-specific logical-byte result, not a physical-disk saving
+guarantee or a universal cleanup rate. Reproduce on scratch copies with
+`tests/cold_vacuum_qualification.py <unused-output-dir> <new-cli> <bench-large-after-dir>`.
 
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
 separately.

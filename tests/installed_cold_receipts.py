@@ -294,6 +294,20 @@ def real_rotation(binary, launcher, root, bounded):
         assert version(live)==consolidated["receipt_usage"]["version"]
     latest = rdf(live)
     cli("dataset-vacuum",live)
+    gc_version = version(live)
+    head = (live/"HEAD").read_bytes()
+    files_before = {p.name:p.stat().st_size for p in live.iterdir() if p.is_file()}
+    gc_args = ("dataset-vacuum",live,"--expect-version",gc_version,"--reclaim-cold","--verify-before-exclusive")
+    preview = obj(*gc_args,"--dry-run")
+    assert preview["reclaimable_cold_files"] >= 2 and preview["unverified_cold_files"] == 0
+    assert (live/"HEAD").read_bytes()==head and files_before=={p.name:p.stat().st_size for p in live.iterdir() if p.is_file()}
+    result=cli(*gc_args)
+    assert int(result.decode().split()[1])==preview["reclaimable_files"]
+    files_after={p.name:p.stat().st_size for p in live.iterdir() if p.is_file()}
+    removed={name:size for name,size in files_before.items() if name not in files_after}
+    assert len(removed)==preview["reclaimable_files"] and sum(removed.values())==preview["reclaimable_logical_bytes"]
+    assert sum(v for k,v in removed.items() if k.startswith("cold-receipt-"))==preview["reclaimable_cold_logical_bytes"]
+    assert (live/"HEAD").read_bytes()==head and status(live)["segment_ids"]==segments and rdf(live)==latest
     portable, restored = root/"portable", root/"restored"
     cli("dataset-backup",live,portable)
     cli("dataset-restore",portable,restored)
@@ -326,7 +340,7 @@ def real_rotation(binary, launcher, root, bounded):
             assert err.status==409 and err.code=="stale_write_catalog"
         else:
             raise AssertionError("historical restore admitted later request")
-    print(f"bounded={bounded}: two actual rotations and 2-to-1 compaction while serving; four real receipts retained; stale/replay/corruption/historical restore validated")
+    print(f"bounded={bounded}: two actual rotations and 2-to-1 compaction while serving, verified cold GC; four real receipts retained; stale/replay/corruption/historical restore validated")
 
 
 if __name__ == "__main__":

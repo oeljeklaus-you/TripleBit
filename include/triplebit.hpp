@@ -891,12 +891,22 @@ public:
         std::uintmax_t reclaimable_logical_bytes = 0;
         bool would_remove_graph_owners = false;
         bool deferred = false;
+        std::size_t reclaimable_cold_files = 0;
+        std::uintmax_t reclaimable_cold_logical_bytes = 0;
+        std::size_t unverified_cold_files = 0;
     };
     // Verify and count candidates under the same locks as a real vacuum.
     // Reports file lengths, not the number of disk blocks that would be freed.
     static VacuumPreview preview_vacuum(const std::filesystem::path& directory, VacuumPolicy policy,
                                         std::optional<std::string_view> expected_version = {},
                                         const std::function<void(const VacuumProgress&)>& observer = {});
+    // Explicit opt-in for obsolete cold receipt object reclamation. Only
+    // protected managed catalogs and an exact reviewed version are accepted.
+    // Unverified orphan bytes are retained; live references are fully checked.
+    static VacuumResult vacuum_cold_at(const std::filesystem::path& directory, std::string_view expected_version,
+                                         VacuumPolicy policy, const std::function<void(const VacuumProgress&)>& observer = {});
+    static VacuumPreview preview_vacuum_cold_at(const std::filesystem::path& directory, std::string_view expected_version,
+                                         VacuumPolicy policy, const std::function<void(const VacuumProgress&)>& observer = {});
     struct DatasetCopyProgress {
         enum class Phase { Started, GraphCopied, Publishing, Complete };
         Phase phase;
@@ -1180,7 +1190,7 @@ private:
     static VacuumResult vacuum_impl(const std::filesystem::path& directory, VacuumPolicy policy,
                                     const std::function<void(const VacuumProgress&)>& observer,
                                     std::optional<std::string_view> expected_version,
-                                    VacuumPreview* preview = nullptr);
+                                    VacuumPreview* preview = nullptr, bool reclaim_cold = false);
     static std::size_t checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                        const std::function<void(const CheckpointProgress&)>& observer,
                                        CheckpointTiming* timing, bool* defer_on_conflict,

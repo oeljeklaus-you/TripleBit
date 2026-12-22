@@ -4784,10 +4784,26 @@ DatasetStore::VacuumPreview DatasetStore::preview_vacuum(
     return preview;
 }
 
+DatasetStore::VacuumResult DatasetStore::vacuum_cold_at(
+    const std::filesystem::path& directory, std::string_view expected_version, VacuumPolicy policy,
+    const std::function<void(const VacuumProgress&)>& observer) {
+    if (expected_version.empty()) throw std::invalid_argument("cold vacuum requires a nonempty exact catalog version");
+    return vacuum_impl(directory, policy, observer, expected_version, nullptr, true);
+}
+
+DatasetStore::VacuumPreview DatasetStore::preview_vacuum_cold_at(
+    const std::filesystem::path& directory, std::string_view expected_version, VacuumPolicy policy,
+    const std::function<void(const VacuumProgress&)>& observer) {
+    if (expected_version.empty()) throw std::invalid_argument("cold vacuum requires a nonempty exact catalog version");
+    VacuumPreview preview;
+    preview.deferred = vacuum_impl(directory, policy, observer, expected_version, &preview, true).deferred;
+    return preview;
+}
+
 DatasetStore::VacuumResult DatasetStore::vacuum_impl(
     const std::filesystem::path& directory, VacuumPolicy policy,
     const std::function<void(const VacuumProgress&)>& observer,
-    std::optional<std::string_view> expected_version, VacuumPreview* preview) {
+    std::optional<std::string_view> expected_version, VacuumPreview* preview, bool reclaim_cold) {
     using Phase = VacuumProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     std::size_t verified = 0, total = 0;
@@ -4824,6 +4840,8 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
             throw StaleDatasetVersion("dataset changed; choose a current version for vacuum");
         if (!head.vacuumable)
             throw std::runtime_error("vacuum requires a permanent reader lock; use dataset-backup and dataset-restore to migrate");
+        if (reclaim_cold && (!head.require_fenced_receipts || !reader.present()))
+            throw std::runtime_error("cold vacuum requires a protected live catalog");
         plan.version = head.id;
         total = head.graphs.size();
         // All identities must precede validation, not just the final unlink.
@@ -4842,8 +4860,9 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
             plan.live.insert(filename);
             (void)detail::load_receipt_page(root, head, ref);
         }
-        // Cold files are deliberately not eligible for reclamation yet.
-        // Track referenced immutable objects for the optimistic vacuum path.
+        // Track every referenced immutable cold object, including shared
+        // leaves. The explicit cold option may reclaim only unreferenced
+        // digest-verified components under the final exclusive locks.
         for (const auto& digest : head.cold_segments) {
             const auto filename = detail::receipt_archive::manifest_path(root, digest).filename().string();
             track(filename, true);
@@ -4874,10 +4893,19 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         });
     };
     const auto reclaim = [&](const Plan& plan, const detail::SnapshotWriterLock& writer) {
+        if (reclaim_cold) {
+            const detail::Descriptor current_directory(
+                ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW), "open current vacuum directory");
+            if (!same_vacuum_directory(current_directory.get(), writer.parent_fd()) ||
+                !identities_match(plan, writer.parent_fd()))
+                throw std::runtime_error("cold vacuum directory or verified catalog was replaced");
+        }
         if (preview) {
             notify(Phase::Previewing);
-            const auto files = detail::inspect_reclaimable_dataset_files(root, plan.graph_ids, plan.live);
-            *preview = {plan.version, files.count, files.logical_bytes, plan.has_graph_owners, false};
+            const auto files = detail::inspect_reclaimable_dataset_files(
+                writer.parent_fd(), plan.graph_ids, plan.live, reclaim_cold);
+            *preview = {plan.version, files.count, files.logical_bytes, plan.has_graph_owners, false,
+                        files.cold_files, files.cold_logical_bytes, files.cold_unverified};
             notify(Phase::PreviewComplete);
             return VacuumResult{};
         }
@@ -4885,7 +4913,7 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         std::function<void(std::size_t)> on_unlinked;
         if (reporting) on_unlinked = [&](std::size_t count) { notify(Phase::FilesUnlinked, count); };
         const auto removed = detail::reclaim_dataset_files(
-            root, writer.parent_fd(), plan.graph_ids, plan.live, on_unlinked);
+            writer.parent_fd(), plan.graph_ids, plan.live, on_unlinked, reclaim_cold);
         // Obsolete graph owners are no longer needed after the removals are durable.
         if (plan.has_graph_owners) {
             if (::unlinkat(writer.parent_fd(), "GRAPH-OWNERS", 0) != 0) detail::io_error("remove dataset graph ownership file");
@@ -4900,7 +4928,7 @@ DatasetStore::VacuumResult DatasetStore::vacuum_impl(
         const detail::SnapshotWriterLock writer(root / "HEAD");
         notify(Phase::CheckingReaders);
         const detail::DatasetReaderLock readers(root, detail::DatasetReaderLock::Mode::Vacuum);
-        return reclaim(prepare(readers, -1), writer);
+        return reclaim(prepare(readers, reclaim_cold ? writer.parent_fd() : -1), writer);
     }
 
     const auto deferred = [&]() {
