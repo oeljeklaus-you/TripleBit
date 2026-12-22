@@ -694,6 +694,32 @@ private:
         std::size_t count;
     };
 
+    // Constant query terms outlive this Evaluator. Only a fixed term in a
+    // repeated disk OPTIONAL scan is eligible; changing row/correlation
+    // values and graph-local blank labels always take the normal path.
+    struct OptionalConstant {
+        const Graph* graph;
+        const Query::Term* term;
+        Id value;
+    };
+    Id optional_constant(Source source, const Query::Term& term, std::string_view lexical,
+                         bool single_optional) {
+        if (!single_optional || !source.graph.on_disk() || term.variable || lexical.starts_with("_:"))
+            return id(source, lexical);
+        for (std::size_t i = 0; i < optional_constant_count_; ++i) {
+            const auto& entry = optional_constants_[i];
+            if (entry.graph == &source.graph && entry.term == &term) {
+                observe_recovery_stage(RecoveryStage::DiskConstantReuse);
+                return entry.value;
+            }
+        }
+        observe_recovery_stage(RecoveryStage::DiskConstantLookup);
+        const auto value = id(source, lexical);
+        if (optional_constant_count_ < optional_constants_.size())
+            optional_constants_[optional_constant_count_++] = {&source.graph, &term, value};
+        return value;
+    }
+
     bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit,
               OperatorSample& sample, bool single_optional) {
         const bool reusable = single_optional && source.graph.on_disk() && !pattern.subject.variable &&
@@ -717,7 +743,7 @@ private:
         Triple values{};
         for (std::size_t i = 0; i < terms.size(); ++i) {
             if (const auto term = resolve(*terms[i], row, source.correlation)) {
-                values[i] = id(source, *term);
+                values[i] = optional_constant(source, *terms[i], *term, single_optional);
                 if (values[i] == 0) {
                     sample.estimate_scan(source.graph, values, true);
                     return false;
@@ -1434,6 +1460,9 @@ private:
     Graph::TermPages term_pages_;
     std::array<OptionalScan, 8> optional_scans_;
     std::size_t optional_scan_count_ = 0;
+    std::array<OptionalConstant, 16> optional_constants_{};
+    static_assert(sizeof(optional_constants_) <= 512);
+    std::size_t optional_constant_count_ = 0;
     std::size_t depth_ = 0;
 };
 

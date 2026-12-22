@@ -5542,6 +5542,31 @@ void bounded_disk_constant_reuse() {
     require(named_rows == Rows{{"<urn:g1>", "<urn:d>"}, {"<urn:g2>", "<urn:z>"}} &&
             actual == 4 && reused == 4,
             "constant lookup memo is restricted to each named graph subplan");
+    // A single-triple OPTIONAL with changing input subjects still performs
+    // the row-dependent lookup; only the fixed predicate is memoized.
+    const auto optional = parse("SELECT ?s ?o { VALUES ?s { <urn:a> <urn:b> <urn:root> <urn:a> } "
+                                "OPTIONAL { ?s <urn:edge> ?o } }");
+    require(count(optional) == Rows{{"<urn:a>", "<urn:b>"}, {"<urn:a>", "<urn:b>"},
+                                    {"<urn:b>", "<urn:c>"}, {"<urn:root>", ""}} &&
+            actual == 1 && reused == 3,
+            "OPTIONAL constant memo preserves changing inputs, duplicates and missing-row fallback");
+    const auto optional_missing = parse("SELECT ?s ?o { VALUES ?s { <urn:a> <urn:b> <urn:root> } "
+                                        "OPTIONAL { ?s <urn:missing> ?o } }");
+    require(count(optional_missing) == Rows{{"<urn:a>", ""}, {"<urn:b>", ""}, {"<urn:root>", ""}} &&
+            actual == 1 && reused == 2,
+            "OPTIONAL memo caches an absent predicate without consuming left rows");
+    const auto graph_optional = parse("SELECT ?g ?s ?o { GRAPH ?g { VALUES ?s { <urn:a> <urn:a> } "
+                                      "OPTIONAL { ?s <urn:edge> ?o } } }");
+    actual = reused = 0;
+    triplebit::detail::recovery_test_hook = observer;
+    Rows optional_rows;
+    dataset.select(graph_optional, [&](const auto& row) { optional_rows.emplace_back(row.begin(), row.end()); });
+    triplebit::detail::recovery_test_hook = previous;
+    std::sort(optional_rows.begin(), optional_rows.end());
+    require(optional_rows == Rows{{"<urn:g1>", "<urn:a>", "<urn:b>"}, {"<urn:g1>", "<urn:a>", "<urn:b>"},
+                                   {"<urn:g2>", "<urn:a>", "<urn:x>"}, {"<urn:g2>", "<urn:a>", "<urn:x>"}} &&
+            actual == 2 && reused == 2,
+            "OPTIONAL memo never mixes named graph dictionaries");
     std::cout << "Disk basic and algebra constant lookup reuse preserves positive, negative and graph-scoped results\n";
 }
 
