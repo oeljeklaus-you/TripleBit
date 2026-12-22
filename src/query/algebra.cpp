@@ -7,6 +7,7 @@
 #include "rdf/rdf_value.hpp"
 #include "sparql/triple_template.hpp"
 #include "sparql/iri_reference.hpp"
+#include "storage/recovery_test.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -872,6 +873,17 @@ private:
             }
             if (!safe) range_count = 0;
         }
+        // One immutable graph view and mandatory BGP only. Numeric values
+        // (including out-of-profile terms) often repeat across joined
+        // subjects. Cache exact dictionary IDs, never textual approximations;
+        // a direct-map collision is a harmless re-decode. The fixed cache
+        // has no unbounded growth or lifetime beyond this subplan.
+        struct IntegerEntry {
+            Id id = 0;
+            std::optional<std::int32_t> value;
+        };
+        std::array<IntegerEntry, 64> value_cache{};
+        static_assert(sizeof(value_cache) <= 1024);
         JoinGuard guard;
         if (range_count) guard = [&](std::span<const Id> bound_ids, std::span<const std::size_t> introduced) {
             const auto new_binding = [&](auto slot) {
@@ -891,7 +903,14 @@ private:
                 }
                 const auto center = range.cached_center;
                 if (!center) continue;
-                const auto value = small_integer(name(source, bound_ids[range.value_slot]));
+                const auto value_id = bound_ids[range.value_slot];
+                observe_recovery_stage(RecoveryStage::DiskRangeValueProbe);
+                auto& cached = value_cache[value_id % value_cache.size()];
+                if (cached.id != value_id) {
+                    observe_recovery_stage(RecoveryStage::DiskRangeValueDecode);
+                    cached = {value_id, small_integer(name(source, value_id))};
+                }
+                const auto value = cached.value;
                 // Widen before arithmetic; out-of-profile terms still reach
                 // the ordinary final evaluator, which sees all passing rows.
                 if (value && center &&

@@ -33,6 +33,8 @@ enum class RecoveryStage {
     DatasetRecordedReceiptStaged,
     DatasetReceiptLookup,
     DatasetRecordedHeadStaged,
+    DiskRangeValueProbe,
+    DiskRangeValueDecode,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

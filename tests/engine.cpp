@@ -5389,8 +5389,42 @@ void bounded_disk_range_guards() {
         "SELECT ?seed ?s ?v ?original { ?seed <urn:feature> ?f . ?s <urn:feature> ?f . "
         "?seed <urn:score> ?original . ?s <urn:score> ?v . "
         "FILTER(?s != ?seed) FILTER(?v > (?original - 10) && ?v < (?original + 10)) }");
-    require(run(disk, multiple_centers) == run(eager, multiple_centers),
-            "range guard cache refresh preserves different centers");
+    static thread_local std::size_t range_probes = 0, range_decodes = 0;
+    const auto count_range = [](triplebit::detail::RecoveryStage stage) {
+        if (stage == triplebit::detail::RecoveryStage::DiskRangeValueProbe) ++range_probes;
+        if (stage == triplebit::detail::RecoveryStage::DiskRangeValueDecode) ++range_decodes;
+    };
+    const auto previous_hook = triplebit::detail::recovery_test_hook;
+    range_probes = range_decodes = 0;
+    triplebit::detail::recovery_test_hook = count_range;
+    const auto multiple_disk = run(disk, multiple_centers);
+    triplebit::detail::recovery_test_hook = previous_hook;
+    require(multiple_disk == run(eager, multiple_centers) && range_probes > range_decodes && range_decodes > 0,
+            "range guard cache reuses numeric and nonnumeric IDs without altering changing centers");
+
+    // Force more dictionary values than the direct-map cache has slots.
+    // Exact ID comparisons must turn collisions into re-decodes, not a
+    // cached value from another RDF term. Repeat values across join rows.
+    std::ostringstream wide;
+    const auto feature = [&](const std::string& node, std::string_view v) {
+        wide << "<" << node << "> <urn:feature> <urn:a> .\n"
+             << "<" << node << "> <urn:feature> <urn:b> .\n"
+             << "<" << node << "> <urn:score> \"" << v << "\"^^<" << xsd << "integer> .\n"
+             << "<" << node << "> <urn:label> \"item\" .\n";
+    };
+    feature("urn:seed", "70");
+    for (unsigned i = 0; i < 160; ++i) feature("urn:item:" + std::to_string(i), std::to_string(i));
+    const auto wide_eager = build(wide.str());
+    const auto wide_path = temp.path / "range-guard-collisions.tb";
+    wide_eager.save(wide_path);
+    const auto wide_disk = Store::open_disk(wide_path, 1024 * 1024);
+    range_probes = range_decodes = 0;
+    triplebit::detail::recovery_test_hook = count_range;
+    const auto wide_result = run(wide_disk, query);
+    triplebit::detail::recovery_test_hook = previous_hook;
+    require(wide_result == run(wide_eager, query) && wide_result.size() == 38 &&
+            range_decodes > 64 && range_probes >= range_decodes,
+            "range guard cache collisions preserve exact result bags");
 
     // This filter inside OPTIONAL must be evaluated with the final joined
     // row; it may not consume the left row when the range does not pass.
