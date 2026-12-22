@@ -1073,6 +1073,23 @@ def scoped_constant_named_reads(binary, directory):
     noise_join = "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } }"
     too_many = "ASK { " + " ".join(f"GRAPH <urn:absent:{i}> {{ ?s <urn:p> ?o }}" for i in range(17)) + " }"
     named_joins = (joined, repeated, cross_blank, missing_join)
+    count = "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } }"
+    count_var = count.replace("COUNT(*)", "COUNT(?s)")
+    count_distinct = count.replace("COUNT(*)", "COUNT(DISTINCT ?o)")
+    count_distinct_star = count.replace("COUNT(*)", "COUNT(DISTINCT *)")
+    count_join = joined.replace("SELECT ?end", "SELECT (COUNT(*) AS ?n)")
+    count_default = default_join.replace("SELECT ?o", "SELECT (COUNT(*) AS ?n)")
+    count_missing_join = missing_join.replace("ASK", "SELECT (COUNT(*) AS ?n)")
+    count_empty = count.replace("urn:target", "urn:empty")
+    count_missing = count.replace("urn:target", "urn:absent")
+    grouped = ("SELECT ?o (COUNT(DISTINCT ?s) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } } "
+               "GROUP BY ?o ORDER BY DESC(?n) ?o LIMIT 1")
+    grouped_empty = grouped.replace("urn:target", "urn:empty")
+    grouped_missing = grouped.replace("urn:target", "urn:absent")
+    counts = (count, count_var, count_distinct, count_distinct_star, count_join, count_missing_join,
+              count_empty, count_missing, grouped, grouped_empty, grouped_missing)
+    def integer(n):
+        return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
     fallback = (
         "SELECT ?g { GRAPH ?g { ?s <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> {} }",
@@ -1080,7 +1097,15 @@ def scoped_constant_named_reads(binary, directory):
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } FILTER EXISTS { <urn:default> <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } } } }",
         "ASK FROM NAMED <urn:target> { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } }",
-        "SELECT (COUNT(?s) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+        "SELECT (SUM(?s) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+        "SELECT (COUNT(IF(BOUND(?s), ?s, ?o)) AS ?n) "
+        "{ GRAPH <urn:target> { ?s <urn:p> ?o } }",
+        "SELECT (COUNT(*) + 1 AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } }",
+        "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } "
+        "FILTER EXISTS { GRAPH <urn:noise> { ?x <urn:p> ?v } } }",
+        count + " HAVING (COUNT(*) > 1)",
+        count + " ORDER BY STR(?n)",
+        count + " GROUP BY STR(?o)",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p>/<urn:p> ?x } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> OPTIONAL { ?s <urn:p> ?o } } }",
         "ASK { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
@@ -1089,7 +1114,7 @@ def scoped_constant_named_reads(binary, directory):
     with serving(binary, db, False, **options) as url:
         standard = Client(url)
         base = {query: standard.query(query) for query in (select, ask, blank, empty, missing, empty_graph, missing_graph,
-                   *named_joins, default_join, noise_join, *fallback)}
+                   *named_joins, default_join, noise_join, *counts, count_default, *fallback)}
         assert base[select] == Table(("o",), (("<urn:o>",),) * 2)
         assert base[ask] is True and base[empty].rows == base[missing].rows == ()
         assert base[empty_graph] is True and base[missing_graph] is False
@@ -1099,6 +1124,12 @@ def scoped_constant_named_reads(binary, directory):
         assert sorted(base[repeated].rows) == [("<urn:a>",), ("<urn:b>",)]
         assert base[cross_blank].rows == (('"shared"',),)
         assert base[missing_join] is False and base[noise_join] is True
+        for q, n in ((count, 2), (count_var, 2), (count_distinct, 1), (count_distinct_star, 2),
+                     (count_join, 2), (count_default, 1), (count_empty, 0), (count_missing, 0),
+                     (count_missing_join, 0)):
+            assert base[q] == Table(("n",), ((integer(n),),)), (q, base[q])
+        assert base[grouped] == Table(("o", "n"), (("<urn:o>", integer(2)),))
+        assert base[grouped_empty].rows == base[grouped_missing].rows == ()
         with withhold(noise_payload):
             expect_error(lambda: standard.query(select), 500, "engine_error")
 
@@ -1129,11 +1160,11 @@ def scoped_constant_named_reads(binary, directory):
             same(client.query(query), result)
         assert client.query(joined, named_graph_uris=["urn:target"]).rows == ()
         with withhold(noise_payload, noise_wal):
-            for q in (*named_joins, default_join):
+            for q in (*named_joins, default_join, *counts, count_default):
                 same(client.query(q), base[q])
             expect_error(lambda: client.query(noise_join), 500, "engine_error")
         with withhold(default_payload, noise_payload, noise_wal):
-            for q in (select, ask, blank, empty, missing, *named_joins):
+            for q in (select, ask, blank, empty, missing, *named_joins, *counts):
                 same(client.query(q), base[q])
             assert client.query(ask, named_graph_uris=["urn:target"]) is True
             expect_error(lambda: client.query(ask, named_graph_uris=["urn:noise"]), 500, "engine_error")
@@ -1141,6 +1172,7 @@ def scoped_constant_named_reads(binary, directory):
                 expect_error(lambda: client.query(q), 500, "engine_error")
             expect_error(lambda: client.query("ASK { <urn:default> <urn:p> <urn:o> }"), 500, "engine_error")
             expect_error(lambda: client.query(default_join), 500, "engine_error")
+            expect_error(lambda: client.query(count_default), 500, "engine_error")
             try:
                 with urlopen(url + "/v1/ready", timeout=5):
                     raise AssertionError("named-scoped reads must not weaken readiness")
@@ -1151,11 +1183,14 @@ def scoped_constant_named_reads(binary, directory):
             with withhold(part):
                 expect_error(lambda: client.query(select), 500, "engine_error")
                 expect_error(lambda: client.query(joined), 500, "engine_error")
+                expect_error(lambda: client.query(count), 500, "engine_error")
                 assert client.query(missing).rows == ()
         for part in (second_payload, second_wal):
             with withhold(part):
                 expect_error(lambda: client.query(joined), 500, "engine_error")
                 expect_error(lambda: client.query(missing_join), 500, "engine_error")
+                expect_error(lambda: client.query(count_join), 500, "engine_error")
+                expect_error(lambda: client.query(count_missing_join), 500, "engine_error")
                 same(client.query(select), base[select])
         assert (db / "HEAD").read_bytes() == head
         cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:p> <urn:o> } }")
@@ -1176,11 +1211,12 @@ def scoped_constant_named_reads(binary, directory):
             assert client.query(joined).rows == (("<urn:end>",),) * 3
             assert client.query(default_join).rows == (("<urn:o>",),)
             assert client.query(missing).rows == ()
+            assert client.query(count).rows == ((integer(3),),)
             expect_error(lambda: client.query("ASK { <urn:default> <urn:p> <urn:o> }"), 500, "engine_error")
             expect_error(lambda: client.query(fallback[0]), 500, "engine_error")
             assert not client.dataset_readiness().ready
         cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
-        for q in (select, ask, missing, joined, default_join, fallback[0]):
+        for q in (select, ask, missing, joined, default_join, count, grouped, fallback[0]):
             expect_error(lambda: client.query(q), 409, "stale_dataset")
     print("Constant named graph disk scoping preserves JOINs, bags, shared blanks, missing graphs, fallback, pin and readiness")
 

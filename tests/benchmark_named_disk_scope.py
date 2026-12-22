@@ -34,7 +34,23 @@ JOIN_QUERIES = {
 }
 
 
-def measure(binary, db, unrelated, iterations, reverse, joins=False):
+def integer(n):
+    return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+
+
+COUNT_QUERIES = {
+    "named_join_count": (
+        f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH {TARGET} {{ ?s <urn:next> ?x }} "
+        f"GRAPH {SECOND} {{ ?x <urn:q> ?v }} }}",
+        f"?n\n{integer(3)}\n".encode("ascii")),
+    "grouped_distinct_count": (
+        f"SELECT ?v (COUNT(DISTINCT ?s) AS ?n) WHERE {{ GRAPH {TARGET} {{ ?s <urn:next> ?x }} "
+        f"GRAPH {SECOND} {{ ?x <urn:q> ?v }} }} GROUP BY ?v ORDER BY DESC(?n) ?v LIMIT 2",
+        f"?v\t?n\n<urn:end>\t{integer(2)}\n<urn:other>\t{integer(1)}\n".encode("ascii")),
+}
+
+
+def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False):
     def cli(*args, data=None):
         subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
 
@@ -42,10 +58,12 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False):
     data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
             " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
             " <urn:b> <urn:next> <urn:end> . }")
-    queries = JOIN_QUERIES if joins else QUERIES
-    if joins:
+    queries = COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
+    if joins or counts:
         data += (" <urn:root> <urn:root-edge> <urn:start> . "
                  f"GRAPH {SECOND} {{ <urn:a> <urn:q> <urn:end> . <urn:b> <urn:q> <urn:end> . }}")
+    if counts:
+        data += f" GRAPH {SECOND} {{ <urn:end> <urn:q> <urn:other> }}"
     data += "".join(f"GRAPH <urn:benchmark:noise:{i}> {{ " +
                     " ".join(f"<urn:noise:{i}:{j}> <urn:p> <urn:other> ." for j in range(16)) + " }"
                     for i in range(unrelated))
@@ -83,7 +101,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False):
         ordered = sorted(values)
         return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
                 for p in (50, 95)}
-    return {"named_graphs": unrelated + (2 if joins else 1), "unrelated_triples": unrelated * 16,
+    return {"named_graphs": unrelated + (2 if joins or counts else 1), "unrelated_triples": unrelated * 16,
             "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
             "head_sha256": hashlib.sha256(head).hexdigest(),
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -97,10 +115,12 @@ if __name__ == "__main__":
     p.add_argument("--unrelated", type=int, default=128)
     p.add_argument("--iterations", type=int, default=120)
     p.add_argument("--reverse", action="store_true")
-    p.add_argument("--joins", action="store_true", help="measure two named graphs and default-plus-named JOINs")
+    profile = p.add_mutually_exclusive_group()
+    profile.add_argument("--joins", action="store_true", help="measure two named graphs and default-plus-named JOINs")
+    profile.add_argument("--counts", action="store_true", help="measure cross-graph COUNT and grouped DISTINCT COUNT")
     a = p.parse_args()
     if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000):
         p.error("use 0..512 unrelated graphs and 100..1000 samples per shape")
     with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
-        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins),
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts),
                          sort_keys=True))

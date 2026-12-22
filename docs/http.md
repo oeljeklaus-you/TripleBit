@@ -300,20 +300,27 @@ its original named graph identity, cross-graph joins, shared blank nodes
 and bag semantics. Missing names yield no matches, an existing empty graph
 remains empty, and a missing or damaged required payload fails the read.
 The default graph is opened only if explicitly required; unrelated
-named payloads are not opened for eligible reads.
+named payloads are not opened for eligible reads. A SELECT with
+`COUNT(*)` or `COUNT(?variable)` (including DISTINCT) over these same
+basic bindings also qualifies, with optional variable-only GROUP BY
+and variable-only ORDER BY (including a count alias), LIMIT and OFFSET.
+The original aggregation and ordering still run; empty or missing
+graphs produce the original zero-count or empty-group result.
 
 Each request pins a fresh catalog; fixed-catalog reads check its exact
 whole-catalog version before looking up the graph. Readiness still checks
 all registered payloads. The flag is separate from
 `--dataset-scope-default-reads` and its optional replay cache; it
 does not turn default-graph scoping or caching on. Variable graph names,
-empty graph groups, property paths, expressions, other groups or filters,
-aggregates, ordering, VALUES, dataset clauses, explicit protocol selectors,
-and graph-producing forms keep their existing behavior. The option changes
+empty graph groups, property paths, other groups or filters, complex
+expressions, HAVING, non-COUNT aggregates, other ordering, VALUES, dataset
+clauses, explicit protocol selectors, and graph-producing forms keep their
+existing behavior. The option changes
 neither write behavior nor permissions, and cannot be combined with
 graph-scoped credential profiles. It remains off by default. See the
 [paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)
-and [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md).
+[paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md),
+and [paired count measurements](benchmarks/p2-named-disk-counts.md).
 
 ### Fixed-version managed reads
 

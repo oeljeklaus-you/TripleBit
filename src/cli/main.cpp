@@ -2114,10 +2114,28 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     // clauses containing basic triple groups. Evaluate the original query:
     // no algebra rewrite, no changed multiplicities or graph identities.
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
-        !query.patterns.empty() || !query.group || !query.order.empty() || !query.aggregates.empty() ||
-        !query.group_by.empty() || !query.having.empty() || !query.select_expressions.empty() ||
+        !query.patterns.empty() || !query.group || !query.having.empty() ||
         !query.group_expressions.empty() || query.trailing_values)
         return {};
+    // COUNT over the same mandatory bindings cannot inspect another graph.
+    // Require plain variable terms for counts, projections and sort keys:
+    // expressions such as EXISTS can access graphs outside the basic group.
+    if (query.aggregates.empty()) {
+        if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return {};
+    } else {
+        if (query.form != Form::Select) return {};
+        const auto variable_term = [](const Query::Expression& expression) {
+            return expression.op == Query::Expression::Op::Term && expression.term.variable &&
+                   expression.args.empty() && !expression.pattern;
+        };
+        for (const auto& aggregate : query.aggregates)
+            if (aggregate.kind != Query::Aggregate::Kind::Count ||
+                (!aggregate.star && !variable_term(aggregate.expression))) return {};
+        for (const auto& expression : query.select_expressions)
+            if (!variable_term(expression.expression)) return {};
+        for (const auto& order : query.order)
+            if (!variable_term(order.expression)) return {};
+    }
     const auto& outer = *query.group;
     if (outer.has_anonymous || !outer.filters.empty() || outer.steps.empty()) return {};
     NamedReadScope result;

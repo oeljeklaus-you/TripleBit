@@ -1,0 +1,62 @@
+[
+  {
+    "binary_sha256": "58fe367244e9f7b995b1187bfcdd0cffdba2d5aba7c5bd072af11cd3304364df",
+    "first_mode": "standard",
+    "head_sha256": "81699b1d3400a0ed63a4c75f280e5a2f6e619744ea4ef2f4cfa9b10d14c95b40",
+    "latency": {
+      "scoped": {
+        "grouped_distinct_count": {
+          "p50_ms": 10.352,
+          "p95_ms": 41.782
+        },
+        "named_join_count": {
+          "p50_ms": 10.681,
+          "p95_ms": 70.186
+        }
+      },
+      "standard": {
+        "grouped_distinct_count": {
+          "p50_ms": 15.929,
+          "p95_ms": 60.501
+        },
+        "named_join_count": {
+          "p50_ms": 14.942,
+          "p95_ms": 51.611
+        }
+      }
+    },
+    "named_graphs": 130,
+    "samples_per_shape_and_mode": 120,
+    "unrelated_triples": 2048
+  },
+  {
+    "binary_sha256": "58fe367244e9f7b995b1187bfcdd0cffdba2d5aba7c5bd072af11cd3304364df",
+    "first_mode": "scoped",
+    "head_sha256": "427c8300ee395376fc1e6abb633afd94402878a68fa2faab61184d399b1a338d",
+    "latency": {
+      "scoped": {
+        "grouped_distinct_count": {
+          "p50_ms": 17.25,
+          "p95_ms": 75.851
+        },
+        "named_join_count": {
+          "p50_ms": 15.599,
+          "p95_ms": 52.975
+        }
+      },
+      "standard": {
+        "grouped_distinct_count": {
+          "p50_ms": 40.831,
+          "p95_ms": 153.256
+        },
+        "named_join_count": {
+          "p50_ms": 40.309,
+          "p95_ms": 132.5
+        }
+      }
+    },
+    "named_graphs": 514,
+    "samples_per_shape_and_mode": 120,
+    "unrelated_triples": 8192
+  }
+]
