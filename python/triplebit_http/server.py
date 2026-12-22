@@ -554,7 +554,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
-                 request_header_timeout_ms=10000):
+                 request_header_timeout_ms=10000, dataset_reuse_named_reads=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -572,6 +572,9 @@ class Endpoint(HTTPServer):
             raise ValueError("default read reuse requires --dataset-scope-default-reads")
         validate_named_read_scope(dataset_scope_named_reads, dataset=dataset, disk=dataset_disk_reads,
                                   auth_policy=auth_policy)
+        if dataset_reuse_named_reads and not dataset_scope_named_reads:
+            raise ValueError("named read reuse requires --dataset-scope-named-reads")
+        self.dataset_reuse_named_reads = dataset_reuse_named_reads
         self.dataset_scope_named_reads = dataset_scope_named_reads
         self.dataset_scope_default_reads = dataset_scope_default_reads
         self.dataset_reuse_default_reads = dataset_reuse_default_reads
@@ -1208,6 +1211,8 @@ class Endpoint(HTTPServer):
                     args.append("--reuse-default-reads")
                 if self.dataset_scope_named_reads:
                     args.append("--scope-named-reads")
+                if self.dataset_reuse_named_reads:
+                    args.append("--reuse-named-reads")
                 args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
@@ -2485,6 +2490,8 @@ def main():
                         help="open only required constant graphs for eligible basic SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--dataset-reuse-default-reads", action="store_true",
                         help="opt in to verified replay reuse for scoped default graph disk reads")
+    parser.add_argument("--dataset-reuse-named-reads", action="store_true",
+                        help="opt in to verified replay reuse for one constant named graph disk read")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
                         help="only serve local managed disk SELECT/ASK at this exact read-only version")
     parser.add_argument("--fixed-catalog-readiness", action="store_true",
@@ -2596,6 +2603,7 @@ def main():
                                 dataset_scope_default_reads=args.dataset_scope_default_reads,
                                 dataset_scope_named_reads=args.dataset_scope_named_reads,
                                 dataset_reuse_default_reads=args.dataset_reuse_default_reads,
+                                dataset_reuse_named_reads=args.dataset_reuse_named_reads,
                                 dataset_write_receipts=args.dataset_write_receipts,
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,

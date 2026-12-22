@@ -4208,7 +4208,7 @@ CachedWalMark verify_wal_mark(const std::filesystem::path& path, int fd, std::ui
 
 struct DatasetStore::DefaultReadCache::State {
     std::filesystem::path root;
-    std::string version;
+    std::string version, name;
     detail::DatasetGraph entry;
     std::size_t workspace;
     ComponentStamp base;
@@ -4225,8 +4225,33 @@ void DatasetStore::DefaultReadCache::reset() { state_.reset(); }
 std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
     const std::filesystem::path& directory, std::size_t workspace,
     DefaultReadCache& cache, std::optional<std::string_view> expected_version, std::stop_token stop) {
-    // This is an optional replay cache, not a second source of truth.
-    // No lock survives this call, and no other graph may enter this cache.
+    auto [store, version] = open_cached_graph_disk(directory, "", workspace, cache, expected_version, stop);
+    if (!store) throw std::runtime_error("managed default graph is absent");
+    return {std::move(*store), std::move(version)};
+}
+
+std::pair<Dataset, std::string> DatasetStore::open_cached_named_disk_scope(
+    const std::filesystem::path& directory, std::string_view graph, std::size_t workspace,
+    DefaultReadCache& cache, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    try {
+        const auto name = detail::graph_name(graph);
+        if (name.empty() || detail::iri_scheme(std::string_view(name).substr(1, name.size()-2)).empty())
+            throw std::invalid_argument("expected an absolute named graph IRI");
+        auto [store, version] = open_cached_graph_disk(directory, name, workspace, cache, expected_version, stop);
+        Dataset dataset(Store{});
+        if (store) dataset.add_graph(name, std::move(*store));
+        return {std::move(dataset), std::move(version)};
+    } catch (...) {
+        cache.reset();
+        throw;
+    }
+}
+
+std::pair<std::optional<Store>, std::string> DatasetStore::open_cached_graph_disk(
+    const std::filesystem::path& directory, std::string_view name, std::size_t workspace,
+    DefaultReadCache& cache, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    // One optional verified graph cache, never a second source of truth.
+    // No lock survives this call, and only one graph identity is retained.
     try {
         if (workspace < detail::minimum_disk_budget)
             throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
@@ -4235,12 +4260,18 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
         const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
         auto head = detail::read_pinned_dataset(root, reader, stop);
         if (expected_version && *expected_version != head.id) throw StaleDatasetVersion();
-        const auto& entry = head.graphs.at("");
+        const auto found = head.graphs.find(std::string(name));
+        if (found == head.graphs.end()) {
+            cache.reset();
+            detail::check_read_stop(stop);
+            return {std::nullopt, head.id};
+        }
+        const auto& entry = found->second;
         const auto fresh = [&]() {
             cache.reset();
             auto view = std::make_shared<detail::Graph>(detail::open_versioned_disk_view(root, entry, workspace, stop));
             detail::check_read_stop(stop);
-            return std::pair<Store, std::string>{Store(std::move(view)), head.id};
+            return std::pair<std::optional<Store>, std::string>{Store(std::move(view)), head.id};
         };
         constexpr std::size_t max_segments = 64, max_name_bytes = 8192;
         constexpr std::uint64_t max_payload_bytes = 16 * 1024 * 1024;
@@ -4254,7 +4285,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
         };
         if (workspace < 1024 * 1024 || entry.segments.empty() || entry.segments.size() > max_segments || has_stats())
             return fresh();
-        std::size_t names = entry.base.size() + entry.blanks.origin.size() + entry.blanks.escape.size();
+        std::size_t names = name.size() + entry.base.size() + entry.blanks.origin.size() + entry.blanks.escape.size();
         for (const auto& segment : entry.segments) {
             if (segment.size() > max_name_bytes || names > max_name_bytes - segment.size()) return fresh();
             names += segment.size();
@@ -4323,7 +4354,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
             require_component_stamp(root / entry.segments[i], marks[i].stamp);
         }
         if (const auto& previous = cache.state_;
-            previous && previous->root == root && previous->version == head.id &&
+            previous && previous->root == root && previous->name == name && previous->version == head.id &&
             previous->workspace == workspace && detail::same_dataset_graph(previous->entry, entry) &&
             previous->base == base_stamp && previous->base_digest == base_digest &&
             previous->layout == layout && previous->wal == marks) {
@@ -4335,7 +4366,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
         // If a caller retained the prior Store, preserve its immutable view.
         const auto& previous = cache.state_;
         const bool extend = previous && previous->store.graph_.use_count() == 1 &&
-            previous->root == root && previous->version != head.id &&
+            previous->root == root && previous->name == name && previous->version != head.id &&
             previous->workspace == workspace && previous->entry.base == entry.base &&
             previous->entry.identity == entry.identity &&
             previous->entry.blanks.origin == entry.blanks.origin &&
@@ -4391,7 +4422,7 @@ std::pair<Store, std::string> DatasetStore::open_cached_default_disk(
         detail::check_read_stop(stop);
         Store store(std::move(graph));
         cache.state_ = std::make_unique<DefaultReadCache::State>(
-            DefaultReadCache::State{root, head.id, entry, workspace, base_stamp,
+            DefaultReadCache::State{root, head.id, std::string(name), entry, workspace, base_stamp,
                                     std::move(base_digest), std::move(layout), std::move(marks), store});
         return {std::move(store), head.id};
     } catch (...) {

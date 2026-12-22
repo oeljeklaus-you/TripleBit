@@ -2177,7 +2177,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                      bool bounded_data_writes = false,
                      std::optional<std::string_view> expected_version = {},
                      bool scope_default_reads = false, bool coordinate_writes = false, bool write_receipts = false,
-                     bool reuse_default_reads = false, bool scope_named_reads = false) {
+                     bool reuse_default_reads = false, bool scope_named_reads = false, bool reuse_named_reads = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     if (write_receipts && (!managed || !coordinate_writes || expected_version))
         throw std::invalid_argument("write receipts require coordinated managed updates");
@@ -2189,6 +2189,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
         throw std::invalid_argument("default graph read reuse requires managed scoped disk reads");
     if (scope_named_reads && (!managed || !options.graph_workspace))
         throw std::invalid_argument("named graph read scoping requires managed disk reads");
+    if (reuse_named_reads && !scope_named_reads)
+        throw std::invalid_argument("named graph read reuse requires managed scoped named disk reads");
     triplebit::DatasetStore::DefaultReadCache default_read_cache;
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
@@ -2301,8 +2303,11 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     selection.emplace(request);
                 }
                 auto query = triplebit::parse_query(request);
-                if (!reuse_default_reads || selection || !can_scope_default_read(query)) default_read_cache.reset();
                 const auto named_scope = scope_named_reads && !selection ? scoped_named_read(query) : std::nullopt;
+                const bool named_reuse = reuse_named_reads && named_scope && !named_scope->include_default &&
+                    named_scope->named.size() == 1;
+                if (!named_reuse && (!reuse_default_reads || selection || !can_scope_default_read(query)))
+                    default_read_cache.reset();
                 if (expected_version && query.form != triplebit::Query::Form::Select &&
                     query.form != triplebit::Query::Form::Ask)
                     throw std::invalid_argument("fixed catalog requires SELECT or ASK");
@@ -2315,9 +2320,14 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         std::move(*selection).apply(query);
                     } else if (named_scope) {
                         try {
-                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk_query_scope(
-                                path, named_scope->named, named_scope->include_default,
-                                options.graph_workspace, expected_version, stop).first);
+                            if (named_reuse)
+                                dataset.emplace(triplebit::DatasetStore::open_cached_named_disk_scope(
+                                    path, named_scope->named.front(), options.graph_workspace,
+                                    default_read_cache, expected_version, stop).first);
+                            else
+                                dataset.emplace(triplebit::DatasetStore::open_versioned_disk_query_scope(
+                                    path, named_scope->named, named_scope->include_default,
+                                    options.graph_workspace, expected_version, stop).first);
                         } catch (const triplebit::StaleDatasetVersion&) {
                             throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
                         }
@@ -2465,9 +2475,12 @@ int main(int argc, char** argv) {
             const bool scope_named_reads = managed && argc > first &&
                 std::string_view(argv[first]) == "--scope-named-reads";
             if (scope_named_reads) ++first;
+            const bool reuse_named_reads = managed && argc > first &&
+                std::string_view(argv[first]) == "--reuse-named-reads";
+            if (reuse_named_reads) ++first;
             protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
                                                    MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads, scope_named_reads);
+                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads, scope_named_reads, reuse_named_reads);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

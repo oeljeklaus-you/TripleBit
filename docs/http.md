@@ -1437,12 +1437,29 @@ exceed the admission limit after a quota reset or large restore. In that case
 `remaining` is zero, and existing receipts are retained. Treat authorization
 or endpoint errors as monitoring failures, not as an empty receipt store.
 
+#### Experimental verified constant named graph replay reuse
+
+Add `--dataset-reuse-named-reads` to
+`--dataset --dataset-disk-reads --dataset-scope-named-reads` to retain a
+verified view for eligible queries selecting **one** constant named graph
+and no default triples. Multi-graph joins, protocol selectors, graph
+variables, writes and ineligible queries keep their existing path. The
+flag is off by default and uses the same bounded replay-cache machinery
+as the default graph profile below. If both switches are enabled, a worker
+retains at most one graph; switching graph names cannot reuse another
+graph's data. Missing names yield empty query scope. A pinned read still
+checks the whole catalog version. All base and WAL byte checks, immutable
+prior view protection, cancellation and missing/corrupt component
+refusals remain in force. No change to graph credentials or durability
+is made.
+
 #### Experimental verified default graph replay reuse
 
 Add `--dataset-reuse-default-reads` to the existing
 `--dataset --dataset-disk-reads --dataset-scope-default-reads` profile
 to let each native worker retain at most one already-verified default
 disk view. It is **off by default**, not a general managed graph cache.
+The separate named-graph opt-in can use the same worker cache slot.
 Only queries already eligible for scoped default SELECT/ASK can reuse
 the view. Other queries, explicit graph selectors and writes clear the
 worker cache and use their existing path. Graph-scoped credentials

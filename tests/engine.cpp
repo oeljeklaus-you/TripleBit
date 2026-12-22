@@ -6635,6 +6635,68 @@ void managed_named_scope_version_and_cancel() {
     std::cout << "Named scope preserves version, cancellation, missing graphs and pinned view\n";
 }
 
+void managed_named_cache_append() {
+    using namespace triplebit;
+    using Stage = detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-named-cache";
+    constexpr std::size_t workspace = 1024 * 1024;
+    Dataset data(build("<urn:d> <urn:p> <urn:o> ."));
+    data.add_graph("<urn:a>", build("<urn:a> <urn:p> <urn:one> ."));
+    data.add_graph("<urn:b>", build("<urn:b> <urn:p> <urn:two> ."));
+    DatasetStore::create(path, data);
+    const auto update = [&](std::string statement) {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream in(std::move(statement));
+        tx.apply_sparql(in);
+        tx.commit();
+    };
+    update("INSERT DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:old> } GRAPH <urn:b> { <urn:s> <urn:p> <urn:other> } }");
+    static thread_local unsigned extensions;
+    extensions = 0;
+    struct Reset { ~Reset() { detail::recovery_test_hook = nullptr; } } reset;
+    detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::ManagedDefaultReplaySuffix) ++extensions;
+    };
+    DatasetStore::DefaultReadCache cache;
+    const auto a = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:old> } }");
+    const auto b = parse("ASK { GRAPH <urn:b> { <urn:s> <urn:p> <urn:other> } }");
+    const auto fresh = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
+    const auto missing = parse("ASK { GRAPH <urn:a> { ?s ?p ?o } }");
+    require(DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(a),
+            "initial cached named scope");
+    update("INSERT DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
+    require(DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(fresh)
+            && extensions == 1, "named cache checked suffix replay");
+    {
+        auto [old, version] = DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache);
+        update("DELETE DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
+        require(!DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(fresh)
+                && old.ask(fresh) && extensions == 1, "retained named cache is immutable");
+        require_error<StaleDatasetVersion>([&] {
+            DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache, version);
+        }, "named cache rejects stale version");
+    }
+    auto selected = DatasetStore::open_cached_named_disk_scope(path, "<urn:b>", workspace, cache).first;
+    require(selected.ask(b) && !selected.ask(a), "switching named cache graph isolates scope");
+    require(!DatasetStore::open_cached_named_disk_scope(path, "<urn:missing>", workspace, cache).first.ask(b),
+            "missing named graph is empty");
+    require(DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(a),
+            "named cache exact reacquisition");
+    std::stop_source stop;
+    stop.request_stop();
+    require_error([&] {
+        DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache, {}, stop.get_token());
+    }, "named cache cancellation cannot return an old result");
+    update("DROP GRAPH <urn:a>");
+    require(!DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(missing),
+            "drop clears cached graph");
+    update("INSERT DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
+    auto recreated = DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first;
+    require(recreated.ask(fresh) && !recreated.ask(a), "recreated name has distinct data identity");
+    std::cout << "Named cache suffix, switching, retained view, cancellation, stale and drop/recreate verified\n";
+}
+
 void managed_default_cache_cancellation() {
     using triplebit::DatasetStore;
     const TempDirectory temp;
@@ -8162,6 +8224,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
         managed_named_scope_version_and_cancel();
+        managed_named_cache_append();
         managed_default_cache_cancellation();
         managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();

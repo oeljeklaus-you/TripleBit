@@ -745,7 +745,7 @@ public:
         const std::filesystem::path& directory, const std::vector<std::string_view>& named,
         bool include_default, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
-    // Opt-in, single-worker cache for the default disk graph only. Every
+    // Opt-in, single-worker cache for one disk graph (default or named). Every
     // call revalidates the catalog and WAL component bytes under a fresh
     // pin; the retained view owns no catalog reader lock.
     class DefaultReadCache {
@@ -764,6 +764,11 @@ public:
         const std::filesystem::path& directory, std::size_t graph_workspace,
         DefaultReadCache& cache, std::optional<std::string_view> expected_version = {},
         std::stop_token stop = {});
+    // Same bounded cache, for exactly one constant named GRAPH scope.
+    // An absent name returns an empty Dataset; switching names cannot reuse old data.
+    static std::pair<Dataset, std::string> open_cached_named_disk_scope(
+        const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+        DefaultReadCache& cache, std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     // Collect the named sources required by a protocol dataset from one pinned
     // catalog. The resulting Dataset's ordinary default graph is empty; the
     // query supplies the protocol's default-merge and named visibility clauses.
@@ -1267,6 +1272,10 @@ public:
                                             std::size_t graph_workspace = 0);
 
 private:
+    static std::pair<std::optional<Store>, std::string> open_cached_graph_disk(
+        const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+        DefaultReadCache& cache, std::optional<std::string_view> expected_version, std::stop_token stop);
+
     static GraphPage list_graph_page_impl(const std::filesystem::path& directory, std::size_t offset,
         std::size_t limit, std::optional<std::string_view> expected_version,
         std::vector<std::size_t>* wal_segments, std::vector<std::uint64_t>* wal_bytes,

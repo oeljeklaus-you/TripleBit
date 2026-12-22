@@ -999,13 +999,13 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
 
 
-def scoped_constant_named_reads(binary, directory):
+def scoped_constant_named_reads(binary, directory, reuse=False):
     """Eligible constant GRAPH reads open only their selected payload and pin."""
     from triplebit_http import Client, Table
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.server import Endpoint
 
-    db = directory / "constant-named-scope"
+    db = directory / ("constant-named-cache" if reuse else "constant-named-scope")
 
     def cli(*args, input=None):
         return subprocess.check_output([binary, *args], input=input, timeout=20)
@@ -1139,6 +1139,12 @@ def scoped_constant_named_reads(binary, directory):
                 raise AssertionError("invalid named scoping mode started")
         except ValueError as error:
             assert "named graph read scoping requires managed disk reads" in str(error)
+    if reuse:
+        try:
+            with Endpoint(binary, db, dataset_reuse_named_reads=True, **options):
+                raise AssertionError("named reuse started without scoping")
+        except ValueError as error:
+            assert "named read reuse requires" in str(error)
     restricted = AuthPolicy(3, ())
     try:
         with Endpoint(binary, db, dataset_scope_named_reads=True,
@@ -1153,12 +1159,25 @@ def scoped_constant_named_reads(binary, directory):
         else:
             assert left == right, (left, right)
 
-    with serving(binary, db, True, dataset_scope_named_reads=True,
+    with serving(binary, db, True, dataset_scope_named_reads=True, dataset_reuse_named_reads=reuse,
                  dataset_scope_default_reads=True, **options) as url:
         client = Client(url)
         for query, result in base.items():
             same(client.query(query), result)
         assert client.query(joined, named_graph_uris=["urn:target"]).rows == ()
+        if reuse:
+            same(client.query(select), base[select])
+            same(client.query(select), base[select])
+            with withhold(target_wal):
+                expect_error(lambda: client.query(select), 500, "engine_error")
+            same(client.query(select), base[select])
+            original = target_wal.read_bytes()
+            try:
+                target_wal.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+                expect_error(lambda: client.query(select), 500, "engine_error")
+            finally:
+                target_wal.write_bytes(original)
+            same(client.query(select), base[select])
         with withhold(noise_payload, noise_wal):
             for q in (*named_joins, default_join, *counts, count_default):
                 same(client.query(q), base[q])
@@ -1202,7 +1221,7 @@ def scoped_constant_named_reads(binary, directory):
         assert client.query(joined).rows == (("<urn:end>",),) * 3
 
     fixed = json.loads(cli("dataset-list", db, "--json"))["version"]
-    with serving(binary, db, False, dataset_scope_named_reads=True, fixed_catalog_version=fixed,
+    with serving(binary, db, False, dataset_scope_named_reads=True, dataset_reuse_named_reads=reuse, fixed_catalog_version=fixed,
                  fixed_catalog_readiness=True, **options) as url:
         client = Client(url)
         assert client.query(select).rows == (("<urn:o>",),) * 3
@@ -6975,6 +6994,7 @@ if __name__ == "__main__":
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         scoped_constant_named_reads(args.binary.resolve(), Path(temp))
+        scoped_constant_named_reads(args.binary.resolve(), Path(temp), reuse=True)
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))

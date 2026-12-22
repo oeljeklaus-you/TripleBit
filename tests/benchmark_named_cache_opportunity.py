@@ -41,13 +41,15 @@ def ms(values, pct):
     return round(sorted(values)[math.ceil(len(values)*pct/100) - 1]/1e6, 3)
 
 
-def run(binary, items, batch, samples, repeats):
+def run(binary, items, batch, samples, repeats, named_cache=False):
     depths = (0, 8, 32, 64)
     profiles = {
         "default_scoped": ["--scope-default-reads"],
         "default_cached": ["--scope-default-reads", "--reuse-default-reads"],
         "named_scoped": ["--scope-named-reads"],
     }
+    if named_cache:
+        profiles["named_cached"] = ["--scope-named-reads", "--reuse-named-reads"]
     with tempfile.TemporaryDirectory(prefix="tb-cache-diagnostic-") as tmp:
         root = Path(tmp)
         live = root / "live"
@@ -104,7 +106,7 @@ def run(binary, items, batch, samples, repeats):
                         for i in range(samples + 12):
                             idx = i * 997 % items
                             where = f"<urn:mix:point:{idx}> {VALUE} ?v . <urn:mix:toggle:0> {VALUE} ?epoch"
-                            if profile == "named_scoped":
+                            if profile.startswith("named_"):
                                 where = f"GRAPH {HOT} {{ {where} }}"
                             result, elapsed = call(worker, f"SELECT ?v ?epoch {{ {where} }}")
                             assert result == f"?v\t?epoch\n<urn:mix:value:{idx}>\t<urn:mix:epoch:a>\n".encode(), result
@@ -138,7 +140,8 @@ if __name__ == "__main__":
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--samples", type=int, default=120)
     parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--named-cache", action="store_true")
     args = parser.parse_args()
     if args.items < 1 or args.batch < 1 or args.samples < 100 or args.repeats < 2:
         parser.error("positive fixture and at least 100 samples, 2 repeats")
-    run(args.binary.resolve(), args.items, args.batch, args.samples, args.repeats)
+    run(args.binary.resolve(), args.items, args.batch, args.samples, args.repeats, args.named_cache)
