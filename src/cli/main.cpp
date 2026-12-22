@@ -55,6 +55,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-write-receipt-segment-verify <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
         << "  triplebit dataset-write-receipt-rotate <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
         << "  triplebit dataset-write-receipt-segment-status <dataset-dir>\n"
+        << "  triplebit dataset-write-receipt-segments-compact <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-archive-preflight <dataset-dir> <backup-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
@@ -2594,6 +2595,19 @@ int main(int argc, char** argv) {
                 json_string(std::cout, id);
             }
             std::cout << "]}\n";
+        } else if (command == "dataset-write-receipt-segments-compact") {
+            if (argc != 5 || std::string_view(argv[3]) != "--expect-version")
+                throw std::invalid_argument("expected dataset-write-receipt-segments-compact <dataset-dir> --expect-version <token>");
+            const auto result = triplebit::DatasetStore::compact_write_receipt_segments(argv[2], argv[4]);
+            std::cout << "{\"status\":";
+            json_string(std::cout, result.previous_version == result.usage.version ? "unchanged" : "committed");
+            std::cout << ",\"previous_version\":";
+            json_string(std::cout, result.previous_version);
+            std::cout << ",\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, result.usage);
+            std::cout << ",\"segments_before\":" << result.segments_before
+                      << ",\"segments_after\":" << result.segments_after
+                      << ",\"merged_receipts\":" << result.merged_receipts << "}\n";
         } else if (command == "dataset-write-receipt-archive-preflight") {
             if (argc != 8 || std::string_view(argv[4]) != "--expect-version" ||
                              std::string_view(argv[6]) != "--expect-archive-id")

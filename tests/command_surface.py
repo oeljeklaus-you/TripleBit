@@ -1615,6 +1615,11 @@ def checked(binary, root):
     assert json.loads(run("dataset-write-receipt", "full-receipt-live", format(4095,"032x")))["status"] == "committed"
     assert not run(*rotate, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live")) == status
+    compact = ("dataset-write-receipt-segments-compact", "full-receipt-live", "--expect-version")
+    assert not run(*compact, full_version["version"], code=4, error="compaction version is stale")
+    unchanged = json.loads(run(*compact, rotated["receipt_usage"]["version"]))
+    assert unchanged["status"] == "unchanged" and unchanged["segments_before"] == unchanged["segments_after"] == 1
+    assert unchanged["merged_receipts"] == 0 and unchanged["receipt_usage"] == rotated["receipt_usage"]
 
     run("dataset-create", "append-surface")
     run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")

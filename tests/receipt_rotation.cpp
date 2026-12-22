@@ -166,6 +166,83 @@ void verify_limit(const fs::path& root) {
     for(unsigned n=1;n<=65;++n)
         require(DatasetStore::recorded_write(live,id(n)).has_value(),"capacity lost a historical receipt");
     std::cout<<"64 cold generations retained; 65th rotation refused without losing the active receipt\n";
+    auto status=DatasetStore::write_receipt_segment_status(live);
+    const auto compacted=DatasetStore::compact_write_receipt_segments(live,status.usage.version);
+    require(compacted.segments_before==64 && compacted.segments_after==1 &&
+            compacted.merged_receipts==64 && compacted.usage.used==1,"capacity compaction");
+    auto resumed=prepare(root,live,"post-compaction");
+    require(rotate(live,resumed).cold_segments==2,"rotation did not resume");
+    for(unsigned n=1;n<=65;++n)
+        require(DatasetStore::recorded_write(live,id(n)).has_value(),"compaction/rotation lost historical receipt");
+    std::cout<<"64-to-1 consolidation released segment slots; next rotation preserved all 65 receipts\n";
+}
+
+void compact_crashes(const fs::path& root) {
+    auto live=root/"compact-live";
+    DatasetStore::create(live,Dataset{Store{}});
+    DatasetStore::enable_fenced_receipts(live,DatasetStore::committed_version(live));
+    const std::string text="INSERT DATA { <urn:compact> <urn:p> <urn:o> }",digest(64,'a');
+    std::vector<DatasetStore::RecordedWrite> known;
+    for(unsigned n=1;n<=3;++n) {
+        known.push_back(write(live,std::string(32,'a'+n),digest,text,DatasetStore::committed_version(live)));
+        if(n<3) rotate(live,prepare(root,live,"compact-"+std::to_string(n)));
+    }
+    auto original=DatasetStore::write_receipt_segment_status(live);
+    auto launch=[&](RecoveryStage stage) {
+        auto child=::fork();
+        require(child>=0,"fork compaction");
+        if(child==0) {
+            target=stage;
+            detail::recovery_test_hook=stop_at;
+            try { DatasetStore::compact_write_receipt_segments(live,original.usage.version); ::_exit(12); }
+            catch(const StaleDatasetVersion&) { ::_exit(0); }
+            catch(...) { ::_exit(13); }
+        }
+        int answer=0;
+        require(::waitpid(child,&answer,WUNTRACED)==child && WIFSTOPPED(answer),"compaction boundary not witnessed");
+        return child;
+    };
+    auto child=launch(RecoveryStage::DatasetReceiptCompactionStaged);
+    try {
+        known.push_back(write(live,std::string(32,'e'),digest,text,original.usage.version));
+    } catch(...) { ::kill(child,SIGKILL);int code;::waitpid(child,&code,0);throw; }
+    int answer=0;
+    require(::kill(child,SIGCONT)==0 && ::waitpid(child,&answer,0)==child &&
+            WIFEXITED(answer) && WEXITSTATUS(answer)==0,"compaction stale race");
+    original=DatasetStore::write_receipt_segment_status(live);
+    require(original.segment_ids.size()==2 && original.usage.used==2,"racing recorded write lost");
+    for(auto stage : {RecoveryStage::DatasetReceiptCompactionStaged,RecoveryStage::DatasetBeforePublish,
+                      RecoveryStage::DatasetPublished}) {
+        child=launch(stage);
+        require(::kill(child,SIGKILL)==0 && ::waitpid(child,&answer,0)==child &&
+                WIFSIGNALED(answer) && WTERMSIG(answer)==SIGKILL,"compaction crash");
+        auto status=DatasetStore::write_receipt_segment_status(live);
+        const bool after=stage==RecoveryStage::DatasetPublished;
+        require(status.usage.used==2 && status.segment_ids.size()==(after?1:2) &&
+                (status.usage.version!=original.usage.version)==after,"compaction crash catalog outcome");
+    }
+    auto compacted=DatasetStore::write_receipt_segment_status(live);
+    auto unchanged=DatasetStore::compact_write_receipt_segments(live,compacted.usage.version);
+    require(unchanged.previous_version==unchanged.usage.version && unchanged.merged_receipts==0 &&
+            unchanged.segments_before==1 && unchanged.segments_after==1,"no-op compaction mutated");
+    bool stale=false;
+    try { DatasetStore::compact_write_receipt_segments(live,original.usage.version); }
+    catch(const StaleDatasetVersion&) { stale=true; }
+    require(stale,"old compaction token accepted");
+    auto backup=root/"compact-portable", restored=root/"compact-restored";
+    DatasetStore::vacuum(live);
+    DatasetStore::backup(live,backup);
+    DatasetStore::restore(backup,restored);
+    fs::remove_all(live);fs::remove_all(backup);
+    for(unsigned n=0;n<known.size();++n) {
+        const auto key=std::string(32,'b'+n);
+        auto old=DatasetStore::recorded_write(restored,key);
+        require(old && old->committed_version==known[n].committed_version &&
+                old->digest==known[n].digest && old->previous_version==known[n].previous_version &&
+                old->changes.inserted==known[n].changes.inserted,"compacted portable receipt differs");
+    }
+    require(exists(restored,"ASK { <urn:compact> <urn:p> <urn:o> }"),"compacted restored RDF differs");
+    std::cout<<"Compaction: three SIGKILL boundaries, concurrent recorded write, exact replay bindings, no-op and portable restore passed\n";
 }
 
 int main() try {
@@ -228,6 +305,7 @@ int main() try {
     require(refused && !DatasetStore::recorded_write(historical,std::string(32,'b')),"historical restoration admitted later request");
     std::cout<<"3 real SIGKILL boundaries, one witnessed concurrent write, replaced root refused, cold replay, two generations, portable and historical restore passed\n";
     verify_limit(scratch.root);
+    compact_crashes(scratch.root);
     return 0;
 } catch(const std::exception& failure) {
     std::cerr<<failure.what()<<'\n';return 1;

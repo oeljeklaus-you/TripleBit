@@ -4162,6 +4162,118 @@ DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_stat
     return {{head.id, head.receipt_count(), head.receipt_limit}, head.cold_segments};
 }
 
+DatasetStore::WriteReceiptSegmentCompaction DatasetStore::compact_write_receipt_segments(
+    const std::filesystem::path& directory, std::string_view expected_version, std::stop_token stop) {
+    namespace cold = detail::receipt_archive;
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::Descriptor root_fd(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW),
+                                     "pin receipt compaction directory");
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto initial = detail::read_pinned_dataset(root, reader, stop);
+    if (initial.id != expected_version) throw StaleDatasetVersion("receipt compaction version is stale");
+    if (!initial.require_fenced_receipts || !initial.vacuumable || !reader.present())
+        throw std::runtime_error("receipt compaction requires protected live catalog");
+    detail::verify_all_receipts(root, initial, stop);
+
+    // Smallest-first deterministic packing: each new segment is bounded by
+    // the same 4096-row format. Full segments remain unchanged. No global
+    // unbounded receipt vector is needed, even when all 64 segments are full.
+    struct Source { std::string id; std::size_t count; };
+    struct Group {
+        std::vector<Source> sources;
+        std::size_t count = 0;
+        std::string output;
+    };
+    std::vector<Source> sorted;
+    for (const auto& digest : initial.cold_segments) {
+        detail::check_read_stop(stop);
+        sorted.push_back({digest, cold::read_manifest(root, digest).count});
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const Source& lhs, const Source& rhs) {
+        return std::tie(lhs.count, lhs.id) < std::tie(rhs.count, rhs.id);
+    });
+    std::vector<Group> groups;
+    for (auto& source : sorted) {
+        if (groups.empty() || groups.back().count + source.count > cold::max_entries) groups.emplace_back();
+        auto& group = groups.back();
+        group.count += source.count;
+        group.sources.push_back(std::move(source));
+    }
+    const auto before = initial.cold_segments.size();
+    const bool changed = groups.size() < before;
+    const auto read_rows = [&](const Group& group) {
+        std::vector<detail::receipt_page::Entry> rows;
+        rows.reserve(group.count);
+        for (const auto& source : group.sources) {
+            detail::check_read_stop(stop);
+            const auto manifest = cold::read_manifest(root, source.id);
+            if (manifest.count != source.count) detail::invalid("changed cold receipt source count");
+            for (const auto& ref : manifest.pages) {
+                detail::check_read_stop(stop);
+                for (auto& row : cold::read_leaf(root, ref)) rows.push_back(std::move(row));
+            }
+        }
+        if (rows.size() != group.count) detail::invalid("incomplete receipt compaction group");
+        std::sort(rows.begin(), rows.end(), [](const auto& lhs, const auto& rhs) { return lhs.id < rhs.id; });
+        for (std::size_t i = 1; i < rows.size(); ++i)
+            if (rows[i-1].id == rows[i].id) detail::invalid("duplicate cold receipt in compaction group");
+        return rows;
+    };
+    std::size_t merged = 0;
+    if (changed) {
+        for (auto& group : groups) {
+            if (group.sources.size() == 1) {
+                group.output = group.sources.front().id; continue;
+            }
+            auto rows = read_rows(group);
+            group.output = cold::stage(root, initial.id, rows, stop);
+            cold::verify_exact(root, group.output, initial.id, rows, stop);
+            merged += rows.size();
+        }
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetReceiptCompactionStaged);
+    }
+
+    // A competing writer can publish while groups are staged; these immutable
+    // files are inert until HEAD references them. Never edit or remove old files.
+    detail::check_read_stop(stop);
+    const auto path = root / "HEAD";
+    const detail::SnapshotWriterLock lock(path);
+    struct stat original_root {}, locked_root {};
+    if (::fstat(root_fd.get(), &original_root) != 0 ||
+        ::fstat(lock.parent_fd(), &locked_root) != 0) detail::io_error("stat receipt compaction directory");
+    if (original_root.st_dev != locked_root.st_dev || original_root.st_ino != locked_root.st_ino)
+        throw std::runtime_error("receipt compaction directory was replaced");
+    auto current = detail::read_pinned_dataset(root, reader, stop);
+    if (current.id != expected_version) throw StaleDatasetVersion("receipt compaction version is stale");
+    if (current.cold_segments != initial.cold_segments || current.receipt_count() != initial.receipt_count())
+        detail::invalid("receipt compaction source catalog mismatch");
+    detail::verify_all_receipts(root, current, stop);
+    if (!changed)
+        return {current.id, {current.id, current.receipt_count(), current.receipt_limit}, before, before, 0};
+
+    std::vector<std::string> replacements;
+    replacements.reserve(groups.size());
+    for (const auto& group : groups) {
+        detail::check_read_stop(stop);
+        if (group.sources.size() > 1) {
+            const auto rows = read_rows(group);
+            cold::verify_exact(root, group.output, current.id, rows, stop);
+        }
+        replacements.push_back(group.output);
+    }
+    current.cold_segments = std::move(replacements);
+    detail::verify_all_receipts(root, current, stop);
+    const auto previous = current.id;
+    current.id = detail::dataset_id();
+    WriteReceiptSegmentCompaction result{previous,
+        {current.id, current.receipt_count(), current.receipt_limit}, before, current.cold_segments.size(), merged};
+    detail::check_read_stop(stop);
+    detail::publish_dataset_head(path, current, lock.parent_fd());
+    return result;
+}
+
 DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(
     const std::filesystem::path& directory, std::size_t limit) {
     detail::checked_receipt_limit(limit);

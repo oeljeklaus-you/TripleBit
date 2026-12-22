@@ -278,6 +278,18 @@ def real_rotation(binary, launcher, root, bounded):
                 client.update_recorded_at(query,request_id=rid,expected_version=ver)
             assert rdf(live)==prior_rdf and client.write_receipt_usage().version==commit["receipt_usage"]["version"]
             shutil.rmtree(candidate)
+        before=version(live)
+        consolidated=obj("dataset-write-receipt-segments-compact",live,"--expect-version",before)
+        assert consolidated["status"]=="committed" and consolidated["segments_before"]==2
+        assert consolidated["segments_after"]==1 and consolidated["merged_receipts"]==4
+        assert consolidated["receipt_usage"]["used"]==0
+        segments=status(live)["segment_ids"]
+        assert len(segments)==1
+        cli("dataset-write-receipt-segments-compact",live,"--expect-version",before,wanted=4)
+        for rid,(query,ver,receipt) in known.items():
+            assert client.write_receipt(rid)==receipt
+            client.update_recorded_at(query,request_id=rid,expected_version=ver)
+        assert version(live)==consolidated["receipt_usage"]["version"]
     latest = rdf(live)
     cli("dataset-vacuum",live)
     portable, restored = root/"portable", root/"restored"
@@ -312,7 +324,7 @@ def real_rotation(binary, launcher, root, bounded):
             assert err.status==409 and err.code=="stale_write_catalog"
         else:
             raise AssertionError("historical restore admitted later request")
-    print(f"bounded={bounded}: two actual rotations while serving; four real receipts retained; stale/replay/corruption/historical restore validated")
+    print(f"bounded={bounded}: two actual rotations and 2-to-1 compaction while serving; four real receipts retained; stale/replay/corruption/historical restore validated")
 
 
 if __name__ == "__main__":

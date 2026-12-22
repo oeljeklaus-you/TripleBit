@@ -653,6 +653,17 @@ public:
     // to find the binding after a lost rotation response.
     static WriteReceiptSegmentStatus write_receipt_segment_status(
         const std::filesystem::path& directory, std::stop_token stop = {});
+    struct WriteReceiptSegmentCompaction {
+        std::string previous_version;
+        WriteReceiptUsage usage;
+        std::size_t segments_before, segments_after, merged_receipts;
+    };
+    // Merge bounded immutable cold segments without removing or changing any
+    // receipt. Exact version, durable replacement references, active quota
+    // untouched; obsolete files remain available to pinned readers.
+    static WriteReceiptSegmentCompaction compact_write_receipt_segments(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        std::stop_token stop = {});
     // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
     // Restore uses the default policy; a larger quota must be selected again explicitly.
     static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);

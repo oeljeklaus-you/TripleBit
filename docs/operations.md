@@ -622,6 +622,26 @@ no segment eviction, no deletion of cold files. Never manually edit catalogs.
 The installed CLI and wheel tests include both synthetic malformed-format
 fixtures and real HTTP writes rotated through the public command.
 
+Small cold generations increase lookup cost because every referenced manifest
+is verified even when the requested ID is absent. An explicit compaction
+operation combines compatible generations (up to 4,096 records per segment):
+
+```sh
+triplebit dataset-write-receipt-segments-compact data --expect-version TOKEN
+```
+
+It checks all old components and disjoint IDs, packs smallest groups first,
+reproduces verified immutable segments, then rechecks the exact pinned catalog
+and row equality under the publication lock before replacing its references.
+Every receipt's digest, original versions and counts survive; the active
+receipt count and quota remain unchanged. When no group fits, the command
+returns `unchanged` without publishing another version. Old files are not
+deleted (including unreferenced failed-stage files); this feature reduces
+manifest lookups and frees segment slots, not disk bytes. Refresh the backup
+after compaction before another rotation: preflight intentionally requires
+the current cold identities, even if an older backup is independently valid.
+As with rotation, inspect status after an uncertain publication response.
+
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
 separately.
 
