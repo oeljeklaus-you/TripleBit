@@ -571,12 +571,34 @@ std::uint64_t Graph::disk_base_predicate_rows(Id predicate) const {
 
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
                               std::optional<std::uint64_t> base_predicate_rows) const {
+    return estimate(subject, predicate, object, base_predicate_rows, nullptr);
+}
+
+std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
+                              std::optional<std::uint64_t> base_predicate_rows,
+                              DegreeCache* degrees) const {
     if (disk_) {
+        const auto degree = [&](bool incoming, Id endpoint) {
+            if (!degrees) return disk_->degree(incoming, endpoint, predicate);
+            if (degrees->owner != this) {
+                *degrees = DegreeCache{};
+                degrees->owner = this;
+            }
+            auto& entries = degrees->direction[incoming ? 1 : 0];
+            // Mix both exact ID keys before selecting a slot, not the result.
+            const auto hash = (std::uint64_t{endpoint} * 0x9e3779b1ULL) ^
+                (std::uint64_t{predicate} * 0x85ebca77ULL);
+            auto& entry = entries[(hash ^ (hash >> 16)) % entries.size()];
+            if (entry.endpoint == endpoint && entry.predicate == predicate) return entry.rows;
+            const auto rows = disk_->degree(incoming, endpoint, predicate);
+            entry = {endpoint, predicate, rows};
+            return rows;
+        };
         auto count = predicate != 0
             ? (base_predicate_rows ? *base_predicate_rows : disk_base_predicate_rows(predicate))
             : disk_->triples;
-        if (subject != 0 && predicate != 0) count = std::min(count, disk_->degree(false, subject, predicate));
-        if (object != 0 && predicate != 0) count = std::min(count, disk_->degree(true, object, predicate));
+        if (subject != 0 && predicate != 0) count = std::min(count, degree(false, subject));
+        if (object != 0 && predicate != 0) count = std::min(count, degree(true, object));
         if (predicate == 0 && subject != 0) {
             const auto [first, last] = disk_->postings(false, subject);
             if (first == last) count = 0;

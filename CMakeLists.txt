@@ -130,6 +130,9 @@ if(BUILD_TESTING)
         add_test(NAME partial_group_counts
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/partial_group_counts.py"
                          "$<TARGET_FILE:triplebit>")
+        add_test(NAME managed_join_degree_cache
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_join_degree_cache.py"
+                         "$<TARGET_FILE:triplebit>")
         add_test(NAME local_recovery_report_json
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_read_handoff_report.py"
                          "$<TARGET_FILE:triplebit>")

@@ -46,6 +46,21 @@ public:
     // predicate, not a WAL-adjusted estimate. Valid only for this graph view.
     std::uint64_t estimate(Id subject, Id predicate, Id object,
                            std::optional<std::uint64_t> base_predicate_rows = {}) const;
+    // The base degree index belongs to a pinned immutable disk view.
+    // A join can reuse exact endpoint/predicate probes across branches;
+    // neither the WAL adjustment nor the final estimate is cached.
+    struct DegreeCache {
+        struct Entry {
+            Id endpoint = 0, predicate = 0;
+            std::uint64_t rows = 0;
+        };
+        const Graph* owner = nullptr;
+        std::array<std::array<Entry, 64>, 2> direction{};
+    };
+    static_assert(sizeof(DegreeCache) <= 4096);
+    std::uint64_t estimate(Id subject, Id predicate, Id object,
+                           std::optional<std::uint64_t> base_predicate_rows,
+                           DegreeCache* degrees) const;
     std::uint64_t disk_base_predicate_rows(Id predicate) const;
     struct EndpointStats {
         Id distinct = 0;

@@ -124,7 +124,8 @@ struct Candidate {
 Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patterns,
                          const std::vector<bool>& chosen, const std::vector<Id>& bindings,
                          const std::vector<std::vector<Triple>>* groups,
-                         std::span<std::optional<std::uint64_t>> base_predicate_rows = {}) {
+                         std::span<std::optional<std::uint64_t>> base_predicate_rows = {},
+                         Graph::DegreeCache* degrees = nullptr) {
     Candidate candidate{patterns.size()};
     auto best = std::numeric_limits<std::uint64_t>::max();
     unsigned best_bound = 0;
@@ -143,7 +144,7 @@ Candidate choose_pattern(const Graph& storage, const std::vector<Pattern>& patte
         } else if (!base_predicate_rows.empty()) {
             auto& base = base_predicate_rows[i];
             if (!base) base = storage.disk_base_predicate_rows(values[1]);
-            count = storage.estimate(values[0], values[1], values[2], base);
+            count = storage.estimate(values[0], values[1], values[2], base, degrees);
         } else {
             count = estimate(storage, values);
         }
@@ -343,13 +344,15 @@ public:
           stats_(stats), probe_(probe), chosen_(patterns.size()), frames_(patterns.size()) {
         // Fixed predicate counts belong to the pinned base snapshot, so the
         // planner can use the same count for every binding in this join.
-        // Subject/object degrees and the WAL adjustment are still estimated
-        // on every branch. Bound the auxiliary state; no cache crosses joins.
-        if (storage.on_disk() && patterns.size() >= 3 && patterns.size() <= 32 &&
+        // Cache exact base degree lookups within this immutable join.
+        // The WAL adjustment and final estimate are still computed on each
+        // branch. Bound the auxiliary state; no cache crosses joins.
+        if (storage.on_disk() && patterns.size() >= 2 && patterns.size() <= 32 &&
             std::all_of(patterns.begin(), patterns.end(), [](const Pattern& pattern) {
                 return !pattern[1].variable && pattern[1].constant != 0;
             })) {
             base_predicate_rows_.resize(patterns.size());
+            degrees_.emplace();
         }
     }
 
@@ -415,7 +418,8 @@ private:
     bool start(Frame& frame, const Groups* groups, std::optional<std::size_t> first = {}) {
         const auto [index, values] = first
             ? Candidate{*first, constants(patterns_[*first])}
-            : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_);
+            : choose_pattern(storage_, patterns_, chosen_, bindings, groups, base_predicate_rows_,
+                             degrees_ ? &*degrees_ : nullptr);
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
@@ -464,6 +468,7 @@ private:
     std::vector<bool> chosen_;
     std::vector<Frame> frames_;
     std::vector<std::optional<std::uint64_t>> base_predicate_rows_;
+    std::optional<Graph::DegreeCache> degrees_;
 };
 
 constexpr std::size_t join_seed_batch = 32;
