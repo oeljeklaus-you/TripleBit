@@ -4490,6 +4490,26 @@ def health_one_graph(binary, root):
         assert not call("dataset-health", *flags, code=1).stdout
     original = files()
 
+    assert json.loads(call(*args, "--timeout-ms", "10000").stdout) == ready(head, iri, 1)
+    assert json.loads(call("dataset-health", "--timeout-ms", "10000").stdout) == {**full, "version": head}
+    assert json.loads(call("dataset-health", "--expect-version", head, "--timeout-ms", "10000").stdout) == {
+        **full, "version": head}
+    import fcntl
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for scope, failure in ((("dataset-health", "--expect-version", head),
+                                {"status": "not_ready", "check": "metadata"}), (args, not_ready(iri))):
+            timed_out = call(*scope, "--timeout-ms", "100", code=1)
+            assert json.loads(timed_out.stdout) == {**failure, "reason": "timeout"}
+            assert "dataset health timed out" in timed_out.stderr
+            assert files() == original
+    for scope in (("dataset-health",), args):
+        for flags in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "bad"),
+                      ("--timeout-ms", "100", "--timeout-ms", "100")):
+            assert not call(*scope, *flags, code=1).stdout
+    assert files() == original
+    assert json.loads(call(*args, "--timeout-ms", "10000").stdout) == ready(head, iri, 1)
+
     # A different graph cannot block the selected probe.
     hidden = default_wal.with_suffix(".held")
     default_wal.rename(hidden)
@@ -4534,7 +4554,7 @@ def health_one_graph(binary, root):
     try:
         stale = call(*args, code=4)
         assert not stale.stdout and "choose a current version for graph health" in stale.stderr
-        whole_stale = call("dataset-health", "--expect-version", head, code=4)
+        whole_stale = call("dataset-health", "--expect-version", head, "--timeout-ms", "10000", code=4)
         assert not whole_stale.stdout and "choose a current version for dataset health" in whole_stale.stderr
         assert json.loads(call("dataset-health", "--graph", name, "--expect-version", updated,
                                code=1).stdout) == not_ready(iri)

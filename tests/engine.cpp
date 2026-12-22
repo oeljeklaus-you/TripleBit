@@ -6841,6 +6841,59 @@ void managed_read_cancels_inside_one_wal_batch() {
             "cancelled WAL replay leaves durable changes and subsequent reads intact");
 }
 
+void dataset_metadata_health_cancellation() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "health";
+    DatasetStore::create(path, triplebit::Dataset(triplebit::Store{}));
+    for (unsigned i = 0; i < 3; ++i) {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream insert("INSERT DATA { <urn:s:" + std::to_string(i) + "> <urn:p> <urn:o> }");
+        tx.apply_sparql(insert);
+        tx.commit();
+    }
+    const auto before = read(path / "HEAD");
+    const auto version = DatasetStore::committed_version(path);
+    static std::stop_source* cancellation;
+    static unsigned headers;
+    struct Reset {
+        ~Reset() { triplebit::detail::recovery_test_hook = nullptr; }
+    } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DatasetHealthWalHeader && ++headers == 2 && cancellation)
+            cancellation->request_stop();
+    };
+    for (bool scoped : {false, true}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        headers = 0;
+        try {
+            if (scoped) (void)DatasetStore::health_graph(path, "", version, stop.get_token());
+            else (void)DatasetStore::health_versioned(path, version, stop.get_token());
+            require(false, "cancelled metadata health must not return ready");
+        } catch (const std::runtime_error& error) {
+            require(headers == 2 && std::string_view(error.what()) == "query cancelled",
+                    "health checks cancellation after a WAL header");
+        }
+        headers = 0;
+        require_error([&] {
+            if (scoped) (void)DatasetStore::health_graph(path, "", version, stop.get_token());
+            else (void)DatasetStore::health_versioned(path, version, stop.get_token());
+        }, "pre-cancelled health");
+        require(headers == 0, "pre-cancelled health opens no WAL header");
+        cancellation = nullptr;
+    }
+    headers = 0;
+    const auto whole = DatasetStore::health_versioned(path, version, {});
+    require(whole.version == version && whole.counts.wal_segments == 3 && headers == 3,
+            "health retry reports exact catalog and all WAL headers");
+    headers = 0;
+    const auto graph = DatasetStore::health_graph(path, "", version, {});
+    require(graph.version == version && graph.wal_segments == 3 && headers == 3 &&
+            read(path / "HEAD") == before, "scoped health retry leaves catalog unchanged");
+}
+
 void cancelled_dataset_copy_never_publishes_partial_destination() {
     using triplebit::DatasetStore;
     using Phase = DatasetStore::DatasetCopyProgress::Phase;
@@ -7952,6 +8005,7 @@ int main(int argc, char** argv) {
         managed_default_cache_cancellation();
         managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();
+        dataset_metadata_health_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
         graph_analysis_yields_to_concurrent_publication();

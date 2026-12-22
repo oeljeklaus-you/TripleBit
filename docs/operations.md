@@ -249,6 +249,12 @@ catalog token, or pass `--expect-version TOKEN` to check a reviewed
 generation. A stale token exits 4 with no JSON before component checks.
 A metadata failure still returns `not_ready`, without a success token.
 The unversioned JSON used by the ordinary service remains unchanged.
+Append `--timeout-ms N` (positive milliseconds) to either scope to bound
+the cooperative metadata probe, including reader-lock waits and WAL header
+checks. Timeout exits 1 with `not_ready` and `reason: "timeout"`, without
+a success token; it does not establish corruption. A successful catalog
+probe using this option reports the exact catalog version. A stale version
+still exits 4 without a receipt.
 
 For a targeted diagnostic, use `dataset-health data/managed --graph DEFAULT`
 or `--graph '<urn:graph>'`. It verifies the selected graph's file identity,

@@ -41,7 +41,7 @@ void usage(std::ostream& out) {
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
-        << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
+        << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
@@ -2533,46 +2533,64 @@ int main(int argc, char** argv) {
             } else {
                 print_shortest_path(triplebit::DatasetStore::open(argv[2]).shortest_path(argv[3], argv[4], options));
             }
-        } else if (command == "dataset-health" && argc >= 3 &&
-                   (argc == 3 || std::string_view(argv[3]) != "--graph")) {
-            const bool versioned = argc > 3;
-            const auto expected = versioned ? catalog_receipt_options(argc, argv, 3) : std::nullopt;
-            triplebit::DatasetStore::VersionedHealth result;
-            try {
-                result = triplebit::DatasetStore::health_versioned(argv[2], expected);
-            } catch (const triplebit::StaleDatasetVersion&) {
-                throw;  // A stale token gets no readiness receipt.
-            } catch (const std::exception&) {
-                std::cout << "{\"status\":\"not_ready\",\"check\":\"metadata\"}\n";
-                throw;
+        } else if (command == "dataset-health" && argc >= 3) {
+            std::chrono::milliseconds timeout{};
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
             }
-            const auto& health = result.counts;
-            std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
-                      << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments;
-            if (versioned) {
-                std::cout << ",\"version\":";
-                json_string(std::cout, result.version);
-            }
-            std::cout << "}\n";
-        } else if (command == "dataset-health" && argc > 3) {
-            const auto [name, expected] = graph_maintenance_scope(argc, argv);
-            try {
-                const auto [version, graph, wal] = triplebit::DatasetStore::health_graph(argv[2], name, expected);
-                std::ostringstream result;
-                result << "{\"status\":\"ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"version\":";
-                json_string(result, version);
-                result << ",\"graph\":";
-                json_graph_name(result, graph);
-                result << ",\"wal_segments\":" << wal;
-                std::cout << result.str() << "}\n";
-            } catch (const triplebit::StaleDatasetVersion&) {
-                throw; // Exit 4 without output, as with other pinned graph diagnostics.
-            } catch (const std::exception&) {
-                std::ostringstream result;
-                result << "{\"status\":\"not_ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"graph\":";
-                json_graph_name(result, name);
-                std::cout << result.str() << "}\n";
-                throw;
+            if (limit == 3 || std::string_view(argv[3]) != "--graph") {
+                const bool versioned = argc > 3;
+                const auto expected = limit > 3 ? catalog_receipt_options(limit, argv, 3) : std::nullopt;
+                triplebit::DatasetStore::VersionedHealth result;
+                try {
+                    with_deadline(timeout, [&](std::stop_token stop) {
+                        result = triplebit::DatasetStore::health_versioned(argv[2], expected, stop);
+                    }, "dataset health timed out");
+                } catch (const triplebit::StaleDatasetVersion&) {
+                    throw;  // A stale token gets no readiness receipt.
+                } catch (const std::exception& error) {
+                    std::cout << "{\"status\":\"not_ready\",\"check\":\"metadata\"";
+                    if (timeout.count() && std::string_view(error.what()) == "dataset health timed out")
+                        std::cout << ",\"reason\":\"timeout\"";
+                    std::cout << "}\n";
+                    throw;
+                }
+                const auto& health = result.counts;
+                std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
+                          << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments;
+                if (versioned) {
+                    std::cout << ",\"version\":";
+                    json_string(std::cout, result.version);
+                }
+                std::cout << "}\n";
+            } else {
+                const auto [name, expected] = graph_maintenance_scope(limit, argv);
+                try {
+                    triplebit::DatasetStore::GraphHealth report;
+                    with_deadline(timeout, [&](std::stop_token stop) {
+                        report = triplebit::DatasetStore::health_graph(argv[2], name, expected, stop);
+                    }, "dataset health timed out");
+                    const auto& [version, graph, wal] = report;
+                    std::ostringstream result;
+                    result << "{\"status\":\"ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"version\":";
+                    json_string(result, version);
+                    result << ",\"graph\":";
+                    json_graph_name(result, graph);
+                    result << ",\"wal_segments\":" << wal;
+                    std::cout << result.str() << "}\n";
+                } catch (const triplebit::StaleDatasetVersion&) {
+                    throw; // Exit 4 without output, as with other pinned graph diagnostics.
+                } catch (const std::exception& error) {
+                    std::ostringstream result;
+                    result << "{\"status\":\"not_ready\",\"check\":\"metadata\",\"scope\":\"single_graph\",\"graph\":";
+                    json_graph_name(result, name);
+                    if (timeout.count() && std::string_view(error.what()) == "dataset health timed out")
+                        result << ",\"reason\":\"timeout\"";
+                    std::cout << result.str() << "}\n";
+                    throw;
+                }
             }
         } else if (command == "dataset-info" && argc >= 3) {
             std::chrono::milliseconds timeout{};

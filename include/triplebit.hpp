@@ -861,6 +861,8 @@ public:
     // An already stale token fails before opening component metadata.
     static VersionedHealth health_versioned(const std::filesystem::path& directory,
                                              std::optional<std::string_view> expected_version = {});
+    static VersionedHealth health_versioned(const std::filesystem::path& directory,
+                                             std::optional<std::string_view> expected_version, std::stop_token stop);
     struct GraphHealth {
         std::string version, name;  // Empty name is the default graph.
         std::size_t wal_segments;
@@ -869,6 +871,8 @@ public:
     // Stale expected versions are rejected before opening the selected graph.
     static GraphHealth health_graph(const std::filesystem::path& directory, std::string_view graph,
                                     std::optional<std::string_view> expected_version = {});
+    static GraphHealth health_graph(const std::filesystem::path& directory, std::string_view graph,
+                                    std::optional<std::string_view> expected_version, std::stop_token stop);
     // Update optional planner statistics for each committed graph. Returns
     // the sum of per-graph predicate counts; does not publish a new catalog.
     static std::size_t analyze(const std::filesystem::path& directory);

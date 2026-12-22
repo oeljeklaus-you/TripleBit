@@ -3719,15 +3719,20 @@ std::filesystem::path dataset_base(const std::filesystem::path& root, const Data
     return base;
 }
 
-void check_dataset_graph_metadata(const std::filesystem::path& root, const DatasetGraph& entry) {
+void check_dataset_graph_metadata(const std::filesystem::path& root, const DatasetGraph& entry, std::stop_token stop) {
+    check_read_stop(stop);
     if (entry.identity.backup()) invalid("unexpected backup snapshot in managed dataset");
     Snapshot::open_disk_layout(dataset_base(root, entry));
+    check_read_stop(stop);
     const Journal journal{root, identity_generation(entry.identity), entry.identity, {}};
     std::uint64_t sequence = 0;
     for (const auto& segment : entry.segments) {
+        check_read_stop(stop);
         auto [file, size] = open_wal_segment(root / segment);
         Reader input(file.get(), size);
         read_wal_header(input, size, journal, ++sequence);
+        observe_recovery_stage(RecoveryStage::DatasetHealthWalHeader);
+        check_read_stop(stop);
     }
 }
 
@@ -5182,28 +5187,41 @@ DatasetStore::Health DatasetStore::health(const std::filesystem::path& directory
 
 DatasetStore::VersionedHealth DatasetStore::health_versioned(
     const std::filesystem::path& directory, std::optional<std::string_view> expected_version) {
+    return health_versioned(directory, expected_version, {});
+}
+
+DatasetStore::VersionedHealth DatasetStore::health_versioned(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for dataset health");
     Health result{head.graphs.size(), head.graphs.size() - 1, 0};
     for (const auto& [name, entry] : head.graphs) {
-        detail::check_dataset_graph_metadata(root, entry);
+        detail::check_dataset_graph_metadata(root, entry, stop);
         if (entry.segments.size() > std::numeric_limits<std::size_t>::max() - result.wal_segments) {
             throw std::length_error("dataset WAL segment count overflow");
         }
         result.wal_segments += entry.segments.size();
     }
+    detail::check_read_stop(stop);
     return {std::move(head.id), result};
 }
 
 DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path& directory,
                                                      std::string_view graph,
                                                      std::optional<std::string_view> expected_version) {
+    return health_graph(directory, graph, expected_version, {});
+}
+
+DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path& directory,
+    std::string_view graph, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for graph health");
     const auto found = head.graphs.find(detail::graph_name(graph));
@@ -5211,7 +5229,8 @@ DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path
     const auto& [name, entry] = *found;
     // Exactly the whole-dataset probe's checks, limited to the selected graph.
     // Keep the pin across header verification; no payloads or WAL rows are replayed.
-    detail::check_dataset_graph_metadata(root, entry);
+    detail::check_dataset_graph_metadata(root, entry, stop);
+    detail::check_read_stop(stop);
     return {std::move(head.id), name, entry.segments.size()};
 }
 
