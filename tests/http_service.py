@@ -2136,6 +2136,121 @@ def managed_checkpoint_plan_http(binary, directory):
     print("Operator HTTP checkpoint preview is read-only, versioned and bounded")
 
 
+def managed_wal_inventory_http(binary, directory):
+    from triplebit_http import Client, GraphCatalogCursor, GraphWalEntry, GraphWalPage
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+
+    base = directory / "wal-inventory-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=b"CREATE GRAPH <urn:hot>; CREATE GRAPH <urn:empty>; INSERT DATA { <urn:s> <urn:p> <urn:o> }",
+                   check=True)
+    for node in ("a", "b"):
+        subprocess.run([binary, "dataset-update", base, "-"],
+                       input=f"INSERT DATA {{ GRAPH <urn:hot> {{ <urn:{node}> <urn:p> <urn:o> }} }}".encode(), check=True)
+    cli = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json", "--with-wal-bytes"]))
+    version = cli["version"]
+    assert cli["graphs"] == [None, "urn:empty", "urn:hot"] and cli["wal_segments"] == [1, 0, 2], cli
+    assert cli["wal_logical_bytes"][0] > 0 and cli["wal_logical_bytes"][1] == 0 and cli["wal_logical_bytes"][2] > 0
+    assert sum(cli["wal_logical_bytes"]) == sum(f.stat().st_size for f in base.glob("delta-*.txn"))
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor", "graph_export")}
+    auth = directory / "wal-inventory-auth.json"
+    auth.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(tokens[role].encode()).hexdigest()}
+        for role in ("operator", "read", "write", "receipt_monitor")]}))
+    auth.chmod(0o600)
+    route = "/v1/maintenance/wal"
+
+    def request(url, target=route, role="operator", method="GET", body=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            c.request(method, target, body, {} if role is None else {"Authorization": "Bearer " + tokens[role]})
+            response = c.getresponse()
+            return response.status, response.getheader("Cache-Control"), json.loads(response.read())
+        finally:
+            c.close()
+
+    with serving(binary, base, False, dataset=True) as url:
+        assert request(url, role=None)[0] == 404
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(auth), timeout_ms=500)
+    journal = directory / "wal-inventory-audit.jsonl"
+    with AuthorizationAudit(journal, version=2) as audit, serving(
+            binary, base, False, **opts, auth_audit=audit) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[0] == 400
+        for q in ("limit=0", "limit=101", "limit=1&limit=2", "offset=1",
+                  "unknown=1", "version=bad", "offset=-1", "limit=%ZZ"):
+            assert request(url, route + "?" + q)[0] == 400, q
+        assert request(url) == (200, "no-store", cli)
+        # The normal graph listing remains smaller and does not leak sizes.
+        basic = request(url, "/v1/graphs", role="read")[2]
+        assert basic == {k: cli[k] for k in ("version", "graphs", "next_offset")}
+        client = Client(url, token=tokens["operator"])
+        first = client.wal_inventory(limit=1)
+        assert first == GraphWalPage(version, (GraphWalEntry(None, 1, cli["wal_logical_bytes"][0]),),
+                                     GraphCatalogCursor(version, 1))
+        second = client.wal_inventory(limit=2, cursor=first.next_cursor)
+        assert second == GraphWalPage(version, (GraphWalEntry("urn:empty", 0, 0),
+                                                GraphWalEntry("urn:hot", 2, cli["wal_logical_bytes"][2])), None)
+        assert client.wal_inventory(cursor=GraphCatalogCursor(version, 3)) == GraphWalPage(version, (), None)
+        expect_error(Client(url, token=tokens["read"]).wal_inventory, 403, "forbidden")
+        for kwargs in ({"limit": True}, {"limit": 101}, {"cursor": 1}):
+            try:
+                client.wal_inventory(**kwargs)
+            except (ValueError, TypeError):
+                pass
+            else:
+                raise AssertionError("invalid WAL inventory options accepted")
+        for invalid in ({**cli, "wal_segments": [1, 2]}, {**cli, "wal_logical_bytes": [0, False, 12]},
+                        {**cli, "wal_segments": [1, -1, 2]}, {**cli, "graphs": [None, "urn:hot", "urn:hot"]},
+                        {**cli, "version": "bad"}, {**cli, "next_offset": 1},
+                        {**cli, "wal_logical_bytes": [1, 1, 1]}, {**cli, "graphs": ["urn:fake", "urn:empty", "urn:hot"]}):
+            with patch.object(client, "_request", return_value=("application/json", json.dumps(invalid))):
+                expect_error(client.wal_inventory, 200, "response_format")
+        duplicated = json.dumps(cli)[:-1] + ', "version": ' + json.dumps(version) + '}'
+        with patch.object(client, "_request", return_value=("application/json", duplicated)):
+            expect_error(client.wal_inventory, 200, "response_format")
+        with patch.object(client, "_request", return_value=("application/json", json.dumps(cli))):
+            expect_error(lambda: client.wal_inventory(cursor=GraphCatalogCursor("1-1", 1)), 200, "response_format")
+        # An unavailable WAL component is not misreported as zero bytes.
+        missing = next(iter(base.glob("delta-*.txn")))
+        held = missing.with_suffix(".held")
+        missing.rename(held)
+        try:
+            assert request(url)[0] == 500
+        finally:
+            held.rename(missing)
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert request(url)[::2] == (504, {"code": "timeout", "message": "WAL inventory exceeded its time budget"})
+        assert request(url) == (200, "no-store", cli)
+        assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+        # Publish a new catalog between pages. Old continuation must fail.
+        subprocess.run([binary, "dataset-update", base, "-"], input=b"INSERT DATA { <urn:new> <urn:p> <urn:o> }", check=True)
+        expect_error(lambda: client.wal_inventory(cursor=first.next_cursor), 409, "stale_dataset")
+        assert client.wal_inventory().version != version
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert any(event["action"] == "operator" and event["decision"] == "allow" for event in events)
+    assert any(event["action"] == "operator" and event["decision"] == "deny" for event in events)
+    assert not any(name in journal.read_text() for name in ("urn:hot", "urn:empty", *tokens.values()))
+    scoped_auth = directory / "wal-inventory-scoped.json"
+    scoped_auth.write_text(json.dumps({"version": 3, "tokens": [{
+        "role": "read", "principal_id": "scoped", "graph_iri": "urn:hot",
+        "sha256": hashlib.sha256(tokens["graph_export"].encode()).hexdigest()}]}))
+    scoped_auth.chmod(0o600)
+    with serving(binary, base, False, dataset=True, auth_policy=AuthPolicy.load(scoped_auth)) as url:
+        assert request(url, role="graph_export")[0] == 403
+    latest = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    with serving(binary, base, False, **opts, dataset_disk_reads=True, fixed_catalog_version=latest) as url:
+        assert request(url)[0] == 404
+    print("Operator WAL inventory preserves graph sizes, versioned paging and access boundaries")
+
+
 def fixed_catalog_readiness(binary, directory):
     from triplebit_http import Client, DatasetReadiness
     from triplebit_http.auth import AuthPolicy
@@ -5947,6 +6062,7 @@ if __name__ == "__main__":
         managed_evidence(args.binary.resolve(), Path(temp))
         sdk_evidence_response_bound()
         managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
+        managed_wal_inventory_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

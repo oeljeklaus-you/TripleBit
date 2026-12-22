@@ -170,6 +170,7 @@ def scoped_protocol_frame(selectors, body):
 
 GRAPH_CATALOG_ROUTE = "/v1/graphs"
 CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
+WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -883,12 +884,15 @@ class Endpoint(HTTPServer):
         evidence = command == "dataset-retrieve"
         catalog = command == "dataset-list"
         checkpoint_plan = command == "dataset-checkpoint"
+        wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
         operation = {"dataset-retrieve": "evidence retrieval", "dataset-explain": "query plan",
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-checkpoint": "checkpoint preview",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
+        if wal_inventory:
+            operation = "WAL inventory"
         maximum = (GRAPH_STORE_MAX_BYTES if graph_store else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
@@ -1226,7 +1230,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1250,7 +1254,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
-                                        or self.path.startswith(WRITE_RECEIPT_ROUTE)))
+                                        or self.path.startswith(WRITE_RECEIPT_ROUTE)
+                                        or self.path.partition("?")[0] == WAL_INVENTORY_ROUTE))
             return False
 
     def fixed_query_route(self):
@@ -1689,7 +1694,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
-    def checkpoint_plan_get(self, parsed):
+    def maintenance_get(self, parsed):
+        wal = parsed.path == WAL_INVENTORY_ROUTE
         started, status, admitted = time.monotonic(), 500, False
         try:
             self.check_origin()
@@ -1700,13 +1706,16 @@ class Handler(BaseHTTPRequestHandler):
             if (self.headers.get_all("Content-Length") not in (None, ["0"])
                     or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
                 self.close_connection = True
-                raise Problem(400, "checkpoint_plan_parameters", "expected a bodyless checkpoint preview GET")
-            args = checkpoint_plan_args(parsed.query)
+                raise Problem(400, "graph_catalog_parameters" if wal else "checkpoint_plan_parameters",
+                              "expected a bodyless WAL inventory GET" if wal else
+                              "expected a bodyless checkpoint preview GET")
+            args = ([*graph_catalog_args(parsed.query), "--with-wal-bytes"] if wal
+                    else checkpoint_plan_args(parsed.query))
             admitted = self.server.admission.acquire(blocking=False)
             if not admitted:
                 self.server.metrics.reject_connection()
                 raise Problem(503, "busy", "service queue is full")
-            output = self.server._managed_read("dataset-checkpoint", args, started)
+            output = self.server._managed_read("dataset-list" if wal else "dataset-checkpoint", args, started)
             status = 200
             self.reply(status, "application/json", len(output), no_store=True)
             self.wfile.write(output)
@@ -1772,8 +1781,8 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
             return
-        if parsed.path == CHECKPOINT_PLAN_ROUTE:
-            self.checkpoint_plan_get(parsed)
+        if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE):
+            self.maintenance_get(parsed)
             return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
             self.managed_graph_get(parsed)

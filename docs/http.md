@@ -718,6 +718,36 @@ min_wal_segments=64)` and returns a typed, immutable plan. The Java
 SDK exposes the same preview through
 `client.checkpointPlan(CheckpointPlan.Mode.WAL, 64, null, null)`.
 
+## Operator WAL inventory
+
+Authenticated managed endpoints expose a bodyless
+`GET /v1/maintenance/wal?limit=50` for the `operator` role only. It returns
+the same ordered page and pinned version as `dataset-list --json --with-wal-bytes`:
+
+```json
+{"version":"1700000000-1234","graphs":[null,"urn:catalog"],"wal_segments":[0,2],"wal_logical_bytes":[0,4096],"next_offset":null}
+```
+
+Each count and size belongs to the graph at the same array index; `null`
+is the default graph. The example sizes are illustrative. Logical bytes
+are the sizes of referenced WAL files, not allocated disk space or a
+payload integrity check. The endpoint inspects file metadata without
+opening graph data or replaying WAL; missing referenced files fail rather
+than appearing as zero. It does not compact, checkpoint or change data.
+Supply `offset` and the first page's `version` to continue; a changed
+catalog returns 409 and the caller must discard earlier pages. The limit
+is 1–100 and the response is bounded to 1 MiB. Anonymous, graph-scoped and
+fixed-catalog query services do not expose an inventory.
+
+Python uses the authenticated local client and typed entries:
+
+```python
+page = Client(url, token=operator_token).wal_inventory(limit=50)
+for entry in page.graphs:
+    print(entry.graph, entry.wal_segments, entry.wal_logical_bytes)
+# Pass page.next_cursor to wal_inventory() for the next page, if non-None.
+```
+
 ## Managed graph catalog
 
 `GET /v1/graphs?limit=2` lists registered graphs from the committed catalog

@@ -216,6 +216,22 @@ class GraphCatalogPage:
 
 
 @dataclass(frozen=True)
+class GraphWalEntry:
+    """Committed graph WAL inventory; None denotes the default graph."""
+    graph: str | None
+    wal_segments: int
+    wal_logical_bytes: int
+
+
+@dataclass(frozen=True)
+class GraphWalPage:
+    """One pinned page of logical segment sizes (not allocated disk space)."""
+    version: str
+    graphs: tuple[GraphWalEntry, ...]
+    next_cursor: GraphCatalogCursor | None
+
+
+@dataclass(frozen=True)
 class CheckpointCandidate:
     """One graph selected by a metadata-only preview; None is the default graph."""
     graph: str | None
@@ -519,6 +535,75 @@ class Client:
                                         direction=direction, max_hops=max_hops, max_edges=max_edges)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
+
+    def wal_inventory(self, *, limit: int = 50,
+                      cursor: GraphCatalogCursor | None = None) -> GraphWalPage:
+        """Read WAL backlog as an operator, without opening or replaying graphs.
+
+        Continue with next_cursor; discard prior pages on stale_dataset (409).
+        Sizes are logical bytes of referenced segments, not disk allocation or
+        a proof of recovery integrity. No maintenance is initiated.
+        """
+        if self._token is None:
+            raise ValueError("WAL inventory requires an operator credential")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("graph catalog limit must be in 1..100")
+        if cursor is not None and not isinstance(cursor, GraphCatalogCursor):
+            raise TypeError("cursor must be a GraphCatalogCursor or None")
+        offset = 0 if cursor is None else cursor.offset
+        params: dict[str, int | str] = {"limit": limit}
+        if cursor is not None:
+            params.update(offset=offset, version=cursor.version)
+        target = self.endpoint.removesuffix("/sparql") + "/maintenance/wal?" + urlencode(params)
+        request = Request(target, method="GET", headers={"Accept": "application/json"})
+        def unique_fields(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError("duplicate WAL inventory field")
+                obj[key] = value
+            return obj
+
+        try:
+            media, content = self._request(request, maximum=_CATALOG_MAX_BYTES,
+                                           response_kind="WAL inventory", expected_status=200,
+                                           strict_document=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            page = json.loads(content, object_pairs_hook=unique_fields)
+            if set(page) != {"version", "graphs", "wal_segments", "wal_logical_bytes", "next_offset"}:
+                raise ValueError("unexpected WAL inventory fields")
+            version, graphs, next_offset = page["version"], page["graphs"], page["next_offset"]
+            segments, sizes = page["wal_segments"], page["wal_logical_bytes"]
+            if (not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version)
+                    or cursor is not None and version != cursor.version):
+                raise ValueError("unexpected graph catalog version")
+            if (not all(isinstance(v, list) for v in (graphs, segments, sizes))
+                    or len(graphs) > limit or len(graphs) != len(segments) or len(graphs) != len(sizes)):
+                raise ValueError("invalid WAL inventory entries")
+            if not offset and (not graphs or graphs[0] is not None):
+                raise ValueError("missing default graph")
+            names = set()
+            entries = []
+            for i, (graph, count, size) in enumerate(zip(graphs, segments, sizes)):
+                if i or offset:
+                    if not isinstance(graph, str) or not _CATALOG_IRI_SCHEME.match(graph):
+                        raise ValueError("invalid named graph")
+                    graph.encode("utf-8", errors="strict")
+                if (graph in names or type(count) is not int or not 0 <= count < 2**64
+                        or type(size) is not int or not 0 <= size < 2**64
+                        or count == 0 and size != 0):
+                    raise ValueError("invalid WAL inventory entry")
+                names.add(graph)
+                entries.append(GraphWalEntry(graph, count, size))
+            next_cursor = None
+            if next_offset is not None:
+                if type(next_offset) is not int or len(graphs) != limit or next_offset != offset + len(graphs):
+                    raise ValueError("invalid graph catalog continuation")
+                next_cursor = GraphCatalogCursor(version, next_offset)
+            return GraphWalPage(version, tuple(entries), next_cursor)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
+            raise ServiceError(200, "response_format", "invalid WAL inventory response") from cause
 
     def checkpoint_plan(self, *, mode: str = "full", min_wal_segments: int | None = None,
                         graph: str | None = None, version: str | None = None) -> CheckpointPlan:
