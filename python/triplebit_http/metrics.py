@@ -22,9 +22,12 @@ class _Histogram:
         for i, bound in enumerate(self.bounds):
             self.buckets[i] += elapsed <= bound
 
-    def samples(self, prefix, operation=None):
-        # The only labels supplied here are the server-owned read/update enums.
-        labels = "" if operation is None else f'operation="{operation}"'
+    def samples(self, prefix, operation=None, maintenance_overlap=None):
+        # The only labels supplied here are server-owned enum values.
+        tags = [] if operation is None else [f'operation="{operation}"']
+        if maintenance_overlap is not None:
+            tags.append(f'maintenance_overlap="{str(maintenance_overlap).lower()}"')
+        labels = ",".join(tags)
         suffix = "" if not labels else "{" + labels + "}"
         bucket_labels = "" if not labels else labels + ","
         for bound, count in zip(self.bounds, self.buckets):
@@ -44,10 +47,16 @@ class Metrics:
         self.request_duration = _Histogram()
         self.worker_queue = {operation: _Histogram() for operation in ("read", "update")}
         self.worker_duration = {operation: _Histogram() for operation in ("read", "update")}
+        self.worker_wal_overlap_duration = {
+            (operation, overlap): _Histogram()
+            for operation in ("read", "update") for overlap in (False, True)}
         self.memory_requests = Counter()
         self.wal_maintenance_enabled = False
         self.wal_maintenance_runs = Counter()
         self.wal_maintenance_graphs = 0
+        self.wal_maintenance_sequence = 0
+        self.wal_maintenance_started_at = None
+        self.wal_maintenance_duration = _Histogram()
 
     def record(self, elapsed, status):
         with self._lock:
@@ -55,12 +64,24 @@ class Metrics:
             self.errors += status >= 400
             self.request_duration.observe(elapsed)
 
-    def protocol_worker_stats(self, update, queued, duration):
-        operation = "update" if update else "read"
-        # A scrape sees both observations for a finished worker invocation.
+    def protocol_worker_start(self):
+        # A sequence, not merely the active gauge at finish, detects
+        # maintenance that both starts and ends during a worker call.
         with self._lock:
-            self.worker_queue[operation].observe(queued)
+            return (time.monotonic(), self.wal_maintenance_sequence,
+                    self.wal_maintenance_started_at is not None)
+
+    def protocol_worker_stats(self, update, queued_at, observation):
+        operation = "update" if update else "read"
+        started, sequence, active = observation
+        # All observations for a finished invocation are published together.
+        # The overlap window excludes time before native dispatch.
+        with self._lock:
+            duration = time.monotonic() - started
+            overlap = active or sequence != self.wal_maintenance_sequence
+            self.worker_queue[operation].observe(started - queued_at)
             self.worker_duration[operation].observe(duration)
+            self.worker_wal_overlap_duration[operation, overlap].observe(duration)
 
     def reject_connection(self):
         with self._lock:
@@ -80,8 +101,21 @@ class Metrics:
         with self._lock:
             self.wal_maintenance_enabled = True
 
+    def wal_maintenance_begin(self):
+        with self._lock:
+            if not self.wal_maintenance_enabled or self.wal_maintenance_started_at is not None:
+                raise RuntimeError("WAL maintenance requires one enabled worker")
+            self.wal_maintenance_sequence += 1
+            self.wal_maintenance_started_at = time.monotonic()
+
     def wal_maintenance_result(self, result, graphs=0):
         with self._lock:
+            if self.wal_maintenance_started_at is None:
+                raise RuntimeError("WAL maintenance has no active attempt")
+            if result not in ("compacted", "skipped", "deferred", "failed", "timeout"):
+                raise ValueError("unknown WAL maintenance result")
+            self.wal_maintenance_duration.observe(time.monotonic() - self.wal_maintenance_started_at)
+            self.wal_maintenance_started_at = None
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
 
@@ -127,6 +161,10 @@ class Metrics:
             lines.append(f"# TYPE {prefix} histogram")
             for operation, histogram in histograms.items():
                 lines.extend(histogram.samples(prefix, operation))
+        prefix = "triplebit_protocol_worker_wal_overlap_duration_seconds"
+        lines.append(f"# TYPE {prefix} histogram")
+        for (operation, overlap), histogram in self.worker_wal_overlap_duration.items():
+            lines.extend(histogram.samples(prefix, operation, overlap))
         # Fixed label values only; never attach paths, terms, graph names or version tokens.
         memory = memory or {"state": "disabled", "budget": 0, "helpers": {}, "builds": {}, "retirements": {}}
         mem = "triplebit_memory_explorer"
@@ -150,9 +188,14 @@ class Metrics:
         wal = "triplebit_managed_wal_maintenance"
         lines.extend([f"# TYPE {wal}_enabled gauge",
                       f"{wal}_enabled {int(self.wal_maintenance_enabled)}",
+                      f"# TYPE {wal}_active gauge",
+                      f"{wal}_active {int(self.wal_maintenance_started_at is not None)}",
                       f"# TYPE {wal}_runs_total counter",
                       *[f'{wal}_runs_total{{result="{outcome}"}} {self.wal_maintenance_runs[outcome]}'
                         for outcome in ("compacted", "skipped", "deferred", "failed", "timeout")],
                       f"# TYPE {wal}_graphs_compacted_total counter",
                       f"{wal}_graphs_compacted_total {self.wal_maintenance_graphs}"])
+        prefix = f"{wal}_duration_seconds"
+        lines.append(f"# TYPE {prefix} histogram")
+        lines.extend(self.wal_maintenance_duration.samples(prefix))
         return ("\n".join(lines) + "\n").encode("ascii")

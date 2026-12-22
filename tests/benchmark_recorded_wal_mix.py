@@ -26,7 +26,9 @@ from installed_http_crash_receipts import service
 NS = 1_000_000_000
 BATCH = 8
 ROUTE = "/v1/write-receipts"
-MAINT = "triplebit_managed_wal_maintenance_runs_total"
+WAL = "triplebit_managed_wal_maintenance"
+MAINT = WAL + "_runs_total"
+OVERLAP = "triplebit_protocol_worker_wal_overlap_duration_seconds"
 
 
 def host():
@@ -111,8 +113,9 @@ def run(binary, launcher, root, args):
     def metrics(port):
         code, raw = call(port, "GET", "/v1/metrics", credential=operator)
         assert code == 200
-        return {line.rsplit(" ", 1)[0]: int(float(line.rsplit(" ", 1)[1]))
-                for line in raw.decode().splitlines() if line.startswith(MAINT)}
+        return {name: float(value) for line in raw.decode().splitlines()
+                if line.startswith((MAINT, WAL + "_active", WAL + "_duration_seconds", OVERLAP))
+                for name, value in [line.rsplit(" ", 1)]}
 
     def depth(db):
         return json.loads(native(binary, "dataset-health", db))["wal_segments"]
@@ -207,9 +210,12 @@ def run(binary, launcher, root, args):
             last = written["last_epoch"]
             assert last == written["completed"] and last >= 2
             assert all(r["completed"] and all(0 <= e <= last for e in r["observations"]) for r in read_results)
-            assert query(port, args.items - 1) == last and usage(port) == last
-            counts_after, depth_after = metrics(port), depth(db)
+            # Scrape before the post-window verification queries so their
+            # worker calls do not enter the overlap histograms.
+            counts_after = metrics(port)
             after_host = host()
+            assert query(port, args.items - 1) == last and usage(port) == last
+            depth_after = depth(db)
 
         proven = exact_quads(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
         version = inventory(binary, db)
@@ -232,13 +238,25 @@ def run(binary, launcher, root, args):
                     **{name: measure_ms([s for r in results for s in r[key]], fixed=True)
                        for key, name in (("latency_ns", "scheduled_to_complete"), ("service_ns", "dispatch_to_complete"),
                                          ("dispatch_ns", "scheduled_to_dispatch"))}}
-        delta = {k: counts_after[k] - counts_before.get(k, 0) for k in counts_after}
+        delta = {k: int(counts_after[k] - counts_before.get(k, 0)) for k in counts_after if k.startswith(MAINT)}
         assert delta.get(f'{MAINT}{{result="failed"}}', 0) == 0
+        observation = None
+        if WAL + "_active" in counts_before and WAL + "_active" in counts_after:
+            observation = {
+                "active_at_start": int(counts_before[WAL + "_active"]),
+                "active_at_end": int(counts_after[WAL + "_active"]),
+                "completed_attempts": int(counts_after[WAL + "_duration_seconds_count"] -
+                                          counts_before[WAL + "_duration_seconds_count"]),
+                "completed_elapsed_seconds": counts_after[WAL + "_duration_seconds_sum"] -
+                                             counts_before[WAL + "_duration_seconds_sum"],
+                "worker_partition": {k: counts_after[k] - counts_before.get(k, 0)
+                                     for k in counts_after if k.startswith(OVERLAP)}}
+            assert observation["completed_attempts"] == sum(delta.values())
         return {"mode": "auto" if enabled else "off", "start_version": start_version,
                 "start_rdf": start_proof, "read": summarize(read_results), "write": summarize([written]),
                 "maintained": delta, "depth_before": depth_before, "depth_at_end": depth_after,
                 "depth_reopened": final_depth, "reopened": proven, "receipts_verified": last,
-                "host_start": before_host, "host_end": after_host}
+                "host_start": before_host, "host_end": after_host, "maintenance_observation": observation}
 
     for trial, order in enumerate(((False, True), (True, False))):
         arms = []

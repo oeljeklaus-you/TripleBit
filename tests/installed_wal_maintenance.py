@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import fcntl
 from http.client import HTTPConnection
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -12,9 +13,11 @@ import sys
 import tempfile
 import threading
 import time
+from unittest.mock import patch
 
 from triplebit_http import __file__ as wheel_module
 from triplebit_http.server import Endpoint
+from triplebit_http.metrics import Metrics
 from triplebit_http.wal_maintenance import validate_wal_maintenance
 
 HOT, COLD = "urn:maintenance:hot", "urn:maintenance:cold"
@@ -32,14 +35,112 @@ def rdf(binary, db):
     return sorted(cli(binary,"dataset-export",db,"nquads").splitlines())
 
 
+WAL = "triplebit_managed_wal_maintenance"
+WORKER = "triplebit_protocol_worker"
+OUTCOMES = ("compacted", "skipped", "deferred", "failed", "timeout")
+
+
+def parse_metrics(body):
+    return {line.rsplit(" ", 1)[0]: float(line.rsplit(" ", 1)[1])
+            for line in body.decode().splitlines() if line and not line.startswith("#")}
+
+
+def metric_invariants(m):
+    # Scrape is one locked snapshot. The active process may start/finish
+    # between separate scrapes, never between fields of this response.
+    assert m[WAL + "_active"] in (0, 1)
+    count = sum(m[f'{WAL}_runs_total{{result="{outcome}"}}'] for outcome in OUTCOMES)
+    assert count == m[WAL + "_duration_seconds_count"]
+    assert count == m[f'{WAL}_duration_seconds_bucket{{le="+Inf"}}']
+    assert m[WAL + "_duration_seconds_sum"] >= 0
+    for operation in ("read", "update"):
+        for suffix in ("count", "sum"):
+            original = m[f'{WORKER}_duration_seconds_{suffix}{{operation="{operation}"}}']
+            grouped = sum(m[f'{WORKER}_wal_overlap_duration_seconds_{suffix}'
+                            f'{{operation="{operation}",maintenance_overlap="{value}"}}']
+                          for value in ("false", "true"))
+            assert math.isclose(original, grouped, rel_tol=1e-12, abs_tol=1e-12)
+    if m[WAL + "_enabled"] == 0:
+        assert m[WAL + "_active"] == count == m[WAL + "_duration_seconds_sum"] == 0
+        for operation in ("read", "update"):
+            assert m[f'{WORKER}_wal_overlap_duration_seconds_count'
+                     f'{{operation="{operation}",maintenance_overlap="true"}}'] == 0
+
+
+def deterministic_metrics(root):
+    # The fake clock exercises exact boundaries without timing races. Native
+    # compactor operation and its real metrics are tested separately below.
+    clock = [100.0]
+    with patch("triplebit_http.metrics.time.monotonic", side_effect=lambda: clock[0]):
+        m = Metrics()
+        def snapshot():
+            values = parse_metrics(m.render(root / "no-such-wal"))
+            metric_invariants(values)
+            return values
+        # Disabled, then enabled but idle.
+        obs = m.protocol_worker_start()
+        clock[0] += 0.25
+        m.protocol_worker_stats(False, obs[0]-0.125, obs)
+        assert snapshot()[WAL + "_active"] == 0
+        m.enable_wal_maintenance()
+        idle = m.protocol_worker_start()
+        clock[0] += 0.25
+        m.protocol_worker_stats(True, idle[0], idle)
+        # Start before dispatch, finish during that dispatch.
+        m.wal_maintenance_begin()
+        assert snapshot()[WAL + "_active"] == 1
+        clock[0] += 0.25
+        r = m.protocol_worker_start()
+        clock[0] += 0.25
+        m.wal_maintenance_result("compacted", 2)
+        clock[0] += 0.25
+        m.protocol_worker_stats(False, r[0], r)
+        # Maintenance begins AND ends during one worker, so active at
+        # either worker boundary is false but the sequence changed.
+        w = m.protocol_worker_start()
+        clock[0] += 0.125
+        m.wal_maintenance_begin()
+        clock[0] += 0.125
+        m.wal_maintenance_result("skipped")
+        clock[0] += 0.25
+        m.protocol_worker_stats(True, w[0], w)
+        # Start during a worker and remain active at completion.
+        r = m.protocol_worker_start()
+        m.wal_maintenance_begin()
+        clock[0] += 0.5
+        m.protocol_worker_stats(False, r[0], r)
+        assert snapshot()[WAL + "_active"] == 1
+        m.wal_maintenance_result("deferred")
+        # A new worker starts after the previous attempt completed.
+        w = m.protocol_worker_start()
+        clock[0] += 0.25
+        m.protocol_worker_stats(True, w[0], w)
+        for result in ("failed", "timeout"):
+            m.wal_maintenance_begin()
+            clock[0] += 1
+            m.wal_maintenance_result(result)
+        v = snapshot()
+        assert v[WAL + "_active"] == 0 and v[WAL + "_duration_seconds_count"] == 5
+        assert math.isclose(v[WAL + "_duration_seconds_sum"], 3.125)
+        assert v[WAL + "_graphs_compacted_total"] == 2
+        assert all(v[f'{WAL}_runs_total{{result="{result}"}}'] == 1 for result in OUTCOMES)
+        assert [v[f'{WORKER}_wal_overlap_duration_seconds_count'
+                  f'{{operation="{op}",maintenance_overlap="{overlap}"}}']
+                for op in ("read", "update") for overlap in ("false", "true")] == [1, 2, 2, 1]
+        assert math.isclose(v[f'{WORKER}_wal_overlap_duration_seconds_sum'
+                              '{operation="read",maintenance_overlap="true"}'], 1.0)
+    print("Deterministic WAL metrics: complete outcome timing and read/update overlap windows passed")
+
+
 def metrics(port):
     conn=HTTPConnection("127.0.0.1",port,timeout=5)
     try:
         conn.request("GET","/v1/metrics")
         response=conn.getresponse()
         assert response.status==200
-        return {line.rsplit(" ",1)[0]:float(line.rsplit(" ",1)[1])
-                for line in response.read().decode().splitlines() if line and not line.startswith("#")}
+        m = parse_metrics(response.read())
+        metric_invariants(m)
+        return m
     finally:conn.close()
 
 
@@ -78,6 +179,7 @@ def server(binary, db, automatic):
 
 def run(binary, root):
     assert Path(wheel_module).is_relative_to(sys.prefix)
+    deterministic_metrics(root)
     db=root/"live"
     cli(binary,"dataset-create",db)
     cli(binary,"dataset-update",db,"-",data=f"CREATE GRAPH <{HOT}>; CREATE GRAPH <{COLD}>".encode())
@@ -101,7 +203,8 @@ def run(binary, root):
     try:
         with server(binary,db,True) as port:
             assert metrics(port)["triplebit_managed_wal_maintenance_enabled"]==1
-            wait_metric(port,"deferred")
+            deferred = wait_metric(port,"deferred")
+            assert deferred[WAL + "_duration_seconds_sum"] > 0
             assert (db/"HEAD").read_bytes()==head
             fcntl.flock(lock,fcntl.LOCK_UN)
             m=wait_metric(port,"compacted")
@@ -117,6 +220,11 @@ def run(binary, root):
             wait_metric(port,"skipped",skipped+1)
             assert wal(binary,db,HOT)<4 and wal(binary,db,COLD)==1
             m=metrics(port)
+            assert m[f'{WORKER}_duration_seconds_count{{operation="update"}}'] >= 8
+            assert m[WAL + "_duration_seconds_sum"] > 0
+            from triplebit_http import Client
+            assert Client(f"http://127.0.0.1:{port}").query(f"ASK {{ GRAPH <{HOT}> {{ <urn:later:7> <urn:p> <urn:o> }} }}")
+            assert metrics(port)[f'{WORKER}_duration_seconds_count{{operation="read"}}'] >= 1
             assert m['triplebit_managed_wal_maintenance_runs_total{result="failed"}']==0
             assert m['triplebit_managed_wal_maintenance_runs_total{result="timeout"}']==0
     finally:

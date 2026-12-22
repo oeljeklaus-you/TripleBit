@@ -945,6 +945,19 @@ Use, for example, `histogram_quantile(0.95, sum by (le, operation)
 time by operation. Compare it with the worker duration rather than subtracting
 aggregate percentiles from the end-to-end latency.
 
+`triplebit_protocol_worker_wal_overlap_duration_seconds` is a third histogram
+of the same completed native calls, partitioned by `operation` and
+`maintenance_overlap="true"|"false"`. The latter records whether the
+automatic WAL maintenance attempt was active at native dispatch or began
+before that worker call finished, even if it finished before the worker.
+It excludes pre-dispatch queue time and observes only this service's own
+automatic maintenance, not another process's manual checkpoint. The two
+partition counts/sums per operation equal the original worker-duration
+histogram's count/sum in a single scrape. This permits an operator to
+compare observed worker durations with and without overlapping maintenance;
+it does not establish that maintenance caused a latency difference.
+
+
 ### Experimental resident explorer metrics
 
 The request series counts **admitted managed shortest-path** routing only.
@@ -1099,8 +1112,17 @@ independent controllers coordinated only by native locks; prefer one owner.
 `triplebit_managed_wal_maintenance_runs_total{result="compacted"|"skipped"|"deferred"|"failed"|"timeout"}`,
 and `triplebit_managed_wal_maintenance_graphs_compacted_total`. Counts are
 observed outcomes, not inferred writes; `timeout` is the subprocess watchdog,
-while a nonzero native failure is classified as `failed`. No raw query,
-graph paths or catalog tokens are exposed by these metrics.
+while a nonzero native failure is classified as `failed`.
+`triplebit_managed_wal_maintenance_active` is one only during the controller's
+current native attempt. `triplebit_managed_wal_maintenance_duration_seconds`
+is a histogram of elapsed time for all completed attempts, including
+deferred, skipped, failed and timed out runs, measured from invocation
+start to classification. Its count equals the sum of the five outcome
+counters in a single scrape; times do not include the waiting interval
+between attempts. Disabled controllers have zero count, sum and active
+gauge. Use these metrics with the native-worker overlap partition above
+and queue/request timing to diagnose concurrency and maintenance costs.
+No raw query, graph paths or catalog tokens are exposed by these metrics.
 
 Add `--dataset-bounded-data-writes` to prefer the per-graph disk path for
 eligible ground DATA batches. A request that needs ordinary SPARQL evaluation

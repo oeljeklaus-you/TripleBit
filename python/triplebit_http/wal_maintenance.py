@@ -66,20 +66,24 @@ class WalMaintenance:
 
     def _run(self):
         while not self._stop.wait(self.interval):
+            self.metrics.wal_maintenance_begin()
+            outcome, count = "failed", 0
             try:
                 result = subprocess.run(self.command, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                         timeout=self.timeout)
                 if result.returncode == 75:
-                    self.metrics.wal_maintenance_result("deferred")
-                    continue
-                match = re.fullmatch(rb"compacted WAL\t([0-9]+) graphs\n", result.stdout)
-                if result.returncode or match is None:
-                    self.metrics.wal_maintenance_result("failed")
-                    continue
-                count = int(match.group(1))
-                self.metrics.wal_maintenance_result("compacted" if count else "skipped", count)
+                    outcome = "deferred"
+                elif result.returncode == 0:
+                    match = re.fullmatch(rb"compacted WAL\t([0-9]+) graphs\n", result.stdout)
+                    if match is not None:
+                        count = int(match.group(1))
+                        outcome = "compacted" if count else "skipped"
             except subprocess.TimeoutExpired:
-                self.metrics.wal_maintenance_result("timeout")
+                outcome = "timeout"
             except (OSError, ValueError):
-                self.metrics.wal_maintenance_result("failed")
+                pass
+            finally:
+                # Include refusal, timeout and subprocess failure as completed
+                # observations; a scrape never sees an outcome without timing.
+                self.metrics.wal_maintenance_result(outcome, count)

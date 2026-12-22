@@ -4843,6 +4843,14 @@ def metrics_test(binary, directory):
         assert values["triplebit_errors_total"] == 1 and values["triplebit_request_duration_seconds_sum"] > 0
         assert values["triplebit_query_spill_bytes_total"] > 0 and values["triplebit_query_workspace_peak_bytes"] > 0
         assert values["triplebit_wal_bytes"] > 0 and values["triplebit_wal_segments"] == 1
+        assert values["triplebit_managed_wal_maintenance_active"] == 0
+        assert values["triplebit_managed_wal_maintenance_duration_seconds_count"] == 0
+        for operation in ("read", "update"):
+            measured = values[f'triplebit_protocol_worker_duration_seconds_count{{operation="{operation}"}}']
+            assert values[f'triplebit_protocol_worker_wal_overlap_duration_seconds_count'
+                          f'{{operation="{operation}",maintenance_overlap="false"}}'] == measured
+            assert values[f'triplebit_protocol_worker_wal_overlap_duration_seconds_count'
+                          f'{{operation="{operation}",maintenance_overlap="true"}}'] == 0
         assert values["triplebit_process_peak_rss_bytes"] > 0 and values["triplebit_child_peak_rss_bytes"] > 0
         subprocess.run([binary, "checkpoint", db], check=True)
         assert metrics()["triplebit_wal_segments"] == 0

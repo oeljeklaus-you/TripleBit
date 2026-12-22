@@ -1030,7 +1030,7 @@ class Endpoint(HTTPServer):
         return self._execute_measured(False, body, output, control, scoped, queued_at, receipt_opcode)
 
     def _execute_measured(self, update, body, output, control, scoped, queued_at, receipt_opcode=None):
-        started = time.monotonic()
+        observation = self.metrics.protocol_worker_start()
         try:
             if receipt_opcode:
                 return self._execute(update, body, output, control, receipt_opcode=receipt_opcode)
@@ -1038,7 +1038,7 @@ class Endpoint(HTTPServer):
                 return self._execute(update, body, output, control, scoped=True)
             return self._execute(update, body, output, control)
         finally:
-            self.metrics.protocol_worker_stats(update, started - queued_at, time.monotonic() - started)
+            self.metrics.protocol_worker_stats(update, queued_at, observation)
 
     def _execute(self, update, body, output, control, *, scoped=False, receipt_opcode=None):
         # Each HTTP pool thread owns its pipe exclusively for the life of a request.
