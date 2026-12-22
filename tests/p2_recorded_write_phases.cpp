@@ -184,13 +184,20 @@ void run(std::size_t points,std::size_t samples,const std::vector<std::size_t>& 
 int main(int argc,char** argv) {
     try {
         bool smoke=false,paged=false;
+        std::vector<std::size_t> selected;
         for(int i=1;i<argc;++i) {
             const std::string_view arg(argv[i]);
             if(arg=="--smoke" && !smoke) smoke=true;
             else if(arg=="--paged" && !paged) paged=true;
-            else throw std::invalid_argument("use --smoke and/or --paged");
+            else if(arg=="--depth=0" || arg=="--depth=8" || arg=="--depth=32" || arg=="--depth=64") {
+                if(!selected.empty()) throw std::invalid_argument("one --depth allowed");
+                selected.push_back(static_cast<std::size_t>(std::stoul(std::string(arg.substr(8)))));
+            }
+            else throw std::invalid_argument("use --smoke, --paged and/or --depth=0|8|32|64");
         }
-        run(smoke?64:16384,smoke?3:100,smoke?std::vector<std::size_t>{0,2}:std::vector<std::size_t>{0,8,32,64},
+        if(smoke && !selected.empty()) throw std::invalid_argument("smoke uses its own depths");
+        if(selected.empty()) selected=smoke?std::vector<std::size_t>{0,2}:std::vector<std::size_t>{0,8,32,64};
+        run(smoke?64:16384,smoke?3:100,selected,
             paged?32:0);
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }
