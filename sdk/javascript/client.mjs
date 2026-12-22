@@ -120,6 +120,7 @@ const localJson = {
   evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
+  checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
@@ -186,7 +187,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : jsonKind === 'wal' && !staleCandidate ? parseWalJson(text) : JSON.parse(text);
+          const decoded = raw ? text : ['wal', 'checkpoint'].includes(jsonKind) && !staleCandidate ? parseOperatorJson(text) : JSON.parse(text);
           if (staleCandidate) {
             const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
             reject(isRecord(decoded) && decoded.code === code
@@ -381,23 +382,21 @@ function decodeCatalog(result, {limit, cursor}) {
   return {version, graphs, nextCursor: nextOffset === null ? null : {version, offset: nextOffset}};
 }
 
-// The WAL wire format has one flat object and arrays of primitive values.
-// Node 24 exposes the original numeric token to a JSON.parse reviver, so
-// unsigned 64-bit counters can be represented exactly rather than rounded.
-function parseWalJson(text) {
+// Node 24's JSON.parse reviver sees the original numeric token; preserve
+// unsigned counters exactly. Inspect keys after JSON validation since a
+// duplicate key otherwise silently replaces an earlier field.
+function parseOperatorJson(text) {
   const decoded = JSON.parse(text, (key, value, context) =>
     typeof value === 'number' && /^(0|[1-9][0-9]{0,19})$/u.test(context.source) ? BigInt(context.source) : value);
-  // JSON.parse alone silently accepts duplicate keys. Inspect original string
-  // tokens only at the top-level object after validating JSON syntax.
-  const keys = new Set();
-  let depth = 0;
+  const stack = [];
   for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gsu)) {
     const token = match[0];
-    if (token === '{' || token === '[') depth++;
-    else if (token === '}' || token === ']') depth--;
-    else if (depth === 1 && /^\s*:/u.test(text.slice(match.index + token.length))) {
-      const key = JSON.parse(token);
-      if (keys.has(key)) throw new Error('Duplicate WAL inventory field');
+    if (token === '{') stack.push(new Set());
+    else if (token === '[') stack.push(null);
+    else if (token === '}' || token === ']') stack.pop();
+    else if (stack.at(-1) && /^\s*:/u.test(text.slice(match.index + token.length))) {
+      const key = JSON.parse(token), keys = stack.at(-1);
+      if (keys.has(key)) throw new Error('Duplicate operator response field');
       keys.add(key);
     }
   }
@@ -419,6 +418,66 @@ function decodeWalInventory(result, catalog) {
     return {graph, walSegments: segments[i], walLogicalBytes: sizes[i]};
   });
   return {version: page.version, graphs, nextCursor: page.nextCursor};
+}
+
+const checkpointIri = v => wireString(v) && /^[A-Za-z][A-Za-z0-9+.-]*:.+/u.test(v) &&
+  Buffer.byteLength(v, 'utf8') <= IRI_LIMIT && !/%(?![0-9A-Fa-f]{2})/u.test(v) &&
+  !/[\s\u0000-\u0020\u007F-\u009F<>"{}|^\x60\\]/u.test(v);
+
+function checkpointParameters(options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['mode','minWalSegments','graph','version'].includes(k))) {
+    throw new TypeError('Expected checkpoint preview options');
+  }
+  const {mode = 'full', minWalSegments, graph, version} = options;
+  if (mode !== 'full' && mode !== 'wal') throw new TypeError('Expected full or wal checkpoint mode');
+  const floor = mode === 'wal' ? 2 : 1;
+  const minimum = minWalSegments === undefined ? floor : minWalSegments;
+  if (!Number.isInteger(minimum) || minimum < floor || minimum > 2147483647) {
+    throw new RangeError('Invalid minimum WAL segment count');
+  }
+  if (graph !== undefined && graph !== 'DEFAULT' && !checkpointIri(graph)) {
+    throw new TypeError('Expected DEFAULT or a raw named graph IRI');
+  }
+  if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  const params = new URLSearchParams({mode});
+  if (minWalSegments !== undefined) params.set('min_wal_segments', String(minimum));
+  if (graph !== undefined) params.set('graph', graph);
+  if (version !== undefined) params.set('version', version);
+  return {mode, minimum, graph, version, params};
+}
+
+function decodeCheckpointPlan(result, requested) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid checkpoint plan', 200);
+  const wal = requested.mode === 'wal';
+  const fields = ['scope','version','min_wal_segments','eligible_graphs','skipped_graphs',
+                  ...(wal ? ['eligible_graph_limit','graph_limit_exceeded'] : [])];
+  const u64 = v => typeof v === 'bigint' && v >= 0n && v <= 18446744073709551615n;
+  if (!isRecord(result) || Object.keys(result).length !== fields.length || !fields.every(k => own(result, k)) ||
+      result.scope !== (wal ? 'wal_compaction_plan' : 'checkpoint_plan') ||
+      !catalogVersion(result.version) || (requested.version !== undefined && result.version !== requested.version) ||
+      result.min_wal_segments !== BigInt(requested.minimum) || !u64(result.skipped_graphs) ||
+      !Array.isArray(result.eligible_graphs)) throw invalid();
+  const names = new Set();
+  const expected = requested.graph === 'DEFAULT' ? null : requested.graph;
+  const eligibleGraphs = result.eligible_graphs.map(entry => {
+    if (!isRecord(entry) || Object.keys(entry).length !== 2 || !own(entry, 'graph') || !own(entry, 'wal_segments') ||
+        (entry.graph !== null && !checkpointIri(entry.graph)) || names.has(entry.graph) ||
+        !u64(entry.wal_segments) || entry.wal_segments < BigInt(requested.minimum) ||
+        (requested.graph !== undefined && entry.graph !== expected)) throw invalid();
+    names.add(entry.graph);
+    return {graph: entry.graph, walSegments: entry.wal_segments};
+  });
+  if (requested.graph !== undefined && BigInt(eligibleGraphs.length) + result.skipped_graphs !== 1n) throw invalid();
+  const plan = {version: result.version, mode: requested.mode, minWalSegments: requested.minimum,
+                eligibleGraphs, skippedGraphs: result.skipped_graphs};
+  if (wal) {
+    if (typeof result.eligible_graph_limit !== 'bigint' || result.eligible_graph_limit < 1n ||
+        result.eligible_graph_limit > 2147483647n ||
+        typeof result.graph_limit_exceeded !== 'boolean' ||
+        result.graph_limit_exceeded !== (BigInt(eligibleGraphs.length) > result.eligible_graph_limit)) throw invalid();
+    return {...plan, eligibleGraphLimit: Number(result.eligible_graph_limit), graphLimitExceeded: result.graph_limit_exceeded};
+  }
+  return {...plan, eligibleGraphLimit: null, graphLimitExceeded: null};
 }
 
 const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
@@ -662,6 +721,14 @@ export class TripleBitOperator {
     const result = await requestRead({...this.#address, path: '/v1/maintenance/wal?' + catalog.params,
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'wal'});
     return decodeWalInventory(result, catalog);
+  }
+
+  async checkpointPlan(options = {}) {
+    const plan = checkpointParameters(options);
+    const headers = {'Accept': JSON_MEDIA, Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/maintenance/checkpoint?' + plan.params,
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'checkpoint'});
+    return decodeCheckpointPlan(result, plan);
   }
 }
 

@@ -328,10 +328,21 @@ for (const entry of page.graphs) {
 }
 ```
 
-This separate numeric-loopback client accepts only the operator route; it
+This separate numeric-loopback client accepts only the operator routes; it
 does not add credentials or arbitrary writes to the anonymous reader. It
 reports committed segment counts and logical file bytes as exact `bigint`
 values (not disk allocation or integrity checks). Null graph denotes the
 default graph. Continue with `page.nextCursor`; on `stale_dataset` (409)
 discard prior pages. Redirects are not followed and the operation does
 not execute maintenance.
+
+Use the same operator to preview a checkpoint (no execution):
+
+```js
+const preview = await operator.checkpointPlan({mode: 'wal', minWalSegments: 64,
+  version: page.version});
+console.log(preview.eligibleGraphs, preview.graphLimitExceeded);
+```
+
+The default mode is `full`. Omit the graph for the whole catalog or
+specify `graph: 'DEFAULT'` or a raw named IRI. A stale version is refused.

@@ -164,3 +164,14 @@ await db.walInventory();
 await operator.update('INSERT DATA {}');
 // @ts-expect-error A token is required.
 new TripleBitOperator({port: 7878});
+
+import type {CheckpointPlan} from '../sdk/javascript/client.mjs';
+const preview: CheckpointPlan = await operator.checkpointPlan({mode: 'wal', minWalSegments: 2});
+if (preview.eligibleGraphs[0]) {
+  const segments: bigint = preview.eligibleGraphs[0].walSegments;
+  void segments;
+}
+// @ts-expect-error Preview does not execute maintenance.
+await operator.checkpointPlan({mode: 'execute'});
+// @ts-expect-error General reader does not expose checkpoint preview.
+await db.checkpointPlan();

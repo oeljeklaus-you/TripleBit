@@ -53,6 +53,29 @@ export interface GraphWalPage {
   nextCursor: GraphCatalogCursor | null;
 }
 
+export interface CheckpointPlanOptions {
+  mode?: 'full' | 'wal';
+  minWalSegments?: number;
+  /** Omit for all graphs, DEFAULT for the default graph, or a raw named IRI. */
+  graph?: string;
+  version?: string;
+}
+
+export interface CheckpointCandidate {
+  graph: string | null;
+  walSegments: bigint;
+}
+
+export interface CheckpointPlan {
+  version: string;
+  mode: 'full' | 'wal';
+  minWalSegments: number;
+  eligibleGraphs: CheckpointCandidate[];
+  skippedGraphs: bigint;
+  eligibleGraphLimit: number | null;
+  graphLimitExceeded: boolean | null;
+}
+
 export interface OperatorOptions extends LocalConnection {
   token: string;
 }
@@ -182,6 +205,7 @@ export class TripleBitOperator {
   #private;
   constructor(options: OperatorOptions);
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
+  checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
 }
 
 export class TripleBitGraphReader {

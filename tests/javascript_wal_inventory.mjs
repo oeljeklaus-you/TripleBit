@@ -21,6 +21,20 @@ assert.deepEqual(next, {version: expected.version,
   nextCursor: null});
 await assert.rejects(operator.walInventory({cursor: {version: stale, offset: 1}}), code('stale_dataset', 409));
 await assert.rejects(new TripleBitOperator({port: Number(port), token: readToken}).walInventory(), code('http_status', 403));
+const preview = await operator.checkpointPlan({mode: 'wal', version: expected.version});
+assert.deepEqual(preview, {version: expected.version, mode: 'wal', minWalSegments: 2,
+  eligibleGraphs: [{graph: 'urn:hot', walSegments: 2n}], skippedGraphs: 2n,
+  eligibleGraphLimit: 32, graphLimitExceeded: false});
+assert.deepEqual(await operator.checkpointPlan({graph: 'DEFAULT', version: expected.version}), {
+  version: expected.version, mode: 'full', minWalSegments: 1,
+  eligibleGraphs: [{graph: null, walSegments: 1n}], skippedGraphs: 0n,
+  eligibleGraphLimit: null, graphLimitExceeded: null});
+await assert.rejects(operator.checkpointPlan({version: stale}), code('stale_dataset', 409));
+await assert.rejects(new TripleBitOperator({port: Number(port), token: readToken}).checkpointPlan(), code('http_status', 403));
+for (const bad of [{mode: 'execute'}, {mode: 'wal', minWalSegments: 1},
+                   {graph: 'relative'}, {graph: 'urn:x%zz'}, {version: 'bad'}, {minWalSegments: true}]) {
+  await assert.rejects(operator.checkpointPlan(bad), error => error instanceof RangeError || error instanceof TypeError);
+}
 assert.throws(() => new TripleBitOperator({port: Number(port)}), TypeError);
 await assert.rejects(operator.walInventory({limit: 101}), RangeError);
 await assert.rejects(operator.walInventory({cursor: {version: '1-2', offset: 0}}), TypeError);
@@ -29,11 +43,12 @@ const valid = '{"version":"1-2","graphs":[null,"urn:hot"],"wal_segments":[0,2],'
               '"wal_logical_bytes":[0,18446744073709551615],"next_offset":null}';
 let response = valid;
 let redirect = false;
+let checkpoint = false;
 let received = 0;
 const fixture = createServer((req, res) => {
   received++;
   assert.equal(req.method, 'GET');
-  assert.equal(req.url, '/v1/maintenance/wal?limit=50');
+  assert.equal(req.url, checkpoint ? '/v1/maintenance/checkpoint?mode=wal' : '/v1/maintenance/wal?limit=50');
   assert.equal(req.headers.authorization, 'Bearer ' + token);
   if (redirect) {
     res.writeHead(307, {Location: '/not-allowed'});
@@ -63,6 +78,24 @@ try {
     response = malformed;
     await assert.rejects(client.walInventory(), code('response_format', 200), malformed);
   }
+  checkpoint = true;
+  const plan = '{"scope":"wal_compaction_plan","version":"1-2","min_wal_segments":2,' +
+    '"eligible_graphs":[{"graph":"urn:hot","wal_segments":18446744073709551615}],' +
+    '"skipped_graphs":1,"eligible_graph_limit":32,"graph_limit_exceeded":false}';
+  response = plan;
+  assert.equal((await client.checkpointPlan({mode: 'wal'})).eligibleGraphs[0].walSegments, 18446744073709551615n);
+  for (const malformed of [
+    plan.replace('false', 'true'), plan.replace('wal_compaction_plan', 'checkpoint_plan'),
+    plan.replace('"min_wal_segments":2', '"min_wal_segments":1'),
+    plan.replace('"wal_segments":18446744073709551615', '"wal_segments":1'),
+    plan.replace('"graph":"urn:hot"', '"graph":"urn:hot","graph":"urn:hot"'),
+    plan.replace('"skipped_graphs":1', '"skipped_graphs":false'),
+    plan.replace('"eligible_graph_limit":32', '"eligible_graph_limit":0'),
+  ]) {
+    response = malformed;
+    await assert.rejects(client.checkpointPlan({mode: 'wal'}), code('response_format', 200), malformed);
+  }
+  checkpoint = false;
   const before = received;
   redirect = true;
   await assert.rejects(client.walInventory(), code('http_status', 307));
