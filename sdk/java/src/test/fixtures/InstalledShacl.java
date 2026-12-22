@@ -1,0 +1,47 @@
+import java.net.URI;
+import java.math.BigInteger;
+import java.util.List;
+import org.triplebit.sdk.*;
+
+class InstalledShacl {
+    interface Task { void run() throws Exception; }
+    static void error(Task task, int status, String code) throws Exception {
+        try {
+            task.run();
+            throw new AssertionError("missing error: " + code);
+        } catch (ServiceException failure) {
+            if (failure.status() != status || !failure.code().equals(code))
+                throw new AssertionError("wrong error " + failure.status() + " " + failure.code(), failure);
+        }
+    }
+    static void require(boolean value) { if (!value) throw new AssertionError("unexpected SHACL result"); }
+    public static void main(String[] args) throws Exception {
+        URI uri = URI.create(args[0]);
+        var client = TripleBitClient.withToken(uri, System.getenv("TB_SYNTHETIC_OPERATOR"));
+        String version = args[1], stale = args[2], named = args[3], rules = "urn:rules";
+        if (args[4].equals("timeout")) {
+            error(() -> client.validateShacl("DEFAULT", rules, version), 504, "timeout");
+            return;
+        }
+        var expected = new ShaclViolation("<urn:property>", "<urn:focus>", "<urn:required>", "minCount",
+                null, BigInteger.ZERO, BigInteger.ONE, null, null, null, null, null);
+        require(client.validateShacl("DEFAULT", rules, version).equals(new ShaclReport(false, version, null, rules, List.of(expected))));
+        require(client.validateShacl(named, rules).equals(new ShaclReport(true, version, named, rules, List.of())));
+        error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
+        error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");
+        error(() -> client.validateShacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl");
+        var reader = TripleBitClient.withToken(uri, System.getenv("TB_SYNTHETIC_READ"));
+        error(() -> reader.validateShacl("DEFAULT", rules), 403, "forbidden");
+        try {
+            new TripleBitClient(uri).validateShacl("DEFAULT", rules);
+            throw new AssertionError("anonymous validation accepted");
+        } catch (IllegalArgumentException expectedError) {}
+        for (String invalid : List.of("relative", "DEFAULT", rules)) {
+            try {
+                client.validateShacl(rules, invalid);
+                throw new AssertionError("invalid shapes accepted");
+            } catch (IllegalArgumentException expectedError) {}
+        }
+        System.out.println("Packaged Java SHACL typed reports, exact scope, authorization and errors verified");
+    }
+}

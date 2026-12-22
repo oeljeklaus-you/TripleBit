@@ -249,6 +249,49 @@ def graph_health(binary, work, classpath, sdk):
     assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 
+def shacl_report(binary, work, classpath, sdk):
+    import fcntl
+    from triplebit_http.auth import AuthPolicy
+
+    db = work / "java-shacl-db"
+    subprocess.run([binary, "dataset-create", db], check=True, timeout=15)
+    def version():
+        return json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"], timeout=15))["version"]
+    stale = version()
+    iri = "https://example.test/graph%2F+&good#北京"
+    subprocess.run([binary, "dataset-update", db, "-"], input=f"""
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        INSERT DATA {{
+          <urn:focus> <urn:other> <urn:value> .
+          GRAPH <{iri}> {{ <urn:focus> <urn:required> <urn:value> }}
+          GRAPH <urn:rules> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
+          }}
+          GRAPH <urn:invalid> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
+          }}
+        }}""".encode(), check=True, timeout=15)
+    pin = version()
+    before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+    config = work / "java-shacl-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()]}), encoding="ascii")
+    config.chmod(0o600)
+    def fixture(url, state):
+        subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledShacl.java"),
+                        url, pin, stale, iri, state], env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                        "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+    with serving(binary, db, False, dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=350) as url:
+        fixture(url, "normal")
+        with (db / "READERS").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fixture(url, "timeout")
+        fixture(url, "normal")
+    assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+
+
 def receipt_usage(binary, work, classpath, sdk):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -632,6 +675,7 @@ def run(binary):
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)
         graph_health(binary, work, package_classpath, sdk)
+        shacl_report(binary, work, package_classpath, sdk)
         verify_receipt_recovery_point(binary, work)
         generated_graph_writes(binary, work, package_classpath, sdk)
 

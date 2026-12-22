@@ -402,6 +402,32 @@ public final class TripleBitClient {
         }
     }
 
+    /** Validate a graph using a distinct named shapes graph at the current catalog. */
+    public ShaclReport validateShacl(String dataGraph, String shapesGraph) throws IOException, InterruptedException {
+        return validateShacl(dataGraph, shapesGraph, null);
+    }
+
+    /**
+     * Read-only operator validation; DEFAULT selects the default data graph.
+     * Nonconformance is a normal report. A stale expected version raises a 409.
+     */
+    public ShaclReport validateShacl(String dataGraph, String shapesGraph, String version)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("SHACL validation requires an operator credential");
+        if ((!"DEFAULT".equals(dataGraph) && !CheckpointPlan.validGraph(dataGraph))
+                || !CheckpointPlan.validGraph(shapesGraph) || Objects.equals(dataGraph, shapesGraph))
+            throw new IllegalArgumentException("Expected distinct data and named shapes graphs");
+        if (version != null) checkedGraphVersion(version);
+        String route = "maintenance/validate?data=" + URLEncoder.encode(dataGraph, StandardCharsets.UTF_8)
+                + "&shapes=" + URLEncoder.encode(shapesGraph, StandardCharsets.UTF_8);
+        if (version != null) route += "&version=" + version;
+        var req = request(route).header("Accept", "application/json").GET().build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "SHACL validation response",
+                info.statusCode() == 200 ? 8 * 1024 * 1024 : 8192), "application/json", localReadTransport(), true);
+        return decode(body, data -> Results.shaclReport(data, "DEFAULT".equals(dataGraph) ? null : dataGraph,
+                shapesGraph, version));
+    }
+
     /** List the first operator WAL inventory page, up to 50 graphs. */
     public GraphWalPage walInventory() throws IOException, InterruptedException {
         return walInventory(50, null);
@@ -561,7 +587,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health" -> true;
+                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate" -> true;
             default -> path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
         };

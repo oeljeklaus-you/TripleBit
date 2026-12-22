@@ -393,3 +393,17 @@ checks the current committed catalog. A structured not-ready result (503)
 has no successful version or WAL count; stale (409), authorization, and
 invalid service responses remain exceptions. A successful probe concerns
 only one graph's metadata, not full-dataset readiness or RDF integrity.
+
+### Read-only SHACL validation
+
+```java
+var report = operator.validateShacl("DEFAULT", "urn:rules", reviewedVersion);
+if (!report.conforms()) {
+    for (var finding : report.results()) System.out.println(finding);
+}
+```
+
+An operator may validate a named or default data graph against a distinct named
+shapes graph using the supported SHACL subset. A complete nonconforming report
+is a normal result. Stale versions, authorization errors and invalid reports
+raise errors; nothing is written. Findings are typed and immutable.

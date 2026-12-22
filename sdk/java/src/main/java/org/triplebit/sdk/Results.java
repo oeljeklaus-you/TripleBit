@@ -146,6 +146,73 @@ final class Results {
         return new GraphCatalogPage(version, graphs, continuation);
     }
 
+    static ShaclReport shaclReport(byte[] body, String dataGraph, String shapesGraph, String expectedVersion)
+            throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid SHACL report JSON");
+        }
+        if (root == null || !root.isObject() || root.size() != 5
+                || !(dataGraph == null ? root.path("data_graph").isNull()
+                                      : dataGraph.equals(root.path("data_graph").textValue()))
+                || !shapesGraph.equals(root.path("shapes_graph").textValue())
+                || !root.path("conforms").isBoolean() || !root.path("results").isArray())
+            throw invalid("Invalid SHACL report scope");
+        String version = root.path("version").textValue();
+        boolean conforms = root.path("conforms").booleanValue();
+        JsonNode results = root.get("results");
+        if (!GraphCatalogCursor.validVersion(version)
+                || (expectedVersion != null && !expectedVersion.equals(version))
+                || conforms != results.isEmpty())
+            throw invalid("Invalid SHACL report version or conformance");
+        var findings = new ArrayList<ShaclViolation>();
+        for (JsonNode row : results) {
+            if (!row.isObject() || !row.path("shape").isTextual() || row.path("shape").textValue().isEmpty()
+                    || !row.path("focus").isTextual() || row.path("focus").textValue().isEmpty()
+                    || !(row.path("path").isTextual() || row.path("path").isNull())
+                    || !row.path("constraint").isTextual())
+                throw invalid("Invalid SHACL finding");
+            String kind = row.get("constraint").textValue();
+            Set<String> required = switch (kind) {
+                case "minCount", "maxCount" -> Set.of("count", "bound");
+                case "minLength", "maxLength" -> Set.of("value", "length", "bound");
+                case "uniqueLang" -> Set.of("language", "count");
+                case "hasValue" -> Set.of("expected");
+                case "closed" -> Set.of("value");
+                case "lessThan", "lessThanOrEquals" -> Set.of("value", "expected", "comparison_value");
+                case "pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive",
+                     "equals", "disjoint", "languageIn", "in", "nodeKind", "datatype", "class" ->
+                        Set.of("value", "expected");
+                default -> throw invalid("Unknown SHACL constraint");
+            };
+            var allowed = new HashSet<>(Set.of("shape", "focus", "path", "constraint", "inverse_predicate"));
+            allowed.addAll(required);
+            for (var fields = row.fieldNames(); fields.hasNext();) {
+                if (!allowed.contains(fields.next())) throw invalid("Unexpected SHACL finding field");
+            }
+            for (String field : required) {
+                JsonNode value = row.path(field);
+                if (Set.of("count", "bound", "length").contains(field)) {
+                    if (!u64(value) && !(field.equals("length") && value.isNull()))
+                        throw invalid("Invalid SHACL finding counter");
+                } else if (!value.isTextual()) throw invalid("Invalid SHACL finding value");
+            }
+            if (row.has("inverse_predicate") && !row.get("inverse_predicate").isTextual())
+                throw invalid("Invalid SHACL inverse predicate");
+            findings.add(new ShaclViolation(row.get("shape").textValue(), row.get("focus").textValue(),
+                    row.get("path").textValue(), kind, row.path("inverse_predicate").textValue(),
+                    row.has("count") ? row.get("count").bigIntegerValue() : null,
+                    row.has("bound") ? row.get("bound").bigIntegerValue() : null,
+                    row.path("value").textValue(),
+                    row.path("length").isIntegralNumber() ? row.get("length").bigIntegerValue() : null,
+                    row.path("language").textValue(), row.path("expected").textValue(),
+                    row.path("comparison_value").textValue()));
+        }
+        return new ShaclReport(conforms, version, dataGraph, shapesGraph, findings);
+    }
+
     static GraphReadiness graphReadiness(int status, byte[] body, String graph, String expectedVersion)
             throws ServiceException {
         var invalid = new ServiceException(status, "response_format", "Invalid graph readiness response");

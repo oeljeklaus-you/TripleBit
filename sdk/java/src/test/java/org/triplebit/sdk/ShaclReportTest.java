@@ -1,0 +1,50 @@
+package org.triplebit.sdk;
+
+import static org.junit.jupiter.api.Assertions.*;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ShaclReportTest {
+    private static final String REPORT = """
+        {"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules","results":[
+           {"shape":"<urn:s>","focus":"<urn:f>","path":"<urn:p>","constraint":"minCount","count":0,"bound":18446744073709551615},
+           {"shape":"<urn:s>","focus":"<urn:f>","path":null,"constraint":"minLength","value":"_:b","length":null,"bound":2},
+           {"shape":"<urn:s>","focus":"<urn:f>","path":"_:i","inverse_predicate":"<urn:p>","constraint":"lessThan","value":"1","expected":"<urn:q>","comparison_value":"0"}]}
+        """;
+
+    private static ShaclReport read(String report, String graph, String version) throws ServiceException {
+        return Results.shaclReport(report.getBytes(StandardCharsets.UTF_8), graph, "urn:rules", version);
+    }
+    @Test void typedResultsAreImmutable() throws ServiceException {
+        ShaclReport result = read(REPORT, null, "1-2");
+        assertFalse(result.conforms());
+        assertEquals(3, result.results().size());
+        assertEquals(new BigInteger("18446744073709551615"), result.results().get(0).bound());
+        assertNull(result.results().get(1).length());
+        assertEquals("<urn:p>", result.results().get(2).inversePredicate());
+        assertEquals("0", result.results().get(2).comparisonValue());
+        assertThrows(UnsupportedOperationException.class, () -> result.results().clear());
+        assertEquals(new ShaclReport(true, "1-2", "urn:data", "urn:rules", List.of()),
+                read("{\"conforms\":true,\"version\":\"1-2\",\"data_graph\":\"urn:data\",\"shapes_graph\":\"urn:rules\",\"results\":[]}",
+                        "urn:data", null));
+    }
+    @Test void rejectsInvalidReportOrScope() {
+        for (String bad : new String[] {REPORT.replace("false", "true"), REPORT.replace("false", "0"),
+                REPORT.replace("18446744073709551615", "18446744073709551616"),
+                REPORT.replace("\"count\":0", "\"count\":true"),
+                REPORT.replace("\"count\":0", "\"count\":-1"),
+                REPORT.replace("\"count\":0", "\"count\":0,\"count\":0"),
+                REPORT.replace("\"count\":0", "\"unexpected\":0"),
+                REPORT.replace("minCount", "unknown"),
+                REPORT.replace(",\"comparison_value\":\"0\"", ""),
+                REPORT.replace("urn:rules", "urn:other"),
+                REPORT.replace("\"data_graph\":null", "\"other\":null"),
+                REPORT + "{}"}) {
+            assertEquals("response_format", assertThrows(ServiceException.class, () -> read(bad, null, "1-2")).code(), bad);
+        }
+        assertThrows(ServiceException.class, () -> read(REPORT, "urn:other", "1-2"));
+        assertThrows(ServiceException.class, () -> read(REPORT, null, "2-3"));
+    }
+}
