@@ -2097,6 +2097,12 @@ void bounded_recorded_wal_staging() {
             !DatasetStore::open(root).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }")) &&
             DatasetStore::vacuum(root) == 2,
             "pre-staged receipt crash leaves original page and data intact; reclaims WAL and new page");
+    crash_at(RecoveryStage::DatasetRecordedHeadStaged, [&] { next_submit(); });
+    require(read(root / "HEAD") == before_page && !DatasetStore::recorded_write(root, next_id) &&
+            DatasetStore::recorded_write(root, request_id)->committed_version == committed.committed_version &&
+            !DatasetStore::open(root).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }")) &&
+            DatasetStore::vacuum(root) == 3,
+            "pre-staged HEAD crash leaves original catalog and reclaims WAL, receipt page and HEAD temp");
 
     std::promise<void> page_stage, page_release;
     auto page_ready = page_stage.get_future(), page_resume = page_release.get_future();
@@ -2105,7 +2111,7 @@ void bounded_recorded_wal_staging() {
         static thread_local std::size_t lookups = 0;
         after_stage = [&] { page_stage.set_value(); page_resume.wait(); };
         triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
-            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+            if (point == RecoveryStage::DatasetRecordedHeadStaged) after_stage();
             if (point == RecoveryStage::DatasetReceiptLookup) ++lookups;
         };
         auto result = next_submit();
@@ -2122,13 +2128,13 @@ void bounded_recorded_wal_staging() {
     const auto page_read_status = page_reader.wait_for(std::chrono::seconds(10));
     page_release.set_value();
     require(page_status == std::future_status::ready && page_read_status == std::future_status::ready &&
-            page_reader.get(), "receipt page sync does not exclude old-catalog graph or receipt readers");
+            page_reader.get(), "HEAD sync does not exclude old-catalog graph or receipt readers");
     const auto page_committed = page_worker.get();
     require(page_committed.changes.inserted == 1 &&
             next_submit().committed_version == page_committed.committed_version &&
             DatasetStore::recorded_write(root, next_id)->committed_version == page_committed.committed_version &&
             DatasetStore::open(root).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }")),
-            "prepared receipt page appears atomically with its data and replays exactly");
+            "prepared HEAD publishes receipt and data atomically and replays exactly");
 
     // An uncoordinated writer can advance the catalog during staging. A
     // recorded request validated against the old catalog must not adopt
@@ -2140,7 +2146,7 @@ void bounded_recorded_wal_staging() {
         static thread_local std::function<void()> after_stage;
         after_stage = [&] { stale_stage.set_value(); stale_resume.wait(); };
         triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
-            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+            if (point == RecoveryStage::DatasetRecordedHeadStaged) after_stage();
         };
         std::istringstream update("INSERT DATA { <urn:stale> <urn:p> <urn:value> }");
         try {
@@ -2164,7 +2170,7 @@ void bounded_recorded_wal_staging() {
             advance.get() == 1 && stale_worker.get() &&
             !DatasetStore::recorded_write(root, stale_id) &&
             !DatasetStore::open(root).ask(parse("ASK { <urn:stale> <urn:p> <urn:value> }")),
-            "advancing the catalog rejects a pre-staged stale receipt and WAL");
+            "advancing the catalog rejects a pre-staged stale HEAD, receipt and WAL");
     // A concurrent uncoordinated transaction may publish the same request.
     // The early absence proof must never replace the final locked lookup.
     const std::string race_id(32, 'e');
@@ -2174,7 +2180,7 @@ void bounded_recorded_wal_staging() {
         static thread_local std::function<void()> after_stage;
         after_stage = [&] { race_stage.set_value(); race_resume.wait(); };
         triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
-            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+            if (point == RecoveryStage::DatasetRecordedHeadStaged) after_stage();
         };
         std::istringstream update("INSERT DATA { <urn:race> <urn:p> <urn:value> }");
         return DatasetStore::update_recorded(root, update, race_id, digest,
@@ -2190,14 +2196,14 @@ void bounded_recorded_wal_staging() {
     const auto race_write_status = race_writer.wait_for(std::chrono::seconds(10));
     race_release.set_value();
     require(race_status == std::future_status::ready && race_write_status == std::future_status::ready,
-            "uncoordinated same-ID writer can publish while receipt page is staged");
+            "uncoordinated same-ID writer can publish while HEAD is staged");
     const auto winner = race_writer.get(), replay = race_worker.get();
     const auto saved_race = DatasetStore::recorded_write(root, race_id);
     require(saved_race && winner.committed_version == replay.committed_version &&
             saved_race->committed_version == winner.committed_version && winner.changes.inserted == 1 &&
             DatasetStore::verify(root) == 1,
             "final locked lookup returns concurrently published receipt without duplicate mutation");
-    std::cout << "Bounded recorded WAL and receipt pre-staging preserve crash, reader and duplicate semantics\n";
+    std::cout << "Bounded recorded WAL, receipt and HEAD pre-staging preserve crash, reader and duplicate semantics\n";
 }
 
 void managed_paged_receipt_roundtrip() {

@@ -3283,10 +3283,7 @@ DatasetHead read_pinned_dataset(const std::filesystem::path& directory, const Da
     return head;
 }
 
-void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& head, int directory,
-                          bool create_only = false, std::string_view magic = dataset_magic) {
-    TemporaryPath temporary(parent_of(path), head.vacuumable ? identity_generation(head.graphs.at("").identity)
-                                                            : std::string{});
+void stage_dataset_head(TemporaryPath& temporary, const DatasetHead& head, std::string_view magic) {
     Descriptor fd(temporary.create(), "create dataset head");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -3364,11 +3361,23 @@ void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& 
     }
     out.finish();
     sync_and_close(file);
+}
+
+void publish_staged_dataset_head(TemporaryPath& temporary, const std::filesystem::path& path,
+                                 int directory, bool create_only = false) {
     observe_recovery_stage(RecoveryStage::DatasetBeforePublish);
     if (create_only) temporary.publish_new(path);
     else temporary.replace(path);
     if (::fsync(directory) != 0) io_error("sync published dataset head");
     observe_recovery_stage(RecoveryStage::DatasetPublished);
+}
+
+void publish_dataset_head(const std::filesystem::path& path, const DatasetHead& head, int directory,
+                          bool create_only = false, std::string_view magic = dataset_magic) {
+    TemporaryPath temporary(parent_of(path), head.vacuumable ? identity_generation(head.graphs.at("").identity)
+                                                            : std::string{});
+    stage_dataset_head(temporary, head, magic);
+    publish_staged_dataset_head(temporary, path, directory, create_only);
 }
 
 std::filesystem::path dataset_base(const std::filesystem::path& root, const DatasetGraph& entry) {
@@ -6443,6 +6452,30 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         detail::add_recorded_write(state->root, state->head, request_id, *recorded);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetRecordedReceiptStaged);
     }
+    // All filenames of a bounded, exact-catalog write are known before
+    // publication. Sync the candidate HEAD beside the WAL and paged receipt
+    // while the reader pin protects the temporaries. The saved catalog id,
+    // graph metadata and authoritative validation remain unchanged until
+    // the exclusive publication check.
+    std::unique_ptr<detail::TemporaryPath> staged_head;
+    if (stage_receipt_before_head && owners.empty() &&
+        std::all_of(state->changes.begin(), state->changes.end(), [&](const auto& entry) {
+            const auto& graph = state->head.graphs.at(entry.first);
+            return !graph.base.empty() && (entry.second.batches.empty() || entry.second.staged_segment);
+        })) {
+        auto planned = state->head;
+        planned.id = recorded->committed_version;
+        std::size_t ordinal = 0;
+        for (const auto& [name, change] : state->changes) {
+            if (change.batches.empty()) continue;
+            auto& graph = planned.graphs.at(name);
+            graph.segments.push_back("delta-" + planned.component_stem(graph.identity, ordinal++) + ".txn");
+        }
+        staged_head = std::make_unique<detail::TemporaryPath>(
+            state->root, detail::identity_generation(planned.graphs.at("").identity));
+        detail::stage_dataset_head(*staged_head, planned, detail::dataset_magic);
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetRecordedHeadStaged);
+    }
     const auto path = state->root / "HEAD";
     if (probe) probe(ManagedWritePhase::AcquireLock, 0);
     const detail::SnapshotWriterLock lock(path);
@@ -6523,7 +6556,8 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     }
     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync dataset delta files");
     detail::observe_recovery_stage(detail::RecoveryStage::DatasetWriteComponentsSynced);
-    detail::publish_dataset_head(path, state->head, lock.parent_fd());
+    if (staged_head) detail::publish_staged_dataset_head(*staged_head, path, lock.parent_fd());
+    else detail::publish_dataset_head(path, state->head, lock.parent_fd());
     if (probe) probe(ManagedWritePhase::Published, 0);
     return state->result;
 }
