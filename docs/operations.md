@@ -845,6 +845,24 @@ window. To rehearse an installation, run with its extracted CLI and an
 isolated Python environment containing its wheel, without setting
 `PYTHONPATH=python`.
 
+### Rehearse a process crash after an acknowledged write
+
+Run with an installed native CLI and an isolated Python wheel. This drill
+creates its own disposable catalog and loopback service.
+
+```sh
+/path/to/venv/bin/python -I tests/installed_http_crash_receipts.py \
+  /path/to/bin/triplebit /path/to/venv/bin/triplebit-serve 64
+```
+
+Use 500000 instead of 64 for the larger synthetic graph. Each of three
+rounds sends SIGKILL to the service process group immediately after consuming
+the last successful HTTP update response. The test checks exact N-Quads
+and every acknowledged request receipt after restart. Repeating the last
+request must leave the version unchanged; the same ID with a different
+request body must be rejected. This is not a power-loss or storage-device
+failure test, and it does not interrupt an unacknowledged update.
+
 ### Let managed writes take priority over full checkpoint publication
 
 ```sh

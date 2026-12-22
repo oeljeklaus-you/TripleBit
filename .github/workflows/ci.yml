@@ -138,6 +138,8 @@ jobs:
           cd "$base"
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/python_shortest_path.py build/triplebit
@@ -555,6 +557,8 @@ jobs:
           "$base/rdf/bin/python" -I "$check" "$base/native/bin/triplebit" "$wheel" --profile rdf
           "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_operator_workflow.py" \
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" "$wheel" "$GITHUB_SHA"
+          "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_http_crash_receipts.py" \
+            "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" 64
       - name: Prepare the Java SDK Maven cache input
         if: steps.version.outputs.publish == 'true'
         run: python3 .github/scripts/java-maven-cache-key.py sdk/java/pom.xml tests/java_sdk.py .triplebit-ci/java-maven-cache.xml

@@ -1,0 +1,117 @@
+"""Kill an installed loopback HTTP service after confirmed writes; verify recovery."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import secrets
+import selectors
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+# CI uses -I so that the product imports are from the isolated wheel.
+sys.path.append(str(Path(__file__).resolve().parent))
+from benchmark_managed_http_mix import EMPTY, HOT, edits, graph_update, ledger_entry, native, point
+from benchmark_managed_maintenance import exact_quads, inventory
+
+
+@contextmanager
+def service(launcher, binary, dataset, auth):
+    with TemporaryDirectory() as work, (Path(work) / "service.log").open("w+b") as log:
+        with subprocess.Popen(
+            [launcher, dataset, "--binary", binary, "--port", "0", "--dataset", "--dataset-disk-reads",
+             "--dataset-coordinate-writes", "--dataset-write-receipts", "--allow-update", "--auth-config", auth],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True,
+        ) as child:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdout, selectors.EVENT_READ)
+                    assert selector.select(25), "installed service did not start"
+                url = child.stdout.readline().strip()
+                if not url.startswith("http://127.0.0.1:"):
+                    log.seek(0)
+                    raise AssertionError((url, log.read().decode(errors="replace")))
+                yield child, urlsplit(url).port
+            finally:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGTERM)
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(child.pid, signal.SIGKILL)
+                        child.wait(timeout=10)
+
+
+def rehearse(binary, launcher, root, items):
+    from triplebit_http import __file__ as wheel_module
+
+    assert Path(wheel_module).is_relative_to(sys.prefix), wheel_module
+    assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve(), launcher
+    dataset = root / "dataset"
+    points = [point(i) for i in range(items)]
+    native(binary, "dataset-create", dataset)
+    setup = f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(8, 0))
+    native(binary, "dataset-update", dataset, "-", data=setup.encode("ascii"))
+    native(binary, "dataset-checkpoint", dataset, "--memory-mib", "64")
+    auth = root / "auth.json"
+    token = secrets.token_urlsafe(32)
+    fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"version": 1, "tokens": [{"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}, fh)
+
+    def call(port, method, path, data=None, key=None):
+        headers = {"Authorization": f"Bearer {token}"}
+        if key is not None:
+            headers.update({"Content-Type": "application/sparql-update", "X-TripleBit-Write-ID": key})
+        conn = HTTPConnection("127.0.0.1", port, timeout=30)
+        try:
+            conn.request(method, path, body=data, headers=headers)
+            reply = conn.getresponse()
+            body = reply.read()
+            return reply.status, json.loads(body) if body else None
+        finally:
+            conn.close()
+
+    receipts = {}
+    route = "/v1/write-receipts"
+    for round_id in range(1, 4):
+        with service(launcher, binary, dataset, auth) as (child, port):
+            for batch in range(12 * (round_id - 1) + 1, 12 * round_id + 1):
+                update = graph_update("DELETE", edits(8, batch - 1)) + "; " + graph_update(
+                    "INSERT", edits(8, batch) + [ledger_entry(batch)])
+                payload, key = update.encode("ascii"), f"{batch:032x}"
+                assert call(port, "POST", "/v1/sparql", payload, key) == (204, None), batch
+                receipts[key] = payload
+            os.killpg(child.pid, signal.SIGKILL)
+            assert child.wait(timeout=10) == -signal.SIGKILL
+        version = inventory(binary, dataset)
+        proof = exact_quads(binary, dataset, points + edits(8, batch) + [ledger_entry(i) for i in range(1, batch + 1)])
+        with service(launcher, binary, dataset, auth) as (_, port):
+            for rid in receipts:
+                status, receipt = call(port, "GET", f"{route}/{rid}")
+                assert status == 200, (rid, status, receipt)
+                assert (receipt["status"], receipt["inserted"], receipt["deleted"]) == ("committed", 9, 8), receipt
+            assert call(port, "POST", "/v1/sparql", payload, key) == (204, None)
+            status, error = call(port, "POST", "/v1/sparql", payload + b" ", key)
+            assert status == 409 and error["code"] == "write_request_mismatch", error
+            status, usage = call(port, "GET", route)
+            assert status == 200 and usage["used"] == batch and usage["version"] == version, usage
+        assert inventory(binary, dataset) == version
+        print(json.dumps({"crash_round": round_id, "acknowledged_batches": batch, "version": version, **proof}), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("items", type=int)
+    args = parser.parse_args()
+    if not 64 <= args.items <= 500000:
+        parser.error("items must be 64..500000")
+    with TemporaryDirectory(prefix="triplebit-installed-crash-") as directory:
+        rehearse(args.binary.resolve(), args.launcher.absolute(), Path(directory), args.items)
