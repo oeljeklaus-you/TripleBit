@@ -7,9 +7,11 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -463,6 +465,122 @@ void bounded_catalog_interleavings() {
     std::cout << "Bounded DATA and raw graph edits preserve their distinct catalog checkpoint and no-op semantics\n";
 }
 
+void backup_during_recorded_writes() {
+    const FixtureDirectory tmp;
+    const auto live = tmp.path / "live";
+    const auto archive = tmp.path / "archive";
+    const auto restored = tmp.path / "restored";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:backup:named>", Store{});
+    initial.add_graph("<urn:backup:empty>", Store{});
+    DatasetStore::create(live, initial);
+
+    const auto key = [](unsigned n) {
+        auto decimal = std::to_string(n);
+        return std::string(32 - decimal.size(), '0') + decimal;
+    };
+    const std::string digest(64, 'a');
+    const auto submit = [&](unsigned n, std::string_view update) {
+        auto tx = DatasetStore::begin(live);
+        if (!update.empty()) {
+            std::istringstream request{std::string(update)};
+            tx.apply_sparql(request);
+        }
+        return tx.commit_recorded(key(n), digest);
+    };
+    constexpr auto update = R"(INSERT DATA {
+        <urn:base> <urn:backup:p> <urn:base> .
+        GRAPH <urn:backup:named> { <urn:base> <urn:backup:p> <urn:base> }
+    })";
+    std::vector<DatasetStore::RecordedWrite> receipts;
+    for (unsigned n = 0; n < 41; ++n) receipts.push_back(submit(n, n == 40 ? update : ""));
+    DatasetStore::vacuum(live);
+    const auto pinned = DatasetStore::committed_version(live);
+    const auto receipt_pages = [&] {
+        std::vector<std::filesystem::path> out;
+        for (const auto& entry : std::filesystem::directory_iterator(live))
+            if (entry.path().extension() == ".tbp") out.push_back(entry.path());
+        return out;
+    }();
+    check(receipt_pages.size() > 1, "backup fixture must copy paged receipts");
+    check(DatasetStore::health(live).wal_segments > 0, "backup fixture must pin live WAL");
+
+    using Phase = DatasetStore::DatasetCopyProgress::Phase;
+    std::exception_ptr concurrent_failure;
+    std::vector<Phase> phases;
+    const auto saved = DatasetStore::backup_with_archive_id(live, archive, pinned, [&](const auto& event) {
+        phases.push_back(event.phase);
+        if (event.phase != Phase::Started) return;
+        // The backup has pinned HEAD but has not read its receipt pages or graph data.
+        // Use a separate thread and no sleeps or filesystem speed assumptions.
+        // Report exceptions after backup: progress observers are deliberately advisory.
+        try {
+            std::async(std::launch::async, [&] {
+                check(!std::filesystem::exists(archive), "archive is not published at Started");
+                const auto added = submit(41, R"(INSERT DATA {
+                    <urn:later> <urn:backup:p> <urn:later> .
+                    GRAPH <urn:backup:named> { <urn:later> <urn:backup:p> <urn:later> }
+                })");
+                check(added.previous_version == pinned && added.changes.inserted == 2,
+                      "one whole two-graph write committed while the backup is pinned");
+                check(DatasetStore::checkpoint(live, workspace) == 2 &&
+                      DatasetStore::health(live).wal_segments == 0,
+                      "live checkpoint independently retires both old WAL chains");
+                const auto gc = DatasetStore::vacuum_with_policy(
+                    live, DatasetStore::VacuumPolicy::VerifyBeforeExclusiveLocks);
+                check(gc.deferred && gc.removed_files == 0,
+                      "vacuum must not reclaim components while backup holds a reader");
+                for (const auto& page : receipt_pages)
+                    check(std::filesystem::exists(page), "pinned receipt page survives concurrent vacuum");
+            }).get();
+        } catch (...) {
+            concurrent_failure = std::current_exception();
+        }
+    });
+    if (concurrent_failure) std::rethrow_exception(concurrent_failure);
+    check(phases == std::vector<Phase>{Phase::Started, Phase::GraphCopied, Phase::GraphCopied,
+                                      Phase::GraphCopied, Phase::Publishing, Phase::Complete},
+          "backup publication followed the pinned generation copy");
+    check(saved.source_version == pinned && saved.graphs == 3 &&
+          DatasetStore::committed_version(live) != pinned,
+          "backup receipt names the original source version, not the newer one");
+    const auto inventory = DatasetStore::verify_backup_receipt_usage(archive, saved.archive_id);
+    check(inventory.used == receipts.size() && inventory.archive.graphs == 3,
+          "archive captures exactly the pinned receipt and graph inventory");
+
+    const auto freed = DatasetStore::vacuum_with_policy(
+        live, DatasetStore::VacuumPolicy::VerifyBeforeExclusiveLocks);
+    check(!freed.deferred && freed.removed_files > 0, "retired components are reclaimable after backup");
+    const auto receipt = DatasetStore::restore_with_receipt(archive, restored, saved.archive_id);
+    check(receipt.archive_id == saved.archive_id && receipt.graphs == 3 && receipt.restored_version != pinned &&
+          receipt.restored_version == DatasetStore::committed_version(restored),
+          "restore publishes a new exact generation for the pinned archive");
+    check(DatasetStore::list_graphs(restored) ==
+              std::vector<std::string>{"", "<urn:backup:empty>", "<urn:backup:named>"} &&
+          DatasetStore::verify(restored) == 3, "restore includes the registered empty graph");
+    const auto check_rdf = [&](const auto& folder, bool has_later) {
+        Rows expected{{"<urn:base>"}};
+        if (has_later) expected.push_back({"<urn:later>"});
+        auto db = DatasetStore::open_disk(folder, workspace);
+        check(rows(db, "SELECT ?s { ?s <urn:backup:p> ?o }") == expected, "exact default RDF");
+        check(rows(db, "SELECT ?s { GRAPH <urn:backup:named> { ?s <urn:backup:p> ?o } }") == expected,
+              "exact named RDF");
+    };
+    check_rdf(live, true);
+    check_rdf(restored, false);
+    for (unsigned n = 0; n < receipts.size(); ++n) {
+        const auto found = DatasetStore::recorded_write(restored, key(n));
+        const auto& expected = receipts[n];
+        check(found && found->digest == expected.digest && found->previous_version == expected.previous_version &&
+              found->committed_version == expected.committed_version &&
+              found->changes.inserted == expected.changes.inserted &&
+              found->changes.deleted == expected.changes.deleted, "original receipt survives exactly");
+    }
+    check(!DatasetStore::recorded_write(restored, key(41)) && DatasetStore::recorded_write(live, key(41)),
+          "post-pin receipt belongs only to the still-live dataset");
+    std::cout << "Pinned live backup survives a recorded write, checkpoint and deferred vacuum\n";
+}
+
 // Test-only subprocess entry point used by the synthetic loopback harness.
 // Reject other paths and confirm that the selected catalog is our synthetic fixture.
 [[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
@@ -499,6 +617,7 @@ int main(int argc, char** argv) {
         recorded_checkpoint_recovery();
         bounded_data();
         bounded_catalog_interleavings();
+        backup_during_recorded_writes();
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
