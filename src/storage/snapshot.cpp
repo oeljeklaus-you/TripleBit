@@ -2506,7 +2506,15 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
         resolved.emplace();
         probes.emplace();
     }
-    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t) {
+    replay_journal(journal, [&](std::istream& triples, Store::Edit edit, bool canonical_batch, std::uint64_t batch_bytes) {
+        // Even a single published segment can contain a large ingest batch.
+        // Enable the same replay-local scratch for such managed canonical
+        // batches, without extra metadata reads or charging a larger budget.
+        constexpr std::uint64_t cache_warmup_bytes = 8 * 1024;
+        if (!resolved && buffered_wal && canonical_batch && batch_bytes >= cache_warmup_bytes) {
+            resolved.emplace();
+            probes.emplace();
+        }
         const auto apply = [&](const LexicalTriple& lexical) {
             // Each token was bounded before allocation. Keep its workspace
             // reserved while inserting persistent dictionary and overlay records.
