@@ -630,6 +630,25 @@ or a defense against a malicious storage administrator. Sync adds latency;
 there is no automatic rotation or transaction audit guarantee.
 
 
+On the service host, verify a **closed** journal from the same OS account:
+
+```sh
+triplebit-audit-verify /absolute/private/directory/run-001.jsonl
+```
+
+A structurally valid result includes the journal version (null for an empty
+file), record/allow/deny counts, byte count, and the SHA-256 of the bytes
+read. A failure exits 1 with a fixed reason and, for record failures, a
+one-based line number; it does not print the journal contents or principal
+identifiers. The tool checks consecutive sequence numbers, exact event
+fields and vocabulary, complete lines, owner-only regular files, and
+unchanged observed file metadata during the scan. It refuses unsafe paths
+and files beyond the default 256 MiB scan limit (override with
+`--max-bytes N`). Keep the resulting checksum separately if needed;
+without a trusted prior checksum this is structural verification, not
+proof that records were never rewritten or removed. It does not verify
+query execution or transaction commits and never repairs a journal.
+
 ## Protocol v1
 
 Send a UTF-8 direct POST to `/v1/sparql` with `Content-Length`.

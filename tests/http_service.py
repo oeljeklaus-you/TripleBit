@@ -4462,6 +4462,103 @@ def api_authentication(binary, directory):
     print("Loopback API credentials enforce authentication, roles, no-store and write gates")
 
 
+def offline_audit_verification(root):
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from triplebit_http.audit_verify import verify_audit, VerificationFailure
+
+    work = (root / "verify-audit").resolve()
+    work.mkdir(mode=0o700)
+    journals = []
+    for version in (1, 2):
+        path = work / f"audit-v{version}.jsonl"
+        with AuthorizationAudit(path, version=version) as audit:
+            audit.record("authenticate", None, "deny", "unauthenticated")
+            audit.record("operator", "operator", "allow", "authorized",
+                         principal_id="synthetic-operator" if version == 2 else None)
+        before = path.read_bytes()
+        expected = {"status": "valid", "version": version, "records": 2, "allowed": 1, "denied": 1,
+                    "bytes": len(before), "sha256": hashlib.sha256(before).hexdigest()}
+        assert verify_audit(path, len(before)) == expected
+        assert path.read_bytes() == before
+        journals.append(before)
+    empty = work / "empty.jsonl"
+    empty.touch(mode=0o600)
+    assert verify_audit(empty) == {"status": "valid", "version": None, "records": 0, "allowed": 0,
+                                   "denied": 0, "bytes": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+
+    def expect(path, reason, line=None, limit=256*1024*1024):
+        try:
+            verify_audit(path, limit)
+        except VerificationFailure as error:
+            assert (error.reason, error.line) == (reason, line), (error.reason, error.line)
+        else:
+            raise AssertionError("invalid journal accepted")
+    first, second = journals[0].splitlines(keepends=True)
+    cases = [
+        (journals[0][:-1], "partial_record", 2),
+        (second + first, "invalid_sequence", 1),
+        (first + second.replace(b'"sequence":2', b'"sequence":3'), "invalid_sequence", 2),
+        (first + second.replace(b'"sequence":2', b'"sequence":true'), "invalid_sequence", 2),
+        (first + second.replace(b'"sequence":2', br'"sequence":2,"sequ\u0065nce":2'), "invalid_record", 2),
+        (first + second.replace(b'"authorized"', b'"untrusted-secret-value"'), "invalid_record", 2),
+        (first + second.replace(b'"event":"authorization"', b'"event":"authorization","secret":"x"'), "invalid_record", 2),
+        (first + journals[1].splitlines(keepends=True)[1], "invalid_version", 2),
+        (first + b"!" * 4096 + b"\n", "record_too_large", 2),
+        (first + b"\xff\n", "invalid_record", 2),
+    ]
+    for index, (data, reason, line) in enumerate(cases):
+        path = work / f"malformed-{index}.jsonl"
+        path.write_bytes(data)
+        path.chmod(0o600)
+        expect(path, reason, line)
+        assert path.read_bytes() == data
+    path = work / "audit-v1.jsonl"
+    expect(path, "size_limit", limit=len(journals[0])-1)
+    expect(Path("relative"), "unsafe_file")
+    unsafe = work / "unsafe.jsonl"
+    unsafe.write_bytes(journals[0])
+    unsafe.chmod(0o644)
+    expect(unsafe, "unsafe_file")
+    linked = work / "linked.jsonl"
+    linked.symlink_to(path)
+    expect(linked, "unsafe_file")
+    fifo = work / "fifo.jsonl"
+    os.mkfifo(fifo, 0o600)
+    expect(fifo, "unsafe_file")
+    hard = work / "hard.jsonl"
+    os.link(path, hard)
+    expect(path, "unsafe_file")
+    hard.unlink()
+
+    # Mutate only a disposable test log during a scan; no clean receipt.
+    original_fstat = os.fstat
+    with patch("triplebit_http.audit_verify.os.fstat") as touched:
+        calls = 0
+        def changed(fd):
+            nonlocal calls
+            info = original_fstat(fd)
+            if info.st_mode & 0o170000 == 0o100000:
+                calls += 1
+                if calls == 2:
+                    with path.open("ab") as target:
+                        target.write(b"external append")
+                    info = original_fstat(fd)
+            return info
+        touched.side_effect = changed
+        expect(path, "file_changed")
+    # The native package launcher prints only fixed diagnostics.
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    command = [sys.executable, "-m", "triplebit_http.audit_verify"]
+    valid = subprocess.run([*command, str(work / "audit-v2.jsonl")], env=env,
+                           capture_output=True, timeout=10, check=True)
+    assert json.loads(valid.stdout)["records"] == 2 and b"synthetic-operator" not in valid.stdout
+    invalid = subprocess.run([*command, str(work / "malformed-5.jsonl")], env=env,
+                             capture_output=True, timeout=10)
+    assert invalid.returncode == 1 and json.loads(invalid.stdout) == {"status": "invalid", "reason": "invalid_record", "line": 2}
+    assert b"untrusted-secret-value" not in invalid.stdout+invalid.stderr
+    print("Offline audit verifier: exact v1/v2 counts and SHA, malformed or changing/unsafe files rejected, no record output")
+
+
 def bounded_authorization_audit(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit, AuditUnavailable
@@ -6859,6 +6956,7 @@ if __name__ == "__main__":
         api_authentication(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
+        offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
         api_bound_graph_query(args.binary.resolve(), Path(temp))

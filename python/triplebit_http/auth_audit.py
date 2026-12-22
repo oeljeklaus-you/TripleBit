@@ -95,12 +95,20 @@ class AuthorizationAudit:
                 or info.st_size != expected_size or current.st_size != expected_size):
             raise OSError("unsafe audit file")
 
+    @classmethod
+    def valid_event(cls, version, action, role, decision, reason, principal_id):
+        if (type(version) is not int or version not in (1, 2)
+                or not all(type(value) is str for value in (action, decision, reason))
+                or role is not None and type(role) is not str):
+            return False
+        return (role in cls._roles and reason in cls._reasons.get((action, decision), ())
+                and not (version == 1 and (role == "receipt_monitor" or action == "receipt_usage"))
+                and not ((version == 1 or role is None) and principal_id is not None)
+                and not (version == 2 and role is not None and not valid_principal_id(principal_id)))
+
     def record(self, action: str, role: str | None, decision: str, reason: str,
                *, principal_id: str | None = None):
-        if (role not in self._roles or reason not in self._reasons.get((action, decision), ())
-                or self._version == 1 and (role == "receipt_monitor" or action == "receipt_usage")
-                or (self._version == 1 or role is None) and principal_id is not None
-                or self._version == 2 and role is not None and not valid_principal_id(principal_id)):
+        if not self.valid_event(self._version, action, role, decision, reason, principal_id):
             raise ValueError("invalid authorization audit event")
         with self._lock:
             if self._broken:
