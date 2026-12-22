@@ -1186,7 +1186,16 @@ std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const
 
 std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp,
                                        std::stop_token stop) {
-    const auto statistics = graph.collect_statistics(stop);
+    // A compacted disk graph has two ordered base indexes. Stream their
+    // endpoint runs together instead of materializing a per-predicate vector.
+    if (graph.on_disk() && (!journal.segments.empty() || graph.disk_changes_.size() != 0))
+        invalid("disk statistics require a compacted graph with no live WAL");
+    const auto statistics = graph.on_disk() ? std::vector<Graph::PredicateStats>{} :
+                                             graph.collect_statistics(stop);
+    const auto count = graph.on_disk() ? graph.disk_->count(Graph::Disk::Buckets) :
+                                        static_cast<std::uint64_t>(statistics.size());
+    if (count > std::numeric_limits<std::size_t>::max() || count > graph.size())
+        invalid("invalid statistics predicate count");
     check_read_stop(stop);
     Descriptor fd(temp.create(), "create predicate statistics");
     auto file = stream(fd, "wb");
@@ -1195,21 +1204,76 @@ std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journa
     out.varint(journal.generation.size());
     out.bytes(journal.generation.data(), journal.generation.size());
     out.number<std::uint64_t>(journal.segments.size());
-    out.number<std::uint64_t>(statistics.size());
-    for (const auto& entry : statistics) {
+    out.number<std::uint64_t>(count);
+    const auto write = [&](const Graph::PredicateStats& entry) {
         check_read_stop(stop);
         out.number(entry.predicate);
         out.number(entry.rows);
-        for (const auto& end : {entry.subjects, entry.objects}) {
+        for (const auto end : {entry.subjects, entry.objects}) {
             out.number(end.distinct);
             out.number(end.mode);
             out.number(end.peak);
         }
+    };
+    if (graph.on_disk()) {
+        Graph::Cursor subjects, objects;
+        subjects.reset(graph, {}, false);
+        objects.reset(graph, {}, true);
+        const auto summarize = [&](Graph::Cursor& cursor, Id predicate, std::uint64_t rows, bool reversed) {
+            Graph::EndpointStats stats;
+            Pair previous{};
+            Id frequency = 0;
+            for (std::uint64_t i = 0; i < rows; ++i) {
+                if (i % Graph::block_rows == 0) {
+                    observe_recovery_stage(RecoveryStage::DatasetStatisticsCollectBlock);
+                    check_read_stop(stop);
+                }
+                Triple row{};
+                if (!cursor.next(row) || row[1] != predicate)
+                    invalid("disk statistics predicate row count mismatch");
+                const Pair pair = reversed ? Pair{row[2], row[0]} : Pair{row[0], row[2]};
+                if (pair.first == 0 || pair.second == 0 || pair <= previous)
+                    invalid("disk statistics endpoint order mismatch");
+                if (pair.first != previous.first) {
+                    if (stats.distinct == std::numeric_limits<Id>::max())
+                        invalid("disk statistics distinct count overflow");
+                    ++stats.distinct;
+                    frequency = 0;
+                }
+                if (frequency == std::numeric_limits<Id>::max())
+                    invalid("disk statistics frequency overflow");
+                if (++frequency > stats.peak) {
+                    stats.mode = pair.first;
+                    stats.peak = frequency;
+                }
+                previous = pair;
+            }
+            return stats;
+        };
+        Id previous = 0;
+        std::uint64_t rows = 0;
+        for (std::uint64_t i = 0; i < count; ++i) {
+            check_read_stop(stop);
+            const auto bucket = graph.disk_->record(Graph::Disk::Buckets, i);
+            if (bucket[0] <= previous || bucket[0] > std::numeric_limits<Id>::max() ||
+                bucket[1] == 0 || bucket[1] > graph.size() - rows)
+                invalid("invalid disk statistics bucket");
+            const auto predicate = static_cast<Id>(bucket[0]);
+            write({predicate, bucket[1], summarize(subjects, predicate, bucket[1], false),
+                   summarize(objects, predicate, bucket[1], true)});
+            previous = predicate;
+            rows += bucket[1];
+        }
+        Triple extra{};
+        if (rows != graph.size() || subjects.next(extra) || objects.next(extra))
+            invalid("disk statistics graph row count mismatch");
+    } else {
+        for (const auto& entry : statistics) write(entry);
     }
     out.finish();
     sync_and_close(file);
     check_read_stop(stop);
-    return statistics.size();
+    return static_cast<std::size_t>(count);
 }
 
 void Snapshot::load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal) {
@@ -4929,7 +4993,15 @@ std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yiel
 std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yielding(
     const std::filesystem::path& directory, std::string_view graph,
     std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return analyze_graph_yielding(directory, graph, expected_version, 0, stop);
+}
+
+std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yielding(
+    const std::filesystem::path& directory, std::string_view graph,
+    std::optional<std::string_view> expected_version, std::size_t graph_workspace, std::stop_token stop) {
     detail::check_read_stop(stop);
+    if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("managed graph statistics workspace must be at least 65536 bytes");
     const auto root = std::filesystem::canonical(directory);
     // Protect the immutable input generation against reclamation, but allow
     // ordinary catalog writers while preparing and syncing statistics.
@@ -4940,9 +5012,12 @@ std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yiel
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
     const auto& entry = found->second;
+    if (graph_workspace && !entry.segments.empty())
+        throw std::invalid_argument("disk statistics require a compacted graph with no live WAL");
     const auto base = detail::dataset_base(root, entry);
-    auto journal = detail::dataset_journal(root, entry, 0, stop);
-    const auto view = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query, stop);
+    auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
+    const auto view = graph_workspace ? detail::Snapshot::open_disk(base, graph_workspace, journal, stop) :
+        detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query, stop);
     detail::scope_dataset_statistics(journal, entry);
     detail::TemporaryPath staged(root, head.vacuumable ? detail::identity_generation(entry.identity) : std::string{});
     const auto count = detail::Snapshot::stage_statistics(view, journal, staged, stop);

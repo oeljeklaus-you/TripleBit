@@ -6792,7 +6792,7 @@ void live_verification_cancels_during_index_check() {
     std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
 }
 
-void graph_analysis_yields_to_concurrent_publication() {
+void graph_analysis_yields_to_concurrent_publication(bool disk = false) {
     using triplebit::DatasetStore;
     using triplebit::detail::RecoveryStage;
     const TempDirectory temp;
@@ -6820,7 +6820,7 @@ void graph_analysis_yields_to_concurrent_publication() {
     };
     bool stale = false;
     try {
-        (void)DatasetStore::analyze_graph_yielding(root, "", initial.version);
+        (void)DatasetStore::analyze_graph_yielding(root, "", initial.version, disk ? 65536 : 0, {});
     } catch (const triplebit::StaleDatasetVersion&) {
         stale = true;
     }
@@ -6903,6 +6903,66 @@ void scoped_statistics_analysis_cancels_without_publication() {
     require(refreshed && refreshed->predicates == 2 && refreshed->version == version && read(sidecar) != original &&
             DatasetStore::verify_versioned(root, version).graphs == 1, "retry refreshes current statistics");
     std::cout << "Scoped statistics cancel during collection and before publication, without sidecar changes\n";
+}
+
+void disk_statistics_analysis_cancellation() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "disk-statistics";
+    std::ostringstream input;
+    for (unsigned i = 0; i < 2200; ++i)
+        input << "<urn:disk:" << i << "> <urn:p> <urn:mode:" << i % 2 << "> .\n";
+    for (unsigned i = 0; i < 256; ++i)
+        input << "_:b <urn:pred:" << i << "> <urn:o> .\n";
+    DatasetStore::create(root, triplebit::Dataset(build(input.str())));
+    const auto eager = DatasetStore::analyze_graph(root, "");
+    require(eager.predicates == 257, "disk statistics fixture");
+    std::filesystem::path sidecar;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().extension() == ".stats") sidecar = file.path();
+    require(!sidecar.empty(), "eager sidecar exists");
+    const auto before = read(sidecar);
+    const auto disk = DatasetStore::analyze_graph_yielding(root, "", eager.version, 65536, {});
+    require(disk && disk->predicates == eager.predicates && read(sidecar) == before,
+            "disk statistics bytes equal eager with 64 KiB workspace");
+    require_error<std::invalid_argument>(
+        [&] { (void)DatasetStore::analyze_graph_yielding(root, "", eager.version, 65535, {}); },
+        "disk statistics reject too-small workspace");
+    require(read(sidecar) == before && DatasetStore::committed_version(root) == eager.version,
+            "invalid disk statistics workspace changes neither sidecar nor catalog");
+    static thread_local std::stop_source* cancellation;
+    static thread_local Stage trigger;
+    static thread_local unsigned seen;
+    for (const auto point : {Stage::DatasetStatisticsCollectBlock, Stage::DatasetStatisticsBeforePublish}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        trigger = point;
+        seen = 0;
+        struct Reset {
+            decltype(triplebit::detail::recovery_test_hook) previous;
+            ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+        } reset{triplebit::detail::recovery_test_hook};
+        triplebit::detail::recovery_test_hook = [](Stage phase) {
+            if (phase == trigger && ++seen == (trigger == Stage::DatasetStatisticsCollectBlock ? 2u : 1u))
+                cancellation->request_stop();
+        };
+        bool cancelled = false;
+        try {
+            (void)DatasetStore::analyze_graph_yielding(root, "", eager.version, 65536, stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && seen == (point == Stage::DatasetStatisticsCollectBlock ? 2u : 1u) &&
+                read(sidecar) == before && DatasetStore::committed_version(root) == eager.version,
+                "disk statistics cancellation preserves exact sidecar and catalog");
+        for (const auto& file : std::filesystem::directory_iterator(root))
+            require(!file.path().filename().string().starts_with(".triplebit-"), "disk statistics stage removed");
+    }
+    const auto retry = DatasetStore::analyze_graph_yielding(root, "", eager.version, 65536, {});
+    require(retry && read(sidecar) == before && DatasetStore::verify_versioned(root, eager.version).graphs == 1,
+            "disk statistics retry is exact and verifies");
+    std::cout << "Compacted disk statistics stream exact bytes and cancel safely at 64 KiB\n";
 }
 
 void standalone_checkpoint_rebase_is_bounded() {
@@ -7630,7 +7690,9 @@ int main(int argc, char** argv) {
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
         graph_analysis_yields_to_concurrent_publication();
+        graph_analysis_yields_to_concurrent_publication(true);
         scoped_statistics_analysis_cancels_without_publication();
+        disk_statistics_analysis_cancellation();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

@@ -48,7 +48,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes] [--timeout-ms N]]\n"
+        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes [--memory-mib N]] [--timeout-ms N]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
@@ -2635,16 +2635,25 @@ int main(int argc, char** argv) {
                 timeout = copy_timeout(argv[argc - 1]);
                 limit -= 2;
             }
+            std::size_t workspace = 0;
+            if (limit >= 5 && std::string_view(argv[limit - 2]) == "--memory-mib") {
+                constexpr auto mib = std::size_t{1024 * 1024};
+                workspace = mib * number_option(argv[limit - 1], std::numeric_limits<std::size_t>::max() / mib,
+                                                "expected a positive --memory-mib value");
+                limit -= 2;
+            }
             if (limit == 3) {
+                if (workspace) throw std::invalid_argument("disk statistics require --graph and --yield-to-writes");
                 if (timeout.count()) throw std::invalid_argument("analysis timeout requires --graph");
                 const auto count = triplebit::DatasetStore::analyze(argv[2]);
                 std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
             } else {
                 const bool yield = std::string_view(argv[limit - 1]) == "--yield-to-writes";
+                if (workspace && !yield) throw std::invalid_argument("disk statistics require --yield-to-writes");
                 const auto [name, expected] = graph_maintenance_scope(limit - (yield ? 1 : 0), argv);
                 std::optional<triplebit::DatasetStore::AnalyzeGraphResult> analyzed;
                 with_deadline(timeout, [&](std::stop_token stop) {
-                    if (yield) analyzed = triplebit::DatasetStore::analyze_graph_yielding(argv[2], name, expected, stop);
+                    if (yield) analyzed = triplebit::DatasetStore::analyze_graph_yielding(argv[2], name, expected, workspace, stop);
                     else analyzed = triplebit::DatasetStore::analyze_graph(argv[2], name, expected, stop);
                 }, "graph statistics analysis timed out");
                 if (!analyzed) {

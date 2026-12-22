@@ -863,6 +863,21 @@ it can publish multiple independent sidecars.
 bin/triplebit dataset-analyze data/managed --graph '<urn:orders>' --expect-version "$version" --yield-to-writes --timeout-ms 30000
 ```
 
+For a compacted graph with **no live WAL**, the yielding analysis also
+accepts `--memory-mib N` (before the optional timeout). It streams the two
+ordered disk indexes, keeping fixed-size scan buffers and one predicate's
+statistics at a time, instead of loading all triples or collecting all
+predicate records. The statistics sidecar format and publication checks
+are unchanged. The workspace limits graph loading, not total process RSS
+or catalog metadata. Active WAL is refused rather than silently analyzed
+through an unordered overlay; checkpoint the selected graph first or use
+the existing eager analysis. This is not an integrity verification of
+the complete snapshot or its unrelated indexes.
+
+```sh
+bin/triplebit dataset-analyze data/managed --graph '<urn:orders>' --expect-version "$version" --yield-to-writes --memory-mib 1 --timeout-ms 30000
+```
+
 To inspect only one graph's committed triple and WAL segment counts:
 
 ```sh

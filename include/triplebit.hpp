@@ -888,6 +888,11 @@ public:
     static std::optional<AnalyzeGraphResult> analyze_graph_yielding(
         const std::filesystem::path& directory, std::string_view graph,
         std::optional<std::string_view> expected_version, std::stop_token stop);
+    // An explicit nonzero graph workspace streams the compacted disk indexes
+    // without materializing the graph. Live WAL is refused; zero stays eager.
+    static std::optional<AnalyzeGraphResult> analyze_graph_yielding(
+        const std::filesystem::path& directory, std::string_view graph,
+        std::optional<std::string_view> expected_version, std::size_t graph_workspace, std::stop_token stop);
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);

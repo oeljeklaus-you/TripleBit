@@ -686,6 +686,56 @@ def analyze_one_graph(binary, root):
                     ("--timeout-ms", "100", "--timeout-ms", "100")):
         call(*args, *invalid, code=1)
     assert files() == before_yield
+    disk_flags = ("--yield-to-writes", "--memory-mib", "1")
+    refused = call(*args, *disk_flags, code=1)
+    assert "no live WAL" in refused.stderr
+    assert files() == before_yield
+    for invalid in (("--memory-mib", "1"), ("--yield-to-writes", "--memory-mib", "0"),
+                    ("--yield-to-writes", "--memory-mib", "bad"),
+                    (*disk_flags, "--memory-mib", "1")):
+        call(*args, *invalid, code=1)
+    call("dataset-analyze", "--memory-mib", "1", code=1)
+    empty_base, = set(root.glob("graph-*.tb")) - {default_base, target}
+    # Include multi-block runs, equal-frequency modes, blank nodes, and
+    # enough distinct predicates to exercise streaming records.
+    data = " ".join(f"<urn:run:{i}> <urn:p> <urn:mode:{i % 2}> ." for i in range(2200))
+    data += " ".join(f"_:item <urn:pred:{i}> <urn:obj:{i}> ." for i in range(257))
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {named} {{ {data} }} }}")
+    call("dataset-checkpoint")
+    compacted = version()
+    assert compacted != second
+    call("dataset-analyze")
+    baseline = files()
+    for graph, expected_graph, predicates in ((named, iri, 259), ("DEFAULT", None, 1),
+                                              ("<urn:empty>", "urn:empty", 0)):
+        scoped = ("dataset-analyze", "--graph", graph, "--expect-version", compacted, *disk_flags)
+        assert json.loads(call(*scoped, "--timeout-ms", "10000").stdout) == report(
+            compacted, expected_graph, predicates)
+        assert files() == baseline
+    # An unrelated graph's missing base is not opened during this analysis.
+    held = empty_base.with_suffix(".held")
+    empty_base.rename(held)
+    try:
+        assert json.loads(call(*args, *disk_flags).stdout) == report(compacted, iri, 259)
+    finally:
+        held.rename(empty_base)
+    assert files() == baseline
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        limited = call(*args, *disk_flags, "--timeout-ms", "100", code=1)
+        assert "graph statistics analysis timed out" in limited.stderr
+        assert files() == baseline
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert "publication lock busy" in call(*args, *disk_flags, code=75).stderr
+        assert files() == baseline
+    finally:
+        os.close(fd)
+    call(*args, "--expect-version", second, *disk_flags, code=4)
+    assert files() == baseline
+    assert call("dataset-query", "-", sparql=query).stdout.endswith("<urn:t>\t<urn:o>\n")
+    print("Compacted disk statistics match eager sidecars byte-for-byte, including ties, blank nodes and empty graphs")
     print("Scoped statistics deadline covers writer and reader admission without sidecar changes")
     print("Single-graph analysis can defer a competing publication without replacing statistics")
     print("Single-graph analyze refreshes only the pinned graph's planner statistics")
