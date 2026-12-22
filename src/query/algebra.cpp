@@ -767,10 +767,25 @@ private:
     };
 
     static std::optional<std::int32_t> small_integer(std::string_view term) {
-        const auto value = rdf_value(term);
-        if (value.kind != RdfKind::Integer) return std::nullopt;
-        auto lexical = value.lexical;
-        if (lexical.starts_with('+')) lexical.remove_prefix(1);
+        // For exactly xsd:integer, the complete lexical check and int32
+        // conversion suffice. Avoid the general RDF numeric evaluator's
+        // duplicate lexical scan/long-double construction on this narrow
+        // guard. Derived integer types still need their datatype range
+        // checks, and all unsupported values reach the ordinary evaluator.
+        constexpr std::string_view suffix = "\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+        std::string_view lexical;
+        if (term.starts_with('"') && term.ends_with(suffix) && term.size() > 1 + suffix.size()) {
+            lexical = term.substr(1, term.size() - suffix.size() - 1);
+        } else {
+            const auto value = rdf_value(term);
+            if (value.kind != RdfKind::Integer) return std::nullopt;
+            lexical = value.lexical;
+        }
+        if (lexical.starts_with('+')) {
+            lexical.remove_prefix(1);
+            if (lexical.empty() || lexical.front() == '-') return std::nullopt;
+        }
+        if (lexical.empty()) return std::nullopt;
         std::int32_t result;
         const auto [end, ec] = std::from_chars(lexical.data(), lexical.data() + lexical.size(), result);
         if (ec != std::errc{} || end != lexical.data() + lexical.size()) return std::nullopt;

@@ -5426,6 +5426,42 @@ void bounded_disk_range_guards() {
             range_decodes > 64 && range_probes >= range_decodes,
             "range guard cache collisions preserve exact result bags");
 
+    // A direct xsd:integer lexical path must have the same rejection/
+    // fallback boundaries as the RDF evaluator. Derived datatypes keep
+    // their own facets; invalid lexical forms are never used to prune.
+    std::ostringstream lexical;
+    const auto number = [&](std::string_view node, std::string_view value, std::string_view datatype) {
+        lexical << "<urn:" << node << "> <urn:feature> <urn:a> .\n"
+                << "<urn:" << node << "> <urn:feature> <urn:b> .\n"
+                << "<urn:" << node << "> <urn:score> \"" << value << "\"^^<" << xsd << datatype << "> .\n"
+                << "<urn:" << node << "> <urn:label> \"item\" .\n";
+    };
+    number("seed", "0", "integer");
+    number("positive_zero", "+0", "integer");
+    number("negative_zero", "-0", "integer");
+    number("leading_zero", "0007", "integer");
+    number("positive_leading", "+008", "integer");
+    number("negative", "-9", "integer");
+    number("upper_bound", "10", "integer");
+    number("lower_bound", "-10", "integer");
+    number("not_lexical", "+-1", "integer");
+    number("whitespace", " 1", "integer");
+    number("empty", "", "integer");
+    number("overflow", "2147483648", "integer");
+    number("below_i32", "-2147483649", "integer");
+    number("derived_valid", "7", "int");
+    number("derived_bad", "-1", "unsignedByte");
+    number("derived_bad2", "128", "byte");
+    number("derived_bad3", "-0", "positiveInteger");
+    const auto lexical_eager = build(lexical.str());
+    const auto lexical_path = temp.path / "range-guard-lexical.tb";
+    lexical_eager.save(lexical_path);
+    const auto lexical_disk = Store::open_disk(lexical_path, 1024 * 1024);
+    const auto lex_expected = run(lexical_eager, query);
+    require(lex_expected.size() == 12 && run(lexical_disk, query) == lex_expected &&
+            run(lexical_disk, reversed) == lex_expected && run(lexical_disk, control) == lex_expected,
+            "direct integer lexicals and derived facets preserve strict numeric range and errors");
+
     // This filter inside OPTIONAL must be evaluated with the final joined
     // row; it may not consume the left row when the range does not pass.
     const auto optional = parse("SELECT ?s ?label { VALUES ?s { <urn:below> <urn:good> } OPTIONAL { " + body +
