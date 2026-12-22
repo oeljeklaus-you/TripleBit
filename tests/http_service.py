@@ -6110,6 +6110,62 @@ def receipt_status_read_deadline(binary, directory):
     print("Receipt status and usage deadlines distinguish contention from an absent receipt")
 
 
+def receipt_cache_read_http(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    db = directory / "receipt-cache-read"
+    def cli(*args, input=None):
+        return subprocess.check_output([binary, *args], input=input, timeout=20)
+    cli("dataset-create", db)
+    cli("dataset-update", db, "-", input=b"CREATE GRAPH <urn:hot>; INSERT DATA { <urn:s> <urn:p> <urn:a> }")
+    before = set(db.glob("delta-*.txn"))
+    cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:hot> { <urn:s> <urn:p> <urn:a> } }")
+    wal, = set(db.glob("delta-*.txn")) - before
+    config = directory / "receipt-cache-auth.json"
+    token = secrets.token_urlsafe(32)
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}))
+    config.chmod(0o600)
+    options = dict(dataset=True, dataset_disk_reads=True, dataset_coordinate_writes=True,
+        dataset_write_receipts=True, dataset_scope_named_reads=True, dataset_reuse_named_reads=True,
+        dataset_scope_default_reads=True, dataset_reuse_default_reads=True,
+        workers=1, auth_policy=AuthPolicy.load(config), timeout_ms=5000)
+    with serving(binary, db, True, **options) as url:
+        client = Client(url, token=token)
+        rid = "e" * 32
+        client.update_recorded("INSERT DATA { <urn:s> <urn:p> <urn:a> }", request_id=rid)
+        receipt = client.write_receipt(rid)
+        usage = client.write_receipt_usage()
+        assert receipt is not None and usage.used == 1
+        default = "SELECT ?o { <urn:s> <urn:p> ?o }"
+        named = "SELECT ?o { GRAPH <urn:hot> { <urn:s> <urn:p> ?o } }"
+        for query in (default, named):
+            assert client.query(query).rows == (("<urn:a>",),)
+            assert client.write_receipt(rid) == receipt
+            assert client.query(query).rows == (("<urn:a>",),)
+            assert client.write_receipt_usage() == usage
+            assert client.query(query).rows == (("<urn:a>",),)
+            assert client.write_receipt("f" * 32) is None
+            assert client.query(query).rows == (("<urn:a>",),)
+        # Receipt polling must not hide a missing component in the cached graph.
+        held = wal.with_suffix(".held")
+        wal.rename(held)
+        try:
+            assert client.write_receipt(rid) == receipt
+            expect_error(lambda: client.query(named), 500, "engine_error")
+        finally:
+            held.rename(wal)
+        assert client.query(named).rows == (("<urn:a>",),)
+        assert client.write_receipt_usage() == usage
+        cli("dataset-update", db, "-", input=b"DELETE DATA { GRAPH <urn:hot> { <urn:s> <urn:p> <urn:a> } }; INSERT DATA { GRAPH <urn:hot> { <urn:s> <urn:p> <urn:b> } }")
+        assert client.write_receipt(rid) == receipt
+        assert client.query(named).rows == (("<urn:b>",),)
+        client.update_recorded("INSERT DATA { GRAPH <urn:hot> { <urn:s> <urn:p> <urn:c> } }", request_id="d" * 32)
+        assert client.query(named).rows == (("<urn:b>",), ("<urn:c>",))
+        assert client.write_receipt_usage().used == 2
+    print("Receipt polling interleaves safely with scoped cache, corruption checks and writes")
+
+
 def recorded_managed_http_write(binary, directory):
     from triplebit_http.auth import AuthPolicy
     from socket import create_connection
@@ -7012,6 +7068,7 @@ if __name__ == "__main__":
         managed_coordinated_writes(args.binary.resolve(), Path(temp))
         recorded_write_preflight_deadline(args.binary.resolve(), Path(temp))
         receipt_status_read_deadline(args.binary.resolve(), Path(temp))
+        receipt_cache_read_http(args.binary.resolve(), Path(temp))
         recorded_managed_http_write(args.binary.resolve(), Path(temp))
         fenced_recorded_http_write(args.binary.resolve(), Path(temp))
         persisted_recorded_write_policy(args.binary.resolve(), Path(temp))

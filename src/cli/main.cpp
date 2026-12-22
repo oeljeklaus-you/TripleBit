@@ -2232,7 +2232,12 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             const auto digest = recorded ? body.substr(32, 64) : std::string{};
             std::istringstream request(recorded ? body.substr(request_start) : std::move(body));
             ProtocolResult result{"-", 0, 0};
-            if (header[0] != 'Q') default_read_cache.reset();
+            // Successful receipt lookups and quota inspection are read-only.
+            // Preserve the one-slot graph view across them; the next query
+            // still pins the current catalog and verifies its components.
+            // Mutations, other selectors and all errors retain invalidation.
+            if (header[0] != 'Q' && header[0] != 'K' && header[0] != 'S')
+                default_read_cache.reset();
             if (expected_version && header[0] != 'Q')
                 throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
             if (header[0] == 'K') {
