@@ -2908,10 +2908,16 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
             check_read_stop(stop);
             return remaining / 4;
         };
-        if (buffered_wal && canonical_batch)
-            parse_buffered_wal_triples(*triples.rdbuf(), apply, budget);
-        else
-            parse_triples(triples, apply, std::numeric_limits<std::size_t>::max(), budget);
+        try {
+            if (buffered_wal && canonical_batch)
+                parse_buffered_wal_triples(*triples.rdbuf(), apply, budget);
+            else
+                parse_triples(triples, apply, std::numeric_limits<std::size_t>::max(), budget);
+        } catch (const InputTermBudgetExceeded&) {
+            // This is a read of previously committed WAL, not a new write.
+            // Never conflate exhausted replay workspace with invalid data.
+            overlay_budget();
+        }
     }, stop, pins, skip);
     check_read_stop(stop);
     graph.memory_budget_ = minimum_disk_budget + remaining;

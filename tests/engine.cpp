@@ -7217,11 +7217,13 @@ void disk_statistics_analysis_cancellation(unsigned mode = 0) {
     std::cout << "Disk statistics stream exact bytes and cancel safely with WAL mode " << mode << "\n";
 }
 
-void disk_statistics_final_tags_avoid_base_probes() {
+void disk_statistics_final_tags_avoid_base_probes(bool nested = false) {
     using triplebit::DatasetStore;
     using Stage = triplebit::detail::RecoveryStage;
     const TempDirectory temp;
-    const auto root = temp.path / "disk-statistics-tags";
+    const auto parent = nested ? temp.path / std::string(120, 'x') : temp.path;
+    if (nested) std::filesystem::create_directory(parent);
+    const auto root = parent / "disk-statistics-tags";
     std::ostringstream initial, additions;
     for (unsigned i = 0; i < 40; ++i) {
         initial << "<urn:old:" << i << "> <urn:p> <urn:o> .\n";
@@ -7279,6 +7281,47 @@ void disk_statistics_final_tags_avoid_base_probes() {
     require(fallback && DatasetStore::committed_version(root) == eager.version,
             "net-zero tags retain a successful tighter workspace fallback");
     std::cout << "WAL statistics folds final tags without base probes, with a tight-workspace fallback\n";
+}
+
+void wal_read_lexer_budget_has_read_diagnostic() {
+    using triplebit::DatasetStore;
+    using triplebit::Store;
+    const TempDirectory temp;
+    const auto standalone = temp.path / "long.tb";
+    const auto root = temp.path / "managed";
+    const auto triple = "<urn:long:" + std::string(5000, 'x') + "> <urn:p> <urn:o> .";
+    build("").save(standalone);
+    std::istringstream append(triple);
+    require(Store::edit_snapshot(standalone, append, Store::Edit::Insert) == 1, "long WAL term stored");
+    DatasetStore::create(root, triplebit::Dataset(Store{}));
+    {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream update("INSERT DATA { " + triple + " }");
+        tx.apply_sparql(update);
+        tx.commit();
+    }
+    const auto version = DatasetStore::committed_version(root);
+    const auto before = read(root / "HEAD");
+    const auto eager = DatasetStore::analyze_graph(root, "");
+    std::filesystem::path sidecar;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().extension() == ".stats") sidecar = file.path();
+    const auto exact = read(sidecar);
+    for (bool managed : {false, true}) {
+        try {
+            if (managed) (void)DatasetStore::analyze_graph_yielding(root, "", version, 73728, {});
+            else (void)Store::open_disk(standalone, 73728);
+            require(false, "oversized committed term should exhaust replay lexer allowance");
+        } catch (const std::runtime_error& error) {
+            require(std::string_view(error.what()) ==
+                    "committed WAL exceeds disk query budget; increase the budget or checkpoint",
+                    "lexer budget on committed WAL is a read workspace refusal");
+        }
+    }
+    auto scoped = DatasetStore::analyze_graph_yielding(root, "", version, 1024 * 1024, {});
+    require(scoped && scoped->predicates == eager.predicates && read(sidecar) == exact &&
+            read(root / "HEAD") == before && Store::open_disk(standalone, 1024 * 1024).size() == 1,
+            "read workspace refusal leaves both committed inputs and exact statistics usable");
 }
 
 void standalone_checkpoint_rebase_is_bounded() {
@@ -8015,6 +8058,8 @@ int main(int argc, char** argv) {
         disk_statistics_analysis_cancellation(1);
         disk_statistics_analysis_cancellation(2);
         disk_statistics_final_tags_avoid_base_probes();
+        disk_statistics_final_tags_avoid_base_probes(true);
+        wal_read_lexer_budget_has_read_diagnostic();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

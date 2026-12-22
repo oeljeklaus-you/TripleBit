@@ -129,7 +129,9 @@ public:
 
 private:
     void append(std::string& token, int ch) const {
-        if (token.size() == max_token_) fail("disk write memory budget exceeded by input term");
+        if (token.size() == max_token_)
+            throw detail::InputTermBudgetExceeded("line " + std::to_string(line_) +
+                                                  ": disk write memory budget exceeded by input term");
         token += static_cast<char>(ch);
     }
 

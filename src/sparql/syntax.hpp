@@ -8,11 +8,19 @@
 #include <limits>
 #include <map>
 #include <span>
+#include <stdexcept>
 #include <string>
 
 namespace triplebit::detail {
 
 using LexicalTriple = std::array<std::string, 3>;
+
+// Distinguish a valid input term that exceeds a caller's lexer allowance
+// from malformed RDF or a storage failure. Preserve the write diagnostic.
+class InputTermBudgetExceeded final : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 // Emits one complete lexical triple at a time. The callback consumes it
 // during the call and must copy any terms it needs to keep.
