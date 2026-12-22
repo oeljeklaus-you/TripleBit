@@ -2384,10 +2384,66 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 else if (aggregate.distinct) all_columns = true;
             }
             std::uint64_t sequence = 0;
+            // COUNT(*) is additive, so coalesce duplicate exact group keys
+            // before the external sort. Only for a single non-DISTINCT
+            // COUNT(*) and a sufficiently large top-level workspace. Other
+            // aggregate shapes keep the existing row path and expression
+            // evaluation.
+            const bool partial_counts = packed_counts && !parent_memory && limit >= 256 * 1024 &&
+                query.aggregates.size() == 1 && query.aggregates.front().star;
+            Budget partial_memory(partial_counts ? std::min<std::size_t>(limit / 8, 64 * 1024) : 0,
+                                  nullptr, &memory);
+            std::pmr::map<Text, std::uint64_t> partial(&partial_memory);
+            bool combine = partial_counts;
+            std::size_t sampled = 0;
+            const auto flush_partial = [&] {
+                while (!partial.empty()) {
+                    evaluator.check();
+                    auto entry = partial.extract(partial.begin());
+                    SortRow record{Text(&memory), sequence++};
+                    key_part(record.data, entry.key());
+                    const auto count = entry.mapped();
+                    // A singleton uses the identical one-byte record as
+                    // the old packed COUNT(*) path. Only actual duplicate
+                    // groups need an eight-byte partial count.
+                    if (count == 1) record.data.push_back(char{0});
+                    else record.data.append(reinterpret_cast<const char*>(&count), sizeof(count));
+                    // Destroy the map node before buffering the sort record.
+                    entry = {};
+                    input.add(record);
+                }
+            };
             group_input([&](const Binding& row) {
                 auto work = clock.measure(Phase::Group);
+                auto key = make_key(row);
+                if (combine) {
+                    // Test lookup first, so an allocation failure cannot
+                    // increment an existing group and then replay the row.
+                    if (const auto entry = partial.find(key); entry != partial.end()) {
+                        ++entry->second;
+                    } else {
+                        try {
+                            partial.try_emplace(Text(key, &partial_memory), 1);
+                        } catch (const BudgetExceeded&) {
+                            // Flush already counted rows once, then pass this
+                            // uncounted row through the original packed path.
+                            combine = false;
+                            flush_partial();
+                        }
+                    }
+                    if (combine) {
+                        if (++sampled == 1024 && partial.size() > sampled * 3 / 4) {
+                            // Avoid significant overhead for mostly unique
+                            // groups; the remaining rows use the old sorter.
+                            combine = false;
+                            flush_partial();
+                        }
+                        return false;
+                    }
+                }
                 SortRow record{Text(&memory), sequence++};
-                key_part(record.data, make_key(row));
+                key_part(record.data, key);
+                Text(&memory).swap(key);
                 if (packed_counts) {
                     batch->pack(row, record.data);
                     input.add(record);
@@ -2401,6 +2457,7 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                 input.add(record);
                 return false;
             });
+            flush_partial();
             columns.clear();
 
             std::optional<AggregateGroup> active;
@@ -2429,7 +2486,16 @@ void algebra_rows(Source source, const Query& query, const RowConsumer& emit, Qu
                         for (const auto& item : query.group_expressions) restore(item.alias);
                     }
                     auto work = clock.measure(Phase::Aggregate);
-                    batch->add_packed(*active, data);
+                    if (partial_counts && data.size() == sizeof(std::uint64_t)) {
+                        // Flushed counts and original one-byte packed rows
+                        // can occur in the same group after falling back.
+                        batch->flush();
+                        std::uint64_t count;
+                        std::memcpy(&count, data.data(), sizeof(count));
+                        active->accumulators.front().add_count(count);
+                    } else {
+                        batch->add_packed(*active, data);
+                    }
                     return false;
                 }
                 Binding row(&memory);

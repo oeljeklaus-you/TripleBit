@@ -48,7 +48,7 @@ def digests(db):
 def quantiles(samples):
     s=sorted(samples)
     return {f"p{p}_ms": round(s[math.ceil(len(s)*p/100)-1]/1e6,3) for p in (50,95)}
-def measure(bins, db, samples, transport, reverse):
+def measure(bins, db, samples, transport, reverse, queries=QUERIES):
     before=digests(db)
     order=list(bins)
     if reverse: order.reverse()
@@ -62,10 +62,11 @@ def measure(bins, db, samples, transport, reverse):
                 conn=http.client.HTTPConnection(url.hostname,url.port,timeout=30)
                 resources.callback(conn.close)
                 conns[mode]=conn
-        for name in (list(QUERIES)[::-1] if reverse else QUERIES):
-            query, rows, columns=QUERIES[name]
+        for name in (list(queries)[::-1] if reverse else queries):
+            query, rows, columns=queries[name]
             times={mode:[] for mode in bins}
             scans={mode:[] for mode in bins}
+            grouping={mode:[] for mode in bins}
             expected=Counter(rows)
             for i in range(samples+2):
                 for mode in (order[::-1] if i%2 else order):
@@ -79,6 +80,13 @@ def measure(bins, db, samples, transport, reverse):
                         elapsed=int(re.search(r"^query_elapsed_ns=(\d+)",diag,re.M)[1])
                         scan=re.search(r"^timing_phase=scan elapsed_ns=(\d+)",diag,re.M)
                         scan=int(scan[1]) if scan else None
+                        group=re.search(r"^timing_phase=group elapsed_ns=(\d+)",diag,re.M)
+                        metrics={key: int(re.search(r"\b"+key+r"=(\d+)",diag)[1])
+                                 for key in ("aggregate_input_rows", "aggregate_groups", "group_peak_rows",
+                                             "group_spill_runs", "group_spill_bytes", "group_merge_passes",
+                                             "peak_workspace_bytes")
+                                 if re.search(r"\b"+key+r"=(\d+)",diag)}
+                        metrics["group_ns"]=int(group[1]) if group else None
                     else:
                         conn=conns[mode]
                         conn.request("POST","/v1/sparql",query.encode(),
@@ -91,11 +99,13 @@ def measure(bins, db, samples, transport, reverse):
                         assert header=="\t".join(columns),(header,columns)
                         elapsed=wall
                         scan=None
+                        metrics=None
                     assert Counter(observed)==expected,(name,mode,Counter(observed)-expected,expected-Counter(observed))
                     if i>=2:
                         times[mode].append([elapsed,wall])
                         scans[mode].append(scan)
-            out[name]={"rows":len(rows),"raw_ns":times,"scan_ns":scans,
+                        grouping[mode].append(metrics)
+            out[name]={"rows":len(rows),"raw_ns":times,"scan_ns":scans,"grouping":grouping,
                        "timings":{mode:{"query":quantiles([x[0] for x in y]),"wall":quantiles([x[1] for x in y])}
                                   for mode,y in times.items()}}
     assert before==digests(db), "read-only run changed frozen database"
@@ -107,12 +117,19 @@ def main():
     p.add_argument("--samples",type=int,default=30)
     p.add_argument("--existing",type=Path,help="reuse exact generated frozen dataset")
     p.add_argument("--transport",choices=["native","http","both"],default="both")
+    p.add_argument("--group-focus",action="store_true",help="grouped count, high-cardinality page, and ungrouped control")
     a=p.parse_args()
     if not 1<=a.samples<=1000: p.error("samples must be 1..1000")
     bins={"baseline":a.baseline.resolve(),"candidate":a.candidate.resolve()}
+    queries=QUERIES
+    if a.group_focus:
+        queries={"group":QUERIES["group"],
+                 "unique_group":("SELECT ?g (COUNT(*) AS ?n) { ?g <urn:p> ?v } GROUP BY ?g ORDER BY ?g LIMIT 100",
+                                 [f"{g}\t{literal(1)}" for g in sorted((f"<urn:s:{i}>" for i in range(50000)),key=lambda value:value[1:-1])[:100]], ["?g","?n"]),
+                 "count":QUERIES["count"]}
     with TemporaryDirectory() as temp:
         db=a.existing.resolve() if a.existing else fixture(bins["baseline"],Path(temp))
         for transport in ("native","http") if a.transport=="both" else (a.transport,):
             for reverse in (False, True):
-                print(json.dumps(measure(bins,db,a.samples,transport,reverse),sort_keys=True),flush=True)
+                print(json.dumps(measure(bins,db,a.samples,transport,reverse,queries),sort_keys=True),flush=True)
 if __name__=="__main__": main()
