@@ -682,6 +682,13 @@ public:
     // List committed WAL chain lengths without opening graph components.
     static GraphWalPage list_graph_wal_page(const std::filesystem::path& directory,
         std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version = {});
+    struct GraphWalSizePage {
+        GraphWalPage catalog;
+        std::vector<std::uint64_t> wal_logical_bytes; // Active segments only, aligned to catalog.page.names.
+    };
+    // Stat active regular WAL files under the same reader pin; never read payloads.
+    static GraphWalSizePage list_graph_wal_size_page(const std::filesystem::path& directory,
+        std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version = {});
     // Count committed triples after replay; opens one graph at a time.
     static std::vector<GraphInfo> info(const std::filesystem::path& directory);
     struct VersionedInfo {
@@ -1041,7 +1048,7 @@ public:
 private:
     static GraphPage list_graph_page_impl(const std::filesystem::path& directory, std::size_t offset,
         std::size_t limit, std::optional<std::string_view> expected_version,
-        std::vector<std::size_t>* wal_segments);
+        std::vector<std::size_t>* wal_segments, std::vector<std::uint64_t>* wal_bytes = nullptr);
     static VacuumResult vacuum_impl(const std::filesystem::path& directory, VacuumPolicy policy,
                                     const std::function<void(const VacuumProgress&)>& observer,
                                     std::optional<std::string_view> expected_version,

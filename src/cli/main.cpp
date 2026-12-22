@@ -39,7 +39,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
-        << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
+        << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
         << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>]\n"
@@ -861,13 +861,18 @@ std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_s
 
 void print_graph_page(int argc, char* argv[], bool archive = false) {
     std::size_t offset = 0, limit = 50;
-    bool offset_set = false, limit_set = false, with_wal = false;
+    bool offset_set = false, limit_set = false, with_wal = false, with_wal_bytes = false;
     std::optional<std::string_view> expected_version;
     for (int i = archive ? 3 : 4; i < argc; ++i) {
         const std::string_view key(argv[i]);
         if (!archive && key == "--with-wal") {
             if (with_wal) throw std::invalid_argument("repeated --with-wal");
             with_wal = true;
+            continue;
+        }
+        if (!archive && key == "--with-wal-bytes") {
+            if (with_wal_bytes) throw std::invalid_argument("repeated --with-wal-bytes");
+            with_wal_bytes = true;
             continue;
         }
         if (++i == argc) throw std::invalid_argument("missing graph page option value");
@@ -889,9 +894,14 @@ void print_graph_page(int argc, char* argv[], bool archive = false) {
         }
     }
     triplebit::DatasetStore::GraphWalPage result;
+    std::vector<std::uint64_t> wal_bytes;
     if (archive) {
         auto listed = triplebit::DatasetStore::list_backup_graph_page(argv[2], offset, limit, expected_version);
         result.page = {std::move(listed.archive_id), std::move(listed.names), listed.next_offset};
+    } else if (with_wal_bytes) {
+        auto sized = triplebit::DatasetStore::list_graph_wal_size_page(argv[2], offset, limit, expected_version);
+        result = std::move(sized.catalog);
+        wal_bytes = std::move(sized.wal_logical_bytes);
     } else if (with_wal) {
         result = triplebit::DatasetStore::list_graph_wal_page(argv[2], offset, limit, expected_version);
     } else {
@@ -905,11 +915,18 @@ void print_graph_page(int argc, char* argv[], bool archive = false) {
         if (i) std::cout.put(',');
         json_graph_name(std::cout, page.names[i]);
     }
-    if (with_wal) {
+    if (with_wal || with_wal_bytes) {
         std::cout << "],\"wal_segments\":[";
         for (std::size_t i = 0; i < result.wal_segments.size(); ++i) {
             if (i) std::cout.put(',');
             std::cout << result.wal_segments[i];
+        }
+    }
+    if (with_wal_bytes) {
+        std::cout << "],\"wal_logical_bytes\":[";
+        for (std::size_t i = 0; i < wal_bytes.size(); ++i) {
+            if (i) std::cout.put(',');
+            std::cout << wal_bytes[i];
         }
     }
     std::cout << "],\"next_offset\":";

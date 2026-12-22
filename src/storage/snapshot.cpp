@@ -3829,9 +3829,18 @@ DatasetStore::GraphWalPage DatasetStore::list_graph_wal_page(const std::filesyst
     return result;
 }
 
+DatasetStore::GraphWalSizePage DatasetStore::list_graph_wal_size_page(
+    const std::filesystem::path& directory, std::size_t offset, std::size_t limit,
+    std::optional<std::string_view> expected_version) {
+    GraphWalSizePage result;
+    result.catalog.page = list_graph_page_impl(directory, offset, limit, expected_version,
+                                               &result.catalog.wal_segments, &result.wal_logical_bytes);
+    return result;
+}
+
 DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem::path& directory,
     std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version,
-    std::vector<std::size_t>* wal_segments) {
+    std::vector<std::size_t>* wal_segments, std::vector<std::uint64_t>* wal_bytes) {
     if (limit == 0 || limit > max_graph_page)
         throw std::invalid_argument("graph page limit must be 1..100");
     if (offset != 0 && !expected_version)
@@ -3848,9 +3857,29 @@ DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem
     std::advance(it, offset);
     page.names.reserve(count);
     if (wal_segments) wal_segments->reserve(count);
+    std::optional<detail::Descriptor> directory_fd;
+    if (wal_bytes) {
+        wal_bytes->reserve(count);
+        directory_fd.emplace(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset directory");
+    }
     for (std::size_t n = 0; n < count; ++n, ++it) {
         page.names.push_back(it->first);
         if (wal_segments) wal_segments->push_back(it->second.segments.size());
+        if (wal_bytes) {
+            std::uint64_t total = 0;
+            for (const auto& name : it->second.segments) {
+                struct stat info{};
+                if (::fstatat(directory_fd->get(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0)
+                    detail::io_error("stat active WAL segment");
+                if (!S_ISREG(info.st_mode) || info.st_size < 0)
+                    throw std::runtime_error("active WAL segment must be a regular file");
+                const auto size = static_cast<std::uint64_t>(info.st_size);
+                if (size > std::numeric_limits<std::uint64_t>::max() - total)
+                    throw std::runtime_error("active WAL byte count overflow");
+                total += size;
+            }
+            wal_bytes->push_back(total);
+        }
     }
     if (it != head.graphs.end()) page.next_offset = offset + count;
     return page;

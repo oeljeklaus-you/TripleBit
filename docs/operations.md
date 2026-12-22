@@ -1078,6 +1078,14 @@ page describes its returned catalog version. Pass that version with
 A stale version fails instead of mixing counts. These counts guide which
 graph to compact; they do not measure reclaimed bytes or verify integrity.
 
+Use `dataset-list data/managed --json --with-wal-bytes` to add
+`wal_logical_bytes` alongside the counts. This stats only the active regular WAL
+files referenced by the selected page under the same catalog pin. It never
+reads their payloads or counts superseded files awaiting vacuum. A missing or
+nonregular active file in that page fails without a partial result. This is
+logical file length, not allocated disk blocks, reclaimable space or a
+payload integrity check. Leave the option off for the catalog-only view.
+
 ### Compact managed WAL without rewriting base snapshots
 
 ```sh

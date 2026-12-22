@@ -2006,13 +2006,19 @@ def graph_wal_inventory(binary, root):
     call("dataset-update", "-", body="CREATE GRAPH <urn:a-wal>; CREATE GRAPH <urn:b-empty>")
     for i in range(2):
         call("dataset-update", "-", body=f"INSERT DATA {{ GRAPH <urn:a-wal> {{ <urn:g{i}> <urn:p> <urn:o> }} }}")
+    named_files = set(root.glob("delta-*.txn"))
     call("dataset-update", "-", body="INSERT DATA { <urn:d> <urn:p> <urn:o> }")
+    default_file, = set(root.glob("delta-*.txn")) - named_files
+    named_bytes = sum(f.stat().st_size for f in named_files)
+    default_bytes = default_file.stat().st_size
     head = (root / "HEAD").read_bytes()
     default = json.loads(call("dataset-list", "--json"))
     version = default["version"]
     assert default == {"version": version, "graphs": [None, "urn:a-wal", "urn:b-empty"], "next_offset": None}
 
-    missing = next(root.glob("delta-*.txn"))
+    sizes = json.loads(call("dataset-list", "--json", "--with-wal-bytes"))
+    assert sizes == dict(default, wal_segments=[1, 2, 0], wal_logical_bytes=[default_bytes, named_bytes, 0])
+    missing = next(iter(named_files))
     moved = missing.with_suffix(".held")
     missing.rename(moved)
     try:
@@ -2022,16 +2028,35 @@ def graph_wal_inventory(binary, root):
                                  "--expect-version", version, "--with-wal", "--limit", "2"))
         assert second == {"version": version, "graphs": ["urn:a-wal", "urn:b-empty"],
                           "wal_segments": [2, 0], "next_offset": None}
+        sized_first = json.loads(call("dataset-list", "--json", "--with-wal-bytes", "--limit", "1"))
+        assert sized_first == dict(first, wal_logical_bytes=[default_bytes])
+        call("dataset-list", "--json", "--with-wal-bytes", code=1)
     finally:
         moved.rename(missing)
     assert (root / "HEAD").read_bytes() == head
     beyond = json.loads(call("dataset-list", "--json", "--with-wal", "--offset", "3", "--expect-version", version))
     assert beyond == {"version": version, "graphs": [], "wal_segments": [], "next_offset": None}
-    for flags in (("--with-wal", "--with-wal"), ("--with-wal", "--offset", "1")):
+    sized_second = json.loads(call("dataset-list", "--json", "--with-wal", "--with-wal-bytes",
+                                   "--offset", "1", "--expect-version", version))
+    assert sized_second == dict(second, wal_logical_bytes=[named_bytes, 0])
+    sized_beyond = json.loads(call("dataset-list", "--json", "--with-wal-bytes",
+                                  "--offset", "3", "--expect-version", version))
+    assert sized_beyond == dict(beyond, wal_logical_bytes=[])
+    for flags in (("--with-wal", "--with-wal"), ("--with-wal", "--offset", "1"),
+                  ("--with-wal-bytes", "--with-wal-bytes"), ("--with-wal-bytes", "--offset", "1")):
         call("dataset-list", "--json", *flags, code=1)
     call("dataset-update", "-", body="INSERT DATA { <urn:d2> <urn:p> <urn:o> }")
     call("dataset-list", "--json", "--with-wal", "--offset", "1", "--expect-version", version, code=4)
-    print("Graph WAL inventory reports pinned per-graph segment counts without opening component files")
+    call("dataset-list", "--json", "--with-wal-bytes", "--offset", "1", "--expect-version", version, code=4)
+    segments_before_compact = set(root.glob("delta-*.txn"))
+    call("dataset-checkpoint", "--wal-only", "--graph", "<urn:a-wal>")
+    old_files = set(root.glob("delta-*.txn"))
+    assert segments_before_compact < old_files
+    compacted_file, = old_files - segments_before_compact
+    after = json.loads(call("dataset-list", "--json", "--with-wal-bytes"))
+    assert after["wal_segments"] == [2, 1, 0]
+    assert after["wal_logical_bytes"][1:] == [compacted_file.stat().st_size, 0]
+    print("Graph WAL inventory counts pinned active segments and optional live bytes, not retired files")
 
 
 def scoped_wal_compaction(binary, root):
