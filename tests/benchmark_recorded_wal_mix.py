@@ -125,10 +125,12 @@ def run(binary, launcher, root, args):
         assert code == 200
         return json.loads(raw)["used"]
 
-    def arm(db, enabled):
+    def arm(db, threshold):
+        enabled = threshold is not None
+        mode = "off" if not enabled else (f"auto-{threshold}" if args.baseline_threshold is not None else "auto")
         assert inventory(binary, db) == start_version and exact_quads(binary, db, points + edits(BATCH, 0)) == start_proof
         common = ("--workers", "4", "--memory-mib", "64", "--timeout-ms", "15000")
-        maintenance = ("--dataset-auto-wal-compact-segments", "8",
+        maintenance = ("--dataset-auto-wal-compact-segments", str(threshold),
                        "--dataset-auto-wal-compact-interval-ms", "1000",
                        "--dataset-auto-wal-compact-timeout-ms", "5000") if enabled else ()
         with service(launcher, binary, db, auth, True, extra_flags=common + maintenance) as (_, port):
@@ -252,18 +254,19 @@ def run(binary, launcher, root, args):
                 "worker_partition": {k: counts_after[k] - counts_before.get(k, 0)
                                      for k in counts_after if k.startswith(OVERLAP)}}
             assert observation["completed_attempts"] == sum(delta.values())
-        return {"mode": "auto" if enabled else "off", "start_version": start_version,
+        return {"mode": mode, "threshold": threshold, "start_version": start_version,
                 "start_rdf": start_proof, "read": summarize(read_results), "write": summarize([written]),
                 "maintained": delta, "depth_before": depth_before, "depth_at_end": depth_after,
                 "depth_reopened": final_depth, "reopened": proven, "receipts_verified": last,
                 "host_start": before_host, "host_end": after_host, "maintenance_observation": observation}
 
-    for trial, order in enumerate(((False, True), (True, False))):
+    baseline, candidate = args.baseline_threshold, args.threshold
+    for trial, order in enumerate(((baseline, candidate), (candidate, baseline))):
         arms = []
-        for enabled in order:
-            db = root / f"{trial}-{'auto' if enabled else 'off'}"
+        for threshold in order:
+            db = root / f"{trial}-{'off' if threshold is None else threshold}"
             shutil.copytree(seed, db)
-            result = arm(db, enabled)
+            result = arm(db, threshold)
             arms.append(result)
             print(json.dumps({"type": "arm", "trial": trial, **result}, sort_keys=True), flush=True)
             shutil.rmtree(db)
@@ -274,7 +277,8 @@ def run(binary, launcher, root, args):
                           "all_offered_completed": matched, "same_reopened_rdf": same}, sort_keys=True), flush=True)
     print(json.dumps({"type": "final", "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                       "items": args.items, "seconds": args.seconds, "readers": args.readers,
-                      "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2}, sort_keys=True), flush=True)
+                      "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2,
+                      "baseline_threshold": baseline, "threshold": candidate}, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
@@ -286,7 +290,12 @@ if __name__ == "__main__":
     p.add_argument("--readers", type=int, default=2)
     p.add_argument("--read-rate", type=int, default=6)
     p.add_argument("--write-rate", type=int, default=2)
+    p.add_argument("--threshold", type=int, default=8, help="candidate automatic-compaction WAL threshold")
+    p.add_argument("--baseline-threshold", type=int, help="compare two enabled thresholds instead of off/on")
     a = p.parse_args()
+    if not 2 <= a.threshold <= 4096 or (a.baseline_threshold is not None and
+            (not 2 <= a.baseline_threshold <= 4096 or a.baseline_threshold == a.threshold)):
+        p.error("thresholds must be distinct in 2..4096 (or omit baseline to compare off/on)")
     if not (64 <= a.items <= 65536 and 5 <= a.seconds <= 60 and 1 <= a.readers <= 4 and
             1 <= a.read_rate <= 20 and 1 <= a.write_rate <= 4):
         p.error("bounded synthetic fixture only")
