@@ -23,6 +23,7 @@ from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
+from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
 from . import multipart_graph
 from .rdf_export import GRAPH_SYNTAX, encode_graph
@@ -475,7 +476,10 @@ class Endpoint(HTTPServer):
                  memory_explorer=None, memory_predicate=None, memory_index_mib=256,
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
                  auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False,
-                 dataset_write_receipts=False, fixed_catalog_readiness=False):
+                 dataset_write_receipts=False, fixed_catalog_readiness=False,
+                 dataset_auto_wal_compact_segments=None,
+                 dataset_auto_wal_compact_interval_ms=None,
+                 dataset_auto_wal_compact_timeout_ms=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -520,6 +524,13 @@ class Endpoint(HTTPServer):
         if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
             raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
+        maintenance = validate_wal_maintenance(
+            dataset_auto_wal_compact_segments, dataset_auto_wal_compact_interval_ms,
+            dataset_auto_wal_compact_timeout_ms, dataset=dataset, updates=updates,
+            coordinated=dataset_coordinate_writes,
+            graph_scoped=bool(auth_policy is not None and auth_policy.graph_scoped),
+            resident=bool(memory_explorer))
+        self.wal_maintenance = None
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
             raise ValueError("memory explorer requires a managed dataset, worker binary and explicit predicates")
@@ -541,6 +552,9 @@ class Endpoint(HTTPServer):
             raise ValueError("memory and time budgets must be positive")
         self.memory_mib = memory_mib
         self.timeout_ms = timeout_ms
+        if maintenance is not None:
+            self.wal_maintenance = WalMaintenance(self.binary, self.snapshot, self.memory_mib,
+                                                  maintenance, self.metrics)
         if fixed_catalog_version is not None:
             # Startup preflight is not the request guard; the native worker
             # reopens the versioned disk snapshot on each query.
@@ -584,6 +598,12 @@ class Endpoint(HTTPServer):
             except Exception:
                 self.server_close()
                 raise
+        if self.wal_maintenance is not None:
+            try:
+                self.wal_maintenance.start()
+            except Exception:
+                self.server_close()
+                raise
 
     def server_bind(self):
         # HTTPServer otherwise does a reverse hostname lookup during bind.
@@ -620,6 +640,9 @@ class Endpoint(HTTPServer):
                 self._slots.release()
 
     def server_close(self):
+        if self.wal_maintenance is not None:
+            self.wal_maintenance.close()
+            self.wal_maintenance = None
         super().server_close()
         self._pool.shutdown(wait=True)
         self._engines.shutdown(wait=True)
@@ -2108,6 +2131,12 @@ def main():
                         help="opt in to bounded disk views for simple single-graph DATA writes")
     parser.add_argument("--dataset-coordinate-writes", action="store_true",
                         help="opt in to serializing managed SPARQL writes across local service processes")
+    parser.add_argument("--dataset-auto-wal-compact-segments", type=int, metavar="N",
+                        help="opt in to yielding background WAL compaction at N segments per graph")
+    parser.add_argument("--dataset-auto-wal-compact-interval-ms", type=int, metavar="MS",
+                        help="delay between maintenance passes (default 5000)")
+    parser.add_argument("--dataset-auto-wal-compact-timeout-ms", type=int, metavar="MS",
+                        help="native per-pass time budget (default 30000)")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
                         help="register a graph (or - for default) for read-only evidence lookup")
@@ -2162,6 +2191,13 @@ def main():
                                         graph_scoped=bool(policy is not None and policy.graph_scoped))
             if args.dataset_coordinate_writes and policy is not None and policy.graph_scoped:
                 parser.error("--dataset-coordinate-writes does not support graph-scoped credentials")
+            validate_wal_maintenance(args.dataset_auto_wal_compact_segments,
+                                     args.dataset_auto_wal_compact_interval_ms,
+                                     args.dataset_auto_wal_compact_timeout_ms,
+                                     dataset=args.dataset, updates=args.allow_update,
+                                     coordinated=args.dataset_coordinate_writes,
+                                     graph_scoped=bool(policy is not None and policy.graph_scoped),
+                                     resident=bool(args.memory_explorer))
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
             if args.require_receipt_headroom is not None or args.expect_startup_version is not None:
@@ -2182,9 +2218,12 @@ def main():
                                 fixed_catalog_readiness=args.fixed_catalog_readiness,
                                 dataset_coordinate_writes=args.dataset_coordinate_writes,
                                 dataset_scope_default_reads=args.dataset_scope_default_reads,
-                                dataset_write_receipts=args.dataset_write_receipts)
+                                dataset_write_receipts=args.dataset_write_receipts,
+                                dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
+                                dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
+                                dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms)
         except ValueError as error:
-            if args.fixed_catalog_version is None:
+            if args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None:
                 raise
             parser.error(str(error))
         with endpoint as server:

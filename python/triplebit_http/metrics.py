@@ -45,6 +45,9 @@ class Metrics:
         self.worker_queue = {operation: _Histogram() for operation in ("read", "update")}
         self.worker_duration = {operation: _Histogram() for operation in ("read", "update")}
         self.memory_requests = Counter()
+        self.wal_maintenance_enabled = False
+        self.wal_maintenance_runs = Counter()
+        self.wal_maintenance_graphs = 0
 
     def record(self, elapsed, status):
         with self._lock:
@@ -72,6 +75,15 @@ class Metrics:
     def memory_decision(self, result):
         with self._lock:
             self.memory_requests[result] += 1
+
+    def enable_wal_maintenance(self):
+        with self._lock:
+            self.wal_maintenance_enabled = True
+
+    def wal_maintenance_result(self, result, graphs=0):
+        with self._lock:
+            self.wal_maintenance_runs[result] += 1
+            self.wal_maintenance_graphs += graphs
 
     def render(self, snapshot, memory=None):
         wal_bytes = wal_segments = 0
@@ -135,4 +147,12 @@ class Metrics:
                       *[f'{mem}_requests_total{{result="{outcome}"}} {self.memory_requests[outcome]}'
                         for outcome in ("disabled", "memory", "request_ineligible", "helper_busy", "not_ready",
                                         "helper_declined", "helper_error", "helper_timeout")]])
+        wal = "triplebit_managed_wal_maintenance"
+        lines.extend([f"# TYPE {wal}_enabled gauge",
+                      f"{wal}_enabled {int(self.wal_maintenance_enabled)}",
+                      f"# TYPE {wal}_runs_total counter",
+                      *[f'{wal}_runs_total{{result="{outcome}"}} {self.wal_maintenance_runs[outcome]}'
+                        for outcome in ("compacted", "skipped", "deferred", "failed", "timeout")],
+                      f"# TYPE {wal}_graphs_compacted_total counter",
+                      f"{wal}_graphs_compacted_total {self.wal_maintenance_graphs}"])
         return ("\n".join(lines) + "\n").encode("ascii")

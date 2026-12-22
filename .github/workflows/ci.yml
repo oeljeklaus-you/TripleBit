@@ -145,6 +145,8 @@ jobs:
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_cold_receipts.py" \
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_wal_maintenance.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit"
       - run: python3 tests/lubm.py build/triplebit
       - run: python3 tests/http_service.py build/triplebit
       - run: python3 tests/python_shortest_path.py build/triplebit

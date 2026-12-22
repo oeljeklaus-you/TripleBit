@@ -1100,6 +1100,12 @@ with each other. This is not a request latency guarantee.
 
 ### Checkpoint only graphs with a deep WAL
 
+A writable managed HTTP service with coordinated writes can also opt into the
+[background WAL-only controller](http.md) with
+`--dataset-auto-wal-compact-segments N`. It is off by default, polls a per-graph
+threshold, yields to writers, and is not a replacement for backup, explicit
+full checkpoints or vacuum.
+
 ```sh
 bin/triplebit dataset-checkpoint data/managed --min-wal-segments 128 --yield-to-writes --memory-mib 64
 ```

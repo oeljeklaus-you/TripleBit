@@ -955,6 +955,39 @@ surface unchanged. This uses the same optional `query_id` and
 
 On a disposable loopback managed dataset, run the service with
 `--dataset --allow-update --dataset-coordinate-writes --dataset-write-receipts`.
+For a writable managed service with coordinated writes, an optional
+yielding WAL-only controller keeps checking *per-graph* segment depth:
+
+```sh
+triplebit-serve data/managed --dataset --allow-update --dataset-disk-reads   --dataset-coordinate-writes --dataset-bounded-data-writes   --dataset-auto-wal-compact-segments 64 --dataset-auto-wal-compact-interval-ms 5000
+```
+
+It is disabled by default and requires a compatible native CLI supporting
+`--wal-only --yield-to-writes --timeout-ms`. The threshold is 2 or more
+segments; maintenance delay is 1,000–3,600,000 ms (5,000 default), and
+`--dataset-auto-wal-compact-timeout-ms` sets a 1,000–60,000 ms budget
+(30,000 default). One controller thread per enabled service waits an interval
+between completed passes, invokes the existing version-safe native WAL-only
+compaction with the configured memory budget, and yields to admitted writers.
+A busy catalog is deferred; failure or timeout is recorded and the next
+pass uses the normal interval, never a catch-up burst. A timeout can have an
+unknown publication outcome; the idempotent next pass checks the current
+catalog, not an obsolete plan. Shutdown stops scheduling and joins the
+bounded native command. Graph-scoped credentials, uncoordinated writes and
+read-only mode cannot enable this operator feature; the experimental resident explorer
+is excluded to avoid unqualified resident index rebuild churn. No new HTTP mutation route
+is exposed. Compaction preserves existing RDF and receipt bindings, does not
+perform vacuum or delete old files, and does not guarantee a latency or WAL
+ceiling under continuous writer pressure. Multiple enabled processes are
+independent controllers coordinated only by native locks; prefer one owner.
+
+`/v1/metrics` reports `triplebit_managed_wal_maintenance_enabled`,
+`triplebit_managed_wal_maintenance_runs_total{result="compacted"|"skipped"|"deferred"|"failed"|"timeout"}`,
+and `triplebit_managed_wal_maintenance_graphs_compacted_total`. Counts are
+observed outcomes, not inferred writes; `timeout` is the subprocess watchdog,
+while a nonzero native failure is classified as `failed`. No raw query,
+graph paths or catalog tokens are exposed by these metrics.
+
 Add `--dataset-bounded-data-writes` to prefer the per-graph disk path for
 eligible ground DATA batches. A request that needs ordinary SPARQL evaluation
 still uses the ordinary path; write changes and the receipt are committed
