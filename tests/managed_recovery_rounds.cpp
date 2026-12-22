@@ -581,6 +581,50 @@ void backup_during_recorded_writes() {
     std::cout << "Pinned live backup survives a recorded write, checkpoint and deferred vacuum\n";
 }
 
+void wal_compaction_receipt_after_rebase() {
+    const FixtureDirectory tmp;
+    const auto source = tmp.path / "live";
+    DatasetStore::create(source, Dataset(Store{}));
+    const auto insert = [](const auto& path, const char* update) {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream input(update);
+        tx.apply_sparql(input);
+        tx.commit();
+        return DatasetStore::committed_version(path);
+    };
+    insert(source, "INSERT DATA { <urn:base> <urn:p> <urn:o> }");
+    const auto captured = insert(source, "INSERT DATA { <urn:second> <urn:p> <urn:o> }");
+    static thread_local const std::filesystem::path* target = nullptr;
+    static thread_local std::string after_writer;
+    after_writer.clear();
+    target = &source;
+    // Reset even on a failing test so later recovery tests cannot inherit a hook.
+    struct Reset {
+        ~Reset() { detail::recovery_test_hook = nullptr; target = nullptr; }
+    } reset;
+    detail::recovery_test_hook = [](RecoveryStage phase) {
+        if (phase != RecoveryStage::DatasetWalCompactionStaged) return;
+        after_writer = std::async(std::launch::async, [live = *target] {
+            auto tx = DatasetStore::begin(live);
+            std::istringstream request("INSERT DATA { <urn:concurrent> <urn:p> <urn:o> }");
+            tx.apply_sparql(request);
+            tx.commit();
+            return DatasetStore::committed_version(live);
+        }).get();
+    };
+    const auto receipt = DatasetStore::compact_wal_with_receipt(source, 2, workspace, false);
+    check(receipt && !after_writer.empty() && after_writer != captured, "a write advanced HEAD during staging");
+    check(receipt->captured_version == captured && receipt->previous_version == after_writer &&
+          receipt->committed_version == DatasetStore::committed_version(source) &&
+          receipt->committed_version != receipt->previous_version && receipt->compacted_graphs == 1 &&
+          receipt->preserved_tail_segments == 1, "receipt names the actual rebase and durable new catalog");
+    check(DatasetStore::verify(source) == 1 &&
+          rows(DatasetStore::open_disk(source, workspace), "SELECT ?s { ?s <urn:p> <urn:o> }") ==
+              Rows{{"<urn:base>"}, {"<urn:concurrent>"}, {"<urn:second>"}},
+          "new catalog contains the captured RDF and the preserved concurrent write");
+    std::cout << "WAL compaction receipt names each version across a compatible rebase\n";
+}
+
 // Test-only subprocess entry point used by the synthetic loopback harness.
 // Reject other paths and confirm that the selected catalog is our synthetic fixture.
 [[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
@@ -618,6 +662,7 @@ int main(int argc, char** argv) {
         bounded_data();
         bounded_catalog_interleavings();
         backup_during_recorded_writes();
+        wal_compaction_receipt_after_rebase();
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

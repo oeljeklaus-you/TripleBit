@@ -4777,9 +4777,24 @@ std::optional<std::size_t> DatasetStore::compact_wal_min_segments(const std::fil
                             name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments);
 }
 
+std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph) {
+    if (minimum_segments < 2) throw std::invalid_argument("WAL-only compaction requires at least two segments");
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty WAL catalog version");
+    const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
+    WalCompactionReceipt receipt;
+    const auto count = compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
+        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt);
+    if (!count) return std::nullopt;
+    receipt.compacted_graphs = *count;
+    return receipt;
+}
+
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
-    std::optional<std::string_view> selected_graph, std::size_t minimum_segments) {
+    std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt) {
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
     }
@@ -4792,6 +4807,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
             throw StaleDatasetVersion("dataset changed; choose a current version for WAL compaction");
     };
     check(captured.id);
+    if (receipt) receipt->captured_version = captured.id;
     if (selected_graph && !captured.graphs.contains(std::string(*selected_graph)))
         throw std::runtime_error("named graph does not exist");
     struct Replacement {
@@ -4862,6 +4878,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
             tail_remaining += bytes;
         }
     }
+    auto previous = receipt ? current.id : std::string{};
     current.id = detail::dataset_id();
     std::vector<std::filesystem::path> installed;
     installed.reserve(staged.size() * 2);
@@ -4898,6 +4915,11 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     // Once HEAD publication begins its result can be uncertain on fsync error.
     // Never discard files that the catalog may already reference.
     detail::publish_dataset_head(path, current, lock.parent_fd());
+    if (receipt) {
+        receipt->previous_version = std::move(previous);
+        receipt->committed_version = std::move(current.id);
+        receipt->preserved_tail_segments = tail_segments;
+    }
     return staged.size();
 }
 

@@ -2103,13 +2103,22 @@ def scoped_wal_compaction(binary, root):
     # Use an escaped spelling to verify the same normalization as health/info.
     alias = r"<urn:wal-\u0067raph>"
     assert info(alias) == info(named)
-    assert call("dataset-checkpoint", "--wal-only", "--graph", alias,
-                "--expect-version", next_version, "--yield-to-writes").stdout == "compacted WAL\t1 graphs\n"
+    receipt = json.loads(call("dataset-checkpoint", "--wal-only", "--graph", alias,
+                              "--expect-version", next_version, "--yield-to-writes", "--with-receipt").stdout)
     final_version, segments = info(named)
+    assert receipt == {"status": "compacted", "captured_version": next_version,
+                       "previous_version": next_version, "committed_version": final_version,
+                       "compacted_graphs": 1, "preserved_tail_segments": 0}
     assert final_version != next_version and segments == 1 and info("DEFAULT") == (final_version, 1)
     assert call("dataset-export", "nquads").stdout == before_rdf
     final_head = (root / "HEAD").read_bytes()
     assert call("dataset-checkpoint", "--wal-only", "--graph", named).stdout == "compacted WAL\t0 graphs\n"
+    no_op = json.loads(call("dataset-checkpoint", "--wal-only", "--graph", named, "--with-receipt").stdout)
+    assert no_op == {"status": "no_op", "captured_version": final_version, "previous_version": None,
+                     "committed_version": None, "compacted_graphs": 0, "preserved_tail_segments": 0}
+    call("dataset-checkpoint", "--wal-only", "--graph", named, "--with-receipt", "--expect-version", version, code=4)
+    call("dataset-checkpoint", "--wal-only", "--dry-run", "--with-receipt", code=1)
+    call("dataset-checkpoint", "--wal-only", "--with-receipt", "--with-receipt", code=1)
     assert (root / "HEAD").read_bytes() == final_head
     print("Single-graph WAL compaction leaves unrelated graph files and WAL untouched")
 
@@ -2152,6 +2161,7 @@ def targeted_wal_compaction_by_depth(binary, root):
     try:
         fcntl.flock(directory_fd, fcntl.LOCK_EX)
         call(*threshold, "--yield-to-writes", "--expect-version", version, code=75, timeout=3)
+        assert not call(*threshold, "--with-receipt", "--yield-to-writes", "--expect-version", version, code=75, timeout=3)
         call(*threshold, "--graph", "DEFAULT", "--yield-to-writes",
              "--expect-version", version, code=75, timeout=3)
         call(*threshold, "--yield-to-writes", "--expect-version", stale, code=4, timeout=3)
@@ -2161,6 +2171,7 @@ def targeted_wal_compaction_by_depth(binary, root):
     with (root / "WRITERS").open("rb") as gate:
         fcntl.flock(gate, fcntl.LOCK_SH)
         call(*threshold, "--yield-to-writes", "--expect-version", version, code=75)
+        assert not call(*threshold, "--with-receipt", "--yield-to-writes", "--expect-version", version, code=75)
     assert (root / "HEAD").read_bytes() == head
     assert call(*threshold, "--yield-to-writes", "--expect-version", version) == "compacted WAL\t1 graphs\n"
     current, counts = state()

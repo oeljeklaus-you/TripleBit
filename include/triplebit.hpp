@@ -1025,6 +1025,18 @@ public:
     static std::optional<std::size_t> compact_wal_min_segments(const std::filesystem::path& directory,
         std::size_t minimum_segments, std::size_t graph_workspace, bool yield_to_writes,
         std::optional<std::string_view> expected_version = {}, std::optional<std::string_view> graph = {});
+    struct WalCompactionReceipt {
+        std::string captured_version;
+        std::optional<std::string> previous_version, committed_version;
+        std::size_t compacted_graphs = 0;
+        std::size_t preserved_tail_segments = 0;
+    };
+    // A no-op has no new publication. A busy yield returns nullopt.
+    // When published, the previous version can include compatible concurrent writes.
+    static std::optional<WalCompactionReceipt> compact_wal_with_receipt(
+        const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+        bool yield_to_writes, std::optional<std::string_view> expected_version = {},
+        std::optional<std::string_view> graph = {});
     static Transaction begin(const std::filesystem::path& directory);
     // Normal SPARQL transaction with a local catalog precondition at begin
     // and under the publication lock, including a no-op commit.
@@ -1064,7 +1076,8 @@ private:
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},
                                                        std::optional<std::string_view> selected_graph = {},
-                                                       std::size_t minimum_segments = 2);
+                                                       std::size_t minimum_segments = 2,
+                                                       WalCompactionReceipt* receipt = nullptr);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

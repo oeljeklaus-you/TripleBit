@@ -67,7 +67,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -2570,7 +2570,7 @@ int main(int argc, char** argv) {
             const auto options = managed_write_options(argc, argv, true);
             with_input(argv[3], [&](std::istream& script) { dataset_transaction(argv[2], script, options); });
         } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
-            bool yield = false, preview = false;
+            bool yield = false, preview = false, with_receipt = false;
             std::size_t memory = 0;
             std::optional<std::string_view> expected, graph;
             std::optional<std::size_t> minimum_segments;
@@ -2578,6 +2578,7 @@ int main(int argc, char** argv) {
                 const std::string_view option = argv[i];
                 if (option == "--yield-to-writes" && !yield) yield = true;
                 else if (option == "--dry-run" && !preview) preview = true;
+                else if (option == "--with-receipt" && !with_receipt) with_receipt = true;
                 else if (option == "--graph" && !graph && i + 1 < argc) {
                     const std::string_view name(argv[++i]);
                     if (name == "DEFAULT") graph = std::string_view{};
@@ -2593,10 +2594,10 @@ int main(int argc, char** argv) {
                                                   "expected a positive --memory-mib value");
                 } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                            !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] without duplicates");
+                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] without duplicates");
             }
             if (preview) {
-                if (yield || memory)
+                if (yield || memory || with_receipt)
                     throw std::invalid_argument("WAL-only --dry-run does not accept execution options");
                 print_checkpoint_plan(triplebit::DatasetStore::checkpoint_plan(
                     argv[2], minimum_segments.value_or(2), expected, graph), true);
@@ -2604,7 +2605,12 @@ int main(int argc, char** argv) {
             }
             if (!memory) memory = 64 * 1024 * 1024;
             std::optional<std::size_t> count;
-            if (minimum_segments) count = triplebit::DatasetStore::compact_wal_min_segments(
+            std::optional<triplebit::DatasetStore::WalCompactionReceipt> receipt;
+            if (with_receipt) {
+                receipt = triplebit::DatasetStore::compact_wal_with_receipt(
+                    argv[2], minimum_segments.value_or(2), memory, yield, expected, graph);
+                if (receipt) count = receipt->compacted_graphs;
+            } else if (minimum_segments) count = triplebit::DatasetStore::compact_wal_min_segments(
                 argv[2], *minimum_segments, memory, yield, expected, graph);
             else if (graph) count = triplebit::DatasetStore::compact_graph_wal(argv[2], *graph, memory, yield, expected);
             else if (expected) count = triplebit::DatasetStore::compact_wal_at(argv[2], *expected, memory, yield);
@@ -2614,7 +2620,22 @@ int main(int argc, char** argv) {
                 std::cerr << "WAL compaction deferred: managed write admission busy or publication lock busy\n";
                 return 75;
             }
-            std::cout << "compacted WAL\t" << *count << " graphs\n";
+            if (receipt) {
+                std::ostringstream out;
+                out << "{\"status\":\"" << (*count ? "compacted" : "no_op") << "\",\"captured_version\":";
+                json_string(out, receipt->captured_version);
+                out << ",\"previous_version\":";
+                if (receipt->previous_version) json_string(out, *receipt->previous_version);
+                else out << "null";
+                out << ",\"committed_version\":";
+                if (receipt->committed_version) json_string(out, *receipt->committed_version);
+                else out << "null";
+                out << ",\"compacted_graphs\":" << *count
+                    << ",\"preserved_tail_segments\":" << receipt->preserved_tail_segments << "}\n";
+                std::cout << out.str();
+            } else {
+                std::cout << "compacted WAL\t" << *count << " graphs\n";
+            }
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
             if (options.checkpoint_dry_run) {

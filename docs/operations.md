@@ -1113,6 +1113,14 @@ bytes, and the selected workspace (64 MiB per graph by default). Use a full
 checkpoint to handle an oversized net result. This mode does not accept the
 full-checkpoint `--progress` or `--timing` options.
 
+For audit and automation, add `--with-receipt` to an executing WAL-only
+compaction. The JSON contains the catalog captured for staging, the previous
+catalog under the publication lock, the newly committed catalog, and the count
+of concurrent tail segments preserved. An unpinned compaction can legitimately
+report different captured and previous versions. A no-op reports the captured
+version and `null` for the publication versions. Yield exit 75 and errors do
+not emit a success receipt. Without the flag the text output is unchanged.
+
 Use `--wal-only --dry-run` to see the candidates without opening graph or
 WAL payloads. It returns a `wal_compaction_plan` with the captured `version`,
 WAL depth floor, eligible graphs and depths, and the count of skipped graphs
