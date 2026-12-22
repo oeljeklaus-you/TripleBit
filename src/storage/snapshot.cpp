@@ -3147,6 +3147,7 @@ auto lower_receipt_page(const DatasetHead& head, std::string_view id) {
 
 std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem::path& root,
                                                           const DatasetHead& head, std::string_view id) {
+    observe_recovery_stage(RecoveryStage::DatasetReceiptLookup);
     std::optional<DatasetStore::RecordedWrite> active;
     if (head.receipt_pages.empty()) {
         const auto found = head.receipts.find(id);
@@ -3573,6 +3574,9 @@ struct DatasetStore::Transaction::State {
     std::size_t graph_workspace = 0;
     bool require_expected_version = false;
     bool recorded_fence_checked = false;
+    // Absence in this pinned catalog, established by the complete recorded
+    // request path before applying updates; never certifies a later HEAD.
+    std::string recorded_absence_checked;
 
     void create_graph(const std::string& name) {
         head.graphs.emplace(name, detail::DatasetGraph{"", detail::new_identity(), {}});
@@ -4199,6 +4203,7 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     const auto prior = detail::lookup_receipt(tx.state_->root, tx.state_->head, request_id);
     detail::check_write_admission(deadline);
     if (const auto saved = verify(prior)) return *saved;
+    tx.state_->recorded_absence_checked = request_id;
     if (!expected_version.empty() && expected_version != tx.state_->head.id)
         throw StaleDatasetVersion("recorded write catalog version is stale");
     if (tx.state_->head.require_fenced_receipts && expected_version.empty())
@@ -6427,7 +6432,10 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         state->graph_workspace != 0 && !state->head.receipt_pages.empty() &&
         state->head.receipt_count() < state->head.receipt_limit &&
         (!state->head.require_fenced_receipts || state->recorded_fence_checked) &&
-        !detail::lookup_receipt(state->root, state->head, request_id);
+        state->recorded_absence_checked == request_id;
+    // No second point lookup in the same pinned catalog: update_recorded_impl
+    // already established absence of this request ID before applying DATA.
+    // The authoritative lookup below still runs under the publication lock.
     if (stage_receipt_before_head) {
         recorded->previous_version = state->head.id;
         recorded->committed_version = detail::dataset_id();

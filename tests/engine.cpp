@@ -2102,11 +2102,15 @@ void bounded_recorded_wal_staging() {
     auto page_ready = page_stage.get_future(), page_resume = page_release.get_future();
     auto page_worker = std::async(std::launch::async, [&] {
         static thread_local std::function<void()> after_stage;
+        static thread_local std::size_t lookups = 0;
         after_stage = [&] { page_stage.set_value(); page_resume.wait(); };
         triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
             if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+            if (point == RecoveryStage::DatasetReceiptLookup) ++lookups;
         };
-        return next_submit();
+        auto result = next_submit();
+        require(lookups == 3, "fresh bounded write uses preflight, pinned and locked lookups only");
+        return result;
     });
     const auto page_status = page_ready.wait_for(std::chrono::seconds(10));
     auto page_reader = std::async(std::launch::async, [&] {
@@ -2161,7 +2165,39 @@ void bounded_recorded_wal_staging() {
             !DatasetStore::recorded_write(root, stale_id) &&
             !DatasetStore::open(root).ask(parse("ASK { <urn:stale> <urn:p> <urn:value> }")),
             "advancing the catalog rejects a pre-staged stale receipt and WAL");
-    std::cout << "Bounded recorded WAL and receipt pre-staging preserve crash and reader-lock semantics\n";
+    // A concurrent uncoordinated transaction may publish the same request.
+    // The early absence proof must never replace the final locked lookup.
+    const std::string race_id(32, 'e');
+    std::promise<void> race_stage, race_release;
+    auto race_ready = race_stage.get_future(), race_resume = race_release.get_future();
+    auto race_worker = std::async(std::launch::async, [&] {
+        static thread_local std::function<void()> after_stage;
+        after_stage = [&] { race_stage.set_value(); race_resume.wait(); };
+        triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
+            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+        };
+        std::istringstream update("INSERT DATA { <urn:race> <urn:p> <urn:value> }");
+        return DatasetStore::update_recorded(root, update, race_id, digest,
+                                             std::chrono::milliseconds(5000), 1024 * 1024);
+    });
+    const auto race_status = race_ready.wait_for(std::chrono::seconds(10));
+    auto race_writer = std::async(std::launch::async, [&] {
+        auto tx = DatasetStore::begin(root);
+        std::istringstream update("INSERT DATA { <urn:race> <urn:p> <urn:value> }");
+        tx.apply_sparql(update);
+        return tx.commit_recorded(race_id, digest);
+    });
+    const auto race_write_status = race_writer.wait_for(std::chrono::seconds(10));
+    race_release.set_value();
+    require(race_status == std::future_status::ready && race_write_status == std::future_status::ready,
+            "uncoordinated same-ID writer can publish while receipt page is staged");
+    const auto winner = race_writer.get(), replay = race_worker.get();
+    const auto saved_race = DatasetStore::recorded_write(root, race_id);
+    require(saved_race && winner.committed_version == replay.committed_version &&
+            saved_race->committed_version == winner.committed_version && winner.changes.inserted == 1 &&
+            DatasetStore::verify(root) == 1,
+            "final locked lookup returns concurrently published receipt without duplicate mutation");
+    std::cout << "Bounded recorded WAL and receipt pre-staging preserve crash, reader and duplicate semantics\n";
 }
 
 void managed_paged_receipt_roundtrip() {
