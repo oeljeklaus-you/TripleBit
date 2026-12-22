@@ -19,7 +19,9 @@ committed base and WAL and are not required for recovery.
 A disk view also keeps a bounded summary of changed predicates and
 predicate/endpoint pairs during WAL replay. A noncolliding slot can prove
 a key was never changed; scans can then bypass an exact WAL index probe
-or an appended-overlay iterator for that key. Changed keys and collisions
+or an appended-overlay iterator for that key. Predicate and bound-endpoint
+checks are performed at bucket admission; fully collided endpoint tables
+are not probed on every row. Changed keys and collisions
 still use the exact index. A zero net delta is not an absence proof, and
 the summary follows the pinned view rather than a later catalog.
 

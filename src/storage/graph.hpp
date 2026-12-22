@@ -256,6 +256,7 @@ private:
     std::uint64_t disk_bucket_ = 0, disk_bucket_end_ = 0;
     std::uint64_t disk_post_ = 0, disk_post_end_ = 0;
     bool disk_posting_ = false, disk_incoming_ = false;
+    bool disk_overlay_possible_ = true, disk_prune_subject_ = false, disk_prune_object_ = false;
     std::optional<WalChanges::Cursor> overlay_;
 };
 

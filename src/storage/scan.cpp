@@ -95,6 +95,12 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     if (graph.disk_) {
         const auto& disk = *graph.disk_;
         const auto [s, p, o] = terms;
+        if (const auto& summary = graph.overlay_estimates_) {
+            // Bound endpoints are proved once per selected bucket below.
+            // Fully collided endpoint tables cannot reject any row key.
+            disk_prune_subject_ = s == 0 && summary->endpoint_can_prune(false);
+            disk_prune_object_ = o == 0 && summary->endpoint_can_prune(true);
+        }
         disk_bucket_end_ = disk.count(Disk::Buckets);
         if (p != 0) {
             if (cached_bucket_predicate_ != p) {
@@ -147,9 +153,10 @@ bool Graph::Cursor::next(Triple& triple) {
             if (stats_) stats_->decoded_bytes += offset - start;
             ++row;
             triple = reversed ? Triple{value, predicate, key} : Triple{key, predicate, value};
-            if (disk) {
+            if (disk && disk_overlay_possible_) {
                 const auto& summary = graph_->overlay_estimates_;
-                if (!summary || summary->possibly_touched(triple[1], triple[0], triple[2])) {
+                if ((!disk_prune_subject_ || summary->endpoint_possibly_touched(false, triple[1], triple[0])) &&
+                    (!disk_prune_object_ || summary->endpoint_possibly_touched(true, triple[1], triple[2]))) {
                     if (summary) observe_recovery_stage(RecoveryStage::DiskOverlayLookup);
                     if (graph_->disk_changes_.find(triple).has_value()) continue;
                 }
@@ -282,6 +289,10 @@ bool Graph::Cursor::next_disk_bucket() {
     }
     key_filter = reversed ? o : s;
     value_filter = reversed ? s : o;
+    const auto& summary = graph_->overlay_estimates_;
+    if (summary) observe_recovery_stage(RecoveryStage::DiskOverlayBucketProbe);
+    disk_overlay_possible_ = graph_->disk_changes_.size() != 0 &&
+        (!summary || summary->possibly_touched(predicate, s, o));
     const auto chunks = (selected[1] - 1) / block_rows + 1;
     const auto first = selected[reversed ? 3 : 2];
     if (first > disk.count(Disk::Chunks) || chunks > disk.count(Disk::Chunks) - first) {

@@ -18,6 +18,10 @@ int main() {
             !exact.possibly_touched(2, 7) && !exact.possibly_touched(2, 0, 7),
             "unmodified predicates and endpoints are exact negative proofs");
     require(exact.possibly_touched(0), "unbound predicate cannot skip overlay");
+    require(exact.endpoint_can_prune(false) && exact.endpoint_can_prune(true) &&
+            exact.endpoint_possibly_touched(false, 2, 1) &&
+            !exact.endpoint_possibly_touched(false, 2, 9),
+            "sparse endpoint table can prune, but changed key remains possible");
     exact.change(1, 2, 3, false);
     require(exact.possibly_touched(2, 1, 3), "zero net change is not a negative proof");
     require(exact.predicate(2) == 0 && exact.degree(true, 2, 3) == 0,
@@ -48,5 +52,9 @@ int main() {
         many.change(p, p, p, true);
         require(!many.predicate(p), "collision stays poisoned");
     }
+    OverlayEstimates saturated;
+    for (unsigned i = 1; i <= 10000; ++i) saturated.change(i, 2, i, true);
+    require(!saturated.endpoint_can_prune(false) && !saturated.endpoint_can_prune(true),
+            "fully collided endpoint tables cannot prove any negative");
     std::cout << "Overlay delta estimates: exact signed changes, cancellation, absent keys and permanent collision fallback passed\n";
 }

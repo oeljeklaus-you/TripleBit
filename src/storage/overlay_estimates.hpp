@@ -45,6 +45,11 @@ class OverlayEstimates {
             const auto& entry = entries[index(key)];
             return entry.delta == unknown || entry.key == key;
         }
+        bool can_prove_absence() const {
+            for (const auto& entry : entries)
+                if (entry.delta != unknown) return true;
+            return false;
+        }
         std::optional<std::int64_t> delta(std::uint64_t key) const {
             const auto& entry = entries[index(key)];
             if (entry.delta == unknown) return std::nullopt;
@@ -70,6 +75,12 @@ public:
         return predicate_.possibly_changed(key(predicate)) &&
                (subject == 0 || subject_.possibly_changed(key(predicate, subject))) &&
                (object == 0 || object_.possibly_changed(key(predicate, object)));
+    }
+    bool endpoint_can_prune(bool incoming) const {
+        return (incoming ? object_ : subject_).can_prove_absence();
+    }
+    bool endpoint_possibly_touched(bool incoming, Id predicate, Id endpoint) const {
+        return (incoming ? object_ : subject_).possibly_changed(key(predicate, endpoint));
     }
     std::optional<std::int64_t> predicate(Id predicate) const {
         return predicate_.delta(key(predicate));

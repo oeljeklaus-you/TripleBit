@@ -6049,7 +6049,7 @@ void disk_overlay_negative_proofs_preserve_results() {
     edit("<urn:new:0> <urn:hot> <urn:o> .\n", Store::Edit::Delete);
     const auto disk = Store::open_disk(path, workspace);
     const auto eager = Store::open(path);
-    static thread_local unsigned probes, iterations;
+    static thread_local unsigned probes, iterations, buckets;
     struct Reset {
         decltype(triplebit::detail::recovery_test_hook) previous;
         ~Reset() { triplebit::detail::recovery_test_hook = previous; }
@@ -6057,17 +6057,18 @@ void disk_overlay_negative_proofs_preserve_results() {
     triplebit::detail::recovery_test_hook = [](Stage stage) {
         if (stage == Stage::DiskOverlayLookup) ++probes;
         if (stage == Stage::DiskOverlayIteration) ++iterations;
+        if (stage == Stage::DiskOverlayBucketProbe) ++buckets;
     };
     const auto stable = parse("SELECT ?s ?o { ?s <urn:stable> ?o }");
-    probes = iterations = 0;
+    probes = iterations = buckets = 0;
     const auto stable_rows = run(disk, stable);
     require(stable_rows.size() == 600 && stable_rows == run(eager, stable) &&
-            probes == 0 && iterations == 0,
+            probes == 0 && iterations == 0 && buckets == 1,
             "unmodified predicate skips both exact overlay probes and appended overlay scan");
     const auto hot = parse("SELECT ?s ?o { ?s <urn:hot> ?o }");
-    probes = iterations = 0;
+    probes = iterations = buckets = 0;
     const auto hot_rows = run(disk, hot);
-    require(hot_rows.size() == 278 && hot_rows == run(eager, hot) && probes > 0 && iterations > 0,
+    require(hot_rows.size() == 278 && hot_rows == run(eager, hot) && probes > 0 && iterations > 0 && buckets == 1,
             "touched predicate retains exact overlay lookup including zero-net tags");
     require(run(old, hot).size() == 150, "pinned old generation does not observe changed summary");
     for (const auto text : {"SELECT ?o { <urn:hot:0> <urn:hot> ?o }",
