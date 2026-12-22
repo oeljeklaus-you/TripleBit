@@ -67,7 +67,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -2572,6 +2572,7 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-checkpoint" && argc >= 4 && std::string_view(argv[3]) == "--wal-only") {
             bool yield = false, preview = false, with_receipt = false;
             std::size_t memory = 0;
+            std::chrono::milliseconds timeout{};
             std::optional<std::string_view> expected, graph;
             std::optional<std::size_t> minimum_segments;
             for (int i = 4; i < argc; ++i) {
@@ -2579,6 +2580,8 @@ int main(int argc, char** argv) {
                 if (option == "--yield-to-writes" && !yield) yield = true;
                 else if (option == "--dry-run" && !preview) preview = true;
                 else if (option == "--with-receipt" && !with_receipt) with_receipt = true;
+                else if (option == "--timeout-ms" && !timeout.count() && i + 1 < argc)
+                    timeout = copy_timeout(argv[++i]);
                 else if (option == "--graph" && !graph && i + 1 < argc) {
                     const std::string_view name(argv[++i]);
                     if (name == "DEFAULT") graph = std::string_view{};
@@ -2594,10 +2597,10 @@ int main(int argc, char** argv) {
                                                   "expected a positive --memory-mib value");
                 } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                            !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] without duplicates");
+                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>] without duplicates");
             }
             if (preview) {
-                if (yield || memory || with_receipt)
+                if (yield || memory || with_receipt || timeout.count())
                     throw std::invalid_argument("WAL-only --dry-run does not accept execution options");
                 print_checkpoint_plan(triplebit::DatasetStore::checkpoint_plan(
                     argv[2], minimum_segments.value_or(2), expected, graph), true);
@@ -2606,9 +2609,11 @@ int main(int argc, char** argv) {
             if (!memory) memory = 64 * 1024 * 1024;
             std::optional<std::size_t> count;
             std::optional<triplebit::DatasetStore::WalCompactionReceipt> receipt;
-            if (with_receipt) {
-                receipt = triplebit::DatasetStore::compact_wal_with_receipt(
-                    argv[2], minimum_segments.value_or(2), memory, yield, expected, graph);
+            if (with_receipt || timeout.count()) {
+                with_deadline(timeout, [&](std::stop_token stop) {
+                    receipt = triplebit::DatasetStore::compact_wal_with_receipt(
+                        argv[2], minimum_segments.value_or(2), memory, yield, expected, graph, stop);
+                }, "WAL compaction timed out before publication");
                 if (receipt) count = receipt->compacted_graphs;
             } else if (minimum_segments) count = triplebit::DatasetStore::compact_wal_min_segments(
                 argv[2], *minimum_segments, memory, yield, expected, graph);
@@ -2620,7 +2625,7 @@ int main(int argc, char** argv) {
                 std::cerr << "WAL compaction deferred: managed write admission busy or publication lock busy\n";
                 return 75;
             }
-            if (receipt) {
+            if (with_receipt && receipt) {
                 std::ostringstream out;
                 out << "{\"status\":\"" << (*count ? "compacted" : "no_op") << "\",\"captured_version\":";
                 json_string(out, receipt->captured_version);

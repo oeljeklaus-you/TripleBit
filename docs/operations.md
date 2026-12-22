@@ -1121,6 +1121,12 @@ report different captured and previous versions. A no-op reports the captured
 version and `null` for the publication versions. Yield exit 75 and errors do
 not emit a success receipt. Without the flag the text output is unchanged.
 
+Add `--timeout-ms N` to budget WAL-only staging and lock waiting. Expiry
+before catalog publication exits 1, emits no success result, and leaves the
+previous catalog active. File calls are cooperative cancellation boundaries,
+not hard wall-clock deadlines. Once catalog publication starts, the command
+reports its real rename/sync outcome. The timeout is not accepted for a dry run.
+
 Use `--wal-only --dry-run` to see the candidates without opening graph or
 WAL payloads. It returns a `wal_compaction_plan` with the captured `version`,
 WAL depth floor, eligible graphs and depths, and the count of skipped graphs

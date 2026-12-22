@@ -1037,6 +1037,12 @@ public:
         const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
         bool yield_to_writes, std::optional<std::string_view> expected_version = {},
         std::optional<std::string_view> graph = {});
+    // Cooperative cancellation before publication; once HEAD publication
+    // begins, report its actual outcome rather than a late stop request.
+    static std::optional<WalCompactionReceipt> compact_wal_with_receipt(
+        const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+        bool yield_to_writes, std::optional<std::string_view> expected_version,
+        std::optional<std::string_view> graph, std::stop_token stop);
     static Transaction begin(const std::filesystem::path& directory);
     // Normal SPARQL transaction with a local catalog precondition at begin
     // and under the publication lock, including a no-op commit.
@@ -1077,7 +1083,8 @@ private:
                                                        std::optional<std::string_view> expected_version = {},
                                                        std::optional<std::string_view> selected_graph = {},
                                                        std::size_t minimum_segments = 2,
-                                                       WalCompactionReceipt* receipt = nullptr);
+                                                       WalCompactionReceipt* receipt = nullptr,
+                                                       std::stop_token stop = {});
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

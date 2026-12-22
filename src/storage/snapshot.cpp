@@ -996,7 +996,8 @@ struct Snapshot {
     static void write_chunk(Writer& out, IndexSpool& chunks, const std::vector<Pair>& pairs, bool reversed);
     static std::uint64_t write_bulk(std::istream& input, Writer& out, Identity identity, std::size_t budget);
     static void write_checkpoint(const Graph& graph, Writer& out, Identity identity);
-    static std::vector<JournalBatch> stage_net_wal(const Graph& graph, std::uint64_t& bytes_left);
+    static std::vector<JournalBatch> stage_net_wal(const Graph& graph, std::uint64_t& bytes_left,
+                                                  std::stop_token stop);
     static Store::UpdateResult edit(const std::filesystem::path& path,
                                     std::istream* deletions, std::istream* insertions,
                                     std::size_t memory_budget = 0);
@@ -1796,7 +1797,9 @@ void Snapshot::verify_base_checksum(const Graph& graph) {
     }
 }
 
-std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint64_t& bytes_left) {
+std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint64_t& bytes_left,
+                                                  std::stop_token stop) {
+    check_read_stop(stop);
     // Retain physical blank-node spellings; dataset-visible aliases are a
     // reader concern and are not present on this internal disk graph.
     if (!graph.disk_ || graph.visible_blanks_) invalid("expected an internal disk graph for WAL compaction");
@@ -1826,6 +1829,7 @@ std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint6
         off_t start = 0;
         auto& count = edit == Store::Edit::Delete ? deleted : inserted;
         while (changes.next(triple, present)) {
+            check_read_stop(stop);
             if (present != (edit == Store::Edit::Insert)) continue;
             bool base_present = false;
             if (std::all_of(triple.begin(), triple.end(), [&](Id id) { return id <= base.disk_->count(Graph::Disk::Terms); })) {
@@ -4780,13 +4784,21 @@ std::optional<std::size_t> DatasetStore::compact_wal_min_segments(const std::fil
 std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
     const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
     bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph) {
+    return compact_wal_with_receipt(directory, minimum_segments, graph_workspace, yield_to_writes,
+                                    expected_version, graph, {});
+}
+
+std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    std::stop_token stop) {
     if (minimum_segments < 2) throw std::invalid_argument("WAL-only compaction requires at least two segments");
     if (expected_version && expected_version->empty())
         throw std::invalid_argument("expected a nonempty WAL catalog version");
     const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
     WalCompactionReceipt receipt;
     const auto count = compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
-        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt);
+        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop);
     if (!count) return std::nullopt;
     receipt.compacted_graphs = *count;
     return receipt;
@@ -4794,14 +4806,15 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
 
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
-    std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt) {
+    std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt, std::stop_token stop) {
+    detail::check_read_stop(stop);
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
     }
     const auto root = std::filesystem::canonical(directory);
     const auto path = root / "HEAD";
-    const detail::DatasetReaderLock pin(root);
-    const auto captured = detail::read_pinned_dataset(root, pin);
+    const detail::DatasetReaderLock pin(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto captured = detail::read_pinned_dataset(root, pin, stop);
     const auto check = [&](const std::string& actual) {
         if (expected_version && actual != *expected_version)
             throw StaleDatasetVersion("dataset changed; choose a current version for WAL compaction");
@@ -4817,15 +4830,17 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     std::vector<Replacement> staged;
     std::uint64_t bytes_left = 1024 * 1024;
     for (const auto& [name, entry] : captured.graphs) {
+        detail::check_read_stop(stop);
         if ((selected_graph && name != *selected_graph) || entry.segments.size() < minimum_segments) continue;
         if (staged.size() == max_wal_compaction_graphs)
             throw std::runtime_error("managed WAL compaction supports up to " +
                                      std::to_string(max_wal_compaction_graphs) + " graphs; run a full checkpoint");
         const auto base = detail::dataset_base(root, entry);
-        const auto journal = detail::dataset_journal(root, entry, graph_workspace);
-        const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal);
-        staged.push_back({name, detail::Snapshot::stage_net_wal(graph, bytes_left)});
+        const auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
+        const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal, stop);
+        staged.push_back({name, detail::Snapshot::stage_net_wal(graph, bytes_left, stop)});
     }
+    detail::check_read_stop(stop);
     if (staged.empty() && !expected_version) return 0;
 
     if (!staged.empty()) detail::observe_recovery_stage(detail::RecoveryStage::DatasetWalCompactionStaged);
@@ -4833,10 +4848,11 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     // the admission gate while holding the publication lock. Ordinary
     // compaction still waits and retains its existing rebase rules.
     using Wait = detail::SnapshotWriterLock::Wait;
-    const detail::SnapshotWriterLock lock(path, yield_to_writes ? Wait::Try : Wait::Block);
+    const detail::SnapshotWriterLock lock(path, LOCK_EX, {}, stop, yield_to_writes ? Wait::Try : Wait::Block);
+    detail::check_read_stop(stop);
     if (!lock.locked()) return std::nullopt;
     if (staged.empty()) {
-        check(detail::read_pinned_dataset(root, pin).id);
+        check(detail::read_pinned_dataset(root, pin, stop).id);
         return 0;
     }
     std::optional<detail::DatasetWriteAdmission> admission;
@@ -4844,7 +4860,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
         admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
         if (!admission->locked()) return std::nullopt;
     }
-    auto current = detail::read_pinned_dataset(root, pin);
+    auto current = detail::read_pinned_dataset(root, pin, stop);
     check(current.id);
     const auto conflict = [] {
         throw std::runtime_error("dataset WAL compaction conflict: staged graph chain changed; retry");
@@ -4873,6 +4889,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
         if (count > 256 - tail_segments) too_large();
         tail_segments += count;
         for (auto i = prior.segments.size(); i < graph.segments.size(); ++i) {
+            detail::check_read_stop(stop);
             const auto bytes = detail::open_wal_segment(root / graph.segments[i]).second;
             if (bytes > bytes_left - tail_remaining) too_large();
             tail_remaining += bytes;
@@ -4884,6 +4901,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     installed.reserve(staged.size() * 2);
     try {
         for (const auto& replacement : staged) {
+            detail::check_read_stop(stop);
             auto& graph = current.graphs.at(replacement.name);
             const auto& prior = captured.graphs.at(replacement.name);
             const auto old_segments = std::move(graph.segments);
@@ -4907,7 +4925,9 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
                 graph.segments.push_back(std::move(filename));
             }
         }
+        detail::check_read_stop(stop);
         if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync compacted dataset WAL");
+        detail::check_read_stop(stop);
     } catch (...) {
         for (const auto& component : installed) ::unlink(component.c_str());
         throw;

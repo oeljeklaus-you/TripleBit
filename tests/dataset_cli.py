@@ -2234,6 +2234,8 @@ def targeted_wal_compaction_by_depth(binary, root):
         fcntl.flock(directory_fd, fcntl.LOCK_EX)
         call(*threshold, "--yield-to-writes", "--expect-version", version, code=75, timeout=3)
         assert not call(*threshold, "--with-receipt", "--yield-to-writes", "--expect-version", version, code=75, timeout=3)
+        assert not call(*threshold, "--with-receipt", "--expect-version", version, "--timeout-ms", "20",
+                        code=1, timeout=3)
         call(*threshold, "--graph", "DEFAULT", "--yield-to-writes",
              "--expect-version", version, code=75, timeout=3)
         call(*threshold, "--yield-to-writes", "--expect-version", stale, code=4, timeout=3)
@@ -2245,7 +2247,10 @@ def targeted_wal_compaction_by_depth(binary, root):
         call(*threshold, "--yield-to-writes", "--expect-version", version, code=75)
         assert not call(*threshold, "--with-receipt", "--yield-to-writes", "--expect-version", version, code=75)
     assert (root / "HEAD").read_bytes() == head
-    assert call(*threshold, "--yield-to-writes", "--expect-version", version) == "compacted WAL\t1 graphs\n"
+    call(*threshold, "--dry-run", "--timeout-ms", "60000", code=1)
+    call(*threshold, "--timeout-ms", "0", code=1)
+    assert call(*threshold, "--yield-to-writes", "--expect-version", version,
+                "--timeout-ms", "60000") == "compacted WAL\t1 graphs\n"
     current, counts = state()
     assert call(*threshold, "--yield-to-writes", "--expect-version", current) == "compacted WAL\t0 graphs\n"
     assert current != version and counts == {None: 2, "urn:hot": 1}
