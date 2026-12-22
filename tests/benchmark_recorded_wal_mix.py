@@ -1,0 +1,276 @@
+"""Compare recorded, durable mixed HTTP traffic with auto WAL maintenance off/on.
+
+Same installed service, starting catalog and offered slots; verify every
+acknowledgment and receipt after reopen. Do not retry unknown write outcomes.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+from threading import Barrier, Event
+from time import perf_counter_ns, sleep
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from benchmark_managed_http_mix import EMPTY, HOT, VALUE, edits, graph_update, ledger_entry, measure_ms, native, point, slot_offsets
+from benchmark_managed_maintenance import exact_quads, inventory
+from installed_http_crash_receipts import service
+
+NS = 1_000_000_000
+BATCH = 8
+ROUTE = "/v1/write-receipts"
+MAINT = "triplebit_managed_wal_maintenance_runs_total"
+
+
+def host():
+    data = {"load_average": os.getloadavg(), "platform": platform.platform(),
+            "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None}
+    for name in ("cpu.max", "cpu.stat", "memory.max"):
+        path = Path("/sys/fs/cgroup") / name
+        if path.is_file():
+            data[name] = path.read_text().strip()
+    return data
+
+
+def run(binary, launcher, root, args):
+    from triplebit_http import __file__ as wheel_module
+    assert Path(wheel_module).is_relative_to(sys.prefix)
+    assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve()
+    seed = root / "seed"
+    points = [point(i) for i in range(args.items)]
+    native(binary, "dataset-create", seed)
+    native(binary, "dataset-update", seed, "-", data=(
+        f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(BATCH, 0))).encode("ascii"))
+    native(binary, "dataset-checkpoint", seed, "--memory-mib", "64")
+    start_version = inventory(binary, seed)
+    start_proof = exact_quads(binary, seed, points + edits(BATCH, 0))
+    auth = root / "auth.json"
+    token, operator = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"version": 1, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(value.encode()).hexdigest()}
+            for role, value in (("write", token), ("operator", operator))]}, stream)
+
+    def call(port, method, path, data=None, kind=None, key=None, credential=token):
+        headers = {"Authorization": f"Bearer {credential}", "Connection": "close"}
+        if kind:
+            headers["Content-Type"] = "application/sparql-" + kind
+        if kind == "query":
+            headers["Accept"] = "application/sparql-results+json"
+        if key:
+            headers["X-TripleBit-Write-ID"] = key
+        conn = HTTPConnection("127.0.0.1", port, timeout=30)
+        try:
+            conn.request(method, path, data, headers)
+            reply = conn.getresponse()
+            body = reply.read(65537)
+            assert len(body) <= 65536 and reply.getheader("X-TripleBit-API-Version") == "1"
+            return reply.status, body
+        finally:
+            conn.close()
+
+    def query(port, i):
+        sparql = (f"SELECT ?v ?first ?last {{ GRAPH {HOT} {{ <urn:mix:point:{i}> {VALUE} ?v . "
+                  f"<urn:mix:epoch:0> {VALUE} ?first . <urn:mix:epoch:{BATCH - 1}> {VALUE} ?last . }} }}")
+        status, raw = call(port, "POST", "/v1/sparql", sparql.encode("ascii"), "query")
+        if status == 503 and json.loads(raw)["code"] == "busy":
+            return None
+        assert status == 200, (status, raw)
+        response = json.loads(raw)
+        rows = response["results"]["bindings"]
+        assert response["head"]["vars"] == ["v", "first", "last"] and len(rows) == 1
+        row = rows[0]
+        assert row["v"] == {"type": "uri", "value": f"urn:mix:value:{i}"} and row["first"] == row["last"], row
+        prefix = "urn:mix:commit:"
+        term = row["first"]
+        assert term["type"] == "uri" and term["value"].startswith(prefix), row
+        return int(term["value"][len(prefix):])
+
+    def update(port, n):
+        payload = (graph_update("DELETE", edits(BATCH, n - 1)) + "; " +
+                   graph_update("INSERT", edits(BATCH, n) + [ledger_entry(n)])).encode("ascii")
+        status, raw = call(port, "POST", "/v1/sparql", payload, "update", f"{n:032x}")
+        if status == 204:
+            assert not raw
+            return "confirmed"
+        if status == 503 and json.loads(raw)["code"] == "busy":
+            return "busy"
+        if status == 409 and json.loads(raw)["code"] == "conflict":
+            assert json.loads(raw)["write_outcome"] == "not_committed", raw
+            return "conflict"
+        raise AssertionError((status, raw))
+
+    def metrics(port):
+        code, raw = call(port, "GET", "/v1/metrics", credential=operator)
+        assert code == 200
+        return {line.rsplit(" ", 1)[0]: int(float(line.rsplit(" ", 1)[1]))
+                for line in raw.decode().splitlines() if line.startswith(MAINT)}
+
+    def depth(db):
+        return json.loads(native(binary, "dataset-health", db))["wal_segments"]
+
+    def usage(port):
+        code, raw = call(port, "GET", ROUTE)
+        assert code == 200
+        return json.loads(raw)["used"]
+
+    def arm(db, enabled):
+        assert inventory(binary, db) == start_version and exact_quads(binary, db, points + edits(BATCH, 0)) == start_proof
+        common = ("--workers", "4", "--memory-mib", "64", "--timeout-ms", "15000")
+        maintenance = ("--dataset-auto-wal-compact-segments", "8",
+                       "--dataset-auto-wal-compact-interval-ms", "1000",
+                       "--dataset-auto-wal-compact-timeout-ms", "5000") if enabled else ()
+        with service(launcher, binary, db, auth, True, extra_flags=common + maintenance) as (_, port):
+            assert query(port, 0) == 0 and usage(port) == 0
+            depth_before, counts_before = depth(db), metrics(port)
+            assert depth_before == 0
+            before_host = host()
+            times = {}
+            stop = Event()
+
+            def start():
+                times["start"] = perf_counter_ns()
+
+            barrier = Barrier(args.readers + 1, action=start, timeout=25)
+
+            def client(kind, index, rate):
+                barrier.wait()
+                n, attempted, missed, busy, conflict, lost = 0, 0, 0, 0, 0, 0
+                latency, service_times, dispatch, observations = [], [], [], []
+                offered = args.seconds * rate
+                try:
+                    for ordinal in range(offered):
+                        if stop.is_set():
+                            raise RuntimeError("peer aborted workload")
+                        offset, expires = slot_offsets(kind, index, ordinal, rate, args.readers)
+                        start_ns = times["start"]
+                        scheduled = start_ns + offset
+                        remaining = scheduled - perf_counter_ns()
+                        if remaining > 0:
+                            stop.wait(remaining / NS)
+                        now = perf_counter_ns()
+                        if now >= min(start_ns + expires, start_ns + args.seconds * NS):
+                            missed += 1
+                            continue
+                        attempted += 1
+                        try:
+                            if kind == "write":
+                                outcome = update(port, n + 1)
+                                if outcome == "busy":
+                                    busy += 1
+                                    continue
+                                if outcome == "conflict":
+                                    conflict += 1
+                                    continue
+                                n += 1
+                            else:
+                                epoch = query(port, (index * 53 + ordinal * 67) % args.items)
+                                if epoch is None:
+                                    busy += 1
+                                    continue
+                                assert epoch >= n, (index, n, epoch)
+                                n = epoch
+                                observations.append(epoch)
+                        except (OSError, HTTPException):
+                            # Only a read can be safely abandoned on a lost response.
+                            if kind == "write":
+                                raise
+                            lost += 1
+                            continue
+                        done = perf_counter_ns()
+                        latency.append(done - scheduled)
+                        service_times.append(done - now)
+                        dispatch.append(now - scheduled)
+                except BaseException:
+                    stop.set()
+                    raise
+                assert offered == attempted + missed
+                assert attempted == len(latency) + busy + conflict + lost
+                return {"offered": offered, "attempted": attempted, "missed": missed, "busy": busy,
+                        "conflict": conflict, "transport_lost": lost, "completed": len(latency),
+                        "last_epoch": n, "latency_ns": latency, "service_ns": service_times,
+                        "dispatch_ns": dispatch, "observations": observations}
+
+            with ThreadPoolExecutor(max_workers=args.readers + 1) as pool:
+                readers = [pool.submit(client, "read", i, args.read_rate) for i in range(args.readers)]
+                writer = pool.submit(client, "write", 0, args.write_rate)
+                read_results = [future.result() for future in readers]
+                written = writer.result()
+            last = written["last_epoch"]
+            assert last == written["completed"] and last >= 2
+            assert all(r["completed"] and all(0 <= e <= last for e in r["observations"]) for r in read_results)
+            assert query(port, args.items - 1) == last and usage(port) == last
+            counts_after, depth_after = metrics(port), depth(db)
+            after_host = host()
+
+        proven = exact_quads(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
+        version = inventory(binary, db)
+        assert json.loads(native(binary, "dataset-verify", db, "--expect-version", version)) == {
+            "graphs": 3, "scope": "dataset", "status": "verified", "version": version}
+        with service(launcher, binary, db, auth, True, extra_flags=common) as (_, port):
+            assert query(port, 0) == last and usage(port) == last
+            for n in range(1, last + 1):
+                code, raw = call(port, "GET", f"{ROUTE}/{n:032x}")
+                record = json.loads(raw)
+                assert (code, record["status"], record["inserted"], record["deleted"]) == (200, "committed", 9, 8)
+            assert inventory(binary, db) == version
+        final_depth = depth(db)
+        if not enabled:
+            assert final_depth == last
+
+        def summarize(results):
+            return {**{k: sum(r[k] for r in results)
+                       for k in ("offered", "attempted", "missed", "busy", "conflict", "transport_lost", "completed")},
+                    **{name: measure_ms([s for r in results for s in r[key]], fixed=True)
+                       for key, name in (("latency_ns", "scheduled_to_complete"), ("service_ns", "dispatch_to_complete"),
+                                         ("dispatch_ns", "scheduled_to_dispatch"))}}
+        delta = {k: counts_after[k] - counts_before.get(k, 0) for k in counts_after}
+        assert delta.get(f'{MAINT}{{result="failed"}}', 0) == 0
+        return {"mode": "auto" if enabled else "off", "start_version": start_version,
+                "start_rdf": start_proof, "read": summarize(read_results), "write": summarize([written]),
+                "maintained": delta, "depth_before": depth_before, "depth_at_end": depth_after,
+                "depth_reopened": final_depth, "reopened": proven, "receipts_verified": last,
+                "host_start": before_host, "host_end": after_host}
+
+    for trial, order in enumerate(((False, True), (True, False))):
+        arms = []
+        for enabled in order:
+            db = root / f"{trial}-{'auto' if enabled else 'off'}"
+            shutil.copytree(seed, db)
+            result = arm(db, enabled)
+            arms.append(result)
+            print(json.dumps({"type": "arm", "trial": trial, **result}, sort_keys=True), flush=True)
+            shutil.rmtree(db)
+        matched = all(a["read"]["offered"] == a["read"]["completed"] and
+                      a["write"]["offered"] == a["write"]["completed"] for a in arms)
+        same = arms[0]["reopened"] == arms[1]["reopened"]
+        print(json.dumps({"type": "pair", "trial": trial, "matched": matched and same,
+                          "all_offered_completed": matched, "same_reopened_rdf": same}, sort_keys=True), flush=True)
+    print(json.dumps({"type": "final", "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                      "items": args.items, "seconds": args.seconds, "readers": args.readers,
+                      "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2}, sort_keys=True), flush=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("binary", type=Path)
+    p.add_argument("launcher", type=Path)
+    p.add_argument("--items", type=int, default=65536)
+    p.add_argument("--seconds", type=int, default=60)
+    p.add_argument("--readers", type=int, default=2)
+    p.add_argument("--read-rate", type=int, default=6)
+    p.add_argument("--write-rate", type=int, default=2)
+    a = p.parse_args()
+    if not (64 <= a.items <= 65536 and 5 <= a.seconds <= 60 and 1 <= a.readers <= 4 and
+            1 <= a.read_rate <= 20 and 1 <= a.write_rate <= 4):
+        p.error("bounded synthetic fixture only")
+    with TemporaryDirectory(prefix="triplebit-recorded-wal-mix-") as tmp:
+        run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a)
