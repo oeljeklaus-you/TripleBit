@@ -73,8 +73,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]] [--progress] [--timeout-ms <N>]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]] [--timeout-ms <N>]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]] [--timeout-ms <N>]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph DEFAULT|'<iri>'] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-backup-compare-graph <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> --graph DEFAULT|'<iri>' [--graph-memory-mib <N>] [--sample-limit <1..20>]\n"
@@ -2734,24 +2734,38 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-backup-list" && argc >= 3) {
             print_graph_page(argc, argv, true);
         } else if (command == "dataset-backup-verify" && argc >= 3) {
-            if (argc == 3) {
-                const auto count = triplebit::DatasetStore::verify_backup(argv[2]);
+            std::chrono::milliseconds timeout{};
+            const auto verify = [&](auto action) {
+                with_deadline(timeout, action, "backup verification timed out");
+            };
+            // A trailing budget belongs to either verification scope, without changing the existing
+            // graph argument grammar or the plain-text output when no other option is given.
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
+            }
+            if (limit == 3) {
+                std::size_t count = 0;
+                verify([&](std::stop_token stop) {
+                    count = triplebit::DatasetStore::verify_backup_receipt_usage(argv[2], {}, stop).archive.graphs;
+                });
                 std::cout << "verified\t" << count << " graphs\n";
             } else if (std::string_view(argv[3]) == "--graph") {
-                const bool with_count = argc >= 6 && std::string_view(argv[argc - 1]) == "--with-triple-count";
-                const auto [name, expected] = graph_maintenance_scope(argc - (with_count ? 1 : 0), argv, true);
+                const bool with_count = limit >= 6 && std::string_view(argv[limit - 1]) == "--with-triple-count";
+                const auto [name, expected] = graph_maintenance_scope(limit - (with_count ? 1 : 0), argv, true);
                 if (with_count && !expected)
                     throw std::invalid_argument("--with-triple-count requires --expect-archive-id");
                 std::optional<std::uint64_t> count;
                 std::string id;
-                if (with_count) {
-                    // The same native archive read checks the expected ID and
-                    // verifies the selected snapshot and index before counting.
-                    count = triplebit::DatasetStore::open_backup_graph(argv[2], name, expected).size();
-                    id = *expected;
-                } else {
-                    id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected);
-                }
+                verify([&](std::stop_token stop) {
+                    if (with_count) {
+                        count = triplebit::DatasetStore::open_backup_graph(argv[2], name, expected, stop).size();
+                        id = *expected;
+                    } else {
+                        id = triplebit::DatasetStore::verify_backup_graph(argv[2], name, expected, stop);
+                    }
+                });
                 std::ostringstream result;
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"archive_id\":";
                 json_string(result, id);
@@ -2763,16 +2777,16 @@ int main(int argc, char** argv) {
                 bool usage = false, archive_id = false, with_graph_counts = false;
                 std::optional<std::size_t> restore_limit, minimum;
                 std::optional<std::string_view> expected;
-                for (int i = 3; i < argc; ++i) {
+                for (int i = 3; i < limit; ++i) {
                     const std::string_view flag(argv[i]);
                     if (flag == "--with-archive-id" && !archive_id) archive_id = true;
                     else if (flag == "--with-receipt-usage" && !usage) usage = true;
                     else if (flag == "--with-graph-counts" && !with_graph_counts) with_graph_counts = true;
-                    else if (flag == "--expect-archive-id" && !expected && i + 1 < argc && *argv[i + 1] &&
+                    else if (flag == "--expect-archive-id" && !expected && i + 1 < limit && *argv[i + 1] &&
                              !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                    else if (flag == "--restore-receipt-limit" && !restore_limit && i + 1 < argc)
+                    else if (flag == "--restore-receipt-limit" && !restore_limit && i + 1 < limit)
                         restore_limit = receipt_limit_option(argv[++i]);
-                    else if (flag == "--require-receipt-headroom" && !minimum && i + 1 < argc)
+                    else if (flag == "--require-receipt-headroom" && !minimum && i + 1 < limit)
                         minimum = number_option(argv[++i], std::numeric_limits<std::size_t>::max(),
                                                 "expected a nonnegative receipt headroom", true);
                     else throw std::invalid_argument("invalid dataset-backup-verify option or missing archive ID");
@@ -2783,17 +2797,19 @@ int main(int argc, char** argv) {
                 if (restore_limit && !usage && !minimum)
                     throw std::invalid_argument("--restore-receipt-limit requires --with-receipt-usage or --require-receipt-headroom for verification");
                 std::vector<triplebit::DatasetStore::GraphInfo> graph_counts;
-                const auto check = [&] {
+                triplebit::DatasetStore::BackupArchiveReceiptUsage check{};
+                verify([&](std::stop_token stop) {
                     using triplebit::DatasetStore;
                     if (with_graph_counts) {
-                        auto inventory = DatasetStore::verify_backup_inventory(argv[2], expected, restore_limit);
+                        auto inventory = DatasetStore::verify_backup_inventory(argv[2], expected, restore_limit, stop);
                         graph_counts = std::move(inventory.graphs);
-                        return std::move(inventory.usage);
+                        check = std::move(inventory.usage);
+                    } else {
+                        check = restore_limit
+                            ? DatasetStore::verify_backup_receipt_usage_for_limit(argv[2], *restore_limit, expected, stop)
+                            : DatasetStore::verify_backup_receipt_usage(argv[2], expected, stop);
                     }
-                    return restore_limit
-                        ? DatasetStore::verify_backup_receipt_usage_for_limit(argv[2], *restore_limit, expected)
-                        : DatasetStore::verify_backup_receipt_usage(argv[2], expected);
-                }();
+                });
                 const auto remaining = check.used < check.restore_limit ? check.restore_limit - check.used : 0;
                 if (minimum && remaining < *minimum)
                     throw std::runtime_error("insufficient write receipt headroom after restore: " +

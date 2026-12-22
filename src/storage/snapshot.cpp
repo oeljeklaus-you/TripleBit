@@ -4013,11 +4013,18 @@ std::size_t DatasetStore::verify_backup(const std::filesystem::path& backup) {
 
 std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
     std::optional<std::string_view> expected_archive_id) {
+    return verify_backup_graph(backup, graph, expected_archive_id, {});
+}
+
+std::string DatasetStore::verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+    std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(backup);
-    auto head = detail::read_dataset_backup(root, expected_archive_id);
+    auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown graph in backup archive");
-    detail::verified_dataset_graph(root, found->second);
+    detail::verified_dataset_graph(root, found->second, stop);
+    detail::check_read_stop(stop);
     return std::move(head.id);
 }
 
@@ -4065,22 +4072,29 @@ DatasetStore::BackupArchiveVerification DatasetStore::verify_backup_archive(
 
 DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage(
     const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id) {
-    return verify_backup_receipt_usage_for_limit(backup, detail::default_receipt_limit, expected_archive_id);
+    return verify_backup_receipt_usage(backup, expected_archive_id, {});
+}
+
+DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage(
+    const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    return verify_backup_receipt_usage_for_limit(backup, detail::default_receipt_limit, expected_archive_id, stop);
 }
 
 namespace {
 
 DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesystem::path& backup,
     std::size_t restore_limit, std::optional<std::string_view> expected_archive_id,
-    std::vector<DatasetStore::GraphInfo>* counts) {
+    std::vector<DatasetStore::GraphInfo>* counts, std::stop_token stop) {
+    detail::check_read_stop(stop);
     detail::checked_receipt_limit(restore_limit);
     const auto root = std::filesystem::canonical(backup);
-    auto head = detail::read_dataset_backup(root, expected_archive_id);
+    auto head = detail::read_dataset_backup(root, expected_archive_id, stop);
     if (counts) counts->reserve(head.graphs.size());
     for (const auto& [name, entry] : head.graphs) {
-        const auto view = detail::verified_dataset_graph(root, entry);
+        const auto view = detail::verified_dataset_graph(root, entry, stop);
         if (counts) counts->push_back({name, view.size(), 0});
     }
+    detail::check_read_stop(stop);
     // The ID alone does not verify component integrity.
     return {{std::move(head.id), head.graphs.size()}, head.receipt_count(), restore_limit};
 }
@@ -4090,14 +4104,26 @@ DatasetStore::BackupArchiveReceiptUsage verify_backup_contents(const std::filesy
 DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage_for_limit(
     const std::filesystem::path& backup, std::size_t restore_limit,
     std::optional<std::string_view> expected_archive_id) {
-    return verify_backup_contents(backup, restore_limit, expected_archive_id, nullptr);
+    return verify_backup_receipt_usage_for_limit(backup, restore_limit, expected_archive_id, {});
+}
+
+DatasetStore::BackupArchiveReceiptUsage DatasetStore::verify_backup_receipt_usage_for_limit(
+    const std::filesystem::path& backup, std::size_t restore_limit,
+    std::optional<std::string_view> expected_archive_id, std::stop_token stop) {
+    return verify_backup_contents(backup, restore_limit, expected_archive_id, nullptr, stop);
 }
 
 DatasetStore::BackupInventory DatasetStore::verify_backup_inventory(const std::filesystem::path& backup,
     std::optional<std::string_view> expected_archive_id, std::optional<std::size_t> restore_limit) {
+    return verify_backup_inventory(backup, expected_archive_id, restore_limit, {});
+}
+
+DatasetStore::BackupInventory DatasetStore::verify_backup_inventory(const std::filesystem::path& backup,
+    std::optional<std::string_view> expected_archive_id, std::optional<std::size_t> restore_limit,
+    std::stop_token stop) {
     std::vector<GraphInfo> graphs;
     auto usage = verify_backup_contents(backup, restore_limit.value_or(detail::default_receipt_limit),
-                                        expected_archive_id, &graphs);
+                                        expected_archive_id, &graphs, stop);
     return {std::move(usage), std::move(graphs)};
 }
 

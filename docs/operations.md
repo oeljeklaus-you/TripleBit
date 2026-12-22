@@ -802,6 +802,12 @@ operations and a single in-progress graph encoding cannot be interrupted.
 Once publication starts, the command reports its actual rename and sync
 outcome, not a late cancellation; there is no total latency guarantee.
 
+Place `--timeout-ms N` at the end of `dataset-backup-verify` to bound whole-archive
+or selected-graph verification. It covers catalog, snapshot and index checks.
+A timeout exits 1 without emitting a successful verification result; it never
+writes to the archive. Like copy deadlines, it is cooperative, not a hard
+wall-clock limit.
+
 ### Let managed writes take priority over full checkpoint publication
 
 ```sh

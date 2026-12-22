@@ -812,6 +812,8 @@ public:
     // Verify only the selected archive snapshot and index; not an archive-wide check.
     static std::string verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id = {});
+    static std::string verify_backup_graph(const std::filesystem::path& backup, std::string_view graph,
+        std::optional<std::string_view> expected_archive_id, std::stop_token stop);
     // Materialize one integrity-checked archive graph without restoring a dataset.
     static Store open_backup_graph(const std::filesystem::path& backup, std::string_view graph,
         std::optional<std::string_view> expected_archive_id = {});
@@ -861,14 +863,22 @@ public:
     // An archive has no live WAL; per-graph wal_segments is always zero.
     static BackupInventory verify_backup_inventory(const std::filesystem::path& backup,
         std::optional<std::string_view> expected_archive_id = {}, std::optional<std::size_t> restore_limit = {});
+    static BackupInventory verify_backup_inventory(const std::filesystem::path& backup,
+        std::optional<std::string_view> expected_archive_id, std::optional<std::size_t> restore_limit,
+        std::stop_token stop);
     // Verify the whole archive, then report retained receipts and the quota
     // a fresh restore would use. No data is restored or changed.
     static BackupArchiveReceiptUsage verify_backup_receipt_usage(
         const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id = {});
+    static BackupArchiveReceiptUsage verify_backup_receipt_usage(
+        const std::filesystem::path& backup, std::optional<std::string_view> expected_archive_id,
+        std::stop_token stop);
     // Forecast an explicitly selected restore limit (1024 or 4096).
     static BackupArchiveReceiptUsage verify_backup_receipt_usage_for_limit(
         const std::filesystem::path& backup, std::size_t restore_limit,
         std::optional<std::string_view> expected_archive_id = {});
+    static BackupArchiveReceiptUsage verify_backup_receipt_usage_for_limit(const std::filesystem::path& backup, std::size_t restore_limit,
+        std::optional<std::string_view> expected_archive_id, std::stop_token stop);
     // Match the ID of the same catalog used to restore, before opening graphs.
     static void restore_with_archive_id(const std::filesystem::path& backup,
                                         const std::filesystem::path& destination,

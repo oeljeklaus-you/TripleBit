@@ -2268,6 +2268,12 @@ def versioned_backup(binary, root):
     call("dataset-update", data, "-", body='INSERT DATA { <urn:new> <urn:p> "after backup" }')
     assert len(contents(data)) == 3
     assert call("dataset-backup-verify", archive).stdout == "verified\t3 graphs\n"
+    verify = ("dataset-backup-verify", archive)
+    budget = ("--timeout-ms", "60000")
+    assert call(*verify, *budget).stdout == "verified\t3 graphs\n"
+    for value in ("0", "-1", "invalid"):
+        assert not call(*verify, "--timeout-ms", value, code=1).stdout
+    assert not call(*verify, *budget, *budget, code=1).stdout
     id_a = json.loads(call("dataset-backup-verify", archive, "--with-archive-id").stdout)["archive_id"]
     id_b = json.loads(call("dataset-backup-verify", receipt_archive, "--with-archive-id").stdout)["archive_id"]
     assert id_a != id_b
@@ -2337,6 +2343,13 @@ def versioned_backup(binary, root):
         "receipt_usage_after_restore": {"used": 0, "limit": 4096, "remaining": 4096},
         "graph_counts": [{"graph": None, "triples": 1}, {"graph": "urn:empty", "triples": 0},
                          {"graph": "urn:records", "triples": 1}]}
+    for flags in (
+        ("--expect-archive-id", id_a, "--with-graph-counts", "--with-receipt-usage"),
+        ("--graph", "DEFAULT", "--expect-archive-id", id_a),
+        ("--graph", "DEFAULT", "--expect-archive-id", id_a, "--with-triple-count"),
+    ):
+        assert call(*verify, *flags, *budget).stdout == call(*verify, *flags).stdout
+    assert not call(*verify, "--expect-archive-id", id_b, *budget, code=4).stdout
     call("dataset-backup-verify", archive, "--expect-archive-id", id_b, "--with-graph-counts", code=4)
     call("dataset-backup-verify", archive, "--with-graph-counts", "--with-graph-counts", code=1)
     print("Whole-archive inventory verifies all graph counts before reporting restore capacity")
