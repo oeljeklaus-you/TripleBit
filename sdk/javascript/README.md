@@ -316,3 +316,22 @@ Run the actual managed dataset smoke from the repository root:
 make -j4 all
 PYTHONPATH=python python3 tests/javascript_sdk.py build/triplebit
 ```
+
+### Read committed WAL inventory with an operator credential
+
+```js
+import {TripleBitOperator} from './sdk/javascript/client.mjs';
+const operator = new TripleBitOperator({port: 7878, token: operatorToken});
+const page = await operator.walInventory({limit: 50});
+for (const entry of page.graphs) {
+  console.log(entry.graph, entry.walSegments.toString(), entry.walLogicalBytes.toString());
+}
+```
+
+This separate numeric-loopback client accepts only the operator route; it
+does not add credentials or arbitrary writes to the anonymous reader. It
+reports committed segment counts and logical file bytes as exact `bigint`
+values (not disk allocation or integrity checks). Null graph denotes the
+default graph. Continue with `page.nextCursor`; on `stale_dataset` (409)
+discard prior pages. Redirects are not followed and the operation does
+not execute maintenance.

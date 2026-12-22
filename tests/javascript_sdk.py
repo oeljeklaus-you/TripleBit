@@ -397,6 +397,37 @@ def check_evidence(binary, python_root):
         print("Node.js exact vector and filtered hybrid evidence verified with real modality witnesses and unchanged RDF")
 
 
+def check_wal_inventory(binary, python_root):
+    env = {**os.environ, "PYTHONPATH": str(python_root)}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        db = work / "wal-inventory"
+        subprocess.run([binary, "dataset-create", db], check=True, timeout=15)
+        stale = json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"], timeout=15))["version"]
+        for update in (b"CREATE GRAPH <urn:hot>; CREATE GRAPH <urn:empty>; INSERT DATA { <urn:s> <urn:p> <urn:o> }",
+                       b"INSERT DATA { GRAPH <urn:hot> { <urn:a> <urn:p> <urn:o> } }",
+                       b"INSERT DATA { GRAPH <urn:hot> { <urn:b> <urn:p> <urn:o> } }"):
+            subprocess.run([binary, "dataset-update", db, "-"], input=update, check=True, timeout=15)
+        output = subprocess.check_output([binary, "dataset-list", db, "--json", "--with-wal-bytes"], timeout=15)
+        catalog = work / "catalog.json"
+        catalog.write_bytes(output)
+        data = json.loads(output)
+        assert data["graphs"] == [None, "urn:empty", "urn:hot"] and data["wal_segments"] == [1, 0, 2]
+        before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+        tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+        config = work / "auth.json"
+        config.write_text(json.dumps({"version": 1, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+            for role, token in tokens.items()]}), encoding="ascii")
+        config.chmod(0o600)
+        with serving(db, binary, env, "--auth-config", config) as address:
+            subprocess.run(["node", str(ROOT / "tests/javascript_wal_inventory.mjs"),
+                            str(urlsplit(address).port), str(catalog), stale],
+                           env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+        assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+
+
 @contextmanager
 def serving(database, binary, env, *args):
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
@@ -425,6 +456,7 @@ if __name__ == "__main__":
     check_evidence(binary, python_root)
     check_catalog(binary, python_root)
     check_shortest_path(binary, python_root)
+    check_wal_inventory(binary, python_root)
     # Use the same selected service package for the new in-process fixture
     # as the preceding subprocess fixtures.
     sys.path.insert(0, str(python_root))

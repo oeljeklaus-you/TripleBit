@@ -119,6 +119,7 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
 const localJson = {
   evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
+  wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
@@ -185,7 +186,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : JSON.parse(text);
+          const decoded = raw ? text : jsonKind === 'wal' && !staleCandidate ? parseWalJson(text) : JSON.parse(text);
           if (staleCandidate) {
             const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
             reject(isRecord(decoded) && decoded.code === code
@@ -378,6 +379,46 @@ function decodeCatalog(result, {limit, cursor}) {
   if (nextOffset !== null && (!Number.isSafeInteger(nextOffset) ||
       graphs.length !== limit || nextOffset !== offset + graphs.length)) throw invalid();
   return {version, graphs, nextCursor: nextOffset === null ? null : {version, offset: nextOffset}};
+}
+
+// The WAL wire format has one flat object and arrays of primitive values.
+// Node 24 exposes the original numeric token to a JSON.parse reviver, so
+// unsigned 64-bit counters can be represented exactly rather than rounded.
+function parseWalJson(text) {
+  const decoded = JSON.parse(text, (key, value, context) =>
+    typeof value === 'number' && /^(0|[1-9][0-9]{0,19})$/u.test(context.source) ? BigInt(context.source) : value);
+  // JSON.parse alone silently accepts duplicate keys. Inspect original string
+  // tokens only at the top-level object after validating JSON syntax.
+  const keys = new Set();
+  let depth = 0;
+  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/gsu)) {
+    const token = match[0];
+    if (token === '{' || token === '[') depth++;
+    else if (token === '}' || token === ']') depth--;
+    else if (depth === 1 && /^\s*:/u.test(text.slice(match.index + token.length))) {
+      const key = JSON.parse(token);
+      if (keys.has(key)) throw new Error('Duplicate WAL inventory field');
+      keys.add(key);
+    }
+  }
+  return decoded;
+}
+
+function decodeWalInventory(result, catalog) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid WAL inventory page', 200);
+  if (!isRecord(result) || Object.keys(result).length !== 5 ||
+      !['version', 'graphs', 'wal_segments', 'wal_logical_bytes', 'next_offset'].every(k => own(result, k))) throw invalid();
+  const {wal_segments: segments, wal_logical_bytes: sizes, next_offset: next} = result;
+  if (next !== null && (typeof next !== 'bigint' || next > BigInt(Number.MAX_SAFE_INTEGER))) throw invalid();
+  const page = decodeCatalog({...result, next_offset: next === null ? null : Number(next)}, catalog);
+  if (!Array.isArray(segments) || !Array.isArray(sizes) ||
+      segments.length !== page.graphs.length || sizes.length !== page.graphs.length) throw invalid();
+  const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
+  const graphs = page.graphs.map((graph, i) => {
+    if (!u64(segments[i]) || !u64(sizes[i]) || (segments[i] === 0n && sizes[i] !== 0n)) throw invalid();
+    return {graph, walSegments: segments[i], walLogicalBytes: sizes[i]};
+  });
+  return {version: page.version, graphs, nextCursor: page.nextCursor};
 }
 
 const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
@@ -598,6 +639,29 @@ export class TripleBitReader {
                      'Content-Length': size};
     const result = await requestRead({...this.#address, path: '/v1/retrieve', media: JSON_MEDIA, headers}, body);
     return decodeEvidence(result, query, keywordOnly);
+  }
+}
+
+// A separate operator-only surface; does not enable credentials on the
+// anonymous reader or add write/maintenance execution methods.
+export class TripleBitOperator {
+  #address;
+  #token;
+
+  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
+      throw new TypeError('Expected a 43-character base64url operator token');
+    }
+    this.#token = token;
+  }
+
+  async walInventory(options = {}) {
+    const catalog = catalogParameters(options);
+    const headers = {'Accept': JSON_MEDIA, Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/maintenance/wal?' + catalog.params,
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'wal'});
+    return decodeWalInventory(result, catalog);
   }
 }
 

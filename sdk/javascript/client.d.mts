@@ -40,6 +40,23 @@ export interface GraphCatalogPage {
   nextCursor: GraphCatalogCursor | null;
 }
 
+export interface GraphWalEntry {
+  /** Null is the default graph. Counts and logical bytes are exact unsigned 64-bit values. */
+  graph: string | null;
+  walSegments: bigint;
+  walLogicalBytes: bigint;
+}
+
+export interface GraphWalPage {
+  version: string;
+  graphs: GraphWalEntry[];
+  nextCursor: GraphCatalogCursor | null;
+}
+
+export interface OperatorOptions extends LocalConnection {
+  token: string;
+}
+
 export interface GraphCatalogOptions {
   limit?: number;
   cursor?: GraphCatalogCursor | null;
@@ -159,6 +176,12 @@ export class TripleBitReader {
   shortestPath(source: string, target: string, options?: ShortestPathOptions): Promise<ShortestPathResult>;
   retrieveKeyword(options: KeywordOptions): Promise<EvidenceResult<KeywordHit>>;
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
+}
+
+export class TripleBitOperator {
+  #private;
+  constructor(options: OperatorOptions);
+  walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
 }
 
 export class TripleBitGraphReader {

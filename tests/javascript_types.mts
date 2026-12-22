@@ -145,3 +145,22 @@ new TripleBitGraphWriter({host: 'external.invalid'});
 await writer.createGraph('', {contentType: 'multipart/form-data'});
 // @ts-expect-error Only strings or UTF-8 byte arrays.
 await writer.createGraph(42);
+
+import {TripleBitOperator} from '../sdk/javascript/client.mjs';
+import type {GraphWalPage} from '../sdk/javascript/client.mjs';
+const operator = new TripleBitOperator({port: 7878, token: 'compile-only'});
+const walPage: GraphWalPage = await operator.walInventory({limit: 1});
+if (walPage.graphs[0]) {
+  const segments: bigint = walPage.graphs[0].walSegments;
+  const bytes: bigint = walPage.graphs[0].walLogicalBytes;
+  void [segments, bytes];
+  // @ts-expect-error Counters are exact bigint, not number.
+  const rounded: number = walPage.graphs[0].walLogicalBytes;
+}
+if (walPage.nextCursor) await operator.walInventory({cursor: walPage.nextCursor});
+// @ts-expect-error The reader does not expose the operator route.
+await db.walInventory();
+// @ts-expect-error Operator client is not a writer or broad query client.
+await operator.update('INSERT DATA {}');
+// @ts-expect-error A token is required.
+new TripleBitOperator({port: 7878});
