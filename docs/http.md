@@ -153,10 +153,13 @@ The graph name is exactly `http://127.0.0.1:7878/v1/data/named/example`,
 also available through the indirect graph selector or SPARQL. GET, HEAD,
 PUT, POST and DELETE reuse the normal managed Graph Store transaction and
 version semantics. Relative IRIs in an optional RDF parser payload use
-this request IRI as base. The direct route recognizes one ASCII path
-component (1–128 characters, starting with an alphanumeric, followed by
-alphanumerics or `._~-`); encoded aliases, nested paths, queries and
-noncanonical authorities are rejected. No graph IRI is fetched, and the
+this request IRI as base. The direct route recognizes up to eight ASCII
+path components (each 1–128 characters, starting with an alphanumeric,
+followed by alphanumerics or `._~-`, total suffix up to 512 characters).
+Encoded aliases, empty and dot components, queries and noncanonical
+authorities are rejected. Four pinned W3C direct request sequences use
+their original path suffixes under this local prefix; status, headers
+and RDF result graphs are checked without rewriting the request RDF. No graph IRI is fetched, and the
 graph's authority is the numeric local listener, not inferred from an
 arbitrary Host header. The route is disabled by default, and unavailable
 in fixed-catalog and restricted graph-credential modes. Existing read,

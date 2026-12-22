@@ -26,6 +26,7 @@ from .metrics import Metrics
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
 from . import multipart_graph
+from .direct_graph import DIRECT_GRAPH_PREFIX, valid_direct_path
 from .rdf_export import GRAPH_SYNTAX, encode_graph
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -98,8 +99,6 @@ MAX_REQUEST_BYTES = 1024 * 1024
 GRAPH_EXPORT_ROUTE = "/v1/export-graph"
 GRAPH_EXPORT_MAX_BYTES = 1024 * 1024
 GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
-DIRECT_GRAPH_PREFIX = "/v1/data/named/"
-DIRECT_GRAPH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._~-]{0,127}")
 GRAPH_STORE_VERSION_HEADER = "X-TripleBit-Expect-Version"
 GRAPH_STORE_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
 GRAPH_QUERY_ROUTE = "/v1/query-graph"
@@ -1431,9 +1430,8 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith(DIRECT_GRAPH_PREFIX):
             # One exact, canonical, origin-form request URL identifies one
             # graph; never decode aliases or derive authority from Host.
-            name = parsed.path.removeprefix(DIRECT_GRAPH_PREFIX)
-            if self.path != parsed.path or self.requestline.split()[1] != parsed.path or not DIRECT_GRAPH_NAME.fullmatch(name):
-                raise Problem(400, "graph_target", "expected a single canonical direct graph path")
+            if self.path != parsed.path or self.requestline.split()[1] != parsed.path or not valid_direct_path(parsed.path):
+                raise Problem(400, "graph_target", "expected a canonical direct graph path")
             authority = f"127.0.0.1:{self.server.server_port}"
             if self.headers.get_all("Host") != [authority]:
                 raise Problem(403, "host", "use the numeric loopback graph address")

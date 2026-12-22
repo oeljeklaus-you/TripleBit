@@ -1,4 +1,4 @@
-"""Run pinned W3C indirect Graph Store request sequences against managed HTTP."""
+"""Run pinned W3C indirect or direct Graph Store request sequences against managed HTTP."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -29,7 +29,7 @@ def headers(fixture, node):
             for h in fixture.items(values)} if values else {}
 
 
-def request_sequence(fixture, entry, endpoint):
+def request_sequence(fixture, entry, endpoint, *, direct=False):
     connection = fixture.value(entry, MF.action, any=False)
     requests = fixture.value(connection, HT.requests, any=False)
     count = 0
@@ -37,15 +37,23 @@ def request_sequence(fixture, entry, endpoint):
     for request in fixture.items(requests):
         path = str(fixture.value(request, HT.absolutePath, any=False))
         method = str(fixture.value(request, HT.methodName, any=False))
-        assert path.startswith("/gsp?") or (path == "/gsp" and method == "POST"), path
-        if "$LOCATION$" in path:
-            assert location is not None and path == "/gsp?graph=$LOCATION$"
-            path = path.replace("$LOCATION$", quote(location, safe=""))
+        if direct:
+            # Map the fixture service prefix to the opt-in local prefix,
+            # retaining the complete graph-identifying path suffix. Do not
+            # rewrite RDF request bodies or expected response graphs.
+            assert path.startswith("/gsp/") and "?" not in path, path
+            target = endpoint + "/v1/data/named/" + path.removeprefix("/gsp/")
+        else:
+            assert path.startswith("/gsp?") or (path == "/gsp" and method == "POST"), path
+            if "$LOCATION$" in path:
+                assert location is not None and path == "/gsp?graph=$LOCATION$"
+                path = path.replace("$LOCATION$", quote(location, safe=""))
+            target = endpoint + "/v1/data" + path.removeprefix("/gsp")
         body = fixture.value(request, HT.body, any=False)
         text = fixture.value(body, CNT.chars, any=False) if body is not None else None
         expected = fixture.value(request, HT.resp, any=False)
         statuses = [STATUS[str(status).rsplit("#", 1)[1]] for status in fixture.objects(expected, MF.expectedStatus)]
-        req = Request(endpoint + "/v1/data" + path.removeprefix("/gsp"), method=method,
+        req = Request(target, method=method,
                       data=str(text).encode("utf-8") if text is not None else None, headers=headers(fixture, request))
         try:
             response = urlopen(req, timeout=15)
@@ -81,22 +89,23 @@ def request_sequence(fixture, entry, endpoint):
     return count
 
 
-def check(binary, manifest):
+def check(binary, manifest, *, direct=False):
     graph = Graph().parse(manifest, format="turtle")
     root = graph.value(predicate=RDF.type, object=MF.Manifest, any=False)
     entries = list(graph.items(graph.value(root, MF.entries, any=False)))
-    assert len(entries) == 9
+    expected_count = 4 if direct else 9
+    assert len(entries) == expected_count
     with tempfile.TemporaryDirectory() as tmp:
         requests, passed = 0, 0
         for entry in entries:
             name = str(entry).rsplit("#", 1)[1]
             db = Path(tmp) / name
             subprocess.run([binary, "dataset-create", db], check=True, timeout=30)
-            with serving(binary, db, True, dataset=True) as endpoint:
-                requests += request_sequence(graph, entry, endpoint)
+            with serving(binary, db, True, dataset=True, dataset_direct_graph_store=direct) as endpoint:
+                requests += request_sequence(graph, entry, endpoint, direct=direct)
             print(f"{name}: passed")
             passed += 1
-        assert passed == len(entries) == 9
+        assert passed == len(entries) == expected_count
         print(f"{passed} Graph Store sequences passed across {requests} requests")
 
 
@@ -104,5 +113,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--direct", action="store_true")
     args = parser.parse_args()
-    check(args.binary.resolve(), args.manifest.resolve())
+    check(args.binary.resolve(), args.manifest.resolve(), direct=args.direct)

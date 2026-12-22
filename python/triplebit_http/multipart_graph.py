@@ -157,9 +157,8 @@ def main():
             raise ValueError
         base = _BASE
         if options == ["--direct-base"]:
-            if not re.fullmatch(r"<http://127\.0\.0\.1:[0-9]{1,5}/v1/data/named/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}>", destination):
-                raise ValueError
-            base = destination[1:-1]
+            from .direct_graph import direct_graph_base
+            base = direct_graph_base(destination)
         result = normalize(media, sys.stdin.buffer.read(MAX_BODY + 1), destination or None,
                            create_only=options == ["--create-only"], base=base)
     except ImportError:

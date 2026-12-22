@@ -3416,13 +3416,20 @@ def direct_graph_store(binary, directory):
         # Every rejected alias is checked before any graph mutation.
         before = (dataset / "HEAD").read_bytes()
         for bad in (route + "?", route + "?default", route + "?graph=urn:x",
-                    "/v1/data/named/%6frder-17", route + "/child", route + "/",
+                    "/v1/data/named/%6frder-17", route + "/../child", route + "/",
+                    route + "//child", route + "/child%2Fother", route + "/a/b/c/d/e/f/g/h",
+                    "/v1/data/named/" + "/".join(["x" * 128] * 4) + "/y",
                     "/v1/data/named/..", "//" + route.lstrip("/"), url + route):
             assert call(url, "PUT", bad, body=one)[0] in (400, 404), bad
         assert call(url, "PUT", body=one, extra={"Host": f"localhost:{urlsplit(url).port}"})[0] == 403
         assert (dataset / "HEAD").read_bytes() == before
         assert call(url, "PUT", body=two)[0] == 204
         assert client.get_graph(iri) == two.decode()
+        child = route + "/person/1.ttl"
+        assert call(url, "PUT", child, body=one)[0] == 201
+        assert client.get_graph(url + child) == one.decode()
+        assert client.get_graph(iri) == two.decode()
+        assert call(url, "DELETE", child)[0] == 204
         alt = route + "-other"
         assert call(url, "POST", alt, body=one)[0] == 201
         assert client.get_graph(url + alt) == one.decode()
@@ -3447,6 +3454,11 @@ def direct_graph_store(binary, directory):
                 "Content-Type": "multipart/form-data; boundary=direct-part"})[0] == 204
             other = f"<{url}/v1/data/named/other> <urn:p> <urn:o> .\n".encode()
             assert set(call(url, "GET")[2].splitlines()) == set((expected+other).splitlines())
+            assert call(url, "POST", child, body=multipart, extra={
+                "Content-Type": "multipart/form-data; boundary=direct-part"})[0] == 201
+            expected_child = f"<{url}{route}/person/other> <urn:p> <urn:o> .\n".encode()
+            assert call(url, "GET", child)[2] == expected_child
+            assert call(url, "DELETE", child)[0] == 204
         else:
             assert call(url, "PUT", body=b"<child> <urn:p> <urn:o> .",
                         extra={"Content-Type": "text/turtle"})[0] == 415
@@ -3486,6 +3498,20 @@ def direct_graph_store(binary, directory):
             pass
         else:
             raise AssertionError("direct Graph Store accepted incompatible data mode")
+    from triplebit_http.direct_graph import direct_graph_base
+    assert direct_graph_base("<http://127.0.0.1:7878/v1/data/named/person/1.ttl>") == (
+        "http://127.0.0.1:7878/v1/data/named/person/1.ttl")
+    for invalid in ("<https://127.0.0.1:7878/v1/data/named/x>",
+                    "<http://localhost:7878/v1/data/named/x>",
+                    "<http://127.0.0.1:07878/v1/data/named/x>",
+                    "<http://127.0.0.1:7878/v1/data/named/x?>",
+                    "<http://127.0.0.1:7878/v1/data/named/x/../y>"):
+        try:
+            direct_graph_base(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("noncanonical multipart graph base")
     print("Opt-in direct Graph Store maps one canonical URI; CRUD, version, aliases and access checks verified")
 
 

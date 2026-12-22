@@ -244,6 +244,9 @@ jobs:
       - name: Check pinned W3C indirect Graph Store request sequences
         run: |
           "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_graph_store.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/graph-store-protocol/manifest-indirect.ttl
+      - name: Check pinned W3C direct Graph Store request sequences
+        run: |
+          "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_graph_store.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/graph-store-protocol/manifest-direct.ttl --direct
       - name: Check pinned W3C SPARQL Protocol request sequences
         run: |
           "$RUNNER_TEMP/triplebit-rdf/bin/python" tests/w3c_sparql_protocol.py build/triplebit build/w3c-rdf-tests/sparql/sparql11/protocol/manifest.ttl
