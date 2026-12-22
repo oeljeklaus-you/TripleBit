@@ -537,6 +537,24 @@ def verify_one_graph(binary, root):
     assert head.read_bytes() != original["HEAD"]
     assert call("dataset-verify").stdout == "verified\t3 graphs\n"
     assert json.loads(call(*whole, "--with-version").stdout) == dataset_report(newer, 3)
+    import fcntl
+    before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for mode in ((), ("--with-version",), ("--expect-version", newer),
+                     ("--graph", named, "--expect-version", newer)):
+            result = subprocess.run([binary, "dataset-verify", root, *mode, "--timeout-ms", "100"],
+                                    text=True, capture_output=True, timeout=10)
+            assert result.returncode == 1 and not result.stdout and "dataset verification timed out" in result.stderr, result
+    assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == before
+    assert call(*whole, "--timeout-ms", "10000").stdout == "verified\t3 graphs\n"
+    assert json.loads(call(*whole, "--expect-version", newer, "--timeout-ms", "10000").stdout) == dataset_report(newer, 3)
+    assert json.loads(call(*args, "--expect-version", newer, "--timeout-ms", "10000").stdout) == report(newer, iri)
+    call(*args, "--expect-version", version, "--timeout-ms", "10000", code=4)
+    for invalid in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "bad"),
+                    ("--timeout-ms", "100", "--timeout-ms", "100")):
+        call(*whole, *invalid, code=1)
+    print("Live verification deadlines cover reader admission and preserve exact receipts on retry")
     print("Single-graph verification pins the catalog and checks only the selected snapshot and WAL")
     print("Whole-dataset verification receipts are versioned, read-only and absent on stale or damaged input")
 

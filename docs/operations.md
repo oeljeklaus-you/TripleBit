@@ -808,6 +808,18 @@ with no flags keeps its original text output. A successful single-graph
 check is not a healthy dataset or verified backup; keep the whole-dataset
 check for restore and cutover.
 
+Either verification scope accepts a positive trailing `--timeout-ms N`.
+It includes waiting for the reader pin, reading the catalog, full receipt
+checks (whole dataset only), snapshot/index verification and WAL replay.
+A cancelled verification exits 1 with no success receipt; it changes no
+business data. Retry at a current catalog version after contention clears.
+The previous no-timeout and plain-text output behavior is unchanged.
+
+```sh
+bin/triplebit dataset-verify data/managed --expect-version "$version" --timeout-ms 30000
+bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --expect-version "$version" --timeout-ms 30000
+```
+
 To refresh the query planner's estimates for a graph after changing its data,
 without opening other graphs, run:
 

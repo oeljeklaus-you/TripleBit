@@ -61,8 +61,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
         << "  triplebit dataset-write-receipt <dataset-dir> <request-id>\n"
-        << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>]\n"
+        << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>] [--timeout-ms N]\n"
+        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>] [--timeout-ms N]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
@@ -2770,18 +2770,36 @@ int main(int argc, char** argv) {
             json_write_receipt_usage(std::cout, triplebit::DatasetStore::write_receipt_usage(argv[2]));
             std::cout << '\n';
         } else if (command == "dataset-verify" && argc >= 3) {
-            if (argc == 3) {
-                const auto count = triplebit::DatasetStore::verify(argv[2]);
-                std::cout << "verified\t" << count << " graphs\n";
+            std::chrono::milliseconds timeout{};
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
+            }
+            const auto verify = [&](auto action) {
+                with_deadline(timeout, action, "dataset verification timed out");
+            };
+            if (limit == 3) {
+                triplebit::DatasetStore::VerificationResult receipt{};
+                verify([&](std::stop_token stop) {
+                    receipt = triplebit::DatasetStore::verify_versioned(argv[2], {}, stop);
+                });
+                std::cout << "verified\t" << receipt.graphs << " graphs\n";
             } else if (std::string_view(argv[3]) != "--graph") {
-                const auto expected = catalog_receipt_options(argc, argv, 3);
-                const auto receipt = triplebit::DatasetStore::verify_versioned(argv[2], expected);
+                const auto expected = catalog_receipt_options(limit, argv, 3);
+                triplebit::DatasetStore::VerificationResult receipt{};
+                verify([&](std::stop_token stop) {
+                    receipt = triplebit::DatasetStore::verify_versioned(argv[2], expected, stop);
+                });
                 std::cout << "{\"status\":\"verified\",\"scope\":\"dataset\",\"version\":";
                 json_string(std::cout, receipt.version);
                 std::cout << ",\"graphs\":" << receipt.graphs << "}\n";
             } else {
-                const auto [name, expected] = graph_maintenance_scope(argc, argv);
-                const auto version = triplebit::DatasetStore::verify_graph(argv[2], name, expected);
+                const auto [name, expected] = graph_maintenance_scope(limit, argv);
+                std::string version;
+                verify([&](std::stop_token stop) {
+                    version = triplebit::DatasetStore::verify_graph(argv[2], name, expected, stop);
+                });
                 std::ostringstream result;
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"version\":";
                 json_string(result, version);

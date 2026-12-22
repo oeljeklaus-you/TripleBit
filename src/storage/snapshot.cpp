@@ -4904,26 +4904,41 @@ std::size_t DatasetStore::verify(const std::filesystem::path& directory) {
 
 DatasetStore::VerificationResult DatasetStore::verify_versioned(
     const std::filesystem::path& directory, std::optional<std::string_view> expected_version) {
+    return verify_versioned(directory, expected_version, {});
+}
+
+DatasetStore::VerificationResult DatasetStore::verify_versioned(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected_version,
+    std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for verification");
     // Keep the reader pin through full index verification and WAL replay.
     // A writer may publish a newer catalog, but vacuum cannot retire this one.
-    detail::verify_all_receipts(root, head);
+    detail::verify_all_receipts(root, head, stop);
     for (const auto& [name, entry] : head.graphs) {
+        detail::check_read_stop(stop);
         if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
-        detail::verified_dataset_graph(root, entry);
+        detail::verified_dataset_graph(root, entry, stop);
     }
+    detail::check_read_stop(stop);
     return {std::move(head.id), head.graphs.size()};
 }
 
 std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,
                                        std::optional<std::string_view> expected_version) {
+    return verify_graph(directory, graph, expected_version, {});
+}
+
+std::string DatasetStore::verify_graph(const std::filesystem::path& directory, std::string_view graph,
+                                       std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; choose a current version for verification");
     const auto found = head.graphs.find(detail::graph_name(graph));
@@ -4932,7 +4947,8 @@ std::string DatasetStore::verify_graph(const std::filesystem::path& directory, s
     if (entry.identity.backup()) detail::invalid("unexpected backup snapshot in managed dataset");
     // Keep the reader pin until integrity checking and replay finish, so vacuum
     // cannot reclaim any component of this published generation mid-check.
-    detail::verified_dataset_graph(root, entry);
+    detail::verified_dataset_graph(root, entry, stop);
+    detail::check_read_stop(stop);
     return std::move(head.id);
 }
 

@@ -6745,6 +6745,53 @@ void archived_query_open_cancels_during_index_check() {
             "cancelled verification leaves the archive unchanged and queryable");
 }
 
+void live_verification_cancels_during_index_check() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "verify-live";
+    std::ostringstream data;
+    for (unsigned i = 0; i < 700; ++i)
+        data << "<urn:verify:" << i << "> <urn:p> <urn:o> .\n";
+    const auto store = build(data.str());
+    triplebit::Dataset dataset(store);
+    dataset.add_graph("<urn:verify:named>", store);
+    DatasetStore::create(root, dataset);
+    const auto version = DatasetStore::verify_versioned(root).version;
+    static thread_local std::stop_source* cancellation;
+    static thread_local unsigned batches;
+    for (const bool scoped : {false, true}) {
+        std::stop_source stop;
+        cancellation = &stop;
+        batches = 0;
+        struct Reset {
+            decltype(triplebit::detail::recovery_test_hook) previous;
+            ~Reset() { triplebit::detail::recovery_test_hook = previous; }
+        } reset{triplebit::detail::recovery_test_hook};
+        triplebit::detail::recovery_test_hook = [](Stage stage) {
+            if (stage == Stage::SnapshotIndexVerifyBatch && ++batches == 2) cancellation->request_stop();
+        };
+        bool cancelled = false;
+        try {
+            if (scoped) (void)DatasetStore::verify_graph(root, "<urn:verify:named>", version, stop.get_token());
+            else (void)DatasetStore::verify_versioned(root, version, stop.get_token());
+        } catch (const std::runtime_error& error) {
+            cancelled = std::string_view(error.what()) == "query cancelled";
+        }
+        require(cancelled && batches == 2, "live verification cancels during index checking without a receipt");
+    }
+    require(DatasetStore::verify_versioned(root, version).graphs == 2 &&
+            DatasetStore::verify_graph(root, "<urn:verify:named>", version) == version,
+            "cancellation preserves both live graphs and releases the catalog pin");
+    std::stop_source stopped;
+    stopped.request_stop();
+    require_error([&] { (void)DatasetStore::verify_versioned(root, version, stopped.get_token()); },
+                  "already cancelled whole verification is refused");
+    require_error([&] { (void)DatasetStore::verify_graph(root, "", version, stopped.get_token()); },
+                  "already cancelled scoped verification is refused");
+    std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -7468,6 +7515,7 @@ int main(int argc, char** argv) {
         managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();
         archived_query_open_cancels_during_index_check();
+        live_verification_cancels_during_index_check();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {
