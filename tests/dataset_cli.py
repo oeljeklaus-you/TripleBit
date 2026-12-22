@@ -1994,6 +1994,78 @@ def scoped_full_checkpoint(binary, root):
     print("Single-graph full checkpoint rewrites only its selected graph and preserves all RDF")
 
 
+def large_wal_batch_cache_boundary(binary, root):
+    # The cache is selected by encoded batch bytes, not by RDF row count.
+    # Generate real segments through the writer and read only the test header.
+    root.mkdir()
+    name = "<urn:cache-graph>"
+    predicate = "<urn:cache-p>"
+    known = "<urn:known>"
+    new_term = "<urn:incoming>"
+    base = f"<urn:base> {predicate} {known}"
+    short_rows = [f"<urn:row:{n:02d}> {predicate} {known if n % 2 == 0 else new_term}" for n in range(26)]
+
+    def call(db, command, *args, body=None, status=0):
+        p = subprocess.run([binary, command, db, *args], input=body, text=True,
+                           capture_output=True, timeout=30)
+        assert p.returncode == status, (command, args, p.returncode, p.stderr)
+        assert status == 0 or not p.stdout
+        return p.stdout
+
+    def write(db, padding):
+        call(db, "dataset-create")
+        call(db, "dataset-update", "-", body=f"CREATE GRAPH {name}; INSERT DATA {{ GRAPH {name} {{ {base} . }} }}")
+        call(db, "dataset-checkpoint")
+        padded = f'<urn:padding> <urn:cache-text> "{"x" * padding}"'
+        rows = short_rows + [padded]
+        call(db, "dataset-update", "-", body=f"INSERT DATA {{ GRAPH {name} {{ " +
+             " . ".join(rows) + " . } }")
+        return rows
+
+    def active_batch_size(db):
+        # The seed WAL from the checkpoint is obsolete. The active segment
+        # is the one whose filename appears in the small fixture catalog.
+        head = (db / "HEAD").read_bytes()
+        path, = (p for p in db.glob("*.txn") if p.name.encode("ascii") in head)
+        blob = path.read_bytes()
+        assert blob.startswith(b"TBWAL002")
+        generation_bytes = int.from_bytes(blob[8:16], "little")
+        sequence = 16 + generation_bytes
+        assert int.from_bytes(blob[sequence:sequence + 8], "little") == 1
+        assert int.from_bytes(blob[sequence + 8:sequence + 16], "little") == 1
+        tag = sequence + 16
+        assert blob[tag] == 1
+        length = int.from_bytes(blob[tag + 1:tag + 9], "little")
+        assert tag + 9 + length + 4 == len(blob)
+        return length
+
+    control = root / "size-calibration"
+    write(control, 1)
+    per_fixture_overhead = active_batch_size(control) - 1
+    for goal in (8191, 8192, 8193):
+        db = root / f"batch-{goal}"
+        rows = write(db, goal - per_fixture_overhead)
+        assert active_batch_size(db) == goal
+        report = json.loads(call(db, "dataset-list", "--json", "--with-wal"))
+        pin = report["version"]
+        assert report["wal_segments"] == [0, 1]
+        before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+        expected = sorted(f"{row} {name} ." for row in [base, *rows])
+        for flags in ((), ("--graph-memory-mib", "1")):
+            assert sorted(call(db, "dataset-export", "nquads", "--expect-version", pin,
+                               *flags).splitlines()) == expected
+        query = f"SELECT ?s ?o WHERE {{ ?s {predicate} ?o }}"
+        expected_bindings = sorted("\t".join((row.split(" ")[0], row.split(" ")[2]))
+                                   for row in [base, *short_rows])
+        bindings = call(db, "dataset-query", "-", "--expect-version", pin, "--graph", name,
+                        "--graph-memory-mib", "1", body=query)
+        assert sorted(bindings.splitlines()) == expected_bindings
+        assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+        call(db, "dataset-checkpoint", "--expect-version", pin)
+        assert sorted(call(db, "dataset-export", "nquads", "--graph-memory-mib", "1").splitlines()) == expected
+    print("Managed disk replay preserves exact RDF at 8191, 8192 and 8193 encoded WAL batch bytes")
+
+
 def graph_wal_inventory(binary, root):
     def call(command, *args, body=None, code=0):
         result = subprocess.run([binary, command, root, *args], input=body, text=True,
@@ -4581,6 +4653,7 @@ if __name__ == "__main__":
         targeted_wal_compaction_by_depth(binary, Path(temp) / "targeted-wal-compaction")
         preview_wal_compaction(binary, Path(temp) / "preview-wal-compaction")
         graph_wal_inventory(binary, Path(temp) / "graph-wal-inventory")
+        large_wal_batch_cache_boundary(binary, Path(temp) / "large-wal-batch-cache-boundary")
         scoped_full_checkpoint(binary, Path(temp) / "scoped-full-checkpoint")
         versioned_backup(binary, Path(temp) / "versioned-backup")
         backup_compare_counts(binary, Path(temp) / "backup-compare-counts")
