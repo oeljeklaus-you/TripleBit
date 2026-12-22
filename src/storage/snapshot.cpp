@@ -6417,6 +6417,24 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         if (probe) probe(ManagedWritePhase::StagedWal, 0);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetGraphEditsStaged);
     }
+    // A bounded recorded DATA transaction cannot merge across catalog
+    // versions. Prepare its content-addressed receipt pages against the
+    // pinned catalog as well, without changing the saved version used by
+    // the publication check. The reader pin prevents vacuum from unlinking
+    // staged pages before commit. Inline migration and raw graph edits keep
+    // their original path.
+    const bool stage_receipt_before_head = recorded && !state->graph_edits &&
+        state->graph_workspace != 0 && !state->head.receipt_pages.empty() &&
+        state->head.receipt_count() < state->head.receipt_limit &&
+        (!state->head.require_fenced_receipts || state->recorded_fence_checked) &&
+        !detail::lookup_receipt(state->root, state->head, request_id);
+    if (stage_receipt_before_head) {
+        recorded->previous_version = state->head.id;
+        recorded->committed_version = detail::dataset_id();
+        recorded->changes = state->result;
+        detail::add_recorded_write(state->root, state->head, request_id, *recorded);
+        detail::observe_recovery_stage(detail::RecoveryStage::DatasetRecordedReceiptStaged);
+    }
     const auto path = state->root / "HEAD";
     if (probe) probe(ManagedWritePhase::AcquireLock, 0);
     const detail::SnapshotWriterLock lock(path);
@@ -6465,12 +6483,15 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     // receipt cannot be returned on error and never rereads a later HEAD.
     if (receipt) receipt->previous_version = state->head.id;
     if (recorded) recorded->previous_version = state->head.id;
-    if (!no_writes || recorded) state->head.id = detail::dataset_id();
+    if (stage_receipt_before_head) state->head.id = recorded->committed_version;
+    else if (!no_writes || recorded) state->head.id = detail::dataset_id();
     if (receipt) receipt->committed_version = state->head.id;
     if (recorded) {
-        recorded->committed_version = state->head.id;
-        recorded->changes = state->result;
-        detail::add_recorded_write(state->root, state->head, request_id, *recorded);
+        if (!stage_receipt_before_head) {
+            recorded->committed_version = state->head.id;
+            recorded->changes = state->result;
+            detail::add_recorded_write(state->root, state->head, request_id, *recorded);
+        }
     } else if (no_writes) return state->result;
     if (state->head.vacuumable)
         detail::remember_graph_owners(state->root, lock.parent_fd(), state->head.graphs.at("").identity, owners);

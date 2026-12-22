@@ -30,6 +30,7 @@ enum class RecoveryStage {
     DatasetColdVacuumUnlinked,
     ManagedDefaultReplaySuffix,
     DatasetWriteComponentsSynced,
+    DatasetRecordedReceiptStaged,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

@@ -2082,6 +2082,50 @@ void bounded_recorded_wal_staging() {
             "bounded recorded WAL and receipt publish together exactly once");
     require(submit().committed_version == committed.committed_version && DatasetStore::verify(root) == 1,
             "same request ID replays the committed receipt without a second write");
+    // The second receipt uses a paged catalog. A crash after syncing the
+    // replacement page but before publication cannot expose the new receipt.
+    const std::string next_id(32, 'd');
+    const auto before_page = read(root / "HEAD");
+    const auto next_submit = [&] {
+        std::istringstream update("INSERT DATA { <urn:next> <urn:p> <urn:value> }");
+        return DatasetStore::update_recorded(root, update, next_id, digest,
+                                             std::chrono::milliseconds(5000), 1024 * 1024);
+    };
+    crash_at(RecoveryStage::DatasetRecordedReceiptStaged, [&] { next_submit(); });
+    require(read(root / "HEAD") == before_page && !DatasetStore::recorded_write(root, next_id) &&
+            DatasetStore::recorded_write(root, request_id)->committed_version == committed.committed_version &&
+            !DatasetStore::open(root).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }")) &&
+            DatasetStore::vacuum(root) == 2,
+            "pre-staged receipt crash leaves original page and data intact; reclaims WAL and new page");
+
+    std::promise<void> page_stage, page_release;
+    auto page_ready = page_stage.get_future(), page_resume = page_release.get_future();
+    auto page_worker = std::async(std::launch::async, [&] {
+        static thread_local std::function<void()> after_stage;
+        after_stage = [&] { page_stage.set_value(); page_resume.wait(); };
+        triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
+            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
+        };
+        return next_submit();
+    });
+    const auto page_status = page_ready.wait_for(std::chrono::seconds(10));
+    auto page_reader = std::async(std::launch::async, [&] {
+        const auto previous = DatasetStore::recorded_write(root, request_id);
+        return previous && previous->committed_version == committed.committed_version &&
+            !DatasetStore::recorded_write(root, next_id) &&
+            !DatasetStore::open_disk(root, 1024 * 1024).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }"));
+    });
+    const auto page_read_status = page_reader.wait_for(std::chrono::seconds(10));
+    page_release.set_value();
+    require(page_status == std::future_status::ready && page_read_status == std::future_status::ready &&
+            page_reader.get(), "receipt page sync does not exclude old-catalog graph or receipt readers");
+    const auto page_committed = page_worker.get();
+    require(page_committed.changes.inserted == 1 &&
+            next_submit().committed_version == page_committed.committed_version &&
+            DatasetStore::recorded_write(root, next_id)->committed_version == page_committed.committed_version &&
+            DatasetStore::open(root).ask(parse("ASK { <urn:next> <urn:p> <urn:value> }")),
+            "prepared receipt page appears atomically with its data and replays exactly");
+
     // An uncoordinated writer can advance the catalog during staging. A
     // recorded request validated against the old catalog must not adopt
     // its staged WAL or publish a receipt.
@@ -2092,7 +2136,7 @@ void bounded_recorded_wal_staging() {
         static thread_local std::function<void()> after_stage;
         after_stage = [&] { stale_stage.set_value(); stale_resume.wait(); };
         triplebit::detail::recovery_test_hook = [](RecoveryStage point) {
-            if (point == RecoveryStage::DatasetGraphEditsStaged) after_stage();
+            if (point == RecoveryStage::DatasetRecordedReceiptStaged) after_stage();
         };
         std::istringstream update("INSERT DATA { <urn:stale> <urn:p> <urn:value> }");
         try {
@@ -2116,8 +2160,8 @@ void bounded_recorded_wal_staging() {
             advance.get() == 1 && stale_worker.get() &&
             !DatasetStore::recorded_write(root, stale_id) &&
             !DatasetStore::open(root).ask(parse("ASK { <urn:stale> <urn:p> <urn:value> }")),
-            "advancing the catalog rejects a pre-staged stale recorded write");
-    std::cout << "Bounded recorded WAL pre-staging preserves crash and reader-lock semantics\n";
+            "advancing the catalog rejects a pre-staged stale receipt and WAL");
+    std::cout << "Bounded recorded WAL and receipt pre-staging preserve crash and reader-lock semantics\n";
 }
 
 void managed_paged_receipt_roundtrip() {
