@@ -175,3 +175,19 @@ if (preview.eligibleGraphs[0]) {
 await operator.checkpointPlan({mode: 'execute'});
 // @ts-expect-error General reader does not expose checkpoint preview.
 await db.checkpointPlan();
+
+import type {GraphReadiness} from '../sdk/javascript/client.mjs';
+const health: GraphReadiness = await operator.graphHealth({graph: 'urn:hot', version: walPage.version});
+if (health.ready) {
+  const count: bigint = health.walSegments;
+  void count;
+} else {
+  const reason: string = health.reason;
+  void reason;
+  // @ts-expect-error No success token on not-ready results.
+  health.version;
+}
+// @ts-expect-error Metadata health is operator-only.
+await db.graphHealth();
+// @ts-expect-error Only a named IRI or DEFAULT, not a null graph option.
+await operator.graphHealth({graph: null});

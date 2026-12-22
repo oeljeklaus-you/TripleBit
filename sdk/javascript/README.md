@@ -346,3 +346,18 @@ console.log(preview.eligibleGraphs, preview.graphLimitExceeded);
 
 The default mode is `full`. Omit the graph for the whole catalog or
 specify `graph: 'DEFAULT'` or a raw named IRI. A stale version is refused.
+
+### Probe one graph's committed metadata
+
+```js
+const health = await operator.graphHealth({graph: 'urn:hot', version: page.version});
+if (health.ready) console.log(health.version, health.walSegments.toString());
+else console.log(health.reason);
+```
+
+The default is `DEFAULT`; named graphs use raw IRIs. This checks only
+the selected graph's metadata and referenced WAL files, not full RDF
+integrity. A graph-specific 503 returns a typed not-ready reason without
+a successful version or segment count. A stale pin (409) and permission
+errors remain exceptions. Neither this probe nor the other operator reads
+modify the dataset or retry automatically.

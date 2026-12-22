@@ -76,6 +76,16 @@ export interface CheckpointPlan {
   graphLimitExceeded: boolean | null;
 }
 
+export interface GraphHealthOptions {
+  /** DEFAULT (the default) or a raw named graph IRI. */
+  graph?: string;
+  version?: string;
+}
+
+export type GraphReadiness =
+  | {graph: string | null; ready: true; version: string; walSegments: bigint}
+  | {graph: string | null; ready: false; reason: 'metadata_unavailable' | 'probe_timeout' | 'probe_busy' | 'probe_failed'};
+
 export interface OperatorOptions extends LocalConnection {
   token: string;
 }
@@ -206,6 +216,7 @@ export class TripleBitOperator {
   constructor(options: OperatorOptions);
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
+  graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
 }
 
 export class TripleBitGraphReader {

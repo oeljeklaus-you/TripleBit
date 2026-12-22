@@ -121,6 +121,7 @@ const localJson = {
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
+  health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
@@ -152,7 +153,9 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const staleCandidate = (jsonService || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
-      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate) {
+      const health = jsonService && jsonKind === 'health';
+      const notReadyCandidate = health && res.statusCode === 503;
+      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !notReadyCandidate) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
@@ -168,8 +171,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = graphProblem ? 8192 : REPLY_LIMIT;
-      const boundMessage = graphProblem ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
+      const bound = graphProblem || health ? 8192 : REPLY_LIMIT;
+      const boundMessage = health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
       }
@@ -187,7 +190,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint'].includes(jsonKind) && !staleCandidate ? parseOperatorJson(text) : JSON.parse(text);
+          const decoded = raw ? text : ['wal', 'checkpoint', 'health'].includes(jsonKind) && !staleCandidate ? parseOperatorJson(text) : JSON.parse(text);
           if (staleCandidate) {
             const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
             reject(isRecord(decoded) && decoded.code === code
@@ -198,7 +201,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
               ? new TripleBitReadError('graph_not_found', 'Named graph does not exist', 404)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 404', 404));
           } else {
-            resolve(decoded);
+            resolve(health ? {status: res.statusCode, data: decoded} : decoded);
           }
         } catch {
           reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format',
@@ -480,6 +483,35 @@ function decodeCheckpointPlan(result, requested) {
   return {...plan, eligibleGraphLimit: null, graphLimitExceeded: null};
 }
 
+function healthParameters(options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version'].includes(k))) {
+    throw new TypeError('Expected graph readiness options');
+  }
+  const {graph = 'DEFAULT', version} = options;
+  if (graph !== 'DEFAULT' && !checkpointIri(graph)) throw new TypeError('Expected DEFAULT or a raw named graph IRI');
+  if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  const params = new URLSearchParams({graph});
+  if (version !== undefined) params.set('version', version);
+  return {graph: graph === 'DEFAULT' ? null : graph, version, params};
+}
+
+function decodeGraphHealth({status, data}, requested) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid graph readiness response', status);
+  const fields = ['status','scope','check','graph', ...(status === 200 ? ['version','wal_segments'] : ['reason'])];
+  if (!isRecord(data) || Object.keys(data).length !== fields.length || !fields.every(k => own(data, k)) ||
+      data.scope !== 'single_graph' || data.check !== 'metadata' || data.graph !== requested.graph) throw invalid();
+  if (status === 200) {
+    if (data.status !== 'ready' || !catalogVersion(data.version) ||
+        (requested.version !== undefined && data.version !== requested.version) ||
+        typeof data.wal_segments !== 'bigint' || data.wal_segments < 0n ||
+        data.wal_segments > 18446744073709551615n) throw invalid();
+    return {graph: data.graph, ready: true, version: data.version, walSegments: data.wal_segments};
+  }
+  if (status !== 503 || data.status !== 'not_ready' ||
+      !['metadata_unavailable','probe_timeout','probe_busy','probe_failed'].includes(data.reason)) throw invalid();
+  return {graph: data.graph, ready: false, reason: data.reason};
+}
+
 const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
 
 function explorationTerm(input, allowBlank = false) {
@@ -721,6 +753,14 @@ export class TripleBitOperator {
     const result = await requestRead({...this.#address, path: '/v1/maintenance/wal?' + catalog.params,
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'wal'});
     return decodeWalInventory(result, catalog);
+  }
+
+  async graphHealth(options = {}) {
+    const probe = healthParameters(options);
+    const headers = {'Accept': JSON_MEDIA, Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/maintenance/health?' + probe.params,
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'health'});
+    return decodeGraphHealth(result, probe);
   }
 
   async checkpointPlan(options = {}) {

@@ -428,6 +428,48 @@ def check_wal_inventory(binary, python_root):
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 
+def check_graph_health(binary, python_root):
+    env = {**os.environ, "PYTHONPATH": str(python_root)}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        db = work / "graph-health-db"
+        subprocess.run([binary, "dataset-create", db], check=True, timeout=15)
+        def version():
+            return json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"], timeout=15))["version"]
+        stale = version()
+        iri = "https://example.test/health%2F+&name#北京"
+        subprocess.run([binary, "dataset-update", db, "-"], input=f"CREATE GRAPH <{iri}>".encode(), check=True, timeout=15)
+        subprocess.run([binary, "dataset-update", db, "-"],
+                       input=f"INSERT DATA {{ GRAPH <{iri}> {{ <urn:a> <urn:p> <urn:o> }} }}".encode(),
+                       check=True, timeout=15)
+        named, = db.glob("delta-*.txn")
+        subprocess.run([binary, "dataset-update", db, "-"], input=b"INSERT DATA { <urn:def> <urn:p> <urn:o> }",
+                       check=True, timeout=15)
+        default, = set(db.glob("delta-*.txn")) - {named}
+        pin = version()
+        before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+        tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+        config = work / "auth.json"
+        config.write_text(json.dumps({"version": 1, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+            for role, token in tokens.items()]}), encoding="ascii")
+        config.chmod(0o600)
+        with serving(db, binary, env, "--auth-config", config) as address:
+            for state, hidden in (("healthy", None), ("other_missing", default), ("selected_missing", named)):
+                held = hidden.with_suffix(".held") if hidden is not None else None
+                if hidden is not None:
+                    hidden.rename(held)
+                try:
+                    subprocess.run(["node", str(ROOT / "tests/javascript_graph_health.mjs"),
+                                    str(urlsplit(address).port), pin, stale, iri, state],
+                                   env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                        "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+                finally:
+                    if held is not None:
+                        held.rename(hidden)
+        assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+
+
 @contextmanager
 def serving(database, binary, env, *args):
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
@@ -457,6 +499,7 @@ if __name__ == "__main__":
     check_catalog(binary, python_root)
     check_shortest_path(binary, python_root)
     check_wal_inventory(binary, python_root)
+    check_graph_health(binary, python_root)
     # Use the same selected service package for the new in-process fixture
     # as the preceding subprocess fixtures.
     sys.path.insert(0, str(python_root))
