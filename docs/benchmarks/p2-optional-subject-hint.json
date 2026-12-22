@@ -1,0 +1,714 @@
+{
+  "binary_sha256": {
+    "new": "d4071f4f353d96cf78a1b07f2b7e28f187586299a2cdaac81677355991ea8338",
+    "old": "d4bb859deea25fedbec200c9563c3e2be21ea17a8fc0076e538868f75f68068d"
+  },
+  "raw_profile_jsonl_sha256": "2872640a1d69dc2dda947b7385dc8a8447d050a3024be80ed76ce41d6d9be8e0",
+  "rows": 2048,
+  "samples": [
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 167730498,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 800367,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.05915500000000007,
+      "trial": 0,
+      "user_cpu_s": 0.10627399999999998,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 272456349,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 494475,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.15813900000000003,
+      "trial": 1,
+      "user_cpu_s": 0.10918700000000015,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 197212755,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 559482,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.09311199999999986,
+      "trial": 2,
+      "user_cpu_s": 0.1036769999999998,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 261821959,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 511471,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.11804700000000001,
+      "trial": 3,
+      "user_cpu_s": 0.14193000000000033,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 352368525,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 527670,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.17064400000000002,
+      "trial": 4,
+      "user_cpu_s": 0.18131799999999965,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 484541934,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 3578092,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.21888599999999991,
+      "trial": 5,
+      "user_cpu_s": 0.26476200000000016,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 312420064,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 589624,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.13559400000000021,
+      "trial": 6,
+      "user_cpu_s": 0.1728019999999999,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 598152083,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 5570570,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.2500800000000001,
+      "trial": 7,
+      "user_cpu_s": 0.34659299999999993,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 333411166,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 877862,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.10493999999999959,
+      "trial": 0,
+      "user_cpu_s": 0.225441,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 134563494,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1010116,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.0398660000000004,
+      "trial": 1,
+      "user_cpu_s": 0.0935220000000001,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 208958941,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1334379,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.04257199999999983,
+      "trial": 2,
+      "user_cpu_s": 0.1635460000000002,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 211445043,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 471978,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.07166799999999984,
+      "trial": 3,
+      "user_cpu_s": 0.13836799999999982,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 284350738,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 947041,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.09772900000000018,
+      "trial": 4,
+      "user_cpu_s": 0.18427300000000013,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 131763156,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 747993,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.04169799999999979,
+      "trial": 5,
+      "user_cpu_s": 0.08401100000000028,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 256634962,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1545383,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.08574000000000037,
+      "trial": 6,
+      "user_cpu_s": 0.16227899999999984,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 143050656,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1211559,
+      "order": [
+        "old",
+        "new"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.03205499999999972,
+      "trial": 7,
+      "user_cpu_s": 0.10813000000000006,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 174529497,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 674950,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.05810000000000004,
+      "trial": 0,
+      "user_cpu_s": 0.11292499999999972,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 169686652,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 402019,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.05916699999999997,
+      "trial": 1,
+      "user_cpu_s": 0.10175999999999963,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 141028414,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1357556,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.0365120000000001,
+      "trial": 2,
+      "user_cpu_s": 0.10214700000000043,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 87862308,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 821358,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.025800999999999963,
+      "trial": 3,
+      "user_cpu_s": 0.05958699999999961,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 91686664,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 787614,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.020248000000000044,
+      "trial": 4,
+      "user_cpu_s": 0.07104200000000027,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 163471582,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 521803,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.04453800000000019,
+      "trial": 5,
+      "user_cpu_s": 0.11822800000000022,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 146366759,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 860607,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.05304999999999982,
+      "trial": 6,
+      "user_cpu_s": 0.09176900000000021,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 179383921,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 445537,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.06486199999999975,
+      "trial": 7,
+      "user_cpu_s": 0.11154999999999937,
+      "which": "new"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 305986062,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 754937,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.14995600000000042,
+      "trial": 0,
+      "user_cpu_s": 0.15322300000000055,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 155449631,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 409754,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.060705999999999705,
+      "trial": 1,
+      "user_cpu_s": 0.09442899999999987,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 370030575,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1404649,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.15328700000000017,
+      "trial": 2,
+      "user_cpu_s": 0.2101259999999998,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 308778564,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 1433519,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.14637900000000004,
+      "trial": 3,
+      "user_cpu_s": 0.16097200000000011,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 181216489,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 444133,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.09104400000000012,
+      "trial": 4,
+      "user_cpu_s": 0.08986599999999978,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 205661191,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 782321,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.07996199999999964,
+      "trial": 5,
+      "user_cpu_s": 0.12220000000000031,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 486016475,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 2095661,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.19173700000000027,
+      "trial": 6,
+      "user_cpu_s": 0.28293199999999974,
+      "which": "old"
+    },
+    {
+      "algebra_disk_reads": 1026,
+      "algebra_scan_opens": 2050,
+      "algebra_scan_rows": 3072,
+      "decoded_bytes": 330745,
+      "elapsed_ns": 321327238,
+      "optional_fallbacks": 1024,
+      "optional_matches": 1024,
+      "optional_phase_ns": 3294547,
+      "order": [
+        "new",
+        "old"
+      ],
+      "peak_workspace_bytes": 708,
+      "sys_cpu_s": 0.10992900000000017,
+      "trial": 7,
+      "user_cpu_s": 0.204326,
+      "which": "old"
+    }
+  ],
+  "small_http_jena_control": {
+    "binary_sha256": {
+      "baseline": "d4bb859deea25fedbec200c9563c3e2be21ea17a8fc0076e538868f75f68068d",
+      "candidate": "d4071f4f353d96cf78a1b07f2b7e28f187586299a2cdaac81677355991ea8338"
+    },
+    "case": "optional_bound",
+    "expected_rows": 256,
+    "fixture": "distributed-997",
+    "input_sha256": "ecbcb10fffe8843a48b8941fac31c5375aa622d480c6e3aaa223b72446123f48",
+    "items": 8192,
+    "pairs": [
+      {
+        "latency_ns": {
+          "baseline": [
+            21539314,
+            18404712,
+            28410606,
+            22888043,
+            18170603,
+            17163202,
+            17989143,
+            31466549
+          ],
+          "candidate": [
+            18305385,
+            18522673,
+            19372037,
+            24409431,
+            49167320,
+            39906865,
+            25551310,
+            30109592
+          ]
+        },
+        "order": [
+          "baseline",
+          "candidate"
+        ],
+        "percentiles_ns": {
+          "baseline": {
+            "p50_ns": 18404712,
+            "p95_ns": 31466549
+          },
+          "candidate": {
+            "p50_ns": 24409431,
+            "p95_ns": 49167320
+          }
+        }
+      },
+      {
+        "latency_ns": {
+          "baseline": [
+            231268970,
+            63316301,
+            59749124,
+            48839207,
+            27432721,
+            19417563,
+            34546058,
+            38243677
+          ],
+          "candidate": [
+            25451904,
+            40207178,
+            31559772,
+            28911134,
+            33186576,
+            37474612,
+            28075985,
+            30679425
+          ]
+        },
+        "order": [
+          "candidate",
+          "baseline"
+        ],
+        "percentiles_ns": {
+          "baseline": {
+            "p50_ns": 38243677,
+            "p95_ns": 231268970
+          },
+          "candidate": {
+            "p50_ns": 30679425,
+            "p95_ns": 40207178
+          }
+        }
+      }
+    ],
+    "query": "SELECT ?s ?tag WHERE { VALUES ?cat { <urn:reference:group:0> <urn:reference:group:1> } ?s <urn:reference:category> ?cat . OPTIONAL { ?s <urn:reference:tag> ?tag } }",
+    "samples": 8,
+    "snapshot_sha256": "50eb7bdb17ecc83179130dfce9b797e7f680580640a3f4ae15a37988002efe96",
+    "triples": 36864
+  },
+  "snapshot_sha256": "16f21c233ed05222698020587ac011385cc8988a2958869cd12172b950fcf5ec",
+  "source_sha256": "de416501ed92596efed2b2668d46e467bb377f447af0e189ad32a7710d2b33df",
+  "triples": 294912
+}

@@ -5607,6 +5607,74 @@ void disk_optional_seeded_match() {
                            "FILTER(?o = <urn:x>) }")), "early ASK stop traverses a reused binding");
 }
 
+void disk_optional_subject_hint() {
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "optional-subject-hint.tb";
+    const auto eager = build("<urn:a> <urn:category> <urn:g1> .\n"
+                             "<urn:a> <urn:category> <urn:g2> .\n"
+                             "<urn:b> <urn:category> <urn:g1> .\n"
+                             "<urn:a> <urn:tag> <urn:x> .\n"
+                             "<urn:a> <urn:tag> <urn:y> .\n"
+                             "<urn:b> <urn:other> <urn:z> .\n"
+                             "_:blank <urn:category> <urn:blank-group> .\n"
+                             "_:blank <urn:tag> <urn:blank-tag> .\n");
+    eager.save(path);
+    const auto disk = triplebit::Store::open_disk(path, 1024 * 1024);
+    static thread_local std::size_t reused = 0;
+    const auto observer = [](RecoveryStage s) {
+        if (s == RecoveryStage::DiskOptionalSubjectReuse) ++reused;
+    };
+    const auto check = [&](std::string_view text, const Rows& expected, std::size_t count) {
+        const auto query = parse(std::string(text));
+        reused = 0;
+        const auto previous = triplebit::detail::recovery_test_hook;
+        triplebit::detail::recovery_test_hook = observer;
+        const auto rows = run(disk, query);
+        triplebit::detail::recovery_test_hook = previous;
+        require(rows == expected && rows == run(eager, query) && reused == count,
+                "live subject hint stays bound to one row, variable and graph");
+    };
+    check("SELECT ?s ?tag { VALUES ?g { <urn:g1> <urn:g2> } ?s <urn:category> ?g "
+          "OPTIONAL { ?s <urn:tag> ?tag } }",
+          {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:y>"},
+           {"<urn:a>", "<urn:y>"}, {"<urn:b>", ""}}, 3);
+    check("SELECT ?s ?tag { VALUES ?s { <urn:a> <urn:b> } OPTIONAL { ?s <urn:tag> ?tag } }",
+          {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:y>"}, {"<urn:b>", ""}}, 0);
+    check("SELECT ?s ?tag { VALUES ?g { <urn:g1> } ?s <urn:category> ?g "
+          "BIND(?s AS ?copy) OPTIONAL { ?copy <urn:tag> ?tag } }",
+          {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:y>"}, {"<urn:b>", ""}}, 0);
+    check("SELECT ?s ?tag { ?s <urn:category> <urn:g1> "
+          "OPTIONAL { ?s <urn:tag> ?tag } FILTER(BOUND(?tag)) }",
+          {{"<urn:a>", "<urn:x>"}, {"<urn:a>", "<urn:y>"}}, 2);
+    check("SELECT ?s ?tag { VALUES ?g { <urn:g1> } ?s <urn:category> ?g "
+          "OPTIONAL { ?g <urn:tag> ?tag } }", {{"<urn:a>", ""}, {"<urn:b>", ""}}, 0);
+    check("SELECT ?tag { ?s <urn:category> <urn:blank-group> OPTIONAL { ?s <urn:tag> ?tag } }",
+          {{"<urn:blank-tag>"}}, 0);
+    const auto other_path = temp.path / "optional-other-graph.tb";
+    build("<urn:0> <urn:0> <urn:0> .\n<urn:a> <urn:category> <urn:g1> .\n"
+          "<urn:a> <urn:tag> <urn:other-tag> .\n").save(other_path);
+    triplebit::Dataset dataset(build(""));
+    dataset.add_graph("<urn:left>", disk);
+    dataset.add_graph("<urn:right>", triplebit::Store::open_disk(other_path, 1024 * 1024));
+    reused = 0;
+    const auto previous = triplebit::detail::recovery_test_hook;
+    triplebit::detail::recovery_test_hook = observer;
+    Rows named_rows;
+    dataset.select(parse("SELECT ?g ?s ?tag { GRAPH ?g { ?s <urn:category> <urn:g1> "
+                         "OPTIONAL { ?s <urn:tag> ?tag } } }"),
+                   [&](const auto& row) { named_rows.emplace_back(row.begin(), row.end()); });
+    triplebit::detail::recovery_test_hook = previous;
+    std::sort(named_rows.begin(), named_rows.end());
+    require(named_rows == Rows{{"<urn:left>", "<urn:a>", "<urn:x>"},
+                               {"<urn:left>", "<urn:a>", "<urn:y>"},
+                               {"<urn:left>", "<urn:b>", ""},
+                               {"<urn:right>", "<urn:a>", "<urn:other-tag>"}} && reused == 3,
+            "subject hints are isolated by active graph");
+    require(disk.ask(parse("ASK { ?s <urn:category> <urn:g1> OPTIONAL { ?s <urn:tag> ?tag } "
+                           "FILTER(BOUND(?tag)) }")), "subject hint restored after ASK early stop");
+}
+
 void bounded_disk_predicate_filter() {
     using triplebit::Store;
     const TempDirectory temp;
@@ -7363,6 +7431,7 @@ int main(int argc, char** argv) {
         bounded_disk_range_guards();
         bounded_disk_constant_reuse();
         disk_optional_seeded_match();
+        disk_optional_subject_hint();
         bounded_disk_predicate_filter();
         bounded_disk_object_filter();
         indexed_disk_posting_degree();

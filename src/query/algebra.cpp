@@ -720,6 +720,18 @@ private:
         return value;
     }
 
+    // A direct nested callback can probe a subject using the dictionary
+    // ID just emitted by this scan. The hint names the *live* Binding and
+    // active immutable graph, not a lexical cache: a copied/projected row,
+    // different variable or graph cannot match. Never keep a hint after the
+    // callback returns, even after an exception or early LIMIT/ASK stop.
+    struct SubjectHint {
+        const Binding* binding = nullptr;
+        const Graph* graph = nullptr;
+        std::string_view variable;
+        Id id = 0;
+    };
+
     bool scan(Source source, const Query::Pattern& pattern, const Binding& row, const Emit& emit,
               OperatorSample& sample, bool single_optional) {
         const bool reusable = single_optional && source.graph.on_disk() && !pattern.subject.variable &&
@@ -743,7 +755,14 @@ private:
         Triple values{};
         for (std::size_t i = 0; i < terms.size(); ++i) {
             if (const auto term = resolve(*terms[i], row, source.correlation)) {
-                values[i] = optional_constant(source, *terms[i], *term, single_optional);
+                if (i == 0 && single_optional && source.graph.on_disk() && !source.correlation &&
+                    terms[i]->variable && term->starts_with("<") && subject_hint_.binding == &row &&
+                    subject_hint_.graph == &source.graph && subject_hint_.variable == terms[i]->text) {
+                    values[i] = subject_hint_.id;
+                    observe_recovery_stage(RecoveryStage::DiskOptionalSubjectReuse);
+                } else {
+                    values[i] = optional_constant(source, *terms[i], *term, single_optional);
+                }
                 if (values[i] == 0) {
                     sample.estimate_scan(source.graph, values, true);
                     return false;
@@ -776,7 +795,22 @@ private:
                     break;
                 }
             }
-            if (compatible && emit(next)) return true;
+            if (!compatible) continue;
+            if (source.graph.on_disk() && !source.correlation && values[0] == 0 &&
+                pattern.subject.variable) {
+                const auto subject = bound(next, pattern.subject.text);
+                if (subject && subject->starts_with("<")) {
+                    struct RestoreHint {
+                        SubjectHint& target;
+                        SubjectHint previous;
+                        ~RestoreHint() { target = previous; }
+                    } restore{subject_hint_, subject_hint_};
+                    subject_hint_ = {&next, &source.graph, pattern.subject.text, triple[0]};
+                    if (emit(next)) return true;
+                    continue;
+                }
+            }
+            if (emit(next)) return true;
         }
         // An early stop never publishes a partial result. Entries are never
         // evicted, including while a downstream callback re-enters the evaluator.
@@ -1476,6 +1510,7 @@ private:
     std::array<OptionalConstant, 16> optional_constants_{};
     static_assert(sizeof(optional_constants_) <= 512);
     std::size_t optional_constant_count_ = 0;
+    SubjectHint subject_hint_;
     std::size_t depth_ = 0;
 };
 
