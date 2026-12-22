@@ -6652,19 +6652,34 @@ void managed_named_cache_append() {
         tx.commit();
     };
     update("INSERT DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:old> } GRAPH <urn:b> { <urn:s> <urn:p> <urn:other> } }");
-    static thread_local unsigned extensions;
-    extensions = 0;
+    static thread_local unsigned extensions, payload_refills;
+    extensions = payload_refills = 0;
     struct Reset { ~Reset() { detail::recovery_test_hook = nullptr; } } reset;
     detail::recovery_test_hook = [](Stage stage) {
         if (stage == Stage::ManagedDefaultReplaySuffix) ++extensions;
+        if (stage == Stage::WalReplayPayloadRefill) ++payload_refills;
     };
     DatasetStore::DefaultReadCache cache;
     const auto a = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:old> } }");
     const auto b = parse("ASK { GRAPH <urn:b> { <urn:s> <urn:p> <urn:other> } }");
     const auto fresh = parse("ASK { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
     const auto missing = parse("ASK { GRAPH <urn:a> { ?s ?p ?o } }");
+    std::stop_source active;
+    {
+        auto [old, version] = DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache, {}, active.get_token());
+        require(old.ask(a), "initial cached named scope");
+        require(payload_refills > 0, "cold named cache performed WAL replay");
+        update("INSERT DATA { GRAPH <urn:b> { <urn:changed> <urn:p> <urn:o> } }");
+        payload_refills = 0;
+        auto [unchanged, current] = DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache, {}, active.get_token());
+        require(current != version && unchanged.ask(a) && old.ask(a) && payload_refills == 0 && extensions == 0,
+                "unrelated commit reuses unchanged named graph bytes without replay and returns fresh catalog token");
+        require_error<StaleDatasetVersion>([&] {
+            DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache, version, active.get_token());
+        }, "unrelated commit still rejects old expected catalog version");
+    }
     require(DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(a),
-            "initial cached named scope");
+            "named cache reopens after stale rejection");
     update("INSERT DATA { GRAPH <urn:a> { <urn:s> <urn:p> <urn:new> } }");
     require(DatasetStore::open_cached_named_disk_scope(path, "<urn:a>", workspace, cache).first.ask(fresh)
             && extensions == 1, "named cache checked suffix replay");

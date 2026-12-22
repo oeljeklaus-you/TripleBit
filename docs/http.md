@@ -1451,7 +1451,11 @@ graph's data. Missing names yield empty query scope. A pinned read still
 checks the whole catalog version. All base and WAL byte checks, immutable
 prior view protection, cancellation and missing/corrupt component
 refusals remain in force. No change to graph credentials or durability
-is made.
+is made. After a commit to another graph, an unchanged named graph can
+reuse its already validated view only if its exact entry, base, layout,
+and all WAL content fingerprints still match. A fresh catalog pin returns
+the new version; a caller requesting the old version still fails. The
+default cache keeps its original whole-version hit rule.
 
 #### Experimental verified default graph replay reuse
 

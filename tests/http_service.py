@@ -1168,6 +1168,10 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         if reuse:
             same(client.query(select), base[select])
             same(client.query(select), base[select])
+            # External catalog change that does not alter the selected graph.
+            cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:noise> { <urn:unrelated> <urn:unrelated-p> <urn:o> } }")
+            head = (db / "HEAD").read_bytes()
+            same(client.query(select), base[select])
             with withhold(target_wal):
                 expect_error(lambda: client.query(select), 500, "engine_error")
             same(client.query(select), base[select])

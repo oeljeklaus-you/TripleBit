@@ -4354,11 +4354,17 @@ std::pair<std::optional<Store>, std::string> DatasetStore::open_cached_graph_dis
             require_component_stamp(root / entry.segments[i], marks[i].stamp);
         }
         if (const auto& previous = cache.state_;
-            previous && previous->root == root && previous->name == name && previous->version == head.id &&
+            previous && previous->root == root && previous->name == name &&
+            (previous->version == head.id || !name.empty()) &&
             previous->workspace == workspace && detail::same_dataset_graph(previous->entry, entry) &&
             previous->base == base_stamp && previous->base_digest == base_digest &&
             previous->layout == layout && previous->wal == marks) {
             detail::check_read_stop(stop);
+            // A named-only query may reuse an unchanged independently
+            // verified graph across an unrelated catalog publication.
+            // The reader pin and expected-version check above still apply.
+            // Advance only the cache's catalog token, not the retained Store.
+            previous->version = head.id;
             return {previous->store, head.id};
         }
         // Only a strict append to the identical physical graph can extend
