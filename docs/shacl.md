@@ -198,7 +198,16 @@ only if it is still current:
 ```sh
 triplebit dataset-validate data '<urn:orders>' '<urn:rules>' --with-version
 triplebit dataset-validate data '<urn:orders>' '<urn:rules>' --expect-version "$version" --graph-memory-mib 8
+triplebit dataset-validate data '<urn:orders>' '<urn:rules>' --expect-version "$version" --graph-memory-mib 8 --timeout-ms 5000
 ```
+
+The optional positive --timeout-ms bounds cooperative read-only SHACL
+validation including reader admission, selected graph replay, rule
+compilation and focus checks. Timeout exits 1 without a partial validation
+report. A stale expected version still exits 4; a completed report with
+violations still exits 3. This does not change checked-write validation
+or commit semantics.
+
 
 Either option adds `version`, `data_graph` and `shapes_graph` to both
 conforming and violating reports. Graph names are raw IRIs; `data_graph`

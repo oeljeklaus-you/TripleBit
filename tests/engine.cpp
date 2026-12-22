@@ -6951,6 +6951,66 @@ void dataset_wal_inventory_cancellation() {
             "inventory retry reproduces exact counts and bytes without publication");
 }
 
+void dataset_shacl_read_cancellation() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "shacl-cancel";
+    DatasetStore::create(path, triplebit::Dataset(triplebit::Store{}));
+    {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream update(
+            "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "INSERT DATA { <urn:a> <urn:p> <urn:o> . "
+            "GRAPH <urn:rules> { <urn:rule> sh:targetNode <urn:a>, <urn:b>, <urn:c> ; "
+            "sh:path <urn:required> ; sh:minCount 1 . } }");
+        tx.apply_sparql(update);
+        tx.commit();
+    }
+    const auto version = DatasetStore::committed_version(path);
+    const auto before = read(path / "HEAD");
+    const auto exact = DatasetStore::validate_graph(path, "", "<urn:rules>", 0, version);
+    require(exact.violations.size() == 3, "fixture has three violations");
+    static std::stop_source* cancellation;
+    static Stage trigger;
+    static unsigned seen;
+    struct Reset { ~Reset() { triplebit::detail::recovery_test_hook = nullptr; } } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == trigger && ++seen == 2 && cancellation) cancellation->request_stop();
+    };
+    for (const auto workspace : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        for (const auto phase : {Stage::ShaclShapeRow, Stage::ShaclFocusCheck}) {
+            std::stop_source stop;
+            trigger = phase;
+            seen = 0;
+            cancellation = &stop;
+            try {
+                (void)DatasetStore::validate_graph(path, "", "<urn:rules>", workspace, version, stop.get_token());
+                require(false, "cancelled SHACL cannot report partial findings");
+            } catch (const std::runtime_error& error) {
+                require(seen == 2 && std::string_view(error.what()) == "query cancelled",
+                        "SHACL cancellation checks shape rows and focus checks");
+            }
+            seen = 0;
+            require_error([&] {
+                (void)DatasetStore::validate_graph(path, "", "<urn:rules>", workspace, version, stop.get_token());
+            }, "pre-cancelled SHACL is rejected");
+            require(seen == 0, "pre-cancelled SHACL opens no shape rows");
+            cancellation = nullptr;
+        }
+        const auto retry = DatasetStore::validate_graph(path, "", "<urn:rules>", workspace, version, {});
+        require(retry.version == version && retry.violations.size() == exact.violations.size() &&
+                read(path / "HEAD") == before, "cancelled SHACL leaves exact pinned graph unchanged");
+        for (std::size_t i = 0; i < retry.violations.size(); ++i) {
+            const auto& actual = retry.violations[i];
+            const auto& wanted = exact.violations[i];
+            require(actual.focus_node == wanted.focus_node && actual.source_shape == wanted.source_shape &&
+                    actual.kind == wanted.kind && actual.count == wanted.count && actual.bound == wanted.bound,
+                    "retry has identical violations");
+        }
+    }
+}
+
 void cancelled_dataset_copy_never_publishes_partial_destination() {
     using triplebit::DatasetStore;
     using Phase = DatasetStore::DatasetCopyProgress::Phase;
@@ -8107,6 +8167,7 @@ int main(int argc, char** argv) {
         managed_read_cancels_inside_one_wal_batch();
         dataset_metadata_health_cancellation();
         dataset_wal_inventory_cancellation();
+        dataset_shacl_read_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
         graph_analysis_yields_to_concurrent_publication();

@@ -1,5 +1,6 @@
 #include <triplebit.hpp>
 #include "rdf_value.hpp"
+#include "storage/recovery_test.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -270,7 +271,12 @@ struct ListCell {
     std::string first, rest;
 };
 
-CompiledShapes compile_shapes(const Store& source, bool value_types) {
+void shacl_stop(std::stop_token stop) {
+    if (stop.stop_requested()) throw std::runtime_error("query cancelled");
+}
+
+CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_token stop) {
+    shacl_stop(stop);
     Query query;
     query.projection = {"s", "p", "o"};
     query.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
@@ -280,7 +286,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     std::map<std::string, std::pair<ForwardPath, std::string>, std::less<>> repeating_paths;
     TermSet annotated_blanks;
     std::size_t rows = 0;
-    source.select(query, [&](const Store::Row& row) {
+    source.select_parallel(query, [&](const Store::Row& row) {
+        detail::observe_recovery_stage(detail::RecoveryStage::ShaclShapeRow);
+        shacl_stop(stop);
         if (++rows > shape_budget || row[0].size() > term_budget ||
             row[1].size() > term_budget || row[2].size() > term_budget)
             throw std::length_error("SHACL shape graph exceeds the supported budget");
@@ -439,7 +447,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         } else {
             shape_error(p);
         }
-    });
+    }, 1, stop);
     std::set<std::string_view> used_inverse_paths, used_alternative_paths, used_repeating_paths, consumed;
     std::size_t list_steps = 0;
     const auto plain_blank = [&](const std::string& id) {
@@ -451,6 +459,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         std::set<std::string_view> visited;
         std::vector<PathStep> steps;
         while (node != rdf_nil) {
+            shacl_stop(stop);
             if (visited.size() == flat_path_predicate_limit || !visited.emplace(node).second) shape_error(error);
             const auto cell = cells.find(node);
             if (cell == cells.end() || !plain_blank(cell->first) || cell->second.first.empty() ||
@@ -475,6 +484,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         return steps;
     };
     for (auto& [id, shape] : result.rules) {
+        shacl_stop(stop);
         if (shape.orders_values() && shape.path.empty())
             shape_error("sh:lessThan and sh:lessThanOrEquals require a property shape");
         if (shape.path.empty() || iri(shape.path)) continue;
@@ -516,6 +526,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     const auto walk_list = [&](std::string_view node, const auto& add_member) {
         std::set<std::string_view> visited;
         while (node != rdf_nil) {
+            shacl_stop(stop);
             if (++list_steps > list_steps_budget)
                 throw std::length_error("SHACL list traversal exceeds the supported budget");
             if (!visited.insert(node).second) shape_error("SHACL list cannot contain a cycle");
@@ -528,6 +539,7 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
         }
     };
     for (const auto& [id, shape] : result.rules) {
+        shacl_stop(stop);
         if (!shape.in_list.empty()) {
             auto [it, fresh] = result.allowlists.try_emplace(shape.in_list);
             if (fresh) walk_list(shape.in_list, [&](const std::string& value) {
@@ -588,21 +600,24 @@ CompiledShapes compile_shapes(const Store& source, bool value_types) {
     }
     if (consumed.size() != cells.size())
         shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, sh:ignoredProperties, or a supported forward path");
+    shacl_stop(stop);
     return result;
 }
 
 
 std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_graph,
-                                  std::string_view shapes_graph, bool value_types) {
+                                  std::string_view shapes_graph, bool value_types, std::stop_token stop) {
+    shacl_stop(stop);
     if (shapes_graph.empty() || data_graph == shapes_graph)
         throw std::invalid_argument("SHACL requires a separate named shapes graph");
     std::optional<Store> data, shapes;
     dataset.visit_graphs([&](std::string_view name, const Store& graph) {
+        shacl_stop(stop);
         if (name == data_graph) data = graph;
         if (name == shapes_graph) shapes = graph;
     });
     if (!data || !shapes) throw std::invalid_argument("SHACL data or shapes graph does not exist");
-    const auto schema = compile_shapes(*shapes, value_types);
+    const auto schema = compile_shapes(*shapes, value_types, stop);
     using Kind = ShaclResult::Kind;
     std::size_t type_steps = 0, relationship_steps = 0, closure_nodes = 0, report_bytes = 0;
     std::size_t length_bytes = 0, language_bytes = 0, pattern_bytes = 0;
@@ -611,6 +626,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::size_t remaining_pattern_work = pattern_match_budget;
     std::size_t closed_edges = 0, closed_predicate_bytes = 0, numeric_bytes = 0, pair_bytes = 0;
     const auto step = [&] {
+        shacl_stop(stop);
         if (++type_steps > type_budget) throw std::length_error("SHACL class and value checks exceed the supported budget");
     };
     std::map<std::string, std::set<std::string, std::less<>>> subclasses;
@@ -635,7 +651,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 Query child_query;
                 child_query.projection = {"child"};
                 child_query.patterns.push_back({{true, "child"}, {false, std::string(rdfs_subclass)}, {false, current}});
-                data->select(child_query, [&](const Store::Row& row) { step(); visit(row[0]); });
+                data->select_parallel(child_query, [&](const Store::Row& row) { step(); visit(row[0]); }, 1, stop);
             }
         }
         return descendants;
@@ -647,19 +663,21 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         type_query.projection = {"type"};
         type_query.patterns.push_back({{false, std::string(term)}, {false, std::string(rdf_type)}, {true, "type"}});
         bool match = false;
-        data->select(type_query, [&](const Store::Row& row) { step(); match |= descendants.contains(row[0]); });
+        data->select_parallel(type_query, [&](const Store::Row& row) { step(); match |= descendants.contains(row[0]); }, 1, stop);
         return match;
     };
     // All explicit target selectors form a union. A property shape shared
     // by multiple node shapes still checks each focus once.
     std::set<std::pair<std::string, std::string>> work;
     const auto enqueue = [&](const std::string& id, std::string_view node) {
+        shacl_stop(stop);
         if (node.size() > term_budget) throw std::length_error("SHACL focus term exceeds the supported budget");
         work.emplace(id, node);
         if (work.size() > checks_budget)
             throw std::length_error("SHACL property checks exceed the supported budget");
     };
     for (const auto& [id, shape] : schema.rules) {
+        shacl_stop(stop);
         const auto add_focus = [&](std::string_view node) {
             if (!shape.path.empty() || shape.constrains_values()) enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);
@@ -670,7 +688,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 Query focus_query;
                 focus_query.projection = {"focus"};
                 focus_query.patterns.push_back({{true, "focus"}, {false, std::string(rdf_type)}, {false, type}});
-                data->select(focus_query, [&](const Store::Row& row) { step(); add_focus(row[0]); });
+                data->select_parallel(focus_query, [&](const Store::Row& row) { step(); add_focus(row[0]); }, 1, stop);
             }
         }
         const auto select_relationship = [&](const std::string& predicate, bool subject) {
@@ -680,11 +698,11 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             query.patterns.push_back({subject ? focus : other, {false, predicate}, subject ? other : focus});
             // Charge matched edges before deduplicating the work. Thousands
             // of links to the same focus must not bypass the traversal cap.
-            data->select(query, [&](const Store::Row& row) {
+            data->select_parallel(query, [&](const Store::Row& row) {
                 if (++relationship_steps > relationship_budget)
                     throw std::length_error("SHACL relationship targets exceed the supported budget");
                 add_focus(row[0]);
-            });
+            }, 1, stop);
         };
         for (const auto& predicate : shape.target_subjects_of) select_relationship(predicate, true);
         for (const auto& predicate : shape.target_objects_of) select_relationship(predicate, false);
@@ -692,6 +710,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
 
     std::vector<ShaclResult> violations;
     for (const auto& [id, node] : work) {
+        detail::observe_recovery_stage(detail::RecoveryStage::ShaclFocusCheck);
+        shacl_stop(stop);
         const auto& shape = schema.rules.at(id);
         if (!shape.minimum && !shape.maximum && !shape.constrains_values()) continue;
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
@@ -705,6 +725,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                                 std::optional<std::uint64_t> length = {},
                                 std::optional<std::string_view> result_path = {},
                                 std::string_view comparison = {}) {
+            shacl_stop(stop);
             const auto path = result_path.value_or(shape.path);
             // Check lengths before allocating copies of potentially large RDF values.
             const auto inverse = result_path ? std::string_view{} : std::string_view(shape.inverse_predicate);
@@ -744,7 +765,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             const Query::Term focus{false, std::string(from)}, value{true, "value"};
             query.patterns.push_back({inverse ? value : focus, {false, std::string(predicate)},
                                       inverse ? focus : value});
-            data->select(query, [&](const Store::Row& row) {
+            data->select_parallel(query, [&](const Store::Row& row) {
                 if (inverse) {
                     if (++inverse_edges > inverse_edges_budget ||
                         row[0].size() > inverse_value_bytes_budget - inverse_value_bytes)
@@ -752,9 +773,10 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                     inverse_value_bytes += row[0].size();
                 }
                 visit(row[0]);
-            });
+            }, 1, stop);
         };
         const auto check_value = [&](std::string_view value) {
+            shacl_stop(stop);
             if (pair_rules) retain_pair_term(value_terms, value);
             for (const auto& bound : shape.numeric_bounds) {
                 step();
@@ -861,7 +883,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                 Query outgoing;
                 outgoing.projection = {"predicate", "value"};
                 outgoing.patterns.push_back({{false, node}, {true, "predicate"}, {true, "value"}});
-                data->select(outgoing, [&](const Store::Row& row) {
+                data->select_parallel(outgoing, [&](const Store::Row& row) {
                     const auto predicate = row[0];
                     // Budget permitted edges too; an all-valid hub must not bypass the cap.
                     if (++closed_edges > closed_edges_budget ||
@@ -870,7 +892,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
                     closed_predicate_bytes += predicate.size();
                     if (!paths.contains(predicate) && (!ignored || !ignored->contains(predicate)))
                         append(Kind::Closed, 0, 0, row[1], {}, {}, predicate);
-                });
+                }, 1, stop);
             }
         } else if (shape.forward_path != ForwardPath::None) {
             const bool sequence = shape.forward_path == ForwardPath::Sequence;
@@ -1012,10 +1034,12 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             if (!present.contains(required)) append(Kind::HasValue, 0, 0, {}, required);
         }
     }
+    shacl_stop(stop);
     std::sort(violations.begin(), violations.end(), [](const auto& a, const auto& b) {
         return std::tie(a.source_shape, a.focus_node, a.path, a.kind, a.value, a.expected, a.comparison_value)
              < std::tie(b.source_shape, b.focus_node, b.path, b.kind, b.value, b.expected, b.comparison_value);
     });
+    shacl_stop(stop);
     return violations;
 }
 
@@ -1026,12 +1050,17 @@ ShaclViolation::ShaclViolation(std::vector<ShaclResult> violations)
 
 std::vector<ShaclResult> validate_shacl(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
-    return validate(dataset, data_graph, shapes_graph, true);
+    return validate_shacl(dataset, data_graph, shapes_graph, {});
+}
+
+std::vector<ShaclResult> validate_shacl(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph, std::stop_token stop) {
+    return validate(dataset, data_graph, shapes_graph, true, stop);
 }
 
 std::vector<CardinalityViolation> validate_shacl_cardinality(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph) {
-    return validate(dataset, data_graph, shapes_graph, false);
+    return validate(dataset, data_graph, shapes_graph, false, {});
 }
 
 }  // namespace triplebit

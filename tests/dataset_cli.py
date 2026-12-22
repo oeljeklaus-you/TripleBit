@@ -831,6 +831,22 @@ def shacl_relationship_targets(binary, root):
     ]}
     assert json.loads(call(*validation, code=3).stdout) == report
     assert json.loads(call(*validation, "--graph-memory-mib", "1", code=3).stdout) == report
+    version = json.loads(call("dataset-list", "--json").stdout)["version"]
+    for flags in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call(*validation, *flags, "--timeout-ms", "10000", code=3).stdout) == report
+    import fcntl
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for flags in ((), ("--graph-memory-mib", "1")):
+            timed_out = call(*validation, "--expect-version", version, *flags, "--timeout-ms", "100", code=1)
+            assert not timed_out.stdout and "SHACL validation timed out" in timed_out.stderr
+    for flags in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "bad"),
+                  ("--timeout-ms", "100", "--timeout-ms", "100")):
+        assert not call(*validation, *flags, code=1).stdout
+    stale = call(*validation, "--expect-version", "stale-version", "--timeout-ms", "10000", code=4)
+    assert not stale.stdout
+    assert files() == before
+    assert json.loads(call(*validation, "--timeout-ms", "10000", code=3).stdout) == report
     literal = json.loads(call("dataset-validate", "<urn:live>", "<urn:literal-rules>", code=3).stdout)
     assert len(literal["results"]) == 2 and not literal["conforms"]
     assert all(r["constraint"] == "minCount" and r["count"] == 0 for r in literal["results"])

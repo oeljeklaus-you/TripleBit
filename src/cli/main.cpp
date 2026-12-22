@@ -64,7 +64,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>] [--timeout-ms N]\n"
         << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>] [--timeout-ms N]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
-           " [--with-version | --expect-version <token>] [--graph-memory-mib <N>]\n"
+           " [--with-version | --expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>'] [--output <file>]\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
@@ -1030,9 +1030,12 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
     out << "]}\n";
 }
 
+std::chrono::milliseconds copy_timeout(const char* value);
+
 int validate_managed_shacl(int argc, char** argv) {
     const auto [data_graph, shapes_graph] = shacl_scope(argv[3], argv[4]);
     std::size_t workspace = 0;
+    std::chrono::milliseconds timeout{};
     bool with_version = false;
     std::optional<std::string_view> expected;
     for (int i = 5; i < argc; ++i) {
@@ -1050,12 +1053,17 @@ int validate_managed_shacl(int argc, char** argv) {
             constexpr std::size_t mib = 1024 * 1024;
             workspace = mib * number_option(value, std::numeric_limits<std::size_t>::max() / mib,
                                             "expected a positive --graph-memory-mib value");
+        } else if (option == "--timeout-ms" && !timeout.count()) {
+            timeout = copy_timeout(argv[i]);
         } else {
-            throw std::invalid_argument("expected --with-version, --expect-version <token> or --graph-memory-mib <N>; "
+            throw std::invalid_argument("expected --with-version, --expect-version <token>, --graph-memory-mib <N> or --timeout-ms <N>; "
                                         "unexpected, repeated, or invalid SHACL option " + std::string(option));
         }
     }
-    const auto report = triplebit::DatasetStore::validate_graph(argv[2], data_graph, shapes_graph, workspace, expected);
+    triplebit::DatasetStore::GraphValidation report;
+    with_deadline(timeout, [&](std::stop_token stop) {
+        report = triplebit::DatasetStore::validate_graph(argv[2], data_graph, shapes_graph, workspace, expected, stop);
+    }, "SHACL validation timed out");
     std::optional<ShaclReportScope> scope;
     if (with_version || expected) scope.emplace(ShaclReportScope{report.version, data_graph, shapes_graph});
     print_shacl_report(std::cout, report.violations, scope);

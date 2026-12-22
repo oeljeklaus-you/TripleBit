@@ -491,6 +491,8 @@ using CardinalityViolation = ShaclResult;
 // default; shapes_graph is a distinct named graph. Unsupported shapes throw.
 std::vector<ShaclResult> validate_shacl(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
+std::vector<ShaclResult> validate_shacl(
+    const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph, std::stop_token stop);
 // Compatibility entry point: reject shapes outside the original cardinality subset.
 std::vector<CardinalityViolation> validate_shacl_cardinality(
     const Dataset& dataset, std::string_view data_graph, std::string_view shapes_graph);
@@ -785,6 +787,9 @@ public:
     static GraphValidation validate_graph(const std::filesystem::path& directory, std::string_view data_graph,
                                          std::string_view shapes_graph, std::size_t graph_workspace = 0,
                                          std::optional<std::string_view> expected_version = {});
+    static GraphValidation validate_graph(const std::filesystem::path& directory, std::string_view data_graph,
+        std::string_view shapes_graph, std::size_t graph_workspace,
+        std::optional<std::string_view> expected_version, std::stop_token stop);
     // Return the committed catalog token without opening graph payloads.
     static std::string committed_version(const std::filesystem::path& directory);
     struct RetrievalChanges {

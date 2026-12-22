@@ -4445,6 +4445,13 @@ Dataset DatasetStore::open_protocol_sources(const std::filesystem::path& directo
 DatasetStore::GraphValidation DatasetStore::validate_graph(
     const std::filesystem::path& directory, std::string_view data_graph, std::string_view shapes_graph,
     std::size_t graph_workspace, std::optional<std::string_view> expected_version) {
+    return validate_graph(directory, data_graph, shapes_graph, graph_workspace, expected_version, {});
+}
+
+DatasetStore::GraphValidation DatasetStore::validate_graph(
+    const std::filesystem::path& directory, std::string_view data_graph, std::string_view shapes_graph,
+    std::size_t graph_workspace, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    detail::check_read_stop(stop);
     if (graph_workspace && graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
     const auto data_name = detail::graph_name(data_graph), shapes_name = detail::graph_name(shapes_graph);
@@ -4452,8 +4459,8 @@ DatasetStore::GraphValidation DatasetStore::validate_graph(
         throw std::invalid_argument("SHACL requires a separate named shapes graph");
     auto [scoped, version] = [&]() -> std::pair<Dataset, std::string> {
         const auto root = std::filesystem::canonical(directory);
-        const detail::DatasetReaderLock reader(root);
-        auto head = detail::read_pinned_dataset(root, reader);
+        const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+        auto head = detail::read_pinned_dataset(root, reader, stop);
         if (expected_version && *expected_version != head.id)
             throw StaleDatasetVersion("dataset changed; choose a current version for SHACL validation");
         const auto data = head.graphs.find(data_name), shapes = head.graphs.find(shapes_name);
@@ -4461,8 +4468,8 @@ DatasetStore::GraphValidation DatasetStore::validate_graph(
             throw std::invalid_argument("SHACL data or shapes graph does not exist");
         const auto open = [&](const detail::DatasetGraph& entry) {
             auto graph = [&] {
-                if (graph_workspace) return detail::open_versioned_disk_view(root, entry, graph_workspace, {});
-                auto eager = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query);
+                if (graph_workspace) return detail::open_versioned_disk_view(root, entry, graph_workspace, stop);
+                auto eager = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Query, 0, stop);
                 detail::Snapshot::expose_dataset_blanks(eager, entry.blanks);
                 return eager;
             }();
@@ -4476,7 +4483,9 @@ DatasetStore::GraphValidation DatasetStore::validate_graph(
         result.add_graph(shapes_name, open(shapes->second));
         return {std::move(result), std::move(head.id)};
     }();
-    return {std::move(version), validate_shacl(scoped, data_name, shapes_name)};
+    auto violations = validate_shacl(scoped, data_name, shapes_name, stop);
+    detail::check_read_stop(stop);
+    return {std::move(version), std::move(violations)};
 }
 
 std::optional<DatasetStore::RecordedWrite> DatasetStore::recorded_write(

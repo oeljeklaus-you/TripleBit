@@ -51,6 +51,8 @@ enum class RecoveryStage {
     DiskWriteLexicalCacheEnabled,
     DatasetHealthWalHeader,
     DatasetGraphListWalStat,
+    ShaclShapeRow,
+    ShaclFocusCheck,
 };
 
 // An in-process test may stop its child at a precise publication boundary.
