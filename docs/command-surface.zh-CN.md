@@ -26,6 +26,8 @@
 | `dataset-backup-write-receipt` | `triplebit dataset-backup-write-receipt backup REQUEST_ID --expect-archive-id ID` | 读取指定归档目录回执（缺失仅表示未观察到），不核验图组件。 |
 | `dataset-write-receipt-segment-stage` | `triplebit dataset-write-receipt-segment-stage data backup candidate --expect-version TOKEN --expect-archive-id ID` | 在独立私有目录准备已验证但尚未绑定的冷段，不改变 HEAD 或配额。 |
 | `dataset-write-receipt-segment-verify` | `triplebit dataset-write-receipt-segment-verify data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 对保护版指定目录、归档及候选段重新核验完整回执内容，不授权回收。 |
+| `dataset-write-receipt-rotate` | `triplebit dataset-write-receipt-rotate data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 原子绑定已核验活跃回执为不可变冷段，释放活跃额度，不删除回执文件。 |
+| `dataset-write-receipt-segment-status` | `triplebit dataset-write-receipt-segment-status data` | 完整校验指定版本回执组件并列出已绑定冷段与活跃额度。 |
 | `dataset-write-receipt-archive-preflight` | `triplebit dataset-write-receipt-archive-preflight data backup --expect-version TOKEN --expect-archive-id ID` | 核验归档图组件与保护版回执集合完全一致；不证明 RDF 或原始源版本一致，不授权回收。 |
 | `dataset-write-receipt-preflight` | `triplebit dataset-write-receipt-preflight data --expect-version TOKEN` | 核验指定目录版本下的回执；不授权也不执行回收。 |
 | `dataset-write-receipt-policy` | `triplebit dataset-write-receipt-policy data` | 读取或明确开启持久化回执版本保护。 |

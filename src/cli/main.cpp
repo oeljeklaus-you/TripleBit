@@ -53,6 +53,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-stage <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-verify <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
+        << "  triplebit dataset-write-receipt-rotate <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
+        << "  triplebit dataset-write-receipt-segment-status <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-archive-preflight <dataset-dir> <backup-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
@@ -2564,6 +2566,34 @@ int main(int argc, char** argv) {
             std::cout << ",\"matched_receipts\":" << report.preflight.matched_receipts
                       << ",\"verified_archive_graphs\":" << report.preflight.archive_graphs
                       << ",\"scope\":\"unbound_segment_candidate\",\"rotation_authorized\":false}\n";
+        } else if (command == "dataset-write-receipt-rotate") {
+            if (argc != 11 || std::string_view(argv[5]) != "--expect-version" ||
+                std::string_view(argv[7]) != "--expect-archive-id" ||
+                std::string_view(argv[9]) != "--expect-segment-id")
+                throw std::invalid_argument("rotation requires dataset, backup, candidate, --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256");
+            const auto result = triplebit::DatasetStore::rotate_write_receipts(
+                argv[2], argv[6], argv[3], argv[8], argv[4], argv[10]);
+            std::cout << "{\"status\":\"committed\",\"previous_version\":";
+            json_string(std::cout, result.previous_version);
+            std::cout << ",\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, result.usage);
+            std::cout << ",\"segment_id\":";
+            json_string(std::cout, result.segment_id);
+            std::cout << ",\"rotated_receipts\":" << result.rotated_receipts
+                      << ",\"cold_segment_count\":" << result.cold_segments << "}\n";
+        } else if (command == "dataset-write-receipt-segment-status") {
+            if (argc != 3) throw std::invalid_argument("expected dataset-write-receipt-segment-status <dataset-dir>");
+            const auto result = triplebit::DatasetStore::write_receipt_segment_status(argv[2]);
+            std::cout << "{\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, result.usage);
+            std::cout << ",\"segment_ids\":[";
+            bool first = true;
+            for (const auto& id : result.segment_ids) {
+                if (!first) std::cout << ',';
+                first = false;
+                json_string(std::cout, id);
+            }
+            std::cout << "]}\n";
         } else if (command == "dataset-write-receipt-archive-preflight") {
             if (argc != 8 || std::string_view(argv[4]) != "--expect-version" ||
                              std::string_view(argv[6]) != "--expect-archive-id")

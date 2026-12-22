@@ -629,6 +629,30 @@ public:
         const std::filesystem::path& backup, std::string_view expected_archive_id,
         const std::filesystem::path& candidate, std::string_view expected_segment_id,
         std::stop_token stop = {});
+    struct WriteReceiptRotation {
+        std::string previous_version;
+        WriteReceiptUsage usage;
+        std::string segment_id;
+        std::size_t rotated_receipts;
+        std::size_t cold_segments;
+    };
+    // Publish exactly the validated active receipt set as a durable cold
+    // binding. A stale catalog or mismatched candidate cannot retire rows.
+    // Publication changes the catalog version and frees only active quota;
+    // old page files remain until independently verified vacuum.
+    static WriteReceiptRotation rotate_write_receipts(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        const std::filesystem::path& backup, std::string_view expected_archive_id,
+        const std::filesystem::path& candidate, std::string_view expected_segment_id,
+        std::stop_token stop = {});
+    struct WriteReceiptSegmentStatus {
+        WriteReceiptUsage usage;
+        std::vector<std::string> segment_ids;
+    };
+    // Full receipt integrity check of a single reader-pinned catalog, usable
+    // to find the binding after a lost rotation response.
+    static WriteReceiptSegmentStatus write_receipt_segment_status(
+        const std::filesystem::path& directory, std::stop_token stop = {});
     // Publish one shared operator policy (1024 or 4096); lowering never evicts receipts.
     // Restore uses the default policy; a larger quota must be selected again explicitly.
     static WriteReceiptUsage set_write_receipt_limit(const std::filesystem::path& directory, std::size_t limit);

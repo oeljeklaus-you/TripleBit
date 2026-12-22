@@ -598,15 +598,29 @@ conservatively retains cold files, including unreferenced ones. Archive
 preflight additionally requires identical cold references; its
 `matched_receipts` field counts the active rows only.
 
-This format is exercised by a test-only synthetic catalog binding created
-from real recorded HTTP writes, through the installed CLI and isolated wheel
-(`tests/installed_cold_receipts.py`). The test covers ordinary and bounded
-workers, multiple cold generations, portable backup/restore, duplicate
-binding and missing/corrupt object rejection. No operator-facing publication
-or retirement command is enabled. Existing 1,024/4,096 active limits remain
-unchanged. Do not manually move, retire or delete live receipts. A separately
-verified atomic binding procedure and crash/race qualification are still
-required before active capacity can be reclaimed safely.
+An explicit rotation may be performed only with a verified protected backup,
+a verified isolated candidate, and the exact current catalog version:
+
+```sh
+triplebit dataset-write-receipt-rotate data backup-001 candidate-001 --expect-version TOKEN --expect-archive-id ARCHIVE_ID --expect-segment-id SEGMENT_SHA256
+triplebit dataset-write-receipt-segment-status data
+```
+
+Rotation reproduces the candidate from pinned active rows within the managed
+root, syncs the immutable files, then reacquires the exclusive publication
+lock and rejects a changed catalog. It atomically publishes one new HEAD
+binding the exact segment and resetting only the active receipt count. Prior
+receipt IDs remain authoritative: replay of the same digest succeeds without
+a second write, different content is rejected. Physical active-page files are
+not removed by rotation. The status command fully validates the pinned receipt
+set and lists bound segment IDs, including after a lost response. A stale
+retry with the original token refuses; inspect status rather than invent a new
+token. As with any fsync failure after rename, an error at publication may
+leave an uncertain outcome, so independently verify status. The active quota
+stays 1,024/4,096 and cold segments are capped at 64; no automatic retirement,
+no segment eviction, no deletion of cold files. Never manually edit catalogs.
+The installed CLI and wheel tests include both synthetic malformed-format
+fixtures and real HTTP writes rotated through the public command.
 
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
 separately.

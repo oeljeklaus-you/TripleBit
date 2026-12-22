@@ -4004,18 +4004,25 @@ DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
     const std::filesystem::path& directory, std::string_view expected_version,
     const std::filesystem::path& backup, std::string_view expected_archive_id,
     const std::optional<std::filesystem::path>& candidate,
-    std::optional<std::string_view> expected_segment_id, std::stop_token stop) {
+    std::optional<std::string_view> expected_segment_id, std::stop_token stop,
+    DatasetStore::WriteReceiptRotation* rotation = nullptr) {
+    if (rotation && (!candidate || !expected_segment_id))
+        throw std::invalid_argument("receipt rotation requires an exact candidate");
     if (expected_version.empty() || expected_archive_id.empty())
         throw std::invalid_argument("expected a nonempty dataset version and archive ID");
     if (expected_segment_id && !detail::fixed_lower_hex(*expected_segment_id, index_file::checksum_size))
         throw std::invalid_argument("invalid expected cold receipt segment ID");
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
+    const detail::Descriptor root_fd(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW),
+                                     "pin receipt rotation directory");
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
     const auto live = detail::read_pinned_dataset(root, reader, stop);
     if (live.id != expected_version) throw StaleDatasetVersion("receipt archive preflight version is stale");
     if (!live.require_fenced_receipts || !reader.present())
         throw std::runtime_error("receipt archive preflight requires protected live catalog");
+    if (rotation && live.cold_segments.size() >= cold::max_segments)
+        throw std::length_error("cold receipt segment limit reached");
     const auto archive_root = std::filesystem::canonical(backup);
     // Use the same parsed archive for receipt matching and component checks.
     const auto archive = detail::read_dataset_backup(archive_root, expected_archive_id, stop);
@@ -4064,6 +4071,50 @@ DatasetStore::WriteReceiptSegmentPreparation compare_receipt_archive(
             : cold::stage(destination, live.id, rows, stop);
         cold::verify_exact(destination, report.segment_id, live.id, rows, stop);
         require_current();
+        if (rotation) {
+            // Never trust an external candidate path as managed authority.
+            // Reproduce the verified segment from pinned active rows inside
+            // this root; stage is immutable and fsyncs leaves and manifest.
+            const auto staged = cold::stage(root, live.id, rows, stop);
+            if (staged != report.segment_id) detail::invalid("managed cold receipt identity mismatch");
+            detail::observe_recovery_stage(detail::RecoveryStage::DatasetReceiptSegmentStaged);
+            detail::check_read_stop(stop);
+            const auto path = root / "HEAD";
+            const detail::SnapshotWriterLock lock(path);
+            struct stat original_root {}, locked_root {};
+            if (::fstat(root_fd.get(), &original_root) != 0 ||
+                ::fstat(lock.parent_fd(), &locked_root) != 0)
+                detail::io_error("stat receipt rotation directory");
+            if (original_root.st_dev != locked_root.st_dev || original_root.st_ino != locked_root.st_ino)
+                throw std::runtime_error("receipt rotation directory was replaced");
+            auto current = detail::read_pinned_dataset(root, reader, stop);
+            if (current.id != expected_version)
+                throw StaleDatasetVersion("receipt rotation version is stale");
+            // Recheck under the publication lock. The reader pin protects old
+            // active pages from vacuum; existing cold files are never reclaimed.
+            if (!current.require_fenced_receipts || !current.vacuumable ||
+                current.cold_segments.size() >= cold::max_segments ||
+                current.receipt_count() != rows.size())
+                detail::invalid("invalid receipt rotation catalog");
+            detail::verify_all_receipts(root, current, stop);
+            cold::verify_exact(root, staged, current.id, rows, stop);
+            current.cold_segments.push_back(staged);
+            current.receipts.clear();
+            current.receipt_pages.clear();
+            current.paged_count = 0;
+            detail::verify_all_receipts(root, current, stop);
+            const auto previous = current.id;
+            current.id = detail::dataset_id();
+            // Construct the outcome before publication; do not consult a
+            // potentially newer HEAD, including when a caller loses a reply.
+            DatasetStore::WriteReceiptRotation result{previous,
+                {current.id, current.receipt_count(), current.receipt_limit},
+                staged, rows.size(), current.cold_segments.size()};
+            detail::check_read_stop(stop);
+            detail::publish_dataset_head(path, current, lock.parent_fd());
+            *rotation = std::move(result);
+            return report; // No cancellation check after a committed rotation.
+        }
     }
     detail::check_read_stop(stop);
     return report;
@@ -4090,6 +4141,25 @@ DatasetStore::WriteReceiptSegmentPreparation DatasetStore::verify_write_receipt_
     const std::filesystem::path& candidate, std::string_view expected_segment_id, std::stop_token stop) {
     return compare_receipt_archive(directory, expected_version, backup, expected_archive_id,
                                    candidate, expected_segment_id, stop);
+}
+
+DatasetStore::WriteReceiptRotation DatasetStore::rotate_write_receipts(
+    const std::filesystem::path& directory, std::string_view expected_version,
+    const std::filesystem::path& backup, std::string_view expected_archive_id,
+    const std::filesystem::path& candidate, std::string_view expected_segment_id, std::stop_token stop) {
+    WriteReceiptRotation result{};
+    compare_receipt_archive(directory, expected_version, backup, expected_archive_id,
+                            candidate, expected_segment_id, stop, &result);
+    return result;
+}
+
+DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_status(
+    const std::filesystem::path& directory, std::stop_token stop) {
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    detail::verify_all_receipts(root, head, stop);
+    return {{head.id, head.receipt_count(), head.receipt_limit}, head.cold_segments};
 }
 
 DatasetStore::WriteReceiptUsage DatasetStore::set_write_receipt_limit(

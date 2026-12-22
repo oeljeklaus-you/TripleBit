@@ -1601,6 +1601,21 @@ def checked(binary, root):
                    code=1, error="no receipts")
     assert not (root / "empty-stage").exists()
 
+    rotate = ("dataset-write-receipt-rotate", *segment_verify[1:])
+    before_rotate = (root/"full-receipt-live"/"HEAD").read_bytes()
+    assert not run(*rotate[:-1], "0"*64, code=1, error="open cold receipt manifest")
+    assert (root/"full-receipt-live"/"HEAD").read_bytes() == before_rotate
+    rotated = json.loads(run(*rotate))
+    assert rotated["status"] == "committed" and rotated["previous_version"] == full_version["version"]
+    assert rotated["rotated_receipts"] == 4096 and rotated["cold_segment_count"] == 1
+    assert rotated["receipt_usage"]["used"] == 0 and rotated["receipt_usage"]["remaining"] == 4096
+    assert rotated["segment_id"] == report["segment_id"]
+    status = json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live"))
+    assert status == {"receipt_usage":rotated["receipt_usage"],"segment_ids":[report["segment_id"]]}
+    assert json.loads(run("dataset-write-receipt", "full-receipt-live", format(4095,"032x")))["status"] == "committed"
+    assert not run(*rotate, code=4, error="version is stale")
+    assert json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live")) == status
+
     run("dataset-create", "append-surface")
     run("dataset-update", "append-surface", "-", data="CREATE GRAPH <urn:append-surface>")
     append = ("dataset-append-graph", "append-surface", "urn:append-surface", "--graph-memory-mib", "1")
