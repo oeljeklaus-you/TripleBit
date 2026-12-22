@@ -31,7 +31,8 @@ public:
     std::size_t size() const;
     std::size_t insert_workspace() const;
     std::optional<bool> find(const Triple& key) const;
-    void set(const Triple& key, bool inserted);
+    // Return the prior tag. An identical tag leaves the value unchanged.
+    std::optional<bool> set(const Triple& key, bool inserted);
     Cursor lower_bound(const Triple& key) const;
 
 private:

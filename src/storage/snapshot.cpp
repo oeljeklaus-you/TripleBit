@@ -2328,14 +2328,15 @@ Id Snapshot::add_disk_term(Graph& graph, const std::string& term) {
 }
 
 void Snapshot::apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge) {
-    const auto previous = graph.disk_changes_.find(triple);
+    // Only a new inline entry needs to be charged ahead of allocation.
+    // A spilled tree resolves and applies the tag in a single descent.
+    const auto workspace = graph.disk_changes_.insert_workspace();
+    if (workspace != 0 && !graph.disk_changes_.find(triple)) charge(workspace);
+    const auto previous = graph.disk_changes_.set(triple, inserted);
     if (previous) {
         if (*previous == inserted) invalid("repeated effective WAL operation");
         if (*previous) --graph.disk_insertions_;
-    } else {
-        charge(graph.disk_changes_.insert_workspace());
     }
-    graph.disk_changes_.set(triple, inserted);
     if (inserted) {
         if (graph.triple_count_ == std::numeric_limits<std::uint64_t>::max()) invalid("WAL triple count overflow");
         ++graph.disk_insertions_;

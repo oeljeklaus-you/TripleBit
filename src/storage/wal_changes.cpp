@@ -85,7 +85,7 @@ struct WalChanges::Tree {
         insert(parent, slot, {separator.key, right_id});
     }
 
-    void set(const Triple& key, bool inserted) {
+    std::optional<bool> set(const Triple& key, bool inserted) {
         auto id = root;
         auto page = read(id);
         if (page.count == page.entries.size()) {
@@ -113,13 +113,18 @@ struct WalChanges::Tree {
             page = next;
         }
         const auto i = lower(page, key);
-        if (i == page.count || page.entries[i].key != key) {
-            insert(page, i, {key, inserted});
-            ++count;
-        } else {
-            page.entries[i].value = inserted;
+        if (i < page.count && page.entries[i].key == key) {
+            const bool previous = page.entries[i].value != 0;
+            if (previous != inserted) {
+                page.entries[i].value = inserted;
+                write(id, page);
+            }
+            return previous;
         }
+        insert(page, i, {key, inserted});
+        ++count;
         write(id, page);
+        return std::nullopt;
     }
 };
 
@@ -139,10 +144,18 @@ std::optional<bool> WalChanges::find(const Triple& key) const {
     return page.entries[i].value != 0;
 }
 
-void WalChanges::set(const Triple& key, bool inserted) {
-    if (!tree_ && (small_.size() < inline_limit || small_.contains(key))) {
-        small_.insert_or_assign(key, inserted);
-        return;
+std::optional<bool> WalChanges::set(const Triple& key, bool inserted) {
+    if (!tree_) {
+        auto at = small_.lower_bound(key);
+        if (at != small_.end() && at->first == key) {
+            const auto previous = at->second;
+            at->second = inserted;
+            return previous;
+        }
+        if (small_.size() < inline_limit) {
+            small_.emplace_hint(at, key, inserted);
+            return std::nullopt;
+        }
     }
     if (!tree_) {
         auto spilled = std::make_shared<Tree>();
@@ -152,7 +165,7 @@ void WalChanges::set(const Triple& key, bool inserted) {
     } else if (tree_.use_count() > 1) {
         tree_ = std::make_shared<Tree>(*tree_);
     }
-    tree_->set(key, inserted);
+    return tree_->set(key, inserted);
 }
 
 WalChanges::Cursor WalChanges::lower_bound(const Triple& key) const {
