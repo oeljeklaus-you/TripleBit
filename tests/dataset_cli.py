@@ -1700,6 +1700,23 @@ def info_one_graph(binary, root):
     full = json.loads(call("dataset-info", "--expect-version", first))
     assert full["scope"] == "dataset" and full["version"] == first
     assert {"graph": iri, "triples": 1, "wal_segments": 2} in full["graphs"]
+    for flags in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(call(*args, "--expect-version", first, *flags, "--timeout-ms", "10000")) == report(first, iri, 1, 2)
+        assert json.loads(call("dataset-info", "--expect-version", first, *flags, "--timeout-ms", "10000")) == full
+    assert json.loads(call("dataset-info", "--timeout-ms", "10000")) == full
+    import fcntl
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for scope in (("dataset-info", "--expect-version", first), (*args, "--expect-version", first)):
+            for flags in ((), ("--graph-memory-mib", "1")):
+                err = call(*scope, *flags, "--timeout-ms", "100", code=1)
+                assert "dataset info timed out" in err
+                assert files() == before
+    for scope in (("dataset-info",), args):
+        for invalid in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "bad"),
+                        ("--timeout-ms", "100", "--timeout-ms", "100")):
+            call(*scope, *invalid, code=1)
+    assert files() == before
     for bad_args in (("--graph", "<urn:missing>"), ("--graph", "relative"), ("--expect-version",),
                      ("--graph", name, "--expect-version", ""), ("--graph", name, "--graph", "DEFAULT")):
         call("dataset-info", *bad_args, code=1)
@@ -1726,6 +1743,8 @@ def info_one_graph(binary, root):
     try:
         assert "choose a current version for graph info" in call(*args, "--expect-version", first, code=4)
         call(*args, "--expect-version", first, "--graph-memory-mib", "1", code=4)
+        call(*args, "--expect-version", first, "--graph-memory-mib", "1", "--timeout-ms", "10000", code=4)
+        call("dataset-info", "--expect-version", first, "--timeout-ms", "10000", code=4)
         call(*args, "--expect-version", second, code=1)
         assert json.loads(call("dataset-info", "--graph", "DEFAULT", "--expect-version", second)) == report(
             second, None, 2, 2)
@@ -1737,6 +1756,7 @@ def info_one_graph(binary, root):
     latest = version()
     assert latest != second
     assert json.loads(call(*args, "--expect-version", latest)) == report(latest, iri, 1, 0)
+    print("Dataset and single-graph counts respect deadlines, workspace and exact catalog without partial output")
     print("Single-graph info counts committed triples and WAL on a pinned catalog")
 
 

@@ -834,6 +834,10 @@ public:
     // A nonzero graph workspace opens one graph at a time through its disk index.
     static VersionedInfo info_versioned(const std::filesystem::path& directory,
         std::optional<std::string_view> expected_version = {}, std::size_t graph_workspace = 0);
+    // Cancellation covers catalog admission and replay. No partial counts
+    // are returned, and the captured catalog remains unchanged.
+    static VersionedInfo info_versioned(const std::filesystem::path& directory,
+        std::optional<std::string_view> expected_version, std::size_t graph_workspace, std::stop_token stop);
     struct ScopedGraphInfo {
         std::string version;
         GraphInfo graph;
@@ -842,6 +846,8 @@ public:
     // check the optional version. Empty name selects the default.
     static ScopedGraphInfo info_graph(const std::filesystem::path& directory, std::string_view graph,
         std::optional<std::string_view> expected_version = {}, std::size_t graph_workspace = 0);
+    static ScopedGraphInfo info_graph(const std::filesystem::path& directory, std::string_view graph,
+        std::optional<std::string_view> expected_version, std::size_t graph_workspace, std::stop_token stop);
     struct Health {
         std::size_t graphs = 0, named_graphs = 0, wal_segments = 0;
     };

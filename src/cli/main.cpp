@@ -42,8 +42,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
         << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]]\n"
-        << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>]\n"
-        << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>]\n"
+        << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
+        << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
@@ -2575,6 +2575,12 @@ int main(int argc, char** argv) {
                 throw;
             }
         } else if (command == "dataset-info" && argc >= 3) {
+            std::chrono::milliseconds timeout{};
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
+            }
             if (argc == 3) {
                 const auto graphs = triplebit::DatasetStore::info(argv[2]);
                 std::cout << "graph\ttriples\twal_segments\n";
@@ -2585,18 +2591,21 @@ int main(int argc, char** argv) {
                 std::optional<std::string_view> expected;
                 bool with_version = false;
                 std::size_t workspace = 0;
-                for (int i = 3; i < argc; ++i) {
+                for (int i = 3; i < limit; ++i) {
                     const std::string_view flag(argv[i]);
                     if (flag == "--with-version" && !with_version && !expected) with_version = true;
-                    else if (flag == "--expect-version" && !with_version && !expected && i + 1 < argc &&
+                    else if (flag == "--expect-version" && !with_version && !expected && i + 1 < limit &&
                              *argv[i + 1] && !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                    else if (flag == "--graph-memory-mib" && !workspace && i + 1 < argc) {
+                    else if (flag == "--graph-memory-mib" && !workspace && i + 1 < limit) {
                         constexpr auto mib = std::size_t{1024 * 1024};
                         workspace = mib * number_option(argv[++i], std::numeric_limits<std::size_t>::max() / mib,
                                                        "expected a positive --graph-memory-mib value");
                     } else throw std::invalid_argument("invalid or duplicate dataset-info option");
                 }
-                const auto report = triplebit::DatasetStore::info_versioned(argv[2], expected, workspace);
+                triplebit::DatasetStore::VersionedInfo report;
+                with_deadline(timeout, [&](std::stop_token stop) {
+                    report = triplebit::DatasetStore::info_versioned(argv[2], expected, workspace, stop);
+                }, "dataset info timed out");
                 std::cout << "{\"scope\":\"dataset\",\"version\":";
                 json_string(std::cout, report.version);
                 std::cout << ",\"graphs\":[";
@@ -2610,16 +2619,20 @@ int main(int argc, char** argv) {
                 }
                 std::cout << "]}\n";
             } else {
-                auto scope_argc = argc;
+                auto scope_argc = limit;
                 std::size_t workspace = 0;
-                if (argc >= 7 && std::string_view(argv[argc - 2]) == "--graph-memory-mib") {
+                if (scope_argc >= 7 && std::string_view(argv[scope_argc - 2]) == "--graph-memory-mib") {
                     constexpr auto mib = std::size_t{1024 * 1024};
-                    workspace = mib * number_option(argv[argc - 1], std::numeric_limits<std::size_t>::max() / mib,
+                    workspace = mib * number_option(argv[scope_argc - 1], std::numeric_limits<std::size_t>::max() / mib,
                                                    "expected a positive --graph-memory-mib value");
                     scope_argc -= 2;
                 }
                 const auto [name, expected] = graph_maintenance_scope(scope_argc, argv);
-                const auto [version, graph] = triplebit::DatasetStore::info_graph(argv[2], name, expected, workspace);
+                triplebit::DatasetStore::ScopedGraphInfo report;
+                with_deadline(timeout, [&](std::stop_token stop) {
+                    report = triplebit::DatasetStore::info_graph(argv[2], name, expected, workspace, stop);
+                }, "dataset info timed out");
+                const auto& [version, graph] = report;
                 std::ostringstream result;
                 result << "{\"scope\":\"single_graph\",\"version\":";
                 json_string(result, version);

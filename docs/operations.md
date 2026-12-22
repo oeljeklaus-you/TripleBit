@@ -896,7 +896,18 @@ to any graph invalidate an older token (exit 4 before opening the graph);
 an unknown graph or read failure exits 1. Neither error emits a JSON
 result. The read can use memory proportional to the selected graph.
 It does not verify every graph, refresh statistics, or modify data.
-Without `--graph`, `dataset-info` still prints the original dataset TSV.
+Without `--graph` and any other flags, `dataset-info` still prints the
+original dataset TSV. With flags it emits a versioned JSON report. Use a
+positive trailing `--timeout-ms N` for either scope, including when using
+`--graph-memory-mib N`; the deadline covers reader admission, catalog
+validation, loading and replay of the selected graphs. A cancellation exits 1
+without partial counts or modifications. Counts do not rebuild query posting
+indexes or read advisory planner statistics.
+
+```sh
+bin/triplebit dataset-info data/managed --expect-version "$version" --timeout-ms 30000
+bin/triplebit dataset-info data/managed --graph '<urn:orders>' --graph-memory-mib 8 --timeout-ms 10000
+```
 
 Preflight verification requires a managed backup, not a live catalog. It
 validates the backup catalog and each referenced snapshot and index, including

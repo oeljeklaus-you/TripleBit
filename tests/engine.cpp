@@ -6653,7 +6653,35 @@ void managed_read_cancels_inside_one_wal_batch() {
                     "WAL replay checks cancellation before a subsequent payload buffer");
         }
         cancellation = nullptr;
+        for (const bool scoped : {false, true}) {
+            std::stop_source count_stop;
+            cancellation = &count_stop;
+            refills = 0;
+            try {
+                if (scoped) (void)DatasetStore::info_graph(path, "<urn:hot>", {}, workspace, count_stop.get_token());
+                else (void)DatasetStore::info_versioned(path, {}, workspace, count_stop.get_token());
+                require(false, "cancelled count must not return a partial receipt");
+            } catch (const std::runtime_error& error) {
+                require(refills == 2 && std::string_view(error.what()) == "query cancelled",
+                        "count replay cancels inside WAL payload under either scope");
+            }
+            cancellation = nullptr;
+        }
     }
+    const auto version = DatasetStore::committed_version(path);
+    for (const std::size_t workspace : {std::size_t{0}, std::size_t{1024 * 1024}}) {
+        const auto scoped = DatasetStore::info_graph(path, "<urn:hot>", version, workspace, {});
+        const auto whole = DatasetStore::info_versioned(path, version, workspace, {});
+        require(scoped.version == version && scoped.graph.triples == 1500 && scoped.graph.wal_segments == 1 &&
+                whole.version == version && whole.graphs.size() == 2 && whole.graphs[1].triples == 1500,
+                "count retry gives exact committed version and triples");
+    }
+    std::stop_source stopped;
+    stopped.request_stop();
+    require_error([&] { (void)DatasetStore::info_graph(path, "<urn:hot>", version, 0, stopped.get_token()); },
+                  "already cancelled scoped count is refused");
+    require_error([&] { (void)DatasetStore::info_versioned(path, version, 0, stopped.get_token()); },
+                  "already cancelled whole count is refused");
     require(read(path / "HEAD") == before && DatasetStore::open_graph(path, "<urn:hot>").ask(ask),
             "cancelled WAL replay leaves durable changes and subsequent reads intact");
 }
