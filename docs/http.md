@@ -126,7 +126,11 @@ in a separate bounded worker with the remaining request deadline. It caps
 parser triple-add work at 131,072, accumulated term bytes at 8 MiB and
 normalized update bytes at 1 MiB. Expansion or timeout returns an error
 before native mutation, without parser diagnostics or partial replacement.
-N-Triples retains the existing native normalizer.
+N-Triples retains the existing native normalizer. The corresponding
+RDF/XML and JSON-LD GET/HEAD encoding also runs in a separate process,
+using only the already version-pinned native serialization and the
+remaining request deadline. It stops output above 16 MiB; encoding
+timeouts and oversized representations return errors rather than partial RDF.
 
 Python clients can call `client.get_graph()` for the default graph or
 `client.get_graph("urn:catalog")` for one registered name, as N-Triples.

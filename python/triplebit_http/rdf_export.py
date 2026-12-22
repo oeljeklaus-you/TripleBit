@@ -12,7 +12,25 @@ from .rdf_import import _check_xml, parse_document
 GRAPH_SYNTAX = {"application/rdf+xml": "xml", "application/ld+json": "json-ld"}
 
 
-def encode_graph(triples, syntax):
+class GraphOutputTooLarge(ValueError):
+    pass
+
+
+class _BoundedOutput(BytesIO):
+    def __init__(self, maximum, *, xml=False):
+        super().__init__()
+        self.maximum = maximum
+        self.xml = xml
+
+    def write(self, value):
+        if self.xml:
+            value = value.replace(b"\r", b"&#13;")
+        if len(value) > self.maximum - self.tell():
+            raise GraphOutputTooLarge
+        return super().write(value)
+
+
+def encode_graph(triples, syntax, *, max_bytes=None):
     import rdflib
 
     # The adapter does not normalize lexical forms of typed literals.
@@ -37,11 +55,22 @@ def encode_graph(triples, syntax):
                 values.append(value)
             else:
                 values.append({"@id": identifier(obj)})
-        return json.dumps(list(nodes.values()), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if max_bytes is None:
+            return json.dumps(list(nodes.values()), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        output = _BoundedOutput(max_bytes)
+        encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+        for chunk in encoder.iterencode(list(nodes.values())):
+            output.write(chunk.encode("utf-8"))
+        return output.getvalue()
     if syntax == "xml":
         # XML normalizes literal carriage returns unless escaped. The
         # serializer only uses LF for markup line endings.
-        document = graph.serialize(format=syntax, encoding="utf-8").replace(b"\r", b"&#13;")
+        if max_bytes is None:
+            document = graph.serialize(format=syntax, encoding="utf-8").replace(b"\r", b"&#13;")
+        else:
+            output = _BoundedOutput(max_bytes, xml=True)
+            graph.serialize(destination=output, format=syntax, encoding="utf-8")
+            document = output.getvalue()
         _check_xml(document.decode("utf-8"))
         return document
     raise ValueError("unsupported graph output syntax")

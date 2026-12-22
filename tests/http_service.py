@@ -3367,6 +3367,80 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def optional_graph_encoding_is_bounded(binary, directory):
+    from importlib.util import find_spec
+    if find_spec("rdflib") is None:
+        return
+    from rdflib import Graph
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+    dataset = directory / "bounded-graph-output"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=(
+        "INSERT DATA { GRAPH <urn:representation> { <urn:s> <urn:p> \"old\" } }"), text=True, check=True)
+    route = "/v1/data?graph=urn%3Arepresentation"
+
+    def get(url, accept, method="GET", extra=None):
+        headers = {"Accept": accept}
+        headers.update(extra or {})
+        req = Request(url + route, method=method, headers=headers)
+        try:
+            response = urlopen(req, timeout=30)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, dict(response.headers), response.read()
+
+    before = (dataset / "HEAD").read_bytes()
+    with serving(binary, dataset, False, dataset=True) as url:
+        version = json.loads(subprocess.check_output([binary, "dataset-list", dataset, "--json"]))["version"]
+        pin = {"X-TripleBit-Expect-Version": version}
+        expected = Graph().parse(data='<urn:s> <urn:p> "old" .', format="nt")
+        from rdflib.compare import isomorphic
+        for accept, syntax in (("application/rdf+xml", "xml"), ("application/ld+json", "json-ld")):
+            status, headers, body = get(url, accept, extra=pin)
+            assert status == 200 and headers["X-TripleBit-Dataset-Version"] == version
+            assert isomorphic(Graph().parse(data=body, format=syntax), expected)
+            status, head_headers, no_body = get(url, accept, "HEAD", extra=pin)
+            assert status == 200 and not no_body and int(head_headers["Content-Length"]) == len(body)
+
+        run = subprocess.run
+        observed = []
+        def slow(args, **kwargs):
+            if len(args) > 3 and isinstance(args[3], str) and "triplebit_http.graph_encoding import main" in args[3]:
+                observed.append(kwargs["timeout"])
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return run(args, **kwargs)
+        with patch("subprocess.run", side_effect=slow):
+            status, _, raw = get(url, "application/rdf+xml", extra=pin)
+        assert status == 504 and json.loads(raw)["code"] == "timeout" and len(observed) == 1 and observed[0] > 0
+        assert (dataset / "HEAD").read_bytes() == before
+        assert Client(url).get_graph("urn:representation") == '<urn:s> <urn:p> "old" .\n'
+
+    # RDF/XML escaping can make a valid native result exceed the
+    # representation cap; refuse it without returning partial RDF.
+    # Avoid one enormous RDF term (which would primarily exercise native
+    # lexical handling instead of the optional representation encoder).
+    long_literal = "&" * 4096
+    expanded = "".join(f'<urn:big:{i}> <urn:p> "{long_literal}" .\n' for i in range(900))
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=(
+        'INSERT DATA { GRAPH <urn:representation> { ' + expanded + ' } }'),
+        text=True, check=True)
+    subprocess.run([binary, "dataset-checkpoint", dataset], check=True, capture_output=True)
+    post = (dataset / "HEAD").read_bytes()
+    def roomy(*args, **options):
+        options["memory_mib"] = 64
+        return Endpoint(*args, **options)
+    with serving(binary, dataset, False, endpoint=roomy, dataset=True) as url:
+        status, _, raw = get(url, "application/rdf+xml")
+        assert status == 413 and json.loads(raw)["code"] == "result_too_large", (status, raw[:300])
+        status, _, raw = get(url, "application/n-triples")
+        assert status == 200 and len(raw.splitlines()) == 901
+        assert ('<urn:big:0> <urn:p> "' + long_literal + '" .').encode() in raw
+    assert (dataset / "HEAD").read_bytes() == post
+    print("Optional Graph Store representations share the pinned deadline and output cap; timeout and oversized XML emit no partial RDF")
+
+
 def single_graph_optional_parser_is_bounded(binary, directory):
     from importlib.util import find_spec
     from triplebit_http import Client
@@ -6556,6 +6630,7 @@ if __name__ == "__main__":
         graph_store(args.binary.resolve(), Path(temp))
         direct_graph_store(args.binary.resolve(), Path(temp))
         single_graph_optional_parser_is_bounded(args.binary.resolve(), Path(temp))
+        optional_graph_encoding_is_bounded(args.binary.resolve(), Path(temp))
         native_workspace_refusal_is_not_corruption(args.binary.resolve(), Path(temp))
         slow_request_headers_release_connection_slots(args.binary.resolve(), Path(temp))
         slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))

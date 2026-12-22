@@ -27,7 +27,7 @@ from .wal_maintenance import WalMaintenance, validate_wal_maintenance
 from .memory_explorer import MemoryExplorer
 from . import multipart_graph
 from .direct_graph import DIRECT_GRAPH_PREFIX, valid_direct_path
-from .rdf_export import GRAPH_SYNTAX, encode_graph
+from .rdf_export import GRAPH_SYNTAX
 from .results import CSV, JSON_RESULTS, XML_RESULTS, UnrepresentableXml, encode_bindings, encode_csv, encode_xml, preferred_type
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -1617,12 +1617,30 @@ class Handler(BaseHTTPRequestHandler):
         if media is None:
             raise Problem(406, "not_acceptable", "no acceptable RDF graph format")
         if media in GRAPH_SYNTAX:
+            # The native query already captured a single catalog version.
+            # Convert only its bounded serialized RDF, in a disk-independent
+            # process, within the same request deadline.
+            remaining = started + self.server.timeout_ms / 1000 - time.monotonic()
+            if remaining <= 0:
+                raise Problem(504, "timeout", "RDF graph encoding exceeded its time budget")
+            command = [sys.executable, "-I", "-c",
+                       "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                       "from triplebit_http.graph_encoding import main; raise SystemExit(main())",
+                       str(Path(__file__).resolve().parents[1]), GRAPH_SYNTAX[media]]
             try:
-                body = encode_graph(body, GRAPH_SYNTAX[media])
-            except (ImportError, ValueError):
-                raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format") from None
-            if len(body) > 16 * 1024 * 1024:
+                worker = subprocess.run(command, input=body, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, timeout=remaining)
+            except subprocess.TimeoutExpired:
+                raise Problem(504, "timeout", "RDF graph encoding exceeded its time budget") from None
+            except OSError:
+                raise Problem(503, "graph_unavailable", "RDF graph encoder is unavailable") from None
+            if worker.returncode in (2, 5):
+                raise Problem(406, "not_acceptable", "graph cannot be encoded in the requested RDF format")
+            if worker.returncode == 4 or len(worker.stdout) > GRAPH_STORE_MAX_BYTES:
                 raise Problem(413, "result_too_large", "result exceeds 16 MiB")
+            if worker.returncode or not worker.stdout:
+                raise Problem(503, "graph_unavailable", "RDF graph encoder is unavailable")
+            body = worker.stdout
         self.reply(200, media + "; charset=utf-8", len(body), no_store=version is not None,
                    graph_version=version)
         if not head_only:
