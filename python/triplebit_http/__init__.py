@@ -1,6 +1,6 @@
 """TripleBit v1 HTTP client. Requires Python 3.10 or newer."""
 from .client import (ActiveQuery, CheckpointCandidate, CheckpointPlan, Client, DatasetReadiness,
-                     GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphWalEntry, GraphWalPage, RecordedWriteConflict, ServiceError, Table,
+                     GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphReadiness, GraphWalEntry, GraphWalPage, RecordedWriteConflict, ServiceError, Table,
                      WriteOutcomeUnknown, WriteReceipt, WriteReceiptUsage)
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
@@ -10,7 +10,7 @@ from .shortest_path import ShortestPathEdge, ShortestPathResult
 __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "EvidenceEdge", "EvidenceHit", "EvidencePath",
-    "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphWalEntry", "GraphWalPage",
+    "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
     "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

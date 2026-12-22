@@ -718,6 +718,31 @@ min_wal_segments=64)` and returns a typed, immutable plan. The Java
 SDK exposes the same preview through
 `client.checkpointPlan(CheckpointPlan.Mode.WAL, 64, null, null)`.
 
+## Operator selected-graph health
+
+Authenticated managed services expose a bodyless
+`GET /v1/maintenance/health?graph=DEFAULT` to the operator role. Select a
+named graph with a URL-encoded raw IRI. An optional `version` pins the
+reviewed catalog; a stale version returns HTTP 409 with `stale_dataset`.
+
+Success is HTTP 200 with `status: "ready"`, `check: "metadata"`,
+`scope: "single_graph"`, the selected raw `graph` (null for default),
+`version`, and `wal_segments`. It checks that graph's referenced file
+identity, index layout, and WAL headers, without opening other graphs or
+replaying WAL. A missing/unavailable selected graph returns HTTP 503
+`status: "not_ready"` with the same scope and graph, and reason
+`metadata_unavailable`; it carries no successful version or count.
+Probe timeout, busy, and failure are separate 503 reasons. The probe
+shares the existing single readiness slot and two-second native deadline.
+Whole-dataset readiness remains independent; a healthy selected graph
+does not imply a healthy catalog or prove full RDF integrity.
+
+The route is disabled for anonymous, graph-scoped, or fixed-catalog
+query services. It does not mutate data or run maintenance. The Python
+SDK uses `operator.graph_health("urn:catalog", version=reviewed_version)`
+and returns an immutable `GraphReadiness` result; authorization and stale
+version errors are not interpreted as not-ready graph data.
+
 ## Operator WAL inventory
 
 Authenticated managed endpoints expose a bodyless

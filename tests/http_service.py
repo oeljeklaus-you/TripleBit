@@ -2251,6 +2251,113 @@ def managed_wal_inventory_http(binary, directory):
     print("Operator WAL inventory preserves graph sizes, versioned paging and access boundaries")
 
 
+def managed_graph_health_http(binary, directory):
+    from triplebit_http import Client, GraphReadiness
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    base = directory / "graph-health-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    iri = "https://example.test/health%2F+&name#北京"
+    subprocess.run([binary, "dataset-update", base, "-"], input=f"CREATE GRAPH <{iri}>".encode(), check=True)
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=f"INSERT DATA {{ GRAPH <{iri}> {{ <urn:a> <urn:p> <urn:o> }} }}".encode(), check=True)
+    named_wal, = base.glob("delta-*.txn")
+    subprocess.run([binary, "dataset-update", base, "-"], input=b"INSERT DATA { <urn:def> <urn:p> <urn:o> }", check=True)
+    default_wal, = set(base.glob("delta-*.txn")) - {named_wal}
+    version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor", "scoped")}
+    config = directory / "graph-health-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(tokens[role].encode()).hexdigest()}
+        for role in ("operator", "read", "write", "receipt_monitor")]}))
+    config.chmod(0o600)
+    route = "/v1/maintenance/health"
+    target = route + "?" + urlencode({"graph": iri, "version": version})
+
+    def request(url, path=target, role="operator", method="GET", body=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=6)
+        try:
+            c.request(method, path, body, {} if role is None else {"Authorization": "Bearer " + tokens[role]})
+            r = c.getresponse()
+            return r.status, r.getheader("Cache-Control"), json.loads(r.read())
+        finally:
+            c.close()
+
+    with serving(binary, base, False, dataset=True) as url:
+        assert request(url, role=None)[0] == 404
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config))
+    with serving(binary, base, False, **opts) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[0] == 400
+        for query in ("", "graph=relative", "graph=DEFAULT&graph=DEFAULT", "graph=DEFAULT&version=bad",
+                      "graph=DEFAULT&unknown=1", "graph=urn%3Abad%ZZ"):
+            assert request(url, route + "?" + query)[0] == 400, query
+        expected = json.loads(subprocess.check_output(
+            [binary, "dataset-health", base, "--graph", "<" + iri + ">", "--expect-version", version]))
+        assert request(url) == (200, "no-store", expected)
+        client = Client(url, token=tokens["operator"])
+        assert client.graph_health(iri, version=version) == GraphReadiness(iri, True, version=version, wal_segments=1)
+        assert client.graph_health() == GraphReadiness(None, True, version=version, wal_segments=1)
+        assert client.graph_health("urn:missing") == GraphReadiness("urn:missing", False, reason="metadata_unavailable")
+        expect_error(lambda: Client(url, token=tokens["read"]).graph_health(), 403, "forbidden")
+        expect_error(lambda: client.graph_health(iri, version=stale), 409, "stale_dataset")
+        # Failure in another graph must not affect the requested graph or
+        # be mistaken for whole-dataset readiness.
+        held = default_wal.with_suffix(".held")
+        default_wal.rename(held)
+        try:
+            assert client.graph_health(iri, version=version).ready
+            assert client.graph_health() == GraphReadiness(None, False, reason="metadata_unavailable")
+            assert request(url, "/v1/ready")[0] == 503
+            expect_error(lambda: client.graph_health(iri, version=stale), 409, "stale_dataset")
+        finally:
+            held.rename(default_wal)
+        held = named_wal.with_suffix(".held")
+        named_wal.rename(held)
+        try:
+            assert client.graph_health(iri) == GraphReadiness(iri, False, reason="metadata_unavailable")
+            assert client.graph_health().ready
+        finally:
+            held.rename(named_wal)
+        # Lock the metadata reader gate to exercise the scoped probe budget.
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert client.graph_health(iri) == GraphReadiness(iri, False, reason="probe_timeout")
+        for malformed in ({**expected, "graph": None}, {**expected, "version": "1-1"},
+                          {**expected, "wal_segments": True}, {**expected, "reason": "probe_failed"}):
+            with patch.object(client, "_request", return_value=(200, "application/json", json.dumps(malformed))):
+                expect_error(lambda: client.graph_health(iri, version=version), 200, "response_format")
+        with patch.object(client, "_request", return_value=(503, "application/json",
+                json.dumps({**expected, "status": "not_ready", "reason": "metadata_unavailable"}))):
+            expect_error(lambda: client.graph_health(iri), 503, "response_format")
+        assert request(url) == (200, "no-store", expected)
+    # Scoped and fixed-catalog credentials must not bypass their own boundary.
+    scoped = directory / "graph-health-scoped.json"
+    scoped.write_text(json.dumps({"version": 3, "tokens": [{
+        "role": "read", "principal_id": "scoped", "graph_iri": iri,
+        "sha256": hashlib.sha256(tokens["scoped"].encode()).hexdigest()}]}))
+    scoped.chmod(0o600)
+    with serving(binary, base, False, dataset=True, auth_policy=AuthPolicy.load(scoped)) as url:
+        assert request(url, role="scoped")[0] == 403
+    with serving(binary, base, False, **opts, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        assert request(url)[0] == 404
+    # Simulate an occupied global readiness gate; no waiting or second probe.
+    def busy_endpoint(*args, **kwargs):
+        endpoint = Endpoint(*args, **kwargs)
+        endpoint._readiness_lock.acquire()
+        return endpoint
+    with serving(binary, base, False, endpoint=busy_endpoint, **opts) as url:
+        assert Client(url, token=tokens["operator"]).graph_health(iri) == GraphReadiness(iri, False, reason="probe_busy")
+    assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+    print("Operator selected-graph health is versioned, independent, bounded and read-only")
+
+
 def fixed_catalog_readiness(binary, directory):
     from triplebit_http import Client, DatasetReadiness
     from triplebit_http.auth import AuthPolicy
@@ -6063,6 +6170,7 @@ if __name__ == "__main__":
         sdk_evidence_response_bound()
         managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
         managed_wal_inventory_http(args.binary.resolve(), Path(temp))
+        managed_graph_health_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

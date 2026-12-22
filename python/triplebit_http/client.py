@@ -216,6 +216,16 @@ class GraphCatalogPage:
 
 
 @dataclass(frozen=True)
+class GraphReadiness:
+    """A metadata-only probe of one graph, not full-dataset or RDF integrity."""
+    graph: str | None
+    ready: bool
+    reason: str | None = None
+    version: str | None = None
+    wal_segments: int | None = None
+
+
+@dataclass(frozen=True)
 class GraphWalEntry:
     """Committed graph WAL inventory; None denotes the default graph."""
     graph: str | None
@@ -535,6 +545,57 @@ class Client:
                                         direction=direction, max_hops=max_hops, max_edges=max_edges)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
+
+    def graph_health(self, graph: str = "DEFAULT", *, version: str | None = None) -> GraphReadiness:
+        """Probe one graph with an operator credential; pin an optional version.
+
+        A stale version raises ServiceError(409, "stale_dataset", ...).
+        Not-ready metadata results never carry a successful version or count.
+        """
+        if self._token is None:
+            raise ValueError("graph health requires an operator credential")
+        if graph != "DEFAULT" and not valid_export_graph_iri(graph):
+            raise ValueError("expected DEFAULT or a named graph IRI")
+        if version is not None and (not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version)):
+            raise ValueError("invalid dataset version")
+        params = {"graph": graph}
+        if version is not None:
+            params["version"] = version
+        url = self.endpoint.removesuffix("/sparql") + "/maintenance/health?" + urlencode(params)
+        name = None if graph == "DEFAULT" else graph
+        def unique_fields(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError("duplicate graph readiness field")
+                obj[key] = value
+            return obj
+
+        status = 0
+        try:
+            status, media, content = self._request(Request(url, method="GET", headers={"Accept": "application/json"}),
+                maximum=_READINESS_MAX_BYTES, response_kind="graph readiness", readiness_probe=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            data = json.loads(content, object_pairs_hook=unique_fields)
+            if (not isinstance(data, dict) or data.get("scope") != "single_graph" or data.get("check") != "metadata"
+                    or "graph" not in data or data["graph"] != name):
+                raise ValueError("unexpected graph health scope")
+            if status == 200:
+                actual, count = data.get("version"), data.get("wal_segments")
+                if (set(data) != {"status", "scope", "check", "graph", "version", "wal_segments"}
+                        or data["status"] != "ready" or not isinstance(actual, str) or not _CATALOG_VERSION.fullmatch(actual)
+                        or version is not None and actual != version or type(count) is not int or not 0 <= count < 2**64):
+                    raise ValueError("invalid graph readiness")
+                return GraphReadiness(name, True, version=actual, wal_segments=count)
+            reason = data.get("reason")
+            if (status != 503 or set(data) != {"status", "scope", "check", "graph", "reason"}
+                    or data["status"] != "not_ready"
+                    or reason not in {"metadata_unavailable", "probe_timeout", "probe_busy", "probe_failed"}):
+                raise ValueError("invalid graph not-ready metadata")
+            return GraphReadiness(name, False, reason=reason)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
+            raise ServiceError(status, "response_format", "invalid graph readiness response") from cause
 
     def wal_inventory(self, *, limit: int = 50,
                       cursor: GraphCatalogCursor | None = None) -> GraphWalPage:

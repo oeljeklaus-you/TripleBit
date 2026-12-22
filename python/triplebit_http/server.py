@@ -171,6 +171,7 @@ def scoped_protocol_frame(selectors, body):
 GRAPH_CATALOG_ROUTE = "/v1/graphs"
 CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
+GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -213,6 +214,29 @@ def graph_catalog_args(query):
     if version is not None:
         args.extend(("--expect-version", version))
     return args
+
+
+def graph_health_args(query):
+    def invalid():
+        raise Problem(400, "graph_health_parameters", "expected a graph and optional catalog version")
+
+    try:
+        if len(query) > 8192 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True,
+                          errors="strict", max_num_fields=2)
+    except ValueError:
+        invalid()
+    options = dict(pairs)
+    if (len(options) != len(pairs) or options.keys() - {"graph", "version"}
+            or "graph" not in options or not all(options.values())):
+        invalid()
+    graph, version = options["graph"], options.get("version")
+    if graph != "DEFAULT" and not valid_export_graph_iri(graph):
+        invalid()
+    if version is not None and not _VERSION.fullmatch(version):
+        invalid()
+    return graph, version
 
 
 def checkpoint_plan_args(query):
@@ -709,6 +733,49 @@ class Endpoint(HTTPServer):
                     return unavailable("probe_failed")
                 counts["version"] = self.fixed_catalog_version
             return 200, {"status": "ready", "check": "metadata", **counts}
+        finally:
+            self._readiness_lock.release()
+
+    def graph_health(self, graph, expected):
+        name = None if graph == "DEFAULT" else graph
+        context = {"check": "metadata", "scope": "single_graph", "graph": name}
+
+        def unavailable(reason):
+            return 503, {"status": "not_ready", **context, "reason": reason}
+
+        # Share a single probe slot with ordinary readiness. No graph replay,
+        # query worker, writer lock, or unbounded sequence of probes.
+        if not self._readiness_lock.acquire(blocking=False):
+            return unavailable("probe_busy")
+        try:
+            args = [self.binary, "dataset-health", self.snapshot, "--graph",
+                    "DEFAULT" if name is None else "<" + name + ">"]
+            if expected is not None:
+                args.extend(("--expect-version", expected))
+            try:
+                probe = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                                       timeout=READINESS_TIMEOUT_SECONDS)
+                if expected is not None and probe.returncode == 4 and not probe.stdout.strip():
+                    raise Problem(409, "stale_dataset", "dataset changed; refresh the graph health probe")
+                if len(probe.stdout) > 8192:
+                    return unavailable("probe_failed")
+                result = json.loads(probe.stdout)
+            except subprocess.TimeoutExpired:
+                return unavailable("probe_timeout")
+            except (OSError, ValueError):
+                return unavailable("probe_failed")
+            if not isinstance(result, dict) or any(k not in result or result[k] != v for k, v in context.items()):
+                return unavailable("probe_failed")
+            if probe.returncode == 1 and result == {"status": "not_ready", **context}:
+                return unavailable("metadata_unavailable")
+            version, count = result.get("version"), result.get("wal_segments")
+            if (probe.returncode != 0 or result.get("status") != "ready"
+                    or result.keys() != {"status", "check", "scope", "graph", "version", "wal_segments"}
+                    or not isinstance(version, str) or not _VERSION.fullmatch(version)
+                    or expected is not None and version != expected
+                    or type(count) is not int or not 0 <= count < 2**64):
+                return unavailable("probe_failed")
+            return 200, {"status": "ready", **context, "version": version, "wal_segments": count}
         finally:
             self._readiness_lock.release()
 
@@ -1230,7 +1297,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1255,7 +1322,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] == WAL_INVENTORY_ROUTE))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -1696,6 +1763,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def maintenance_get(self, parsed):
         wal = parsed.path == WAL_INVENTORY_ROUTE
+        health = parsed.path == GRAPH_HEALTH_ROUTE
         started, status, admitted = time.monotonic(), 500, False
         try:
             self.check_origin()
@@ -1706,9 +1774,18 @@ class Handler(BaseHTTPRequestHandler):
             if (self.headers.get_all("Content-Length") not in (None, ["0"])
                     or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
                 self.close_connection = True
-                raise Problem(400, "graph_catalog_parameters" if wal else "checkpoint_plan_parameters",
+                raise Problem(400, "graph_health_parameters" if health else
+                              "graph_catalog_parameters" if wal else "checkpoint_plan_parameters",
+                              "expected a bodyless graph health GET" if health else
                               "expected a bodyless WAL inventory GET" if wal else
                               "expected a bodyless checkpoint preview GET")
+            if health:
+                graph, version = graph_health_args(parsed.query)
+                status, result = self.server.graph_health(graph, version)
+                output = json.dumps(result, separators=(",", ":")).encode("utf-8")
+                self.reply(status, "application/json", len(output), no_store=True)
+                self.wfile.write(output)
+                return
             args = ([*graph_catalog_args(parsed.query), "--with-wal-bytes"] if wal
                     else checkpoint_plan_args(parsed.query))
             admitted = self.server.admission.acquire(blocking=False)
@@ -1781,7 +1858,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
             return
-        if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE):
+        if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE):
             self.maintenance_get(parsed)
             return
         if parsed.path == GRAPH_CATALOG_ROUTE or parsed.path in EXPLORATION_ROUTES:
