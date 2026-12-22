@@ -687,8 +687,7 @@ def analyze_one_graph(binary, root):
         call(*args, *invalid, code=1)
     assert files() == before_yield
     disk_flags = ("--yield-to-writes", "--memory-mib", "1")
-    refused = call(*args, *disk_flags, code=1)
-    assert "no live WAL" in refused.stderr
+    assert json.loads(call(*args, *disk_flags).stdout) == report(second, iri, 2)
     assert files() == before_yield
     for invalid in (("--memory-mib", "1"), ("--yield-to-writes", "--memory-mib", "0"),
                     ("--yield-to-writes", "--memory-mib", "bad"),
@@ -735,6 +734,43 @@ def analyze_one_graph(binary, root):
     call(*args, "--expect-version", second, *disk_flags, code=4)
     assert files() == baseline
     assert call("dataset-query", "-", sparql=query).stdout.endswith("<urn:t>\t<urn:o>\n")
+    # Exercise both spilling change orders and both sorts of net-zero tags,
+    # plus complete predicate deletion, new predicates and a new blank node.
+    removed = " ".join(f"<urn:run:{i}> <urn:p> <urn:mode:{i % 2}> ." for i in range(100))
+    restored = " ".join(f"<urn:run:{i}> <urn:p> <urn:mode:{i % 2}> ." for i in range(10))
+    added = " ".join(f"<urn:add:{i}> <urn:added> <urn:shared:{i % 3}> ." for i in range(200))
+    call("dataset-update", "-", sparql=f"""DELETE DATA {{ GRAPH {named} {{
+        {removed} <urn:z> <urn:new> <urn:o> }} }}""")
+    call("dataset-update", "-", sparql=f"""INSERT DATA {{ GRAPH {named} {{
+        {restored} {added} _:wal <urn:wal-blank> <urn:o> .
+        <urn:cancel> <urn:cancel-p> <urn:o> }} GRAPH <urn:empty> {{ <urn:temp> <urn:p> <urn:o> }} }}""")
+    call("dataset-update", "-", sparql=f"""DELETE DATA {{ GRAPH {named} {{
+        <urn:cancel> <urn:cancel-p> <urn:o> }} GRAPH <urn:empty> {{ <urn:temp> <urn:p> <urn:o> }} }}""")
+    live = version()
+    assert live != compacted
+    assert json.loads(call(*args, "--expect-version", live).stdout) == report(live, iri, 260)
+    assert json.loads(call("dataset-analyze", "--graph", "<urn:empty>").stdout) == report(live, "urn:empty", 0)
+    live_files = files()
+    assert json.loads(call(*args, "--expect-version", live, *disk_flags).stdout) == report(live, iri, 260)
+    assert json.loads(call("dataset-analyze", "--graph", "<urn:empty>", *disk_flags).stdout) == report(live, "urn:empty", 0)
+    assert files() == live_files
+    # Unrelated missing data remains irrelevant even with a live overlay.
+    held = empty_base.with_suffix(".held")
+    empty_base.rename(held)
+    try:
+        assert json.loads(call(*args, *disk_flags).stdout) == report(live, iri, 260)
+    finally:
+        held.rename(empty_base)
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert "publication lock busy" in call(*args, *disk_flags, code=75).stderr
+        assert files() == live_files
+    finally:
+        os.close(fd)
+    call(*args, "--expect-version", compacted, *disk_flags, code=4)
+    assert files() == live_files
+    print("Live WAL disk statistics match eager bytes after spilled insert/delete, cancelled tags and predicate changes")
     print("Compacted disk statistics match eager sidecars byte-for-byte, including ties, blank nodes and empty graphs")
     print("Scoped statistics deadline covers writer and reader admission without sidecar changes")
     print("Single-graph analysis can defer a competing publication without replacing statistics")

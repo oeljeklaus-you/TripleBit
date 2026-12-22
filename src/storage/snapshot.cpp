@@ -955,6 +955,7 @@ struct Snapshot {
                                        std::stop_token stop = {});
     static std::size_t stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp,
                                         std::stop_token stop = {});
+    static std::size_t collect_disk_wal_statistics(const Graph& graph, ScratchFile& spool, std::stop_token stop);
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access, std::stop_token stop = {});
     static Graph read(Descriptor& fd, Access access, std::stop_token stop = {});
@@ -1184,15 +1185,187 @@ std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const
     return count;
 }
 
+std::size_t Snapshot::collect_disk_wal_statistics(const Graph& graph, ScratchFile& spool,
+                                                    std::stop_token stop) {
+    // The disk cursor appends WAL insertions after the sorted base. Build two
+    // private, spilling indexes of effective changes in base order. Probe the
+    // immutable base to remove cancelled delete/reinsert and insert/delete tags.
+    using Disk = Graph::Disk;
+    const auto& disk = *graph.disk_;
+    Graph base;
+    base.disk_ = graph.disk_;
+    base.triple_count_ = disk.triples;
+    Graph::Cursor probe;
+    WalChanges so, os;
+    auto remaining = graph.memory_budget_ - minimum_disk_budget;
+    const auto add = [&](WalChanges& order, const Triple& key, bool inserted) {
+        const auto bytes = order.insert_workspace();
+        if (bytes > remaining) throw std::runtime_error("disk statistics overlay ordering workspace exceeded");
+        remaining -= bytes;
+        if (order.set(key, inserted).has_value()) invalid("duplicate disk statistics overlay key");
+    };
+    auto changes = graph.disk_changes_.lower_bound({});
+    Triple triple{};
+    bool inserted = false;
+    while (changes.next(triple, inserted)) {
+        check_read_stop(stop);
+        probe.reset(base, triple);
+        Triple found{};
+        if (probe.next(found) == inserted) continue;
+        add(so, {triple[1], triple[0], triple[2]}, inserted);
+        add(os, {triple[1], triple[2], triple[0]}, inserted);
+    }
+    // Release the probe block before opening both streaming input lanes.
+    probe = Graph::Cursor{};
+    check_read_stop(stop);
+
+    struct Lane {
+        Graph::Cursor base;
+        WalChanges::Cursor changes;
+        std::optional<Triple> raw, change;
+        Triple previous_raw{}, previous_change{};
+        bool inserted = false, reversed = false;
+        std::uint64_t bucket = 0, bucket_rows = 0, base_rows = 0, operations = 0;
+    };
+    Lane subjects, objects;
+    subjects.base.reset(base, {}, false);
+    subjects.changes = so.lower_bound({});
+    objects.base.reset(base, {}, true);
+    objects.changes = os.lower_bound({});
+    objects.reversed = true;
+    const auto check_work = [&](Lane& lane) {
+        if (lane.operations++ % Graph::block_rows == 0) {
+            observe_recovery_stage(RecoveryStage::DatasetStatisticsCollectBlock);
+            check_read_stop(stop);
+        }
+    };
+    const auto next_base = [&](Lane& lane) {
+        check_work(lane);
+        Triple row{};
+        if (!lane.base.next(row)) {
+            if (lane.bucket_rows != 0 || lane.bucket != disk.count(Disk::Buckets) ||
+                lane.base_rows != disk.triples) invalid("disk statistics base row count mismatch");
+            lane.raw.reset();
+            return;
+        }
+        const Triple key = lane.reversed ? Triple{row[1], row[2], row[0]} : Triple{row[1], row[0], row[2]};
+        if (key <= lane.previous_raw || key[0] == 0 || key[1] == 0 || key[2] == 0)
+            invalid("disk statistics base order mismatch");
+        if (key[0] != lane.previous_raw[0]) {
+            if (lane.bucket_rows != 0 || lane.bucket == disk.count(Disk::Buckets))
+                invalid("disk statistics base bucket mismatch");
+            const auto desc = disk.record(Disk::Buckets, lane.bucket++);
+            if (desc[0] != key[0] || desc[1] == 0 || desc[1] > disk.triples - lane.base_rows)
+                invalid("disk statistics base bucket mismatch");
+            lane.bucket_rows = desc[1];
+        }
+        if (lane.bucket_rows == 0 || lane.base_rows == disk.triples)
+            invalid("disk statistics base bucket row count mismatch");
+        --lane.bucket_rows;
+        ++lane.base_rows;
+        lane.previous_raw = key;
+        lane.raw = key;
+    };
+    const auto next_change = [&](Lane& lane) {
+        check_work(lane);
+        Triple key{};
+        if (!lane.changes.next(key, lane.inserted)) {
+            lane.change.reset();
+            return;
+        }
+        if (key <= lane.previous_change) invalid("disk statistics overlay order mismatch");
+        lane.previous_change = key;
+        lane.change = key;
+    };
+    const auto next_row = [&](Lane& lane) -> std::optional<Triple> {
+        while (lane.raw || lane.change) {
+            if (!lane.change || (lane.raw && *lane.raw < *lane.change)) {
+                const auto result = lane.raw;
+                next_base(lane);
+                return result;
+            }
+            if (!lane.raw || *lane.change < *lane.raw) {
+                if (!lane.inserted) invalid("disk statistics deletion not found in base");
+                const auto result = lane.change;
+                next_change(lane);
+                return result;
+            }
+            if (lane.inserted) invalid("disk statistics insertion already present in base");
+            next_base(lane);
+            next_change(lane);
+        }
+        return std::nullopt;
+    };
+    for (auto* lane : {&subjects, &objects}) {
+        next_base(*lane);
+        next_change(*lane);
+    }
+    auto subject = next_row(subjects), object = next_row(objects);
+    const auto summarize = [&](Lane& lane, std::optional<Triple>& row, Id predicate) {
+        Graph::EndpointStats stats;
+        Pair previous{};
+        Id frequency = 0;
+        std::uint64_t count = 0;
+        while (row && (*row)[0] == predicate) {
+            const Pair pair{(*row)[1], (*row)[2]};
+            if (pair <= previous || pair.first == 0 || pair.second == 0)
+                invalid("disk statistics merged row order mismatch");
+            if (pair.first != previous.first) {
+                if (stats.distinct == std::numeric_limits<Id>::max()) invalid("disk statistics distinct count overflow");
+                ++stats.distinct;
+                frequency = 0;
+            }
+            if (frequency == std::numeric_limits<Id>::max()) invalid("disk statistics frequency overflow");
+            if (++frequency > stats.peak) {
+                stats.mode = pair.first;
+                stats.peak = frequency;
+            }
+            if (count == graph.size()) invalid("disk statistics row count overflow");
+            ++count;
+            previous = pair;
+            row = next_row(lane);
+        }
+        return std::pair{stats, count};
+    };
+    std::uint64_t rows = 0;
+    std::size_t predicates = 0;
+    // Spool fixed-size records privately to learn the exact live predicate
+    // count before writing the checksummed statistics header.
+    while (subject || object) {
+        check_read_stop(stop);
+        if (!subject || !object || (*subject)[0] != (*object)[0])
+            invalid("disk statistics directions disagree on predicate");
+        const auto predicate = (*subject)[0];
+        const auto [s, srows] = summarize(subjects, subject, predicate);
+        const auto [o, orows] = summarize(objects, object, predicate);
+        if (srows != orows || srows == 0 || srows > graph.size() - rows)
+            invalid("disk statistics directions disagree on row count");
+        if (predicates == std::numeric_limits<std::size_t>::max() ||
+            predicates >= static_cast<std::uint64_t>(std::numeric_limits<off_t>::max()) / sizeof(Graph::PredicateStats))
+            invalid("disk statistics predicate count overflow");
+        ++predicates;
+        rows += srows;
+        spool.append(Graph::PredicateStats{predicate, srows, s, o});
+    }
+    if (rows != graph.size()) invalid("disk statistics graph row count mismatch");
+    spool.rewind();
+    check_read_stop(stop);
+    return predicates;
+}
+
 std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp,
                                        std::stop_token stop) {
     // A compacted disk graph has two ordered base indexes. Stream their
     // endpoint runs together instead of materializing a per-predicate vector.
-    if (graph.on_disk() && (!journal.segments.empty() || graph.disk_changes_.size() != 0))
-        invalid("disk statistics require a compacted graph with no live WAL");
+    std::optional<ScratchFile> live;
+    std::uint64_t live_count = 0;
+    if (graph.on_disk() && (!journal.segments.empty() || graph.disk_changes_.size() != 0)) {
+        live.emplace();
+        live_count = collect_disk_wal_statistics(graph, *live, stop);
+    }
     const auto statistics = graph.on_disk() ? std::vector<Graph::PredicateStats>{} :
                                              graph.collect_statistics(stop);
-    const auto count = graph.on_disk() ? graph.disk_->count(Graph::Disk::Buckets) :
+    const auto count = live ? live_count : graph.on_disk() ? graph.disk_->count(Graph::Disk::Buckets) :
                                         static_cast<std::uint64_t>(statistics.size());
     if (count > std::numeric_limits<std::size_t>::max() || count > graph.size())
         invalid("invalid statistics predicate count");
@@ -1215,7 +1388,12 @@ std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journa
             out.number(end.peak);
         }
     };
-    if (graph.on_disk()) {
+    if (live) {
+        for (std::uint64_t i = 0; i < count; ++i) {
+            check_read_stop(stop);
+            write(live->next<Graph::PredicateStats>());
+        }
+    } else if (graph.on_disk()) {
         Graph::Cursor subjects, objects;
         subjects.reset(graph, {}, false);
         objects.reset(graph, {}, true);
@@ -5012,8 +5190,6 @@ std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yiel
     const auto found = head.graphs.find(detail::graph_name(graph));
     if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
     const auto& entry = found->second;
-    if (graph_workspace && !entry.segments.empty())
-        throw std::invalid_argument("disk statistics require a compacted graph with no live WAL");
     const auto base = detail::dataset_base(root, entry);
     auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
     const auto view = graph_workspace ? detail::Snapshot::open_disk(base, graph_workspace, journal, stop) :
