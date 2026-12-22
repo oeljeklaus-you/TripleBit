@@ -6488,6 +6488,7 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
         graph.segments.push_back(std::move(filename));
     }
     if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync dataset delta files");
+    detail::observe_recovery_stage(detail::RecoveryStage::DatasetWriteComponentsSynced);
     detail::publish_dataset_head(path, state->head, lock.parent_fd());
     if (probe) probe(ManagedWritePhase::Published, 0);
     return state->result;

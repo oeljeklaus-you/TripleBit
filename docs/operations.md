@@ -895,6 +895,29 @@ The API reports an operating-system ENOSPC as HTTP 507, code
 inspect recorded receipts and reconcile the exact write ID and body rather
 than infer a precommit outcome from a transport or storage error.
 
+The native transaction has a separate late-boundary recovery drill:
+
+```sh
+cmake --build build --target triplebit_late_enospc
+sh tests/run_late_enospc.sh build/triplebit_late_enospc
+```
+
+On a fresh, private 8 MiB tmpfs, the in-process test waits until two
+new graph WAL components and a paged receipt have been installed and
+synced, before the engine writes its replacement HEAD. It fills the
+volume to zero available pages and independently observes the real
+kernel ENOSPC. The engine must report ENOSPC, with the prior HEAD,
+catalog version, both old quads, and all 40 existing write receipts
+unchanged. The new receipt is absent. Freeing space and retrying the
+same request ID and digest commits exactly two additional quads sharing
+a blank node across the default and named graph. Repeating the request
+does not publish again, and a changed digest is rejected. Vacuum removes
+the failed attempt's unreachable components. Backup/restore is checked
+for the four exact quads and all 41 receipts. This case passed the
+isolated Linux run on 2026-12-22. It complements the before/after HEAD
+crash recovery tests; it does not establish rollback after every
+possible storage failure or loss of power. No external fault API is
+introduced.
 
 Local Linux requires user mount namespaces. The test also runs on
 GitHub-hosted Linux push builds: elevated privileges are used only to

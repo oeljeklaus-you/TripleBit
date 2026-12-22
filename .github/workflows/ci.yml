@@ -252,6 +252,9 @@ jobs:
       - name: Verify real filesystem ENOSPC recovery in an isolated volume
         if: runner.os == 'Linux' && github.event_name == 'push'
         run: sh tests/run_enospc.sh --github-hosted build/triplebit
+      - name: Verify late disk exhaustion after syncing transaction components
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: sh tests/run_late_enospc.sh --github-hosted build/triplebit_late_enospc
       - name: Verify installed HTTP ENOSPC and receipt recovery
         if: runner.os == 'Linux' && github.event_name == 'push'
         run: |
