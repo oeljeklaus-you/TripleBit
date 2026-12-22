@@ -25,6 +25,14 @@ are validated before a graph change is submitted. Invalid documents return
 HEAD returns GET's negotiated headers without a body. Each read resolves
 the graph name and exports only that graph from one catalog snapshot.
 A registered empty graph returns 200; a missing named graph returns 404.
+For explicit named-graph PUT or POST, HTTP 201 means the committing
+transaction created the graph; 204 means it already existed when the
+transaction began. DELETE returns 204 when it removed an existing graph
+and 404 for a missing graph (no mutation). These statuses no longer depend
+on a separate existence query. Concurrent external writers may cause
+409 (`conflict`, `write_outcome: not_committed`); the service never retries
+the mutation automatically. A lost acknowledgement still does not prove
+the outcome. The permanent default graph continues to return 204.
 A POST to exactly `/v1/data` (no query string) instead creates a new
 named graph and returns HTTP 201 with an absolute `urn:uuid:...`
 identifier in the `Location` header and an empty response body. Use
@@ -154,7 +162,7 @@ updates can be admitted. The total admission limit remains
 `--workers + --queue-size`. Additional raw or form-encoded updates receive
 HTTP 503 (`busy`) with `Retry-After: 1` before execution. Updates waiting for the writer
 worker cannot occupy read workers. This does not bypass global connection
-limits, request parsing, Graph Store preflight reads, or storage-level waits. Single-worker and read-only
+limits, request parsing, or storage-level waits. Single-worker and read-only
 configurations keep their original worker allocation.
 
 For larger managed datasets, start the service with `--dataset --dataset-disk-reads`
@@ -894,8 +902,8 @@ Two additional Prometheus histograms use only the fixed `operation` values
 Both count finished calls to the persistent native protocol worker, including
 worker errors. Rejections and cancellations before worker dispatch, metrics
 scrapes, and one-shot or graph-scoped subprocesses do not contribute. Graph
-Store operations routed through the same protocol worker may make multiple
-calls and are included. No request IDs, graph names, query text or credential
+Store mutations use one call to the persistent protocol worker after RDF
+normalization and are included. No request IDs, graph names, query text or credential
 names are labels. Metrics access and the loopback listener are unchanged.
 Use, for example, `histogram_quantile(0.95, sum by (le, operation)
 (rate(triplebit_protocol_worker_queue_seconds_bucket[5m])))` for p95 queue

@@ -2208,6 +2208,51 @@ bool vacuum_busy(const std::filesystem::path& root) {
     return false;
 }
 
+void managed_named_graph_store_status() {
+    using triplebit::DatasetStore;
+    using Mode = DatasetStore::Transaction::NamedGraphMutation;
+    const TempDirectory temp;
+    const auto root = temp.path / "dataset";
+    DatasetStore::create(root, triplebit::Dataset(triplebit::Store{}));
+    auto a = DatasetStore::begin(root), b = DatasetStore::begin(root);
+    std::istringstream first("CREATE SILENT GRAPH <urn:g>; INSERT DATA { GRAPH <urn:g> { <urn:a> <urn:p> <urn:o> } }");
+    std::istringstream second("CREATE SILENT GRAPH <urn:g>; INSERT DATA { GRAPH <urn:g> { <urn:b> <urn:p> <urn:o> } }");
+    require(!a.apply_named_graph_store("<urn:g>", Mode::Append, first) &&
+            !b.apply_named_graph_store("<urn:g>", Mode::Append, second),
+            "both initial transactions capture missing graph metadata");
+    a.commit();
+    const auto head = read(root / "HEAD");
+    require_error([&] { b.commit(); }, "competing named graph creation must conflict before publication");
+    require(read(root / "HEAD") == head &&
+            DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:g> { <urn:a> <urn:p> <urn:o> } }")) &&
+            !DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:g> { <urn:b> <urn:p> <urn:o> } }")),
+            "losing Graph Store transaction cannot publish content");
+    auto invalid = DatasetStore::begin(root);
+    std::istringstream wrong("CREATE SILENT GRAPH <urn:g>; INSERT DATA { GRAPH <urn:wrong> { <urn:b> <urn:p> <urn:o> } }");
+    require_error<std::invalid_argument>([&] { invalid.apply_named_graph_store("<urn:g>", Mode::Append, wrong); },
+                  "mismatched target rejected before changes");
+    require(read(root / "HEAD") == head, "invalid frame leaves catalog unchanged");
+    auto missing = DatasetStore::begin(root);
+    std::istringstream drop_missing("DROP GRAPH <urn:missing>");
+    require(!missing.apply_named_graph_store("<urn:missing>", Mode::Delete, drop_missing),
+            "missing DELETE is a metadata-only absence observation");
+    missing.commit();
+    require(read(root / "HEAD") == head, "missing DELETE does not publish");
+    auto drop = DatasetStore::begin(root);
+    std::istringstream drop_present("DROP GRAPH <urn:g>");
+    require(drop.apply_named_graph_store("<urn:g>", Mode::Delete, drop_present), "existing DELETE captures presence");
+    auto append = DatasetStore::begin(root);
+    std::istringstream append_data("CREATE SILENT GRAPH <urn:g>; INSERT DATA { GRAPH <urn:g> { <urn:b> <urn:p> <urn:o> } }");
+    require(append.apply_named_graph_store("<urn:g>", Mode::Append, append_data), "existing POST captures presence");
+    append.commit();
+    const auto appended = read(root / "HEAD");
+    require_error([&] { drop.commit(); }, "stale DELETE cannot remove the newer graph contents");
+    require(read(root / "HEAD") == appended &&
+            DatasetStore::open(root).ask(parse("ASK { GRAPH <urn:g> { <urn:b> <urn:p> <urn:o> } }")),
+            "stale DELETE leaves committed append intact");
+    std::cout << "Named Graph Store status is transaction-local and conflicts never publish\n";
+}
+
 void managed_dataset_sparql_updates() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -6738,6 +6783,7 @@ int main(int argc, char** argv) {
         clear_named_graph();
         managed_dataset_load();
         managed_dataset_transactions();
+        managed_named_graph_store_status();
         managed_parallel_graph_edits();
         managed_version_guarded_graph_edits();
         managed_version_guarded_sparql_update();

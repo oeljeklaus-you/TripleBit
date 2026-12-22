@@ -1256,6 +1256,11 @@ public:
     // Sorted canonical names in the staged catalog, excluding DEFAULT.
     // Does not open any graph payload.
     std::vector<std::string> named_graphs() const;
+    enum class NamedGraphMutation { Append, Replace, Delete };
+    // The boolean reports existence in the same transaction that stages the
+    // normalized Graph Store operation. A missing DELETE stages nothing.
+    // Call commit() before returning any success to the client.
+    bool apply_named_graph_store(std::string_view graph, NamedGraphMutation mode, std::istream& request);
     Store::UpdateResult commit();
     struct CommitReceipt {
         std::string previous_version;
@@ -1285,7 +1290,8 @@ private:
     Store::UpdateResult apply_sparql_impl(std::istream& request, const LoadSource& load,
                                           const std::vector<std::string>& defaults,
                                           const std::vector<std::string>& named,
-                                          std::size_t prefer_disk_data = 0);
+                                          std::size_t prefer_disk_data = 0,
+                                          std::optional<std::pair<std::string_view, NamedGraphMutation>> graph_store = {});
     std::uint64_t apply_triples(std::string_view graph, std::istream& triples, Store::Edit edit, bool dataset_terms);
     Store graph_view(const std::string& name) const;
     struct State;

@@ -1384,12 +1384,25 @@ class Handler(BaseHTTPRequestHandler):
             output.seek(0)
             return media, output.read()
 
-    def graph_exists(self, graph):
-        if graph is None:
-            return True
-        query = f"SELECT ?g WHERE {{ GRAPH ?g {{}} FILTER(sameTerm(?g, {graph})) }}"
-        _, body = self.engine(False, query.encode())
-        return len(body.splitlines()) > 1
+    def graph_mutation(self, graph, mode, update, *, create_only=False):
+        if graph is None or create_only:
+            # Default graph is permanent; server-assigned names are created
+            # strictly. Neither needs the explicit named-graph status frame.
+            self.engine(True, update)
+            return 201 if create_only else 204
+        name = graph.encode("utf-8")
+        if len(name) > 65536 or len(update) > MAX_REQUEST_BYTES:
+            raise Problem(413, "request_too_large", "normalized graph update exceeds its budget")
+        frame = mode + b"\n" + name + b"\n" + update
+        with tempfile.TemporaryFile() as output:
+            self.server.execute(True, frame, output, receipt_opcode=b"G")
+            output.seek(0)
+            result = output.read(4)
+        if mode == b"D" and result == b"404":
+            raise Problem(404, "graph_not_found", "named graph does not exist")
+        if result not in ((b"204",) if mode == b"D" else (b"201", b"204")):
+            raise Problem(500, "engine_error", "invalid graph mutation response; check any update before retrying")
+        return int(result)
 
     def graph_get(self, graph, *, started, head_only=False, version=None):
         # Check graph existence and export from the same native catalog view,
@@ -1431,9 +1444,6 @@ class Handler(BaseHTTPRequestHandler):
             body.decode("utf-8")
         except UnicodeDecodeError:
             raise Problem(400, "encoding", "expected UTF-8") from None
-        # The generated identifier must be created strictly by the same
-        # native transaction that inserts its content, never by preflight.
-        existed = not create_only and self.graph_exists(graph)
         if syntax == "nt":
             timeout = self.server.timeout_ms / 1000 if deadline is None else deadline - time.monotonic()
             if timeout <= 0:
@@ -1482,13 +1492,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(413, "request_too_large", "normalized graph update exceeds 1 MiB")
         if deadline is not None and deadline <= time.monotonic():
             raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
-        self.engine(True, encoded)
-        status = 204 if existed else 201
+        status = self.graph_mutation(graph, b"P" if replace else b"A", encoded, create_only=create_only)
         self.reply(status, None, 0, graph_location=graph[1:-1] if create_only else None,
                    no_store=create_only)
         return status
 
-    def graph_write_multipart(self, graph, existed, started, *, create_only=False):
+    def graph_write_multipart(self, graph, started, *, create_only=False):
         fields = self.headers.get_all("Content-Type") or []
         if len(fields) != 1 or self.headers.get_all("Content-Encoding"):
             raise Problem(415, "content_type", "expected unencoded multipart RDF")
@@ -1524,8 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(503, "graph_unavailable", "multipart graph parser is unavailable")
         if deadline <= time.monotonic():
             raise Problem(504, "timeout", "multipart graph parsing exceeded its time budget")
-        self.engine(True, worker.stdout)
-        status = 204 if existed else 201
+        status = self.graph_mutation(graph, b"A", worker.stdout, create_only=create_only)
         self.reply(status, None, 0, graph_location=graph[1:-1] if create_only else None,
                    no_store=create_only)
         return status
@@ -1534,10 +1542,8 @@ class Handler(BaseHTTPRequestHandler):
         if graph is None:
             update = "CLEAR DEFAULT"
         else:
-            if not self.graph_exists(graph):
-                raise Problem(404, "graph_not_found", "named graph does not exist")
             update = f"DROP GRAPH {graph}"
-        self.engine(True, update.encode())
+        self.graph_mutation(graph, b"D", update.encode())
         self.reply(204, None, 0)
 
     def graph_request(self, action):
@@ -1573,8 +1579,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = 204
             else:
                 if action == "post" and self.headers.get_content_type() == "multipart/form-data":
-                    existed = not create_only and self.graph_exists(graph)
-                    status = self.graph_write_multipart(graph, existed, started, create_only=create_only)
+                    status = self.graph_write_multipart(graph, started, create_only=create_only)
                 else:
                     status = self.graph_write(graph, action == "put", create_only=create_only, started=started)
         except Problem as error:

@@ -6012,6 +6012,22 @@ std::vector<std::string> DatasetStore::Transaction::named_graphs() const {
     return names;
 }
 
+bool DatasetStore::Transaction::apply_named_graph_store(std::string_view graph, NamedGraphMutation mode,
+                                                       std::istream& request) {
+    if (!state_) throw std::logic_error("dataset transaction is closed");
+    try {
+        const auto name = detail::graph_name(graph);
+        if (name.empty() || detail::iri_scheme(std::string_view(name).substr(1, name.size() - 2)).empty())
+            throw std::invalid_argument("expected an absolute named graph IRI");
+        const bool existed = state_->head.graphs.contains(name);
+        apply_sparql_impl(request, {}, {}, {}, 0, std::pair<std::string_view, NamedGraphMutation>{name, mode});
+        return existed;
+    } catch (...) {
+        state_.reset();
+        throw;
+    }
+}
+
 Store::UpdateResult DatasetStore::Transaction::apply_sparql(std::istream& request) {
     return apply_sparql(request, {});
 }
@@ -6028,11 +6044,44 @@ Store::UpdateResult DatasetStore::Transaction::apply_protocol_update(
 Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
     std::istream& request, const LoadSource& load,
     const std::vector<std::string>& defaults, const std::vector<std::string>& selected_named,
-    std::size_t prefer_disk_data) {
+    std::size_t prefer_disk_data,
+    std::optional<std::pair<std::string_view, NamedGraphMutation>> graph_store) {
     if (!state_) throw std::logic_error("dataset transaction is closed");
     try {
         if (state_->graph_edits) throw std::logic_error("graph edit transaction does not allow SPARQL");
         auto operations = detail::parse_updates(request, detail::UpdateTargets::Dataset);
+        if (graph_store) {
+            // The private protocol must not accept a different graph, LOAD,
+            // a query-dependent update, or arbitrary SPARQL with a misleading
+            // Graph Store status. Validate the parsed sequence before staging.
+            using Action = detail::UpdateOperation::Action;
+            using Scope = detail::UpdateOperation::Scope;
+            const auto [target, mode] = *graph_store;
+            const auto only_target = [&](const auto& op) {
+                return op.scope == Scope::Graph && op.writes.size() == 1 &&
+                    op.writes.begin()->first == target;
+            };
+            const auto lifecycle = [&](const auto& op, Action action, bool silent) {
+                return op.action == action && op.silent == silent && only_target(op) &&
+                    (action == Action::Create ? op.read_graph.empty() : op.read_graph == target);
+            };
+            if (mode == NamedGraphMutation::Delete) {
+                if (operations.size() != 1 || !lifecycle(operations.front(), Action::Drop, false))
+                    throw std::invalid_argument("invalid named Graph Store delete");
+                if (!state_->head.graphs.contains(std::string(target))) return {};
+            } else {
+                const bool replace = mode == NamedGraphMutation::Replace;
+                if (operations.size() != (replace ? 3u : 2u) ||
+                    !lifecycle(operations.front(), Action::Create, true) ||
+                    (replace && !lifecycle(operations[1], Action::Clear, false)))
+                    throw std::invalid_argument("invalid named Graph Store write");
+                const auto& data = operations.back();
+                if (data.action != Action::Modify || !data.data_clause || data.where ||
+                    !data.read_graph.empty() || data.reads_named || data.scope != Scope::Graph ||
+                    (!data.writes.empty() && (!only_target(data) || !data.writes.begin()->second.remove.empty())))
+                    throw std::invalid_argument("invalid named Graph Store data");
+            }
+        }
         const bool scoped = !defaults.empty() || !selected_named.empty();
         if (prefer_disk_data && !scoped) {
             std::optional<std::string_view> target;

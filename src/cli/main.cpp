@@ -2120,10 +2120,10 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
     if (!managed) reader.emplace(path, options.memory);
     std::string header;
     while (std::getline(std::cin, header)) {
-        if (header.size() < 3 || header[1] != ' ' || std::string_view(write_receipts ? "QUDWRKST" : "QUDW").find(header[0]) == std::string_view::npos)
+        if (header.size() < 3 || header[1] != ' ' || std::string_view(write_receipts ? "QUDWGRKST" : "QUDWG").find(header[0]) == std::string_view::npos)
             throw std::runtime_error("invalid worker frame");
         const auto length = std::string_view(header).substr(2);
-        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024 + (header[0] == 'T' ? 138 : header[0] == 'R' ? 96 : 0), "invalid worker request size");
+        const auto size = length == "0" ? 0 : number_option(length, 1024 * 1024 + (header[0] == 'T' ? 138 : header[0] == 'R' ? 96 : header[0] == 'G' ? 65540 : 0), "invalid worker request size");
         std::string body(size, '\0');
         if (!std::cin.read(body.data(), body.size())) throw std::runtime_error("truncated worker frame");
         try {
@@ -2182,6 +2182,28 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             } else if (recorded) {
                 triplebit::DatasetStore::update_recorded(path, request, key, digest, options.timeout,
                                                         bounded_data_writes ? options.memory : 0);
+            } else if (header[0] == 'G') {
+                if (!managed) throw std::invalid_argument("named Graph Store requires a managed dataset");
+                // Mode byte and canonical graph selector on separate lines,
+                // followed by the bounded normalized SPARQL operation.
+                using Mode = triplebit::DatasetStore::Transaction::NamedGraphMutation;
+                std::string mode, name;
+                if (!std::getline(request, mode) || !std::getline(request, name) ||
+                    (mode != "P" && mode != "A" && mode != "D") ||
+                    name.size() < 3 || name.size() > 65536 || name.front() != '<' || name.back() != '>')
+                    throw std::invalid_argument("invalid named Graph Store frame");
+                const auto iri = std::string_view(name).substr(1, name.size() - 2);
+                if (triplebit::detail::iri_scheme(iri).empty() ||
+                    iri.find_first_of("<>\"{}|^`\\") != iri.npos ||
+                    std::any_of(iri.begin(), iri.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }) ||
+                    size <= mode.size() + name.size() + 2 ||
+                    size - mode.size() - name.size() - 2 > 1024 * 1024)
+                    throw std::invalid_argument("invalid named Graph Store frame");
+                auto tx = triplebit::DatasetStore::begin(path, options.timeout, coordinate_writes);
+                const auto existed = tx.apply_named_graph_store(name,
+                    mode == "P" ? Mode::Replace : mode == "A" ? Mode::Append : Mode::Delete, request);
+                tx.commit();
+                output = mode == "D" ? (existed ? "204" : "404") : (existed ? "204" : "201");
             } else if (header[0] == 'U' || header[0] == 'W') {
                 const bool scoped = header[0] == 'W';
                 if (scoped && !managed) throw std::invalid_argument("protocol update selection requires a managed dataset");

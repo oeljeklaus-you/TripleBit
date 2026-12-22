@@ -2923,6 +2923,128 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def concurrent_named_graph_store(binary, directory):
+    """Another process can change a named graph after parsing, before the writer begins."""
+    from importlib.util import find_spec
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint
+
+    dataset = directory / "concurrent-graph-store"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    name = "urn:graph:concurrent"
+    path = "/v1/data?graph=" + quote(name, safe="")
+    other = "urn:graph:unrelated"
+    doc = b'<urn:s> <urn:p> "new" .'
+    old = b'<urn:s> <urn:p> "old" .'
+    def cli(update):
+        subprocess.run([binary, "dataset-update", dataset, "-"], input=update.encode(),
+                       check=True, capture_output=True, timeout=10)
+    cli(f"CREATE GRAPH <{other}>; INSERT DATA {{ GRAPH <{other}> {{ <urn:u> <urn:p> <urn:o> }} }}")
+    steps, calls = [], []
+    class InterleavingEndpoint(Endpoint):
+        def execute(self, update, body, output, query_id=None, **kwargs):
+            calls.append((update, kwargs.get("receipt_opcode")))
+            if update and steps:
+                cli(steps.pop(0))
+            return super().execute(update, body, output, query_id, **kwargs)
+    def request(url, method, body=None, media="application/n-triples"):
+        headers = {"Content-Type": media}
+        if method == "DELETE":
+            body = None
+        try:
+            response = urlopen(Request(url + path, data=body, method=method, headers=headers), timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.read()
+
+    with serving(binary, dataset, True, InterleavingEndpoint, dataset=True) as url:
+        client = Client(url)
+        # Missing at HTTP entry; external CREATE commits before native begin.
+        steps.append(f'CREATE GRAPH <{name}>; INSERT DATA {{ GRAPH <{name}> {{ {old.decode()} }} }}')
+        calls.clear()
+        assert request(url, "POST", doc) == (204, b"")
+        assert calls == [(True, b"G")], calls
+        assert set(client.get_graph(name).splitlines()) == {old.decode(), doc.decode()}
+        # Existing at entry, but external DROP commits before native begin.
+        steps.append(f"DROP GRAPH <{name}>")
+        calls.clear()
+        assert request(url, "PUT", doc) == (201, b"")
+        assert calls == [(True, b"G")]
+        assert client.get_graph(name) == doc.decode() + "\n"
+        # A missing DELETE is a metadata-only no-op.
+        cli(f"DROP GRAPH <{name}>")
+        before = (dataset / "HEAD").read_bytes()
+        code, data = request(url, "DELETE")
+        assert code == 404 and json.loads(data)["code"] == "graph_not_found"
+        assert (dataset / "HEAD").read_bytes() == before
+        # A missing graph becomes present after admission. DELETE must
+        # actually drop it rather than answering from an earlier preflight.
+        steps.append(f"CREATE GRAPH <{name}>")
+        calls.clear()
+        assert request(url, "DELETE") == (204, b"")
+        assert calls == [(True, b"G")]
+        expect_error(lambda: client.get_graph(name), 404, "graph_not_found")
+        cli(f"CREATE GRAPH <{name}>")
+        steps.append(f"DROP GRAPH <{name}>")
+        code, data = request(url, "DELETE")
+        assert code == 404 and json.loads(data)["code"] == "graph_not_found"
+        if find_spec("rdflib") is not None:
+            boundary = "status-concurrency"
+            multi = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"rdf\"\r\n"
+                     "Content-Type: application/n-triples\r\n\r\n").encode() + doc + f"\r\n--{boundary}--\r\n".encode()
+            steps.append(f"CREATE GRAPH <{name}>")
+            assert request(url, "POST", multi, f"multipart/form-data; boundary={boundary}") == (204, b"")
+            steps.append(f"DROP GRAPH <{name}>")
+            assert request(url, "POST", multi, f"multipart/form-data; boundary={boundary}") == (201, b"")
+            assert client.get_graph(name) == doc.decode() + "\n"
+            cli(f"DROP GRAPH <{name}>")
+        # Two independent services and actual native workers, not merely
+        # threads sharing the service's writer mutex.
+        with serving(binary, dataset, True, dataset=True) as second:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                a = pool.submit(request, url, "POST", old)
+                b = pool.submit(request, second, "POST", doc)
+                result = [a.result(), b.result()]
+            assert sorted(code for code, _ in result) in ([201, 204], [201, 409]), result
+            expected = set()
+            for (code, data), triple in zip(result, (old, doc)):
+                if code == 409:
+                    assert json.loads(data)["write_outcome"] == "not_committed"
+                else:
+                    expected.add(triple.decode())
+            assert set(client.get_graph(name).splitlines()) == expected
+        assert client.get_graph(other) == "<urn:u> <urn:p> <urn:o> .\n"
+
+    # A malformed private frame cannot mutate another graph or be reported as
+    # a successful named operation. The worker stays usable for the next frame.
+    before = (dataset / "HEAD").read_bytes()
+    frames = [
+        b"A\n<urn:graph:concurrent>\nDROP GRAPH <urn:graph:unrelated>",
+        b"A\n<urn:graph:concurrent>\nCREATE SILENT GRAPH <urn:graph:concurrent>; INSERT DATA { GRAPH <urn:graph:unrelated> { <urn:bad> <urn:p> <urn:o> } }",
+        b"D\n<urn:graph:concurrent>\nDROP ALL",
+        b"X\n<urn:graph:concurrent>\nDROP GRAPH <urn:graph:concurrent>",
+    ]
+    missing = b"D\n<urn:graph:missing>\nDROP GRAPH <urn:graph:missing>"
+    encoded = b"".join(b"G " + str(len(frame)).encode() + b"\n" + frame for frame in [*frames, missing])
+    raw = subprocess.run([binary, "dataset-protocol-worker", dataset, "--memory-mib", "1"],
+                         input=encoded, check=True, capture_output=True, timeout=10).stdout
+    stream = BytesIO(raw)
+    for _ in frames:
+        header = stream.readline().split()
+        assert header[0] == b"ERR", raw
+        assert len(stream.read(int(header[1]))) == int(header[1])
+    header = stream.readline().split()
+    assert header[:2] == [b"OK", b"-"] and header[-1] == b"3"
+    assert stream.read(3) == b"404"
+    assert not stream.read() and (dataset / "HEAD").read_bytes() == before
+    with serving(binary, dataset, False, dataset=True) as url:
+        client = Client(url)
+        assert set(client.get_graph(name).splitlines()) == expected
+        assert client.get_graph(other) == "<urn:u> <urn:p> <urn:o> .\n"
+    print("Named Graph Store transaction statuses follow external lifecycle changes and competing writers")
+
+
 def generated_graph_store(binary, directory):
     """Generated locations are identifiers, and CREATE + upload is atomic."""
     from importlib.util import find_spec
@@ -5600,6 +5722,7 @@ if __name__ == "__main__":
         graph_creation_sdk_bad_responses()
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
+        concurrent_named_graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))
         pinned_graph_store(args.binary.resolve(), Path(temp))
         graph_store_multipart(args.binary.resolve(), Path(temp))
