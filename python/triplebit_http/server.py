@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from io import BufferedReader, BytesIO, RawIOBase, StringIO
+from io import BufferedReader, RawIOBase
 from urllib.parse import parse_qsl, urlsplit
 from uuid import uuid4
 
@@ -1674,21 +1674,37 @@ class Handler(BaseHTTPRequestHandler):
                     operations.append(f"CLEAR GRAPH {graph};")
             operations.append("INSERT DATA {\n" + prefix + normalized.stdout.decode("utf-8") + suffix + "}")
             update = "\n".join(operations)
+            encoded = update.encode("utf-8")
         else:
+            # Optional RDF parsing can be computationally expensive. Like
+            # multipart normalization, keep it outside the HTTP process and
+            # the native publication path, with the same absolute deadline.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget")
+            command = [sys.executable, "-I", "-c",
+                       "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                       "from triplebit_http.graph_document import main; raise SystemExit(main())",
+                       str(Path(__file__).resolve().parents[1]), syntax, graph or "",
+                       "C" if create_only else "P" if replace else "A"]
+            if direct:
+                command.append("--direct-base")
             try:
-                import rdflib
-                from .rdf_import import parse_document, write_graph_update
-            except ImportError:
-                raise Problem(415, "rdf_dependency", "install triplebit-http[rdf] for this RDF syntax") from None
-            rdflib.NORMALIZE_LITERALS = False
-            try:
-                parsed = parse_document(BytesIO(body), syntax, graph[1:-1] if direct else "http://localhost/v1/data")
-                request = StringIO()
-                write_graph_update(parsed, request, graph, replace, create_only=create_only)
-                update = request.getvalue()
-            except Exception as error:
-                raise Problem(400, "invalid_rdf", str(error)) from None
-        encoded = update.encode("utf-8")
+                worker = subprocess.run(command, input=body, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, timeout=remaining)
+            except subprocess.TimeoutExpired:
+                raise Problem(504, "timeout", "RDF graph parsing exceeded its time budget") from None
+            except OSError:
+                raise Problem(503, "graph_unavailable", "RDF graph parser is unavailable") from None
+            if worker.returncode == multipart_graph.RDF_EXTRA_REQUIRED:
+                raise Problem(415, "rdf_dependency", "install triplebit-http[rdf] for this RDF syntax")
+            if worker.returncode == multipart_graph.BAD_DOCUMENT:
+                raise Problem(400, "invalid_rdf", "invalid RDF graph document")
+            if worker.returncode == multipart_graph.TOO_LARGE or len(worker.stdout) > MAX_REQUEST_BYTES:
+                raise Problem(413, "request_too_large", "RDF graph exceeds the normalization budget")
+            if worker.returncode or not worker.stdout:
+                raise Problem(503, "graph_unavailable", "RDF graph parser is unavailable")
+            encoded = worker.stdout
         if len(encoded) > MAX_REQUEST_BYTES:
             raise Problem(413, "request_too_large", "normalized graph update exceeds 1 MiB")
         if deadline <= time.monotonic():

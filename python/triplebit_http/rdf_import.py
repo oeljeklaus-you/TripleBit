@@ -46,14 +46,14 @@ def _check_jsonld(value):
                 pending.append(child)
 
 
-def parse_document(source, syntax, base):
+def parse_document(source, syntax, base, *, store=None):
     import rdflib
     from rdflib.plugins.parsers.notation3 import RDFSink
     from rdflib.plugins.parsers.trig import TrigSinkParser
 
     # Use a fresh default graph identifier so a legal named IRI can never
     # collide with RDFLib's conventional default graph URI.
-    default = rdflib.Graph(identifier=rdflib.BNode())
+    default = rdflib.Graph(store=store if store is not None else "default", identifier=rdflib.BNode())
     if syntax == "trig":
         class GraphSink(RDFSink):
             def newGraph(self, identifier):

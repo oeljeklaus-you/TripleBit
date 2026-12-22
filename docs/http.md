@@ -121,6 +121,13 @@ RDF/XML DTDs, external JSON-LD contexts and named JSON-LD graphs are rejected
 without changing the target graph. Use inline contexts and TriG or N-Quads
 via the CLI importer for datasets.
 
+Optional single-document Turtle, RDF/XML and JSON-LD normalization runs
+in a separate bounded worker with the remaining request deadline. It caps
+parser triple-add work at 131,072, accumulated term bytes at 8 MiB and
+normalized update bytes at 1 MiB. Expansion or timeout returns an error
+before native mutation, without parser diagnostics or partial replacement.
+N-Triples retains the existing native normalizer.
+
 Python clients can call `client.get_graph()` for the default graph or
 `client.get_graph("urn:catalog")` for one registered name, as N-Triples.
 The SDK limits buffered success responses to 16 MiB; the server can enforce

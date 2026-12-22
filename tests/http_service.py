@@ -3367,6 +3367,68 @@ def graph_store(binary, directory):
             raise AssertionError("read-only graph store accepted DELETE")
 
 
+def single_graph_optional_parser_is_bounded(binary, directory):
+    from importlib.util import find_spec
+    from triplebit_http import Client
+    dataset = directory / "bounded-single-rdf"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=(
+        "INSERT DATA { GRAPH <urn:bounded> { <urn:old> <urn:p> <urn:o> } }"), text=True, check=True)
+    old = (dataset / "HEAD").read_bytes()
+    route = "/v1/data?graph=urn%3Abounded"
+
+    def put(url, body, media="text/turtle"):
+        req = Request(url + route, method="PUT", data=body, headers={"Content-Type": media})
+        try:
+            response = urlopen(req, timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.read()
+
+    with serving(binary, dataset, True, dataset=True) as url:
+        valid = b'<urn:new> <urn:p> <urn:o> .'
+        if find_spec("rdflib") is None:
+            assert put(url, valid)[0] == 415
+            assert (dataset / "HEAD").read_bytes() == old
+            return
+        # A compact Turtle prefix expands to more than the 1 MiB
+        # normalized-update cap, although the submitted document is small.
+        huge_prefix = b"urn:" + b"x" * 4096
+        expansion = b"@prefix ex: <" + huge_prefix + b"> .\n" + b"".join(
+            f"ex:s{i} ex:p ex:o .\n".encode() for i in range(150))
+        assert len(expansion) < 8192
+        status, raw = put(url, expansion)
+        assert status == 413 and json.loads(raw)["code"] == "request_too_large", (status, raw)
+        assert (dataset / "HEAD").read_bytes() == old
+        from triplebit_http.graph_document import MAX_TRIPLES
+        duplicates = (b"@prefix x: <urn:> . x:s x:p " +
+                      b",".join([b"x:o"] * (MAX_TRIPLES + 1)) + b" .")
+        assert len(duplicates) < 1024 * 1024
+        status, raw = put(url, duplicates)
+        assert status == 413 and json.loads(raw)["code"] == "request_too_large", (status, raw)
+        assert (dataset / "HEAD").read_bytes() == old
+
+        # Deterministically exhaust the normalizer's parent deadline before
+        # publication, then prove the native worker is still usable.
+        run = subprocess.run
+        observed = []
+        def slow(args, **kwargs):
+            if len(args) > 3 and isinstance(args[3], str) and "triplebit_http.graph_document import main" in args[3]:
+                observed.append(kwargs["timeout"])
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+            return run(args, **kwargs)
+        with patch("subprocess.run", side_effect=slow):
+            status, raw = put(url, valid)
+        assert status == 504 and json.loads(raw)["code"] == "timeout" and len(observed) == 1
+        assert observed[0] > 0 and (dataset / "HEAD").read_bytes() == old
+        client = Client(url)
+        assert client.get_graph("urn:bounded") == "<urn:old> <urn:p> <urn:o> .\n"
+        assert put(url, valid)[0] == 204
+        assert client.get_graph("urn:bounded") == "<urn:new> <urn:p> <urn:o> .\n"
+    print("Optional single RDF graph normalization is isolated, bounded, and pre-publication failures preserve existing data")
+
+
 def direct_graph_store(binary, directory):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -6493,6 +6555,7 @@ if __name__ == "__main__":
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
         direct_graph_store(args.binary.resolve(), Path(temp))
+        single_graph_optional_parser_is_bounded(args.binary.resolve(), Path(temp))
         native_workspace_refusal_is_not_corruption(args.binary.resolve(), Path(temp))
         slow_request_headers_release_connection_slots(args.binary.resolve(), Path(temp))
         slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))
