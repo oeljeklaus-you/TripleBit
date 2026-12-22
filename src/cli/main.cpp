@@ -40,7 +40,7 @@ void usage(std::ostream& out) {
         << "  triplebit transaction <database.tb> <script|-> [--memory-mib <N>]\n"
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
-        << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]]\n"
+        << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]] [--timeout-ms N]\n"
         << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
@@ -870,7 +870,7 @@ std::pair<std::string_view, std::optional<std::string_view>> graph_maintenance_s
     return {name, expected};
 }
 
-void print_graph_page(int argc, char* argv[], bool archive = false) {
+void print_graph_page(int argc, char* argv[], bool archive = false, std::chrono::milliseconds timeout = {}) {
     std::size_t offset = 0, limit = 50;
     bool offset_set = false, limit_set = false, with_wal = false, with_wal_bytes = false;
     std::optional<std::string_view> expected_version;
@@ -909,14 +909,18 @@ void print_graph_page(int argc, char* argv[], bool archive = false) {
     if (archive) {
         auto listed = triplebit::DatasetStore::list_backup_graph_page(argv[2], offset, limit, expected_version);
         result.page = {std::move(listed.archive_id), std::move(listed.names), listed.next_offset};
-    } else if (with_wal_bytes) {
-        auto sized = triplebit::DatasetStore::list_graph_wal_size_page(argv[2], offset, limit, expected_version);
-        result = std::move(sized.catalog);
-        wal_bytes = std::move(sized.wal_logical_bytes);
-    } else if (with_wal) {
-        result = triplebit::DatasetStore::list_graph_wal_page(argv[2], offset, limit, expected_version);
     } else {
-        result.page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version);
+        with_deadline(timeout, [&](std::stop_token stop) {
+            if (with_wal_bytes) {
+                auto sized = triplebit::DatasetStore::list_graph_wal_size_page(argv[2], offset, limit, expected_version, stop);
+                result = std::move(sized.catalog);
+                wal_bytes = std::move(sized.wal_logical_bytes);
+            } else if (with_wal) {
+                result = triplebit::DatasetStore::list_graph_wal_page(argv[2], offset, limit, expected_version, stop);
+            } else {
+                result.page = triplebit::DatasetStore::list_graph_page(argv[2], offset, limit, expected_version, stop);
+            }
+        }, "dataset list timed out");
     }
     const auto& page = result.page;
     std::cout << (archive ? "{\"check\":\"catalog_only\",\"archive_id\":" : "{\"version\":");
@@ -2503,11 +2507,24 @@ int main(int argc, char** argv) {
             }
         } else if (command == "dataset-create" && argc == 3) {
             triplebit::DatasetStore::create(argv[2], triplebit::Dataset(triplebit::Store{}));
-        } else if (command == "dataset-list" && argc == 3) {
-            for (const auto& name : triplebit::DatasetStore::list_graphs(argv[2]))
-                std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
-        } else if (command == "dataset-list" && argc >= 4 && std::string_view(argv[3]) == "--json") {
-            print_graph_page(argc, argv);
+        } else if (command == "dataset-list" && argc >= 3) {
+            std::chrono::milliseconds timeout{};
+            int limit = argc;
+            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
+                timeout = copy_timeout(argv[argc - 1]);
+                limit -= 2;
+            }
+            if (limit == 3) {
+                std::vector<std::string> names;
+                with_deadline(timeout, [&](std::stop_token stop) {
+                    names = triplebit::DatasetStore::list_graphs(argv[2], stop);
+                }, "dataset list timed out");
+                for (const auto& name : names) std::cout << (name.empty() ? "DEFAULT" : name) << '\n';
+            } else if (std::string_view(argv[3]) == "--json") {
+                print_graph_page(limit, argv, false, timeout);
+            } else {
+                throw std::invalid_argument("expected --json or trailing --timeout-ms");
+            }
         } else if (command == "dataset-neighbors" && argc >= 4) {
             ExplorationVersion version;
             std::size_t hops = 0;

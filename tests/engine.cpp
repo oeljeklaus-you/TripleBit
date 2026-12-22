@@ -6894,6 +6894,63 @@ void dataset_metadata_health_cancellation() {
             read(path / "HEAD") == before, "scoped health retry leaves catalog unchanged");
 }
 
+void dataset_wal_inventory_cancellation() {
+    using triplebit::DatasetStore;
+    using Stage = triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto path = temp.path / "inventory";
+    DatasetStore::create(path, triplebit::Dataset(triplebit::Store{}));
+    for (unsigned i = 0; i < 3; ++i) {
+        auto tx = DatasetStore::begin(path);
+        std::istringstream insert("INSERT DATA { <urn:s:" + std::to_string(i) + "> <urn:p> <urn:o> }");
+        tx.apply_sparql(insert);
+        tx.commit();
+    }
+    const auto version = DatasetStore::committed_version(path);
+    const auto before = read(path / "HEAD");
+    const auto exact = DatasetStore::list_graph_wal_size_page(path, 0, 1, version);
+    static std::stop_source* cancellation;
+    static unsigned stats;
+    struct Reset {
+        ~Reset() { triplebit::detail::recovery_test_hook = nullptr; }
+    } reset;
+    triplebit::detail::recovery_test_hook = [](Stage stage) {
+        if (stage == Stage::DatasetGraphListWalStat && ++stats == 2 && cancellation)
+            cancellation->request_stop();
+    };
+    std::stop_source stop;
+    stats = 0;
+    cancellation = &stop;
+    try {
+        (void)DatasetStore::list_graph_wal_size_page(path, 0, 1, version, stop.get_token());
+        require(false, "cancelled inventory cannot report partial byte counts");
+    } catch (const std::runtime_error& error) {
+        require(stats == 2 && std::string_view(error.what()) == "query cancelled",
+                "inventory checks cancellation between active segment stats");
+    }
+    cancellation = nullptr;
+    stats = 0;
+    require_error([&] { (void)DatasetStore::list_graphs(path, stop.get_token()); }, "pre-cancelled list");
+    require_error([&] { (void)DatasetStore::list_graph_page(path, 0, 1, version, stop.get_token()); },
+                  "pre-cancelled page");
+    require_error([&] { (void)DatasetStore::list_graph_wal_page(path, 0, 1, version, stop.get_token()); },
+                  "pre-cancelled WAL counts");
+    require_error([&] { (void)DatasetStore::list_graph_wal_size_page(path, 0, 1, version, stop.get_token()); },
+                  "pre-cancelled WAL byte counts");
+    require(stats == 0, "pre-cancelled inventory reads no active WAL stats");
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        (void)DatasetStore::list_graph_wal_size_page(path, 0, 1, "stale", {});
+    }, "stale inventory version is refused before stat");
+    require(stats == 0, "stale inventory stats nothing");
+    const auto retry = DatasetStore::list_graph_wal_size_page(path, 0, 1, version, {});
+    require(stats == 3 && retry.catalog.page.version == exact.catalog.page.version &&
+            retry.catalog.page.names == exact.catalog.page.names &&
+            retry.catalog.page.next_offset == exact.catalog.page.next_offset &&
+            retry.catalog.wal_segments == exact.catalog.wal_segments &&
+            retry.wal_logical_bytes == exact.wal_logical_bytes && read(path / "HEAD") == before,
+            "inventory retry reproduces exact counts and bytes without publication");
+}
+
 void cancelled_dataset_copy_never_publishes_partial_destination() {
     using triplebit::DatasetStore;
     using Phase = DatasetStore::DatasetCopyProgress::Phase;
@@ -8049,6 +8106,7 @@ int main(int argc, char** argv) {
         managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();
         dataset_metadata_health_cancellation();
+        dataset_wal_inventory_cancellation();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
         graph_analysis_yields_to_concurrent_publication();

@@ -5051,54 +5051,82 @@ DatasetStore::RetrievalChanges DatasetStore::retrieval_changes(
 }
 
 std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory) {
+    return list_graphs(directory, {});
+}
+
+std::vector<std::string> DatasetStore::list_graphs(const std::filesystem::path& directory, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    const auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
     std::vector<std::string> names;
     names.reserve(head.graphs.size());
-    for (const auto& [name, entry] : head.graphs) names.push_back(name);
+    for (const auto& [name, entry] : head.graphs) {
+        detail::check_read_stop(stop);
+        names.push_back(name);
+    }
+    detail::check_read_stop(stop);
     return names;
 }
 
 DatasetStore::GraphPage DatasetStore::list_graph_page(const std::filesystem::path& directory,
                                                         std::size_t offset, std::size_t limit,
                                                         std::optional<std::string_view> expected_version) {
-    return list_graph_page_impl(directory, offset, limit, expected_version, nullptr);
+    return list_graph_page(directory, offset, limit, expected_version, {});
+}
+
+DatasetStore::GraphPage DatasetStore::list_graph_page(const std::filesystem::path& directory,
+    std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return list_graph_page_impl(directory, offset, limit, expected_version, nullptr, nullptr, stop);
 }
 
 DatasetStore::GraphWalPage DatasetStore::list_graph_wal_page(const std::filesystem::path& directory,
     std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version) {
+    return list_graph_wal_page(directory, offset, limit, expected_version, {});
+}
+
+DatasetStore::GraphWalPage DatasetStore::list_graph_wal_page(const std::filesystem::path& directory,
+    std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version, std::stop_token stop) {
     GraphWalPage result;
-    result.page = list_graph_page_impl(directory, offset, limit, expected_version, &result.wal_segments);
+    result.page = list_graph_page_impl(directory, offset, limit, expected_version, &result.wal_segments, nullptr, stop);
     return result;
 }
 
 DatasetStore::GraphWalSizePage DatasetStore::list_graph_wal_size_page(
     const std::filesystem::path& directory, std::size_t offset, std::size_t limit,
     std::optional<std::string_view> expected_version) {
+    return list_graph_wal_size_page(directory, offset, limit, expected_version, {});
+}
+
+DatasetStore::GraphWalSizePage DatasetStore::list_graph_wal_size_page(
+    const std::filesystem::path& directory, std::size_t offset, std::size_t limit,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
     GraphWalSizePage result;
     result.catalog.page = list_graph_page_impl(directory, offset, limit, expected_version,
-                                               &result.catalog.wal_segments, &result.wal_logical_bytes);
+                                               &result.catalog.wal_segments, &result.wal_logical_bytes, stop);
     return result;
 }
 
 DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem::path& directory,
     std::size_t offset, std::size_t limit, std::optional<std::string_view> expected_version,
-    std::vector<std::size_t>* wal_segments, std::vector<std::uint64_t>* wal_bytes) {
+    std::vector<std::size_t>* wal_segments, std::vector<std::uint64_t>* wal_bytes, std::stop_token stop) {
+    detail::check_read_stop(stop);
     if (limit == 0 || limit > max_graph_page)
         throw std::invalid_argument("graph page limit must be 1..100");
     if (offset != 0 && !expected_version)
         throw std::invalid_argument("graph page offset requires a dataset version");
     const auto root = std::filesystem::canonical(directory);
-    const detail::DatasetReaderLock reader(root);
-    auto head = detail::read_pinned_dataset(root, reader);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id)
         throw StaleDatasetVersion("dataset changed; restart graph listing");
     GraphPage page{std::move(head.id), {}, {}};
+    detail::check_read_stop(stop);
     if (offset >= head.graphs.size()) return page;
     const auto count = std::min(limit, head.graphs.size() - offset);
     auto it = head.graphs.begin();
-    std::advance(it, offset);
+    for (std::size_t skipped = 0; skipped < offset; ++skipped, ++it)
+        if (skipped % 1024 == 0) detail::check_read_stop(stop);
     page.names.reserve(count);
     if (wal_segments) wal_segments->reserve(count);
     std::optional<detail::Descriptor> directory_fd;
@@ -5107,11 +5135,13 @@ DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem
         directory_fd.emplace(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC), "open dataset directory");
     }
     for (std::size_t n = 0; n < count; ++n, ++it) {
+        detail::check_read_stop(stop);
         page.names.push_back(it->first);
         if (wal_segments) wal_segments->push_back(it->second.segments.size());
         if (wal_bytes) {
             std::uint64_t total = 0;
             for (const auto& name : it->second.segments) {
+                detail::check_read_stop(stop);
                 struct stat info{};
                 if (::fstatat(directory_fd->get(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0)
                     detail::io_error("stat active WAL segment");
@@ -5121,11 +5151,14 @@ DatasetStore::GraphPage DatasetStore::list_graph_page_impl(const std::filesystem
                 if (size > std::numeric_limits<std::uint64_t>::max() - total)
                     throw std::runtime_error("active WAL byte count overflow");
                 total += size;
+                detail::observe_recovery_stage(detail::RecoveryStage::DatasetGraphListWalStat);
+                detail::check_read_stop(stop);
             }
             wal_bytes->push_back(total);
         }
     }
     if (it != head.graphs.end()) page.next_offset = offset + count;
+    detail::check_read_stop(stop);
     return page;
 }
 

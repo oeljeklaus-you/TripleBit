@@ -34,7 +34,7 @@
 | `dataset-write-receipt-policy` | `triplebit dataset-write-receipt-policy data` | 读取或明确开启持久化回执版本保护。 |
 | `dataset-write-receipt-limit` | `triplebit dataset-write-receipt-limit data 4096` | 将回执上限设为 1024 或 4096，不删除已有回执。[扩容前请检查兼容性](receipt-index-experiment.md)。 |
 | `dataset-write-receipt` | `triplebit dataset-write-receipt data 0123456789abcdef0123456789abcdef` | 按 ID 查询已提交回执。`not_observed` 不代表写入失败。 |
-| `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。 |
+| `dataset-list` | `triplebit dataset-list data` | 只读图名清单；先输出 DEFAULT，再按顺序列出命名图（包括空图）。不读取图数据。末尾支持 `--timeout-ms N`。 |
 | `dataset-shortest-path` | `triplebit dataset-shortest-path data '<urn:start>' '<urn:end>' --max-hops 4` | 返回无权最短路径及原始 RDF 边，区分搜索上限与不可达。 |
 | `dataset-neighbors` | `triplebit dataset-neighbors data '<urn:node>' --direction both` | 从同一托管快照返回有界的一跳 RDF 边，可按图与谓词筛选。 可用 `--max-hops` 按同一版本逐层展开。 |
 | `dataset-health` | `triplebit dataset-health data` | 只读检查快照元数据及 WAL 头。可用 `--graph` 只检查指定图，并可固定目录版本。两种范围均支持末尾的 `--timeout-ms N`。数据完整性用 dataset-verify。 |

@@ -2273,6 +2273,24 @@ def graph_wal_inventory(binary, root):
 
     sizes = json.loads(call("dataset-list", "--json", "--with-wal-bytes"))
     assert sizes == dict(default, wal_segments=[1, 2, 0], wal_logical_bytes=[default_bytes, named_bytes, 0])
+    assert json.loads(call("dataset-list", "--json", "--with-wal-bytes", "--timeout-ms", "10000")) == sizes
+    assert json.loads(call("dataset-list", "--json", "--timeout-ms", "10000")) == default
+    assert call("dataset-list", "--timeout-ms", "10000") == call("dataset-list")
+    original = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    import fcntl
+    with (root / "READERS").open("rb") as pin:
+        fcntl.flock(pin, fcntl.LOCK_EX)
+        for flags in ((), ("--json",), ("--json", "--with-wal"), ("--json", "--with-wal-bytes")):
+            timed_out = subprocess.run([binary, "dataset-list", root, *flags, "--timeout-ms", "100"],
+                                       text=True, capture_output=True, timeout=10)
+            assert timed_out.returncode == 1 and not timed_out.stdout
+            assert "dataset list timed out" in timed_out.stderr
+    for flags in ((), ("--json", "--with-wal-bytes")):
+        for invalid in (("--timeout-ms",), ("--timeout-ms", "0"), ("--timeout-ms", "bad"),
+                        ("--timeout-ms", "100", "--timeout-ms", "100")):
+            call("dataset-list", *flags, *invalid, code=1)
+    assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == original
+    assert json.loads(call("dataset-list", "--json", "--with-wal-bytes", "--timeout-ms", "10000")) == sizes
     missing = next(iter(named_files))
     moved = missing.with_suffix(".held")
     missing.rename(moved)
@@ -2302,7 +2320,8 @@ def graph_wal_inventory(binary, root):
         call("dataset-list", "--json", *flags, code=1)
     call("dataset-update", "-", body="INSERT DATA { <urn:d2> <urn:p> <urn:o> }")
     call("dataset-list", "--json", "--with-wal", "--offset", "1", "--expect-version", version, code=4)
-    call("dataset-list", "--json", "--with-wal-bytes", "--offset", "1", "--expect-version", version, code=4)
+    call("dataset-list", "--json", "--with-wal-bytes", "--offset", "1", "--expect-version", version,
+         "--timeout-ms", "10000", code=4)
     segments_before_compact = set(root.glob("delta-*.txn"))
     call("dataset-checkpoint", "--wal-only", "--graph", "<urn:a-wal>")
     old_files = set(root.glob("delta-*.txn"))

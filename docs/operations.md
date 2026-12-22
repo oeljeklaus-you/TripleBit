@@ -1491,6 +1491,11 @@ nonregular active file in that page fails without a partial result. This is
 logical file length, not allocated disk blocks, reclaimable space or a
 payload integrity check. Leave the option off for the catalog-only view.
 
+Append `--timeout-ms N` (positive milliseconds) to the text listing or any
+JSON inventory scope. This bounds the cooperative catalog probe including
+reader admission, traversal and active WAL stat loops. Timeout exits 1
+without emitting a partial list or page; a stale version still exits 4.
+
 ### Compact managed WAL without rewriting base snapshots
 
 ```sh

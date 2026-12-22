@@ -50,6 +50,7 @@ enum class RecoveryStage {
     DiskLexicalProbeReuse,
     DiskWriteLexicalCacheEnabled,
     DatasetHealthWalHeader,
+    DatasetGraphListWalStat,
 };
 
 // An in-process test may stop its child at a precise publication boundary.
