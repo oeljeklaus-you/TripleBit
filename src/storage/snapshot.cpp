@@ -2697,9 +2697,29 @@ Graph::Disk::Record Graph::Disk::bucket(Id predicate) const {
     return entry[0] == predicate ? entry : Record{};
 }
 
-Graph::Disk::Record Graph::Disk::term_location(Id id) const {
+Graph::Disk::Record Graph::Disk::term_location(Id id, TermPages* pages) const {
     if (id == 0 || id > count(Terms)) invalid("disk term ID out of range");
-    const auto entry = record(Terms, id - 1);
+    Record entry{};
+    if (pages) {
+        static_assert(TermPages::stride == record_size(Terms));
+        const auto index = std::uint64_t{id} - 1;
+        const auto first = index / TermPages::rows * TermPages::rows;
+        auto& page = pages->pages[(first / TermPages::rows) % pages->pages.size()];
+        if (page.owner != this || page.first != first) {
+            page.owner = nullptr;
+            const auto length = std::min<std::uint64_t>(TermPages::rows, count(Terms) - first);
+            read(sections[Terms].offset + first * TermPages::stride, page.bytes.data(),
+                 static_cast<std::size_t>(length) * TermPages::stride);
+            page.first = first;
+            page.count = static_cast<std::size_t>(length);
+            page.owner = this;
+        }
+        if (index - page.first >= page.count) invalid("disk term page index out of range");
+        // Read-ahead never trusts unconsulted records: decode_record validates
+        // the individual consulted record's CRC before using its offsets.
+        decode_record(page.bytes.data() + (index - page.first) * TermPages::stride,
+                      widths[Terms], entry.data());
+    } else entry = record(Terms, id - 1);
     const auto contained = [this](std::uint64_t offset, std::uint64_t size) {
         return offset >= magic.size() + 1 && offset < base_end - 4 && size <= base_end - 4 - offset;
     };
@@ -2765,8 +2785,8 @@ std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term
     return {first, order == 0 ? id : 0};
 }
 
-void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes) const {
-    const auto entry = term_location(id);
+void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes, TermPages* pages) const {
+    const auto entry = term_location(id, pages);
     const auto length = entry[1] + entry[3];
     if (length > max_bytes) invalid("v4 dictionary check exceeds its memory reserve; use triplebit pack to upgrade");
     if (length > term.max_size()) invalid("disk term is too large");

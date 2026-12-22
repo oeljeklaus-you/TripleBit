@@ -672,9 +672,9 @@ private:
         return source.graph.lookup(text);
     }
 
-    Text name(Source source, Id id) {
+    Text name(Source source, Id id, bool read_ahead = false) {
         Text text(memory_);
-        if (source.graph.on_disk()) source.graph.read_term(id, text);
+        if (source.graph.on_disk()) source.graph.read_term(id, text, read_ahead ? &term_pages_ : nullptr);
         else text = source.graph.term(id);
         if (text.starts_with("_:") && !source.scope.empty()) text.insert(2, source.scope);
         return text;
@@ -723,6 +723,10 @@ private:
             }
         }
         sample.estimate_scan(source.graph, values);
+        // Use read-ahead only for broad scans, not random point or join
+        // probes, where reading a page for a single term can add work.
+        const bool read_ahead = source.graph.on_disk() && values[0] == 0 && values[2] == 0 &&
+            source.graph.estimate(0, values[1], 0) >= 8192;
         Graph::Cursor cursor;
         cursor.reset(source.graph, values, false, scan_stats());
         Triple triple;
@@ -739,7 +743,7 @@ private:
             Binding next(row, memory_);
             bool compatible = true;
             for (std::size_t i = 0; i < terms.size(); ++i) {
-                if (values[i] == 0 && !bind(source, next, *terms[i], name(source, triple[i]))) {
+                if (values[i] == 0 && !bind(source, next, *terms[i], name(source, triple[i], read_ahead))) {
                     compatible = false;
                     break;
                 }
@@ -1347,6 +1351,7 @@ private:
     QueryProfile* profile_;
     ProfileClock& clock_;
     OperatorTrace* trace_;
+    Graph::TermPages term_pages_;
     std::array<OptionalScan, 8> optional_scans_;
     std::size_t optional_scan_count_ = 0;
     std::size_t depth_ = 0;

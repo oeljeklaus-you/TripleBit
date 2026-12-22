@@ -31,7 +31,8 @@ struct Graph::Disk {
     Id lookup(std::string_view term) const;
     std::pair<std::uint64_t, Id> lexical_position(std::string_view term) const;
     void read_term(Id id, std::pmr::string& term,
-                   std::size_t max_bytes = std::numeric_limits<std::size_t>::max()) const;
+                   std::size_t max_bytes = std::numeric_limits<std::size_t>::max(),
+                   TermPages* pages = nullptr) const;
     void load_block(std::uint64_t index, bool reversed, Block& block) const;
 
     std::uint64_t triples = 0;
@@ -52,7 +53,7 @@ private:
     };
     std::pair<std::uint64_t, Id> lexical_position(std::string_view term, LexicalProbes* cache) const;
     void read(std::uint64_t offset, void* buffer, std::size_t size) const;
-    Record term_location(Id id) const;
+    Record term_location(Id id, TermPages* pages = nullptr) const;
     int fd_;
     std::uint64_t size_;
 };

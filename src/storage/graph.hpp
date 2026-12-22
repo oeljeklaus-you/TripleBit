@@ -27,7 +27,21 @@ public:
     std::string_view term(Id id) const { return dictionary_[id]; }
     bool on_disk() const { return static_cast<bool>(disk_); }
     std::size_t memory_budget() const { return memory_budget_; }
-    void read_term(Id id, std::pmr::string& term) const;
+    // Per-query, bounded read-ahead of term descriptors. Payload checksum
+    // verification is still performed for every materialized term.
+    struct TermPages {
+        static constexpr std::size_t rows = 64;
+        static constexpr std::size_t stride = 5 * 8 + 4;
+        struct Page {
+            const void* owner = nullptr;
+            std::uint64_t first = 0;
+            std::size_t count = 0;
+            std::array<unsigned char, rows * stride> bytes{};
+        };
+        std::array<Page, 2> pages{};
+    };
+    static_assert(sizeof(TermPages) <= 8192);
+    void read_term(Id id, std::pmr::string& term, TermPages* pages = nullptr) const;
     // The optional bound is the base snapshot's bucket count for this
     // predicate, not a WAL-adjusted estimate. Valid only for this graph view.
     std::uint64_t estimate(Id subject, Id predicate, Id object,

@@ -253,9 +253,9 @@ void Graph::normalize_terms() {
     }
 }
 
-void Graph::read_term(Id id, std::pmr::string& term) const {
+void Graph::read_term(Id id, std::pmr::string& term, TermPages* pages) const {
     const auto base = disk_->count(Disk::Terms);
-    if (id <= base) disk_->read_term(id, term);
+    if (id <= base) disk_->read_term(id, term, std::numeric_limits<std::size_t>::max(), pages);
     else wal_terms_.read(static_cast<Id>(id - base), term);
     if (visible_blanks_ && term.starts_with("_:"))
         term.assign(visible_blanks_->visible(std::string_view(term).substr(2)));

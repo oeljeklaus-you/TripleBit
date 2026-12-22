@@ -124,6 +124,9 @@ if(BUILD_TESTING)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")
+        add_test(NAME disk_term_pages
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/disk_term_pages.py"
+                         "$<TARGET_FILE:triplebit>")
         add_test(NAME local_recovery_report_json
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/offline_read_handoff_report.py"
                          "$<TARGET_FILE:triplebit>")
