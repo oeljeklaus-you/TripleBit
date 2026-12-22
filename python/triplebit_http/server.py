@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
+from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
@@ -191,7 +192,6 @@ CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
-SHACL_REPORT_MAX_BYTES = 8 * 1024 * 1024
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
 EXPLORATION_MAX_BYTES = 1024 * 1024
@@ -1992,16 +1992,10 @@ class Handler(BaseHTTPRequestHandler):
             if validation:
                 output, code = self.server._managed_read("dataset-validate", args, started)
                 try:
-                    report = json.loads(output)
-                    if (not isinstance(report, dict) or set(report) != {"conforms", "version", "data_graph", "shapes_graph", "results"}
-                            or report["data_graph"] != data
-                            or report["shapes_graph"] != shapes or not isinstance(report["version"], str)
-                            or not _VERSION.fullmatch(report["version"]) or (expected is not None and report["version"] != expected)
-                            or type(report["conforms"]) is not bool or not isinstance(report["results"], list)
-                            or report["conforms"] != (not report["results"]) or report["conforms"] != (code == 0)
-                            or any(not isinstance(row, dict) for row in report["results"])):
-                        raise ValueError
-                except (ValueError, TypeError, KeyError):
+                    report = decode_shacl_report(output.decode("utf-8"), data_graph=data, shapes_graph=shapes, version=expected)
+                    if report.conforms != (code == 0):
+                        raise ValueError("unexpected SHACL validation exit code")
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
                     raise Problem(500, "engine_error", "invalid SHACL validation receipt") from None
             else:
                 output = self.server._managed_read("dataset-list" if wal else "dataset-checkpoint", args, started)

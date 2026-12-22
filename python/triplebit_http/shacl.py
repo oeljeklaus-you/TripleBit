@@ -1,0 +1,98 @@
+"""Immutable version-pinned reports from TripleBit's supported SHACL subset."""
+from dataclasses import dataclass
+import json
+import re
+
+_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
+SHACL_REPORT_MAX_BYTES = 8 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ShaclViolation:
+    """One native validation finding; terms retain the engine's RDF lexical form."""
+
+    shape: str
+    focus: str
+    path: str | None
+    constraint: str
+    inverse_predicate: str | None = None
+    count: int | None = None
+    bound: int | None = None
+    value: str | None = None
+    length: int | None = None
+    language: str | None = None
+    expected: str | None = None
+    comparison_value: str | None = None
+
+
+@dataclass(frozen=True)
+class ShaclReport:
+    """A complete read-only result for a pair of graphs at a catalog version."""
+
+    conforms: bool
+    version: str
+    data_graph: str | None
+    shapes_graph: str
+    results: tuple[ShaclViolation, ...]
+
+
+def decode_shacl_report(content, *, data_graph, shapes_graph, version):
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate SHACL report field")
+            obj[key] = value
+        return obj
+
+    def unsigned(value):
+        return type(value) is int and 0 <= value < 2**64
+
+    doc = json.loads(content, object_pairs_hook=unique)
+    if (not isinstance(doc, dict)
+            or set(doc) != {"conforms", "version", "data_graph", "shapes_graph", "results"}
+            or doc["data_graph"] != data_graph or doc["shapes_graph"] != shapes_graph
+            or not isinstance(doc["version"], str) or not _VERSION.fullmatch(doc["version"])
+            or (version is not None and doc["version"] != version)
+            or type(doc["conforms"]) is not bool or not isinstance(doc["results"], list)
+            or doc["conforms"] != (not doc["results"])):
+        raise ValueError("unexpected SHACL report scope or result")
+    rows = []
+    common = {"shape", "focus", "path", "constraint"}
+    value_expected = {"pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive",
+                      "equals", "disjoint", "lessThan", "lessThanOrEquals", "languageIn", "in",
+                      "nodeKind", "datatype", "class"}
+    for row in doc["results"]:
+        if (not isinstance(row, dict) or not common <= row.keys()
+                or not all(isinstance(row[k], str) and row[k] for k in ("shape", "focus", "constraint"))
+                or (row["path"] is not None and not isinstance(row["path"], str))):
+            raise ValueError("invalid SHACL finding")
+        kind = row["constraint"]
+        optional = {"inverse_predicate"}
+        if kind in {"minCount", "maxCount"}:
+            required = {"count", "bound"}
+        elif kind in {"minLength", "maxLength"}:
+            required = {"value", "length", "bound"}
+        elif kind == "uniqueLang":
+            required = {"language", "count"}
+        elif kind == "hasValue":
+            required = {"expected"}
+        elif kind == "closed":
+            required = {"value"}
+        elif kind in value_expected:
+            required = {"value", "expected"}
+            if kind in {"lessThan", "lessThanOrEquals"}:
+                required.add("comparison_value")
+        else:
+            raise ValueError("unknown SHACL constraint")
+        if not (common | required) <= row.keys() or row.keys() - common - required - optional:
+            raise ValueError("unexpected SHACL finding fields")
+        for key in row.keys() - common:
+            value = row[key]
+            if key in {"count", "bound", "length"}:
+                if not (unsigned(value) or (key == "length" and value is None)):
+                    raise ValueError("invalid SHACL finding count")
+            elif not isinstance(value, str):
+                raise ValueError("invalid SHACL finding value")
+        rows.append(ShaclViolation(**row))
+    return ShaclReport(doc["conforms"], doc["version"], data_graph, shapes_graph, tuple(rows))

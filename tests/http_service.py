@@ -2359,7 +2359,9 @@ def managed_graph_health_http(binary, directory):
 
 
 def managed_shacl_http(binary, directory):
+    from triplebit_http import Client, ShaclReport, ShaclViolation
     from triplebit_http.auth import AuthPolicy
+    from triplebit_http.shacl import decode_shacl_report
     from triplebit_http.server import Endpoint
 
     base = directory / "shacl-http"
@@ -2426,6 +2428,42 @@ def managed_shacl_http(binary, directory):
         assert request(url) == (200, "no-store", failed)
         assert request(url, target(good)) == (200, "no-store", passed)
         assert request(url, target(good, pin=None)) == (200, "no-store", passed)
+        client = Client(url, token=tokens["operator"])
+        expected = ShaclViolation("<urn:property>", "<urn:focus>", "<urn:required>", "minCount", count=0, bound=1)
+        assert client.validate_shacl("DEFAULT", shapes, version=version) == ShaclReport(False, version, None, shapes, (expected,))
+        assert client.validate_shacl(good, shapes) == ShaclReport(True, version, good, shapes, ())
+        expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
+        expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
+        expect_error(lambda: client.validate_shacl("DEFAULT", "urn:invalid"), 400, "invalid_shacl")
+        expect_error(lambda: Client(url, token=tokens["read"]).validate_shacl("DEFAULT", shapes), 403, "forbidden")
+        malformed = [
+            {**failed, "conforms": True}, {**failed, "conforms": 0}, {**failed, "version": stale},
+            {**failed, "data_graph": good}, {**failed, "shapes_graph": good},
+            {**failed, "results": [dict(failed["results"][0], count=True)]},
+            {**failed, "results": [dict(failed["results"][0], bound=-1)]},
+            {**failed, "results": [dict(failed["results"][0], unexpected="x")]},
+            {**failed, "results": [dict(failed["results"][0], constraint="unknown")]},
+            {**failed, "results": [{}]}, {**failed, "results": "missing"},
+        ]
+        raw_reports = [json.dumps(x) for x in malformed] + ['{"version":"1-1",' + json.dumps(failed)[1:]]
+        for raw in raw_reports:
+            with patch.object(client, "_request", return_value=("application/json", raw)):
+                expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=version), 200, "response_format")
+        for data, rules, pin in (("relative", shapes, None), ("DEFAULT", "DEFAULT", None),
+                                 (shapes, shapes, None), ("DEFAULT", shapes, "bad")):
+            with patch.object(client, "_request", side_effect=AssertionError("invalid input reached transport")):
+                try:
+                    client.validate_shacl(data, rules, version=pin)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("invalid SHACL selectors accepted")
+        try:
+            Client(url).validate_shacl("DEFAULT", shapes)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("anonymous SDK validation unexpectedly sent")
         assert request(url, target(pin=stale))[:2] == (409, "no-store")
         assert request(url, target("urn:missing"))[:2] == (404, "no-store")
         assert request(url, target(rules="urn:invalid"))[:2] == (400, "no-store")
@@ -2435,6 +2473,7 @@ def managed_shacl_http(binary, directory):
             timed = request(url)
             assert timed[:2] == (504, "no-store") and "results" not in timed[2], timed
             assert time.monotonic() - started < 2
+            expect_error(lambda: client.validate_shacl("DEFAULT", shapes), 504, "timeout")
         assert request(url) == (200, "no-store", failed)
     scoped = directory / "shacl-scoped.json"
     scoped.write_text(json.dumps({"version": 3, "tokens": [{
@@ -2452,6 +2491,33 @@ def managed_shacl_http(binary, directory):
 
     with serving(binary, base, False, endpoint=BadReceipt, **opts) as url:
         assert request(url)[:2] == (500, "no-store")
+    class BadFinding(Endpoint):
+        def _managed_read(self, *args, **kwargs):
+            return json.dumps({**failed, "results": [dict(failed["results"][0], count=True)]}).encode(), 3
+
+    with serving(binary, base, False, endpoint=BadFinding, **opts) as url:
+        assert request(url)[:2] == (500, "no-store")
+    # Native wire forms (including nullable length and inverse-path metadata).
+    common = {"shape": "<urn:shape>", "focus": "<urn:focus>", "path": "<urn:path>"}
+    fields = [
+        {"constraint": "minCount", "count": 0, "bound": 1},
+        {"constraint": "maxCount", "count": 3, "bound": 2},
+        {"constraint": "minLength", "value": "_:b", "length": None, "bound": 2},
+        {"constraint": "maxLength", "value": '"abc"', "length": 3, "bound": 2},
+        {"constraint": "uniqueLang", "language": "en", "count": 2},
+        {"constraint": "hasValue", "expected": "<urn:value>"},
+        {"constraint": "closed", "value": "<urn:value>"},
+    ] + [{"constraint": k, "value": '"value"', "expected": "<urn:expected>"}
+         for k in ("pattern", "minInclusive", "maxInclusive", "minExclusive", "maxExclusive", "equals",
+                   "disjoint", "lessThan", "lessThanOrEquals", "languageIn", "in", "nodeKind", "datatype",
+                   "class")]
+    fields[0]["inverse_predicate"] = "<urn:inverse>"
+    for field in fields:
+        if field["constraint"] in ("lessThan", "lessThanOrEquals"):
+            field["comparison_value"] = '"comparison"'
+    rows = [dict(common, **f) for f in fields]
+    typed = decode_shacl_report(json.dumps({**failed, "results": rows}), data_graph=None, shapes_graph=shapes, version=version)
+    assert typed.results == tuple(ShaclViolation(**row) for row in rows)
     assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
     print("Operator SHACL validation matches pinned native results, authorization and deadlines without writes")
 

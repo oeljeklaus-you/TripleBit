@@ -6,11 +6,12 @@ from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, E
 
 from .neighborhood import NeighborhoodEdge, NeighborhoodResult
 from .shortest_path import ShortestPathEdge, ShortestPathResult
+from .shacl import ShaclReport, ShaclViolation
 
 __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
-    "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShortestPathEdge", "ShortestPathResult", "Table",
+    "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShaclReport", "ShaclViolation", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

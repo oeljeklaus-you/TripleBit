@@ -14,6 +14,7 @@ from .auth import valid_api_token, valid_export_graph_iri
 from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
+from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -596,6 +597,36 @@ class Client:
             return GraphReadiness(name, False, reason=reason)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
             raise ServiceError(status, "response_format", "invalid graph readiness response") from cause
+
+    def validate_shacl(self, data_graph: str, shapes_graph: str, *,
+                       version: str | None = None) -> ShaclReport:
+        """Read-only validation as an operator; nonconformance is a report, not an error.
+
+        Use DEFAULT for the default data graph and a distinct named shapes IRI.
+        Supply a catalog version to reject intervening changes (409).
+        """
+        if self._token is None:
+            raise ValueError("SHACL validation requires an operator credential")
+        if ((data_graph != "DEFAULT" and not valid_export_graph_iri(data_graph))
+                or not valid_export_graph_iri(shapes_graph) or data_graph == shapes_graph):
+            raise ValueError("expected distinct data and named shapes graphs")
+        if version is not None and (not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version)):
+            raise ValueError("invalid dataset version")
+        params = {"data": data_graph, "shapes": shapes_graph}
+        if version is not None:
+            params["version"] = version
+        target = self.endpoint.removesuffix("/sparql") + "/maintenance/validate?" + urlencode(params)
+        request = Request(target, method="GET", headers={"Accept": "application/json"})
+        try:
+            media, content = self._request(request, maximum=SHACL_REPORT_MAX_BYTES,
+                                           response_kind="SHACL validation", expected_status=200,
+                                           strict_document=True)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            return decode_shacl_report(content, data_graph=None if data_graph == "DEFAULT" else data_graph,
+                                       shapes_graph=shapes_graph, version=version)
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, IncompleteRead) as cause:
+            raise ServiceError(200, "response_format", "invalid SHACL validation response") from cause
 
     def wal_inventory(self, *, limit: int = 50,
                       cursor: GraphCatalogCursor | None = None) -> GraphWalPage:

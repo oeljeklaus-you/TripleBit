@@ -826,6 +826,11 @@ are marked no-store. Anonymous, graph-scoped and fixed-catalog services
 cannot use the route; no writes, automatic repairs, or other graph
 validation are performed.
 
+Python SDK: `operator.validate_shacl("DEFAULT", "urn:rules", version=reviewed_version)`
+returns an immutable `ShaclReport` with a tuple of typed `ShaclViolation`
+findings. Nonconformance is a normal result; invalid, truncated or stale
+responses raise errors rather than being interpreted as conformance.
+
 ## Operator WAL inventory
 
 Authenticated managed endpoints expose a bodyless
