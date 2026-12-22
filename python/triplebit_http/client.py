@@ -1,7 +1,7 @@
 """Synchronous client for the TripleBit v1 HTTP service."""
 from collections.abc import Sequence
 from dataclasses import dataclass
-from http.client import HTTPException, IncompleteRead
+from http.client import HTTPConnection, HTTPException, IncompleteRead
 from itertools import islice
 import json
 import re
@@ -22,6 +22,21 @@ _NOT_READY_REASONS = frozenset({
     "stale_dataset", "metadata_unavailable", "probe_busy", "probe_timeout", "probe_failed",
 })
 _GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024
+_GRAPH_CREATE_MAX_BYTES = 1024 * 1024
+_GRAPH_CREATE_MEDIA = frozenset({"application/n-triples", "text/turtle",
+                                 "application/rdf+xml", "application/ld+json"})
+_GENERATED_GRAPH_IRI = re.compile(r"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+# Only these documented pre-publication errors establish rejection; even
+# a syntactically valid unrecognized error may be a lost commit acknowledgment.
+_GRAPH_CREATE_REJECTIONS = frozenset({
+    (400, "invalid_rdf"), (400, "encoding"), (400, "truncated"),
+    (400, "invalid_sparql"), (400, "graph_target"), (400, "graph_version"),
+    (401, "unauthenticated"), (403, "forbidden"), (403, "read_only"),
+    (403, "host"), (403, "origin"), (404, "not_found"),
+    (411, "length_required"), (413, "request_too_large"),
+    (415, "content_type"), (415, "rdf_dependency"),
+    (503, "busy"), (503, "audit_unavailable"), (504, "write_admission_timeout"),
+})
 _WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 _GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version"
 _GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version"
@@ -56,6 +71,68 @@ class WriteOutcomeUnknown(ServiceError):
         super().__init__(status, "write_outcome_unknown", "write result unknown; look up the original request ID")
         self.request_id = request_id
         self.cause_code = cause_code
+
+
+class GraphCreationOutcomeUnknown(ServiceError):
+    """A graph may have been created. There is no idempotent replay or receipt ID."""
+
+    def __init__(self, status: int = 0, cause_code: str = "transport_error"):
+        super().__init__(status, "graph_creation_outcome_unknown",
+                         "graph creation result unknown; inspect the graph catalog, do not automatically resubmit",
+                         write_outcome="unknown")
+        self.cause_code = cause_code
+
+
+def _graph_creation_reply(response) -> str:
+    status = response.status
+    headers = response.headers
+    if headers.get_all("X-TripleBit-API-Version") != ["1"]:
+        raise GraphCreationOutcomeUnknown(status, "version_mismatch")
+    if 300 <= status < 400:
+        raise GraphCreationOutcomeUnknown(status, "redirect_refused")
+    if headers.get_all("Transfer-Encoding") or headers.get_all("Content-Encoding"):
+        raise GraphCreationOutcomeUnknown(status, "response_format")
+    lengths = headers.get_all("Content-Length") or []
+    locations = headers.get_all("Location") or []
+    if status == 201:
+        # Exactly one canonical RFC 4122-variant UUIDv4 URN, no payload.
+        # Content-Length frames the response; never reuse the connection.
+        if (lengths != ["0"] or len(locations) != 1
+                or not _GENERATED_GRAPH_IRI.fullmatch(locations[0]) or response.read(1)):
+            raise GraphCreationOutcomeUnknown(status, "response_format")
+        return locations[0]
+    if status < 400:
+        raise GraphCreationOutcomeUnknown(status, "unexpected_status")
+    # A generic HTTP failure is not proof that a transaction was rejected.
+    if (locations or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+            or int(lengths[0]) > 8192 or len(headers.get_all("Content-Type") or []) != 1
+            or headers.get_content_type() != "application/json"):
+        raise GraphCreationOutcomeUnknown(status, "response_format")
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("ambiguous error response")
+            result[key] = value
+        return result
+
+    try:
+        body = response.read(int(lengths[0]) + 1)
+        if len(body) != int(lengths[0]):
+            raise ValueError("truncated error response")
+        error = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
+        code, message = error["code"], error["message"]
+        if not isinstance(code, str) or not isinstance(message, str):
+            raise ValueError("invalid error fields")
+        outcome = error.get("write_outcome")
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise GraphCreationOutcomeUnknown(status, "response_format") from None
+    if ((status, code) in _GRAPH_CREATE_REJECTIONS and outcome in (None, "not_committed")
+            or status == 409 and code in ("graph_exists", "conflict") and outcome == "not_committed"):
+        # The allowlisted code is safe to expose; the message is not.
+        raise ServiceError(status, code, "graph creation rejected by the service", write_outcome="not_committed")
+    raise GraphCreationOutcomeUnknown(status, "server_error" if status >= 500 else "unconfirmed_rejection")
 
 
 @dataclass(frozen=True)
@@ -202,6 +279,57 @@ class Client:
             selector = urlencode({"graph": iri})
         url = self.endpoint.removesuffix("/sparql") + "/data?" + selector
         return self._read_graph_document(url, "application/n-triples", _GRAPH_STORE_MAX_BYTES, version=version)
+
+    def create_graph(self, rdf: str | bytes, *, content_type: str = "application/n-triples") -> str:
+        """Create one new managed named graph, returning its server-assigned IRI.
+
+        Send one UTF-8 RDF document (including empty N-Triples) of at most
+        1 MiB to the exact local Graph Store endpoint. N-Triples, Turtle,
+        RDF/XML and JSON-LD are supported; the latter three require the
+        server's RDF extra. The returned URN is a name, not a URL to follow.
+        This non-idempotent write is never automatically retried; an
+        unconfirmed result raises GraphCreationOutcomeUnknown.
+        """
+        if not isinstance(content_type, str) or content_type not in _GRAPH_CREATE_MEDIA:
+            raise ValueError("unsupported graph creation content type")
+        if not isinstance(rdf, (str, bytes)):
+            raise TypeError("expected a UTF-8 RDF document as str or bytes")
+        if len(rdf) > _GRAPH_CREATE_MAX_BYTES:
+            raise ValueError("graph creation document exceeds 1 MiB")
+        try:
+            body = rdf.encode("utf-8") if isinstance(rdf, str) else rdf
+            if len(body) > _GRAPH_CREATE_MAX_BYTES:
+                raise ValueError("graph creation document exceeds 1 MiB")
+            if isinstance(rdf, bytes):
+                body.decode("utf-8")
+        except UnicodeError:
+            raise ValueError("expected valid UTF-8 RDF") from None
+
+        route = "/v1/sparql"
+        origin = self.endpoint.removesuffix(route) if isinstance(self.endpoint, str) else ""
+        match = _AUTH_ORIGIN.fullmatch(origin)
+        if (not match or match[1] != origin or int(match[2]) > 65535
+                or self.endpoint != origin + route
+                or self._auth_origin is not None and self._auth_origin != origin):
+            raise ValueError("graph creation requires the original local API at http://127.0.0.1 with an explicit port")
+        headers = {"Content-Type": content_type, "Content-Length": str(len(body)),
+                   "Connection": "close"}
+        if self._token is not None:
+            headers["Authorization"] = "Bearer " + self._token
+
+        # Direct numeric loopback connection: no redirects, environment
+        # proxies, URL supplied by the peer, authentication negotiation or
+        # automatic retries. Never expose the peer's header/body in errors.
+        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        try:
+            connection.request("POST", "/v1/data", body=body, headers=headers)
+            with connection.getresponse() as response:
+                return _graph_creation_reply(response)
+        except (OSError, HTTPException, UnicodeError):
+            raise GraphCreationOutcomeUnknown() from None
+        finally:
+            connection.close()
+
 
     def export_bound_graph(self) -> str:
         """Fetch Turtle chosen by a loopback graph-export-only credential.

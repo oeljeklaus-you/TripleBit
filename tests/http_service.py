@@ -2402,6 +2402,289 @@ def graph_store_sdk_bad_responses():
         server.server_close()
 
 
+def graph_creation_sdk_bad_responses():
+    """Only a validated acknowledgment returns a graph name; never replay a POST."""
+    from triplebit_http import Client, GraphCreationOutcomeUnknown, ServiceError
+    from http.server import ThreadingHTTPServer
+
+    location = "urn:uuid:11111111-2222-4333-8444-555555555555"
+    token = secrets.token_urlsafe(32)
+    document = '<urn:test> <urn:p> "do-not-echo Ω" .'
+    calls = []
+    spec = {}
+
+    class Reply(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append(("GET", self.path))
+            self.send_error(500)
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            calls.append(("POST", self.path, body, self.headers.get("Authorization")))
+            if spec.get("drop"):
+                return
+            self.send_response(spec["status"])
+            for key, value in spec["headers"]:
+                self.send_header(key, value)
+            self.end_headers()
+            if spec["body"]:
+                self.wfile.write(spec["body"])
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Reply)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = "http://127.0.0.1:" + str(server.server_port)
+    client = Client(url, token=token, timeout=3)
+    plain = Client(url, timeout=3)
+    version = [("X-TripleBit-API-Version", "1")]
+    length = [("Content-Length", "0")]
+    good = version + length + [("Location", location)]
+
+    def case(status=201, headers=good, body=b"", *, expected=None, cause=None, caller=client, drop=False):
+        spec.update(status=status, headers=headers, body=body, drop=drop)
+        before = len(calls)
+        try:
+            result = caller.create_graph(document)
+        except GraphCreationOutcomeUnknown as error:
+            assert cause == error.cause_code and error.write_outcome == "unknown", (cause, error.cause_code)
+            assert error.code == "graph_creation_outcome_unknown"
+            assert token not in str(error) and document not in str(error)
+        except ServiceError as error:
+            assert expected == error.code and error.status == status and error.write_outcome == "not_committed"
+            assert token not in str(error) and document not in str(error)
+        else:
+            assert expected is None and cause is None and result == location
+        assert len(calls) == before + 1, calls[before:]
+        assert calls[-1] == ("POST", "/v1/data", document.encode("utf-8"),
+                             "Bearer " + token if caller is client else None)
+
+    def problem(status, code, *, outcome=None, expected=None, cause=None, body=None, version_header=version):
+        if body is None:
+            payload = {"code": code, "message": token + document}
+            if outcome is not None:
+                payload["write_outcome"] = outcome
+            body = json.dumps(payload).encode()
+        case(status, version_header + [("Content-Type", "application/json"),
+                                       ("Content-Length", str(len(body)))],
+             body, expected=expected, cause=cause)
+
+    try:
+        case()
+        # Neither authenticated nor unauthenticated creation consults even
+        # an explicitly configured proxy. No peer-provided URL is followed.
+        with patch.dict(os.environ, {"http_proxy": url + "/trap", "HTTP_PROXY": url + "/trap",
+                                     "all_proxy": url, "ALL_PROXY": url,
+                                     "no_proxy": "", "NO_PROXY": ""}):
+            case(caller=plain)
+            case(caller=client)
+        for status in (301, 302, 303, 307, 308):
+            case(status, version + length + [("Location", url + "/trap")], cause="redirect_refused")
+            case(status, version + length + [("Location", url + "/trap")], caller=plain,
+                 cause="redirect_refused")
+        for headers, cause in (
+            (length + [("Location", location)], "version_mismatch"),
+            (good + version, "version_mismatch"),
+            (length + [("Location", location), ("X-TripleBit-API-Version", "2")], "version_mismatch"),
+            (version + length, "response_format"),
+            (good + [("Location", location)], "response_format"),
+            (good + length, "response_format"),
+            (version + [("Location", location)], "response_format"),
+            (version + [("Content-Length", "wat"), ("Location", location)], "response_format"),
+            (good + [("Transfer-Encoding", "chunked")], "response_format"),
+            (good + [("Content-Encoding", "gzip")], "response_format"),
+        ):
+            case(headers=headers, cause=cause)
+        for bad in ("", "https://untrusted.invalid/path", "/relative", location.upper(),
+                    location.replace("-4333-", "-1333-"), location.replace("-8444-", "-7444-"),
+                    location + "?x=y", location + " "):
+            case(headers=version + length + [("Location", bad)], cause="response_format")
+        case(headers=version + [("Content-Length", "1"), ("Location", location)], body=b"x",
+             cause="response_format")
+        case(status=200, cause="unexpected_status")
+        case(status=204, cause="unexpected_status")
+        case(drop=True, cause="transport_error")
+
+        for status, code in ((400, "invalid_rdf"), (401, "unauthenticated"), (403, "forbidden"),
+                             (403, "read_only"), (404, "not_found"), (413, "request_too_large"),
+                             (415, "rdf_dependency"), (503, "busy"), (504, "write_admission_timeout")):
+            problem(status, code, expected=code)
+        problem(409, "graph_exists", outcome="not_committed", expected="graph_exists")
+        problem(409, "conflict", outcome="not_committed", expected="conflict")
+        problem(409, "graph_exists", cause="unconfirmed_rejection")
+        problem(400, "invalid_rdf", outcome="committed", cause="unconfirmed_rejection")
+        problem(500, "engine_error", cause="server_error")
+        problem(504, "timeout", cause="server_error")
+        problem(418, "unknown_" + token, cause="unconfirmed_rejection")
+        problem(403, "forbidden", version_header=[], cause="version_mismatch")
+        problem(400, "invalid_rdf", body=b'{"code":"invalid_rdf","code":"truncated","message":"ambiguous"}',
+                cause="response_format")
+        problem(400, "invalid_rdf", body=b"x" * 8193, cause="response_format")
+        problem(400, "invalid_rdf", body=b"not json", cause="response_format")
+        case(status=400, headers=version + [("Content-Length", "100"),
+                                            ("Content-Type", "application/json")],
+             body=b'{}', cause="response_format")
+        case(status=400, headers=version + [("Content-Length", "0")], cause="response_format")
+        before = len(calls)
+        with patch("triplebit_http.client.HTTPConnection") as transport:
+            for action in (
+                lambda: Client("http://localhost:1").create_graph(""),
+                lambda: Client("https://127.0.0.1:1234").create_graph(""),
+                lambda: Client("http://127.0.0.1:65536").create_graph(""),
+                lambda: Client("http://127.0.0.1:0").create_graph(""),
+                lambda: Client("http://127.0.0.1:1234@external.invalid").create_graph(""),
+                lambda: Client("http://127.0.0.1:1234/path").create_graph(""),
+                lambda: plain.create_graph("\ud800"),
+                lambda: plain.create_graph(b"\xff"),
+                lambda: plain.create_graph("é" * 524289),
+                lambda: plain.create_graph(b"x" * (1024 * 1024 + 1)),
+                lambda: plain.create_graph(None),
+                lambda: plain.create_graph("", content_type="multipart/form-data"),
+                lambda: plain.create_graph("", content_type="text/turtle\r\nX-Test: 1"),
+            ):
+                try:
+                    action()
+                except (ValueError, TypeError):
+                    pass
+                else:
+                    raise AssertionError("bad graph creation input was accepted")
+            client.endpoint = "http://127.0.0.1:1234/v1/sparql"
+            try:
+                client.create_graph(document)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("token origin changed")
+            finally:
+                client.endpoint = url + "/v1/sparql"
+            transport.assert_not_called()
+        assert len(calls) == before
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    print("Graph creation Python SDK: direct one POST, strict acknowledgment, no redirect/proxy, sanitized rejection, uncertain outcomes")
+
+
+def graph_creation_python_sdk(binary, directory):
+    """Real creation, authentication, lost acknowledgment and persisted graph identity."""
+    from importlib.util import find_spec
+    from uuid import UUID
+    from triplebit_http import Client, GraphCreationOutcomeUnknown, ServiceError
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+
+    db = directory / "sdk-generated-graph"
+    subprocess.run([binary, "dataset-create", db], check=True)
+    head = db / "HEAD"
+    known = {}
+    payload = '<urn:exact> <urn:p> "Ω" .\n'
+    def rejected(call, status, code):
+        try:
+            call()
+        except ServiceError as error:
+            assert not isinstance(error, GraphCreationOutcomeUnknown)
+            assert (error.status, error.code, error.write_outcome) == (status, code, "not_committed")
+        else:
+            raise AssertionError("graph creation was not rejected")
+
+    with serving(binary, db, True, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        client.update('INSERT DATA { <urn:default> <urn:p> "seed" . }')
+        default = client.get_graph()
+        one = client.create_graph(payload)
+        two = client.create_graph(payload.encode())
+        empty = client.create_graph(b"")
+        assert len({one, two, empty}) == 3
+        known.update({one: payload, two: payload, empty: ""})
+        for iri, value in known.items():
+            assert client.get_graph(iri) == value
+        if find_spec("rdflib") is not None:
+            for media, rdf, expected in (
+                ("text/turtle", '@prefix e: <urn:e:> . e:s e:p "ttl" .', '<urn:e:s> <urn:e:p> "ttl" .\n'),
+                ("application/rdf+xml", '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:p="urn:x:"><rdf:Description rdf:about="urn:x:s"><p:p>xml</p:p></rdf:Description></rdf:RDF>', '<urn:x:s> <urn:x:p> "xml" .\n'),
+                ("application/ld+json", '{"@id":"urn:x:s","urn:x:p":"json"}', '<urn:x:s> <urn:x:p> "json" .\n'),
+            ):
+                iri = client.create_graph(rdf, content_type=media)
+                assert client.get_graph(iri) == expected
+                known[iri] = expected
+        else:
+            rejected(lambda: client.create_graph("<urn:s> <urn:p> <urn:o> .", content_type="text/turtle"), 415, "rdf_dependency")
+        before = head.read_bytes()
+        rejected(lambda: client.create_graph("<urn:s> <urn:p>"), 400, "invalid_rdf")
+        with patch("triplebit_http.server.uuid4", return_value=UUID(one[9:])):
+            rejected(lambda: client.create_graph('<urn:other> <urn:p> "collision" .'), 409, "graph_exists")
+        assert head.read_bytes() == before and client.get_graph(one) == payload
+
+        # Complete a real commit, then lose the response before the SDK
+        # sees any status or Location. Count sends and verify one new graph.
+        calls = []
+        observed = []
+        class DropReply(HTTPConnection):
+            def request(self, method, path, *args, **kwargs):
+                calls.append((method, path))
+                return super().request(method, path, *args, **kwargs)
+
+            def getresponse(self):
+                with super().getresponse() as response:
+                    assert response.status == 201 and not response.read()
+                    observed.append(response.headers["Location"])
+                raise TimeoutError("simulated lost acknowledgment")
+
+        with patch("triplebit_http.client.HTTPConnection", DropReply):
+            try:
+                client.create_graph(payload)
+            except GraphCreationOutcomeUnknown as error:
+                assert error.cause_code == "transport_error" and error.write_outcome == "unknown"
+            else:
+                raise AssertionError("unobserved commit reported success")
+        assert calls == [("POST", "/v1/data")] and len(observed) == 1
+        assert observed[0] not in known
+        known[observed[0]] = payload
+        assert set(client.list_graphs().graphs) == {None, *known}
+        assert client.get_graph(observed[0]) == payload and client.get_graph() == default
+
+    before = head.read_bytes()
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        rejected(lambda: client.create_graph(payload), 403, "read_only")
+        assert set(client.list_graphs().graphs) == {None, *known}
+        for iri, value in known.items():
+            assert client.get_graph(iri) == value
+        assert client.get_graph() == default
+    assert head.read_bytes() == before
+
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "write")}
+    config = directory / "sdk-generated-auth.json"
+    config.touch(mode=0o600)
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+        for role, token in tokens.items()]}), encoding="ascii")
+    with serving(binary, db, True, dataset=True, auth_policy=AuthPolicy.load(config)) as url:
+        rejected(lambda: Client(url).create_graph(payload), 401, "unauthenticated")
+        rejected(lambda: Client(url, token=tokens["read"]).create_graph(payload), 403, "forbidden")
+        assert head.read_bytes() == before
+        iri = Client(url, token=tokens["write"]).create_graph(payload)
+        assert Client(url, token=tokens["read"]).get_graph(iri) == payload
+
+    before = head.read_bytes()
+    for profile in (3, 4, 5):
+        role = "write" if profile == 5 else "read"
+        token = tokens[role]
+        config.write_text(json.dumps({"version": profile, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+             "principal_id": "sdk-scoped", "graph_iri": one}]}), encoding="ascii")
+        with AuthorizationAudit(directory / f"sdk-scoped-{profile}.jsonl", version=2) as audit:
+            with serving(binary, db, profile == 5, dataset=True, auth_policy=AuthPolicy.load(config),
+                         auth_audit=audit) as url:
+                rejected(lambda: Client(url, token=token).create_graph(payload), 403, "forbidden")
+    assert head.read_bytes() == before
+    print("Graph creation Python SDK: real isolated graphs, empty graph, RDF media, one committed lost acknowledgment, auth and reopen")
+
+
+
 def pinned_graph_store(binary, directory):
     dataset = directory / "pinned-graph-store"
     subprocess.run([binary, "dataset-create", dataset], check=True)
@@ -5314,6 +5597,8 @@ if __name__ == "__main__":
         graph_catalog_sdk_bad_responses()
         neighborhood_sdk_bad_responses()
         graph_store_sdk_bad_responses()
+        graph_creation_sdk_bad_responses()
+        graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))
         pinned_graph_store(args.binary.resolve(), Path(temp))

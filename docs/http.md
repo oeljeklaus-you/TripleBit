@@ -53,6 +53,44 @@ No direct graph URLs are exposed. A missing response after a write may
 mean the graph was committed; retrying the POST can create another graph.
 There is no write receipt or idempotency key for this operation.
 
+The Python SDK provides `Client.create_graph(rdf, *, content_type="application/n-triples")`:
+
+```python
+from triplebit_http import Client, GraphCreationOutcomeUnknown, ServiceError
+
+client = Client("http://127.0.0.1:7878")  # supply a write credential if enabled
+try:
+    iri = client.create_graph('<urn:a> <urn:p> "hello" .')
+except GraphCreationOutcomeUnknown:
+    # The graph may already exist. Inspect the graph catalog; do not
+    # automatically repeat the non-idempotent POST.
+    raise
+except ServiceError as error:
+    assert error.write_outcome == "not_committed"
+    raise
+print(iri, client.get_graph(iri))
+```
+
+Accepts a UTF-8 string or bytes (including an empty N-Triples document),
+up to 1 MiB. For the four exact media types
+`application/n-triples`, `text/turtle`, `application/rdf+xml` and
+`application/ld+json`, the SDK uses the same server validations and RDF
+extra requirements as the HTTP endpoint. Multipart remains available via
+raw HTTP, not this method. The SDK sends one direct POST to the exact
+numeric loopback HTTP origin with an explicit port, with no proxy,
+redirect, automatic retry, or fetching of the returned Location. It
+returns a name only after checking the API version, 201 status, zero
+response length and exactly one canonical UUIDv4 URN.
+
+Recognized, well-formed pre-publication rejections (including a confirmed
+name collision) raise `ServiceError` with `write_outcome="not_committed"`.
+Malformed or otherwise unconfirmed responses, network loss, and ambiguous
+server failures raise `GraphCreationOutcomeUnknown` with
+`write_outcome="unknown"`. The SDK does not expose the server-supplied
+error message or headers in these exceptions. A catalog inspection is
+not an idempotent receipt lookup and absence of a known IRI cannot
+establish that the POST never committed.
+
 For a managed graph read reviewed against a specific catalog, send the
 version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or
 `HEAD /v1/data`. The selected graph is resolved and read from that one pin;
