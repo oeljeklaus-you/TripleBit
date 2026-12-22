@@ -808,6 +808,30 @@ A timeout exits 1 without emitting a successful verification result; it never
 writes to the archive. Like copy deadlines, it is cooperative, not a hard
 wall-clock limit.
 
+### Rehearse two online backups under sustained writes
+
+With a local build and its Python source, this drill uses only synthetic data
+in disposable directories:
+
+```sh
+PYTHONPATH=python python3 tests/benchmark_managed_online_backup.py build/triplebit --seconds 180
+```
+
+It offers 12 reads and 2 write batches per second through the loopback HTTP
+service and starts two CLI backups during that window. The long drill requires
+successful read and write requests to overlap each backup. It restores both
+archives independently, reopens all three catalogs, and compares exact N-Quads
+against the corresponding prefixes of acknowledged writes. The workload's RDF
+markers are distinct from the service's request-ID receipt storage.
+
+The JSON report distinguishes offered, completed, conflicted and unattempted
+requests, and also reports how many later commits were absent from each
+restored archive. Check `all_offered_completed` separately from the restore
+checks: a verified backup is not evidence that the service completed every
+offered request. Use `--smoke` for a small correctness check; it does not require
+overlap and is not performance evidence. This is a single-host drill, not a
+production availability or replication test.
+
 ### Let managed writes take priority over full checkpoint publication
 
 ```sh
