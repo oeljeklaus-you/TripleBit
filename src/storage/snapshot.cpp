@@ -952,6 +952,7 @@ struct Snapshot {
     static std::size_t analyze(const std::filesystem::path& path);
     static std::size_t save_statistics(const std::filesystem::path& target, const Graph& graph,
                                        const Journal& journal, int parent_fd, std::string_view temporary_tag = {});
+    static std::size_t stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp);
     static void load_statistics(Graph& graph, const std::filesystem::path& path, const Journal& journal);
     static Graph read(const std::filesystem::path& path, Access access, std::stop_token stop = {});
     static Graph read(Descriptor& fd, Access access, std::stop_token stop = {});
@@ -1171,8 +1172,15 @@ std::size_t Snapshot::analyze(const std::filesystem::path& path) {
 
 std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const Graph& graph,
                                       const Journal& journal, int parent_fd, std::string_view temporary_tag) {
-    const auto statistics = graph.collect_statistics();
     TemporaryPath temp(parent_of(target), temporary_tag);
+    const auto count = stage_statistics(graph, journal, temp);
+    temp.replace(target.string() + ".stats");
+    if (::fsync(parent_fd) != 0) io_error("sync predicate statistics");
+    return count;
+}
+
+std::size_t Snapshot::stage_statistics(const Graph& graph, const Journal& journal, TemporaryPath& temp) {
+    const auto statistics = graph.collect_statistics();
     Descriptor fd(temp.create(), "create predicate statistics");
     auto file = stream(fd, "wb");
     Writer out(file.get());
@@ -1192,8 +1200,6 @@ std::size_t Snapshot::save_statistics(const std::filesystem::path& target, const
     }
     out.finish();
     sync_and_close(file);
-    temp.replace(target.string() + ".stats");
-    if (::fsync(parent_fd) != 0) io_error("sync predicate statistics");
     return statistics.size();
 }
 
@@ -4896,6 +4902,40 @@ DatasetStore::AnalyzeGraphResult DatasetStore::analyze_graph(const std::filesyst
     if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
     const auto count = detail::save_dataset_graph_statistics(root, found->second, head.vacuumable, lock.parent_fd());
     return {std::move(head.id), count};
+}
+
+std::optional<DatasetStore::AnalyzeGraphResult> DatasetStore::analyze_graph_yielding(
+    const std::filesystem::path& directory, std::string_view graph,
+    std::optional<std::string_view> expected_version) {
+    const auto root = std::filesystem::canonical(directory);
+    // Protect the immutable input generation against reclamation, but allow
+    // ordinary catalog writers while preparing and syncing statistics.
+    const detail::DatasetReaderLock reader(root);
+    auto head = detail::read_pinned_dataset(root, reader);
+    if (expected_version && *expected_version != head.id)
+        throw StaleDatasetVersion("dataset changed; choose a current version for analysis");
+    const auto found = head.graphs.find(detail::graph_name(graph));
+    if (found == head.graphs.end()) throw std::invalid_argument("unknown scoped graph");
+    const auto& entry = found->second;
+    const auto base = detail::dataset_base(root, entry);
+    auto journal = detail::dataset_journal(root, entry, 0);
+    const auto view = detail::Snapshot::recover(base, journal, detail::Snapshot::Access::Query);
+    detail::scope_dataset_statistics(journal, entry);
+    detail::TemporaryPath staged(root, head.vacuumable ? detail::identity_generation(entry.identity) : std::string{});
+    const auto count = detail::Snapshot::stage_statistics(view, journal, staged);
+    detail::observe_recovery_stage(detail::RecoveryStage::DatasetStatisticsStaged);
+
+    // Never wait for the publication lock while holding the reader pin:
+    // vacuum may own that lock while waiting for readers to leave.
+    using Lock = detail::SnapshotWriterLock;
+    const Lock lock(root / "HEAD", LOCK_SH, {}, {}, Lock::Wait::Try);
+    if (!lock.locked()) return std::nullopt;
+    const auto current = detail::read_pinned_dataset(root, reader);
+    if (current.id != head.id)
+        throw StaleDatasetVersion("dataset changed; discard staged graph statistics");
+    staged.replace(base.string() + ".stats");
+    if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync predicate statistics");
+    return AnalyzeGraphResult{std::move(head.id), count};
 }
 
 std::size_t DatasetStore::verify(const std::filesystem::path& directory) {

@@ -645,6 +645,26 @@ def analyze_one_graph(binary, root):
     assert call("dataset-analyze").stdout == "analyzed\t3 graph-predicate pairs\n"
     assert (root / sidecar).read_bytes() == refreshed[sidecar]
     assert version() == second
+    import fcntl
+    import os
+    before_yield = files()
+    # A competing publication lock does not block the opt-in scoped analysis.
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        busy = call(*args, "--expect-version", second, "--yield-to-writes", code=75)
+        assert "publication lock busy" in busy.stderr
+        assert files() == before_yield
+    finally:
+        os.close(fd)
+    assert json.loads(call(*args, "--expect-version", second, "--yield-to-writes").stdout) == report(second, iri, 2)
+    assert files() == before_yield
+    assert json.loads(call("dataset-analyze", "--graph", "DEFAULT", "--yield-to-writes").stdout) == report(second, None, 1)
+    call(*args, "--expect-version", first, "--yield-to-writes", code=4)
+    call("dataset-analyze", "--yield-to-writes", code=1)
+    call(*args, "--yield-to-writes", "--yield-to-writes", code=1)
+    assert files() == before_yield
+    print("Single-graph analysis can defer a competing publication without replacing statistics")
     print("Single-graph analyze refreshes only the pinned graph's planner statistics")
 
 

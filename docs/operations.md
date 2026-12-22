@@ -837,6 +837,20 @@ writers and blocks new data writes for the duration, just like the legacy
 whole-dataset command. Budget working memory for the selected graph; this
 is not a bounded-memory inspection or an integrity check.
 
+For a scoped graph, append `--yield-to-writes` to prepare and sync
+statistics under a reader pin without holding the publication lock.
+
+```sh
+bin/triplebit dataset-analyze data/managed --graph '<urn:orders>' --expect-version "$version" --yield-to-writes
+```
+
+Publication tries the shared lock without waiting and rechecks the exact
+catalog version before replacing the sidecar. A busy lock exits 75, and
+a changed catalog exits 4; neither returns a success receipt or replaces
+the previous statistics. Retry using the new catalog version when ready.
+Initial reader admission can still wait during exclusive vacuum.
+The legacy blocking mode and whole-dataset analyze remain unchanged.
+
 To inspect only one graph's committed triple and WAL segment counts:
 
 ```sh

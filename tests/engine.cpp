@@ -6792,6 +6792,53 @@ void live_verification_cancels_during_index_check() {
     std::cout << "Live verification cancels at an index batch boundary and reopens unchanged\n";
 }
 
+void graph_analysis_yields_to_concurrent_publication() {
+    using triplebit::DatasetStore;
+    using triplebit::detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto root = temp.path / "analyze-live";
+    DatasetStore::create(root, triplebit::Dataset(build("<urn:s> <urn:p> <urn:o> .")));
+    const auto initial = DatasetStore::analyze_graph(root, "");
+    require(initial.predicates == 1, "initial statistics have one predicate");
+    std::filesystem::path sidecar;
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        if (file.path().extension() == ".stats") sidecar = file.path();
+    require(!sidecar.empty(), "scoped analysis publishes the statistics sidecar");
+    const auto before = read(sidecar);
+    static const std::filesystem::path* active;
+    static unsigned started;
+    active = &root;
+    started = 0;
+    const auto previous = triplebit::detail::recovery_test_hook;
+    triplebit::detail::recovery_test_hook = [](RecoveryStage stage) {
+        if (stage != RecoveryStage::DatasetStatisticsStaged) return;
+        ++started;
+        auto tx = DatasetStore::begin(*active);
+        std::istringstream update("INSERT DATA { <urn:new> <urn:q> <urn:o> }");
+        tx.apply_sparql(update);
+        tx.commit();
+    };
+    bool stale = false;
+    try {
+        (void)DatasetStore::analyze_graph_yielding(root, "", initial.version);
+    } catch (const triplebit::StaleDatasetVersion&) {
+        stale = true;
+    }
+    triplebit::detail::recovery_test_hook = previous;
+    const auto current = DatasetStore::committed_version(root);
+    require(stale && started == 1 && current != initial.version && read(sidecar) == before,
+            "writer commits during statistics staging and stale analysis cannot replace old sidecar");
+    for (const auto& file : std::filesystem::directory_iterator(root))
+        require(!file.path().filename().string().starts_with(".triplebit-"), "stale statistics stage is removed");
+    const auto retry = DatasetStore::analyze_graph_yielding(root, "", current);
+    require(retry && retry->version == current && retry->predicates == 2 && read(sidecar) != before,
+            "reanalysis publishes exact current statistics");
+    require(DatasetStore::verify_versioned(root, current).graphs == 1 &&
+            DatasetStore::open(root).ask(parse("ASK { <urn:new> <urn:q> <urn:o> }")),
+            "statistics staging preserves committed RDF and catalog");
+    std::cout << "Scoped statistics analysis yields to writers and rejects stale staged files\n";
+}
+
 void standalone_checkpoint_rebase_is_bounded() {
     using triplebit::Store;
     using Stage = triplebit::detail::RecoveryStage;
@@ -7516,6 +7563,7 @@ int main(int argc, char** argv) {
         managed_read_cancels_inside_one_wal_batch();
         archived_query_open_cancels_during_index_check();
         live_verification_cancels_during_index_check();
+        graph_analysis_yields_to_concurrent_publication();
         cancelled_dataset_copy_never_publishes_partial_destination();
         std::cout << "TripleBit engine tests passed\n";
     } catch (const std::exception& error) {

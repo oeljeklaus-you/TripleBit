@@ -48,7 +48,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-edges <1..10000>] [--max-hops <1..64>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-shortest-path <dataset-dir> '<source>' '<target>' [--direction out|in|both]"
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
-        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>]]\n"
+        << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
         << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
@@ -2633,8 +2633,16 @@ int main(int argc, char** argv) {
                 const auto count = triplebit::DatasetStore::analyze(argv[2]);
                 std::cout << "analyzed\t" << count << " graph-predicate pairs\n";
             } else {
-                const auto [name, expected] = graph_maintenance_scope(argc, argv);
-                const auto [version, predicates] = triplebit::DatasetStore::analyze_graph(argv[2], name, expected);
+                const bool yield = std::string_view(argv[argc - 1]) == "--yield-to-writes";
+                const auto [name, expected] = graph_maintenance_scope(argc - (yield ? 1 : 0), argv);
+                std::optional<triplebit::DatasetStore::AnalyzeGraphResult> analyzed;
+                if (yield) analyzed = triplebit::DatasetStore::analyze_graph_yielding(argv[2], name, expected);
+                else analyzed = triplebit::DatasetStore::analyze_graph(argv[2], name, expected);
+                if (!analyzed) {
+                    std::cerr << "graph statistics deferred: publication lock busy\n";
+                    return 75;
+                }
+                const auto& [version, predicates] = *analyzed;
                 std::ostringstream result;
                 result << "{\"status\":\"analyzed\",\"scope\":\"single_graph\",\"version\":";
                 json_string(result, version);

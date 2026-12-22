@@ -874,6 +874,12 @@ public:
     // Pass empty for default or <iri>. A stale catalog writes no sidecar.
     static AnalyzeGraphResult analyze_graph(const std::filesystem::path& directory, std::string_view graph,
                                             std::optional<std::string_view> expected_version = {});
+    // Prepare under a reader pin instead of holding the publication lock.
+    // A busy publication lock defers without replacing the sidecar (nullopt);
+    // a changed catalog rejects the staged statistics as stale.
+    static std::optional<AnalyzeGraphResult> analyze_graph_yielding(
+        const std::filesystem::path& directory, std::string_view graph,
+        std::optional<std::string_view> expected_version = {});
     // Validate the catalog's committed snapshots, indexes and WAL without changing them.
     // Verifies one graph at a time; returns the number of graphs including the default.
     static std::size_t verify(const std::filesystem::path& directory);
