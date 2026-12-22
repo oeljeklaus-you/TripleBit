@@ -730,6 +730,12 @@ public:
     static std::pair<Store, std::string> open_versioned_disk_graph(
         const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Query-only named scope: a registered graph is opened under the version
+    // pin and other graphs are omitted. An absent name yields an empty dataset
+    // (SPARQL GRAPH missing semantics), not a strict graph-resource error.
+    static std::pair<Dataset, std::string> open_versioned_disk_named_scope(
+        const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
+        std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     // Opt-in, single-worker cache for the default disk graph only. Every
     // call revalidates the catalog and WAL component bytes under a fresh
     // pin; the retained view owns no catalog reader lock.

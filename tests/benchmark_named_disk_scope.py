@@ -1,0 +1,91 @@
+"""Paired constant-named-graph HTTP reads against one frozen managed catalog."""
+import argparse
+from contextlib import ExitStack
+import hashlib
+from http.client import HTTPConnection
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import perf_counter_ns
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from http_service import serving
+
+TARGET = "<urn:benchmark:target>"
+QUERIES = {
+    "point": (f"SELECT ?v WHERE {{ GRAPH {TARGET} {{ <urn:start> <urn:p> ?v }} }}",
+              b"?v\n<urn:point>\n"),
+    "three_hop": (f"SELECT ?v WHERE {{ GRAPH {TARGET} {{ <urn:start> <urn:next> ?a ."
+                  " ?a <urn:next> ?b . ?b <urn:next> ?v } }", b"?v\n<urn:end>\n"),
+}
+
+
+def measure(binary, db, unrelated, iterations, reverse):
+    def cli(*args, data=None):
+        subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
+
+    cli("dataset-create", db)
+    data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
+            " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
+            " <urn:b> <urn:next> <urn:end> . }")
+    data += "".join(f"GRAPH <urn:benchmark:noise:{i}> {{ " +
+                    " ".join(f"<urn:noise:{i}:{j}> <urn:p> <urn:other> ." for j in range(16)) + " }"
+                    for i in range(unrelated))
+    cli("dataset-update", db, "-", data=("INSERT DATA {" + data + "}").encode("ascii"))
+    head = (db / "HEAD").read_bytes()
+    modes = ("scoped", "standard") if reverse else ("standard", "scoped")
+    samples = {mode: {key: [] for key in QUERIES} for mode in modes}
+
+    def query(connection, sparql, expected):
+        start = perf_counter_ns()
+        connection.request("POST", "/v1/sparql", sparql.encode("ascii"), {
+            "Content-Type": "application/sparql-query", "Accept": "text/tab-separated-values"})
+        response = connection.getresponse()
+        body = response.read()
+        assert (response.status, body) == (200, expected), (response.status, body)
+        return perf_counter_ns() - start
+
+    with ExitStack() as stack:
+        connections = {}
+        for mode in modes:
+            url = urlsplit(stack.enter_context(serving(binary, db, False, dataset=True,
+                                dataset_disk_reads=True, workers=1, dataset_scope_named_reads=mode == "scoped")))
+            conn = HTTPConnection(url.hostname, url.port, timeout=20)
+            stack.callback(conn.close)
+            connections[mode] = conn
+        for i in range(iterations + 20):
+            pair = modes[::-1] if i % 2 else modes
+            for key, (text, expected) in QUERIES.items():
+                for mode in pair:
+                    elapsed = query(connections[mode], text, expected)
+                    if i >= 20:
+                        samples[mode][key].append(elapsed)
+    assert (db / "HEAD").read_bytes() == head
+    def latency(values):
+        ordered = sorted(values)
+        return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
+                for p in (50, 95)}
+    return {"named_graphs": unrelated + 1, "unrelated_triples": unrelated * 16,
+            "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
+            "head_sha256": hashlib.sha256(head).hexdigest(),
+            "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+            "latency": {mode: {shape: latency(values) for shape, values in shapes.items()}
+                        for mode, shapes in samples.items()}}
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("binary", type=Path)
+    p.add_argument("--unrelated", type=int, default=128)
+    p.add_argument("--iterations", type=int, default=120)
+    p.add_argument("--reverse", action="store_true")
+    a = p.parse_args()
+    if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000):
+        p.error("use 0..512 unrelated graphs and 100..1000 samples per shape")
+    with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse),
+                         sort_keys=True))

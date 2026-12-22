@@ -287,6 +287,30 @@ default mode changes. In fixed-catalog mode the scoped read still checks
 the exact whole-catalog token before opening the default graph. The option
 is not compatible with graph-scoped credentials. See the [paired loopback measurements](benchmarks/p2-default-disk-scope.md).
 
+### Scope eligible disk reads to a constant named graph
+
+With a managed, disk-indexed dataset, the independent opt-in
+`--dataset-scope-named-reads` opens only the graph in an eligible
+`SELECT` or `ASK` whose entire group is one
+`GRAPH <absolute-iri> { ... }` containing nonempty ordinary basic
+triples. The original SPARQL query is still evaluated with its original
+named graph identity and bag semantics. Missing names yield no matches,
+an existing empty graph remains empty, and a missing or damaged selected
+payload fails the read. The default graph and unrelated named payloads
+are not opened for eligible reads.
+
+Each request pins a fresh catalog; fixed-catalog reads check its exact
+whole-catalog version before looking up the graph. Readiness still checks
+all registered payloads. The flag is separate from
+`--dataset-scope-default-reads` and its optional replay cache; it
+does not turn default-graph scoping or caching on. Variable graph names,
+empty graph groups, property paths, expressions, other groups or filters,
+aggregates, ordering, VALUES, dataset clauses, explicit protocol selectors,
+and graph-producing forms keep their existing behavior. The option changes
+neither write behavior nor permissions, and cannot be combined with
+graph-scoped credential profiles. It remains off by default. See the
+[paired constant-graph measurements](benchmarks/p2-named-disk-scope.md).
+
 ### Fixed-version managed reads
 
 After checking the restored catalog against its expected version, start a

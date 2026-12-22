@@ -999,6 +999,147 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
 
 
+def scoped_constant_named_reads(binary, directory):
+    """Eligible constant GRAPH reads open only their selected payload and pin."""
+    from triplebit_http import Client, Table
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    db = directory / "constant-named-scope"
+
+    def cli(*args, input=None):
+        return subprocess.check_output([binary, *args], input=input, timeout=20)
+
+    def create(name):
+        before = set(db.glob("graph-*.tb"))
+        cli("dataset-update", db, "-", input=f"CREATE GRAPH <{name}>".encode())
+        payload, = set(db.glob("graph-*.tb")) - before
+        return payload
+
+    @contextmanager
+    def withhold(*paths):
+        moved = []
+        try:
+            for path in paths:
+                held = path.with_suffix(".held")
+                path.rename(held)
+                moved.append((path, held))
+            yield
+        finally:
+            for path, held in reversed(moved):
+                held.rename(path)
+
+    cli("dataset-create", db)
+    default_payload, = db.glob("graph-*.tb")
+    target_payload = create("urn:target")
+    noise_payload = create("urn:noise")
+    create("urn:empty")
+    cli("dataset-update", db, "-", input=b"""
+      INSERT DATA { <urn:default> <urn:p> <urn:o> .
+        GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> . } }
+    """)
+    previous_wal = set(db.glob("delta-*.txn"))
+    cli("dataset-update", db, "-", input=b"""
+      INSERT DATA { GRAPH <urn:target> {
+        <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> .
+        <urn:a> <urn:link> _:b . _:b <urn:value> "blank" .
+      } }
+    """)
+    target_wal, = set(db.glob("delta-*.txn")) - previous_wal
+    head = (db / "HEAD").read_bytes()
+    select = "SELECT ?o { GRAPH <urn:target> { ?s <urn:p> ?o } }"
+    ask = "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } }"
+    blank = "SELECT ?b ?v { GRAPH <urn:target> { <urn:a> <urn:link> ?b . ?b <urn:value> ?v } }"
+    empty = select.replace("urn:target", "urn:empty")
+    missing = select.replace("urn:target", "urn:absent")
+    empty_graph = "ASK { GRAPH <urn:empty> {} }"
+    missing_graph = "ASK { GRAPH <urn:absent> {} }"
+    fallback = (
+        "SELECT ?g { GRAPH ?g { ?s <urn:p> <urn:o> } }",
+        "ASK { GRAPH <urn:target> {} }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } FILTER EXISTS { <urn:default> <urn:p> <urn:o> } }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } } } }",
+        "ASK FROM NAMED <urn:target> { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } }",
+        "SELECT (COUNT(?s) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p>/<urn:p> ?x } }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> OPTIONAL { ?s <urn:p> ?o } } }",
+        "ASK { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+    )
+    options = dict(dataset=True, dataset_disk_reads=True, workers=1)
+    with serving(binary, db, False, **options) as url:
+        standard = Client(url)
+        base = {query: standard.query(query) for query in (select, ask, blank, empty, missing, empty_graph, missing_graph, *fallback)}
+        assert base[select] == Table(("o",), (("<urn:o>",),) * 2)
+        assert base[ask] is True and base[empty].rows == base[missing].rows == ()
+        assert base[empty_graph] is True and base[missing_graph] is False
+        assert len(base[blank].rows) == 1 and base[blank].rows[0][0].startswith("_:")
+        with withhold(noise_payload):
+            expect_error(lambda: standard.query(select), 500, "engine_error")
+
+    for opts in (dict(dataset=False, dataset_disk_reads=True), dict(dataset=True, dataset_disk_reads=False)):
+        try:
+            with Endpoint(binary, db, dataset_scope_named_reads=True, **opts):
+                raise AssertionError("invalid named scoping mode started")
+        except ValueError as error:
+            assert "named graph read scoping requires managed disk reads" in str(error)
+    restricted = AuthPolicy(3, ())
+    try:
+        with Endpoint(binary, db, dataset_scope_named_reads=True,
+                      dataset=True, dataset_disk_reads=True, auth_policy=restricted):
+            raise AssertionError("restricted named scoping mode started")
+    except ValueError as error:
+        assert "without graph-scoped credentials" in str(error)
+
+    def same(left, right):
+        if isinstance(left, Table):
+            assert left.columns == right.columns and sorted(left.rows) == sorted(right.rows), (left, right)
+        else:
+            assert left == right, (left, right)
+
+    with serving(binary, db, True, dataset_scope_named_reads=True,
+                 dataset_scope_default_reads=True, **options) as url:
+        client = Client(url)
+        for query, result in base.items():
+            same(client.query(query), result)
+        with withhold(default_payload, noise_payload):
+            for q in (select, ask, blank, empty, missing):
+                same(client.query(q), base[q])
+            assert client.query(ask, named_graph_uris=["urn:target"]) is True
+            expect_error(lambda: client.query(ask, named_graph_uris=["urn:noise"]), 500, "engine_error")
+            for q in fallback:
+                expect_error(lambda: client.query(q), 500, "engine_error")
+            expect_error(lambda: client.query("ASK { <urn:default> <urn:p> <urn:o> }"), 500, "engine_error")
+            try:
+                with urlopen(url + "/v1/ready", timeout=5):
+                    raise AssertionError("named-scoped reads must not weaken readiness")
+            except HTTPError as error:
+                with error:
+                    assert error.code == 503 and json.load(error)["reason"] == "metadata_unavailable"
+        for part in (target_payload, target_wal):
+            with withhold(part):
+                expect_error(lambda: client.query(select), 500, "engine_error")
+                assert client.query(missing).rows == ()
+        assert (db / "HEAD").read_bytes() == head
+        cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:p> <urn:o> } }")
+        assert client.query(select).rows == (("<urn:o>",),) * 3
+
+    fixed = json.loads(cli("dataset-list", db, "--json"))["version"]
+    with serving(binary, db, False, dataset_scope_named_reads=True, fixed_catalog_version=fixed,
+                 fixed_catalog_readiness=True, **options) as url:
+        client = Client(url)
+        assert client.query(select).rows == (("<urn:o>",),) * 3
+        with withhold(noise_payload):
+            assert client.query(ask)
+            assert client.query(missing).rows == ()
+            expect_error(lambda: client.query(fallback[0]), 500, "engine_error")
+            assert not client.dataset_readiness().ready
+        cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
+        for q in (select, ask, missing, fallback[0]):
+            expect_error(lambda: client.query(q), 409, "stale_dataset")
+    print("Constant named graph disk scoping preserves bags, blanks, missing graphs, fallback, pin and readiness")
+
+
 def managed_dataset(binary, directory):
     from triplebit_http import Client, Table
     dataset = directory / "dataset"
@@ -5696,6 +5837,7 @@ if __name__ == "__main__":
         sparql_protocol_datasets(args.binary.resolve(), Path(temp))
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
+        scoped_constant_named_reads(args.binary.resolve(), Path(temp))
         managed_dataset(args.binary.resolve(), Path(temp))
         standalone_writer_isolation(args.binary.resolve(), Path(temp))
         managed_writer_isolation(args.binary.resolve(), Path(temp))

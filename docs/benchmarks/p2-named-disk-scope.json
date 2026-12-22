@@ -1,0 +1,68 @@
+{
+  "base_source_commit": "b3be0514572810b8351b32d93416284d0fabd076",
+  "date": "2026-12-22",
+  "environment": "isolated Linux x86_64 cloud; installed RDF-capable Python wheel; numeric loopback; one worker per profile",
+  "implementation": "constant named graph scope opt-in, paired same binary",
+  "runs": [
+    {
+      "binary_sha256": "18155668a2293c4ac5d828da44d968d7201a93e4daa9945deaf00b1b196d530a",
+      "first_mode": "standard",
+      "head_sha256": "d5a10752684ef68c8705b9e929cf8c5bcb809ff343a49b3c5678aa3b633755a9",
+      "latency": {
+        "scoped": {
+          "point": {
+            "p50_ms": 7.008,
+            "p95_ms": 34.413
+          },
+          "three_hop": {
+            "p50_ms": 7.272,
+            "p95_ms": 21.147
+          }
+        },
+        "standard": {
+          "point": {
+            "p50_ms": 10.866,
+            "p95_ms": 34.87
+          },
+          "three_hop": {
+            "p50_ms": 10.762,
+            "p95_ms": 34.121
+          }
+        }
+      },
+      "named_graphs": 129,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "18155668a2293c4ac5d828da44d968d7201a93e4daa9945deaf00b1b196d530a",
+      "first_mode": "scoped",
+      "head_sha256": "d20ffedbe3da770c4990d1a5c2c3d9dc0afcd2932babc3958ecb136533e345e9",
+      "latency": {
+        "scoped": {
+          "point": {
+            "p50_ms": 9.426,
+            "p95_ms": 35.567
+          },
+          "three_hop": {
+            "p50_ms": 8.217,
+            "p95_ms": 33.623
+          }
+        },
+        "standard": {
+          "point": {
+            "p50_ms": 24.448,
+            "p95_ms": 60.66
+          },
+          "three_hop": {
+            "p50_ms": 26.03,
+            "p95_ms": 109.017
+          }
+        }
+      },
+      "named_graphs": 513,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 8192
+    }
+  ]
+}

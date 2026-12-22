@@ -5873,6 +5873,39 @@ void managed_eager_decode_honors_cancellation() {
             "cancellation leaves the catalog and later eager reads unchanged");
 }
 
+void managed_named_scope_version_and_cancel() {
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto path = temp.path / "managed-named-scope";
+    triplebit::Dataset source(build("<urn:d> <urn:p> <urn:o> ."));
+    source.add_graph("<urn:target>", build("<urn:s> <urn:p> <urn:o> ."));
+    source.add_graph("<urn:other>", build("<urn:q> <urn:p> <urn:o> ."));
+    DatasetStore::create(path, source);
+    constexpr std::size_t workspace = 1024 * 1024;
+    const auto target = parse("ASK { GRAPH <urn:target> { <urn:s> <urn:p> <urn:o> } }");
+    const auto other = parse("ASK { GRAPH <urn:other> { <urn:q> <urn:p> <urn:o> } }");
+    const auto ordinary = parse("ASK { <urn:d> <urn:p> <urn:o> }");
+    auto [old, version] = DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace);
+    require(old.ask(target) && !old.ask(other) && !old.ask(ordinary), "named scope preserves only the selected view");
+    require(!DatasetStore::open_versioned_disk_named_scope(path, "<urn:absent>", workspace, version).first.ask(target),
+            "missing query target gives empty named scope");
+    std::stop_source stop;
+    stop.request_stop();
+    require_error([&] {
+        DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace, version, stop.get_token());
+    }, "cancelled named scope does not open a view");
+    auto tx = DatasetStore::begin(path);
+    std::istringstream update("DROP GRAPH <urn:target>");
+    tx.apply_sparql(update);
+    tx.commit();
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace, version);
+    }, "stale named scope checks version before missing graph lookup");
+    require(!DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace).first.ask(target) && old.ask(target),
+            "named scope sees committed drop while old view remains stable");
+    std::cout << "Named scope preserves version, cancellation, missing graphs and pinned view\n";
+}
+
 void managed_default_cache_cancellation() {
     using triplebit::DatasetStore;
     const TempDirectory temp;
@@ -6852,6 +6885,7 @@ int main(int argc, char** argv) {
         standalone_checkpoint_handoff_recovers();
         standalone_checkpoint_rebase_is_bounded();
         managed_eager_decode_honors_cancellation();
+        managed_named_scope_version_and_cancel();
         managed_default_cache_cancellation();
         managed_default_cache_append();
         managed_read_cancels_inside_one_wal_batch();

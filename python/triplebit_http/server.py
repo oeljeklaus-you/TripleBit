@@ -481,6 +481,7 @@ class Endpoint(HTTPServer):
                  memory_graph=None, *, service_base=None, auth_policy=None, dataset_bounded_data_writes=False,
                  auth_audit=None, fixed_catalog_version=None, dataset_coordinate_writes=False, dataset_scope_default_reads=False,
                  dataset_reuse_default_reads=False, dataset_write_receipts=False, fixed_catalog_readiness=False,
+                 dataset_scope_named_reads=False,
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None):
@@ -496,6 +497,9 @@ class Endpoint(HTTPServer):
                                     auth_policy=auth_policy)
         if dataset_reuse_default_reads and not dataset_scope_default_reads:
             raise ValueError("default read reuse requires --dataset-scope-default-reads")
+        validate_named_read_scope(dataset_scope_named_reads, dataset=dataset, disk=dataset_disk_reads,
+                                  auth_policy=auth_policy)
+        self.dataset_scope_named_reads = dataset_scope_named_reads
         self.dataset_scope_default_reads = dataset_scope_default_reads
         self.dataset_reuse_default_reads = dataset_reuse_default_reads
         validate_fixed_catalog_mode(fixed_catalog_version, dataset=dataset, disk=dataset_disk_reads,
@@ -1058,6 +1062,8 @@ class Endpoint(HTTPServer):
                     args.append("--scope-default-reads")
                 if self.dataset_reuse_default_reads:
                     args.append("--reuse-default-reads")
+                if self.dataset_scope_named_reads:
+                    args.append("--scope-named-reads")
                 args.extend(("--memory-mib", str(self.memory_mib), "--timeout-ms", str(self.timeout_ms)))
                 if self.dataset_disk_reads:
                     args.extend(("--graph-memory-mib", str(self.memory_mib)))
@@ -1123,6 +1129,11 @@ class Endpoint(HTTPServer):
 def validate_default_read_scope(enabled, *, dataset, disk, auth_policy):
     if enabled and (not dataset or not disk or (auth_policy is not None and auth_policy.graph_scoped)):
         raise ValueError("default graph read scoping requires managed disk reads without graph-scoped credentials")
+
+
+def validate_named_read_scope(enabled, *, dataset, disk, auth_policy):
+    if enabled and (not dataset or not disk or (auth_policy is not None and auth_policy.graph_scoped)):
+        raise ValueError("named graph read scoping requires managed disk reads without graph-scoped credentials")
 
 
 def validate_fixed_catalog_mode(version, *, dataset, disk, updates, other_features, graph_scoped):
@@ -2172,6 +2183,8 @@ def main():
                         help="for --dataset, apply --memory-mib separately to each disk-indexed graph")
     parser.add_argument("--dataset-scope-default-reads", action="store_true",
                         help="open only the default graph for eligible simple SELECT/ASK with --dataset-disk-reads")
+    parser.add_argument("--dataset-scope-named-reads", action="store_true",
+                        help="open only a constant named graph for eligible basic SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--dataset-reuse-default-reads", action="store_true",
                         help="opt in to verified replay reuse for scoped default graph disk reads")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",
@@ -2230,6 +2243,8 @@ def main():
             policy = AuthPolicy.load(args.auth_config) if args.auth_config is not None else None
             validate_default_read_scope(args.dataset_scope_default_reads, dataset=args.dataset,
                                         disk=args.dataset_disk_reads, auth_policy=policy)
+            validate_named_read_scope(args.dataset_scope_named_reads, dataset=args.dataset,
+                                      disk=args.dataset_disk_reads, auth_policy=policy)
             check_graph_scoped_profile(policy, dataset=args.dataset, updates=args.allow_update,
                                        other_features=bool(args.service_base or args.evidence_index
                                                            or args.evidence_filter or args.memory_explorer),
@@ -2269,6 +2284,7 @@ def main():
                                 fixed_catalog_readiness=args.fixed_catalog_readiness,
                                 dataset_coordinate_writes=args.dataset_coordinate_writes,
                                 dataset_scope_default_reads=args.dataset_scope_default_reads,
+                                dataset_scope_named_reads=args.dataset_scope_named_reads,
                                 dataset_reuse_default_reads=args.dataset_reuse_default_reads,
                                 dataset_write_receipts=args.dataset_write_receipts,
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,

@@ -2102,11 +2102,40 @@ bool can_scope_default_read(const triplebit::Query& query) {
     return bound;
 }
 
+std::optional<std::string_view> scoped_named_read(const triplebit::Query& query) {
+    using Query = triplebit::Query;
+    using Form = Query::Form;
+    // Admit only one constant GRAPH with a basic triple group. The original
+    // query is evaluated, not rewritten. Expressions and other algebra may
+    // depend on the default graph or other named graphs, so use the full
+    // catalog for everything else (including protocol dataset selectors).
+    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
+        !query.patterns.empty() || !query.group || !query.order.empty() || !query.aggregates.empty() ||
+        !query.group_by.empty() || !query.having.empty() || !query.select_expressions.empty() ||
+        !query.group_expressions.empty() || query.trailing_values)
+        return {};
+    const auto& outer = *query.group;
+    if (outer.has_anonymous || !outer.filters.empty() || outer.steps.size() != 1)
+        return {};
+    const auto& step = outer.steps.front();
+    if (step.kind != Query::Step::Kind::Graph || step.graph.variable || !step.group)
+        return {};
+    const auto name = std::string_view(step.graph.text);
+    if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+        triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty())
+        return {};
+    const auto& group = *step.group;
+    if (group.has_anonymous || !group.filters.empty() || group.steps.empty()) return {};
+    for (const auto& child : group.steps)
+        if (child.kind != Query::Step::Kind::Triple || child.has_path()) return {};
+    return name;
+}
+
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
                      bool bounded_data_writes = false,
                      std::optional<std::string_view> expected_version = {},
                      bool scope_default_reads = false, bool coordinate_writes = false, bool write_receipts = false,
-                     bool reuse_default_reads = false) {
+                     bool reuse_default_reads = false, bool scope_named_reads = false) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
     if (write_receipts && (!managed || !coordinate_writes || expected_version))
         throw std::invalid_argument("write receipts require coordinated managed updates");
@@ -2116,6 +2145,8 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
         throw std::invalid_argument("default graph read scoping requires managed disk reads");
     if (reuse_default_reads && (!scope_default_reads || !managed || !options.graph_workspace))
         throw std::invalid_argument("default graph read reuse requires managed scoped disk reads");
+    if (scope_named_reads && (!managed || !options.graph_workspace))
+        throw std::invalid_argument("named graph read scoping requires managed disk reads");
     triplebit::DatasetStore::DefaultReadCache default_read_cache;
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
@@ -2229,6 +2260,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 }
                 auto query = triplebit::parse_query(request);
                 if (!reuse_default_reads || selection || !can_scope_default_read(query)) default_read_cache.reset();
+                const auto named_scope = scope_named_reads && !selection ? scoped_named_read(query) : std::nullopt;
                 if (expected_version && query.form != triplebit::Query::Form::Select &&
                     query.form != triplebit::Query::Form::Ask)
                     throw std::invalid_argument("fixed catalog requires SELECT or ASK");
@@ -2239,6 +2271,13 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
                             path, selection->defaults, selection->named, options.graph_workspace, stop));
                         std::move(*selection).apply(query);
+                    } else if (named_scope) {
+                        try {
+                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk_named_scope(
+                                path, *named_scope, options.graph_workspace, expected_version, stop).first);
+                        } catch (const triplebit::StaleDatasetVersion&) {
+                            throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
+                        }
                     } else if (expected_version) {
                         // Compare and open the same snapshot under the native reader pin.
                         try {
@@ -2380,9 +2419,12 @@ int main(int argc, char** argv) {
             const bool reuse_default_reads = managed && argc > first &&
                 std::string_view(argv[first]) == "--reuse-default-reads";
             if (reuse_default_reads) ++first;
+            const bool scope_named_reads = managed && argc > first &&
+                std::string_view(argv[first]) == "--scope-named-reads";
+            if (scope_named_reads) ++first;
             protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
                                                    MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads);
+                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads, scope_named_reads);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {
