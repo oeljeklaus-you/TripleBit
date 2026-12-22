@@ -1,3 +1,4 @@
+import {TripleBitGraphWriter, GraphCreationOutcomeUnknown, TripleBitWriteError} from '../sdk/javascript/client.mjs';
 import {TripleBitGraphReader, TripleBitReader, TripleBitReadError} from '../sdk/javascript/client.mjs';
 import type {EvidenceSource, GraphCatalogPage, NeighborhoodResult, RdfWitness, SelectResult, ShortestPathResult} from '../sdk/javascript/client.mjs';
 
@@ -118,3 +119,29 @@ await graphReader.neighborhood('urn:start');
 await graphReader.shortestPath('urn:start', 'urn:end');
 // @ts-expect-error This is a read-only SDK.
 await db.update('INSERT DATA {}');
+
+const writer = new TripleBitGraphWriter({port: 7878, token: 'compile-only'});
+const generated: string = await writer.createGraph('<urn:s> <urn:p> <urn:o> .');
+await writer.createGraph(new Uint8Array(), {contentType: 'application/n-triples'});
+try {
+  await writer.createGraph('');
+} catch (err: unknown) {
+  if (err instanceof GraphCreationOutcomeUnknown) {
+    const outcome: 'unknown' = err.writeOutcome;
+    const cause: string = err.causeCode;
+  } else if (err instanceof TripleBitWriteError) {
+    const status: number | null = err.status;
+  }
+}
+// @ts-expect-error Creation is not exposed by general or bound readers.
+await db.createGraph('');
+// @ts-expect-error Creation is not exposed by bound readers.
+await graphReader.createGraph('');
+// @ts-expect-error The writer is not a read client.
+await writer.select('SELECT * WHERE { ?s ?p ?o }');
+// @ts-expect-error No remote connection target.
+new TripleBitGraphWriter({host: 'external.invalid'});
+// @ts-expect-error Only single-document RDF media types.
+await writer.createGraph('', {contentType: 'multipart/form-data'});
+// @ts-expect-error Only strings or UTF-8 byte arrays.
+await writer.createGraph(42);

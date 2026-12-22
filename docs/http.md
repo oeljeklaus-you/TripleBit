@@ -89,7 +89,10 @@ server failures raise `GraphCreationOutcomeUnknown` with
 `write_outcome="unknown"`. The SDK does not expose the server-supplied
 error message or headers in these exceptions. A catalog inspection is
 not an idempotent receipt lookup and absence of a known IRI cannot
-establish that the POST never committed.
+establish that the POST never committed. The separate source-preview
+[Node.js graph writer](../sdk/javascript/README.md#create-a-new-managed-named-graph)
+exposes the equivalent single-attempt `createGraph` method with
+TypeScript declarations; the Node reader classes remain read-only.
 
 For a managed graph read reviewed against a specific catalog, send the
 version from `GET /v1/graphs` in `X-TripleBit-Expect-Version` on `GET` or

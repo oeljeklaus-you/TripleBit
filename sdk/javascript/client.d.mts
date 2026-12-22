@@ -1,4 +1,4 @@
-// Types for the source-only Node.js ESM reader in client.mjs.
+// Types for the source-only Node.js ESM client in client.mjs.
 
 interface LocalConnection {
   port?: number;
@@ -166,4 +166,32 @@ export class TripleBitGraphReader {
   constructor(options: GraphReaderOptions);
   ask(sparql: string, dataset?: undefined): Promise<boolean>;
   selectTsv(sparql: string, dataset?: undefined): Promise<string>;
+}
+
+/** Broad write credential, if the local server requires one. No remote host option. */
+export interface GraphWriterOptions extends LocalConnection {
+  token?: string;
+}
+export interface GraphCreationOptions {
+  contentType?: 'application/n-triples' | 'text/turtle' | 'application/rdf+xml' | 'application/ld+json';
+}
+export class TripleBitWriteError extends Error {
+  constructor(code: string, message: string, status: number | null, writeOutcome?: 'not_committed' | 'unknown');
+  code: string;
+  status: number | null;
+  writeOutcome: 'not_committed' | 'unknown';
+}
+export class GraphCreationOutcomeUnknown extends TripleBitWriteError {
+  constructor(status?: number | null, causeCode?: string);
+  name: 'GraphCreationOutcomeUnknown';
+  code: 'graph_creation_outcome_unknown';
+  writeOutcome: 'unknown';
+  causeCode: string;
+}
+/** An explicitly separate single-attempt graph writer; the reader classes remain read-only. */
+export class TripleBitGraphWriter {
+  #private;
+  constructor(options?: GraphWriterOptions);
+  /** Return the server-assigned canonical UUIDv4 URN, not a URL to fetch. */
+  createGraph(rdf: string | Uint8Array, options?: GraphCreationOptions): Promise<string>;
 }

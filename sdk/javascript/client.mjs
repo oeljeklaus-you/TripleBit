@@ -629,3 +629,217 @@ export class TripleBitGraphReader {
     return query({...this.#address, path: '/v1/query-graph', media, token: this.#token}, sparql);
   }
 }
+
+// Graph creation is an explicitly separate, non-idempotent write API. The
+// reader classes above retain exactly their read-only method sets.
+const GRAPH_CREATE_LIMIT = 1024 * 1024;
+const GRAPH_CREATE_MEDIA = new Set([NTRIPLES, 'text/turtle', 'application/rdf+xml', 'application/ld+json']);
+const GENERATED_GRAPH_IRI = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const GRAPH_CREATE_REJECTIONS = new Set([
+  '400:invalid_rdf', '400:encoding', '400:truncated', '400:invalid_sparql',
+  '400:graph_target', '400:graph_version', '401:unauthenticated',
+  '403:forbidden', '403:read_only', '403:host', '403:origin', '404:not_found',
+  '411:length_required', '413:request_too_large', '415:content_type', '415:rdf_dependency',
+  '503:busy', '503:audit_unavailable', '504:write_admission_timeout',
+]);
+
+export class TripleBitWriteError extends Error {
+  constructor(code, message, status, writeOutcome = 'not_committed') {
+    super(message);
+    this.name = 'TripleBitWriteError';
+    this.code = code;
+    this.status = status;
+    this.writeOutcome = writeOutcome;
+  }
+}
+
+export class GraphCreationOutcomeUnknown extends TripleBitWriteError {
+  constructor(status = null, causeCode = 'transport_error') {
+    super('graph_creation_outcome_unknown',
+      'Graph creation result unknown; inspect the graph catalog, do not automatically resubmit',
+      status, 'unknown');
+    this.name = 'GraphCreationOutcomeUnknown';
+    this.causeCode = causeCode;
+  }
+}
+
+// The v1 problem envelope is a small flat JSON object of string fields
+// (and an optional null outcome). Decode each JSON string, detect duplicate
+// keys even when escaped differently, and reject all other shapes. Never
+// decide an operation is uncommitted using JSON.parse's last-key-wins rule.
+function decodeCreationProblem(bytes) {
+  const input = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+  let cursor = 0;
+  const fail = () => { throw new Error('invalid problem envelope'); };
+  const whitespace = () => {
+    while (cursor < input.length && ' \t\r\n'.includes(input[cursor])) cursor++;
+  };
+  const take = expected => {
+    whitespace();
+    if (input[cursor++] !== expected) fail();
+  };
+  const string = () => {
+    whitespace();
+    const regex = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4}))*"/y;
+    regex.lastIndex = cursor;
+    const match = regex.exec(input);
+    if (!match) fail();
+    cursor = regex.lastIndex;
+    const value = JSON.parse(match[0]);
+    if (!value.isWellFormed()) fail();
+    return value;
+  };
+  const fields = Object.create(null);
+  take('{');
+  whitespace();
+  if (input[cursor] === '}') fail();
+  for (;;) {
+    const key = string();
+    if (!['code', 'message', 'write_outcome'].includes(key) || own(fields, key)) fail();
+    take(':');
+    whitespace();
+    if (key === 'write_outcome' && input.startsWith('null', cursor)) {
+      fields[key] = null;
+      cursor += 4;
+    } else {
+      fields[key] = string();
+    }
+    whitespace();
+    if (input[cursor] === '}') {
+      cursor++;
+      break;
+    }
+    take(',');
+  }
+  whitespace();
+  if (cursor !== input.length || !own(fields, 'code') || !own(fields, 'message')) fail();
+  return fields;
+}
+
+function requestGraphCreation({port, timeoutMs}, token, contentType, body) {
+  return new Promise((resolve, reject) => {
+    // No inherited agent, process proxy, redirect handler or retry.
+    const agent = new Agent({keepAlive: false, proxyEnv: {}});
+    const signal = AbortSignal.timeout(timeoutMs);
+    let status = null;
+    let settled = false;
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      agent.destroy();
+      if (error) reject(error);
+      else resolve(result);
+    };
+    const unknown = cause => new GraphCreationOutcomeUnknown(status, cause);
+    const connectionError = () => unknown(signal.aborted ? 'timeout' : 'transport_error');
+    const headers = {'Content-Type': contentType, 'Content-Length': body.length, 'Connection': 'close'};
+    if (token !== undefined) headers.Authorization = 'Bearer ' + token;
+
+    const req = request({hostname: '127.0.0.1', port, path: '/v1/data', method: 'POST',
+      agent, signal, headers}, res => {
+      status = res.statusCode ?? null;
+      const fields = res.headersDistinct;
+      const one = key => fields[key]?.length === 1 ? fields[key][0] : undefined;
+      const refuse = cause => finish(unknown(cause));
+      res.on('error', () => finish(connectionError()));
+      res.on('close', () => { if (!res.complete) finish(connectionError()); });
+      if (one('x-triplebit-api-version') !== '1') return refuse('version_mismatch');
+      if (status >= 300 && status < 400) return refuse('redirect_refused');
+      if (fields['transfer-encoding'] || fields['content-encoding']) return refuse('response_format');
+      const length = one('content-length');
+      const location = one('location');
+      let expected;
+      if (status === 201) {
+        if (length !== '0' || location?.length !== 45 || !GENERATED_GRAPH_IRI.test(location)) return refuse('response_format');
+        expected = 0;
+      } else if (status < 400) {
+        return refuse('unexpected_status');
+      } else {
+        const media = one('content-type');
+        if (fields.location || !length || !/^[0-9]{1,10}$/u.test(length)
+            || Number(length) > 8192 || media?.split(';', 1)[0].trim().toLowerCase() !== JSON_MEDIA) {
+          return refuse('response_format');
+        }
+        expected = Number(length);
+      }
+
+      let received = 0;
+      const parts = [];
+      res.on('data', chunk => {
+        received += chunk.length;
+        if (received > expected) refuse('response_format');
+        else parts.push(chunk);
+      });
+      res.on('end', () => {
+        if (settled) return;
+        if (!res.complete || received !== expected) return refuse('response_format');
+        if (status === 201) return finish(null, location);
+        let problem;
+        try {
+          problem = decodeCreationProblem(Buffer.concat(parts));
+        } catch {
+          return refuse('response_format');
+        }
+        if ((GRAPH_CREATE_REJECTIONS.has(status + ':' + problem.code)
+              && (problem.write_outcome == null || problem.write_outcome === 'not_committed'))
+            || (status === 409 && ['graph_exists', 'conflict'].includes(problem.code)
+                && problem.write_outcome === 'not_committed')) {
+          return finish(new TripleBitWriteError(problem.code, 'Graph creation rejected by the service', status));
+        }
+        return refuse(status >= 500 ? 'server_error' : 'unconfirmed_rejection');
+      });
+    });
+    req.on('error', () => finish(connectionError()));
+    req.on('close', () => { if (!settled) finish(connectionError()); });
+    req.on('upgrade', (res, socket) => {
+      status = res.statusCode ?? null;
+      socket.destroy();
+      finish(unknown('unexpected_status'));
+    });
+    req.end(body);
+  });
+}
+
+export class TripleBitGraphWriter {
+  #address;
+  #token;
+
+  constructor(options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+      throw new TypeError('Expected local graph writer options');
+    }
+    const {port = 7878, timeoutMs = 10000, token} = options;
+    this.#address = localAddress(port, timeoutMs);
+    if (token !== undefined && (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token))) {
+      throw new TypeError('Expected a 43-character base64url write token');
+    }
+    this.#token = token;
+  }
+
+  async createGraph(rdf, options = {}) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => key !== 'contentType')) {
+      throw new TypeError('Expected graph creation options');
+    }
+    const {contentType = NTRIPLES} = options;
+    if (!GRAPH_CREATE_MEDIA.has(contentType)) throw new TypeError('Unsupported graph creation content type');
+    let body;
+    if (typeof rdf === 'string') {
+      if (rdf.length > GRAPH_CREATE_LIMIT || Buffer.byteLength(rdf, 'utf8') > GRAPH_CREATE_LIMIT) {
+        throw new RangeError('Graph creation document exceeds 1 MiB');
+      }
+      if (!rdf.isWellFormed()) throw new TypeError('Expected valid UTF-8 RDF');
+      body = Buffer.from(rdf, 'utf8');
+    } else if (rdf instanceof Uint8Array) {
+      if (rdf.byteLength > GRAPH_CREATE_LIMIT) throw new RangeError('Graph creation document exceeds 1 MiB');
+      body = Buffer.from(rdf);
+      try {
+        new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(body);
+      } catch {
+        throw new TypeError('Expected valid UTF-8 RDF');
+      }
+    } else {
+      throw new TypeError('Expected an RDF string or Uint8Array');
+    }
+    return requestGraphCreation(this.#address, this.#token, contentType, body);
+  }
+}

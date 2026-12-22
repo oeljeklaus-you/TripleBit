@@ -1,4 +1,4 @@
-# TripleBit Node.js reader (source preview)
+# TripleBit Node.js reader and graph writer (source preview)
 
 This is a dependency-free ESM client for Node.js 24. Import it from this
 source checkout; it is not published to npm or included in the
@@ -28,6 +28,55 @@ use process-wide proxies. Requests and responses have 64 KiB and 1 MiB
 caps, respectively; use `timeoutMs` to set the total deadline. A server
 response rejected by the reader raises `TripleBitReadError` with a code and,
 when available, the HTTP status.
+
+## Create a new managed named graph
+
+The separate `TripleBitGraphWriter` supports the non-idempotent
+Graph Store operation. The two reader classes are still read-only.
+Start a writable managed service with `--allow-update`; if an API
+authorization config is enabled, supply its broad write credential to the
+writer. A graph-scoped credential may not create arbitrary graphs.
+
+```js
+import {TripleBitGraphWriter, TripleBitReader, GraphCreationOutcomeUnknown}
+  from './sdk/javascript/client.mjs';
+
+const writer = new TripleBitGraphWriter({port: 7878});
+const reader = new TripleBitReader({port: 7878});
+try {
+  const iri = await writer.createGraph('<urn:s> <urn:p> "hello" .');
+  console.log(iri, await reader.getGraph(iri)); // uncredentialed local service
+} catch (error) {
+  if (error instanceof GraphCreationOutcomeUnknown) {
+    // The first write may already be committed. Inspect the catalog;
+    // do not automatically repeat the POST.
+  }
+  throw error;
+}
+```
+
+Accepts a well-formed Unicode string or UTF-8 `Uint8Array` of at most
+1 MiB (an empty N-Triples document registers an empty graph). The optional
+`contentType` is exactly one of `application/n-triples` (default),
+`text/turtle`, `application/rdf+xml`, or `application/ld+json`.
+The latter three require the server's RDF extra. Multipart uploads remain
+available via raw HTTP. The writer connects only to a numeric loopback port,
+submits exactly one POST to `/v1/data`, and never follows a redirect, uses
+an environment proxy, reuses a socket, or retries the POST. It returns an
+IRI only after validating the API version, 201 status, complete zero-byte
+response and exactly one canonical UUIDv4 URN Location. The IRI is a
+database graph name, not a URL for network access.
+
+Verified pre-publication rejections (such as an acknowledged name
+collision, read-only service or invalid RDF) raise `TripleBitWriteError`
+with `writeOutcome: "not_committed"`. A missing, malformed or otherwise
+unconfirmed acknowledgment raises `GraphCreationOutcomeUnknown` with
+`writeOutcome: "unknown"`; the service may already have committed a graph.
+A 201 without a usable Location retains status 201 on the error: there
+was a success indication but no usable identifier, not a confirmed
+rejection. The cause code is diagnostic, not a receipt. Neither the peer's
+error message nor its response headers are exposed. There is no idempotency key.
+The SDK remains a source preview, not an npm release.
 
 ## Use from a TypeScript ESM project
 

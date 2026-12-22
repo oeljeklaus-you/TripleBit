@@ -425,3 +425,8 @@ if __name__ == "__main__":
     check_evidence(binary, python_root)
     check_catalog(binary, python_root)
     check_shortest_path(binary, python_root)
+    # Use the same selected service package for the new in-process fixture
+    # as the preceding subprocess fixtures.
+    sys.path.insert(0, str(python_root))
+    from javascript_graph_creation import check_graph_creation
+    check_graph_creation(binary)
