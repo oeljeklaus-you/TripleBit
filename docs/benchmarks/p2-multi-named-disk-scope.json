@@ -1,0 +1,98 @@
+{
+  "base_source_commit": "9a49c116e998a886e1983c829de791d96bd827b2",
+  "date": "2026-12-22",
+  "environment": "isolated Linux x86_64 cloud; installed RDF-capable wheel; numeric loopback; one worker per profile",
+  "implementation": "bounded constant multi-graph query scope",
+  "join_runs": [
+    {
+      "binary_sha256": "54a45503d17845ccfd3178ff0d84e30cfe463f825ab7497922067b8181289aab",
+      "first_mode": "standard",
+      "head_sha256": "9b892e02d439a6852e9bb2017dec23568116a6f12ff91bc603b7f8be544da385",
+      "latency": {
+        "scoped": {
+          "default_named_join": {
+            "p50_ms": 6.687,
+            "p95_ms": 25.222
+          },
+          "two_named_join": {
+            "p50_ms": 7.387,
+            "p95_ms": 37.218
+          }
+        },
+        "standard": {
+          "default_named_join": {
+            "p50_ms": 11.935,
+            "p95_ms": 46.151
+          },
+          "two_named_join": {
+            "p50_ms": 12.806,
+            "p95_ms": 35.992
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "54a45503d17845ccfd3178ff0d84e30cfe463f825ab7497922067b8181289aab",
+      "first_mode": "scoped",
+      "head_sha256": "13258fcd7234e54f49aaf78efc443732663ccb07b84044bad999a6bc9c08a108",
+      "latency": {
+        "scoped": {
+          "default_named_join": {
+            "p50_ms": 9.313,
+            "p95_ms": 26.755
+          },
+          "two_named_join": {
+            "p50_ms": 9.601,
+            "p95_ms": 28.902
+          }
+        },
+        "standard": {
+          "default_named_join": {
+            "p50_ms": 24.098,
+            "p95_ms": 72.577
+          },
+          "two_named_join": {
+            "p50_ms": 26.223,
+            "p95_ms": 56.663
+          }
+        }
+      },
+      "named_graphs": 514,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 8192
+    }
+  ],
+  "single_graph_regression": {
+    "binary_sha256": "54a45503d17845ccfd3178ff0d84e30cfe463f825ab7497922067b8181289aab",
+    "first_mode": "standard",
+    "head_sha256": "eba8a3d2faef8234e11fcbddec512335a9bb1717149deaedc5fa71501bc6ce6e",
+    "latency": {
+      "scoped": {
+        "point": {
+          "p50_ms": 7.533,
+          "p95_ms": 26.844
+        },
+        "three_hop": {
+          "p50_ms": 7.331,
+          "p95_ms": 26.677
+        }
+      },
+      "standard": {
+        "point": {
+          "p50_ms": 12.159,
+          "p95_ms": 42.976
+        },
+        "three_hop": {
+          "p50_ms": 11.838,
+          "p95_ms": 40.706
+        }
+      }
+    },
+    "named_graphs": 129,
+    "samples_per_shape_and_mode": 120,
+    "unrelated_triples": 2048
+  }
+}

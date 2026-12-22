@@ -2184,7 +2184,7 @@ def main():
     parser.add_argument("--dataset-scope-default-reads", action="store_true",
                         help="open only the default graph for eligible simple SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--dataset-scope-named-reads", action="store_true",
-                        help="open only a constant named graph for eligible basic SELECT/ASK with --dataset-disk-reads")
+                        help="open only required constant graphs for eligible basic SELECT/ASK with --dataset-disk-reads")
     parser.add_argument("--dataset-reuse-default-reads", action="store_true",
                         help="opt in to verified replay reuse for scoped default graph disk reads")
     parser.add_argument("--fixed-catalog-version", metavar="TOKEN",

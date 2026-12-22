@@ -3742,22 +3742,41 @@ std::pair<Store, std::string> DatasetStore::open_versioned_disk_graph(
 std::pair<Dataset, std::string> DatasetStore::open_versioned_disk_named_scope(
     const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
     std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return open_versioned_disk_query_scope(directory, {graph}, false, graph_workspace, expected_version, stop);
+}
+
+std::pair<Dataset, std::string> DatasetStore::open_versioned_disk_query_scope(
+    const std::filesystem::path& directory, const std::vector<std::string_view>& named,
+    bool include_default, std::size_t graph_workspace,
+    std::optional<std::string_view> expected_version, std::stop_token stop) {
     if (graph_workspace < detail::minimum_disk_budget)
         throw std::invalid_argument("managed graph read workspace must be at least 65536 bytes");
-    const auto name = detail::graph_name(graph);
-    if (name.empty() || detail::iri_scheme(std::string_view(name).substr(1, name.size() - 2)).empty())
-        throw std::invalid_argument("expected an absolute named graph IRI");
+    if (named.empty() || named.size() > 16)
+        throw std::invalid_argument("expected 1..16 constant named graph IRIs");
+    std::set<std::string> names;
+    for (const auto graph : named) {
+        const auto name = detail::graph_name(graph);
+        if (name.empty() || detail::iri_scheme(std::string_view(name).substr(1, name.size() - 2)).empty())
+            throw std::invalid_argument("expected an absolute named graph IRI");
+        names.insert(name);
+    }
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
     auto head = detail::read_pinned_dataset(root, reader, stop);
     if (expected_version && *expected_version != head.id) throw StaleDatasetVersion();
-    Dataset result(Store{});
-    const auto entry = head.graphs.find(name);
-    if (entry != head.graphs.end()) {
+    const auto open = [&](const detail::DatasetGraph& entry) {
+        detail::check_read_stop(stop);
         auto view = std::make_shared<detail::Graph>(
-            detail::open_versioned_disk_view(root, entry->second, graph_workspace, stop));
-        result.add_graph(entry->first, Store(std::move(view)));
+            detail::open_versioned_disk_view(root, entry, graph_workspace, stop));
+        return Store(std::move(view));
+    };
+    Dataset result(include_default ? open(head.graphs.at("")) : Store{});
+    // Do not shortcut a missing graph: other required views still need to
+    // fail closed if damaged. Missing names have ordinary GRAPH semantics.
+    for (const auto& name : names) {
+        const auto entry = head.graphs.find(name);
+        if (entry != head.graphs.end()) result.add_graph(entry->first, open(entry->second));
     }
     detail::check_read_stop(stop);
     return {std::move(result), std::move(head.id)};

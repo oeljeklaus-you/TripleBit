@@ -24,7 +24,17 @@ QUERIES = {
 }
 
 
-def measure(binary, db, unrelated, iterations, reverse):
+SECOND = "<urn:benchmark:second>"
+JOIN_QUERIES = {
+    "two_named_join": (f"SELECT ?v WHERE {{ GRAPH {TARGET} {{ ?s <urn:next> ?x }} "
+                       f"GRAPH {SECOND} {{ ?x <urn:q> ?v }} }}", b"?v\n<urn:end>\n<urn:end>\n"),
+    "default_named_join": (f"SELECT ?v WHERE {{ <urn:root> <urn:root-edge> ?s . "
+                           f"GRAPH {TARGET} {{ ?s <urn:next> ?x }} "
+                           f"GRAPH {SECOND} {{ ?x <urn:q> ?v }} }}", b"?v\n<urn:end>\n"),
+}
+
+
+def measure(binary, db, unrelated, iterations, reverse, joins=False):
     def cli(*args, data=None):
         subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
 
@@ -32,13 +42,17 @@ def measure(binary, db, unrelated, iterations, reverse):
     data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
             " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
             " <urn:b> <urn:next> <urn:end> . }")
+    queries = JOIN_QUERIES if joins else QUERIES
+    if joins:
+        data += (" <urn:root> <urn:root-edge> <urn:start> . "
+                 f"GRAPH {SECOND} {{ <urn:a> <urn:q> <urn:end> . <urn:b> <urn:q> <urn:end> . }}")
     data += "".join(f"GRAPH <urn:benchmark:noise:{i}> {{ " +
                     " ".join(f"<urn:noise:{i}:{j}> <urn:p> <urn:other> ." for j in range(16)) + " }"
                     for i in range(unrelated))
     cli("dataset-update", db, "-", data=("INSERT DATA {" + data + "}").encode("ascii"))
     head = (db / "HEAD").read_bytes()
     modes = ("scoped", "standard") if reverse else ("standard", "scoped")
-    samples = {mode: {key: [] for key in QUERIES} for mode in modes}
+    samples = {mode: {key: [] for key in queries} for mode in modes}
 
     def query(connection, sparql, expected):
         start = perf_counter_ns()
@@ -59,7 +73,7 @@ def measure(binary, db, unrelated, iterations, reverse):
             connections[mode] = conn
         for i in range(iterations + 20):
             pair = modes[::-1] if i % 2 else modes
-            for key, (text, expected) in QUERIES.items():
+            for key, (text, expected) in queries.items():
                 for mode in pair:
                     elapsed = query(connections[mode], text, expected)
                     if i >= 20:
@@ -69,7 +83,7 @@ def measure(binary, db, unrelated, iterations, reverse):
         ordered = sorted(values)
         return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
                 for p in (50, 95)}
-    return {"named_graphs": unrelated + 1, "unrelated_triples": unrelated * 16,
+    return {"named_graphs": unrelated + (2 if joins else 1), "unrelated_triples": unrelated * 16,
             "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
             "head_sha256": hashlib.sha256(head).hexdigest(),
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -83,9 +97,10 @@ if __name__ == "__main__":
     p.add_argument("--unrelated", type=int, default=128)
     p.add_argument("--iterations", type=int, default=120)
     p.add_argument("--reverse", action="store_true")
+    p.add_argument("--joins", action="store_true", help="measure two named graphs and default-plus-named JOINs")
     a = p.parse_args()
     if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000):
         p.error("use 0..512 unrelated graphs and 100..1000 samples per shape")
     with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
-        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse),
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins),
                          sort_keys=True))

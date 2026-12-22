@@ -290,14 +290,17 @@ is not compatible with graph-scoped credentials. See the [paired loopback measur
 ### Scope eligible disk reads to a constant named graph
 
 With a managed, disk-indexed dataset, the independent opt-in
-`--dataset-scope-named-reads` opens only the graph in an eligible
-`SELECT` or `ASK` whose entire group is one
-`GRAPH <absolute-iri> { ... }` containing nonempty ordinary basic
-triples. The original SPARQL query is still evaluated with its original
-named graph identity and bag semantics. Missing names yield no matches,
-an existing empty graph remains empty, and a missing or damaged selected
-payload fails the read. The default graph and unrelated named payloads
-are not opened for eligible reads.
+`--dataset-scope-named-reads` opens only the graphs needed by an eligible
+`SELECT` or `ASK` whose top-level group is a conjunction of one or more
+constant `GRAPH <absolute-iri> { ... }` clauses containing nonempty
+ordinary basic triples, optionally with ordinary default-graph triples.
+Up to 16 distinct constant named graphs are admitted. Repeated graph
+names share one view. The original SPARQL query is still evaluated with
+its original named graph identity, cross-graph joins, shared blank nodes
+and bag semantics. Missing names yield no matches, an existing empty graph
+remains empty, and a missing or damaged required payload fails the read.
+The default graph is opened only if explicitly required; unrelated
+named payloads are not opened for eligible reads.
 
 Each request pins a fresh catalog; fixed-catalog reads check its exact
 whole-catalog version before looking up the graph. Readiness still checks
@@ -309,7 +312,8 @@ aggregates, ordering, VALUES, dataset clauses, explicit protocol selectors,
 and graph-producing forms keep their existing behavior. The option changes
 neither write behavior nor permissions, and cannot be combined with
 graph-scoped credential profiles. It remains off by default. See the
-[paired constant-graph measurements](benchmarks/p2-named-disk-scope.md).
+[paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)
+and [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md).
 
 ### Fixed-version managed reads
 

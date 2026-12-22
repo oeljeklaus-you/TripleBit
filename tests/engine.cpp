@@ -5889,11 +5889,28 @@ void managed_named_scope_version_and_cancel() {
     require(old.ask(target) && !old.ask(other) && !old.ask(ordinary), "named scope preserves only the selected view");
     require(!DatasetStore::open_versioned_disk_named_scope(path, "<urn:absent>", workspace, version).first.ask(target),
             "missing query target gives empty named scope");
+    const auto joined = parse("ASK { <urn:d> <urn:p> ?o . GRAPH <urn:target> { <urn:s> <urn:p> ?o } "
+                              "GRAPH <urn:other> { <urn:q> <urn:p> ?o } }");
+    auto [multi, multi_version] = DatasetStore::open_versioned_disk_query_scope(
+        path, {"<urn:target>", "<urn:other>", "<urn:target>"}, true, workspace, version);
+    require(multi_version == version && multi.ask(joined), "one pin preserves all JOIN inputs and repeated names");
+    require(!DatasetStore::open_versioned_disk_query_scope(
+        path, {"<urn:target>", "<urn:other>"}, false, workspace, version).first.ask(joined),
+        "default is omitted unless requested");
+    require_error<std::invalid_argument>([&] {
+        DatasetStore::open_versioned_disk_query_scope(path, std::vector<std::string_view>(17, "<urn:target>"),
+                                                       false, workspace);
+    }, "query scope enforces the bounded list");
+
     std::stop_source stop;
     stop.request_stop();
     require_error([&] {
         DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace, version, stop.get_token());
     }, "cancelled named scope does not open a view");
+    require_error([&] {
+        DatasetStore::open_versioned_disk_query_scope(
+            path, {"<urn:target>", "<urn:other>"}, true, workspace, version, stop.get_token());
+    }, "cancelled multi-graph scope does not open a view");
     auto tx = DatasetStore::begin(path);
     std::istringstream update("DROP GRAPH <urn:target>");
     tx.apply_sparql(update);
@@ -5903,6 +5920,13 @@ void managed_named_scope_version_and_cancel() {
     }, "stale named scope checks version before missing graph lookup");
     require(!DatasetStore::open_versioned_disk_named_scope(path, "<urn:target>", workspace).first.ask(target) && old.ask(target),
             "named scope sees committed drop while old view remains stable");
+    require_error<triplebit::StaleDatasetVersion>([&] {
+        DatasetStore::open_versioned_disk_query_scope(path, {"<urn:target>", "<urn:other>"},
+                                                        true, workspace, version);
+    }, "stale multi-graph scope rejects before missing graph lookup");
+    require(!DatasetStore::open_versioned_disk_query_scope(
+        path, {"<urn:target>", "<urn:other>"}, true, workspace).first.ask(joined) && multi.ask(joined),
+        "multi-graph scope sees drop while old joined view remains stable");
     std::cout << "Named scope preserves version, cancellation, missing graphs and pinned view\n";
 }
 

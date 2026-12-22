@@ -736,6 +736,13 @@ public:
     static std::pair<Dataset, std::string> open_versioned_disk_named_scope(
         const std::filesystem::path& directory, std::string_view graph, std::size_t graph_workspace,
         std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
+    // Query-only version-pinned scope for up to 16 constant graph names.
+    // Duplicates share a view; absent named graphs are omitted. The ordinary
+    // default view is only opened when explicitly required by the query.
+    static std::pair<Dataset, std::string> open_versioned_disk_query_scope(
+        const std::filesystem::path& directory, const std::vector<std::string_view>& named,
+        bool include_default, std::size_t graph_workspace,
+        std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     // Opt-in, single-worker cache for the default disk graph only. Every
     // call revalidates the catalog and WAL component bytes under a fresh
     // pin; the retained view owns no catalog reader lock.

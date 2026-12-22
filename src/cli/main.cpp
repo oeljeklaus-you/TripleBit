@@ -2102,33 +2102,45 @@ bool can_scope_default_read(const triplebit::Query& query) {
     return bound;
 }
 
-std::optional<std::string_view> scoped_named_read(const triplebit::Query& query) {
+struct NamedReadScope {
+    bool include_default = false;
+    std::vector<std::string_view> named;
+};
+
+std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     using Query = triplebit::Query;
     using Form = Query::Form;
-    // Admit only one constant GRAPH with a basic triple group. The original
-    // query is evaluated, not rewritten. Expressions and other algebra may
-    // depend on the default graph or other named graphs, so use the full
-    // catalog for everything else (including protocol dataset selectors).
+    // Admit only a conjunction of plain default triples and constant GRAPH
+    // clauses containing basic triple groups. Evaluate the original query:
+    // no algebra rewrite, no changed multiplicities or graph identities.
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
         !query.patterns.empty() || !query.group || !query.order.empty() || !query.aggregates.empty() ||
         !query.group_by.empty() || !query.having.empty() || !query.select_expressions.empty() ||
         !query.group_expressions.empty() || query.trailing_values)
         return {};
     const auto& outer = *query.group;
-    if (outer.has_anonymous || !outer.filters.empty() || outer.steps.size() != 1)
-        return {};
-    const auto& step = outer.steps.front();
-    if (step.kind != Query::Step::Kind::Graph || step.graph.variable || !step.group)
-        return {};
-    const auto name = std::string_view(step.graph.text);
-    if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
-        triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty())
-        return {};
-    const auto& group = *step.group;
-    if (group.has_anonymous || !group.filters.empty() || group.steps.empty()) return {};
-    for (const auto& child : group.steps)
-        if (child.kind != Query::Step::Kind::Triple || child.has_path()) return {};
-    return name;
+    if (outer.has_anonymous || !outer.filters.empty() || outer.steps.empty()) return {};
+    NamedReadScope result;
+    for (const auto& step : outer.steps) {
+        if (step.kind == Query::Step::Kind::Triple && !step.has_path()) {
+            result.include_default = true;
+            continue;
+        }
+        if (step.kind != Query::Step::Kind::Graph || step.graph.variable || !step.group) return {};
+        const auto name = std::string_view(step.graph.text);
+        if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+            triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return {};
+        const auto& group = *step.group;
+        if (group.has_anonymous || !group.filters.empty() || group.steps.empty()) return {};
+        for (const auto& child : group.steps)
+            if (child.kind != Query::Step::Kind::Triple || child.has_path()) return {};
+        if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
+            if (result.named.size() == 16) return {};
+            result.named.push_back(name);
+        }
+    }
+    if (result.named.empty()) return {};
+    return result;
 }
 
 void protocol_worker(const char* path, const QueryOptions& options, bool managed = false,
@@ -2273,8 +2285,9 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                         std::move(*selection).apply(query);
                     } else if (named_scope) {
                         try {
-                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk_named_scope(
-                                path, *named_scope, options.graph_workspace, expected_version, stop).first);
+                            dataset.emplace(triplebit::DatasetStore::open_versioned_disk_query_scope(
+                                path, named_scope->named, named_scope->include_default,
+                                options.graph_workspace, expected_version, stop).first);
                         } catch (const triplebit::StaleDatasetVersion&) {
                             throw triplebit::StaleDatasetVersion("fixed catalog version is stale");
                         }
