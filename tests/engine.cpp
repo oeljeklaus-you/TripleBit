@@ -6100,7 +6100,7 @@ void disk_write_term_cache_preserves_exact_edits() {
     constexpr std::size_t workspace = 1024 * 1024;
     const auto path = temp.path / "write-cache.tb";
     build("<urn:original> <urn:p> <urn:o> .").save(path);
-    static thread_local unsigned hits, misses;
+    static thread_local unsigned hits, misses, midpoints, enabled;
     struct Reset {
         decltype(triplebit::detail::recovery_test_hook) previous;
         ~Reset() { triplebit::detail::recovery_test_hook = previous; }
@@ -6108,11 +6108,14 @@ void disk_write_term_cache_preserves_exact_edits() {
     triplebit::detail::recovery_test_hook = [](Stage stage) {
         if (stage == Stage::DiskWriteTermCacheHit) ++hits;
         if (stage == Stage::DiskWriteTermCacheMiss) ++misses;
+        if (stage == Stage::DiskLexicalProbeReuse) ++midpoints;
+        if (stage == Stage::DiskWriteLexicalCacheEnabled) ++enabled;
     };
-    hits = misses = 0;
+    hits = misses = midpoints = enabled = 0;
     std::istringstream small("<urn:small> <urn:p> <urn:o> .");
     require(Store::edit_snapshot(path, small, Store::Edit::Insert, workspace) == 1 &&
-            hits == 0 && misses == 0, "small write does not warm batch dictionary cache");
+            hits == 0 && misses == 0 && midpoints == 0 && enabled == 0, "small write does not warm batch dictionary cache");
+    Store::checkpoint(path, workspace);
     const std::string long_term = "<urn:" + std::string(120, 'x') + ">";
     std::ostringstream batch;
     for (unsigned i = 0; i < 200; ++i)
@@ -6123,25 +6126,49 @@ void disk_write_term_cache_preserves_exact_edits() {
           << "_:b <urn:p> \"word\"@EN .\n_:b <urn:p> \"word\"@en .\n"
           << "<urn:self> <urn:self> <urn:self> .\n";
     const auto rows = batch.str();
-    hits = misses = 0;
+    hits = misses = midpoints = enabled = 0;
     std::istringstream large(rows);
     require(Store::edit_snapshot(path, large, Store::Edit::Insert, workspace) == 203 &&
-            hits > 300 && misses > 100, "batch reuses many positive term IDs without caching absent terms");
+            hits > 300 && misses > 100 && midpoints > 100 && enabled == 1,
+            "batch reuses positive IDs and verified lexical midpoints without caching absent terms");
     const auto all = parse("SELECT * { ?s ?p ?o }");
     const auto view = Store::open_disk(path, workspace);
     require(view.size() == 205 && run(view, all) == run(Store::open(path), all),
             "cache handles canonical aliases, long terms, repeated terms and duplicate rows");
     std::istringstream remove(rows);
-    require(Store::edit_snapshot(path, remove, Store::Edit::Delete, workspace) == 203,
-            "delete batch finds exact persisted IDs and ignores duplicates");
+    enabled = 0;
+    require(Store::edit_snapshot(path, remove, Store::Edit::Delete, workspace) == 203 && enabled == 0,
+            "writer opened with live WAL retains original lexical lookup and exact deletion");
     require(Store::verify(path) == 2 && view.size() == 205, "delete preserves pinned prior view, fails no durable checks");
+    // A new batch must validate the immutable lexical record anew. The
+    // previous batch's midpoint cache must never survive across views.
+    const auto snapshot = read(path);
+    auto damaged = snapshot;
+    const auto footer = snapshot.size() - 124;
+    const auto field = [&](std::size_t at) {
+        std::uint64_t result = 0;
+        for (unsigned byte = 0; byte < 8; ++byte)
+            result |= std::uint64_t{static_cast<unsigned char>(snapshot.at(at + byte))} << (8 * byte);
+        return result;
+    };
+    const auto lexical = field(footer + 32);
+    const auto length = field(footer + 40);
+    require(length > 1, "write cache fixture has lexical index");
+    damaged.at(lexical + (length / 2) * 12 + 11) ^= 1;
+    write(path, damaged);
+    require_error([&] {
+        std::istringstream invalid("<urn:after-cache> <urn:p> <urn:o> .");
+        Store::edit_snapshot(path, invalid, Store::Edit::Insert, workspace);
+    }, "fresh writer rejects a changed lexical checksum");
+    write(path, snapshot);
+    require(Store::verify(path) == 2, "failed lookup cannot publish RDF changes");
     const auto dataset = temp.path / "write-cache-dataset";
     DatasetStore::create(dataset, triplebit::Dataset(Store{}));
     {
         auto tx = DatasetStore::begin_graph_edits(dataset, workspace);
         std::istringstream input(rows);
-        hits = misses = 0;
-        require(tx.apply("", input, Store::Edit::Insert) == 203 && hits > 300 && misses > 100,
+        hits = misses = midpoints = enabled = 0;
+        require(tx.apply("", input, Store::Edit::Insert) == 203 && hits > 300 && misses > 100 && enabled == 1,
                 "managed disk writes reuse batch-local encoded dictionary terms");
         tx.commit();
     }

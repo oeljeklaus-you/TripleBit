@@ -972,12 +972,9 @@ struct Snapshot {
     }
     static std::uint64_t apply_encoded(Graph& graph, std::istream& input, Store::Edit edit,
                                        std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode);
-    static std::uint64_t apply_disk(Graph& graph, std::istream& input, Store::Edit edit,
-                                    std::vector<JournalBatch>& batches) {
-        return apply_disk_encoded(graph, input, edit, batches, {});
-    }
     static std::uint64_t apply_disk_encoded(Graph& graph, std::istream& input, Store::Edit edit,
-                                            std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode);
+                                            std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode,
+                                            bool compacted_input = false);
     static Id add_disk_term(Graph& graph, const std::string& term);
     static void apply_overlay(Graph& graph, const Triple& triple, bool inserted, const auto& charge);
     static std::shared_ptr<Graph::Disk> open_disk_layout(const std::filesystem::path& path);
@@ -1642,11 +1639,14 @@ Store::UpdateResult Snapshot::edit(const std::filesystem::path& path,
         throw std::invalid_argument("disk write budget must be at least 65536 bytes");
     }
     const auto apply_and_publish = [&](Graph& graph, const Journal& journal, const SnapshotWriterLock& lock) {
-        const auto apply_batch = memory_budget == 0 ? apply : apply_disk;
         std::vector<JournalBatch> batches;
+        const auto apply_batch = [&](std::istream& input, Store::Edit edit) {
+            return memory_budget == 0 ? apply(graph, input, edit, batches) :
+                apply_disk_encoded(graph, input, edit, batches, {}, journal.segments.empty());
+        };
         Store::UpdateResult result;
-        if (deletions != nullptr) result.deleted = apply_batch(graph, *deletions, Store::Edit::Delete, batches);
-        if (insertions != nullptr) result.inserted = apply_batch(graph, *insertions, Store::Edit::Insert, batches);
+        if (deletions != nullptr) result.deleted = apply_batch(*deletions, Store::Edit::Delete);
+        if (insertions != nullptr) result.inserted = apply_batch(*insertions, Store::Edit::Insert);
         append_journal(journal, batches, lock.parent_fd());
         return result;
     };
@@ -2653,7 +2653,8 @@ void Snapshot::reserve_disk_write(Graph& graph, const Journal& journal) {
 }
 
 std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, Store::Edit edit,
-                                           std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode) {
+                                           std::vector<JournalBatch>& batches, const Graph::BlankEncoder& encode,
+                                           bool compacted_input) {
     const bool inserted = edit == Store::Edit::Insert;
     auto remaining = graph.memory_budget_ - minimum_disk_budget;
     // Allow for lexer strings, canonicalization and temporary copies of one triple.
@@ -2670,8 +2671,22 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
     // Leave the first few rows of a small transaction on the original path.
     constexpr unsigned cache_warmup = 8;
     unsigned observed = 0;
-    static_assert(sizeof(ReplayTermCache) <= 4096);
+    static_assert(sizeof(ReplayTermCache) + sizeof(Graph::Disk::LexicalProbes) <= 8192);
     std::optional<ReplayTermCache> resolved;
+    // Cache immutable lexical index midpoints for new/unique terms as well.
+    // The fixed scratch reserve is shared in size with the existing replay
+    // cache; every retained record is verified on first access in this batch.
+    std::optional<Graph::Disk::LexicalProbes> probes;
+    const auto lookup = [&](std::string_view term) {
+        if (!probes || !graph.canonical_terms_ || graph.visible_blanks_) return graph.lookup(term);
+        // Match Graph::lookup's canonicalization, and look in the append-only
+        // local dictionary first. Cached base midpoints never cache a miss.
+        const auto normalized = canonical_term(term);
+        if (normalized) term = *normalized;
+        if (const auto local = graph.wal_terms_.find(term))
+            return static_cast<Id>(graph.disk_->count(Graph::Disk::Terms) + local);
+        return graph.disk_->lexical_position(term, &*probes).second;
+    };
     const auto remember = [&](std::string_view term, Id id) {
         if (!resolved || !id) return;
         if (auto* slot = resolved->slot(term, true)) {
@@ -2688,7 +2703,7 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
                     return slot->id;
                 }
                 observe_recovery_stage(RecoveryStage::DiskWriteTermCacheMiss);
-                const auto id = graph.lookup(term);
+                const auto id = lookup(term);
                 if (id) {
                     std::copy(term.begin(), term.end(), slot->key.begin());
                     slot->length = term.size();
@@ -2697,10 +2712,20 @@ std::uint64_t Snapshot::apply_disk_encoded(Graph& graph, std::istream& input, St
                 return id;
             }
         }
-        return graph.lookup(term);
+        return lookup(term);
     };
     parse_triples(input, [&](const LexicalTriple& lexical) {
-        if (!resolved && observed++ == cache_warmup) resolved.emplace();
+        if (!resolved && observed++ == cache_warmup) {
+            resolved.emplace();
+            // Pending changes in this transaction do not invalidate base
+            // dictionary probes. For a transaction that started with live
+            // WAL, retain the ordinary lookup path: its different workload
+            // did not show a reliable large-write performance gain.
+            if (compacted_input) {
+                probes.emplace();
+                observe_recovery_stage(RecoveryStage::DiskWriteLexicalCacheEnabled);
+            }
+        }
         std::array<std::optional<std::string>, 3> canonical;
         std::array<const std::string*, 3> terms{};
         Triple triple{};
@@ -3064,8 +3089,10 @@ std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term
     };
     const auto compare = [&](std::uint64_t index) -> std::pair<int, Id> {
         auto* remembered = cache ? &cache->entries[index % cache->entries.size()] : nullptr;
-        if (remembered && remembered->index == index)
+        if (remembered && remembered->index == index) {
+            observe_recovery_stage(RecoveryStage::DiskLexicalProbeReuse);
             return {std::string_view(remembered->text.data(), remembered->length).compare(term), remembered->id};
+        }
         const auto id = term_id(index);
         const auto entry = term_location(id);
         const auto fits = remembered && entry[1] + entry[3] <= remembered->text.size();
@@ -6426,7 +6453,8 @@ std::uint64_t DatasetStore::Transaction::apply_triples(std::string_view graph, s
             return blanks.storage(label);
         };
         const auto count = state_->graph_workspace ?
-            detail::Snapshot::apply_disk_encoded(change.graph, triples, edit, change.batches, encode) :
+            detail::Snapshot::apply_disk_encoded(change.graph, triples, edit, change.batches, encode,
+                                                 entry->second.segments.empty()) :
             detail::Snapshot::apply_encoded(change.graph, triples, edit, change.batches, encode);
         auto& total = edit == Store::Edit::Insert ? state_->result.inserted : state_->result.deleted;
         if (count > std::numeric_limits<std::uint64_t>::max() - total) {
@@ -7007,8 +7035,9 @@ Store::Transaction Store::begin_disk(const std::filesystem::path& path, std::siz
 std::uint64_t Store::Transaction::apply(std::istream& triples, Edit edit) {
     if (!state_) throw std::logic_error("transaction is closed");
     try {
-        const auto apply_batch = state_->disk_identity ? detail::Snapshot::apply_disk : detail::Snapshot::apply;
-        const auto count = apply_batch(state_->graph, triples, edit, state_->batches);
+        const auto count = state_->disk_identity ?
+            detail::Snapshot::apply_disk_encoded(state_->graph, triples, edit, state_->batches, {}, state_->sequence == 0) :
+            detail::Snapshot::apply(state_->graph, triples, edit, state_->batches);
         auto& total = edit == Edit::Insert ? state_->result.inserted : state_->result.deleted;
         if (count > std::numeric_limits<std::uint64_t>::max() - total) {
             throw std::length_error("transaction change count overflow");
