@@ -361,3 +361,17 @@ integrity. A graph-specific 503 returns a typed not-ready reason without
 a successful version or segment count. A stale pin (409) and permission
 errors remain exceptions. Neither this probe nor the other operator reads
 modify the dataset or retry automatically.
+
+### Read-only SHACL validation
+
+```js
+const report = await operator.validateShacl({
+  dataGraph: 'DEFAULT', shapesGraph: 'urn:rules', version: reviewedVersion,
+});
+if (!report.conforms) console.log(report.results);
+```
+
+The operator validates a data graph against a distinct named shapes graph;
+a nonconforming report is a normal result, not an error. Reports and findings
+are immutable, counts are exact bigint values, and stale versions, invalid
+reports, or failed checks reject the request. No writes are performed.

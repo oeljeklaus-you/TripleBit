@@ -86,6 +86,36 @@ export type GraphReadiness =
   | {graph: string | null; ready: true; version: string; walSegments: bigint}
   | {graph: string | null; ready: false; reason: 'metadata_unavailable' | 'probe_timeout' | 'probe_busy' | 'probe_failed'};
 
+export interface ShaclOptions {
+  /** DEFAULT or a raw named graph IRI. */
+  dataGraph: string;
+  shapesGraph: string;
+  version?: string;
+}
+
+export type ShaclViolation = Readonly<{
+  shape: string;
+  focus: string;
+  path: string | null;
+  constraint: string;
+  inversePredicate?: string;
+  count?: bigint;
+  bound?: bigint;
+  value?: string;
+  length?: bigint | null;
+  language?: string;
+  expected?: string;
+  comparisonValue?: string;
+}>;
+
+export interface ShaclReport {
+  readonly conforms: boolean;
+  readonly version: string;
+  readonly dataGraph: string | null;
+  readonly shapesGraph: string;
+  readonly results: readonly ShaclViolation[];
+}
+
 export interface OperatorOptions extends LocalConnection {
   token: string;
 }
@@ -217,6 +247,7 @@ export class TripleBitOperator {
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
+  validateShacl(options: ShaclOptions): Promise<ShaclReport>;
 }
 
 export class TripleBitGraphReader {

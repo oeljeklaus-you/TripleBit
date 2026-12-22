@@ -191,3 +191,18 @@ if (health.ready) {
 await db.graphHealth();
 // @ts-expect-error Only a named IRI or DEFAULT, not a null graph option.
 await operator.graphHealth({graph: null});
+
+import type {ShaclReport} from '../sdk/javascript/client.mjs';
+const validation: ShaclReport = await operator.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules', version:walPage.version});
+if (validation.results[0]?.count !== undefined) {
+  const count: bigint = validation.results[0].count;
+  void count;
+}
+// @ts-expect-error Immutable report.
+validation.conforms = false;
+// @ts-expect-error Operator-only.
+await db.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules'});
+// @ts-expect-error Shapes graph required.
+await operator.validateShacl({dataGraph:'DEFAULT'});
+// @ts-expect-error Version must be a string.
+await operator.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules', version:1});

@@ -470,6 +470,51 @@ def check_graph_health(binary, python_root):
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 
+def check_shacl(binary, python_root):
+    import fcntl
+    env = {**os.environ, "PYTHONPATH": str(python_root)}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        db = work / "node-shacl-db"
+        subprocess.run([binary, "dataset-create", db], check=True)
+        def version():
+            return json.loads(subprocess.check_output([binary, "dataset-list", db, "--json"]))["version"]
+        stale = version()
+        iri = "https://example.test/graph%2F+&good#北京"
+        subprocess.run([binary, "dataset-update", db, "-"], input=f"""
+            PREFIX sh: <http://www.w3.org/ns/shacl#>
+            INSERT DATA {{
+              <urn:focus> <urn:other> <urn:value> .
+              GRAPH <{iri}> {{ <urn:focus> <urn:required> <urn:value> }}
+              GRAPH <urn:rules> {{
+                <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
+              }}
+              GRAPH <urn:invalid> {{
+                <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
+              }}
+            }}""".encode(), check=True)
+        pin = version()
+        before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}
+        tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read")}
+        config = work / "auth.json"
+        config.write_text(json.dumps({"version": 1, "tokens": [
+            {"role": role, "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+            for role, token in tokens.items()]}), encoding="ascii")
+        config.chmod(0o600)
+        def fixture(address, state):
+            subprocess.run(["node", str(ROOT / "tests/javascript_shacl.mjs"),
+                            str(urlsplit(address).port), pin, stale, iri, state],
+                           env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+        with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "350") as address:
+            fixture(address, "normal")
+            with (db / "READERS").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fixture(address, "timeout")
+            fixture(address, "normal")
+        assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
+
+
 @contextmanager
 def serving(database, binary, env, *args):
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
@@ -500,6 +545,7 @@ if __name__ == "__main__":
     check_shortest_path(binary, python_root)
     check_wal_inventory(binary, python_root)
     check_graph_health(binary, python_root)
+    check_shacl(binary, python_root)
     # Use the same selected service package for the new in-process fixture
     # as the preceding subprocess fixtures.
     sys.path.insert(0, str(python_root))

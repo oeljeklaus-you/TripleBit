@@ -122,9 +122,23 @@ const localJson = {
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
+  shacl: ['Expected SHACL validation JSON', 'stale_dataset', 'The graph catalog changed; refresh SHACL validation'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
+
+const shaclProblems = new Map([
+  [400, new Set(['shacl_parameters', 'invalid_shacl'])],
+  [401, new Set(['unauthenticated'])],
+  [403, new Set(['forbidden'])],
+  [404, new Set(['not_found', 'graph_not_found'])],
+  [409, new Set(['stale_dataset'])],
+  [413, new Set(['result_too_large'])],
+  [422, new Set(['validation_budget', 'memory_budget'])],
+  [500, new Set(['engine_error'])],
+  [503, new Set(['busy', 'audit_unavailable'])],
+  [504, new Set(['timeout'])],
+]);
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
                       graphVersion}, body) {
@@ -154,8 +168,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const health = jsonService && jsonKind === 'health';
+      const shacl = jsonService && jsonKind === 'shacl';
+      const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
-      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !notReadyCandidate) {
+      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !notReadyCandidate && !shaclProblem) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
@@ -171,8 +187,9 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = graphProblem || health ? 8192 : REPLY_LIMIT;
-      const boundMessage = health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB' : 'Response exceeds 1 MiB';
+      const bound = graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+        : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
       }
@@ -190,8 +207,13 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint', 'health'].includes(jsonKind) && !staleCandidate ? parseOperatorJson(text) : JSON.parse(text);
-          if (staleCandidate) {
+          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
+          if (shaclProblem) {
+            const code = isRecord(decoded) && decoded.code;
+            reject(shaclProblems.get(res.statusCode).has(code)
+              ? new TripleBitReadError(code, 'SHACL validation request failed: ' + code, res.statusCode)
+              : new TripleBitReadError('http_status', 'Unexpected HTTP status ' + res.statusCode, res.statusCode));
+          } else if (staleCandidate) {
             const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
@@ -512,6 +534,62 @@ function decodeGraphHealth({status, data}, requested) {
   return {graph: data.graph, ready: false, reason: data.reason};
 }
 
+function shaclParameters(options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['dataGraph','shapesGraph','version'].includes(k))) {
+    throw new TypeError('Expected SHACL validation options');
+  }
+  const {dataGraph, shapesGraph, version} = options;
+  if ((dataGraph !== 'DEFAULT' && !checkpointIri(dataGraph)) || !checkpointIri(shapesGraph) ||
+      dataGraph === shapesGraph) throw new TypeError('Expected distinct data and named shapes graphs');
+  if (version !== undefined && !catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  const params = new URLSearchParams({data: dataGraph, shapes: shapesGraph});
+  if (version !== undefined) params.set('version', version);
+  return {dataGraph: dataGraph === 'DEFAULT' ? null : dataGraph, shapesGraph, version, params};
+}
+
+function decodeShaclReport(data, requested) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid SHACL validation report', 200);
+  const fields = ['conforms','version','data_graph','shapes_graph','results'];
+  if (!isRecord(data) || Object.keys(data).length !== fields.length || !fields.every(k => own(data,k)) ||
+      data.data_graph !== requested.dataGraph || data.shapes_graph !== requested.shapesGraph ||
+      !catalogVersion(data.version) || (requested.version !== undefined && data.version !== requested.version) ||
+      typeof data.conforms !== 'boolean' || !Array.isArray(data.results) || data.conforms !== !data.results.length) {
+    throw invalid();
+  }
+  const common = ['shape','focus','path','constraint'];
+  const valueExpected = ['pattern','minInclusive','maxInclusive','minExclusive','maxExclusive',
+    'equals','disjoint','languageIn','in','nodeKind','datatype','class'];
+  const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
+  const findings = data.results.map(row => {
+    if (!isRecord(row) || !common.every(k => own(row,k)) ||
+        !['shape','focus','constraint'].every(k => typeof row[k] === 'string' && row[k]) ||
+        (row.path !== null && typeof row.path !== 'string')) throw invalid();
+    let required;
+    switch (row.constraint) {
+      case 'minCount': case 'maxCount': required = ['count','bound']; break;
+      case 'minLength': case 'maxLength': required = ['value','length','bound']; break;
+      case 'uniqueLang': required = ['language','count']; break;
+      case 'hasValue': required = ['expected']; break;
+      case 'closed': required = ['value']; break;
+      case 'lessThan': case 'lessThanOrEquals': required = ['value','expected','comparison_value']; break;
+      default:
+        if (!valueExpected.includes(row.constraint)) throw invalid();
+        required = ['value','expected'];
+    }
+    const allowed = [...common,...required,'inverse_predicate'];
+    if (!required.every(k => own(row,k)) || Object.keys(row).some(k => !allowed.includes(k))) throw invalid();
+    for (const k of [...required, ...(own(row,'inverse_predicate') ? ['inverse_predicate'] : [])]) {
+      if (['count','bound','length'].includes(k)) {
+        if (!u64(row[k]) && !(k === 'length' && row[k] === null)) throw invalid();
+      } else if (typeof row[k] !== 'string') throw invalid();
+    }
+    return Object.freeze(Object.fromEntries(Object.entries(row).map(([k,v]) =>
+      [k === 'inverse_predicate' ? 'inversePredicate' : k === 'comparison_value' ? 'comparisonValue' : k,v])));
+  });
+  return Object.freeze({conforms: data.conforms, version: data.version, dataGraph: data.data_graph,
+    shapesGraph: data.shapes_graph, results: Object.freeze(findings)});
+}
+
 const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
 
 function explorationTerm(input, allowBlank = false) {
@@ -761,6 +839,14 @@ export class TripleBitOperator {
     const result = await requestRead({...this.#address, path: '/v1/maintenance/health?' + probe.params,
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'health'});
     return decodeGraphHealth(result, probe);
+  }
+
+  async validateShacl(options) {
+    const validation = shaclParameters(options);
+    const headers = {'Accept': JSON_MEDIA, Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/maintenance/validate?' + validation.params,
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'shacl'});
+    return decodeShaclReport(result, validation);
   }
 
   async checkpointPlan(options = {}) {

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {TripleBitOperator, TripleBitReadError} from '../sdk/javascript/client.mjs';
+
+const [port, version, stale, iri, state] = process.argv.slice(2);
+const token = process.env.TB_SYNTHETIC_OPERATOR;
+const readToken = process.env.TB_SYNTHETIC_READ;
+const operator = new TripleBitOperator({port: Number(port), token});
+const errorCode = (value, status) => error =>
+  error instanceof TripleBitReadError && error.code === value && error.status === status;
+const rules = 'urn:rules';
+const options = {dataGraph:'DEFAULT',shapesGraph:rules,version};
+if (state === 'timeout') {
+  await assert.rejects(operator.validateShacl(options), errorCode('timeout',504));
+} else {
+  const expected = {conforms:false,version,dataGraph:null,shapesGraph:rules,results:[
+    {shape:'<urn:property>',focus:'<urn:focus>',path:'<urn:required>',constraint:'minCount',count:0n,bound:1n}]};
+  assert.deepEqual(await operator.validateShacl(options), expected);
+  assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:rules}),
+    {conforms:true,version,dataGraph:iri,shapesGraph:rules,results:[]});
+  await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
+  await assert.rejects(operator.validateShacl({...options,dataGraph:'urn:missing'}),errorCode('graph_not_found',404));
+  await assert.rejects(operator.validateShacl({...options,shapesGraph:'urn:invalid'}),errorCode('invalid_shacl',400));
+  await assert.rejects(new TripleBitOperator({port:Number(port),token:readToken}).validateShacl(options),errorCode('forbidden',403));
+  for (const invalid of [{...options,dataGraph:null},{...options,dataGraph:'relative'},
+      {...options,dataGraph:rules},{...options,shapesGraph:'DEFAULT'},{...options,shapesGraph:'urn:x%zz'},
+      {...options,version:'bad'},{...options,unknown:true},{}]) {
+    await assert.rejects(operator.validateShacl(invalid),TypeError);
+  }
+
+  const correct = '{"conforms":false,"version":"1-2","data_graph":null,"shapes_graph":"urn:rules","results":[{"shape":"<urn:s>","focus":"<urn:f>","path":null,"constraint":"minCount","count":0,"bound":18446744073709551615}]}';
+  let response = correct, status = 200, media = 'application/json', api = '1', oversize = false;
+  const fixture = createServer((req,res) => {
+    assert.equal(req.method,'GET');
+    assert.equal(req.url,'/v1/maintenance/validate?data=DEFAULT&shapes=urn%3Arules&version=1-2');
+    assert.equal(req.headers.authorization,'Bearer ' + token);
+    res.writeHead(status, {'Content-Type':media,'X-TripleBit-API-Version':api,
+      ...(oversize ? {'Content-Length':8*1024*1024+1} : {})});
+    res.end(response);
+  });
+  await new Promise(resolve => fixture.listen(0,'127.0.0.1',resolve));
+  try {
+    const client = new TripleBitOperator({port:fixture.address().port,token});
+    const probe = () => client.validateShacl({...options,version:'1-2'});
+    const report = await probe();
+    assert.equal(report.results[0].bound,18446744073709551615n);
+    assert.ok(Object.isFrozen(report) && Object.isFrozen(report.results) && Object.isFrozen(report.results[0]));
+    for (const malformed of [correct.replace('false','true'),correct.replace('false','0'),
+      correct.replace('18446744073709551615','18446744073709551616'),
+      correct.replace('"count":0','"count":-1'),correct.replace('"count":0','"count":true'),
+      correct.replace('"count":0','"count":0.0'),correct.replace('"count":0','"count":0,"c\\u006funt":0'),
+      correct.replace('"count":0','"unexpected":0'),correct.replace('minCount','unknown'),
+      correct.replace('"version":"1-2"','"version":"2-3"'),
+      correct.replace('"data_graph":null','"data_graph":"urn:other"'),
+      correct.replace('"shapes_graph":"urn:rules"','"shapes_graph":"urn:other"')]) {
+      response = malformed;
+      await assert.rejects(probe(),errorCode('response_format',200));
+    }
+    response = correct; oversize = true;
+    await assert.rejects(probe(),errorCode('response_too_large',200));
+    oversize = false;
+    for (const [httpStatus, problem] of [[400,'invalid_shacl'],[401,'unauthenticated'],[403,'forbidden'],
+      [404,'graph_not_found'],[409,'stale_dataset'],[413,'result_too_large'],[422,'validation_budget'],
+      [422,'memory_budget'],[500,'engine_error'],[503,'busy'],[504,'timeout']]) {
+      status = httpStatus; response = JSON.stringify({code:problem,message:token});
+      await assert.rejects(probe(),e => errorCode(problem,httpStatus)(e) && !e.message.includes(token));
+    }
+    status=409; response=JSON.stringify({code:token});
+    await assert.rejects(probe(),errorCode('http_status',409));
+    status=200; response=correct; api='2';
+    await assert.rejects(probe(),errorCode('version_mismatch',200));
+    api='1'; media='text/html';
+    await assert.rejects(probe(),errorCode('response_format',200));
+  } finally {
+    await new Promise(resolve=>fixture.close(resolve));
+  }
+}
+console.log('Node operator SHACL validation: exact scope, nonconformance, typed errors and bounded reports');
