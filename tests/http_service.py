@@ -3907,7 +3907,13 @@ def slow_request_headers_release_connection_slots(binary, directory):
                 # success response. The server closes the connection.
                 received = b""
                 while True:
-                    block = conn.recv(4096)
+                    try:
+                        block = conn.recv(4096)
+                    except ConnectionResetError:
+                        # BSD/macOS may deliver RST rather than EOF when the
+                        # server closes with unread bytes from the drip sender.
+                        # Either is a transport close, not an HTTP success.
+                        break
                     if not block:
                         break
                     received += block
