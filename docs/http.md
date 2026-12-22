@@ -250,7 +250,10 @@ is released and the connection closes. This is a request-body bound, not a
 guarantee covering header arrival, post-dispatch write confirmation or
 total round-trip time. The database
 workspace budget covers engine-managed allocations; result spooling,
-process memory and OS caches are separate. Use this endpoint within a
+process memory and OS caches are separate. A recognized native workspace
+refusal during an ordinary read or Graph Store export returns 422
+`memory_budget` without exposing native diagnostics; missing or corrupt
+components remain errors, not budget refusals. Use this endpoint within a
 trusted local deployment.
 
 ### Results larger than the HTTP cap

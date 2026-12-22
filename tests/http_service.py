@@ -3515,6 +3515,50 @@ def direct_graph_store(binary, directory):
     print("Opt-in direct Graph Store maps one canonical URI; CRUD, version, aliases and access checks verified")
 
 
+def native_workspace_refusal_is_not_corruption(binary, directory):
+    from triplebit_http import Client
+    from triplebit_http.server import Endpoint, engine_problem
+    dataset = directory / "workspace-refusal"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "dataset-update", dataset, "-"], input="CREATE GRAPH <urn:large>", text=True, check=True)
+    long_literal = "x" * 300000
+    update = ('INSERT DATA { GRAPH <urn:large> { <urn:s> <urn:p> "' +
+              long_literal + '" . } }')
+    subprocess.run([binary, "dataset-update", dataset, "-"], input=update, text=True, check=True)
+    before = (dataset / "HEAD").read_bytes()
+    wal, = dataset.glob("delta-*.txn")
+    original = wal.read_bytes()
+    query = "ASK { GRAPH <urn:large> { <urn:s> <urn:p> ?o } }"
+
+    with serving(binary, dataset, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        expect_error(lambda: client.query(query), 422, "memory_budget")
+        expect_error(lambda: client.get_graph("urn:large"), 422, "memory_budget")
+        # Corruption or a missing component remains an internal failure, not
+        # a resource refusal, and no native filesystem path is exposed.
+        hidden = wal.with_suffix(".held")
+        wal.rename(hidden)
+        try:
+            expect_error(lambda: client.query(query), 500, "engine_error")
+            expect_error(lambda: client.get_graph("urn:large"), 500, "engine_error")
+        finally:
+            hidden.rename(wal)
+
+    def roomy(*args, **options):
+        options["memory_mib"] = 8
+        return Endpoint(*args, **options)
+    with serving(binary, dataset, False, endpoint=roomy, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        assert client.query(query) is True
+        assert client.get_graph("urn:large") == f'<urn:s> <urn:p> "{long_literal}" .\n'
+    assert (dataset / "HEAD").read_bytes() == before and wal.read_bytes() == original
+    refused = engine_problem("line 3: disk write memory budget exceeded by input term", managed_update=True)
+    malformed = engine_problem("line 3: expected a term", managed_update=True)
+    assert (refused.status, refused.code) == (422, "memory_budget")
+    assert (malformed.status, malformed.code) == (400, "invalid_sparql")
+    print("Committed WAL workspace refusal maps to 422, missing files remain 500, larger budget reopens exact RDF")
+
+
 def slow_request_bodies_do_not_hold_admission(binary, directory):
     from triplebit_http import Client
     dataset = directory / "slow-request-bodies"
@@ -6393,6 +6437,7 @@ if __name__ == "__main__":
         graph_creation_python_sdk(args.binary.resolve(), Path(temp))
         graph_store(args.binary.resolve(), Path(temp))
         direct_graph_store(args.binary.resolve(), Path(temp))
+        native_workspace_refusal_is_not_corruption(args.binary.resolve(), Path(temp))
         slow_request_bodies_do_not_hold_admission(args.binary.resolve(), Path(temp))
         concurrent_named_graph_store(args.binary.resolve(), Path(temp))
         generated_graph_store(args.binary.resolve(), Path(temp))

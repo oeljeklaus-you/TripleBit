@@ -42,7 +42,24 @@ class Problem(Exception):
         self.write_outcome = write_outcome
 
 
+def native_workspace_refusal(message):
+    # Exact native storage/lexer budget diagnostics are not RDF syntax
+    # errors or evidence of corruption. Never echo these paths to clients.
+    return (message in (
+        "committed WAL exceeds disk query budget; increase the budget or checkpoint",
+        "disk write memory budget exceeded; increase the budget or checkpoint",
+        "disk statistics overlay ordering workspace exceeded",
+        "disk query memory budget exceeded",
+        "disk query memory budget exceeded by join state",
+        "disk query memory budget exceeded by projection",
+        "query algebra memory budget exceeded",
+        "query algebra memory budget exceeded by cursors",
+    ) or re.fullmatch(r"line [0-9]+: disk write memory budget exceeded by input term", message) is not None)
+
+
 def engine_problem(message, *, managed_update=False):
+    if native_workspace_refusal(message):
+        return Problem(422, "memory_budget", "operation exceeded its workspace")
     if message.startswith("line "):
         return Problem(400, "invalid_sparql", message)
     if message == "write receipt not observed":
@@ -1027,8 +1044,12 @@ class Endpoint(HTTPServer):
                             if code == 4:
                                 raise Problem(409, "stale_dataset", "dataset changed; refresh the graph catalog")
                             errors.seek(0)
-                            if code == 1 and errors.read(128).startswith(b"triplebit: unknown dataset graph: "):
+                            error = errors.read(1024).strip()
+                            if code == 1 and error.startswith(b"triplebit: unknown dataset graph: "):
                                 raise Problem(404, "graph_not_found", "named graph does not exist")
+                            if code == 1 and error.startswith(b"triplebit: ") and native_workspace_refusal(
+                                    error.removeprefix(b"triplebit: ").decode("utf-8", "replace")):
+                                raise Problem(422, "memory_budget", "operation exceeded its workspace")
                             raise Problem(500, "engine_error", "graph export failed")
                         if export:
                             raise Problem(503, "graph_unavailable", "configured graph export is unavailable")
@@ -1061,6 +1082,9 @@ class Endpoint(HTTPServer):
                                 (error in (b"triplebit: unknown neighbor graph", b"triplebit: unknown scoped graph")
                                  or checkpoint_plan and error == b"triplebit: unknown scoped checkpoint graph")):
                             raise Problem(404, "graph_not_found", "named graph does not exist")
+                        if code == 1 and error.startswith(b"triplebit: ") and native_workspace_refusal(
+                                error.removeprefix(b"triplebit: ").decode("utf-8", "replace")):
+                            raise Problem(422, "memory_budget", "operation exceeded its workspace")
                         if code == 1 and body is not None and error.startswith(b"triplebit: line "):
                             raise engine_problem(error.removeprefix(b"triplebit: ").decode("utf-8", "replace"))
                         raise Problem(500, "engine_error", f"{operation} failed")
