@@ -6,10 +6,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import ProxyHandler, build_opener
 
-from benchmark_reference_reads import CASES, NS, data_file
+from benchmark_reference_reads import CASES as REFERENCE_CASES, NS, data_file
 from bsbm_reads import COUNT_QUERY, checked_count, fetch, result
 from lubm_scale import digest, run
 from s3_http_reads import percentiles, server
+
+# Same fixture and exact oracle as the mandatory JOIN benchmark, but exercise
+# a repeatedly bound OPTIONAL subject with both matched and absent tags.
+CASES = {**REFERENCE_CASES, "optional_bound": (
+    "SELECT ?s ?tag WHERE { VALUES ?cat { <" + NS + "group:0> <" + NS + "group:1> } "
+    "?s <" + NS + "category> ?cat . OPTIONAL { ?s <" + NS + "tag> ?tag } }"
+)}
 
 
 def fixture(path, items, repeated):
