@@ -5514,7 +5514,35 @@ void bounded_disk_constant_reuse() {
     wide << "<urn:root> <urn:p0> ?answer . }";
     require(count(parse(wide.str())) == Rows{{"<urn:answer>"}} && actual == 21 && reused == 21,
             "bounded constant cache keeps early entries and resolves excess keys normally");
-    std::cout << "Disk basic constant lookup reuse preserves positive, negative and over-capacity results\n";
+    const auto algebra_chain = parse("SELECT ?d { <urn:a> <urn:edge> ?b . ?b <urn:edge> ?c . ?c <urn:edge> ?d "
+                                     "FILTER(?d != <urn:a>) }");
+    require(count(algebra_chain) == Rows{{"<urn:d>"}} && actual == 2 && reused == 2,
+            "filtered algebra subplan reuses repeated constants");
+
+    // The same query terms must resolve against each active graph's own
+    // dictionary; a neighboring graph has a different ID layout/result.
+    const auto other = build("<urn:0> <urn:0> <urn:0> .\n"
+                             "<urn:a> <urn:edge> <urn:x> .\n"
+                             "<urn:x> <urn:edge> <urn:y> .\n"
+                             "<urn:y> <urn:edge> <urn:z> .\n");
+    const auto other_path = temp.path / "constant-other.tb";
+    other.save(other_path);
+    triplebit::Dataset dataset(build(""));
+    dataset.add_graph("<urn:g1>", disk);
+    dataset.add_graph("<urn:g2>", Store::open_disk(other_path, 1024 * 1024));
+    const auto named = parse("SELECT ?g ?d { GRAPH ?g { <urn:a> <urn:edge> ?b . ?b <urn:edge> ?c . "
+                             "?c <urn:edge> ?d FILTER(?d != <urn:a>) } }");
+    actual = reused = 0;
+    const auto previous = triplebit::detail::recovery_test_hook;
+    triplebit::detail::recovery_test_hook = observer;
+    Rows named_rows;
+    dataset.select(named, [&](const auto& row) { named_rows.emplace_back(row.begin(), row.end()); });
+    triplebit::detail::recovery_test_hook = previous;
+    std::sort(named_rows.begin(), named_rows.end());
+    require(named_rows == Rows{{"<urn:g1>", "<urn:d>"}, {"<urn:g2>", "<urn:z>"}} &&
+            actual == 4 && reused == 4,
+            "constant lookup memo is restricted to each named graph subplan");
+    std::cout << "Disk basic and algebra constant lookup reuse preserves positive, negative and graph-scoped results\n";
 }
 
 void bounded_disk_predicate_filter() {

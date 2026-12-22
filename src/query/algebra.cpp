@@ -8,6 +8,7 @@
 #include "sparql/triple_template.hpp"
 #include "sparql/iri_reference.hpp"
 #include "storage/recovery_test.hpp"
+#include "constant_lookup.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -828,12 +829,16 @@ private:
         std::vector<JoinPattern> patterns;
         std::vector<std::string_view> columns;
         patterns.reserve(steps.size());
+        // All resolve() views reference this group's input terms or stable
+        // incoming/correlated bindings, and source scope is fixed here.
+        ConstantLookup lookups;
         for (const auto& step : steps) {
             const std::array terms{&step.pattern.subject, &step.pattern.predicate, &step.pattern.object};
             JoinPattern pattern{};
             for (std::size_t i = 0; i < terms.size(); ++i) {
                 if (const auto term = resolve(*terms[i], row, source.correlation)) {
-                    const auto value = id(source, *term);
+                    const auto value = lookups.get(*term, steps.size() > 1,
+                        [&](std::string_view lexical) { return id(source, lexical); });
                     if (!value) return false;
                     pattern[i].constant = value;
                 } else {

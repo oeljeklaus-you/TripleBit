@@ -3,7 +3,7 @@
 #include "profile_clock.hpp"
 #include "rdf/rdf_value.hpp"
 #include "query/parallel/parallel_scan.hpp"
-#include "storage/recovery_test.hpp"
+#include "constant_lookup.hpp"
 
 #include <algorithm>
 #include <array>
@@ -615,30 +615,10 @@ void execute_query(const Graph& storage, const Query& query,
     std::vector<Pattern> patterns;
     patterns.reserve(query.patterns.size());
     std::unordered_map<std::string_view, std::size_t> slots;
-    // Disk dictionary probes can take many reads. A basic graph pattern
-    // often repeats the same IRI (e.g. a predicate at several hops).
-    // The key views refer to the immutable input query, and this bounded
-    // cache is local to a single graph and planning invocation. Once full,
-    // preserve the existing entries and resolve all other keys normally.
-    constexpr std::size_t lookup_capacity = 16;
-    std::array<std::pair<std::string_view, Id>, lookup_capacity> lookups{};
-    std::size_t lookup_count = 0;
+    detail::ConstantLookup lookups;
     const bool reuse_constants = storage.on_disk() && query.patterns.size() > 1;
     const auto constant_id = [&](std::string_view key) {
-        if (reuse_constants) {
-            const auto end = lookups.begin() + lookup_count;
-            const auto entry = std::find_if(lookups.begin(), end, [&](const auto& item) {
-                return item.first == key;
-            });
-            if (entry != end) {
-                detail::observe_recovery_stage(detail::RecoveryStage::DiskConstantReuse);
-                return entry->second;
-            }
-            detail::observe_recovery_stage(detail::RecoveryStage::DiskConstantLookup);
-        }
-        const auto id = storage.lookup(key);
-        if (reuse_constants && lookup_count < lookups.size()) lookups[lookup_count++] = {key, id};
-        return id;
+        return lookups.get(key, reuse_constants, [&](std::string_view term) { return storage.lookup(term); });
     };
     bool missing_constant = false;
     for (const auto& source : query.patterns) {
