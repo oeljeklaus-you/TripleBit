@@ -625,6 +625,73 @@ void wal_compaction_receipt_after_rebase() {
     std::cout << "WAL compaction receipt names each version across a compatible rebase\n";
 }
 
+void checkpoint_cooperative_publication_boundary() {
+    const FixtureDirectory tmp;
+    const auto source = tmp.path / "live";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:checkpoint:named>", Store{});
+    DatasetStore::create(source, initial);
+
+    {
+        auto tx = DatasetStore::begin(source);
+        std::istringstream input(R"(INSERT DATA {
+            <urn:row> <urn:p> <urn:default> .
+            GRAPH <urn:checkpoint:named> { <urn:row> <urn:p> <urn:named> }
+        })");
+        tx.apply_sparql(input);
+        tx.commit();
+    }
+    const auto pinned = DatasetStore::committed_version(source);
+    const auto components = [&] {
+        std::vector<std::string> names;
+        for (const auto& f : std::filesystem::directory_iterator(source))
+            if (f.path().extension() == ".tb" || f.path().extension() == ".txn")
+                names.push_back(f.path().filename().string());
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    const auto before = components();
+    using Phase = DatasetStore::CheckpointProgress::Phase;
+    std::stop_source early;
+    bool ready = false, completed = false, cancelled = false;
+    try {
+        DatasetStore::checkpoint_interruptible(source, workspace, DatasetStore::CheckpointPolicy::EnsureProgress,
+            pinned, {}, {}, [&](const auto& event) {
+                if (event.phase == Phase::Publishing) {
+                    ready = event.staged_graphs == 2 && components().size() == before.size() + 2;
+                    early.request_stop();
+                }
+                if (event.phase == Phase::Complete) completed = true;
+            }, early.get_token());
+    } catch (const std::runtime_error& error) {
+        if (std::string_view(error.what()) != "query cancelled") throw;
+        cancelled = true;
+    }
+    check(ready && cancelled && !completed && components() == before &&
+          DatasetStore::committed_version(source) == pinned && DatasetStore::health(source).wal_segments == 2,
+          "cancellation after staging but before head must reclaim only unpublished files");
+    std::stop_source late;
+    static thread_local std::stop_source* after_commit = nullptr;
+    after_commit = &late;
+    struct Reset {
+        ~Reset() { detail::recovery_test_hook = nullptr; after_commit = nullptr; }
+    } reset;
+    detail::recovery_test_hook = [](RecoveryStage stage) {
+        if (stage == RecoveryStage::DatasetPublished) after_commit->request_stop();
+    };
+    const auto result = DatasetStore::checkpoint_interruptible(source, workspace,
+        DatasetStore::CheckpointPolicy::EnsureProgress, pinned, {}, {}, {}, late.get_token());
+    const auto current = DatasetStore::committed_version(source);
+    check(late.stop_requested() && !result.deferred && result.timing.compacted_graphs == 2 &&
+          current != pinned && DatasetStore::verify(source) == 2 && DatasetStore::health(source).wal_segments == 0,
+          "late cancellation must preserve the successful durable checkpoint outcome");
+    const auto view = DatasetStore::open_disk(source, workspace);
+    check(rows(view, "SELECT ?o { <urn:row> <urn:p> ?o }") == Rows{{"<urn:default>"}} &&
+          rows(view, "SELECT ?o { GRAPH <urn:checkpoint:named> { <urn:row> <urn:p> ?o } }") == Rows{{"<urn:named>"}},
+          "reopened scoped RDF is unchanged after the retry");
+    std::cout << "Checkpoint cancellation respects the catalog publication boundary\n";
+}
+
 // Test-only subprocess entry point used by the synthetic loopback harness.
 // Reject other paths and confirm that the selected catalog is our synthetic fixture.
 [[noreturn]] void interrupt_maintenance_fixture(const std::filesystem::path& path) {
@@ -663,6 +730,7 @@ int main(int argc, char** argv) {
         bounded_catalog_interleavings();
         backup_during_recorded_writes();
         wal_compaction_receipt_after_rebase();
+        checkpoint_cooperative_publication_boundary();
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

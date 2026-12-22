@@ -808,6 +808,14 @@ A timeout exits 1 without emitting a successful verification result; it never
 writes to the archive. Like copy deadlines, it is cooperative, not a hard
 wall-clock limit.
 
+For full managed checkpoints, `dataset-checkpoint ... --timeout-ms N` lets
+the caller cancel before the catalog is published. This covers admission
+and lock waiting, graph opening, and boundaries around encoding, sync and
+installation. A single already running graph encoding or blocking I/O call
+can exceed the budget. A timeout leaves the previous catalog active and emits
+no success result. Once the catalog publication begins, the command reports
+the real publication result. Do not combine a timeout with `--dry-run`.
+
 ### Rehearse two online backups under sustained writes
 
 With a local build and its Python source, this drill uses only synthetic data

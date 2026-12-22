@@ -65,7 +65,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
@@ -438,7 +438,8 @@ QueryOptions query_options(int argc, char** argv, int first, bool allow_threads,
             options.threads = number_option(argv[i + 1], triplebit::Store::max_query_workers,
                                             "expected --threads <1..64>");
             has_threads = true;
-        } else if (allow_threads && option == "--timeout-ms" && options.timeout.count() == 0) {
+        } else if ((allow_threads || maintenance == MaintenanceDetail::DatasetCheckpoint) &&
+                   option == "--timeout-ms" && options.timeout.count() == 0) {
             using namespace std::chrono;
             constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
             options.timeout = milliseconds(number_option(argv[i + 1], maximum, "expected a positive --timeout-ms value"));
@@ -2645,7 +2646,7 @@ int main(int argc, char** argv) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);
             if (options.checkpoint_dry_run) {
                 if (options.progress || options.timing || options.memory || options.yield_to_writes ||
-                    options.no_locked_rebuild)
+                    options.no_locked_rebuild || options.timeout.count())
                     throw std::invalid_argument("checkpoint --dry-run does not accept execution options");
                 const auto plan = triplebit::DatasetStore::checkpoint_plan(argv[2],
                     options.minimum_checkpoint_segments.value_or(1), options.checkpoint_version, options.checkpoint_graph);
@@ -2665,7 +2666,21 @@ int main(int argc, char** argv) {
             const auto defer_message = options.yield_to_writes
                 ? "checkpoint deferred: write admission busy, publication lock busy, or catalog changed; retry later\n"
                 : "checkpoint deferred: dataset changed before publication; retry later\n";
-            if (options.checkpoint_graph || options.yield_to_writes || options.minimum_checkpoint_segments) {
+            if (options.timeout.count()) {
+                triplebit::DatasetStore::CheckpointResult result;
+                with_deadline(options.timeout, [&](std::stop_token stop) {
+                    result = triplebit::DatasetStore::checkpoint_interruptible(argv[2], options.memory, policy,
+                        options.checkpoint_version, options.checkpoint_graph, options.minimum_checkpoint_segments,
+                        observer, stop);
+                }, "checkpoint timed out before publication");
+                if (options.timing) print_checkpoint_timing(result.timing,
+                    can_defer ? std::optional<bool>(result.deferred) : std::nullopt);
+                if (result.deferred) {
+                    if (!options.progress) std::cerr << defer_message;
+                    return 75;
+                }
+                if (!options.timing) std::cout << "checkpointed\t" << result.timing.compacted_graphs << " graphs\n";
+            } else if (options.checkpoint_graph || options.yield_to_writes || options.minimum_checkpoint_segments) {
                 const auto result = options.minimum_checkpoint_segments
                     ? triplebit::DatasetStore::checkpoint_min_wal_segments(argv[2], *options.minimum_checkpoint_segments,
                         options.memory, policy, options.checkpoint_version, options.checkpoint_graph, observer)

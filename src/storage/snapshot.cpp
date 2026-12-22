@@ -4491,12 +4491,32 @@ DatasetStore::CheckpointResult DatasetStore::checkpoint_min_wal_segments(
     return result;
 }
 
+DatasetStore::CheckpointResult DatasetStore::checkpoint_interruptible(
+    const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
+    std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    std::optional<std::size_t> minimum_segments, const std::function<void(const CheckpointProgress&)>& observer,
+    std::stop_token stop) {
+    if (minimum_segments && *minimum_segments == 0) throw std::invalid_argument("expected a positive WAL segment threshold");
+    if (expected_version && expected_version->empty())
+        throw std::invalid_argument("expected a nonempty checkpoint catalog version");
+    const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
+    CheckpointResult result;
+    const auto start = detail::CheckpointClock::now();
+    auto* defer = policy != CheckpointPolicy::EnsureProgress ? &result.deferred : nullptr;
+    result.timing.compacted_graphs = checkpoint_impl(directory, graph_workspace, observer,
+        &result.timing, defer, expected_version, name ? std::optional<std::string_view>(*name) : std::nullopt,
+        policy == CheckpointPolicy::YieldToWrites, minimum_segments, stop);
+    result.timing.total_ns = detail::checkpoint_elapsed(start, detail::CheckpointClock::now());
+    return result;
+}
+
 std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory, std::size_t graph_workspace,
                                           const std::function<void(const CheckpointProgress&)>& observer,
                                           CheckpointTiming* timing, bool* defer_on_conflict,
                                           std::optional<std::string_view> expected_version,
                                           std::optional<std::string_view> selected_graph, bool yield_to_writes,
-                                          std::optional<std::size_t> minimum_segments) {
+                                          std::optional<std::size_t> minimum_segments, std::stop_token stop) {
+    detail::check_read_stop(stop);
     using Phase = CheckpointProgress::Phase;
     bool reporting = static_cast<bool>(observer);
     const auto notify = [&](Phase phase, std::size_t staged, std::size_t total, std::string_view graph = {}) {
@@ -4518,6 +4538,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
     };
     bool oversized_tail = false, admission_busy = false;
     const auto attempt = [&](bool exclusive) -> std::optional<std::size_t> {
+        detail::check_read_stop(stop);
         oversized_tail = false;
         auto* stats = timing ? &timing->attempts[timing->attempt_count++] : nullptr;
         if (stats) stats->locked_rebuild = exclusive;
@@ -4540,7 +4561,9 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         const auto acquire = [&] {
             using Wait = detail::SnapshotWriterLock::Wait;
             const auto waiting = now();
-            writer.lock.emplace(path, yield_to_writes ? Wait::Try : Wait::Block);
+            writer.lock.emplace(path, LOCK_EX, detail::AdmissionDeadline{}, stop,
+                                yield_to_writes ? Wait::Try : Wait::Block);
+            detail::check_read_stop(stop);
             if (stats) {
                 writer.acquired = now();
                 stats->writer_wait_ns = detail::checkpoint_elapsed(waiting, writer.acquired);
@@ -4557,8 +4580,8 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         // wait* for reader pins; this attempt can acquire the writer lock
         // while holding its pin, just like a managed write transaction.
         const auto pin_start = now();
-        const detail::DatasetReaderLock reader(root);
-        const auto captured = detail::read_pinned_dataset(root, reader);
+        const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+        const auto captured = detail::read_pinned_dataset(root, reader, stop);
         if (stats) stats->catalog_pin_ns = elapsed(pin_start);
         require_expected(captured.id);
         if (selected_graph && !captured.graphs.contains(std::string(*selected_graph)))
@@ -4569,10 +4592,11 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                     item.second.segments.size() >= minimum_segments.value_or(1);
             }));
         notify(Phase::Started, 0, changed);
+        detail::check_read_stop(stop);
         if (changed == 0) {
             if (expected_version) {
                 if (!exclusive && !acquire()) return std::nullopt;
-                require_expected(detail::read_pinned_dataset(root, reader).id);
+                require_expected(detail::read_pinned_dataset(root, reader, stop).id);
             }
             notify(Phase::Complete, 0, 0);
             return 0;
@@ -4586,6 +4610,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         std::vector<Replacement> staged;
         staged.reserve(changed);
         for (const auto& [name, entry] : captured.graphs) {
+            detail::check_read_stop(stop);
             if ((selected_graph && name != *selected_graph) ||
                 (minimum_segments && entry.segments.size() < *minimum_segments))
                 continue;
@@ -4595,7 +4620,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 if (stats) stats->graph_open_replay_ns += elapsed(open_start);
                 continue;
             }
-            auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace);
+            auto graph = detail::open_dataset_graph(root, entry, detail::Snapshot::Access::Edit, graph_workspace, stop);
             if (stats) stats->graph_open_replay_ns += elapsed(open_start);
             auto identity = entry.identity;
             if (identity.backup() || identity.version == detail::backup_flag - 1)
@@ -4603,6 +4628,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             ++identity.version;
             auto temporary = std::make_unique<detail::TemporaryPath>(root, detail::identity_generation(identity));
             detail::Snapshot::stage_snapshot(graph, *temporary, identity, graph_workspace != 0, stage_stats);
+            detail::check_read_stop(stop);
             staged.push_back({&name, identity, std::move(temporary)});
             if (stats) {
                 stats->staged_graphs = staged.size();
@@ -4617,7 +4643,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             if (!acquire()) return std::nullopt;
         }
         const auto check_start = now();
-        auto current = detail::read_pinned_dataset(root, reader);
+        auto current = detail::read_pinned_dataset(root, reader, stop);
         require_expected(current.id);
         // Match WAL compaction's lock order: a staged writer can hold
         // shared admission while waiting for this directory lock. Only
@@ -4644,6 +4670,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 detail::graph_id(current.graphs.at("").identity) != detail::graph_id(captured.graphs.at("").identity))
                 return false;
             for (const auto& replacement : staged) {
+                detail::check_read_stop(stop);
                 const auto found = current.graphs.find(*replacement.name);
                 if (found == current.graphs.end()) return false;
                 const auto& before = captured.graphs.at(*replacement.name);
@@ -4661,6 +4688,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 }
                 tail_segments += count;
                 for (std::size_t i = before.segments.size(); i < after.segments.size(); ++i) {
+                    detail::check_read_stop(stop);
                     const auto bytes = detail::open_wal_segment(root / after.segments[i]).second;
                     if (bytes > max_tail_bytes - tail_bytes) {
                         over_limit = true;
@@ -4683,6 +4711,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
         const auto install_start = now();
         try {
             for (auto& replacement : staged) {
+                detail::check_read_stop(stop);
                 auto& entry = current.graphs.at(*replacement.name);
                 entry.identity = replacement.identity;
                 entry.base = "graph-" + current.component_stem(entry.identity, installed.size()) + ".tb";
@@ -4698,6 +4727,7 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
                 const auto generation = detail::identity_generation(entry.identity);
                 const auto suffix = std::span(old_segments).subspan(before.segments.size());
                 for (std::size_t i = 0; i < suffix.size();) {
+                    detail::check_read_stop(stop);
                     const auto count = tail_segments > group_after_segments ? suffix.size() : std::size_t{1};
                     auto filename = "delta-" + current.component_stem(entry.identity, installed.size()) + ".txn";
                     auto delta = root / filename;
@@ -4712,16 +4742,18 @@ std::size_t DatasetStore::checkpoint_impl(const std::filesystem::path& directory
             // Bind the replacement files durably before the single HEAD switch.
             if (tail_segments != 0 && ::fsync(writer.lock->parent_fd()) != 0)
                 detail::io_error("sync rebased managed WAL files");
+            if (stats) stats->install_ns = elapsed(install_start);
+            detail::check_read_stop(stop);
+            notify(Phase::Publishing, staged.size(), changed);
+            detail::check_read_stop(stop);
         } catch (...) {
             // HEAD still points to the old catalog. A component that was
             // linked just before an I/O error may be left for vacuum.
             for (const auto& file : installed) ::unlink(file.c_str());
             throw;
         }
-        if (stats) stats->install_ns = elapsed(install_start);
         // A failure syncing a renamed HEAD leaves publication uncertain, so
         // no installed component is removed after entering this call.
-        notify(Phase::Publishing, staged.size(), changed);
         const auto publish_start = now();
         detail::publish_dataset_head(path, current, writer.lock->parent_fd());
         if (stats) stats->catalog_publish_ns = elapsed(publish_start);

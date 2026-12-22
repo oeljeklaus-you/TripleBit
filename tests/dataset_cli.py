@@ -1937,6 +1937,9 @@ def versioned_checkpoint(binary, root):
 
 
 def scoped_full_checkpoint(binary, root):
+    import fcntl
+    import os
+
     def call(command, *args, body=None, code=0):
         result = subprocess.run([binary, command, root, *args], input=body, text=True,
                                 capture_output=True, timeout=30)
@@ -1961,6 +1964,19 @@ def scoped_full_checkpoint(binary, root):
     rdf = call("dataset-export", "nquads").stdout
     default_bytes = default.read_bytes()
     before_head = (root / "HEAD").read_bytes()
+    capture = lambda: {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    frozen = capture()
+    held_directory = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(held_directory, fcntl.LOCK_EX)
+        timed = call("dataset-checkpoint", "--timeout-ms", "20", "--timing", "--progress",
+                     "--expect-version", before["version"], code=1)
+        assert "checkpoint timed out before publication" in timed.stderr
+        assert all(json.loads(line)["phase"] != "complete" for line in timed.stderr.splitlines() if line.startswith("{"))
+        assert capture() == frozen
+    finally:
+        os.close(held_directory)
+    assert "execution options" in call("dataset-checkpoint", "--dry-run", "--timeout-ms", "60000", code=1).stderr
     for flags in (("--graph",), ("--graph", "relative"), ("--graph", "<urn:missing>"),
                   ("--graph", "DEFAULT", "--graph", name)):
         call("dataset-checkpoint", *flags, code=1)
@@ -1971,7 +1987,7 @@ def scoped_full_checkpoint(binary, root):
     try:
         alias = r"<urn:checkpoint-\u0067raph>"
         result = call("dataset-checkpoint", "--graph", alias, "--expect-version", before["version"],
-                      "--memory-mib", "1", "--timing", "--progress", "--no-locked-rebuild")
+                      "--memory-mib", "1", "--timing", "--progress", "--no-locked-rebuild", "--timeout-ms", "60000")
         timing = json.loads(result.stdout)
         assert timing["compacted_graphs"] == 1 and timing["deferred"] is False
         stages = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]

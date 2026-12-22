@@ -1003,6 +1003,13 @@ public:
         std::size_t minimum_segments, std::size_t graph_workspace, CheckpointPolicy policy,
         std::optional<std::string_view> expected_version = {}, std::optional<std::string_view> graph = {},
         const std::function<void(const CheckpointProgress&)>& observer = {});
+    // Cooperative preparation deadline; the actual outcome is authoritative
+    // after the final catalog publication begins.
+    static CheckpointResult checkpoint_interruptible(
+        const std::filesystem::path& directory, std::size_t graph_workspace, CheckpointPolicy policy,
+        std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+        std::optional<std::size_t> minimum_segments, const std::function<void(const CheckpointProgress&)>& observer,
+        std::stop_token stop);
     // Atomically replace multi-segment managed WALs with their net edits.
     // Leaves bases intact; preserves bounded compatible concurrent appends.
     // Skips graphs that have fewer than two segments.
@@ -1077,7 +1084,7 @@ private:
                                        std::optional<std::string_view> expected_version = {},
                                        std::optional<std::string_view> selected_graph = {},
                                        bool yield_to_writes = false,
-                                       std::optional<std::size_t> minimum_segments = {});
+                                       std::optional<std::size_t> minimum_segments = {}, std::stop_token stop = {});
     static std::optional<std::size_t> compact_wal_impl(const std::filesystem::path& directory,
                                                        std::size_t graph_workspace, bool yield_to_writes,
                                                        std::optional<std::string_view> expected_version = {},
