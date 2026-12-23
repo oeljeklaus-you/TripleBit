@@ -167,5 +167,7 @@ def exercise(binary, root):
 
 
 if __name__ == "__main__":
+    # CI runs the source tests before installing the SDK on its system Python.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
     with tempfile.TemporaryDirectory() as temp:
         exercise(Path(sys.argv[1]).resolve(), Path(temp))
