@@ -1,0 +1,106 @@
+{
+  "binary_sha256": "4cf156176fad7400e598317c2e75a8e42a1df700f2c770c517788eade68e2492",
+  "head_sha256": "c106631c3472fa01205f76a89f0925b42f3383e86f2bdbf0577bf6f12786440e",
+  "unrelated_named_graphs": 128,
+  "unrelated_triples": 2048,
+  "measured_queries": 1600,
+  "samples_per_shape_mode_round": 100,
+  "warmup_per_shape_mode_round": 10,
+  "exact_rdf_results_verified": true,
+  "rounds": [
+    {
+      "first_mode": "standard",
+      "standard": {
+        "optional": {
+          "p50_ms": 3.853,
+          "p95_ms": 8.033,
+          "p99_ms": 14.52
+        },
+        "cross_optional": {
+          "p50_ms": 3.794,
+          "p95_ms": 6.324,
+          "p99_ms": 8.612
+        },
+        "union": {
+          "p50_ms": 3.897,
+          "p95_ms": 6.802,
+          "p99_ms": 10.006
+        },
+        "path": {
+          "p50_ms": 3.801,
+          "p95_ms": 6.185,
+          "p99_ms": 6.789
+        }
+      },
+      "scoped": {
+        "optional": {
+          "p50_ms": 2.337,
+          "p95_ms": 3.746,
+          "p99_ms": 4.644
+        },
+        "cross_optional": {
+          "p50_ms": 2.331,
+          "p95_ms": 4.607,
+          "p99_ms": 5.546
+        },
+        "union": {
+          "p50_ms": 2.379,
+          "p95_ms": 4.679,
+          "p99_ms": 6.126
+        },
+        "path": {
+          "p50_ms": 2.277,
+          "p95_ms": 3.952,
+          "p99_ms": 7.775
+        }
+      }
+    },
+    {
+      "first_mode": "scoped",
+      "standard": {
+        "optional": {
+          "p50_ms": 3.886,
+          "p95_ms": 7.738,
+          "p99_ms": 8.307
+        },
+        "cross_optional": {
+          "p50_ms": 3.879,
+          "p95_ms": 6.33,
+          "p99_ms": 7.733
+        },
+        "union": {
+          "p50_ms": 3.85,
+          "p95_ms": 7.112,
+          "p99_ms": 11.432
+        },
+        "path": {
+          "p50_ms": 3.939,
+          "p95_ms": 6.891,
+          "p99_ms": 12.318
+        }
+      },
+      "scoped": {
+        "optional": {
+          "p50_ms": 2.357,
+          "p95_ms": 4.274,
+          "p99_ms": 5.381
+        },
+        "cross_optional": {
+          "p50_ms": 2.221,
+          "p95_ms": 4.406,
+          "p99_ms": 5.767
+        },
+        "union": {
+          "p50_ms": 2.445,
+          "p95_ms": 4.289,
+          "p99_ms": 8.337
+        },
+        "path": {
+          "p50_ms": 2.254,
+          "p95_ms": 4.425,
+          "p99_ms": 7.217
+        }
+      }
+    }
+  ]
+}

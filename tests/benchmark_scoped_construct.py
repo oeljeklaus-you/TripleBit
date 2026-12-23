@@ -20,18 +20,27 @@ QUERY={
     "duplicate_values": TEMPLATE+"{ VALUES ?s { <urn:a> <urn:a> UNDEF } ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) }",
 }
 GOLD={b'<urn:a> <urn:result> "10"^^<http://www.w3.org/2001/XMLSchema#integer> .'}
+EXTENDED_QUERY={
+    "optional": TEMPLATE+"{ GRAPH <urn:target> { <urn:a> <urn:ordered> ?q . } GRAPH <urn:target> { ?s <urn:ordered> ?q OPTIONAL { ?s <urn:delivered> ?d } } }",
+    "cross_optional": TEMPLATE+"{ GRAPH <urn:target> { <urn:a> <urn:ordered> ?q . ?s <urn:ordered> ?q } OPTIONAL { GRAPH <urn:other> { ?s <urn:delivered> ?d } } }",
+    "union": TEMPLATE+"{ { GRAPH <urn:target> { ?s <urn:ordered> 10 . ?s <urn:ordered> ?q } } UNION { ?s <urn:ordered> 10 . ?s <urn:ordered> ?q } }",
+    "path": TEMPLATE+"{ GRAPH <urn:target> { ?s <urn:next>/<urn:next> <urn:c> . ?s <urn:ordered> ?q } }",
+}
 
-def measure(binary, db, iterations, unrelated=128, noise_size=16):
+
+def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False):
+    queries=EXTENDED_QUERY if extended else QUERY
     def cli(*args,data=None):
         return subprocess.check_output([binary,*args],input=data,timeout=60)
     cli("dataset-create",db)
     rows="<urn:a> <urn:ordered> 10; <urn:delivered> 5 . <urn:b> <urn:ordered> 8; <urn:delivered> 8 ."
+    if extended: rows+=" <urn:a> <urn:next> <urn:b> . <urn:b> <urn:next> <urn:c> ."
     noise="".join(f" GRAPH <urn:noise:{i}> {{ "+" ".join(f"<urn:noise:{i}:{j}> <urn:p> <urn:o> ." for j in range(noise_size))+" }" for i in range(unrelated))
     cli("dataset-update",db,"-",data=("INSERT DATA { "+rows+" GRAPH <urn:target> { "+rows+" } GRAPH <urn:other> { <urn:a> <urn:delivered> 5 . <urn:b> <urn:delivered> 8 . }"+noise+" }").encode())
     before=(db/"HEAD").read_bytes()
     results=[]
     for order in ((False,True),(True,False)):
-        samples={str(mode):{key:[] for key in QUERY} for mode in order}
+        samples={str(mode):{key:[] for key in queries} for mode in order}
         with ExitStack() as stack:
             connections={}
             for mode in order:
@@ -41,7 +50,7 @@ def measure(binary, db, iterations, unrelated=128, noise_size=16):
                 stack.callback(conn.close)
                 connections[mode]=conn
             for i in range(iterations+10):
-                for key,query in QUERY.items():
+                for key,query in queries.items():
                     for mode in (order if i%2==0 else order[::-1]):
                         conn=connections[mode]; start=perf_counter_ns()
                         conn.request("POST","/v1/sparql",query.encode(),{"Content-Type":"application/sparql-query","Accept":"application/n-triples"})
@@ -56,11 +65,12 @@ def measure(binary, db, iterations, unrelated=128, noise_size=16):
                         "scoped":{k:summary(v) for k,v in samples["True"].items()}})
     assert (db/"HEAD").read_bytes()==before
     return {"binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"head_sha256":hashlib.sha256(before).hexdigest(),
-            "unrelated_named_graphs":unrelated,"unrelated_triples":unrelated*noise_size,"measured_queries":iterations*len(QUERY)*4,
+            "unrelated_named_graphs":unrelated,"unrelated_triples":unrelated*noise_size,"measured_queries":iterations*len(queries)*4,
             "samples_per_shape_mode_round":iterations,"warmup_per_shape_mode_round":10,"exact_rdf_results_verified":True,"rounds":results}
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser();parser.add_argument("binary",type=Path);parser.add_argument("--iterations",type=int,default=100)
+    parser.add_argument("--extended",action="store_true",help="Use bounded OPTIONAL/UNION/path query shapes")
     args=parser.parse_args()
     with TemporaryDirectory() as tmp:
-        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations),indent=2))
+        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations,extended=args.extended),indent=2))

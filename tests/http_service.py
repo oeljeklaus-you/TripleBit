@@ -1319,7 +1319,9 @@ def scoped_construct_reads(binary, directory, reuse=False):
     cli("dataset-update",db,"-",data=b"""INSERT DATA {
         <urn:a> <urn:ordered> 10; <urn:delivered> 5 .
         <urn:b> <urn:ordered> 8; <urn:delivered> 8 .
-        GRAPH <urn:target> { <urn:a> <urn:ordered> 10 . _:shared <urn:kind> <urn:thing> . }
+        <urn:a> <urn:next> <urn:b> . <urn:b> <urn:next> <urn:c> .
+        GRAPH <urn:target> { <urn:a> <urn:ordered> 10 . _:shared <urn:kind> <urn:thing> .
+          <urn:a> <urn:next> <urn:b> . <urn:b> <urn:next> <urn:c> . }
         GRAPH <urn:other> { <urn:a> <urn:delivered> 5 . _:shared <urn:label> <urn:labelled> . }
         GRAPH <urn:noise> { <urn:noise> <urn:ordered> 99 }
     }""")
@@ -1333,20 +1335,31 @@ def scoped_construct_reads(binary, directory, reuse=False):
     shared="CONSTRUCT { ?label <urn:kind> <urn:thing> } WHERE { GRAPH <urn:target> { ?x <urn:kind> <urn:thing> } GRAPH <urn:other> { ?x <urn:label> ?label } }"
     absent=target_only.replace("urn:target","urn:missing")
     blanks="CONSTRUCT { _:out <urn:value> ?q } WHERE { VALUES ?s { <urn:a> <urn:a> } ?s <urn:ordered> ?q }"
+    union_blanks="CONSTRUCT { _:out <urn:value> ?q } WHERE { { GRAPH <urn:target> { ?s <urn:ordered> ?q } } UNION { GRAPH <urn:target> { ?s <urn:ordered> ?q } } }"
     # Every generated blank must remain distinct even for equal input solutions.
     def normalized(q,result):
         assert isinstance(result,str)
         lines=result.splitlines()
-        if q==blanks:
+        if q in (blanks,union_blanks):
             subjects=[line.split(" ",1)[0] for line in lines]
             assert len(subjects)==2 and len(set(subjects))==2 and all(v.startswith("_:") for v in subjects)
             return sorted(line.split(" ",1)[1] for line in lines)
         return sorted(lines)
-    queries=(simple,target_only,cross,mixed,values,shared,absent,blanks)
+    optional="CONSTRUCT { ?s <urn:remaining> ?q; <urn:optional-delivered> ?d } WHERE { ?s <urn:ordered> ?q OPTIONAL { GRAPH <urn:other> { ?s <urn:delivered> ?d } } }"
+    named_optional="CONSTRUCT { ?s <urn:remaining> ?q; <urn:optional-delivered> ?d } WHERE { GRAPH <urn:target> { ?s <urn:ordered> ?q OPTIONAL { ?s <urn:delivered> ?d } } }"
+    union=template+" WHERE { { GRAPH <urn:target> { ?s <urn:ordered> ?q } } UNION { GRAPH <urn:target> { ?s <urn:ordered> ?q } } }"
+    mixed_union=template+" WHERE { { ?s <urn:ordered> ?q } UNION { GRAPH <urn:target> { ?s <urn:ordered> ?q } } }"
+    path="CONSTRUCT { ?s <urn:reachable> ?o } WHERE { GRAPH <urn:target> { ?s <urn:next>/<urn:next> ?o } }"
+    default_path=path.replace("GRAPH <urn:target> { ?s <urn:next>/<urn:next> ?o }","?s <urn:next>/<urn:next> ?o")
+    extended=(optional,named_optional,union,mixed_union,path,default_path,union_blanks)
+    queries=(simple,target_only,cross,mixed,values,shared,absent,blanks)+extended
     # Preserve full read for expressions, graph variables, and DESCRIBE.
     fallback=(template+" WHERE { ?s <urn:ordered> ?q FILTER EXISTS { GRAPH <urn:noise> { ?n ?p ?v } } }",
               template+" WHERE { GRAPH ?g { ?s <urn:ordered> ?q } }",
-              simple+" ORDER BY ?s", "DESCRIBE <urn:a>")
+              simple+" ORDER BY ?s", "DESCRIBE <urn:a>",
+              optional.replace("GRAPH <urn:other>","GRAPH ?g"),
+              mixed_union+" LIMIT 1",
+              path+" ORDER BY ?s")
     @contextmanager
     def hidden(path):
         hold=path.with_suffix(".held");path.rename(hold)
@@ -1359,6 +1372,11 @@ def scoped_construct_reads(binary, directory, reuse=False):
     assert expected[target_only]==expected[cross]==expected[mixed]
     assert len(expected[target_only])==1 and len(expected[simple])==2 and expected[absent]==[]
     assert expected[shared]==["<urn:labelled> <urn:kind> <urn:thing> ."]
+    assert expected[union]==expected[target_only]==expected[named_optional]
+    assert expected[union_blanks]==expected[blanks]
+    assert expected[mixed_union]==expected[simple]
+    assert len(expected[optional])==3 and any("<urn:optional-delivered>" in t for t in expected[optional])
+    assert expected[path]==expected[default_path]==["<urn:a> <urn:reachable> <urn:c> ."]
     opts.update(dataset_scope_default_reads=True,dataset_scope_named_reads=True,
                 dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse)
     def check(c,q): assert normalized(q,c.query(q))==expected[q],q
@@ -1368,15 +1386,22 @@ def scoped_construct_reads(binary, directory, reuse=False):
             for q in queries: check(c,q)
             for q in fallback: expect_error(lambda:c.query(q),500,"engine_error")
         with hidden(default):
-            for q in (target_only,cross,shared,absent): check(c,q)
-            expect_error(lambda:c.query(simple),500,"engine_error")
-        with hidden(target): expect_error(lambda:c.query(cross),500,"engine_error")
-        with hidden(other): expect_error(lambda:c.query(cross),500,"engine_error")
+            for q in (target_only,cross,shared,absent,named_optional,union,path,union_blanks): check(c,q)
+            for q in (simple,optional,mixed_union,default_path): expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(target):
+            for q in (cross,named_optional,union,path,union_blanks): expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(other):
+            for q in (cross,optional): expect_error(lambda:c.query(q),500,"engine_error")
         # A subsequent commit is visible even with the optional replay cache.
         cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:ordered> 3 } }")
         assert len(normalized(target_only,c.query(target_only)))==2
     assert (db/"HEAD").read_bytes()!=before
-    print("Scoped CONSTRUCT: exact graph sets, template blanks, joined source blank identity and missing graph isolation",reuse)
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**opts) as url:
+        c=Client(url)
+        # Fixed-catalog protocol intentionally admits SELECT/ASK only.
+        for q in extended: expect_error(lambda:c.query(q),400,"query_form")
+    print("Scoped CONSTRUCT: exact graph sets, OPTIONAL/UNION/paths, template blanks and catalog isolation",reuse)
 
 
 def scoped_variable_aggregate_reads(binary, directory, reuse=False):

@@ -2316,7 +2316,11 @@ std::optional<NamedReadScope> scoped_flat_union(const triplebit::Query::Group& o
 std::optional<NamedReadScope> scoped_extended_read(const triplebit::Query& query) {
     using Query = triplebit::Query;
     using Kind = Query::Step::Kind;
-    if ((query.form != Query::Form::Select && query.form != Query::Form::Ask) ||
+    // CONSTRUCT uses the same solution evaluator for these bounded groups.
+    // Keep the template untouched, including fresh blank-node allocation and
+    // dropping triples containing unbound optional variables.
+    if ((query.form != Query::Form::Select && query.form != Query::Form::Ask &&
+         query.form != Query::Form::Construct) ||
         query.has_dataset_clause() || !query.group || !query.patterns.empty() ||
         !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
         !query.having.empty() || !query.select_expressions.empty() ||
