@@ -213,7 +213,7 @@ inline std::optional<DatasetStore::RecordedWrite> lookup_verified_manifest(
     const auto it = std::lower_bound(m.pages.begin(), m.pages.end(), id,
         [](const Ref& p, std::string_view key) { return p.last < key; });
     if (it == m.pages.end() || it->first > id) return std::nullopt;
-    return page::find(read_leaf(root, *it), id);
+    return page::lookup(leaf_path(root, it->checksum), it->checksum, id, it->count, it->first, it->last);
 }
 
 // A point lookup checks the referenced manifest and the selected leaf, not

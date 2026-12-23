@@ -1,0 +1,97 @@
+{
+  "rounds": [
+    {
+      "round": 0,
+      "binary": "baseline",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 48.901,
+        "p95_us": 591.911
+      },
+      "gap": {
+        "p50_us": 47.82,
+        "p95_us": 607.199
+      }
+    },
+    {
+      "round": 0,
+      "binary": "candidate",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 48.06,
+        "p95_us": 837.05
+      },
+      "gap": {
+        "p50_us": 47.308,
+        "p95_us": 791.556
+      }
+    },
+    {
+      "round": 1,
+      "binary": "candidate",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 43.912,
+        "p95_us": 374.784
+      },
+      "gap": {
+        "p50_us": 43.412,
+        "p95_us": 534.512
+      }
+    },
+    {
+      "round": 1,
+      "binary": "baseline",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 48.241,
+        "p95_us": 827.854
+      },
+      "gap": {
+        "p50_us": 47.529,
+        "p95_us": 802.085
+      }
+    },
+    {
+      "round": 2,
+      "binary": "baseline",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 59.753,
+        "p95_us": 817.173
+      },
+      "gap": {
+        "p50_us": 58.53,
+        "p95_us": 827.222
+      }
+    },
+    {
+      "round": 2,
+      "binary": "candidate",
+      "entries": 256,
+      "samples_per_kind": 4096,
+      "hit": {
+        "p50_us": 44.614,
+        "p95_us": 622.368
+      },
+      "gap": {
+        "p50_us": 43.913,
+        "p95_us": 774.834
+      }
+    }
+  ],
+  "binary_sha256": {
+    "baseline": "d835c3a99ee18fb86d1715c8520416f8d1906a33c5fb205a66df5b1657263447",
+    "candidate": "00dd60c718f9267f0aa6c521942abeeb2c24ab6ca74587cdaae9b26c9d4b105d"
+  },
+  "fixture_file_inventory_sha256": "9f564d234dbaa28b7c35d9b58c57c03a866b27cf4006e2facedd95f86dc9172d",
+  "affinity": [
+    4
+  ],
+  "fixture_unchanged": true
+}

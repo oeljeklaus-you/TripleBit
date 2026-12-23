@@ -47,12 +47,15 @@ page::Entry entry(unsigned n) {
                     "18446744073709551615-41", {n, limit::max() - n}}};
 }
 
-void expect(unsigned n, const std::vector<page::Entry>& rows) {
-    const auto actual = page::find(rows, id(n));
+void expect_receipt(unsigned n, const std::optional<triplebit::DatasetStore::RecordedWrite>& actual) {
     const auto expected = entry(n).receipt;
     require(actual && actual->digest == expected.digest && actual->previous_version == expected.previous_version &&
         actual->committed_version == expected.committed_version && actual->changes.deleted == expected.changes.deleted &&
         actual->changes.inserted == expected.changes.inserted, "receipt differs after reopen");
+}
+
+void expect(unsigned n, const std::vector<page::Entry>& rows) {
+    expect_receipt(n, page::find(rows, id(n)));
 }
 } // namespace
 
@@ -79,6 +82,11 @@ int main() {
             require(reopened.size() == page::capacity, "leaf count changed");
             for (unsigned j = start; j < start + page::capacity; ++j) expect(j, reopened);
             require(!page::find(reopened, id(start + page::capacity)), "made up an entry outside the leaf");
+            for (unsigned j = start; j < start + page::capacity; ++j)
+                expect_receipt(j, page::lookup(name, history[i], id(j), page::capacity,
+                                               id(start), id(start + page::capacity - 1)));
+            require(!page::lookup(name, history[i], id(start + page::capacity), page::capacity,
+                                  id(start), id(start + page::capacity - 1)), "point lookup invented an entry");
         }
     }
 
@@ -110,6 +118,27 @@ int main() {
     malformed[page::magic.size() + 1 + 32 + 64] = static_cast<char>(255);
     checksum = sha256(malformed);
     reject([&] { page::open(malformed + checksum, checksum); }, "parser accepted oversized version");
+    // A correctly checksummed leaf with a malformed row *after* the requested
+    // entry cannot produce a receipt or turn corruption into not found.
+    auto two = page::seal({entry(1), entry(3)});
+    auto body = two.bytes.substr(0, two.bytes.size() - two.checksum.size());
+    const auto second = small.bytes.size() - small.checksum.size();
+    body[second + 32] = 'Z'; // non-hex digest in second row
+    checksum = sha256(body);
+    const auto malformed_later = temp.path / "malformed-later";
+    std::ofstream(malformed_later, std::ios::binary) << (body + checksum);
+    for (const auto& wanted : {id(1), id(2), id(3)})
+        reject([&] { (void)page::lookup(malformed_later, checksum, wanted, 2, id(1), id(3)); },
+               "point lookup skipped malformed later row");
+    const auto gap = temp.path / "gap";
+    std::ofstream(gap, std::ios::binary) << two.bytes;
+    expect_receipt(1, page::lookup(gap, two.checksum, id(1), 2, id(1), id(3)));
+    require(!page::lookup(gap, two.checksum, id(2), 2, id(1), id(3)), "point lookup invented gap");
+    reject([&] { (void)page::lookup(gap, two.checksum, id(1), 1, id(1), id(3)); }, "wrong pinned count");
+    reject([&] { (void)page::lookup(gap, two.checksum, id(1), 2, id(0), id(3)); }, "wrong pinned first");
+    reject([&] { (void)page::lookup(gap, two.checksum, id(1), 2, id(1), id(4)); }, "wrong pinned last");
+    reject([&] { (void)page::lookup(temp.path / "alias", old_witnesses.front(), id(0),
+                                   page::capacity,id(0),id(page::capacity-1)); }, "point lookup followed link");
     auto oversized = temp.path / "oversized";
     std::ofstream(oversized, std::ios::binary) << std::string(page::file_limit + 1, '0');
     reject([&] { page::load(oversized, small.checksum); }, "accepted oversized file");

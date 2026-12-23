@@ -44,10 +44,14 @@ inline bool version(std::string_view value) {
         value.substr(dash + 1).find_first_not_of("0123456789") == value.npos;
 }
 
+inline void check_fields(std::string_view id, std::string_view digest, std::string_view previous,
+                         std::string_view committed, std::string_view prior) {
+    if (!hex(id, 32) || !hex(digest, 64) || id <= prior ||
+        !version(previous) || !version(committed) || previous == committed) invalid();
+}
+
 inline void check(const Entry& row, std::string_view prior) {
-    if (!hex(row.id, 32) || !hex(row.receipt.digest, 64) || row.id <= prior ||
-        !version(row.receipt.previous_version) || !version(row.receipt.committed_version) ||
-        row.receipt.previous_version == row.receipt.committed_version) invalid();
+    check_fields(row.id, row.receipt.digest, row.receipt.previous_version, row.receipt.committed_version, prior);
 }
 
 struct Blob {
@@ -82,7 +86,17 @@ inline Blob seal(const std::vector<Entry>& entries) {
     return {std::move(payload), checksum};
 }
 
-inline std::vector<Entry> open(std::string_view bytes, std::string_view expected) {
+struct EntryView {
+    std::string_view id, digest, previous, committed;
+    Store::UpdateResult changes;
+    DatasetStore::RecordedWrite receipt() const {
+        return {std::string(digest), std::string(previous), std::string(committed), changes};
+    }
+};
+
+// Both full materialization and point lookup share the same strict parser.
+// Views remain valid only while the supplied bytes are alive.
+template<class Visit> inline void scan(std::string_view bytes, std::string_view expected, Visit&& visit) {
     if (!hex(expected, index_file::checksum_size) || bytes.size() > file_limit ||
         bytes.size() < magic.size() + 1 + index_file::checksum_size) invalid();
     auto body = bytes.substr(0, bytes.size() - index_file::checksum_size);
@@ -98,7 +112,7 @@ inline std::vector<Entry> open(std::string_view bytes, std::string_view expected
     const auto get_version = [&] {
         const auto n = static_cast<unsigned char>(take(1)[0]);
         if (n > version_limit) invalid();
-        return std::string(take(n));
+        return take(n);
     };
     const auto get_u64 = [&] {
         std::uint64_t value = 0;
@@ -109,15 +123,22 @@ inline std::vector<Entry> open(std::string_view bytes, std::string_view expected
     };
     const auto count = static_cast<unsigned char>(take(1)[0]);
     if (count == 0 || count > capacity) invalid();
-    std::vector<Entry> entries;
-    entries.reserve(count);
+    std::string_view prior;
     for (unsigned i = 0; i < count; ++i) {
-        Entry row{std::string(take(32)), {std::string(take(64)), get_version(), get_version(),
-                                         {get_u64(), get_u64()}}};
-        check(row, entries.empty() ? std::string_view{} : std::string_view(entries.back().id));
-        entries.push_back(std::move(row));
+        EntryView row{take(32), take(64), get_version(), get_version(), {get_u64(), get_u64()}};
+        check_fields(row.id, row.digest, row.previous, row.committed, prior);
+        visit(row, i, count);
+        prior = row.id;
     }
     if (!body.empty()) invalid();
+}
+
+inline std::vector<Entry> open(std::string_view bytes, std::string_view expected) {
+    std::vector<Entry> entries;
+    scan(bytes, expected, [&](const EntryView& row, unsigned i, unsigned count) {
+        if (i == 0) entries.reserve(count);
+        entries.push_back({std::string(row.id), row.receipt()});
+    });
     return entries;
 }
 
@@ -129,7 +150,7 @@ inline std::string publish(const std::filesystem::path& path, const std::vector<
     return blob.checksum;
 }
 
-inline std::vector<Entry> load(const std::filesystem::path& path, std::string_view checksum) {
+template<class Read> inline auto read_leaf_bytes(const std::filesystem::path& path, Read&& read) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) index_file::index_io("open receipt leaf");
     struct Handle { int fd; ~Handle() { ::close(fd); } } handle{fd};
@@ -147,7 +168,29 @@ inline std::vector<Entry> load(const std::filesystem::path& path, std::string_vi
         used += static_cast<std::size_t>(n);
     }
     if (used != static_cast<std::size_t>(info.st_size)) invalid();
-    return open(std::string_view{bytes.data(), used}, checksum);
+    return read(std::string_view{bytes.data(), used});
+}
+
+inline std::vector<Entry> load(const std::filesystem::path& path, std::string_view checksum) {
+    return read_leaf_bytes(path, [&](std::string_view bytes) { return open(bytes, checksum); });
+}
+
+// Validate the checksum, every entry and the pinned reference bounds, even
+// when a requested ID is found early. Only the single matching row owns
+// its strings; absence never bypasses any parser checks.
+inline std::optional<DatasetStore::RecordedWrite> lookup(
+    const std::filesystem::path& path, std::string_view checksum, std::string_view id,
+    std::size_t expected_count, std::string_view first, std::string_view last) {
+    if (!hex(id, 32)) throw std::invalid_argument("invalid receipt ID");
+    return read_leaf_bytes(path, [&](std::string_view bytes) {
+        std::optional<DatasetStore::RecordedWrite> found;
+        scan(bytes, checksum, [&](const EntryView& row, unsigned i, unsigned count) {
+            if (count != expected_count || (i == 0 && row.id != first) ||
+                (i + 1 == count && row.id != last)) invalid();
+            if (row.id == id) found = row.receipt();
+        });
+        return found;
+    });
 }
 
 inline std::optional<DatasetStore::RecordedWrite> find(const std::vector<Entry>& entries, std::string_view id) {

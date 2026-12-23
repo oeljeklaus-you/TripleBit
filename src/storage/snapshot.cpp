@@ -3499,7 +3499,8 @@ std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem:
     } else {
         const auto page = lower_receipt_page(head, id);
         if (page != head.receipt_pages.end() && page->first <= id)
-            active = receipt_page::find(load_receipt_page(root, head, *page), id);
+            active = receipt_page::lookup(root / receipt_filename(head, page->checksum), page->checksum,
+                                          id, page->count, page->first, page->last);
     }
     if (head.cold_segments.empty()) return active;
     auto archived = receipt_archive::lookup_segments(root, head.cold_segments, id);
