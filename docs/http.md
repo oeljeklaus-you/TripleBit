@@ -366,7 +366,8 @@ The normal UNION evaluator preserves duplicate and unbound solutions.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
 other property-path shapes, other ORDER BY and aggregate shapes, explicit protocol selectors
-and graph-producing queries outside the following CONSTRUCT slice keep their existing paths.
+and graph-producing queries outside the following CONSTRUCT slice keep their existing paths
+for default-graph scoping. Textual dataset clauses use the independent named scope described below.
 A basic CONSTRUCT over ordinary mandatory triples uses the same graph-local
 scalar FILTER and inline/trailing VALUES eligibility. The three separate,
 filter-free flat OPTIONAL, UNION and property-path slices above also admit
@@ -448,8 +449,8 @@ all registered payloads. The flag is separate from
 does not turn default-graph scoping or caching on. Variable graph names,
 empty graph groups, other property-path shapes, other groups or filters, complex
 expressions, HAVING, SAMPLE, GROUP_CONCAT, other aggregate expressions, other ordering, other VALUES forms, dataset
-clauses, explicit protocol selectors, and other graph-producing forms keep their
-existing behavior. The basic CONSTRUCT slice additionally supports the same
+clauses outside the explicit-source slice below, explicit protocol selectors,
+and other graph-producing forms keep their existing behavior. The basic CONSTRUCT slice additionally supports the same
 mandatory ordinary triples across constant named graphs (and the default
 graph, when referenced), bounded FILTERs and inline/trailing VALUES. It keeps
 the original template evaluator and shared source blank-node identity.
@@ -457,7 +458,22 @@ CONSTRUCT also admits the same separate filter-free flat OPTIONAL, UNION,
 and property-path slices described above; the same no-ordering/no-grouping
 eligibility and fixed-catalog restrictions apply. The option changes
 neither write behavior nor permissions, and cannot be combined with
-graph-scoped credential profiles. It remains off by default. See the
+graph-scoped credential profiles. It remains off by default.
+
+The named scope additionally recognizes a textual SPARQL `FROM` /
+`FROM NAMED` dataset clause with up to 16 distinct absolute source IRIs.
+Only those physical named sources are opened under the same committed pin;
+the physical default and other named graphs are not opened. The evaluator
+still forms the declared default RDF union, preserves named graph identities
+and shared blank nodes, handles graph-variable bindings and expressions
+over the selected dataset, and rejects unregistered source names. This
+works for SELECT, ASK, CONSTRUCT and outgoing DESCRIBE. A larger or
+non-absolute source list retains the previous full-catalog path; protocol
+dataset selectors retain their separate handling and fixed-catalog mode
+still permits only SELECT/ASK. The existing required-payload integrity and
+readiness checks remain unchanged.
+
+See the
 [paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)
 [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md),
 and [paired count measurements](benchmarks/p2-named-disk-counts.md) and

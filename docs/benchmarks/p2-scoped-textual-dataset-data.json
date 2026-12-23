@@ -1,0 +1,106 @@
+{
+  "binary_sha256": "0e03edaa1c3d2789f05c891ef7ef552243a98c6caf5a0bf44d368ff61986852a",
+  "head_sha256": "079cc6ed35eed4066093385972d297529c2475310d65cd63aa1496c59b58c1b7",
+  "unrelated_named_graphs": 128,
+  "unrelated_triples": 2048,
+  "measured_queries": 1600,
+  "samples_per_shape_mode_round": 100,
+  "warmup_per_shape_mode_round": 10,
+  "exact_rdf_results_verified": true,
+  "rounds": [
+    {
+      "first_mode": "standard",
+      "standard": {
+        "from": {
+          "p50_ms": 3.918,
+          "p95_ms": 6.209,
+          "p99_ms": 8.571
+        },
+        "from_union": {
+          "p50_ms": 4.351,
+          "p95_ms": 7.219,
+          "p99_ms": 8.821
+        },
+        "from_named_variable": {
+          "p50_ms": 4.216,
+          "p95_ms": 7.189,
+          "p99_ms": 10.908
+        },
+        "from_and_named": {
+          "p50_ms": 3.941,
+          "p95_ms": 6.622,
+          "p99_ms": 11.493
+        }
+      },
+      "scoped": {
+        "from": {
+          "p50_ms": 2.394,
+          "p95_ms": 4.333,
+          "p99_ms": 5.157
+        },
+        "from_union": {
+          "p50_ms": 2.763,
+          "p95_ms": 5.723,
+          "p99_ms": 7.605
+        },
+        "from_named_variable": {
+          "p50_ms": 2.481,
+          "p95_ms": 4.648,
+          "p99_ms": 6.72
+        },
+        "from_and_named": {
+          "p50_ms": 2.471,
+          "p95_ms": 4.517,
+          "p99_ms": 6.331
+        }
+      }
+    },
+    {
+      "first_mode": "scoped",
+      "standard": {
+        "from": {
+          "p50_ms": 4.808,
+          "p95_ms": 11.939,
+          "p99_ms": 17.517
+        },
+        "from_union": {
+          "p50_ms": 5.29,
+          "p95_ms": 12.284,
+          "p99_ms": 20.381
+        },
+        "from_named_variable": {
+          "p50_ms": 4.58,
+          "p95_ms": 11.047,
+          "p99_ms": 12.272
+        },
+        "from_and_named": {
+          "p50_ms": 4.874,
+          "p95_ms": 10.23,
+          "p99_ms": 21.196
+        }
+      },
+      "scoped": {
+        "from": {
+          "p50_ms": 2.893,
+          "p95_ms": 6.451,
+          "p99_ms": 12.01
+        },
+        "from_union": {
+          "p50_ms": 3.201,
+          "p95_ms": 8.65,
+          "p99_ms": 12.826
+        },
+        "from_named_variable": {
+          "p50_ms": 2.894,
+          "p95_ms": 7.544,
+          "p99_ms": 9.777
+        },
+        "from_and_named": {
+          "p50_ms": 2.681,
+          "p95_ms": 8.867,
+          "p99_ms": 18.701
+        }
+      }
+    }
+  ]
+}

@@ -28,8 +28,15 @@ EXTENDED_QUERY={
 }
 
 
-def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False):
-    queries=EXTENDED_QUERY if extended else QUERY
+DATASET_QUERY={
+    "from": "CONSTRUCT { ?s <urn:result> ?q } FROM <urn:target> WHERE { ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) }",
+    "from_union": "CONSTRUCT { ?s <urn:result> ?q } FROM <urn:target> FROM <urn:other> WHERE { ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) }",
+    "from_named_variable": "CONSTRUCT { ?s <urn:result> ?q } FROM NAMED <urn:target> WHERE { GRAPH ?g { ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) } }",
+    "from_and_named": "CONSTRUCT { ?s <urn:result> ?q } FROM <urn:target> FROM NAMED <urn:other> WHERE { ?s <urn:ordered> ?q GRAPH <urn:other> { ?s <urn:delivered> ?d } FILTER(?d < ?q) }",
+}
+
+def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False, dataset_clauses=False):
+    queries=DATASET_QUERY if dataset_clauses else EXTENDED_QUERY if extended else QUERY
     def cli(*args,data=None):
         return subprocess.check_output([binary,*args],input=data,timeout=60)
     cli("dataset-create",db)
@@ -70,7 +77,9 @@ def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser();parser.add_argument("binary",type=Path);parser.add_argument("--iterations",type=int,default=100)
-    parser.add_argument("--extended",action="store_true",help="Use bounded OPTIONAL/UNION/path query shapes")
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument("--extended",action="store_true",help="Use bounded OPTIONAL/UNION/path query shapes")
+    group.add_argument("--dataset-clauses",action="store_true",help="Use textual FROM/FROM NAMED query shapes")
     args=parser.parse_args()
     with TemporaryDirectory() as tmp:
-        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations,extended=args.extended),indent=2))
+        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations,extended=args.extended,dataset_clauses=args.dataset_clauses),indent=2))

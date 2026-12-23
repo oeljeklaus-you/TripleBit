@@ -2014,6 +2014,91 @@ def scoped_optional_disk_reads(binary, directory, reuse=False):
     print("Scoped flat OPTIONAL reads preserve duplicates, unbound, missing graphs, required payloads and catalog pins")
 
 
+def scoped_textual_dataset_reads(binary, directory, reuse=False):
+    from triplebit_http import Client, Table
+    from collections import Counter
+    db=directory/("textual-dataset-cache" if reuse else "textual-dataset")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=30)
+    cli("dataset-create",db)
+    default,=db.glob("graph-*.tb")
+    def graph(name):
+        before=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <urn:{name}>".encode())
+        path,=set(db.glob("graph-*.tb"))-before
+        return path
+    first,second,noise,empty=(graph(x) for x in ("first","second","noise","empty"))
+    for i in range(17):graph(f"many:{i}")
+    cli("dataset-update",db,"-",data=b"""INSERT DATA {
+      <urn:physical> <urn:p> <urn:hidden> .
+      GRAPH <urn:first> { <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> . _:shared <urn:x> <urn:y> . }
+      GRAPH <urn:second> { <urn:a> <urn:p> <urn:o> . <urn:c> <urn:p> <urn:z> . _:shared <urn:k> <urn:v> . }
+      GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:hidden> . }
+    }""")
+    single="SELECT ?s FROM <urn:first> { ?s <urn:p> <urn:o> }"
+    merged="SELECT ?s ?o FROM <urn:first> FROM <urn:second> { ?s <urn:p> ?o }"
+    repeated="SELECT ?s FROM <urn:first> FROM <urn:first> { ?s <urn:p> <urn:o> }"
+    graph_variable="SELECT ?g ?s FROM NAMED <urn:first> FROM NAMED <urn:second> { GRAPH ?g { ?s <urn:p> <urn:o> } }"
+    empty_default="ASK FROM NAMED <urn:first> { ?s <urn:p> ?o }"
+    unseen_named="ASK FROM NAMED <urn:first> { GRAPH <urn:noise> { ?s ?p ?o } }"
+    exists="ASK FROM <urn:first> FROM NAMED <urn:second> { <urn:a> <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:second> { <urn:c> <urn:p> <urn:z> } } }"
+    shared="ASK FROM <urn:first> FROM NAMED <urn:second> { ?b <urn:x> <urn:y> GRAPH <urn:second> { ?b <urn:k> <urn:v> } }"
+    construct="CONSTRUCT { ?s <urn:r> ?o } FROM <urn:first> FROM <urn:second> WHERE { ?s <urn:p> ?o }"
+    describe="DESCRIBE <urn:a> FROM <urn:first> FROM NAMED <urn:second>"
+    empty_named="ASK FROM NAMED <urn:empty> { GRAPH <urn:empty> {} }"
+    missing="ASK FROM <urn:missing> { ?s ?p ?o }"
+    missing_named="ASK FROM NAMED <urn:missing> { GRAPH <urn:missing> {} }"
+    fallback="ASK "+" ".join(f"FROM <urn:many:{i}>" for i in range(17))+" { ?s ?p ?o }"
+    queries=(single,merged,repeated,graph_variable,empty_default,unseen_named,exists,shared,construct,describe,empty_named)
+    @contextmanager
+    def hidden(*paths):
+        moved=[]
+        try:
+            for path in paths:
+                hold=path.with_suffix(".held");path.rename(hold);moved.append((path,hold))
+            yield
+        finally:
+            for path,hold in reversed(moved):hold.rename(path)
+    def normal(value):
+        if isinstance(value,Table):return value.columns,Counter(value.rows)
+        if isinstance(value,str):return sorted(value.splitlines())
+        return value
+    before=(db/"HEAD").read_bytes()
+    opts=dict(dataset=True,dataset_disk_reads=True,workers=1)
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url);expected={q:normal(c.query(q)) for q in queries}
+        for q in (missing,missing_named):expect_error(lambda:c.query(q),500,"engine_error")
+        assert c.query(fallback) is False
+    assert expected[single]==expected[repeated]
+    assert len(expected[merged][1])==3 and sum(expected[merged][1].values())==3
+    assert sum(expected[graph_variable][1].values())==3
+    assert expected[empty_default] is expected[unseen_named] is False
+    assert expected[exists] is expected[shared] is expected[empty_named] is True
+    assert len(expected[construct])==3 and expected[describe]==["<urn:a> <urn:p> <urn:o> ."]
+    opts.update(dataset_scope_named_reads=True,dataset_reuse_named_reads=reuse)
+    def check(c,q): assert normal(c.query(q))==expected[q],q
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url)
+        with hidden(default,noise):
+            for q in queries:check(c,q)
+            for q in (missing,missing_named):expect_error(lambda:c.query(q),500,"engine_error")
+            expect_error(lambda:c.query(fallback),500,"engine_error")
+        with hidden(first):
+            for q in (single,merged,repeated,graph_variable,exists,shared,construct,describe):expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(second):
+            for q in (merged,graph_variable,exists,shared,construct,describe):expect_error(lambda:c.query(q),500,"engine_error")
+            check(c,single)
+    assert (db/"HEAD").read_bytes()==before
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**opts) as url:
+        c=Client(url)
+        with hidden(noise):check(c,single);check(c,merged)
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
+        for q in (single,merged,graph_variable,exists):expect_error(lambda:c.query(q),409,"stale_dataset")
+        for q in (construct,describe):expect_error(lambda:c.query(q),400,"query_form")
+    print("Textual dataset scope: exact FROM union and named views, blank identity, missing sources and catalog fences",reuse)
+
+
 def scoped_constant_named_reads(binary, directory, reuse=False):
     """Eligible constant GRAPH reads open only their selected payload and pin."""
     from triplebit_http import Client, Table
@@ -2133,7 +2218,6 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         too_many,
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } FILTER EXISTS { <urn:default> <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } } } }",
-        "ASK FROM NAMED <urn:target> { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } }",
         "SELECT (SUM(?s + 1) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
         "SELECT (COUNT(IF(BOUND(?s), ?s, ?o)) AS ?n) "
         "{ GRAPH <urn:target> { ?s <urn:p> ?o } }",
@@ -9366,6 +9450,8 @@ if __name__ == "__main__":
         scoped_path_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp))
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_textual_dataset_reads(args.binary.resolve(), Path(temp))
+        scoped_textual_dataset_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_constant_named_reads(args.binary.resolve(), Path(temp))
         scoped_constant_named_reads(args.binary.resolve(), Path(temp), reuse=True)
         managed_dataset(args.binary.resolve(), Path(temp))

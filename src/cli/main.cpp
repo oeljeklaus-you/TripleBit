@@ -2571,6 +2571,27 @@ bool can_scope_default_read(const triplebit::Query& query) {
 }
 
 std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
+    // A textual dataset clause explicitly selects physical named sources.
+    // Dataset::run still constructs the declared default union and named
+    // views in original query order, checks unregistered names, and evaluates
+    // every expression over that dataset. The physical default is not visible.
+    // Leave large or non-absolute source lists on the original path.
+    if (query.has_dataset_clause()) {
+        NamedReadScope scope;
+        const auto add = [&](const auto& names) {
+            for (const std::string_view name : names) {
+                if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+                    triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return false;
+                if (std::find(scope.named.begin(), scope.named.end(), name) == scope.named.end()) {
+                    if (scope.named.size() == 16) return false;
+                    scope.named.push_back(name);
+                }
+            }
+            return true;
+        };
+        if (add(query.from_graphs) && add(query.from_named)) return scope;
+        return {};
+    }
     if (auto scope = scoped_extended_read(query)) {
         if (!scope->named.empty()) return scope;
         return {};
