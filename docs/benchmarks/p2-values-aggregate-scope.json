@@ -1,0 +1,98 @@
+{
+  "source_base": "6c245eaca76d636837552a0843e6f73ef29cadcf",
+  "warmups_per_shape_mode": 20,
+  "observations": [
+    {
+      "binary_sha256": "e0a3dc93270d42284a9d587dda37982964fc300b7ae151bb84059e259620927b",
+      "first_mode": "standard",
+      "head_sha256": "8d2616c5ab8c7f5b411f3e8a742712041c78eee26a980f63dea9b27924575cf6",
+      "latency": {
+        "scoped": {
+          "cross_named_values_sum": {
+            "p50_ms": 2.504,
+            "p95_ms": 6.494
+          },
+          "default_distinct_count": {
+            "p50_ms": 2.54,
+            "p95_ms": 4.655
+          },
+          "default_inline_sum": {
+            "p50_ms": 2.299,
+            "p95_ms": 4.792
+          },
+          "named_inline_count": {
+            "p50_ms": 2.588,
+            "p95_ms": 6.115
+          }
+        },
+        "standard": {
+          "cross_named_values_sum": {
+            "p50_ms": 4.432,
+            "p95_ms": 12.047
+          },
+          "default_distinct_count": {
+            "p50_ms": 4.065,
+            "p95_ms": 9.164
+          },
+          "default_inline_sum": {
+            "p50_ms": 3.855,
+            "p95_ms": 7.089
+          },
+          "named_inline_count": {
+            "p50_ms": 3.972,
+            "p95_ms": 7.494
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "e0a3dc93270d42284a9d587dda37982964fc300b7ae151bb84059e259620927b",
+      "first_mode": "scoped",
+      "head_sha256": "7a611a8d69b745f7f2b9b5b9b768e6cbc1d4d9210a0521b83d39a97f06a099e0",
+      "latency": {
+        "scoped": {
+          "cross_named_values_sum": {
+            "p50_ms": 2.295,
+            "p95_ms": 5.62
+          },
+          "default_distinct_count": {
+            "p50_ms": 2.267,
+            "p95_ms": 4.787
+          },
+          "default_inline_sum": {
+            "p50_ms": 2.236,
+            "p95_ms": 4.802
+          },
+          "named_inline_count": {
+            "p50_ms": 2.202,
+            "p95_ms": 6.892
+          }
+        },
+        "standard": {
+          "cross_named_values_sum": {
+            "p50_ms": 3.999,
+            "p95_ms": 7.04
+          },
+          "default_distinct_count": {
+            "p50_ms": 3.741,
+            "p95_ms": 9.812
+          },
+          "default_inline_sum": {
+            "p50_ms": 3.702,
+            "p95_ms": 7.947
+          },
+          "named_inline_count": {
+            "p50_ms": 3.925,
+            "p95_ms": 7.734
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    }
+  ]
+}

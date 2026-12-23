@@ -2296,7 +2296,7 @@ bool can_scope_variable_order(const triplebit::Query& query) {
 // graphs beyond mandatory triple bindings. Callers still check all group steps.
 bool can_scope_variable_aggregate_modifiers(const triplebit::Query& query) {
     using Query = triplebit::Query;
-    if (query.form != Query::Form::Select || query.aggregates.empty() || query.trailing_values ||
+    if (query.form != Query::Form::Select || query.aggregates.empty() ||
         !query.having.empty() || !query.group_expressions.empty()) return false;
     const auto variable_term = [](const Query::Expression& expression) {
         return expression.op == Query::Expression::Op::Term && expression.term.variable &&
@@ -2424,7 +2424,8 @@ bool can_scope_default_read(const triplebit::Query& query) {
     const auto ordinary_triple = [](const Query::Step& step) {
         return step.kind == Query::Step::Kind::Triple && !step.has_path();
     };
-    if (aggregate) {
+    if (aggregate && !group.filters.empty()) {
+        if (query.trailing_values) return false;
         auto filters = scoped_filter_variables(group);
         if (!filters) return false;
         for (const auto& step : group.steps) {
@@ -2482,11 +2483,14 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     const auto& outer = *query.group;
     auto outer_filters = scoped_filter_variables(outer);
     if (outer.has_anonymous || !outer_filters || outer.steps.empty()) return {};
-    // VALUES binds terms only. Keep the aggregate slice unchanged and
-    // admit bindings solely in the simple SELECT/ASK slice, without other
-    // expressions, variable graph names or hidden graph-access algebra.
+    // Inline/trailing VALUES bind only terms; filter-free variable
+    // aggregates can use them too, without rewriting the algebra.
+    bool has_values = static_cast<bool>(query.trailing_values);
+    bool has_filters = !outer.filters.empty();
     const auto values = [&](const Query::Step& step) {
-        return query.aggregates.empty() && step.kind == Query::Step::Kind::Values && step.values;
+        const bool allowed = step.kind == Query::Step::Kind::Values && step.values;
+        has_values = has_values || allowed;
+        return allowed;
     };
     NamedReadScope result;
     for (const auto& step : outer.steps) {
@@ -2503,6 +2507,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         const auto& group = *step.group;
         auto inner_filters = scoped_filter_variables(group);
         if (group.has_anonymous || !inner_filters || group.steps.empty()) return {};
+        has_filters = has_filters || !group.filters.empty();
         bool has_triple = false;
         for (const auto& child : group.steps) {
             if (child.kind == Query::Step::Kind::Triple && !child.has_path()) {
@@ -2517,7 +2522,8 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
             result.named.push_back(name);
         }
     }
-    if (result.named.empty() || !outer_filters->all_bound()) return {};
+    if (result.named.empty() || !outer_filters->all_bound() ||
+        (!query.aggregates.empty() && has_values && has_filters)) return {};
     return result;
 }
 

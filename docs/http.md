@@ -348,7 +348,9 @@ and slicing are performed by the original evaluator; expression sort keys
 and ordering over the separate OPTIONAL, UNION and path slices are excluded.
 A conjunction of ordinary triples, with the same bounded scalar filters or no filters, also admits SELECT with
 COUNT(*) or COUNT, SUM, AVG, MIN and MAX of a variable (including DISTINCT),
-variable-only grouping, projections and sort keys; no VALUES in this aggregate slice.
+variable-only grouping, projections and sort keys. Filter-free aggregates may
+include inline or trailing VALUES; combining VALUES with aggregate filters still
+uses the original path.
 The original aggregation and slicing semantics remain in the evaluator.
 A separate filter-free SELECT/ASK slice allows one flat OPTIONAL branch
 of ordinary default-graph triples alongside mandatory ordinary triples.
@@ -380,11 +382,11 @@ With a managed, disk-indexed dataset, the independent opt-in
 `SELECT` or `ASK` whose top-level group is a conjunction of one or more
 constant `GRAPH <absolute-iri> { ... }` clauses containing nonempty
 ordinary basic triples, optionally with ordinary default-graph triples.
-For the simple SELECT/ASK slice without aggregation or projection
-expressions, inline VALUES in the outer group or graph groups and trailing
-VALUES can bind those triples. Each GRAPH clause must still contain a
-basic triple; VALUES-only graph groups, graph-variable bindings and
-aggregates combined with VALUES remain on the existing path.
+For the simple SELECT/ASK slice and filter-free variable aggregates, inline
+VALUES in the outer group or graph groups and trailing VALUES can bind those
+triples. Each GRAPH clause must still contain a basic triple; VALUES-only graph
+groups, graph-variable bindings and aggregates combining VALUES with filters
+remain on the existing path.
 The same simple slice also permits up to eight scalar predicate leaves per
 group, as separate FILTERs or bounded boolean trees of binary `&&` and
 `||` or unary `!`, including
@@ -428,8 +430,8 @@ The default graph is opened only if explicitly required; unrelated
 named payloads are not opened for eligible reads. A SELECT with
 `COUNT(*)`, or `COUNT(?variable)`, `SUM(?variable)`, `AVG(?variable)`,
 `MIN(?variable)` and `MAX(?variable)` (including DISTINCT) over these same
-basic bindings, including the bounded scalar boolean filters above, also qualifies
-(without VALUES), with optional variable-only GROUP BY and variable-only ORDER BY
+basic bindings also qualifies with either bounded scalar boolean filters or
+filter-free inline/trailing VALUES, with optional variable-only GROUP BY and variable-only ORDER BY
 (including aggregate aliases), LIMIT and OFFSET. The original aggregation and ordering
 still run, including numeric promotion, errors, and empty or missing graph results.
 
@@ -448,7 +450,8 @@ graph-scoped credential profiles. It remains off by default. See the
 [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md),
 and [paired count measurements](benchmarks/p2-named-disk-counts.md) and
 [paired variable aggregate measurements](benchmarks/p2-variable-aggregate-scope.md),
-and [paired boolean filter measurements](benchmarks/p2-boolean-filter-scope.md).
+and [paired boolean filter measurements](benchmarks/p2-boolean-filter-scope.md),
+and [paired VALUES aggregate measurements](benchmarks/p2-values-aggregate-scope.md).
 
 ### Fixed-version managed reads
 

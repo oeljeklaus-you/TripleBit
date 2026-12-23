@@ -936,11 +936,12 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
     count_empty = count.replace("<urn:tag>", "<urn:absent>")
     grouped_count = ("SELECT ?tag (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:link> ?target . "
                      "?s <urn:tag> ?tag } GROUP BY ?tag ORDER BY DESC(?n) ?tag LIMIT 2")
-    counts = (count, count_var, count_distinct, count_distinct_star, count_unbound, count_empty, grouped_count)
+    count_values = count.replace("?s <urn:tag> ?tag", "VALUES ?s { <urn:match-1> <urn:match-1> UNDEF } ?s <urn:tag> ?tag")
+    count_trailing = count + " VALUES ?s { <urn:match-1> }"
+    counts = (count, count_var, count_distinct, count_distinct_star, count_unbound, count_empty, grouped_count, count_values, count_trailing)
     count_fallback = (
         count.replace("COUNT(*)", "SUM(?tag + 1)"),
-        count.replace("?s <urn:tag> ?tag", "VALUES ?s { <urn:match-1> } ?s <urn:tag> ?tag"),
-        count + " VALUES ?s { <urn:match-1> }",
+        count_values.replace("?s <urn:tag> ?tag", "?s <urn:tag> ?tag FILTER(sameTerm(?tag,<urn:duplicate>))"),
         count.replace("?s <urn:tag> ?tag", "?s <urn:tag> ?tag FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
         count.replace("?s <urn:tag> ?tag", "OPTIONAL { ?s <urn:tag> ?tag }"),
         count.replace("?s <urn:tag> ?tag", "?s <urn:tag>/<urn:tag> ?tag"),
@@ -956,6 +957,9 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
         ("<urn:duplicate>",integer(2)), ("<urn:nonmatch>",integer(1))))
     with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as reader:
         ordinary = Client(reader)
+        expected_counts[count_values] = ordinary.query(count_values)
+        expected_counts[count_trailing] = ordinary.query(count_trailing)
+        assert expected_counts[count_values].rows == ((integer(5),),)
         assert all(ordinary.query(q) == expected_counts[q] for q in counts)
         for q in count_fallback:
             assert isinstance(ordinary.query(q), Table)
@@ -1251,13 +1255,18 @@ def scoped_variable_aggregate_reads(binary, directory, reuse=False):
     queries={key:f'SELECT (SUM(?v) AS ?sum) (AVG(?v) AS ?avg) (MIN(?v) AS ?min) (MAX(?v) AS ?max) (COUNT(?v) AS ?cnt) {{ {body} }}' for key,body in variants.items()}
     queries['distinct']='SELECT (SUM(DISTINCT ?v) AS ?n) (AVG(DISTINCT ?v) AS ?a) { '+variants['named']+' }'
     queries['grouped']='SELECT ?label (SUM(?v) AS ?n) { '+variants['cross']+' } GROUP BY ?label ORDER BY DESC(?n) ?label LIMIT 1'
+    queries['values_default']='SELECT (SUM(?v) AS ?n) { VALUES ?s { <urn:b> <urn:b> UNDEF } '+variants['default']+' }'
+    queries['values_named']='SELECT (COUNT(*) AS ?n) (SUM(?v) AS ?sum) { GRAPH <urn:target> { VALUES ?s { <urn:a> <urn:b> UNDEF } ?s <urn:qty> ?v } }'
+    queries['values_trailing']='SELECT ?label (SUM(?v) AS ?n) { '+variants['cross']+' } GROUP BY ?label ORDER BY ?label VALUES ?label { <urn:y> <urn:y> UNDEF }'
+    queries['values_cross']='SELECT (SUM(DISTINCT ?v) AS ?n) { VALUES ?label { <urn:y> } '+variants['cross']+' }'
+
     fallback=[
       'SELECT (SUM(?v + 1) AS ?n) { '+variants['named']+' }',
       'SELECT (SAMPLE(?v) AS ?n) { '+variants['named']+' }',
       'SELECT (GROUP_CONCAT(?v) AS ?n) { '+variants['named']+' }',
       'SELECT (SUM(?v) AS ?n) { '+variants['named']+' FILTER EXISTS { GRAPH <urn:noise> { ?x ?y ?z } } }',
       'SELECT (SUM(?v) AS ?n) { '+variants['named']+' } HAVING(SUM(?v) > 1)',
-      'SELECT (SUM(?v) AS ?n) { VALUES ?s { <urn:a> } '+variants['named']+' }',
+      'SELECT (SUM(?v) AS ?n) { VALUES ?s { <urn:a> } '+variants['named']+' FILTER(?v > 0) }',
     ]
     with serving(binary,db,False,**opts) as url:
         c=Client(url); expected={key:c.query(q) for key,q in queries.items()}
@@ -1268,6 +1277,10 @@ def scoped_variable_aggregate_reads(binary, directory, reuse=False):
     assert expected['cross'].rows[0][0]==integer(60) and expected['cross'].rows[0][4]==integer(4)
     assert expected['distinct'].rows[0][0]==integer(60)
     assert expected['grouped'].rows==(('<urn:y>',integer(50)),)
+    assert expected['values_default'].rows==((integer(120),),)
+    assert expected['values_named'].rows==((integer(6),integer(110)),)
+    assert expected['values_cross'].rows==((integer(30),),)
+
     def check(c,key):
         got=c.query(queries[key]); assert got==expected[key],(key,got,expected[key])
     with serving(binary,db,False,**opts,dataset_scope_default_reads=True,dataset_scope_named_reads=True,
@@ -1278,7 +1291,7 @@ def scoped_variable_aggregate_reads(binary, directory, reuse=False):
             for q in fallback: expect_error(lambda:c.query(q),500,'engine_error')
             assert not c.dataset_readiness().ready
         with held(default):
-            for key in ('named','filtered','cross','tie','distinct','grouped','empty','absent'):
+            for key in ('named','filtered','cross','tie','distinct','grouped','empty','absent','values_named','values_trailing','values_cross'):
                 check(c,key)
             expect_error(lambda:c.query(queries['default']),500,'engine_error')
         with held(target): expect_error(lambda:c.query(queries['named']),500,'engine_error')
@@ -1900,8 +1913,9 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
                "GROUP BY ?o ORDER BY DESC(?n) ?o LIMIT 1")
     grouped_empty = grouped.replace("urn:target", "urn:empty")
     grouped_missing = grouped.replace("urn:target", "urn:absent")
+    count_values_outer = "SELECT (COUNT(*) AS ?n) { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> ?o } }"
     counts = (count, count_var, count_distinct, count_distinct_star, count_join, count_missing_join,
-              count_empty, count_missing, grouped, grouped_empty, grouped_missing)
+              count_empty, count_missing, grouped, grouped_empty, grouped_missing, count_values_outer)
     def integer(n):
         return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
     fallback = (
@@ -1924,7 +1938,7 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> OPTIONAL { ?s <urn:p> ?o OPTIONAL { ?s <urn:q> ?x } } } }",
         "ASK { VALUES ?g { <urn:target> } GRAPH ?g { <urn:a> <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> { VALUES ?s { <urn:a> } } }",
-        "SELECT (COUNT(*) AS ?n) { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> ?o } }",
+        "SELECT (COUNT(*) AS ?n) { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> ?o FILTER(sameTerm(?o,<urn:o>)) } }",
         "ASK { GRAPH <urn:target> { ?s <urn:p> ?o } FILTER(sameTerm(?missing, <urn:a>)) }",
         'ASK { GRAPH <urn:target> { ?s <urn:p> ?o FILTER(sameTerm(?o, "literal")) } }',
         "ASK { GRAPH <urn:target> { ?s <urn:p> ?o } FILTER(sameTerm(?s, <urn:a>) && BOUND(?o)) }",
