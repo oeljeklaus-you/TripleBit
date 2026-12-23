@@ -3500,6 +3500,12 @@ std::vector<receipt_page::Entry> load_receipt_page(const std::filesystem::path& 
     return rows;
 }
 
+void verify_receipt_page(const std::filesystem::path& root, const DatasetHead& head,
+                         const ReceiptRef& ref) {
+    receipt_page::verify(root / receipt_filename(head, ref.checksum), ref.checksum,
+                         ref.count, ref.first, ref.last);
+}
+
 auto lower_receipt_page(const DatasetHead& head, std::string_view id) {
     return std::lower_bound(head.receipt_pages.begin(), head.receipt_pages.end(), id,
         [](const ReceiptRef& ref, std::string_view key) { return ref.last < key; });
@@ -3586,7 +3592,7 @@ ReceiptRef stage_receipt_page(const std::filesystem::path& root, const DatasetHe
     ReceiptRef ref{rows.front().id, rows.back().id, blob.checksum, rows.size()};
     // A prior interrupted attempt can leave the content-addressed file behind.
     // Never adopt a corrupt or substituted file.
-    (void)load_receipt_page(root, head, ref);
+    verify_receipt_page(root, head, ref);
     return ref;
 }
 
@@ -4704,7 +4710,7 @@ DatasetStore::WriteReceiptPolicy DatasetStore::enable_fenced_receipts(
     if (head.require_fenced_receipts)
         return {{head.id, head.receipt_count(), head.receipt_limit}, true};
     if (!head.vacuumable || !reader.present()) throw std::runtime_error("fenced receipts require a permanent reader lock");
-    for (const auto& ref : head.receipt_pages) (void)detail::load_receipt_page(root, head, ref);
+    for (const auto& ref : head.receipt_pages) detail::verify_receipt_page(root, head, ref);
     if (!head.receipts.empty()) {
         detail::page_inline_receipts(root, head);
         if (::fsync(lock.parent_fd()) != 0) detail::io_error("sync receipt pages before changing policy");
@@ -4726,15 +4732,12 @@ DatasetStore::WriteReceiptRotationPreflight DatasetStore::preflight_write_receip
     // Receipt pages are immutable and protected by the reader pin; do not
     // hold the publication lock across file reads. A writer can still publish
     // a new HEAD. This report always describes the version we actually opened.
-    std::size_t pages = 0;
-    for (const auto& ref : head.receipt_pages) {
-        detail::check_read_stop(stop);
-        (void)detail::load_receipt_page(root, head, ref);
-        ++pages;
-    }
+    // Full verification already reads every active leaf, checks its
+    // reference and rejects duplicate active/cold IDs. Counting the pinned
+    // references does not require a second complete pass over active leaves.
     detail::verify_all_receipts(root, head, stop);
     detail::check_read_stop(stop);
-    return {{head.id, head.receipt_count(), head.receipt_limit}, pages, head.receipts.size(),
+    return {{head.id, head.receipt_count(), head.receipt_limit}, head.receipt_pages.size(), head.receipts.size(),
             head.vacuumable && reader.present()};
 }
 

@@ -175,18 +175,33 @@ inline std::vector<Entry> load(const std::filesystem::path& path, std::string_vi
     return read_leaf_bytes(path, [&](std::string_view bytes) { return open(bytes, checksum); });
 }
 
-// Validate the checksum, every entry and the pinned reference bounds, even
-// when a requested ID is found early. Only the single matching row owns
-// its strings; absence never bypasses any parser checks.
+// The reference parser checks checksum, every entry and catalog range.
+// A validation-only caller need not allocate any owned receipt strings.
+template<class Visit> inline void scan_referenced(std::string_view bytes, std::string_view checksum,
+    std::size_t expected_count, std::string_view first, std::string_view last, Visit&& visit) {
+    scan(bytes, checksum, [&](const EntryView& row, unsigned i, unsigned count) {
+        if (count != expected_count || (i == 0 && row.id != first) ||
+            (i + 1 == count && row.id != last)) invalid();
+        visit(row);
+    });
+}
+
+inline void verify(const std::filesystem::path& path, std::string_view checksum,
+                   std::size_t expected_count, std::string_view first, std::string_view last) {
+    read_leaf_bytes(path, [&](std::string_view bytes) {
+        scan_referenced(bytes, checksum, expected_count, first, last, [](const EntryView&) {});
+    });
+}
+
+// Only the single matching row owns strings; absence never bypasses
+// validation of the entire immutable leaf.
 inline std::optional<DatasetStore::RecordedWrite> lookup(
     const std::filesystem::path& path, std::string_view checksum, std::string_view id,
     std::size_t expected_count, std::string_view first, std::string_view last) {
     if (!hex(id, 32)) throw std::invalid_argument("invalid receipt ID");
     return read_leaf_bytes(path, [&](std::string_view bytes) {
         std::optional<DatasetStore::RecordedWrite> found;
-        scan(bytes, checksum, [&](const EntryView& row, unsigned i, unsigned count) {
-            if (count != expected_count || (i == 0 && row.id != first) ||
-                (i + 1 == count && row.id != last)) invalid();
+        scan_referenced(bytes, checksum, expected_count, first, last, [&](const EntryView& row) {
             if (row.id == id) found = row.receipt();
         });
         return found;

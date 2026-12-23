@@ -4958,6 +4958,13 @@ def bounded_authorization_audit(binary, root):
 def storage_capacity_metrics(binary, root):
     from types import SimpleNamespace
 
+    # Exercise a noncanonical caller path even on Linux, where a
+    # temporary root usually does not include macOS's /var symlink.
+    real_root = root / "capacity-real"
+    real_root.mkdir()
+    alias = root / "capacity-alias"
+    alias.symlink_to(real_root.resolve(strict=True), target_is_directory=True)
+    root = alias
     dataset = root / "capacity-dataset"
     snapshot = root / "capacity.tb"
     subprocess.run([binary, "dataset-create", dataset], check=True)
@@ -4968,7 +4975,7 @@ def storage_capacity_metrics(binary, root):
         with urlopen(url + "/v1/metrics", timeout=6) as response:
             assert response.status == 200
             body = response.read().decode("ascii")
-        assert str(root) not in body
+        assert str(root) not in body and str(root.resolve(strict=True)) not in body
         return {name: int(value) for line in body.splitlines() if line.startswith(prefix)
                 for name, value in [line.split()]}
 
@@ -4989,7 +4996,7 @@ def storage_capacity_metrics(binary, root):
                 assert scrape(url) == {prefix + "capacity_observed": 1,
                     prefix + "total_bytes": 409600, prefix + "available_bytes": 122880,
                     prefix + "total_inodes": 50, prefix + "available_inodes": 7}
-                mocked.assert_called_once_with(path)
+                mocked.assert_called_once_with(path.resolve(strict=True))
             sample.f_files = 0
             with patch("triplebit_http.metrics.os.statvfs", return_value=sample):
                 assert scrape(url) == {prefix + "capacity_observed": 1,

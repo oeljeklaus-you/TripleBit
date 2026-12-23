@@ -208,6 +208,12 @@ void verify_limit(const fs::path& root) {
           DatasetStore::committed_version(live));
     status=DatasetStore::write_receipt_segment_status(live);
     require(status.archived_receipts==1088 && status.usage.used==1,"post-rotation usage");
+    const auto checked=DatasetStore::preflight_write_receipt_rotation(live,status.usage.version);
+    require(checked.usage.version==status.usage.version && checked.usage.used==1 &&
+            checked.verified_pages==1 && checked.verified_inline==0 &&
+            checked.permanent_reader_lock,"post-rotation preflight differs");
+    require(DatasetStore::committed_version(live)==status.usage.version,
+            "preflight changed the catalog");
     for(unsigned n=1;n<=1089;++n)
         require(DatasetStore::recorded_write(live,id(n)).has_value(),"compaction/rotation lost historical receipt");
     std::cout<<"Both quotas enforced independently; old replay and ordinary writes succeed, new IDs refused only at active limit; compaction/rotation preserved all 1089 receipts\n";

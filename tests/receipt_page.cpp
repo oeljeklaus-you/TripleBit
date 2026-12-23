@@ -79,6 +79,7 @@ int main() {
             const auto start = static_cast<unsigned>(i * page::capacity);
             const auto name = temp.path / ("leaf-" + std::to_string(start));
             const auto reopened = page::load(name, history[i]);
+            page::verify(name, history[i], page::capacity, id(start), id(start + page::capacity - 1));
             require(reopened.size() == page::capacity, "leaf count changed");
             for (unsigned j = start; j < start + page::capacity; ++j) expect(j, reopened);
             require(!page::find(reopened, id(start + page::capacity)), "made up an entry outside the leaf");
@@ -139,8 +140,18 @@ int main() {
     reject([&] { (void)page::lookup(gap, two.checksum, id(1), 2, id(1), id(4)); }, "wrong pinned last");
     reject([&] { (void)page::lookup(temp.path / "alias", old_witnesses.front(), id(0),
                                    page::capacity,id(0),id(page::capacity-1)); }, "point lookup followed link");
+    page::verify(gap, two.checksum, 2, id(1), id(3));
+    reject([&] { page::verify(malformed_later, checksum, 2, id(1), id(3)); }, "verify skipped malformed later row");
+    reject([&] { page::verify(gap, two.checksum, 1, id(1), id(3)); }, "verify wrong count");
+    reject([&] { page::verify(gap, two.checksum, 2, id(0), id(3)); }, "verify wrong first");
+    reject([&] { page::verify(gap, two.checksum, 2, id(1), id(4)); }, "verify wrong last");
+    reject([&] { page::verify(gap, small.checksum, 2, id(1), id(3)); }, "verify wrong checksum");
+    reject([&] { page::verify(temp.path / "alias", old_witnesses.front(), page::capacity,
+                             id(0), id(page::capacity-1)); }, "verify followed link");
+    reject([&] { page::verify(temp.path / "missing", small.checksum, 1, id(0), id(0)); }, "verify missing leaf");
     auto oversized = temp.path / "oversized";
     std::ofstream(oversized, std::ios::binary) << std::string(page::file_limit + 1, '0');
     reject([&] { page::load(oversized, small.checksum); }, "accepted oversized file");
+    reject([&] { page::verify(oversized, small.checksum, 1, id(0), id(0)); }, "verify oversized file");
     std::cout << "Receipt leaves: 2,048 entries reopen, older shared leaves intact, malformed/absent leaves fail closed\n";
 }
