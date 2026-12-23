@@ -264,3 +264,10 @@ for(const q of liveQueries) {
 await new TripleBitOperator({token:'synthetic'}).cancelQuery('read-1');
 // @ts-expect-error Query identifiers are strings.
 await new TripleBitOperator({token:'synthetic'}).cancelQuery(1);
+
+import type {DatasetVerification} from '../sdk/javascript/client.mjs';
+const verified: DatasetVerification = await operator.verifyDataset({version:'1-2',queryId:'verify-id'});
+if (verified.scope==='dataset') { const exactCount:bigint=verified.graphs; void exactCount; }
+else { const name:string|null=verified.graph; void name; }
+// @ts-expect-error exact version required
+await operator.verifyDataset({graph:'DEFAULT'});

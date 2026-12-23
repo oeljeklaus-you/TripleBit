@@ -494,3 +494,18 @@ whole managed dataset, with exact bigint counts and optional fixed catalog
 version on success. Structured not-ready results include a known reason;
 invalid responses and authorization failures remain errors. This does not
 perform full consistency verification or make any writes.
+
+For an opt-in bounded Linux operator service, check full integrity at an
+exact reviewed catalog version (not metadata readiness):
+
+```js
+const receipt = await operator.verifyDataset({version: page.version, graph: 'urn:orders',
+  queryId: 'verify-orders-1'});
+```
+
+Omit `graph` for whole-dataset verification, or use `DEFAULT` for the
+default graph. A whole-dataset receipt carries an exact `bigint` graph
+count. A single-graph receipt carries the raw graph IRI (or `null` for
+default). Stale versions, cancellation, memory refusal, deadlines and
+verification failure are typed errors, never partial success. The optional
+query identifier can be cancelled via `cancelQuery`.

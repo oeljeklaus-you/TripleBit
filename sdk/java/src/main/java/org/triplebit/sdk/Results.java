@@ -261,6 +261,53 @@ final class Results {
         return new ShaclReport(conforms, version, dataGraph, shapesGraph, findings);
     }
 
+    static DatasetVerification datasetVerification(byte[] body, String graph, String version) throws ServiceException {
+        var invalid = invalid("Invalid verification receipt");
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || root.size() != 4 ||
+                !"verified".equals(root.path("status").textValue()) ||
+                !version.equals(root.path("version").textValue())) throw invalid;
+        if (graph == null) {
+            JsonNode graphs = root.path("graphs");
+            if (!"dataset".equals(root.path("scope").textValue()) || !u64(graphs) ||
+                    graphs.bigIntegerValue().signum() == 0) throw invalid;
+            return new DatasetVerification(version, "dataset", null, graphs.bigIntegerValue());
+        }
+        JsonNode actual = root.path("graph");
+        if (!"single_graph".equals(root.path("scope").textValue()) ||
+                !("DEFAULT".equals(graph) ? actual.isNull() : graph.equals(actual.textValue()))) throw invalid;
+        return new DatasetVerification(version, "single_graph", actual.textValue(), null);
+    }
+
+    static ServiceException verificationError(int status, byte[] body) {
+        try {
+            JsonNode error = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+            if (error == null || !error.isObject() || !error.path("code").isTextual() ||
+                    !error.path("message").isTextual()) throw new IOException("invalid verification problem");
+            String code = error.path("code").textValue();
+            boolean known = switch (status) {
+                case 400 -> Set.of("verification_parameters", "query_id").contains(code);
+                case 401 -> "unauthenticated".equals(code);
+                case 403 -> "forbidden".equals(code);
+                case 404 -> Set.of("not_found", "graph_not_found").contains(code);
+                case 409 -> Set.of("stale_dataset", "duplicate_query", "query_cancelled").contains(code);
+                case 413 -> "result_too_large".equals(code);
+                case 422 -> "memory_budget".equals(code);
+                case 500 -> Set.of("verification_failed", "engine_error").contains(code);
+                case 503 -> Set.of("busy", "audit_unavailable").contains(code);
+                case 504 -> "timeout".equals(code);
+                default -> false;
+            };
+            if (known) return new ServiceException(status, code, "Verification failed: " + code);
+        } catch (IOException ignored) {
+            return new ServiceException(status, "response_format", "Invalid verification problem");
+        }
+        return new ServiceException(status, "http_error", "HTTP " + status);
+    }
+
     static DatasetReadiness datasetReadiness(int status, byte[] body) throws ServiceException {
         var invalid = new ServiceException(status, "response_format", "Invalid dataset readiness response");
         JsonNode root;

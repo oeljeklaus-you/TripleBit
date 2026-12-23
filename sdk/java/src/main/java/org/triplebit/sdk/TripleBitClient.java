@@ -429,6 +429,50 @@ public final class TripleBitClient {
         return graphHealth("DEFAULT", null);
     }
 
+    /** Verify the full dataset at an exact reviewed version. */
+    public DatasetVerification verifyDataset(String version) throws IOException, InterruptedException {
+        return verifyDataset(version, null, null);
+    }
+
+    /** Verify the exact catalog or a raw named graph (DEFAULT for the default graph).
+     * A caller-supplied query identifier may be cancelled using the operator API.
+     * Requires the opt-in bounded Linux verification service.
+     */
+    public DatasetVerification verifyDataset(String version, String graph, String queryId)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Verification requires an operator credential");
+        validateQueryControlOrigin();
+        checkedGraphVersion(version);
+        if (graph != null && !"DEFAULT".equals(graph) && !CheckpointPlan.validGraph(graph))
+            throw new IllegalArgumentException("Expected DEFAULT or a named graph IRI");
+        if (queryId != null && !QUERY_ID.matcher(queryId).matches())
+            throw new IllegalArgumentException("Invalid query identifier");
+        String route = "maintenance/verify?version=" + version;
+        if (graph != null) route += "&graph=" + URLEncoder.encode(graph, StandardCharsets.UTF_8);
+        var request = request(route).header("Accept", "application/json").header("Cache-Control", "no-cache");
+        if (queryId != null) request.header("X-TripleBit-Query-ID", queryId);
+        HttpResponse<byte[]> response;
+        try {
+            response = localReadTransport().send(request.GET().build(),
+                    info -> new CatalogBody(info.statusCode(), "Verification response", 8192));
+        } catch (IOException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException service) throw protectedError(service);
+            }
+            throw new IOException("Authenticated verification request failed");
+        }
+        int status = response.statusCode();
+        try {
+            if (status >= 300 && status < 400)
+                throw new ServiceException(status, "redirect_refused", "Verification cannot follow redirects");
+            if (!response.headers().allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                    !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim()))
+                throw new ServiceException(status, "response_format", "Invalid verification media or API version");
+            if (status != 200) throw Results.verificationError(status, response.body());
+            return Results.datasetVerification(response.body(), graph, version);
+        } catch (ServiceException error) { throw protectedError(error); }
+    }
+
     /** Probe managed dataset metadata, without replay or mutation. */
     public DatasetReadiness datasetReadiness() throws IOException, InterruptedException {
         validateQueryControlOrigin();
@@ -675,7 +719,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

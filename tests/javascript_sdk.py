@@ -597,3 +597,8 @@ if __name__ == "__main__":
     check_recorded_writer(binary)
     from javascript_query_control import check_query_control
     check_query_control(binary)
+    from operator_verification_sdk import exercise
+    exercise(binary, lambda url, pin, stale, iri, state, tokens: subprocess.run(
+        ["node", str(ROOT / "tests/javascript_verification.mjs"), str(urlsplit(url).port), pin, stale, iri, state],
+        env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"], "TB_SYNTHETIC_READ": tokens["read"]},
+        check=True, timeout=45))

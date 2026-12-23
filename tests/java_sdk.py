@@ -739,6 +739,12 @@ def run(binary):
         verify_receipt_recovery_point(binary, work)
         generated_graph_writes(binary, work, package_classpath, sdk)
         query_control(binary, work, package_classpath, sdk)
+        from operator_verification_sdk import exercise
+        exercise(binary, lambda url, pin, stale, iri, state, auth: subprocess.run(
+            ["java", "-cp", package_classpath, str(sdk / "src/test/fixtures/InstalledVerification.java"),
+             url, pin, stale, iri, state],
+            env={**os.environ, "TB_SYNTHETIC_OPERATOR": auth["operator"], "TB_SYNTHETIC_READ": auth["read"]},
+            check=True, timeout=45))
 
 
 if __name__ == "__main__":

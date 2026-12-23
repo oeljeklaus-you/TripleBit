@@ -439,3 +439,18 @@ HTTP endpoint. A healthy result contains exact `BigInteger` graph and WAL
 counts, plus an optional fixed-catalog version. A structured not-ready
 result includes a reason; authentication and malformed responses are errors.
 This is not a full graph consistency check or a maintenance operation.
+
+For an opt-in bounded Linux operator service, verify full integrity at the
+exact reviewed catalog version, as distinct from metadata readiness:
+
+```java
+var receipt = operator.verifyDataset(reviewedVersion, "urn:orders", "verify-orders-1");
+var whole = operator.verifyDataset(reviewedVersion);
+```
+
+A `null` graph selector means the whole dataset; `DEFAULT` selects just the
+default graph. The immutable receipt retains the version and scope, with
+an exact `BigInteger` count only for whole-dataset verification. Stale
+versions, cancellation, resource refusal, deadlines and verification
+failure are service errors, not partial success. The optional identifier
+can be cancelled using `cancelQuery`.
