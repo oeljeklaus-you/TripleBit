@@ -16,6 +16,7 @@ from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood
 from .shortest_path import ShortestPathResult, decode_shortest_path
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import DatasetVerification, parse_verification_receipt
+from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
 from .graph_info import GraphInfo, parse_graph_info
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
@@ -690,6 +691,35 @@ class Client:
             return DatasetVerification(version, result["scope"], result.get("graph"), result.get("graphs"))
         except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
             raise ServiceError(200, "response_format", "invalid verification receipt") from None
+
+    def receipt_preflight(self, *, version: str, query_id: str | None = None) -> ReceiptPreflight:
+        """Inspect receipt integrity at an exact catalog without authorizing rotation.
+
+        Requires the opt-in bounded verification endpoint and an operator
+        credential. This neither creates archive evidence nor modifies receipts.
+        """
+        if self._token is None:
+            raise ValueError("receipt preflight requires an operator credential")
+        if not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version):
+            raise ValueError("expected an exact catalog version")
+        if query_id is not None and (not isinstance(query_id, str)
+                                     or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", query_id)):
+            raise ValueError("invalid query identifier")
+        url = self.endpoint.removesuffix("/sparql") + "/maintenance/receipt-preflight?" + urlencode({"version": version})
+        headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"] = query_id
+        try:
+            media, content = self._request(Request(url, method="GET", headers=headers),
+                maximum=8192, response_kind="receipt preflight", strict_document=True, expected_status=200)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            result = parse_receipt_preflight(content, version)
+            usage = result["receipt_usage"]
+            return ReceiptPreflight(version, usage["used"], usage["limit"], usage["remaining"],
+                                    result["verified_pages"], result["verified_inline"], result["permanent_reader_lock"])
+        except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
+            raise ServiceError(200, "response_format", "invalid receipt preflight result") from None
 
     def graph_info(self, graph: str = "DEFAULT", *, version: str,
                    query_id: str | None = None) -> GraphInfo:

@@ -1517,6 +1517,39 @@ read-only check and works without a running service. The counts describe stored
 receipts, not whether any service is configured to accept new ones. A first-time
 recorded no-op consumes one slot; replaying the same request does not.
 
+### Read-only receipt integrity preflight
+
+With the existing Linux-only operator verification option
+`--dataset-verify-address-space-mib N` enabled on an authenticated managed
+service, an operator can issue:
+
+```text
+GET /v1/maintenance/receipt-preflight?version=<exact-catalog-version>
+```
+
+This checks receipt rows and referenced active/cold receipt files at the
+specified reader-pinned catalog. It returns `receipt_usage` (version,
+used, limit, remaining), `verified_pages` (active page references),
+`verified_inline`, `permanent_reader_lock`, and
+`rotation_authorized: false`. It neither verifies graph payloads nor
+creates an archive, changes receipt limits, or authorizes retirement.
+The response is bounded to 8 KiB and has `Cache-Control: no-store`.
+It shares the existing verification/graph-info inspection slot, process
+address-space ceiling and request time limit. An operator may provide
+`X-TripleBit-Query-ID` for cancellable inspection; stale versions, busy,
+timeouts, memory refusal, cancellation and corruption are errors, never
+a successful partial receipt. The route is disabled unless the verification
+option is configured and does not grant ordinary write/read or
+receipt-monitor credentials additional access.
+
+The Python SDK supplies `Client.receipt_preflight(version=..., query_id=...)`
+with a typed `ReceiptPreflight`. The native equivalent accepts
+`--timeout-ms N` and `--address-space-mib N`:
+
+```sh
+triplebit dataset-write-receipt-preflight data/managed --expect-version "$version" --timeout-ms 5000 --address-space-mib 256
+```
+
 For a single caller-owned ID, run
 `triplebit dataset-write-receipt <dataset-dir> <request-id>` on the database host,
 including when the service is stopped. It prints JSON with status `committed`

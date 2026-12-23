@@ -3130,6 +3130,117 @@ def managed_wal_inventory_http(binary, directory):
     print("Operator WAL inventory preserves graph sizes, versioned paging and access boundaries")
 
 
+def managed_receipt_preflight_http(binary, directory):
+    """Opt-in operator integrity inspection never grants or performs rotation."""
+    from triplebit_http import Client, ReceiptPreflight, ServiceError
+    from triplebit_http.auth import AuthPolicy
+    base = directory / "receipt-preflight-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator","read","write","receipt_monitor")}
+    config = directory / "receipt-preflight-auth.json"
+    config.write_text(json.dumps({"version":2,"tokens":[
+        {"role":role,"principal_id":role,"sha256":hashlib.sha256(token.encode()).hexdigest()}
+        for role,token in tokens.items()]}))
+    config.chmod(0o600)
+    opts = dict(dataset=True,auth_policy=AuthPolicy.load(config))
+    route = "/v1/maintenance/receipt-preflight"
+    version0 = json.loads(subprocess.check_output([binary,"dataset-write-receipts",base]))["version"]
+    with serving(binary,base,True,**opts,dataset_coordinate_writes=True,dataset_write_receipts=True) as url:
+        client=Client(url,token=tokens["write"])
+        for i in range(3):
+            client.update_recorded(f"INSERT DATA {{ <urn:preflight:{i}> <urn:p> <urn:o> }}",request_id=f"{i+1:032x}")
+        usage=client.write_receipt_usage()
+        assert usage.used==3 and usage.version!=version0
+    version=usage.version
+    def request(url,path=None,role="operator",method="GET",body=None):
+        conn=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=15)
+        try:
+            headers={} if role is None else {"Authorization":"Bearer "+tokens[role]}
+            conn.request(method,path or route+"?"+urlencode({"version":version}),body,headers)
+            r=conn.getresponse()
+            return r.status,r.getheader("Cache-Control"),json.loads(r.read())
+        finally:
+            conn.close()
+    with serving(binary,base,False,**opts) as url:
+        assert request(url)[0]==404
+    if not sys.platform.startswith("linux"):
+        return
+    before={p.name:p.read_bytes() for p in base.iterdir() if p.is_file()}
+    direct=json.loads(subprocess.check_output([binary,"dataset-write-receipt-preflight",base,"--expect-version",version,
+             "--timeout-ms","5000","--address-space-mib","256"]))
+    assert direct["receipt_usage"]=={"version":version,"used":3,"limit":1024,"remaining":1021}
+    assert direct["rotation_authorized"] is False and direct["verified_pages"]>0 and direct["permanent_reader_lock"] is True
+    expected=ReceiptPreflight(version,3,1024,1021,direct["verified_pages"],direct["verified_inline"],True)
+    with serving(binary,base,False,**opts,dataset_verify_address_space_mib=256) as url:
+        assert request(url,role=None)[:2]==(401,"no-store")
+        for role in ("read","write","receipt_monitor"):
+            assert request(url,role=role)[:2]==(403,"no-store")
+        assert request(url,method="POST")[0]==404
+        assert request(url,body=b"x")[0]==400
+        for q in ("","version=bad","version="+version+"&version="+version,
+                  "version="+version+"&graph=DEFAULT","version="+version+"&unknown=1"):
+            assert request(url,path=route+"?"+q)[0]==400
+        assert request(url,path=route+"?version="+version0)[2]["code"]=="stale_dataset"
+        def successful():
+            return with_busy_retry(lambda:Client(url,token=tokens["operator"]).receipt_preflight(version=version))[0]
+        assert successful()==expected
+        client=Client(url,token=tokens["operator"])
+        for malformed in (
+            json.dumps({**direct,"rotation_authorized":True}),
+            json.dumps({**direct,"verified_pages":True}),
+            json.dumps({**direct,"receipt_usage":{**direct["receipt_usage"],"remaining":0}}),
+            json.dumps({**direct,"receipt_usage":{**direct["receipt_usage"],"version":version0}}),
+            json.dumps(direct).replace('"used": 3','"used": 3, "used": 3'),
+        ):
+            with patch.object(client,"_request",return_value=("application/json",malformed)):
+                expect_error(lambda:client.receipt_preflight(version=version),200,"response_format")
+        # Receipt-only inspection must not read/verify unrelated RDF payloads.
+        graph=next(base.glob("graph-*.tb"))
+        held=graph.with_suffix(".held")
+        graph.rename(held)
+        try: assert successful()==expected
+        finally: held.rename(graph)
+        # An active preflight occupies the same inspection slot as verification,
+        # can be observed and cancelled by the operator, then releases that slot.
+        with (base/"READERS").open("rb") as pin:
+            fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending=pool.submit(client.receipt_preflight,version=version,query_id="receipt-preflight-active")
+                deadline=time.monotonic()+5
+                while not any(q.id=="receipt-preflight-active" and q.state=="running" for q in client.list_queries()):
+                    assert time.monotonic()<deadline
+                    time.sleep(0.01)
+                expect_error(lambda:client.verify_dataset(version=version),503,"busy")
+                client.cancel("receipt-preflight-active")
+                expect_error(lambda:pending.result(timeout=5),409,"query_cancelled")
+            fcntl.flock(pin,fcntl.LOCK_UN)
+        assert successful()==expected
+        page=next(base.glob("*.tbp"))
+        original=page.read_bytes()
+        page.write_bytes(original[:-1]+bytes([original[-1]^1]))
+        try:
+            status,cache,problem=request(url)
+            assert (status,cache,problem["code"])==(500,"no-store","verification_failed")
+            assert str(base) not in json.dumps(problem)
+        finally: page.write_bytes(original)
+        assert successful()==expected
+    with (base/"READERS").open("rb") as pin:
+        fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        direct_timeout=subprocess.run([binary,"dataset-write-receipt-preflight",base,"--expect-version",version,
+                 "--timeout-ms","25"],capture_output=True,timeout=5)
+        assert direct_timeout.returncode==1 and not direct_timeout.stdout and b"receipt preflight timed out" in direct_timeout.stderr
+        fcntl.flock(pin,fcntl.LOCK_UN)
+    with serving(binary,base,False,**opts,dataset_verify_address_space_mib=256,timeout_ms=200) as url:
+        with (base/"READERS").open("rb") as pin:
+            fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:
+                status,cache,problem=request(url)
+                assert (status,cache,problem["code"])==(504,"no-store","timeout")
+            finally: fcntl.flock(pin,fcntl.LOCK_UN)
+    assert {p.name:p.read_bytes() for p in base.iterdir() if p.is_file()}==before
+    print("Receipt preflight is operator-only, exact, bounded and read-only")
+
+
 def managed_verification_http(binary, directory):
     from triplebit_http import Client, DatasetVerification, ServiceError
     from triplebit_http.auth import AuthPolicy
@@ -8693,6 +8804,7 @@ if __name__ == "__main__":
         managed_graph_health_http(args.binary.resolve(), Path(temp))
         managed_graph_info_http(args.binary.resolve(), Path(temp))
         managed_verification_http(args.binary.resolve(), Path(temp))
+        managed_receipt_preflight_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
