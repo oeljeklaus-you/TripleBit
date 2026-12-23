@@ -4,9 +4,9 @@ import re
 import subprocess
 
 
-def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updates, coordinated, graph_scoped, resident=False, publication_retry_ms=None):
+def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updates, coordinated, graph_scoped, resident=False, publication_retry_ms=None, max_graphs_per_pass=None):
     if minimum is None:
-        if interval_ms is not None or timeout_ms is not None or publication_retry_ms is not None:
+        if interval_ms is not None or timeout_ms is not None or publication_retry_ms is not None or max_graphs_per_pass is not None:
             raise ValueError("automatic WAL maintenance timing requires a segment threshold")
         return None
     if not (dataset and updates and coordinated) or graph_scoped:
@@ -23,7 +23,9 @@ def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updat
         raise ValueError("automatic WAL maintenance timeout must be in 1000..60000 ms")
     if publication_retry_ms is not None and (type(publication_retry_ms) is not int or not 1 <= publication_retry_ms <= 1000):
         raise ValueError("automatic WAL publication retry must be in 1..1000 ms")
-    return minimum, interval_ms, timeout_ms, publication_retry_ms
+    if max_graphs_per_pass is not None and (type(max_graphs_per_pass) is not int or not 1 <= max_graphs_per_pass <= 32):
+        raise ValueError("automatic WAL graph cap must be in 1..32")
+    return minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass
 
 
 class WalMaintenance:
@@ -33,18 +35,21 @@ class WalMaintenance:
     """
 
     def __init__(self, binary, snapshot, memory_mib, config, metrics):
-        minimum, interval_ms, timeout_ms, publication_retry_ms = config
+        minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass = config
         self.command = [str(binary), "dataset-checkpoint", str(snapshot), "--wal-only",
                         "--min-wal-segments", str(minimum), "--yield-to-writes",
                         "--memory-mib", str(memory_mib), "--timeout-ms", str(timeout_ms)]
         if publication_retry_ms is not None:
             self.command.extend(("--publication-retry-ms", str(publication_retry_ms)))
+        if max_graphs_per_pass is not None:
+            self.command.extend(("--max-graphs-per-pass", str(max_graphs_per_pass)))
         try:
             help_result = subprocess.run([str(binary), "--help"], stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
             supported = any(b"dataset-checkpoint " in line and b"--wal-only" in line
                             and b"--yield-to-writes" in line and b"--timeout-ms" in line
                             and (publication_retry_ms is None or b"--publication-retry-ms" in line)
+                            and (max_graphs_per_pass is None or b"--max-graphs-per-pass" in line)
                             for line in help_result.stdout.splitlines())
         except (OSError, subprocess.TimeoutExpired):
             raise ValueError("cannot verify automatic WAL maintenance support in native CLI") from None

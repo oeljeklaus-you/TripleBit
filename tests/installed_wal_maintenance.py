@@ -165,11 +165,12 @@ def wait_metric(port, result, count=1):
 
 
 @contextmanager
-def server(binary, db, automatic, retry=None):
+def server(binary, db, automatic, retry=None, graph_cap=None):
     flags={"dataset_auto_wal_compact_segments":4,
            "dataset_auto_wal_compact_interval_ms":1000,
            "dataset_auto_wal_compact_timeout_ms":5000} if automatic else {}
     if retry is not None: flags["dataset_auto_wal_publication_retry_ms"]=retry
+    if graph_cap is not None: flags["dataset_auto_wal_max_graphs_per_pass"]=graph_cap
     with Endpoint(binary,db,updates=True,dataset=True,dataset_disk_reads=True,
                   dataset_coordinate_writes=True,dataset_bounded_data_writes=True,**flags) as endpoint:
         thread=threading.Thread(target=endpoint.serve_forever,kwargs={"poll_interval":.02})
@@ -232,10 +233,59 @@ def publication_retry(binary, root):
     print("Bounded publication retry preserves staging, yields both gates, times out before mutation, and compacts on a released writer gate.")
 
 
+def capped_graph_passes(binary, root):
+    db=root/"graph-cap"
+    cli(binary,"dataset-create",db)
+    graphs=[f"urn:cap:{i:02}" for i in range(35)]
+    cli(binary,"dataset-update",db,"-",data=("; ".join(f"CREATE GRAPH <{g}>" for g in graphs)).encode())
+    cli(binary,"dataset-checkpoint",db)
+    def insert(names,epoch):
+        body=" ".join(f"GRAPH <{g}> {{ <urn:cap:s:{epoch}> <urn:p> <urn:o> }}" for g in names)
+        cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ {body} }}".encode())
+    for i in range(4):insert(graphs,i)
+    insert([graphs[33],graphs[34]],4)
+    insert([graphs[34]],5)
+    expected=rdf(binary,db)
+    head=(db/"HEAD").read_bytes()
+    command=[binary,"dataset-checkpoint",db,"--wal-only","--yield-to-writes","--timeout-ms","10000"]
+    uncapped=subprocess.run(command,capture_output=True,timeout=20)
+    assert uncapped.returncode!=0 and (db/"HEAD").read_bytes()==head and rdf(binary,db)==expected
+    before=json.loads(cli(binary,"dataset-checkpoint",db,"--wal-only","--dry-run","--min-wal-segments","4"))
+    assert before["graph_limit_exceeded"] and len(before["eligible_graphs"])==35
+    receipt=json.loads(cli(binary,"dataset-checkpoint",db,"--wal-only","--yield-to-writes","--timeout-ms","10000",
+                           "--min-wal-segments","4","--max-graphs-per-pass","3","--expect-version",before["version"],"--with-receipt"))
+    assert receipt["compacted_graphs"]==3 and receipt["previous_version"]==before["version"]
+    assert all(wal(binary,db,g)==(1 if g in (graphs[0],graphs[33],graphs[34]) else 4) for g in graphs)
+    assert rdf(binary,db)==expected
+    # A second pass at the old exact catalog must not silently refresh.
+    stale=subprocess.run([*command,"--max-graphs-per-pass","3","--expect-version",before["version"]],capture_output=True,timeout=20)
+    assert stale.returncode==4
+    for invalid in ([*command,"--max-graphs-per-pass","0"],[*command,"--max-graphs-per-pass","33"],
+                    [*command,"--max-graphs-per-pass","3","--graph",f"<{graphs[1]}>"],
+                    [binary,"dataset-checkpoint",db,"--wal-only","--max-graphs-per-pass","3"],
+                    [*command,"--max-graphs-per-pass","3","--dry-run"]):
+        assert subprocess.run(invalid,capture_output=True,timeout=10).returncode!=0
+    # Background controller can make progress even when the original plan
+    # exceeded the native all-or-nothing graph limit. No unrelated graph edits.
+    with server(binary,db,True,retry=100,graph_cap=8) as port:
+        m=wait_metric(port,"compacted",4)
+        assert m[WAL+"_graphs_compacted_total"]==32
+        assert m[WAL+'_runs_total{result="failed"}']==0
+    assert all(wal(binary,db,g)==1 for g in graphs)
+    assert rdf(binary,db)==expected and cli(binary,"dataset-verify",db)==b"verified\t36 graphs\n"
+    for bad in (0,33,True):
+        try:validate_wal_maintenance(4,None,None,dataset=True,updates=True,coordinated=True,
+                                     graph_scoped=False,max_graphs_per_pass=bad)
+        except ValueError:pass
+        else:raise AssertionError(bad)
+    print("Capped WAL maintenance selects deepest chains, preserves deterministic ties, drains 35 graphs across passes, and keeps exact RDF.")
+
+
 def run(binary, root):
     assert Path(wheel_module).is_relative_to(sys.prefix)
     deterministic_metrics(root)
     publication_retry(binary,root)
+    capped_graph_passes(binary,root)
     db=root/"live"
     cli(binary,"dataset-create",db)
     cli(binary,"dataset-update",db,"-",data=f"CREATE GRAPH <{HOT}>; CREATE GRAPH <{COLD}>".encode())

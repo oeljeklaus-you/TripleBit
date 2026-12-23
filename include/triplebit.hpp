@@ -1274,6 +1274,12 @@ public:
         const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
         bool yield_to_writes, std::optional<std::string_view> expected_version,
         std::optional<std::string_view> graph, std::stop_token stop, std::chrono::milliseconds publication_retry);
+    // Select a bounded deepest-first subset of eligible graphs; remaining graphs stay unchanged.
+    static std::optional<WalCompactionReceipt> compact_wal_with_receipt(
+        const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+        bool yield_to_writes, std::optional<std::string_view> expected_version,
+        std::optional<std::string_view> graph, std::stop_token stop, std::chrono::milliseconds publication_retry,
+        std::optional<std::size_t> max_graphs_per_pass);
     static Transaction begin(const std::filesystem::path& directory);
     // Normal SPARQL transaction with a local catalog precondition at begin
     // and under the publication lock, including a no-op commit.
@@ -1321,7 +1327,8 @@ private:
                                                        std::size_t minimum_segments = 2,
                                                        WalCompactionReceipt* receipt = nullptr,
                                                        std::stop_token stop = {},
-                                                       std::chrono::milliseconds publication_retry = {});
+                                                       std::chrono::milliseconds publication_retry = {},
+                                                       std::optional<std::size_t> max_graphs_per_pass = {});
     static RecordedWrite update_recorded_impl(
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,

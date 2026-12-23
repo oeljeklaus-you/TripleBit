@@ -1484,6 +1484,12 @@ and tries both gates again within that budget (native `--publication-retry-ms`,
 requires `--yield-to-writes --timeout-ms`). It releases both locks before
 backoff, remains subject to the overall deadline and rechecks the captured
 chain before publication; a prolonged writer can still defer a pass.
+For catalogs with many eligible graphs, optional `--dataset-auto-wal-max-graphs-per-pass 1..32`
+(native `--max-graphs-per-pass`) selects the deepest WAL chains first, with
+canonical graph-name tie-breaking. Each pass preserves the usual aggregate
+WAL byte cap and all unselected graphs. Without the option, exceeding the
+32-graph limit still refuses the whole pass; a capped pass is not an
+assertion that every eligible graph has been compacted.
 Failure or timeout is recorded and the next
 pass uses the normal interval, never a catch-up burst. A timeout can have an
 unknown publication outcome; the idempotent next pass checks the current
