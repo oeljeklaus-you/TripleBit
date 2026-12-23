@@ -596,14 +596,23 @@ def sparql_protocol_datasets(binary, directory):
                 api += "?" + urlencode(selectors)
             data = query.encode()
             headers["Content-Type"] = content or query_media
-        try:
-            with urlopen(Request(api, data=data, headers=headers), timeout=10) as response:
-                assert error is None, error
-                return response.read() if accept == "application/n-triples" else json.load(response)
-        except HTTPError as exc:
-            with exc:
-                detail = json.load(exc)
-                assert (exc.code, detail["code"]) == error, (exc.code, detail, error)
+        for retry in range(4):
+            try:
+                with urlopen(Request(api, data=data, headers=headers), timeout=10) as response:
+                    assert error is None, error
+                    return response.read() if accept == "application/n-triples" else json.load(response)
+            except HTTPError as exc:
+                with exc:
+                    detail = json.load(exc)
+                    actual = (exc.code, detail.get("code"))
+                # The one-worker fixture can transiently receive the explicit
+                # pre-execution connection admission refusal while the previous
+                # handler exits. Never retry a valid write or change its verdict.
+                if actual == (503, "busy") and retry < 3 and (content not in ("update", update_media) or error is not None):
+                    time.sleep(0.1)
+                    continue
+                assert actual == error, (exc.code, detail, error)
+                return
 
     def values(result, variable):
         return [binding[variable]["value"] for binding in result["results"]["bindings"]]
@@ -3390,14 +3399,31 @@ def managed_receipt_preflight_http(binary, directory):
                 expect_error(lambda:pending.result(timeout=5),409,"query_cancelled")
             fcntl.flock(pin,fcntl.LOCK_UN)
         assert successful()==expected
-        page=next(base.glob("*.tbp"))
-        original=page.read_bytes()
-        page.write_bytes(original[:-1]+bytes([original[-1]^1]))
-        try:
-            status,cache,problem=request(url)
-            assert (status,cache,problem["code"])==(500,"no-store","verification_failed")
-            assert str(base) not in json.dumps(problem)
+        # Each successful write publishes a new immutable page and may leave
+        # unreferenced predecessors until vacuum. Directory enumeration order is
+        # not catalog order; select the checksums pinned in HEAD, not glob()[0].
+        head=(base/"HEAD").read_bytes()
+        pages=list(base.glob("receipt-*.tbp"))
+        live=[p for p in pages if p.stem.rsplit("-",1)[-1].encode("ascii") in head]
+        stale=[p for p in pages if p not in live]
+        assert len(live)==direct["verified_pages"] and stale,(live,stale,direct)
+        def corrupt(page):
+            original=page.read_bytes()
+            page.write_bytes(original[:-1]+bytes([original[-1]^1]))
+            return original
+        # An obsolete immutable page must not affect the currently pinned receipt set.
+        page=stale[0]
+        original=corrupt(page)
+        try: assert successful()==expected
         finally: page.write_bytes(original)
+        # A referenced page must fail verification, on every filesystem.
+        for page in live:
+            original=corrupt(page)
+            try:
+                status,cache,problem=request(url)
+                assert (status,cache,problem.get("code"))==(500,"no-store","verification_failed"),(status,cache,problem)
+                assert str(base) not in json.dumps(problem)
+            finally: page.write_bytes(original)
         assert successful()==expected
     with (base/"READERS").open("rb") as pin:
         fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
