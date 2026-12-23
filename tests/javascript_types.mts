@@ -344,3 +344,8 @@ const inheritedProfile: 'subproperty_domain_range_subclass' = inherited.profile;
 void inheritedProfile;
 // @ts-expect-error Anonymous reader has no subproperty operator method.
 await db.subpropertyMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+
+import type {ActiveReceiptPage} from '../sdk/javascript/client.mjs';
+const activeReceipts: ActiveReceiptPage = await operator.activeReceipts({limit:2,version:'1-2'});
+const activeReceiptCount: bigint = activeReceipts.usage.used;
+if (activeReceipts.nextAfter !== null) await operator.activeReceipts({limit:2,after:activeReceipts.nextAfter,version:activeReceipts.usage.version});

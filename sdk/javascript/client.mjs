@@ -128,6 +128,7 @@ const localJson = {
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   receiptUsage: ['Expected write receipt usage JSON', null, null],
   receiptLookup: ['Expected recorded write receipt JSON', null, null],
+  activeReceipts: ['Expected active receipt page JSON', 'stale_dataset', 'The receipt catalog changed; restart from the first page'],
   activeQueries: ['Expected active query list JSON', null, null],
   queryCancel: ['Expected bodyless query cancellation response', null, null],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
@@ -201,6 +202,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const pinnedGraph = graphDocument && graphVersion !== undefined;
       const receiptUsage = jsonService && jsonKind === 'receiptUsage';
       const receiptLookup = jsonService && jsonKind === 'receiptLookup';
+      const activeReceipts = jsonService && jsonKind === 'activeReceipts';
       const activeQueries = jsonService && jsonKind === 'activeQueries';
       const cancelQuery = jsonService && jsonKind === 'queryCancel';
       const cancelled = cancelQuery && res.statusCode === 204;
@@ -240,8 +242,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (!cancelled && res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem || (inspection && (!membership || verificationProblem)) ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = membership ? (verificationProblem ? 'Membership problem exceeds 8 KiB' : 'Membership response exceeds 1 MiB') : graphInfo ? 'Graph info receipt exceeds 8 KiB' : verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : activeReceipts ? 65536 : graphProblem || health || shaclProblem || (inspection && (!membership || verificationProblem)) ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = membership ? (verificationProblem ? 'Membership problem exceeds 8 KiB' : 'Membership response exceeds 1 MiB') : graphInfo ? 'Graph info receipt exceeds 8 KiB' : verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : activeReceipts ? 'Active receipt page exceeds 64 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -264,7 +266,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           }
           const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const strictJson = namedQueryProblem || inspection || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
+          const strictJson = activeReceipts || namedQueryProblem || inspection || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
           const decoded = raw ? text : strictJson ? parseOperatorJson(text) : JSON.parse(text);
           if (namedQueryProblem) {
             const codes = {400:['query_id'],409:['query_cancelled','duplicate_query'],503:['busy'],504:['timeout']};
@@ -544,6 +546,31 @@ function decodeWriteReceipt(reply, id) {
   if (!u64(result.inserted) || !u64(result.deleted)) throw invalid();
   return Object.freeze({requestId:id, previousVersion:result.previous_version,
     committedVersion:result.committed_version, inserted:result.inserted, deleted:result.deleted});
+}
+
+function decodeActiveReceipts(result, limit, after, version) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid active receipt page', 200);
+  const fields = ['scope','receipt_usage','receipts','next_after'];
+  if (!isRecord(result) || Object.keys(result).length !== fields.length ||
+      !fields.every(k => own(result,k)) || result.scope !== 'active_receipts' ||
+      !Array.isArray(result.receipts)) throw invalid();
+  const usage = decodeReceiptUsage(result.receipt_usage);
+  const count = BigInt(result.receipts.length), bound = usage.used < BigInt(limit) ? usage.used : BigInt(limit);
+  if ((version !== undefined && usage.version !== version) || count > bound ||
+      (after === undefined && count !== bound)) throw invalid();
+  let prior = after;
+  const receipts = result.receipts.map(row => {
+    const id = isRecord(row) && row.request_id;
+    if (typeof id !== 'string' || id.length !== 32 || !/^[0-9a-f]{32}$/u.test(id) || (prior !== undefined && id <= prior)) throw invalid();
+    prior = id;
+    return decodeWriteReceipt({status:200,data:row},id);
+  });
+  const nextAfter = result.next_after;
+  if (nextAfter !== null) {
+    if (typeof nextAfter !== 'string' || receipts.length !== limit || nextAfter !== prior ||
+        receipts.length === 0 || usage.used <= count) throw invalid();
+  } else if (after === undefined && usage.used > count) throw invalid();
+  return Object.freeze({usage,receipts:Object.freeze(receipts),nextAfter});
 }
 
 const queryIdentifier = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(value);
@@ -1059,6 +1086,25 @@ export class TripleBitOperator {
       throw new TypeError('Expected a 43-character base64url operator token');
     }
     this.#token = token;
+  }
+
+  async activeReceipts(options = {}) {
+    if (!isRecord(options) || !Reflect.ownKeys(options).every(k => ['limit','after','version'].includes(k))) {
+      throw new TypeError('Invalid active receipt page options');
+    }
+    const {limit=50,after,version}=options;
+    if (!Number.isInteger(limit) || limit<1 || limit>100 ||
+        (version!==undefined && !catalogVersion(version)) ||
+        (after!==undefined && (typeof after!=='string' || after.length!==32 || !/^[0-9a-f]{32}$/u.test(after) || version===undefined))) {
+      throw new TypeError('Invalid active receipt page options');
+    }
+    const params=new URLSearchParams({limit:String(limit)});
+    if(after!==undefined) params.set('after',after);
+    if(version!==undefined) params.set('version',version);
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    const result=await requestRead({...this.#address,path:'/v1/maintenance/active-receipts?'+params,
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'activeReceipts'});
+    return decodeActiveReceipts(result,limit,after,version);
   }
 
   async verifyDataset(options) {

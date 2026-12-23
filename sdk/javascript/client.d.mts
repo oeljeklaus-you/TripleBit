@@ -274,6 +274,7 @@ export interface ActiveQuery {
 export class TripleBitOperator {
   #private;
   constructor(options: OperatorOptions);
+  activeReceipts(options?: ActiveReceiptOptions): Promise<ActiveReceiptPage>;
   listQueries(): Promise<readonly ActiveQuery[]>;
   cancelQuery(id: string): Promise<void>;
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
@@ -314,6 +315,16 @@ export interface WriteReceipt {
   readonly committedVersion: string;
   readonly inserted: bigint;
   readonly deleted: bigint;
+}
+export interface ActiveReceiptOptions {
+  limit?: number;
+  after?: string;
+  version?: string;
+}
+export interface ActiveReceiptPage {
+  readonly usage: WriteReceiptUsage;
+  readonly receipts: readonly WriteReceipt[];
+  readonly nextAfter: string | null;
 }
 export class TripleBitReceiptReader {
   #private;

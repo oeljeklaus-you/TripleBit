@@ -551,6 +551,25 @@ immutable receipt retains the graph and version. Stale, missing,
 corruption, memory, cancellation and timeout are errors; the method does
 not verify unrelated graphs or perform maintenance.
 
+### Active receipt ledger
+
+An authenticated `TripleBitOperator` can read a bounded active receipt page:
+
+```js
+const page = await operator.activeReceipts({limit: 50});
+if (page.nextAfter !== null) {
+  const next = await operator.activeReceipts({
+    limit: 50, after: page.nextAfter, version: page.usage.version
+  });
+}
+```
+
+Pages, receipts and usage are immutable; counts use exact `bigint`. The
+limit is 1–100 (default 50). A stale version raises `stale_dataset` (409);
+the SDK never restarts automatically. Archived receipts are excluded, and
+neither request bodies nor digests are returned. This endpoint never rotates
+or changes data.
+
 ### Receipt integrity preflight
 
 With the opt-in bounded Linux verification service enabled, an operator can

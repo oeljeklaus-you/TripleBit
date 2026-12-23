@@ -367,6 +367,31 @@ public final class TripleBitClient {
         return decode(receiptBody(req, 200, 4096), Results::writeReceiptUsage);
     }
 
+    /** First active receipt page, using the default limit of 50. Requires an operator token. */
+    public ActiveReceiptPage activeReceipts() throws IOException, InterruptedException {
+        return activeReceipts(50, null, null);
+    }
+
+    /**
+     * Read only active receipts. Continue using nextAfter and usage.version from the prior page.
+     * A stale catalog fails rather than transparently restarting; no rotation is performed.
+     */
+    public ActiveReceiptPage activeReceipts(int limit, String after, String version)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Active receipt listing requires an operator credential");
+        validateReceiptOrigin();
+        if (limit < 1 || limit > 100 || (version != null && !GraphCatalogCursor.validVersion(version))
+                || (after != null && (version == null || !WRITE_ID.matcher(after).matches()))) {
+            throw new IllegalArgumentException("Invalid active receipt page options");
+        }
+        String route = "maintenance/active-receipts?limit=" + limit;
+        if (after != null) route += "&after=" + after;
+        if (version != null) route += "&version=" + version;
+        var req = request(route).header("Accept", "application/json")
+                .header("Cache-Control", "no-cache").GET().build();
+        return decode(receiptBody(req, 200, 65536), body -> Results.activeReceipts(body, limit, after, version));
+    }
+
     private void validateReceiptTarget(String id) {
         if (id == null || !WRITE_ID.matcher(id).matches()) {
             throw new IllegalArgumentException("Write ID must be 32 lower-case hex digits");
@@ -921,7 +946,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

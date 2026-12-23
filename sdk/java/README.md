@@ -510,6 +510,23 @@ Both counts use `BigInteger`. An absent graph, stale catalog, corruption,
 workspace refusal, deadline or cancellation is an error, not a partial
 count. This is a selected-graph read, not full integrity verification.
 
+### Active receipt ledger
+
+An authenticated operator can page through the current active receipt ledger:
+
+```java
+var page = operator.activeReceipts(50, null, null);
+if (page.nextAfter() != null) {
+    var next = operator.activeReceipts(50, page.nextAfter(), page.usage().version());
+}
+```
+
+The immutable receipt list uses exact `BigInteger` counts. The limit is
+1–100 (default 50). A stale catalog raises HTTP 409 rather than implicitly
+restarting. Archived receipts are not listed; use individual receipt lookup
+with the appropriate credential. No write, rotation, request body or digest
+is exposed by this method.
+
 ### Receipt integrity preflight
 
 With the opt-in bounded Linux verification service enabled, an operator can

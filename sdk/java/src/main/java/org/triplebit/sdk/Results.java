@@ -123,6 +123,65 @@ final class Results {
         return new WriteReceiptUsage(root.get("version").textValue(), count, capacity, available);
     }
 
+    static ActiveReceiptPage activeReceipts(byte[] body, int limit, String after, String version)
+            throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid active receipt page JSON");
+        }
+        if (root == null || !root.isObject() || root.size() != 4
+                || !"active_receipts".equals(root.path("scope").textValue())
+                || !root.has("next_after") || !root.path("receipts").isArray()) {
+            throw invalid("Invalid active receipt page");
+        }
+        JsonNode usage = root.path("receipt_usage");
+        String token = usage.path("version").textValue();
+        if (!usage.isObject() || usage.size() != 4 || !GraphCatalogCursor.validVersion(token)
+                || (version != null && !version.equals(token))
+                || !u64(usage.path("used")) || !u64(usage.path("limit")) || !u64(usage.path("remaining"))) {
+            throw invalid("Invalid active receipt usage");
+        }
+        var used = usage.path("used").bigIntegerValue();
+        var capacity = usage.path("limit").bigIntegerValue();
+        var remaining = usage.path("remaining").bigIntegerValue();
+        var count = BigInteger.valueOf(root.path("receipts").size());
+        var bound = used.min(BigInteger.valueOf(limit));
+        if (capacity.signum() == 0 || !remaining.equals(capacity.subtract(used).max(BigInteger.ZERO))
+                || count.compareTo(bound) > 0 || (after == null && !count.equals(bound))) {
+            throw invalid("Inconsistent active receipt page");
+        }
+        var receipts = new ArrayList<WriteReceipt>();
+        String prior = after;
+        for (var row : root.path("receipts")) {
+            String id = row.path("request_id").textValue();
+            String previous = row.path("previous_version").textValue();
+            String committed = row.path("committed_version").textValue();
+            if (!row.isObject() || row.size() != 6 || !"committed".equals(row.path("status").textValue())
+                    || id == null || !id.matches("[0-9a-f]{32}")
+                    || (prior != null && id.compareTo(prior) <= 0)
+                    || !GraphCatalogCursor.validVersion(previous) || !GraphCatalogCursor.validVersion(committed)
+                    || previous.equals(committed) || !u64(row.path("inserted")) || !u64(row.path("deleted"))) {
+                throw invalid("Invalid active receipt row");
+            }
+            receipts.add(new WriteReceipt(id, previous, committed,
+                    row.path("inserted").bigIntegerValue(), row.path("deleted").bigIntegerValue()));
+            prior = id;
+        }
+        JsonNode next = root.path("next_after");
+        if (!next.isNull()) {
+            if (!next.isTextual() || receipts.size() != limit || receipts.isEmpty()
+                    || !next.textValue().equals(prior) || used.compareTo(count) <= 0) {
+                throw invalid("Invalid active receipt cursor");
+            }
+        } else if (after == null && used.compareTo(count) > 0) {
+            throw invalid("Missing active receipt cursor");
+        }
+        return new ActiveReceiptPage(new WriteReceiptUsage(token, used, capacity, remaining),
+                receipts, next.textValue());
+    }
+
     static List<ActiveQuery> activeQueries(byte[] body) throws ServiceException {
         JsonNode root;
         try {
