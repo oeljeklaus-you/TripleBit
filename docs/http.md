@@ -1510,6 +1510,17 @@ pass reports both compacted and skipped counts. The controller reports
 attempts, not unique graphs. A persistently oversized graph still requires
 operator review; this does not silently run a full checkpoint or guarantee
 fair progress outside the selected graph window.
+Optional `--dataset-auto-wal-rotate-graphs` requires the graph cap and
+changes selection to a rotating canonical graph window (native
+`--graph-window-offset N`). Each completed pass advances its ordinal
+past the last examined eligible chain, even when a byte-budget skip
+blocks all selected chains. A receipt includes `next_graph_offset`.
+The in-memory controller cursor starts at zero, survives successful
+passes, and does not advance on errors or publication deferral. For a
+stable catalog this lets eligible colder graphs be visited even while
+hotter chains refill. Catalog additions/removals can shift ordinals, and
+a restart resets the cursor; it is not a data cursor or a persisted
+fairness guarantee. Deepest-first remains the default.
 Failure or timeout is recorded and the next
 pass uses the normal interval, never a catch-up burst. A timeout can have an
 unknown publication outcome; the idempotent next pass checks the current

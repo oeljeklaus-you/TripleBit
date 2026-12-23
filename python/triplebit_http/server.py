@@ -606,7 +606,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
                  dataset_verify_address_space_mib=None, recorded_min_free_bytes=None,
-                 dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False):
+                 dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -694,7 +694,7 @@ class Endpoint(HTTPServer):
             graph_scoped=bool(auth_policy is not None and auth_policy.graph_scoped),
             resident=bool(memory_explorer), publication_retry_ms=dataset_auto_wal_publication_retry_ms,
             max_graphs_per_pass=dataset_auto_wal_max_graphs_per_pass,
-            allow_budget_skip=dataset_auto_wal_allow_budget_skip)
+            allow_budget_skip=dataset_auto_wal_allow_budget_skip, rotate_graphs=dataset_auto_wal_rotate_graphs)
         self.wal_maintenance = None
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
@@ -2768,6 +2768,8 @@ def main():
                         help="optional deepest-first WAL graph cap per maintenance pass (1..32)")
     parser.add_argument("--dataset-auto-wal-allow-budget-skip", action="store_true",
                         help="opt in to skipping capped-pass graphs exceeding the remaining net WAL byte budget")
+    parser.add_argument("--dataset-auto-wal-rotate-graphs", action="store_true",
+                        help="opt in to rotating canonical graph windows instead of deepest-first graph selection")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
                         help="register a graph (or - for default) for read-only evidence lookup")
@@ -2847,7 +2849,8 @@ def main():
                                      resident=bool(args.memory_explorer),
                                      publication_retry_ms=args.dataset_auto_wal_publication_retry_ms,
                                      max_graphs_per_pass=args.dataset_auto_wal_max_graphs_per_pass,
-                                     allow_budget_skip=args.dataset_auto_wal_allow_budget_skip)
+                                     allow_budget_skip=args.dataset_auto_wal_allow_budget_skip,
+                                     rotate_graphs=args.dataset_auto_wal_rotate_graphs)
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
             if args.require_receipt_headroom is not None or args.expect_startup_version is not None:
@@ -2879,6 +2882,7 @@ def main():
                                 dataset_auto_wal_publication_retry_ms=args.dataset_auto_wal_publication_retry_ms,
                                 dataset_auto_wal_max_graphs_per_pass=args.dataset_auto_wal_max_graphs_per_pass,
                                 dataset_auto_wal_allow_budget_skip=args.dataset_auto_wal_allow_budget_skip,
+                                dataset_auto_wal_rotate_graphs=args.dataset_auto_wal_rotate_graphs,
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,

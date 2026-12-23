@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import selectors
 import signal
+import shutil
 import sys
 import tempfile
 import threading
@@ -166,13 +167,14 @@ def wait_metric(port, result, count=1):
 
 
 @contextmanager
-def server(binary, db, automatic, retry=None, graph_cap=None, budget_skip=False):
+def server(binary, db, automatic, retry=None, graph_cap=None, budget_skip=False, rotate=False):
     flags={"dataset_auto_wal_compact_segments":4,
            "dataset_auto_wal_compact_interval_ms":1000,
            "dataset_auto_wal_compact_timeout_ms":5000} if automatic else {}
     if retry is not None: flags["dataset_auto_wal_publication_retry_ms"]=retry
     if graph_cap is not None: flags["dataset_auto_wal_max_graphs_per_pass"]=graph_cap
     if budget_skip: flags["dataset_auto_wal_allow_budget_skip"]=True
+    if rotate: flags["dataset_auto_wal_rotate_graphs"]=True
     with Endpoint(binary,db,updates=True,dataset=True,dataset_disk_reads=True,
                   dataset_coordinate_writes=True,dataset_bounded_data_writes=True,**flags) as endpoint:
         thread=threading.Thread(target=endpoint.serve_forever,kwargs={"poll_interval":.02})
@@ -322,6 +324,15 @@ def budget_skip_passes(binary, root):
         for g in (small,other):
             cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <{g}> {{ <urn:more:{epoch}> <urn:p> <urn:o> }} }}".encode())
     expected=rdf(binary,db)
+    rotating=root/"budget-skip-rotate"
+    shutil.copytree(db,rotating)
+    with server(binary,rotating,True,graph_cap=1,budget_skip=True,rotate=True) as port:
+        blocked=wait_metric(port,"budget_blocked")
+        assert blocked[WAL+"_graphs_budget_skipped_total"]>=1
+        m=wait_metric(port,"compacted",2)
+        assert m[WAL+"_graphs_compacted_total"]>=2
+    assert wal(binary,rotating,big)==4 and wal(binary,rotating,small)==wal(binary,rotating,other)==1
+    assert rdf(binary,rotating)==expected
     with server(binary,db,True,retry=100,graph_cap=4,budget_skip=True) as port:
         first_metrics=wait_metric(port,"compacted")
         assert first_metrics[WAL+"_graphs_budget_skipped_total"]>=1
@@ -348,12 +359,69 @@ def budget_skip_passes(binary, root):
     print("Net-byte budget skip permits exact smaller-chain progress; aggregate exhaustion and individually oversized graph reported, no-op preserves catalog.")
 
 
+def rotating_graph_passes(binary, root):
+    seed=root/"rotate-seed"
+    cli(binary,"dataset-create",seed)
+    names=[f"urn:rotate:{name}" for name in "abcd"]
+    hot,cold=names[:2],names[2:]
+    cli(binary,"dataset-update",seed,"-",data=("; ".join(f"CREATE GRAPH <{g}>" for g in names)).encode())
+    cli(binary,"dataset-checkpoint",seed)
+    def insert(db, graphs, epoch):
+        triples=" ".join(f"GRAPH <{g}> {{ <urn:rotate:s:{epoch}> <urn:p> <urn:o> }}" for g in graphs)
+        cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ {triples} }}".encode())
+    for epoch in range(4):insert(seed,names,epoch)
+    insert(seed,hot,4)
+    base=root/"deepest"; candidate=root/"rotating"; automatic=root/"rotating-auto"
+    for db in (base,candidate,automatic):shutil.copytree(seed,db)
+    def pass_(db,offset=None):
+        args=["dataset-checkpoint",db,"--wal-only","--yield-to-writes","--timeout-ms","10000",
+              "--min-wal-segments","4","--max-graphs-per-pass","2","--with-receipt"]
+        if offset is not None:args.extend(["--graph-window-offset",str(offset)])
+        return json.loads(cli(binary,*args))
+    offset=0
+    for round_ in range(3):
+        assert pass_(base)["compacted_graphs"]==2
+        receipt=pass_(candidate,offset)
+        assert receipt["compacted_graphs"]==2
+        offset=receipt["next_graph_offset"]
+        # Refill the hot set after each completed maintenance. The old
+        # deepest-first cap can select the same two forever.
+        for i in range(4):
+            epoch=10+round_*4+i
+            insert(base,hot,epoch);insert(candidate,hot,epoch)
+        assert all(wal(binary,base,g)==4 for g in cold)
+        if round_==0: assert offset==3 and all(wal(binary,candidate,g)==4 for g in cold)
+        else: assert all(wal(binary,candidate,g)==1 for g in cold)
+    assert rdf(binary,base)==rdf(binary,candidate) and cli(binary,"dataset-verify",candidate)==b"verified\t5 graphs\n"
+    # The same rotation is used by the installed background worker; a
+    # busy publication does not consume the rotation window.
+    with (automatic/"WRITERS").open("a+b") as gate:
+        fcntl.flock(gate,fcntl.LOCK_EX)
+        with server(binary,automatic,True,graph_cap=2,rotate=True) as port:
+            wait_metric(port,"deferred")
+            fcntl.flock(gate,fcntl.LOCK_UN)
+            wait_metric(port,"compacted")
+            assert all(wal(binary,automatic,g)==1 for g in hot)
+            assert all(wal(binary,automatic,g)==4 for g in cold)
+            for epoch in range(30,34):insert(automatic,hot,epoch)
+            wait_metric(port,"compacted",2)
+            assert all(wal(binary,automatic,g)==1 for g in cold)
+    assert cli(binary,"dataset-verify",automatic)==b"verified\t5 graphs\n"
+    for value in (True,1,None):
+        try: validate_wal_maintenance(4,None,None,dataset=True,updates=True,coordinated=True,
+                                      graph_scoped=False,rotate_graphs=value)
+        except ValueError:pass
+        else:raise AssertionError(value)
+    print("Stable-catalog rotation visits cold graphs under repeated hot refill, preserves RDF, and holds cursor on deferral.")
+
+
 def run(binary, root):
     assert Path(wheel_module).is_relative_to(sys.prefix)
     deterministic_metrics(root)
     publication_retry(binary,root)
     capped_graph_passes(binary,root)
     budget_skip_passes(binary,root)
+    rotating_graph_passes(binary,root)
     db=root/"live"
     cli(binary,"dataset-create",db)
     cli(binary,"dataset-update",db,"-",data=f"CREATE GRAPH <{HOT}>; CREATE GRAPH <{COLD}>".encode())

@@ -6387,6 +6387,16 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
     bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
     std::stop_token stop, std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass,
     std::size_t* budget_skipped_graphs) {
+    return compact_wal_with_receipt(directory, minimum_segments, graph_workspace, yield_to_writes,
+        expected_version, graph, stop, publication_retry, max_graphs_per_pass, budget_skipped_graphs, nullptr);
+}
+std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    std::stop_token stop, std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass,
+    std::size_t* budget_skipped_graphs, std::size_t* graph_window_offset) {
+    if (graph_window_offset && !max_graphs_per_pass)
+        throw std::invalid_argument("rotating graph window requires a capped WAL maintenance pass");
     if (budget_skipped_graphs && !max_graphs_per_pass)
         throw std::invalid_argument("budget skipping requires a capped WAL maintenance pass");
     if (budget_skipped_graphs) *budget_skipped_graphs = 0;
@@ -6401,10 +6411,13 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
         throw std::invalid_argument("expected a nonempty WAL catalog version");
     const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
     WalCompactionReceipt receipt;
+    auto next_offset = graph_window_offset ? *graph_window_offset : 0;
     const auto count = compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
-        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop, publication_retry, max_graphs_per_pass, budget_skipped_graphs);
+        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop,
+        publication_retry, max_graphs_per_pass, budget_skipped_graphs, graph_window_offset ? &next_offset : nullptr);
     if (!count) return std::nullopt;
     receipt.compacted_graphs = *count;
+    if (graph_window_offset) *graph_window_offset = next_offset;
     return receipt;
 }
 
@@ -6412,7 +6425,7 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
     std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt, std::stop_token stop,
     std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass,
-    std::size_t* budget_skipped_graphs) {
+    std::size_t* budget_skipped_graphs, std::size_t* graph_window_offset) {
     detail::check_read_stop(stop);
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
@@ -6455,7 +6468,27 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
             ++*budget_skipped_graphs;
         }
     };
-    if (max_graphs_per_pass) {
+    if (graph_window_offset) {
+        // Traverse from a canonical ordinal, wrap once, and advance past
+        // examined eligible chains even if byte budget skipping left them intact.
+        // Catalog churn can change ordinals; publication still revalidates chains.
+        const auto total = captured.graphs.size();
+        if (!total) throw std::runtime_error("empty managed graph catalog");
+        auto position = *graph_window_offset % total;
+        auto entry = captured.graphs.begin();
+        for (std::size_t i = 0; i < position; ++i, ++entry) detail::check_read_stop(stop);
+        std::size_t considered = 0;
+        for (std::size_t scanned = 0; scanned < total && considered < *max_graphs_per_pass; ++scanned) {
+            detail::check_read_stop(stop);
+            if (entry->second.segments.size() >= minimum_segments) {
+                ++considered;
+                stage(entry->first, entry->second);
+            }
+            if (++entry == captured.graphs.end()) entry = captured.graphs.begin();
+            position = position + 1 == total ? 0 : position + 1;
+        }
+        *graph_window_offset = position;
+    } else if (max_graphs_per_pass) {
         // Bound selection memory by the cap, even for very large catalogs.
         // Rank by segment count descending, then canonical graph name.
         using Ranked = std::pair<std::size_t, std::string_view>;
