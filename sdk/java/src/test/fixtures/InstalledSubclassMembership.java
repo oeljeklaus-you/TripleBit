@@ -1,0 +1,28 @@
+import java.net.URI;
+import org.triplebit.sdk.TripleBitClient;
+import org.triplebit.sdk.ServiceException;
+import org.triplebit.sdk.SubclassMembership;
+import java.util.List;
+
+class InstalledSubclassMembership {
+    interface Action { void run() throws Exception; }
+    static void check(boolean ok) { if(!ok) throw new AssertionError("Subclass membership mismatch"); }
+    static void failure(Action action,int status,String code) throws Exception {
+        try {action.run();throw new AssertionError("Expected failure");}
+        catch(ServiceException e){check(e.status()==status && code.equals(e.code()));}
+    }
+    public static void main(String[] args)throws Exception {
+        var uri=URI.create(args[0]);String version=args[1], stale=args[2];
+        var c=TripleBitClient.withToken(uri,System.getenv("TB_SYNTHETIC_OPERATOR"));
+        var r=c.subclassMembership("urn:data","urn:schema",version,"java-membership");
+        check(r.version().equals(version)&&r.pairs().equals(List.of(new SubclassMembership.Pair("<urn:x>","<urn:Leaf>"),
+                new SubclassMembership.Pair("<urn:x>","<urn:Root>"))));
+        failure(()->c.subclassMembership("urn:data","urn:schema",stale),409,"stale_dataset");
+        failure(()->c.subclassMembership("urn:data","urn:absent",version),404,"graph_not_found");
+        for(String role:new String[]{"READ","WRITE"}) {
+            var other=TripleBitClient.withToken(uri,System.getenv("TB_SYNTHETIC_"+role));
+            failure(()->other.subclassMembership("urn:data","urn:schema",version),403,"forbidden");
+        }
+        System.out.println("Installed Java subclass membership: real pinned data and authorization");
+    }
+}

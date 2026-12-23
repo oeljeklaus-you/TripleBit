@@ -94,6 +94,10 @@ export type ReceiptPreflight = Readonly<{version:string; used:bigint; limit:bigi
 export interface GraphInfoOptions { version: string; graph?: string; queryId?: string; }
 export type GraphInfo = Readonly<{graph:string | null; version:string; triples:bigint; walSegments:bigint}>;
 
+export interface SubclassMembershipOptions { dataGraph:string; schemaGraph:string; version:string; queryId?:string; }
+export type MembershipPair = Readonly<{entity:string;classIri:string}>;
+export type SubclassMembership = Readonly<{version:string;dataGraph:string;schemaGraph:string;pairs:readonly MembershipPair[]}>;
+
 export type DatasetReadiness =
   | Readonly<{ready: true; graphs: bigint; namedGraphs: bigint; walSegments: bigint; version: string | null}>
   | Readonly<{ready: false; reason: 'stale_dataset' | 'metadata_unavailable' | 'probe_busy' | 'probe_timeout' | 'probe_failed'}>;
@@ -275,6 +279,7 @@ export class TripleBitOperator {
   verifyDataset(options: VerificationOptions): Promise<DatasetVerification>;
   receiptPreflight(options: ReceiptPreflightOptions): Promise<ReceiptPreflight>;
   graphInfo(options: GraphInfoOptions): Promise<GraphInfo>;
+  subclassMembership(options: SubclassMembershipOptions): Promise<SubclassMembership>;
   datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;

@@ -322,6 +322,52 @@ final class Results {
         return new GraphInfo(actual.textValue(), version, triples.bigIntegerValue(), segments.bigIntegerValue());
     }
 
+    static SubclassMembership subclassMembership(byte[] body,String data,String schema,String version) throws ServiceException {
+        var invalid=invalid("Invalid subclass membership receipt");
+        JsonNode root;
+        try { root=JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body); }
+        catch(IOException cause) { throw invalid; }
+        if(root==null || !root.isObject() || root.size()!=4 || !version.equals(root.path("version").textValue()) ||
+                !("<"+data+">").equals(root.path("data_graph").textValue()) ||
+                !("<"+schema+">").equals(root.path("schema_graph").textValue()) ||
+                !root.path("pairs").isArray() || root.path("pairs").size()>10000) throw invalid;
+        var seen=new HashSet<SubclassMembership.Pair>();
+        var pairs=new ArrayList<SubclassMembership.Pair>();
+        for(JsonNode row:root.path("pairs")) {
+            if(!row.isObject() || row.size()!=2) throw invalid;
+            var pair=new SubclassMembership.Pair(pathResource(row,"entity",false),pathResource(row,"class",false));
+            if(!seen.add(pair)) throw invalid;
+            pairs.add(pair);
+        }
+        return new SubclassMembership(version,data,schema,pairs);
+    }
+
+    static ServiceException membershipError(int status,byte[] body) {
+        try {
+            JsonNode error=JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+            if(error==null || !error.isObject() || !error.path("code").isTextual() || !error.path("message").isTextual())
+                throw new IOException("invalid membership problem");
+            String code=error.path("code").textValue();
+            boolean known=switch(status) {
+                case 400 -> Set.of("membership_parameters","invalid_subclass_schema","query_id").contains(code);
+                case 401 -> "unauthenticated".equals(code);
+                case 403 -> "forbidden".equals(code);
+                case 404 -> Set.of("not_found","graph_not_found").contains(code);
+                case 409 -> Set.of("stale_dataset","duplicate_query","query_cancelled").contains(code);
+                case 413 -> "result_too_large".equals(code);
+                case 422 -> "memory_budget".equals(code);
+                case 500 -> "engine_error".equals(code);
+                case 503 -> Set.of("busy","audit_unavailable").contains(code);
+                case 504 -> "timeout".equals(code);
+                default -> false;
+            };
+            if(known) return new ServiceException(status,code,"Subclass membership failed: "+code);
+        } catch(IOException ignored) {
+            return new ServiceException(status,"response_format","Invalid subclass membership problem");
+        }
+        return new ServiceException(status,"http_error","HTTP "+status);
+    }
+
     static ServiceException graphInfoError(int status, byte[] body) {
         try {
             JsonNode error = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);

@@ -609,3 +609,10 @@ if __name__ == "__main__":
         ["node", str(ROOT / "tests/javascript_receipt_preflight.mjs"), str(urlsplit(url).port), pin, stale, state],
         env={**os.environ, **{"TB_SYNTHETIC_"+role.upper(): token for role,token in tokens.items()}},
         check=True, timeout=45))
+
+
+    from subclass_membership_sdk import exercise_membership
+    exercise_membership(binary, lambda url,pin,stale,tokens: subprocess.run(
+        ["node",str(ROOT/"tests/javascript_subclass_membership.mjs"),str(urlsplit(url).port),pin,stale],
+        env={**os.environ, **{"TB_SYNTHETIC_"+role.upper():token for role,token in tokens.items()}},
+        check=True, timeout=45))

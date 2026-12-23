@@ -606,6 +606,48 @@ public final class TripleBitClient {
         } catch (ServiceException error) { throw protectedError(error); }
     }
 
+    /** Explicit IRI subclass membership; operator credential and exact version required. */
+    public SubclassMembership subclassMembership(String data, String schema, String version)
+            throws IOException, InterruptedException {
+        return subclassMembership(data, schema, version, null);
+    }
+
+    public SubclassMembership subclassMembership(String data, String schema, String version, String queryId)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Subclass membership requires an operator credential");
+        validateQueryControlOrigin();
+        checkedGraphVersion(version);
+        if (!CheckpointPlan.validGraph(data) || !CheckpointPlan.validGraph(schema) || data.equals(schema) ||
+                data.getBytes(StandardCharsets.UTF_8).length>2046 || schema.getBytes(StandardCharsets.UTF_8).length>2046)
+            throw new IllegalArgumentException("Expected distinct named graph IRIs");
+        if (queryId != null && !QUERY_ID.matcher(queryId).matches())
+            throw new IllegalArgumentException("Invalid query identifier");
+        String route="maintenance/subclass-membership?data="+URLEncoder.encode(data,StandardCharsets.UTF_8)
+                +"&schema="+URLEncoder.encode(schema,StandardCharsets.UTF_8)+"&version="+version;
+        var req=request(route).header("Accept","application/json").header("Cache-Control","no-cache");
+        if(queryId!=null) req.header("X-TripleBit-Query-ID",queryId);
+        HttpResponse<byte[]> response;
+        try {
+            response=localReadTransport().send(req.GET().build(),
+                    info->new CatalogBody(info.statusCode(),"Subclass membership response",
+                            info.statusCode()==200 ? 1024*1024 : 8192));
+        } catch(IOException failure) {
+            for(Throwable cause=failure;cause!=null;cause=cause.getCause())
+                if(cause instanceof ServiceException service) throw protectedError(service);
+            throw new IOException("Authenticated subclass membership request failed");
+        }
+        int status=response.statusCode();
+        try {
+            if(status>=300 && status<400)
+                throw new ServiceException(status,"redirect_refused","Subclass membership cannot follow redirects");
+            if(!response.headers().allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                    !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";",2)[0].trim()))
+                throw new ServiceException(status,"response_format","Invalid subclass membership media or API version");
+            if(status!=200) throw Results.membershipError(status,response.body());
+            return Results.subclassMembership(response.body(),data,schema,version);
+        } catch(ServiceException error) { throw protectedError(error); }
+    }
+
     /** Probe managed dataset metadata, without replay or mutation. */
     public DatasetReadiness datasetReadiness() throws IOException, InterruptedException {
         validateQueryControlOrigin();
@@ -852,7 +894,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/info" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/info", "/v1/maintenance/subclass-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

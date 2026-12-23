@@ -319,3 +319,14 @@ await operator.receiptPreflight({queryId:'check'});
 await operator.receiptPreflight({version:'1-2',graph:'DEFAULT'});
 // @ts-expect-error Anonymous reader has no operator method.
 await db.receiptPreflight({version:'1-2'});
+
+import type {SubclassMembership, MembershipPair} from '../sdk/javascript/client.mjs';
+const membership: SubclassMembership = await operator.subclassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+const pair: MembershipPair|undefined = membership.pairs[0];
+void pair;
+// @ts-expect-error Exact version required.
+await operator.subclassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema'});
+// @ts-expect-error Anonymous reader cannot inspect memberships.
+await db.subclassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+// @ts-expect-error Results are immutable.
+membership.pairs.push({entity:'<urn:e>',classIri:'<urn:C>'});

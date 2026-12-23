@@ -563,3 +563,15 @@ const preflight = await operator.receiptPreflight({version: page.version, queryI
 Counters are exact `bigint` values. This is read-only receipt integrity
 inspection, not graph-data verification, archive evidence, or authorization
 to rotate receipts (`rotationAuthorized` is always false).
+
+### Scoped subclass membership
+
+```js
+const membership = await operator.subclassMembership({
+  dataGraph: 'urn:orders', schemaGraph: 'urn:classes', version: page.version,
+});
+for (const pair of membership.pairs) console.log(pair.entity, pair.classIri);
+```
+The operator result and its pairs are frozen. A caller can supply a queryId
+for cancellation. Both named graphs and the exact version are required;
+the bounded subclass-only profile is not general SPARQL entailment.

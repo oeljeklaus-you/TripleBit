@@ -885,6 +885,12 @@ def run(binary):
             env={**os.environ, **{"TB_SYNTHETIC_"+role.upper(): token for role,token in tokens.items()}},
             check=True, timeout=45))
 
+        from subclass_membership_sdk import exercise_membership
+        exercise_membership(binary, lambda url,pin,stale,tokens: subprocess.run(
+            ["java","-cp",package_classpath,str(sdk/"src/test/fixtures/InstalledSubclassMembership.java"),url,pin,stale],
+            env={**os.environ, **{"TB_SYNTHETIC_"+role.upper():token for role,token in tokens.items()}},
+            check=True, timeout=45))
+
 
 if __name__ == "__main__":
     run(str(Path(sys.argv[1]).resolve()))

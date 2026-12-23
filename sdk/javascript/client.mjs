@@ -136,6 +136,7 @@ const localJson = {
   verification: ['Expected verification receipt JSON', null, null],
   receiptPreflight: ['Expected receipt preflight JSON', null, null],
   graphInfo: ['Expected graph info receipt JSON', null, null],
+  subclassMembership: ['Expected subclass membership JSON', null, null],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
   shacl: ['Expected SHACL validation JSON', 'stale_dataset', 'The graph catalog changed; refresh SHACL validation'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
@@ -171,6 +172,8 @@ const verificationProblems = new Map([
 const graphInfoProblems = new Map(verificationProblems);
 graphInfoProblems.set(400, new Set(['graph_info_parameters','query_id']));
 graphInfoProblems.set(500, new Set(['engine_error']));
+const membershipProblems = new Map(graphInfoProblems);
+membershipProblems.set(400,new Set(['membership_parameters','invalid_subclass_schema','query_id']));
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
                       graphVersion,queryId}, body) {
@@ -203,7 +206,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const cancelled = cancelQuery && res.statusCode === 204;
       const unknownQuery = cancelQuery && res.statusCode === 404;
       const missingReceipt = receiptLookup && res.statusCode === 404;
-      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification' && jsonKind !== 'receiptPreflight' && jsonKind !== 'graphInfo') || pinnedGraph) && res.statusCode === 409;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification' && jsonKind !== 'receiptPreflight' && jsonKind !== 'graphInfo' && jsonKind !== 'subclassMembership') || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
@@ -212,8 +215,9 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const verification = jsonService && (jsonKind === 'verification' || jsonKind === 'receiptPreflight');
       const graphInfo = jsonService && jsonKind === 'graphInfo';
-      const inspection = verification || graphInfo;
-      const inspectionProblems = graphInfo ? graphInfoProblems : verificationProblems;
+      const membership = jsonService && jsonKind === 'subclassMembership';
+      const inspection = verification || graphInfo || membership;
+      const inspectionProblems = membership ? membershipProblems : graphInfo ? graphInfoProblems : verificationProblems;
       const verificationProblem = inspection && inspectionProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
       if (res.statusCode !== 200 && !cancelled && !unknownQuery && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem && !namedQueryProblem && !verificationProblem) {
@@ -236,8 +240,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (!cancelled && res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem || inspection ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = graphInfo ? 'Graph info receipt exceeds 8 KiB' : verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem || (inspection && (!membership || verificationProblem)) ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = membership ? (verificationProblem ? 'Membership problem exceeds 8 KiB' : 'Membership response exceeds 1 MiB') : graphInfo ? 'Graph info receipt exceeds 8 KiB' : verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -273,7 +277,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             if (!isRecord(decoded) || typeof decoded.code !== 'string' || typeof decoded.message !== 'string') throw new Error('invalid inspection problem');
             const code=decoded.code;
             reject(inspectionProblems.get(res.statusCode).has(code)
-              ? new TripleBitReadError(code,(graphInfo ? 'Graph info failed: ' : 'Verification failed: ')+code,res.statusCode)
+              ? new TripleBitReadError(code,(membership ? 'Subclass membership failed: ' : graphInfo ? 'Graph info failed: ' : 'Verification failed: ')+code,res.statusCode)
               : new TripleBitReadError('http_status','Unexpected HTTP status '+res.statusCode,res.statusCode));
           } else if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
@@ -707,6 +711,34 @@ function decodeGraphInfo(result,requested) {
   return Object.freeze({graph:result.graph,version:result.version,triples:result.triples,walSegments:result.wal_segments});
 }
 
+function membershipParameters(options) {
+  if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!['dataGraph','schemaGraph','version','queryId'].includes(k))||
+     !['dataGraph','schemaGraph','version'].every(k=>own(options,k))) throw new TypeError('Expected two named graphs and exact version');
+  const {dataGraph,schemaGraph,version,queryId}=options;
+  if(!checkpointIri(dataGraph)||!checkpointIri(schemaGraph)||dataGraph===schemaGraph||
+     Buffer.byteLength(dataGraph)>2046||Buffer.byteLength(schemaGraph)>2046||!catalogVersion(version)||
+     (queryId!==undefined&&!queryIdentifier(queryId))) throw new TypeError('Invalid membership selectors');
+  return {dataGraph,schemaGraph,version,queryId,params:new URLSearchParams({data:dataGraph,schema:schemaGraph,version})};
+}
+
+function decodeMembership(result,requested) {
+  const invalid=()=>new TripleBitReadError('response_format','Invalid subclass membership receipt',200);
+  if(!isRecord(result)||Object.keys(result).length!==4||
+     !['version','data_graph','schema_graph','pairs'].every(k=>own(result,k))||
+     result.version!==requested.version||result.data_graph!=='<'+requested.dataGraph+'>'||
+     result.schema_graph!=='<'+requested.schemaGraph+'>'||!Array.isArray(result.pairs)||result.pairs.length>10000) throw invalid();
+  const iri=term=>typeof term==='string'&&/^<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s\x00-\x20\x7f"{}|^\x60\\]*>$/u.test(term)&&!/[\ud800-\udfff]/u.test(term);
+  const seen=new Set();
+  const pairs=result.pairs.map(row=>{
+    if(!isRecord(row)||Object.keys(row).length!==2||!own(row,'entity')||!own(row,'class')||!iri(row.entity)||!iri(row.class)) throw invalid();
+    const key=JSON.stringify([row.entity,row.class]);
+    if(seen.has(key)) throw invalid();
+    seen.add(key);
+    return Object.freeze({entity:row.entity,classIri:row.class});
+  });
+  return Object.freeze({version:requested.version,dataGraph:requested.dataGraph,schemaGraph:requested.schemaGraph,pairs:Object.freeze(pairs)});
+}
+
 function healthParameters(options) {
   if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version'].includes(k))) {
     throw new TypeError('Expected graph readiness options');
@@ -1056,6 +1088,15 @@ export class TripleBitOperator {
     const result=await requestRead({...this.#address,path:'/v1/maintenance/info?'+requested.params,
       media:JSON_MEDIA,headers,method:'GET',jsonKind:'graphInfo'});
     return decodeGraphInfo(result,requested);
+  }
+
+  async subclassMembership(options) {
+    const requested=membershipParameters(options);
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    if(requested.queryId!==undefined) headers['X-TripleBit-Query-ID']=requested.queryId;
+    const result=await requestRead({...this.#address,path:'/v1/maintenance/subclass-membership?'+requested.params,
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'subclassMembership'});
+    return decodeMembership(result,requested);
   }
 
   async datasetReadiness() {

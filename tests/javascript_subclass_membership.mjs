@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {TripleBitOperator,TripleBitReadError} from '../sdk/javascript/client.mjs';
+const [port,version,stale]=process.argv.slice(2);
+const token=process.env.TB_SYNTHETIC_OPERATOR;
+const c=new TripleBitOperator({port:Number(port),token});
+const options={dataGraph:'urn:data',schemaGraph:'urn:schema',version};
+const code=(value,status)=>e=>e instanceof TripleBitReadError&&e.code===value&&e.status===status;
+const actual=await c.subclassMembership({...options,queryId:'node-membership'});
+assert.deepEqual(actual,{...options,pairs:[{entity:'<urn:x>',classIri:'<urn:Leaf>'},{entity:'<urn:x>',classIri:'<urn:Root>'}]});
+assert(Object.isFrozen(actual)&&Object.isFrozen(actual.pairs)&&Object.isFrozen(actual.pairs[0]));
+await assert.rejects(c.subclassMembership({...options,version:stale}),code('stale_dataset',409));
+await assert.rejects(c.subclassMembership({...options,schemaGraph:'urn:absent'}),code('graph_not_found',404));
+for(const role of ['READ','WRITE']) await assert.rejects(new TripleBitOperator({port:Number(port),token:process.env['TB_SYNTHETIC_'+role]}).subclassMembership(options),code('forbidden',403));
+const good='{"version":"1-2","data_graph":"<urn:data>","schema_graph":"<urn:schema>","pairs":[{"entity":"<urn:x>","class":"<urn:A>"}]}';
+let body=good,status=200,calls=0;
+const fixture=createServer((req,res)=>{
+ calls++;assert.equal(req.url,'/v1/maintenance/subclass-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2');
+ assert.equal(req.headers.authorization,'Bearer '+token);assert.equal(req.headers['x-triplebit-query-id'],'fixture-A');
+ res.writeHead(status,{'Content-Type':'application/json','X-TripleBit-API-Version':'1',Location:'/redirect'});res.end(body);
+});
+await new Promise(r=>fixture.listen(0,'127.0.0.1',r));
+try {
+ const f=new TripleBitOperator({port:fixture.address().port,token});
+ const p={...options,version:'1-2',queryId:'fixture-A'};
+ const get=()=>f.subclassMembership(p);
+ assert.equal((await get()).pairs.length,1);
+ for(const bad of [{...p,schemaGraph:p.dataGraph},{...p,version:'bad'},{...p,queryId:'bad/id'},{...p,dataGraph:'relative'}])
+   await assert.rejects(f.subclassMembership(bad),TypeError);
+ assert.equal(calls,1);
+ for(const bad of [good.replace('<urn:x>','_:x'),good.replace('1-2','1-3'),good.replace('"pairs":','"pairs":[],"pairs":'),
+   good.replace('}]}','},{"entity":"<urn:x>","class":"<urn:A>"}]}'),good+'{}']) {
+    body=bad;await assert.rejects(get(),code('response_format',200));
+ }
+ for(const [s,k] of [[400,'invalid_subclass_schema'],[403,'forbidden'],[404,'graph_not_found'],[409,'stale_dataset'],[409,'query_cancelled'],[413,'result_too_large'],[422,'memory_budget'],[503,'busy'],[504,'timeout']]) {
+   status=s;body=JSON.stringify({code:k,message:'private diagnostic'});await assert.rejects(get(),e=>code(k,s)(e)&&!e.message.includes('private diagnostic'));
+ }
+ status=200;body=good+' '.repeat(1024*1024);await assert.rejects(get(),code('response_too_large',200));
+} finally {await new Promise(r=>fixture.close(r));}
+console.log('Node subclass membership: real pinned scope and strict receipt');

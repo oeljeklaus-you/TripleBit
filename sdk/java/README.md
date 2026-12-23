@@ -522,3 +522,17 @@ var preflight = operator.receiptPreflight(reviewedVersion, "receipt-check");
 Counters use `BigInteger`. This is receipt-only inspection, not graph-data
 verification, archive evidence, or authorization to rotate receipts
 (`rotationAuthorized()` is always false).
+
+### Scoped subclass membership
+
+Use an authenticated operator and exact catalog version:
+```java
+var membership = operator.subclassMembership("urn:orders", "urn:classes", reviewedVersion);
+for (var pair : membership.pairs()) {
+    System.out.println(pair.entity() + " " + pair.classIri());
+}
+```
+The immutable result identifies both selected named graphs and their version.
+This is explicit subclass-only IRI type membership, not general inference;
+the same bounded read-only HTTP profile also rejects stale versions and
+invalid schemas and supports a caller-supplied query ID for cancellation.
