@@ -35,8 +35,14 @@ DATASET_QUERY={
     "from_and_named": "CONSTRUCT { ?s <urn:result> ?q } FROM <urn:target> FROM NAMED <urn:other> WHERE { ?s <urn:ordered> ?q GRAPH <urn:other> { ?s <urn:delivered> ?d } FILTER(?d < ?q) }",
 }
 
-def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False, dataset_clauses=False):
-    queries=DATASET_QUERY if dataset_clauses else EXTENDED_QUERY if extended else QUERY
+EXISTS_QUERY={
+    "default_exists": TEMPLATE+"{ ?s <urn:ordered> ?q FILTER EXISTS { ?s <urn:delivered> 5 } }",
+    "default_not_exists": TEMPLATE+"{ ?s <urn:ordered> ?q FILTER NOT EXISTS { ?s <urn:delivered> 8 } }",
+    "named_exists": TEMPLATE+"{ GRAPH <urn:target> { ?s <urn:ordered> ?q } FILTER EXISTS { GRAPH <urn:other> { ?s <urn:delivered> 5 } } }",
+    "cross_not_exists": TEMPLATE+"{ GRAPH <urn:target> { ?s <urn:ordered> ?q } FILTER NOT EXISTS { ?s <urn:delivered> 8 } }",
+}
+def measure(binary, db, iterations, unrelated=128, noise_size=16, extended=False, dataset_clauses=False, exists=False):
+    queries=EXISTS_QUERY if exists else DATASET_QUERY if dataset_clauses else EXTENDED_QUERY if extended else QUERY
     def cli(*args,data=None):
         return subprocess.check_output([binary,*args],input=data,timeout=60)
     cli("dataset-create",db)
@@ -80,6 +86,7 @@ if __name__=="__main__":
     group=parser.add_mutually_exclusive_group()
     group.add_argument("--extended",action="store_true",help="Use bounded OPTIONAL/UNION/path query shapes")
     group.add_argument("--dataset-clauses",action="store_true",help="Use textual FROM/FROM NAMED query shapes")
+    group.add_argument("--exists",action="store_true",help="Use flat correlated EXISTS and NOT EXISTS shapes")
     args=parser.parse_args()
     with TemporaryDirectory() as tmp:
-        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations,extended=args.extended,dataset_clauses=args.dataset_clauses),indent=2))
+        print(json.dumps(measure(args.binary.resolve(),Path(tmp)/"db",args.iterations,extended=args.extended,dataset_clauses=args.dataset_clauses,exists=args.exists),indent=2))

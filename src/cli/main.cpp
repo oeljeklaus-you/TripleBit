@@ -2532,7 +2532,57 @@ std::optional<ScopedFilterVariables> scoped_filter_variables(const triplebit::Qu
     return variables;
 }
 
+// Correlated existence filters run their original algebra against the
+// visible dataset. Collect every graph syntactically referenced by an outer
+// conjunction of simple triple groups and flat EXISTS/NOT EXISTS patterns;
+// never prune a graph based on the expected boolean result or bindings.
+std::optional<NamedReadScope> scoped_exists_read(const triplebit::Query& query) {
+    using Query = triplebit::Query;
+    using Kind = Query::Step::Kind;
+    using Op = Query::Expression::Op;
+    if ((query.form != Query::Form::Select && query.form != Query::Form::Ask &&
+         query.form != Query::Form::Construct) || query.has_dataset_clause() ||
+        !query.group || !query.patterns.empty() || !query.order.empty() ||
+        !query.aggregates.empty() || !query.group_by.empty() ||
+        !query.having.empty() || !query.select_expressions.empty() ||
+        !query.group_expressions.empty() || query.trailing_values ||
+        query.group->has_anonymous || query.group->steps.empty() ||
+        query.group->filters.empty() || query.group->filters.size() > 8) return {};
+    NamedReadScope scope;
+    const auto triple = [](const Query::Step& step) {
+        return step.kind == Kind::Triple && !step.has_path();
+    };
+    const auto flat = [&](const Query::Group& group) {
+        if (group.has_anonymous || group.steps.empty()) return false;
+        for (const auto& step : group.steps) {
+            if (triple(step)) {
+                scope.include_default = true;
+                continue;
+            }
+            if (step.kind != Kind::Graph || step.graph.variable || !step.group ||
+                step.group->has_anonymous || step.group->steps.empty() ||
+                !step.group->filters.empty() ||
+                !std::all_of(step.group->steps.begin(), step.group->steps.end(), triple)) return false;
+            const std::string_view name = step.graph.text;
+            if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+                triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return false;
+            if (std::find(scope.named.begin(), scope.named.end(), name) == scope.named.end()) {
+                if (scope.named.size() == 16) return false;
+                scope.named.push_back(name);
+            }
+        }
+        return true;
+    };
+    if (!flat(*query.group)) return {};
+    for (const auto& filter : query.group->filters)
+        if ((filter.op != Op::Exists && filter.op != Op::NotExists) || !filter.pattern ||
+            !filter.args.empty() || !filter.pattern->filters.empty() || !flat(*filter.pattern)) return {};
+    return scope;
+}
+
 bool can_scope_default_read(const triplebit::Query& query) {
+    if (const auto scope = scoped_exists_read(query))
+        return scope->include_default && scope->named.empty();
     if (const auto scope = scoped_extended_read(query))
         return scope->include_default && scope->named.empty();
     using Query = triplebit::Query;
@@ -2590,6 +2640,10 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
             return true;
         };
         if (add(query.from_graphs) && add(query.from_named)) return scope;
+        return {};
+    }
+    if (auto scope = scoped_exists_read(query)) {
+        if (!scope->named.empty()) return scope;
         return {};
     }
     if (auto scope = scoped_extended_read(query)) {

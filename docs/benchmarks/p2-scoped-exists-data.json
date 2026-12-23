@@ -1,0 +1,106 @@
+{
+  "binary_sha256": "d8edeb5e92f52988e110712770f9dcf7affd496cb6fda258dfc88ced69246a48",
+  "head_sha256": "1bbf8c98533139be00f7a281da62378fa4f1ef4f99eaa783532269f2cc7e0bef",
+  "unrelated_named_graphs": 128,
+  "unrelated_triples": 2048,
+  "measured_queries": 1600,
+  "samples_per_shape_mode_round": 100,
+  "warmup_per_shape_mode_round": 10,
+  "exact_rdf_results_verified": true,
+  "rounds": [
+    {
+      "first_mode": "standard",
+      "standard": {
+        "default_exists": {
+          "p50_ms": 5.898,
+          "p95_ms": 11.731,
+          "p99_ms": 14.565
+        },
+        "default_not_exists": {
+          "p50_ms": 6.223,
+          "p95_ms": 13.251,
+          "p99_ms": 17.571
+        },
+        "named_exists": {
+          "p50_ms": 6.531,
+          "p95_ms": 12.928,
+          "p99_ms": 14.227
+        },
+        "cross_not_exists": {
+          "p50_ms": 6.355,
+          "p95_ms": 13.972,
+          "p99_ms": 18.399
+        }
+      },
+      "scoped": {
+        "default_exists": {
+          "p50_ms": 3.564,
+          "p95_ms": 7.968,
+          "p99_ms": 10.09
+        },
+        "default_not_exists": {
+          "p50_ms": 3.869,
+          "p95_ms": 9.714,
+          "p99_ms": 11.624
+        },
+        "named_exists": {
+          "p50_ms": 3.963,
+          "p95_ms": 8.571,
+          "p99_ms": 10.081
+        },
+        "cross_not_exists": {
+          "p50_ms": 3.659,
+          "p95_ms": 11.205,
+          "p99_ms": 13.848
+        }
+      }
+    },
+    {
+      "first_mode": "scoped",
+      "standard": {
+        "default_exists": {
+          "p50_ms": 3.369,
+          "p95_ms": 4.658,
+          "p99_ms": 6.264
+        },
+        "default_not_exists": {
+          "p50_ms": 3.451,
+          "p95_ms": 6.126,
+          "p99_ms": 7.889
+        },
+        "named_exists": {
+          "p50_ms": 3.542,
+          "p95_ms": 5.146,
+          "p99_ms": 5.506
+        },
+        "cross_not_exists": {
+          "p50_ms": 3.336,
+          "p95_ms": 6.666,
+          "p99_ms": 10.959
+        }
+      },
+      "scoped": {
+        "default_exists": {
+          "p50_ms": 2.071,
+          "p95_ms": 3.934,
+          "p99_ms": 5.178
+        },
+        "default_not_exists": {
+          "p50_ms": 2.078,
+          "p95_ms": 4.131,
+          "p99_ms": 7.144
+        },
+        "named_exists": {
+          "p50_ms": 2.012,
+          "p95_ms": 3.717,
+          "p99_ms": 4.914
+        },
+        "cross_not_exists": {
+          "p50_ms": 2.055,
+          "p95_ms": 4.024,
+          "p99_ms": 5.646
+        }
+      }
+    }
+  ]
+}

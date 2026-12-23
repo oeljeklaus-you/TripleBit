@@ -2014,6 +2014,90 @@ def scoped_optional_disk_reads(binary, directory, reuse=False):
     print("Scoped flat OPTIONAL reads preserve duplicates, unbound, missing graphs, required payloads and catalog pins")
 
 
+def scoped_exists_reads(binary,directory,reuse=False):
+    from collections import Counter
+    from triplebit_http import Client, Table
+    db=directory/("scoped-exists-cache" if reuse else "scoped-exists")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=30)
+    cli("dataset-create",db)
+    default,=db.glob("graph-*.tb")
+    def graph(name):
+        before=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <urn:{name}>".encode())
+        path,=set(db.glob("graph-*.tb"))-before
+        return path
+    first,second,noise=(graph(q) for q in ("first","second","noise"))
+    cli("dataset-update",db,"-",data=b"""INSERT DATA {
+        <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> . <urn:a> <urn:q> <urn:x> .
+        GRAPH <urn:first> { <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> . _:shared <urn:kind> <urn:y> . }
+        GRAPH <urn:second> { <urn:a> <urn:q> <urn:x> . _:shared <urn:tag> <urn:z> . }
+        GRAPH <urn:noise> { <urn:b> <urn:q> <urn:x> . }
+    }""")
+    local="SELECT ?s { ?s <urn:p> <urn:o> FILTER EXISTS { ?s <urn:q> <urn:x> } }"
+    local_not=local.replace("FILTER EXISTS","FILTER NOT EXISTS")
+    named="SELECT ?s { GRAPH <urn:first> { ?s <urn:p> <urn:o> } FILTER EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } }"
+    named_not=named.replace("FILTER EXISTS","FILTER NOT EXISTS")
+    mixed="SELECT ?s { ?s <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:second> { ?s <urn:q> <urn:x> } } }"
+    mixed_second="SELECT ?s { GRAPH <urn:first> { ?s <urn:p> <urn:o> } FILTER NOT EXISTS { ?s <urn:q> <urn:x> } }"
+    missing=named_not.replace("urn:second","urn:missing")
+    two=named_not.replace("GRAPH <urn:second> { ?s <urn:q> <urn:x> }","GRAPH <urn:missing> { ?s <urn:q> <urn:x> } GRAPH <urn:second> { ?s <urn:q> <urn:x> }")
+    ask=named.replace("SELECT ?s","ASK")
+    construct=named_not.replace("SELECT ?s","CONSTRUCT { ?s <urn:missing-delivery> <urn:o> } WHERE")
+    blank="ASK { GRAPH <urn:first> { ?b <urn:kind> <urn:y> } FILTER EXISTS { GRAPH <urn:second> { ?b <urn:tag> <urn:z> } } }"
+    queries=(local,local_not,named,named_not,mixed,mixed_second,missing,two,ask,construct,blank)
+    fallback=(named.replace("GRAPH <urn:second>","GRAPH ?g"),
+              named.replace("?s <urn:q> <urn:x> }","?s <urn:q> <urn:x> FILTER(BOUND(?s)) }"),
+              named+" ORDER BY ?s")
+    @contextmanager
+    def hidden(*paths):
+        moved=[]
+        try:
+            for path in paths:
+                hold=path.with_suffix(".held");path.rename(hold);moved.append((path,hold))
+            yield
+        finally:
+            for path,hold in reversed(moved):hold.rename(path)
+    def normal(value):
+        if isinstance(value,Table):return value.columns,Counter(value.rows)
+        if isinstance(value,str):return sorted(value.splitlines())
+        return value
+    before=(db/"HEAD").read_bytes();opts=dict(dataset=True,dataset_disk_reads=True,workers=1)
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url);expected={q:normal(c.query(q)) for q in queries}
+        for q in fallback:assert isinstance(c.query(q),Table)
+    assert expected[local]==expected[named]==expected[mixed]==(("s",),Counter({("<urn:a>",):1}))
+    assert expected[local_not]==expected[named_not]==expected[mixed_second]==(("s",),Counter({("<urn:b>",):1}))
+    assert expected[missing]==expected[two]==(("s",),Counter({("<urn:a>",):1,("<urn:b>",):1}))
+    assert expected[ask] is expected[blank] is True
+    assert expected[construct]==["<urn:b> <urn:missing-delivery> <urn:o> ."]
+    opts.update(dataset_scope_default_reads=True,dataset_scope_named_reads=True,
+                dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse)
+    def check(c,q):assert normal(c.query(q))==expected[q],q
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url)
+        with hidden(noise):
+            for q in queries:check(c,q)
+            for q in fallback:expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(default,noise):
+            for q in (named,named_not,missing,two,ask,construct,blank):check(c,q)
+            for q in (local,local_not,mixed,mixed_second):expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(second):
+            for q in (named,named_not,mixed,two,ask,construct,blank):expect_error(lambda:c.query(q),500,"engine_error")
+            check(c,missing);check(c,local)
+        with hidden(first):
+            for q in (named,named_not,missing,blank):expect_error(lambda:c.query(q),500,"engine_error")
+            check(c,local);check(c,mixed)
+    assert (db/"HEAD").read_bytes()==before
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**opts) as url:
+        c=Client(url)
+        with hidden(noise):check(c,named);check(c,local)
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
+        for q in (named,local,ask):expect_error(lambda:c.query(q),409,"stale_dataset")
+    print("Scoped existence filters preserve correlated bindings, missing names, source blanks and version fences",reuse)
+
+
 def scoped_textual_dataset_reads(binary, directory, reuse=False):
     from triplebit_http import Client, Table
     from collections import Counter
@@ -9450,6 +9534,8 @@ if __name__ == "__main__":
         scoped_path_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp))
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_exists_reads(args.binary.resolve(), Path(temp))
+        scoped_exists_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_textual_dataset_reads(args.binary.resolve(), Path(temp))
         scoped_textual_dataset_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_constant_named_reads(args.binary.resolve(), Path(temp))

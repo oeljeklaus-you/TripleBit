@@ -363,8 +363,14 @@ A single flat UNION of 2–16 nonempty ordinary triple branches can also
 qualify; no filters, nested groups, OPTIONAL, paths, VALUES, aggregates,
 DISTINCT, LIMIT, OFFSET or other modifiers are admitted in this slice.
 The normal UNION evaluator preserves duplicate and unbound solutions.
+A separate correlated existence slice admits up to eight outer
+`FILTER EXISTS` / `FILTER NOT EXISTS` filters over nonempty flat groups of
+ordinary triples. The outer mandatory group must also contain ordinary
+triples. Nested filters, compound expressions, optional or path steps,
+subqueries and variable graph names retain the original path. The original
+evaluator preserves correlation and RDF result semantics.
 Each read acquires a new pin on one committed catalog, so later commits
-remain visible. Graph clauses, other expressions (including EXISTS),
+remain visible. Graph clauses, other expressions (including more complex EXISTS),
 other property-path shapes, other ORDER BY and aggregate shapes, explicit protocol selectors
 and graph-producing queries outside the following CONSTRUCT slice keep their existing paths
 for default-graph scoping. Textual dataset clauses use the independent named scope described below.
@@ -428,6 +434,13 @@ GRAPH or at the outer level across ordinary default triples and/or
 constant GRAPH basic groups. Every referenced graph is selected, even
 when a different branch could satisfy ASK. It has the same exclusions as
 the default-graph UNION slice and preserves full RDF result bags.
+The separate outer EXISTS / NOT EXISTS slice also accepts constant GRAPH
+basic groups in the mandatory conjunction and in each flat existence
+pattern. All referenced graphs, including those under negative conditions,
+are opened under the same pin; a missing registered payload is an error
+rather than a false existence match. No nested graph filters, variable
+graphs, paths, modifiers involving expressions or aggregate queries are
+admitted in this slice. CONSTRUCT retains its original template evaluator.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes
