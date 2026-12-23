@@ -210,7 +210,8 @@ if __name__=="__main__":
     p.add_argument("--maintenance-passes",type=int,default=2,
                    help="evenly spaced WAL-only maintenance slots; default matches prior benchmark")
     a=p.parse_args()
-    max_writes=2048 if a.candidate_only and a.receipt_limit==4096 else 512
-    if a.items<1 or a.batch<1 or not 3<=a.writes<=max_writes or a.write_interval<(.05 if a.candidate_only or a.publication_retry_ms else .5) or not 0<=a.publication_retry_ms<=1000 or not 1<=a.read_rate<=10 or not 1<=a.maintenance_passes<=32 or (a.writes>512 and a.writes*a.write_interval>300):
+    max_writes=3600 if a.candidate_only and a.receipt_limit==4096 else 512
+    max_passes=64 if a.candidate_only and a.receipt_limit==4096 else 32
+    if a.items<1 or a.batch<1 or not 3<=a.writes<=max_writes or a.write_interval<(.05 if a.candidate_only or a.publication_retry_ms else .5) or not 0<=a.publication_retry_ms<=1000 or not 1<=a.read_rate<=10 or not 1<=a.maintenance_passes<=max_passes or (a.writes>512 and a.writes*a.write_interval>300):
         p.error("invalid bounded fixture workload")
     run(a)
