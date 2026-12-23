@@ -1278,9 +1278,17 @@ for end-to-end p95 in seconds.
 | `triplebit_storage_capacity_observed` | Whether filesystem capacity at the database path was successfully observed |
 | `triplebit_storage_total_bytes`, `triplebit_storage_available_bytes` | Total capacity and blocks available to the service account, in bytes; present only on successful observation |
 | `triplebit_storage_total_inodes`, `triplebit_storage_available_inodes` | Inode counts if supported by the filesystem; otherwise omitted |
+| `triplebit_recorded_storage_reserve_configured`, `triplebit_recorded_storage_reserve_bytes` | Whether recorded-write reserve protection is configured and its threshold (bytes only if configured) |
+| `triplebit_recorded_storage_reserve_observed`, `triplebit_recorded_storage_below_reserve` | Whether a configured reserve comparison was observed; below-reserve omitted when unknown |
+| `triplebit_recorded_storage_headroom_bytes`, `triplebit_recorded_storage_shortfall_bytes` | Nonnegative surplus or deficit against the configured reserve; omitted when comparison is unknown |
+| `triplebit_recorded_storage_refusals_total{reason="reserve"|"probe_unavailable"}` | Native typed pre-application recorded-write refusals; replay, fence and mismatch do not count |
 | `triplebit_managed_catalog_enabled`, `triplebit_managed_metadata_observed` | Managed-catalog mode and whether this scrape obtained a successful bounded metadata observation |
 | `triplebit_managed_metadata_throttled` | Managed scrape skipped because another scrape requested a probe less than one second earlier |
 | `triplebit_managed_graphs`, `triplebit_managed_named_graphs`, `triplebit_managed_wal_segments` | Counts from one pinned managed-catalog metadata probe, present only if observed |
+
+Reserve gauges are advisory scrape-time values, not a reservation or a
+promise that the next write fits. The actual native pre-application guard
+remains authoritative. Configured reserve scrapes use no-store.
 
 Managed-catalog scrapes share the same single bounded probe slot as
 `/v1/ready` and selected-graph metadata diagnostics. Only scrape-triggered probes are

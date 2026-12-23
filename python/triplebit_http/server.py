@@ -711,7 +711,7 @@ class Endpoint(HTTPServer):
             memory_predicate = tuple(evidence_iri(p) for p in selected)
             if len(set(memory_predicate)) != len(memory_predicate):
                 raise ValueError("duplicate memory explorer predicates")
-        self.metrics = Metrics()
+        self.metrics = Metrics(self.recorded_min_free_bytes)
         if type(request_header_timeout_ms) is not int or not 100 <= request_header_timeout_ms <= 60000:
             raise ValueError("request header timeout must be in 100..60000 ms")
         self.request_header_timeout_ms = request_header_timeout_ms
@@ -1359,8 +1359,10 @@ class Endpoint(HTTPServer):
                 if not update or receipt_opcode not in (b"R", b"T") or self.recorded_min_free_bytes is None:
                     raise ValueError("unexpected engine reserve response")
                 if header == b"ERR STORAGE_RESERVE 0\n":
+                    self.metrics.recorded_storage_refusal("reserve")
                     raise Problem(507, "storage_reserve", "recorded write refused before application: storage reserve reached",
                                   write_outcome="not_committed")
+                self.metrics.recorded_storage_refusal("probe_unavailable")
                 raise Problem(503, "storage_probe_unavailable", "recorded write refused before application: capacity unavailable",
                               write_outcome="not_committed")
             if header == b"ERR STORAGE_FULL 0\n":
@@ -2372,7 +2374,7 @@ class Handler(BaseHTTPRequestHandler):
             metadata = self.server.metrics_metadata() if self.server.dataset else None
             body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None,
                                               audit.capacity_status() if audit else None, metadata)
-            self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None)
+            self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None or self.server.recorded_min_free_bytes is not None)
             self.wfile.write(body)
         except Problem as err:
             self.problem(err)

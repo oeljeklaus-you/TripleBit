@@ -8469,9 +8469,11 @@ def recorded_storage_reserve_http(binary, directory):
     base = directory / "storage-reserve-http"
     subprocess.run([binary, "dataset-create", base], check=True)
     token = secrets.token_urlsafe(32)
+    operator = secrets.token_urlsafe(32)
     config = directory / "storage-reserve-auth.json"
     config.write_text(json.dumps({"version": 1, "tokens": [
-        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}))
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()},
+        {"role": "operator", "sha256": hashlib.sha256(operator.encode()).hexdigest()}]}))
     config.chmod(0o600)
     profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
                    dataset_bounded_data_writes=True, auth_policy=AuthPolicy.load(config), timeout_ms=5000)
@@ -8485,11 +8487,29 @@ def recorded_storage_reserve_http(binary, directory):
     def files():
         return {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
 
+    prefix = "triplebit_recorded_storage_"
+    def scrape(url, credential=operator):
+        c=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=6)
+        try:
+            c.request("GET","/v1/metrics",headers={"Authorization":"Bearer "+credential})
+            r=c.getresponse(); body=r.read()
+            if credential!=operator:
+                assert r.status==403
+                return {}
+            assert r.status==200
+            assert token.encode() not in body and operator.encode() not in body and str(base).encode() not in body
+            return {name.removeprefix(prefix):int(value) for line in body.decode().splitlines()
+                    if line.startswith(prefix) for name,value in [line.split()]}, r.getheader("Cache-Control")
+        finally:c.close()
+
     old = usage()["version"]
     with serving(binary, base, True, **profile) as url:
         client = Client(url, token=token)
         client.update_recorded_at(payload_a, request_id=key_a, expected_version=old)
         saved = client.write_receipt(key_a)
+        values,_=scrape(url)
+        assert values == {"reserve_configured":0, 'refusals_total{reason="reserve"}':0,
+                          'refusals_total{reason="probe_unavailable"}':0}
     before = files()
     current = usage()["version"]
     high = (1 << 63)-1
@@ -8497,6 +8517,24 @@ def recorded_storage_reserve_http(binary, directory):
     assert info.f_bavail * info.f_frsize < high
     with serving(binary, base, True, **profile, recorded_min_free_bytes=high) as url:
         client = Client(url, token=token)
+        values,cache=scrape(url)
+        assert cache=="no-store" and values["reserve_configured"]==1 and values["reserve_bytes"]==high
+        assert values["reserve_observed"]==1 and values["below_reserve"]==1
+        assert values["headroom_bytes"]==0 and values["shortfall_bytes"]>0
+        assert values['refusals_total{reason="reserve"}']==0
+        scrape(url,token)
+        from types import SimpleNamespace
+        for available in (high-1,high,high+1):
+            sample=SimpleNamespace(f_frsize=1,f_blocks=high+1,f_bavail=available,f_files=0)
+            with patch("triplebit_http.metrics.os.statvfs",return_value=sample):
+                values,_=scrape(url)
+                assert values["below_reserve"]==int(available<high)
+                assert values["headroom_bytes"]==max(0,available-high)
+                assert values["shortfall_bytes"]==max(0,high-available)
+        with patch("triplebit_http.metrics.os.statvfs",side_effect=OSError("not observable")):
+            values,_=scrape(url)
+            assert values["reserve_observed"]==0 and values["reserve_bytes"]==high
+            assert not {"below_reserve","headroom_bytes","shortfall_bytes"} & values.keys()
         client.update_recorded_at(payload_a, request_id=key_a, expected_version=old)
         assert client.write_receipt(key_a) == saved
         expect_error(lambda: client.update_recorded_at(payload_b, request_id=key_a, expected_version=old),
@@ -8512,6 +8550,9 @@ def recorded_storage_reserve_http(binary, directory):
             else:
                 raise AssertionError("reserve did not refuse fresh recorded write")
         assert client.write_receipt(key_b) is None and client.query("ASK { <urn:a> <urn:p> <urn:b> }") is True
+        values,_=scrape(url)
+        assert values['refusals_total{reason="reserve"}']==2
+        assert values['refusals_total{reason="probe_unavailable"}']==0
         assert files() == before
         # Proof-sensitive SDK classification for both dedicated refusals.
         for status, code in ((507, "storage_reserve"), (503, "storage_probe_unavailable")):

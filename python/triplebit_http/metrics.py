@@ -38,8 +38,10 @@ class _Histogram:
 
 
 class Metrics:
-    def __init__(self):
+    def __init__(self, recorded_min_free_bytes=None):
         self._lock = Lock()
+        self.recorded_min_free_bytes = recorded_min_free_bytes
+        self.recorded_storage_refusals = Counter()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
         self.child_peak = 0
@@ -124,6 +126,13 @@ class Metrics:
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
 
+    def recorded_storage_refusal(self, reason):
+        # Count only typed, pre-application native recorded-write refusals.
+        if reason not in ("reserve", "probe_unavailable"):
+            raise ValueError("unknown recorded storage refusal")
+        with self._lock:
+            self.recorded_storage_refusals[reason] += 1
+
     @staticmethod
     def storage_capacity(snapshot):
         # Free blocks available to this service account, not root-reserved
@@ -178,6 +187,20 @@ class Metrics:
         metrics.append(("storage_capacity_observed", "gauge", int(storage is not None)))
         if storage is not None:
             metrics.extend(("storage_" + name, "gauge", value) for name, value in storage.items())
+        reserve = self.recorded_min_free_bytes
+        metrics.append(("recorded_storage_reserve_configured", "gauge", int(reserve is not None)))
+        if reserve is not None:
+            metrics.extend([
+                ("recorded_storage_reserve_bytes", "gauge", reserve),
+                ("recorded_storage_reserve_observed", "gauge", int(storage is not None)),
+            ])
+            if storage is not None:
+                available = storage["available_bytes"]
+                metrics.extend([
+                    ("recorded_storage_below_reserve", "gauge", int(available < reserve)),
+                    ("recorded_storage_headroom_bytes", "gauge", max(0, available - reserve)),
+                    ("recorded_storage_shortfall_bytes", "gauge", max(0, reserve - available)),
+                ])
         metrics.append(("managed_catalog_enabled", "gauge", int(managed_metadata is not None)))
         if managed_metadata is not None:
             observed = managed_metadata["status"] == "ready"
@@ -206,6 +229,10 @@ class Metrics:
         lines = []
         for name, kind, value in metrics:
             lines.extend([f"# TYPE triplebit_{name} {kind}", f"triplebit_{name} {value}"])
+        prefix = "triplebit_recorded_storage_refusals_total"
+        lines.append(f"# TYPE {prefix} counter")
+        lines.extend(f'{prefix}{{reason="{reason}"}} {self.recorded_storage_refusals[reason]}'
+                     for reason in ("reserve", "probe_unavailable"))
         prefix = "triplebit_request_duration_seconds"
         lines.append(f"# TYPE {prefix} histogram")
         lines.extend(self.request_duration.samples(prefix))
