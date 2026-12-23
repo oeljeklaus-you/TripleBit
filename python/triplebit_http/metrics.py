@@ -57,6 +57,7 @@ class Metrics:
         self.wal_maintenance_enabled = False
         self.wal_maintenance_runs = Counter()
         self.wal_maintenance_graphs = 0
+        self.wal_maintenance_budget_skipped = 0
         self.wal_maintenance_sequence = 0
         self.wal_maintenance_started_at = None
         self.wal_maintenance_duration = _Histogram()
@@ -115,16 +116,17 @@ class Metrics:
             self.wal_maintenance_sequence += 1
             self.wal_maintenance_started_at = time.monotonic()
 
-    def wal_maintenance_result(self, result, graphs=0):
+    def wal_maintenance_result(self, result, graphs=0, budget_skipped=0):
         with self._lock:
             if self.wal_maintenance_started_at is None:
                 raise RuntimeError("WAL maintenance has no active attempt")
-            if result not in ("compacted", "skipped", "deferred", "failed", "timeout"):
+            if result not in ("compacted", "skipped", "deferred", "failed", "timeout", "budget_blocked"):
                 raise ValueError("unknown WAL maintenance result")
             self.wal_maintenance_duration.observe(time.monotonic() - self.wal_maintenance_started_at)
             self.wal_maintenance_started_at = None
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
+            self.wal_maintenance_budget_skipped += budget_skipped
 
     def recorded_storage_refusal(self, reason):
         # Count only typed, pre-application native recorded-write refusals.
@@ -272,9 +274,11 @@ class Metrics:
                       f"{wal}_active {int(self.wal_maintenance_started_at is not None)}",
                       f"# TYPE {wal}_runs_total counter",
                       *[f'{wal}_runs_total{{result="{outcome}"}} {self.wal_maintenance_runs[outcome]}'
-                        for outcome in ("compacted", "skipped", "deferred", "failed", "timeout")],
+                        for outcome in ("compacted", "skipped", "deferred", "failed", "timeout", "budget_blocked")],
                       f"# TYPE {wal}_graphs_compacted_total counter",
-                      f"{wal}_graphs_compacted_total {self.wal_maintenance_graphs}"])
+                      f"{wal}_graphs_compacted_total {self.wal_maintenance_graphs}",
+                      f"# TYPE {wal}_graphs_budget_skipped_total counter",
+                      f"{wal}_graphs_budget_skipped_total {self.wal_maintenance_budget_skipped}"])
         prefix = f"{wal}_duration_seconds"
         lines.append(f"# TYPE {prefix} histogram")
         lines.extend(self.wal_maintenance_duration.samples(prefix))

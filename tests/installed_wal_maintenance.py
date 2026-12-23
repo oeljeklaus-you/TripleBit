@@ -37,7 +37,7 @@ def rdf(binary, db):
 
 WAL = "triplebit_managed_wal_maintenance"
 WORKER = "triplebit_protocol_worker"
-OUTCOMES = ("compacted", "skipped", "deferred", "failed", "timeout")
+OUTCOMES = ("compacted", "skipped", "deferred", "failed", "timeout", "budget_blocked")
 
 
 def parse_metrics(body):
@@ -115,14 +115,15 @@ def deterministic_metrics(root):
         w = m.protocol_worker_start()
         clock[0] += 0.25
         m.protocol_worker_stats(True, w[0], w)
-        for result in ("failed", "timeout"):
+        for result in ("failed", "timeout", "budget_blocked"):
             m.wal_maintenance_begin()
             clock[0] += 1
-            m.wal_maintenance_result(result)
+            m.wal_maintenance_result(result, budget_skipped=2 if result=="budget_blocked" else 0)
         v = snapshot()
-        assert v[WAL + "_active"] == 0 and v[WAL + "_duration_seconds_count"] == 5
-        assert math.isclose(v[WAL + "_duration_seconds_sum"], 3.125)
+        assert v[WAL + "_active"] == 0 and v[WAL + "_duration_seconds_count"] == 6
+        assert math.isclose(v[WAL + "_duration_seconds_sum"], 4.125)
         assert v[WAL + "_graphs_compacted_total"] == 2
+        assert v[WAL + "_graphs_budget_skipped_total"] == 2
         assert all(v[f'{WAL}_runs_total{{result="{result}"}}'] == 1 for result in OUTCOMES)
         assert [v[f'{WORKER}_wal_overlap_duration_seconds_count'
                   f'{{operation="{op}",maintenance_overlap="{overlap}"}}']
@@ -165,12 +166,13 @@ def wait_metric(port, result, count=1):
 
 
 @contextmanager
-def server(binary, db, automatic, retry=None, graph_cap=None):
+def server(binary, db, automatic, retry=None, graph_cap=None, budget_skip=False):
     flags={"dataset_auto_wal_compact_segments":4,
            "dataset_auto_wal_compact_interval_ms":1000,
            "dataset_auto_wal_compact_timeout_ms":5000} if automatic else {}
     if retry is not None: flags["dataset_auto_wal_publication_retry_ms"]=retry
     if graph_cap is not None: flags["dataset_auto_wal_max_graphs_per_pass"]=graph_cap
+    if budget_skip: flags["dataset_auto_wal_allow_budget_skip"]=True
     with Endpoint(binary,db,updates=True,dataset=True,dataset_disk_reads=True,
                   dataset_coordinate_writes=True,dataset_bounded_data_writes=True,**flags) as endpoint:
         thread=threading.Thread(target=endpoint.serve_forever,kwargs={"poll_interval":.02})
@@ -281,11 +283,77 @@ def capped_graph_passes(binary, root):
     print("Capped WAL maintenance selects deepest chains, preserves deterministic ties, drains 35 graphs across passes, and keeps exact RDF.")
 
 
+def budget_skip_passes(binary, root):
+    db=root/"budget-skip"
+    cli(binary,"dataset-create",db)
+    big,medium,other,small=("urn:budget:big","urn:budget:medium","urn:budget:other","urn:budget:small")
+    names=(big,medium,other,small)
+    cli(binary,"dataset-update",db,"-",data=("; ".join(f"CREATE GRAPH <{g}>" for g in names)).encode())
+    cli(binary,"dataset-checkpoint",db)
+    for graph,segments,rows,size in ((big,4,300,1024),(medium,3,200,1024),(other,2,250,1024),(small,2,1,20)):
+        for epoch in range(segments):
+            triples=" ".join(f'<urn:budget:s:{epoch}:{i}> <urn:p> "{("x"*size)}" .' for i in range(rows))
+            cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <{graph}> {{ {triples} }} }}".encode())
+    original=rdf(binary,db)
+    command=[binary,"dataset-checkpoint",db,"--wal-only","--yield-to-writes","--timeout-ms","20000",
+             "--min-wal-segments","2","--max-graphs-per-pass","4"]
+    def files():
+        return {p.name:p.read_bytes() for p in db.iterdir() if p.is_file()}
+    before=files()
+    strict=subprocess.run(command,capture_output=True,timeout=30)
+    assert strict.returncode!=0 and b"exceeds 1 MiB" in strict.stderr and files()==before
+    plan=json.loads(cli(binary,"dataset-checkpoint",db,"--wal-only","--dry-run"))
+    opt=[*command,"--allow-budget-skip","--with-receipt"]
+    first=json.loads(cli(binary,*opt[1:],"--expect-version",plan["version"]))
+    assert first["status"]=="compacted" and first["compacted_graphs"]==2 and first["budget_skipped_graphs"]==2
+    assert first["previous_version"]==plan["version"]
+    assert [wal(binary,db,g) for g in names]==[4,1,2,1]
+    assert rdf(binary,db)==original
+    second=json.loads(cli(binary,*opt[1:],"--expect-version",first["committed_version"]))
+    assert second["status"]=="compacted" and second["compacted_graphs"]==1 and second["budget_skipped_graphs"]==1
+    assert [wal(binary,db,g) for g in names]==[4,1,1,1] and rdf(binary,db)==original
+    before=files()
+    blocked=json.loads(cli(binary,*opt[1:],"--expect-version",second["committed_version"]))
+    assert blocked["status"]=="budget_blocked" and blocked["compacted_graphs"]==0 and blocked["budget_skipped_graphs"]==1
+    assert blocked["previous_version"] is None and blocked["committed_version"] is None and files()==before
+    # Refill two cooler graphs so the installed controller demonstrates
+    # partial progress even though the deepest graph remains oversized.
+    for epoch in range(7,10):
+        for g in (small,other):
+            cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <{g}> {{ <urn:more:{epoch}> <urn:p> <urn:o> }} }}".encode())
+    expected=rdf(binary,db)
+    with server(binary,db,True,retry=100,graph_cap=4,budget_skip=True) as port:
+        first_metrics=wait_metric(port,"compacted")
+        assert first_metrics[WAL+"_graphs_budget_skipped_total"]>=1
+        blocked_metrics=wait_metric(port,"budget_blocked")
+        assert blocked_metrics[WAL+"_graphs_compacted_total"]==2
+        assert blocked_metrics[WAL+"_graphs_budget_skipped_total"]>=2
+        assert blocked_metrics[WAL+'_runs_total{result="failed"}']==0
+    assert wal(binary,db,big)==4 and wal(binary,db,small)==wal(binary,db,other)==1
+    assert rdf(binary,db)==expected and cli(binary,"dataset-verify",db)==b"verified\t5 graphs\n"
+    # Do not skip other errors. A corrupted selected WAL remains a failure.
+    bad=root/"budget-skip-corrupt"
+    cli(binary,"dataset-create",bad)
+    for epoch in range(2):
+        cli(binary,"dataset-update",bad,"-",data=f"INSERT DATA {{ <urn:bad:{epoch}> <urn:p> <urn:o> }}".encode())
+    cli(binary,"dataset-vacuum",bad)
+    segment=next(bad.glob("delta-*.txn"))
+    saved=segment.read_bytes(); segment.write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+    head=(bad/"HEAD").read_bytes()
+    result=subprocess.run([binary,"dataset-checkpoint",bad,"--wal-only","--yield-to-writes","--timeout-ms","10000",
+                           "--max-graphs-per-pass","2","--allow-budget-skip"],capture_output=True,timeout=20)
+    assert result.returncode!=0 and (bad/"HEAD").read_bytes()==head
+    segment.write_bytes(saved)
+    assert cli(binary,"dataset-verify",bad)==b"verified\t1 graphs\n"
+    print("Net-byte budget skip permits exact smaller-chain progress; aggregate exhaustion and individually oversized graph reported, no-op preserves catalog.")
+
+
 def run(binary, root):
     assert Path(wheel_module).is_relative_to(sys.prefix)
     deterministic_metrics(root)
     publication_retry(binary,root)
     capped_graph_passes(binary,root)
+    budget_skip_passes(binary,root)
     db=root/"live"
     cli(binary,"dataset-create",db)
     cli(binary,"dataset-update",db,"-",data=f"CREATE GRAPH <{HOT}>; CREATE GRAPH <{COLD}>".encode())

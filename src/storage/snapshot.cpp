@@ -2100,6 +2100,11 @@ void Snapshot::verify_base_checksum(const Graph& graph) {
     }
 }
 
+class WalNetBudgetExceeded : public std::runtime_error {
+public:
+    WalNetBudgetExceeded() : std::runtime_error("managed WAL compaction output exceeds 1 MiB; run a full checkpoint") {}
+};
+
 std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint64_t& bytes_left,
                                                   std::stop_token stop) {
     check_read_stop(stop);
@@ -2119,7 +2124,7 @@ std::vector<JournalBatch> Snapshot::stage_net_wal(const Graph& graph, std::uint6
 
     const auto append = [&](const char* data, std::size_t count) {
         if (count > bytes_left)
-            throw std::runtime_error("managed WAL compaction output exceeds 1 MiB; run a full checkpoint");
+            throw WalNetBudgetExceeded();
         bytes_left -= count;
         spool->write(data, count);
     };
@@ -6374,6 +6379,17 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
     const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
     bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
     std::stop_token stop, std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass) {
+    return compact_wal_with_receipt(directory, minimum_segments, graph_workspace, yield_to_writes,
+                                    expected_version, graph, stop, publication_retry, max_graphs_per_pass, nullptr);
+}
+std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    std::stop_token stop, std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass,
+    std::size_t* budget_skipped_graphs) {
+    if (budget_skipped_graphs && !max_graphs_per_pass)
+        throw std::invalid_argument("budget skipping requires a capped WAL maintenance pass");
+    if (budget_skipped_graphs) *budget_skipped_graphs = 0;
     if (max_graphs_per_pass && (!yield_to_writes || graph || *max_graphs_per_pass < 1 ||
         *max_graphs_per_pass > max_wal_compaction_graphs))
         throw std::invalid_argument("graph cap requires unscoped yielding WAL compaction and 1..32 graphs");
@@ -6386,7 +6402,7 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
     const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
     WalCompactionReceipt receipt;
     const auto count = compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
-        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop, publication_retry, max_graphs_per_pass);
+        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop, publication_retry, max_graphs_per_pass, budget_skipped_graphs);
     if (!count) return std::nullopt;
     receipt.compacted_graphs = *count;
     return receipt;
@@ -6395,7 +6411,8 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
     std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt, std::stop_token stop,
-    std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass) {
+    std::chrono::milliseconds publication_retry, std::optional<std::size_t> max_graphs_per_pass,
+    std::size_t* budget_skipped_graphs) {
     detail::check_read_stop(stop);
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
@@ -6426,7 +6443,17 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
         const auto base = detail::dataset_base(root, entry);
         const auto journal = detail::dataset_journal(root, entry, graph_workspace, stop);
         const auto graph = detail::Snapshot::open_disk(base, graph_workspace, journal, stop);
-        staged.push_back({name, detail::Snapshot::stage_net_wal(graph, bytes_left, stop)});
+        auto remaining = bytes_left;
+        try {
+            auto batches = detail::Snapshot::stage_net_wal(graph, remaining, stop);
+            staged.push_back({name, std::move(batches)});
+            bytes_left = remaining;
+        } catch (const detail::WalNetBudgetExceeded&) {
+            if (!budget_skipped_graphs) throw;
+            // The failed graph's temporary spool is discarded. Its quota
+            // consumption is not charged and its published chain stays intact.
+            ++*budget_skipped_graphs;
+        }
     };
     if (max_graphs_per_pass) {
         // Bound selection memory by the cap, even for very large catalogs.

@@ -1498,6 +1498,18 @@ canonical graph-name tie-breaking. Each pass preserves the usual aggregate
 WAL byte cap and all unselected graphs. Without the option, exceeding the
 32-graph limit still refuses the whole pass; a capped pass is not an
 assertion that every eligible graph has been compacted.
+Optional `--dataset-auto-wal-allow-budget-skip` requires the graph cap
+(native `--allow-budget-skip`). A selected chain that exhausts the remaining
+1 MiB net WAL output budget is left unchanged; only its tentative quota use
+is discarded. Later selected chains may fit. Other errors still refuse the
+pass. A receipt adds `budget_skipped_graphs`; when no chain fits, status is
+`budget_blocked` and HEAD is unchanged. Otherwise a successful partial
+pass reports both compacted and skipped counts. The controller reports
+`triplebit_managed_wal_maintenance_graphs_budget_skipped_total` and the
+`budget_blocked` outcome separately from contention. Counts describe
+attempts, not unique graphs. A persistently oversized graph still requires
+operator review; this does not silently run a full checkpoint or guarantee
+fair progress outside the selected graph window.
 Failure or timeout is recorded and the next
 pass uses the normal interval, never a catch-up burst. A timeout can have an
 unknown publication outcome; the idempotent next pass checks the current

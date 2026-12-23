@@ -79,7 +79,7 @@ void usage(std::ostream& out) {
         << "    For graph-scoped scripts only: --graph-memory-mib <N> (per edited graph)\n"
         << "  triplebit dataset-checkpoint <dataset-dir> [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--memory-mib <N>] [--progress] [--timing] [--no-locked-rebuild|--yield-to-writes] [--expect-version <token>] [--timeout-ms <N>]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
-        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>] [--publication-retry-ms <N>] [--max-graphs-per-pass <N>]\n"
+        << "  triplebit dataset-checkpoint <dataset-dir> --wal-only [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>] [--publication-retry-ms <N>] [--max-graphs-per-pass <N>] [--allow-budget-skip]\n"
         << "  triplebit dataset-checkpoint <dataset-dir> --wal-only --dry-run [--graph DEFAULT|'<iri>'] [--min-wal-segments <N>] [--expect-version <token>]\n"
         << "  triplebit dataset-vacuum <dataset-dir> [--progress] [--verify-before-exclusive] [--expect-version <token>] [--dry-run] [--reclaim-cold]\n"
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
@@ -3343,6 +3343,8 @@ int main(int argc, char** argv) {
             std::chrono::milliseconds timeout{}, publication_retry{};
             std::optional<std::string_view> expected, graph;
             std::optional<std::size_t> minimum_segments, max_graphs_per_pass;
+            bool allow_budget_skip = false;
+            std::size_t budget_skipped_graphs = 0;
             for (int i = 4; i < argc; ++i) {
                 const std::string_view option = argv[i];
                 if (option == "--yield-to-writes" && !yield) yield = true;
@@ -3356,6 +3358,7 @@ int main(int argc, char** argv) {
                 else if (option == "--max-graphs-per-pass" && !max_graphs_per_pass && i + 1 < argc)
                     max_graphs_per_pass = number_option(argv[++i], triplebit::DatasetStore::max_wal_compaction_graphs,
                         "expected --max-graphs-per-pass in 1..32");
+                else if (option == "--allow-budget-skip" && !allow_budget_skip) allow_budget_skip = true;
                 else if (option == "--graph" && !graph && i + 1 < argc) {
                     const std::string_view name(argv[++i]);
                     if (name == "DEFAULT") graph = std::string_view{};
@@ -3371,10 +3374,10 @@ int main(int argc, char** argv) {
                                                   "expected a positive --memory-mib value");
                 } else if (option == "--expect-version" && !expected && i + 1 < argc && *argv[i + 1] &&
                            !std::string_view(argv[i + 1]).starts_with("--")) expected = argv[++i];
-                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>] [--publication-retry-ms <N>] [--max-graphs-per-pass <N>] without duplicates");
+                else throw std::invalid_argument("expected --wal-only [--graph DEFAULT|<iri>] [--min-wal-segments <N>] [--dry-run|--yield-to-writes] [--memory-mib <N>] [--expect-version <token>] [--with-receipt] [--timeout-ms <N>] [--publication-retry-ms <N>] [--max-graphs-per-pass <N>] [--allow-budget-skip] without duplicates");
             }
             if (preview) {
-                if (yield || memory || with_receipt || timeout.count() || publication_retry.count() || max_graphs_per_pass)
+                if (yield || memory || with_receipt || timeout.count() || publication_retry.count() || max_graphs_per_pass || allow_budget_skip)
                     throw std::invalid_argument("WAL-only --dry-run does not accept execution options");
                 print_checkpoint_plan(triplebit::DatasetStore::checkpoint_plan(
                     argv[2], minimum_segments.value_or(2), expected, graph), true);
@@ -3384,13 +3387,16 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument("publication retry requires --yield-to-writes and --timeout-ms");
             if (max_graphs_per_pass && (!yield || !timeout.count() || graph))
                 throw std::invalid_argument("graph cap requires unscoped --yield-to-writes and --timeout-ms");
+            if (allow_budget_skip && !max_graphs_per_pass)
+                throw std::invalid_argument("budget skip requires --max-graphs-per-pass");
             if (!memory) memory = 64 * 1024 * 1024;
             std::optional<std::size_t> count;
             std::optional<triplebit::DatasetStore::WalCompactionReceipt> receipt;
             if (with_receipt || timeout.count()) {
                 with_deadline(timeout, [&](std::stop_token stop) {
                     receipt = triplebit::DatasetStore::compact_wal_with_receipt(
-                        argv[2], minimum_segments.value_or(2), memory, yield, expected, graph, stop, publication_retry, max_graphs_per_pass);
+                        argv[2], minimum_segments.value_or(2), memory, yield, expected, graph, stop, publication_retry, max_graphs_per_pass,
+                        allow_budget_skip ? &budget_skipped_graphs : nullptr);
                 }, "WAL compaction timed out before publication");
                 if (receipt) count = receipt->compacted_graphs;
             } else if (minimum_segments) count = triplebit::DatasetStore::compact_wal_min_segments(
@@ -3405,7 +3411,7 @@ int main(int argc, char** argv) {
             }
             if (with_receipt && receipt) {
                 std::ostringstream out;
-                out << "{\"status\":\"" << (*count ? "compacted" : "no_op") << "\",\"captured_version\":";
+                out << "{\"status\":\"" << (*count ? "compacted" : budget_skipped_graphs ? "budget_blocked" : "no_op") << "\",\"captured_version\":";
                 json_string(out, receipt->captured_version);
                 out << ",\"previous_version\":";
                 if (receipt->previous_version) json_string(out, *receipt->previous_version);
@@ -3414,10 +3420,14 @@ int main(int argc, char** argv) {
                 if (receipt->committed_version) json_string(out, *receipt->committed_version);
                 else out << "null";
                 out << ",\"compacted_graphs\":" << *count
-                    << ",\"preserved_tail_segments\":" << receipt->preserved_tail_segments << "}\n";
+                    << ",\"preserved_tail_segments\":" << receipt->preserved_tail_segments;
+                if (allow_budget_skip) out << ",\"budget_skipped_graphs\":" << budget_skipped_graphs;
+                out << "}\n";
                 std::cout << out.str();
             } else {
-                std::cout << "compacted WAL\t" << *count << " graphs\n";
+                std::cout << "compacted WAL\t" << *count << " graphs";
+                if (allow_budget_skip) std::cout << "\t" << budget_skipped_graphs << " budget-skipped";
+                std::cout << "\n";
             }
         } else if (command == "dataset-checkpoint" && argc >= 3) {
             const auto options = query_options(argc, argv, 3, false, false, false, MaintenanceDetail::DatasetCheckpoint);

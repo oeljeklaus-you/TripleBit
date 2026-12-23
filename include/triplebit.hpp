@@ -1280,6 +1280,13 @@ public:
         bool yield_to_writes, std::optional<std::string_view> expected_version,
         std::optional<std::string_view> graph, std::stop_token stop, std::chrono::milliseconds publication_retry,
         std::optional<std::size_t> max_graphs_per_pass);
+    // If supplied, report selected graphs skipped solely for exhausted net-WAL byte budget.
+    // No other staging failure is skippable; default all-or-nothing semantics are unchanged.
+    static std::optional<WalCompactionReceipt> compact_wal_with_receipt(
+        const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+        bool yield_to_writes, std::optional<std::string_view> expected_version,
+        std::optional<std::string_view> graph, std::stop_token stop, std::chrono::milliseconds publication_retry,
+        std::optional<std::size_t> max_graphs_per_pass, std::size_t* budget_skipped_graphs);
     static Transaction begin(const std::filesystem::path& directory);
     // Normal SPARQL transaction with a local catalog precondition at begin
     // and under the publication lock, including a no-op commit.
@@ -1328,7 +1335,8 @@ private:
                                                        WalCompactionReceipt* receipt = nullptr,
                                                        std::stop_token stop = {},
                                                        std::chrono::milliseconds publication_retry = {},
-                                                       std::optional<std::size_t> max_graphs_per_pass = {});
+                                                       std::optional<std::size_t> max_graphs_per_pass = {},
+                                                       std::size_t* budget_skipped_graphs = nullptr);
     static RecordedWrite update_recorded_impl(
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,

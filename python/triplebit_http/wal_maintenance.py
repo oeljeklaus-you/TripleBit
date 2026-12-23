@@ -4,7 +4,9 @@ import re
 import subprocess
 
 
-def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updates, coordinated, graph_scoped, resident=False, publication_retry_ms=None, max_graphs_per_pass=None):
+def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updates, coordinated, graph_scoped, resident=False, publication_retry_ms=None, max_graphs_per_pass=None, allow_budget_skip=False):
+    if type(allow_budget_skip) is not bool or (allow_budget_skip and max_graphs_per_pass is None):
+        raise ValueError("automatic WAL budget skip requires a graph cap")
     if minimum is None:
         if interval_ms is not None or timeout_ms is not None or publication_retry_ms is not None or max_graphs_per_pass is not None:
             raise ValueError("automatic WAL maintenance timing requires a segment threshold")
@@ -25,7 +27,7 @@ def validate_wal_maintenance(minimum, interval_ms, timeout_ms, *, dataset, updat
         raise ValueError("automatic WAL publication retry must be in 1..1000 ms")
     if max_graphs_per_pass is not None and (type(max_graphs_per_pass) is not int or not 1 <= max_graphs_per_pass <= 32):
         raise ValueError("automatic WAL graph cap must be in 1..32")
-    return minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass
+    return minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass, allow_budget_skip
 
 
 class WalMaintenance:
@@ -35,7 +37,7 @@ class WalMaintenance:
     """
 
     def __init__(self, binary, snapshot, memory_mib, config, metrics):
-        minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass = config
+        minimum, interval_ms, timeout_ms, publication_retry_ms, max_graphs_per_pass, allow_budget_skip = config
         self.command = [str(binary), "dataset-checkpoint", str(snapshot), "--wal-only",
                         "--min-wal-segments", str(minimum), "--yield-to-writes",
                         "--memory-mib", str(memory_mib), "--timeout-ms", str(timeout_ms)]
@@ -43,6 +45,10 @@ class WalMaintenance:
             self.command.extend(("--publication-retry-ms", str(publication_retry_ms)))
         if max_graphs_per_pass is not None:
             self.command.extend(("--max-graphs-per-pass", str(max_graphs_per_pass)))
+        if allow_budget_skip:
+            self.command.append("--allow-budget-skip")
+        self.allow_budget_skip = allow_budget_skip
+        self.max_graphs_per_pass = max_graphs_per_pass
         try:
             help_result = subprocess.run([str(binary), "--help"], stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
@@ -50,6 +56,7 @@ class WalMaintenance:
                             and b"--yield-to-writes" in line and b"--timeout-ms" in line
                             and (publication_retry_ms is None or b"--publication-retry-ms" in line)
                             and (max_graphs_per_pass is None or b"--max-graphs-per-pass" in line)
+                            and (not allow_budget_skip or b"--allow-budget-skip" in line)
                             for line in help_result.stdout.splitlines())
         except (OSError, subprocess.TimeoutExpired):
             raise ValueError("cannot verify automatic WAL maintenance support in native CLI") from None
@@ -77,7 +84,7 @@ class WalMaintenance:
     def _run(self):
         while not self._stop.wait(self.interval):
             self.metrics.wal_maintenance_begin()
-            outcome, count = "failed", 0
+            outcome, count, skipped = "failed", 0, 0
             try:
                 result = subprocess.run(self.command, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -85,10 +92,15 @@ class WalMaintenance:
                 if result.returncode == 75:
                     outcome = "deferred"
                 elif result.returncode == 0:
-                    match = re.fullmatch(rb"compacted WAL\t([0-9]+) graphs\n", result.stdout)
+                    pattern = (rb"compacted WAL\t([0-9]{1,2}) graphs\t([0-9]{1,2}) budget-skipped\n"
+                               if self.allow_budget_skip else rb"compacted WAL\t([0-9]{1,2}) graphs\n")
+                    match = re.fullmatch(pattern, result.stdout)
                     if match is not None:
-                        count = int(match.group(1))
-                        outcome = "compacted" if count else "skipped"
+                        candidate_count = int(match.group(1))
+                        candidate_skipped = int(match.group(2)) if self.allow_budget_skip else 0
+                        if candidate_count + candidate_skipped <= (self.max_graphs_per_pass or 32):
+                            count, skipped = candidate_count, candidate_skipped
+                            outcome = "compacted" if count else "budget_blocked" if skipped else "skipped"
             except subprocess.TimeoutExpired:
                 outcome = "timeout"
             except (OSError, ValueError):
@@ -96,4 +108,4 @@ class WalMaintenance:
             finally:
                 # Include refusal, timeout and subprocess failure as completed
                 # observations; a scrape never sees an outcome without timing.
-                self.metrics.wal_maintenance_result(outcome, count)
+                self.metrics.wal_maintenance_result(outcome, count, skipped)
