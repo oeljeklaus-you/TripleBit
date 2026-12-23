@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import sleep
 from urllib.parse import urlsplit
 
 # CI uses -I so that the product imports are from the isolated wheel.
@@ -46,6 +47,43 @@ def service(launcher, binary, dataset, auth, bounded, *, extra_flags=()):
                     except subprocess.TimeoutExpired:
                         os.killpg(child.pid, signal.SIGKILL)
                         child.wait(timeout=10)
+
+
+def read_receipt_with_busy_retry(call, pause=sleep, note=None):
+    """Retry only explicit, pre-dispatch busy GET replies, never writes."""
+    for attempt in range(4):
+        status, body = call()
+        if (status != 503 or not isinstance(body, dict) or
+                body.get("code") != "busy" or attempt == 3):
+            return status, body
+        if note is not None:
+            note(attempt + 1)
+        # Both service busy paths advertise Retry-After: 1.
+        pause(1)
+
+
+def verify_receipt_retry_policy():
+    busy = (503, {"code": "busy", "message": "service queue is full"})
+    committed = (200, {"status": "committed"})
+    failures = ((404, {"code": "write_receipt_not_observed"}),
+                (503, {"code": "engine_unavailable"}), (500, {"code": "engine_error"}))
+    def replay(responses):
+        replies=iter(responses)
+        waits=[]
+        result=read_receipt_with_busy_retry(lambda: next(replies), waits.append)
+        return result, waits
+    assert replay((busy,busy,committed)) == (committed,[1,1])
+    assert replay((busy,)*4) == (busy,[1,1,1])
+    for failure in failures:
+        assert replay((failure,)) == (failure,[])
+        assert replay((busy,failure)) == (failure,[1])
+    def broken():
+        raise ConnectionError("transport lost")
+    try:
+        read_receipt_with_busy_retry(broken)
+        raise AssertionError("transport loss was swallowed")
+    except ConnectionError:
+        pass
 
 
 def rehearse(binary, launcher, root, items, bounded):
@@ -100,13 +138,19 @@ def rehearse(binary, launcher, root, items, bounded):
         proof = exact_quads(binary, dataset, points + edits(8, batch) + [ledger_entry(i) for i in range(1, batch + 1)])
         with service(launcher, binary, dataset, auth, bounded) as (_, port):
             for rid in receipts:
-                status, receipt = call(port, "GET", f"{route}/{rid}")
+                status, receipt = read_receipt_with_busy_retry(
+                    lambda: call(port, "GET", f"{route}/{rid}"),
+                    note=lambda attempt: print(
+                        f"Receipt GET {rid} returned busy before dispatch; retry {attempt}", file=sys.stderr, flush=True))
                 assert status == 200, (rid, status, receipt)
                 assert (receipt["status"], receipt["inserted"], receipt["deleted"]) == ("committed", 9, 8), receipt
             assert call(port, "POST", "/v1/sparql", payload, key) == (204, None)
             status, error = call(port, "POST", "/v1/sparql", payload + b" ", key)
             assert status == 409 and error["code"] == "write_request_mismatch", error
-            status, usage = call(port, "GET", route)
+            status, usage = read_receipt_with_busy_retry(
+                lambda: call(port, "GET", route),
+                note=lambda attempt: print(
+                    f"Receipt usage GET returned busy before dispatch; retry {attempt}", file=sys.stderr, flush=True))
             assert status == 200 and usage["used"] == batch and usage["version"] == version, usage
         assert inventory(binary, dataset) == version
         print(json.dumps({"crash_round": round_id, "acknowledged_batches": batch, "version": version, **proof}), flush=True)
@@ -119,6 +163,7 @@ if __name__ == "__main__":
     parser.add_argument("items", type=int)
     parser.add_argument("--bounded", action="store_true", help="also enable bounded DATA writes")
     args = parser.parse_args()
+    verify_receipt_retry_policy()
     if not 64 <= args.items <= 500000:
         parser.error("items must be 64..500000")
     with TemporaryDirectory(prefix="triplebit-installed-crash-") as directory:
