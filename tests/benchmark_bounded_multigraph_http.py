@@ -60,8 +60,10 @@ def run(a):
           clause("INSERT",[(graph,points[g]+edits(g,a.batch,0)) for g,graph in enumerate(GRAPHS)])).encode())
         cli(baseline,"dataset-checkpoint",seed,"--memory-mib","64")
         initial=exact(baseline,seed,sorted(line for g,graph in enumerate(GRAPHS) for line in bytes_for(graph,points[g]+edits(g,a.batch,0))))
+        if a.receipt_limit != 1024:
+            cli(baseline,"dataset-write-receipt-limit",seed,str(a.receipt_limit))
         initial_version=json.loads(cli(baseline,"dataset-write-receipts",seed))
-        assert initial_version["used"]==0 and initial_version["limit"]==1024
+        assert initial_version["used"]==0 and initial_version["limit"]==a.receipt_limit
         files=manifest(seed)
         order=("candidate",) if a.candidate_only else ("baseline","candidate","candidate","baseline")
         for arm,label in enumerate(order):
@@ -124,7 +126,8 @@ def run(a):
                 def maintenance():
                     barrier.wait()
                     events=[]
-                    for frac in (1/3,2/3):
+                    for number in range(1,a.maintenance_passes+1):
+                        frac=number/(a.maintenance_passes+1)
                         due=start+int(a.writes*a.write_interval*NS*frac)-NS//5
                         if due>perf_counter_ns():sleep((due-perf_counter_ns())/NS)
                         before=metric_sample(port,tokens["operator"])
@@ -184,8 +187,14 @@ def run(a):
             assert exact(binary,db,expected)==digest and manifest(seed)==files
             read_flat=[x for stream in readers for x in stream]
             def stats(events):
-                return {**{status:sum(x["status"]==status for x in events) for status in ("ok","missed","busy","conflict","transport_loss")}, "latency":measure_ms([x["due_latency_ns"] for x in events if x["status"]=="ok"]),"service":measure_ms([x["service_ns"] for x in events if x["status"]=="ok"])}
-            print(json.dumps({"arm":arm,"mode":label,"binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"items_per_graph":a.items,"writes_offered":a.writes,"write_interval_s":a.write_interval,"read_rate_per_client":a.read_rate,"reads_offered":len(read_flat),"initial_rdf_sha256":initial,"final_rdf_sha256":digest,"write_stats":stats(write_events),"read_stats":stats(read_flat),"maintenance":maintenance_events,"final_metrics":final_metrics,"final_catalog_bytes":catalog_bytes(db),"receipt_usage":usage,"write_events":write_events,"read_events":readers}),flush=True)
+                ok=[x for x in events if x["status"]=="ok"]
+                result={status:sum(x["status"]==status for x in events) for status in ("ok","missed","busy","conflict","transport_loss")}
+                assert sum(result.values())==len(events)
+                # The extended window must not report a P99 from fewer than
+                # 1,000 confirmed samples, or miscount rejected/missed slots.
+                strict=a.writes>512
+                return {**result,"latency":measure_ms([x["due_latency_ns"] for x in ok],fixed=strict),"service":measure_ms([x["service_ns"] for x in ok],fixed=strict)}
+            print(json.dumps({"arm":arm,"mode":label,"binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"items_per_graph":a.items,"writes_offered":a.writes,"receipt_limit":a.receipt_limit,"maintenance_passes":a.maintenance_passes,"write_interval_s":a.write_interval,"read_rate_per_client":a.read_rate,"reads_offered":len(read_flat),"initial_rdf_sha256":initial,"final_rdf_sha256":digest,"write_stats":stats(write_events),"read_stats":stats(read_flat),"maintenance":maintenance_events,"final_metrics":final_metrics,"final_catalog_bytes":catalog_bytes(db),"receipt_usage":usage,"write_events":write_events,"read_events":readers}),flush=True)
             shutil.rmtree(db)
 
 if __name__=="__main__":
@@ -196,7 +205,12 @@ if __name__=="__main__":
     p.add_argument("--read-rate",type=int,default=2)
     p.add_argument("--candidate-only",action="store_true",help="separate candidate-only offered-load stress, not paired evidence")
     p.add_argument("--publication-retry-ms",type=int,default=0,help="compare yielding default vs candidate bounded publication retry")
+    p.add_argument("--receipt-limit",type=int,choices=(1024,4096),default=1024,
+                   help="explicit disposable catalog receipt capacity; extended windows require 4096")
+    p.add_argument("--maintenance-passes",type=int,default=2,
+                   help="evenly spaced WAL-only maintenance slots; default matches prior benchmark")
     a=p.parse_args()
-    if a.items<1 or a.batch<1 or not 3<=a.writes<=512 or a.write_interval<(.05 if a.candidate_only or a.publication_retry_ms else .5) or not 0<=a.publication_retry_ms<=1000 or not 1<=a.read_rate<=10:
+    max_writes=2048 if a.candidate_only and a.receipt_limit==4096 else 512
+    if a.items<1 or a.batch<1 or not 3<=a.writes<=max_writes or a.write_interval<(.05 if a.candidate_only or a.publication_retry_ms else .5) or not 0<=a.publication_retry_ms<=1000 or not 1<=a.read_rate<=10 or not 1<=a.maintenance_passes<=32 or (a.writes>512 and a.writes*a.write_interval>300):
         p.error("invalid bounded fixture workload")
     run(a)
