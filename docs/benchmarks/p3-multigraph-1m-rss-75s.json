@@ -1,0 +1,897 @@
+{
+  "batch_per_graph": 8,
+  "native_revision": "25ca59a053bf28d1b5d6a975c7d3cabb0777d069",
+  "runs": [
+    {
+      "arm": 0,
+      "binary_sha256": "d8edeb5e92f52988e110712770f9dcf7affd496cb6fda258dfc88ced69246a48",
+      "final_catalog_bytes": {
+        "allocated": 253366272,
+        "logical": 240532092
+      },
+      "final_metrics": {
+        "triplebit_child_peak_rss_bytes": 25673728,
+        "triplebit_managed_metadata_observed": 1,
+        "triplebit_managed_wal_segments": 116,
+        "triplebit_process_peak_rss_bytes": 25919488,
+        "triplebit_process_peak_rss_procfs_observed": 1
+      },
+      "final_rdf_sha256": "4b23bc2907b93aa589bbbfd4a939f0d2ebd30e1e1d12b4e685523d047cc34bf2",
+      "initial_rdf_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+      "items_per_graph": 500000,
+      "maintenance": [
+        {
+          "deferred": false,
+          "elapsed_ns": 23583799,
+          "files_after": {
+            "allocated": 230215680,
+            "logical": 229861841
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25149440,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 80,
+            "triplebit_process_peak_rss_bytes": 25436160,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 2231381990,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "14892762459908262880-5657251838683575363",
+            "committed_version": "18370844489457187684-6668441790372137946",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "14892762459908262880-5657251838683575363",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 28792863,
+          "files_after": {
+            "allocated": 230981632,
+            "logical": 230212198
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25280512,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 96,
+            "triplebit_process_peak_rss_bytes": 25587712,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 4646728345,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "10032732945474736775-10366822906474145823",
+            "committed_version": "10671509273805918115-267710049833029897",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "2201778485499262426-4308753019993654326",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 17640484,
+          "files_after": {
+            "allocated": 231739392,
+            "logical": 230561324
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25620480,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 7070179125,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "17467939364810272889-12886681397977211341",
+            "committed_version": "12226262053071410300-1427844652441237500",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "17467939364810272889-12886681397977211341",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 34020914,
+          "files_after": {
+            "allocated": 232521728,
+            "logical": 230920248
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25645056,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 9484801589,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "1923683658716495211-9991033918601592279",
+            "committed_version": "1777759026125847619-2238607151178884862",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "8070256458997772317-5468595294429367416",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 23400052,
+          "files_after": {
+            "allocated": 233279488,
+            "logical": 231269467
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25673728,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 11914358141,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "15911897335039741093-8422594647613923818",
+            "committed_version": "4033170600418181563-14376551003833575095",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "15911897335039741093-8422594647613923818",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 24360122,
+          "files_after": {
+            "allocated": 234037248,
+            "logical": 231618778
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25677824,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 14323742531,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "15363069378972973276-16814871372522248921",
+            "committed_version": "7943365151668178277-1707947951630308546",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "15363069378972973276-16814871372522248921",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 25136126,
+          "files_after": {
+            "allocated": 234819584,
+            "logical": 231977530
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25681920,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 16746037351,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "7489995646909735790-7484748408147779788",
+            "committed_version": "8836417649280888830-15008866970825776944",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "3832015077265352159-1261903033832924648",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 28861029,
+          "files_after": {
+            "allocated": 235577344,
+            "logical": 232326433
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25411584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25747456,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 19170050444,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "15633666649764839744-17792134993655611425",
+            "committed_version": "13245411094273247942-553466134854243255",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "15633666649764839744-17792134993655611425",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 31409429,
+          "files_after": {
+            "allocated": 236363776,
+            "logical": 232685397
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25788416,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 21584043853,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "5159151126541834319-4708325683808702085",
+            "committed_version": "4852401826351426461-8858097750775308780",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "18220281402711649431-1395684998371383610",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 19285108,
+          "files_after": {
+            "allocated": 237129728,
+            "logical": 233037068
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25788416,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 24006357194,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "17504139302976426540-2619664022993845014",
+            "committed_version": "13544246542770696363-11834524064497797728",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "2359438895703348346-12155390809125184706",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 19282912,
+          "files_after": {
+            "allocated": 237887488,
+            "logical": 233386334
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25792512,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 26424007631,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "7298682044393085884-6431863616395174749",
+            "committed_version": "5256849202277433124-12495289146881953034",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "7298682044393085884-6431863616395174749",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 27811838,
+          "files_after": {
+            "allocated": 238669824,
+            "logical": 233745757
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25792512,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 28839904944,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "5965606833577287450-9335492023955542819",
+            "committed_version": "8591688476188761598-8090829066407325560",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "8052510778299435925-9411178535987755730",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 23720752,
+          "files_after": {
+            "allocated": 239427584,
+            "logical": 234095054
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25792512,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 31262592401,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "15016532388865202047-14132397320203392762",
+            "committed_version": "2154557549081079961-16330012010645925162",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "15016532388865202047-14132397320203392762",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 18487702,
+          "files_after": {
+            "allocated": 240185344,
+            "logical": 234445165
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25792512,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 33678231862,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "3383424100429069267-6854318130074842504",
+            "committed_version": "1809378805995942271-3748071323165903790",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "3383424100429069267-6854318130074842504",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 16636991,
+          "files_after": {
+            "allocated": 240967680,
+            "logical": 234805199
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25792512,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 36097905487,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "13479028570882356218-6323796713099611037",
+            "committed_version": "11552500112320791232-5114981391192337239",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "14151267495161190868-3223989031628921016",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 24380267,
+          "files_after": {
+            "allocated": 241725440,
+            "logical": 235154089
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25796608,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 38518792021,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "10649903825264121732-14565938611960587980",
+            "committed_version": "16712534232349057741-15471563428981628031",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "10649903825264121732-14565938611960587980",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 26993691,
+          "files_after": {
+            "allocated": 242491392,
+            "logical": 235505967
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 96,
+            "triplebit_process_peak_rss_bytes": 25800704,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 40944527606,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "3588738848807235606-13266045415331156091",
+            "committed_version": "1715898117349799879-16071650672422216772",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "2174466201937117791-3241202594150784529",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 33928236,
+          "files_after": {
+            "allocated": 243249152,
+            "logical": 235855426
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25817088,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 43371766558,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "686392813770062004-18333014658021155193",
+            "committed_version": "6468477691944650425-7148573555878179984",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "686392813770062004-18333014658021155193",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 37751851,
+          "files_after": {
+            "allocated": 244031488,
+            "logical": 236215330
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25853952,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 45782150259,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "12956254455415649743-11113848940191059909",
+            "committed_version": "8191811108319151501-14830621324678325302",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "12358917923612133360-6236917003326058929",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 24128128,
+          "files_after": {
+            "allocated": 244801536,
+            "logical": 236566927
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25853952,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 48200483115,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "17651516251333075401-17211911032585198636",
+            "committed_version": "1234443063001160917-16560827939563283482",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "12038396362594692934-1297660343695364214",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 22020099,
+          "files_after": {
+            "allocated": 245559296,
+            "logical": 236916817
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25874432,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 50616412029,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "14597099421891460370-17717519877510002186",
+            "committed_version": "9668423461496926652-4575289748784395036",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "14597099421891460370-17717519877510002186",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 33363867,
+          "files_after": {
+            "allocated": 246341632,
+            "logical": 237278910
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25907200,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 53039178528,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "7223871188717132587-9591553814494761817",
+            "committed_version": "3319593918770619465-12855794318496228195",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "16210133573939298900-1998360113629037520",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 21145429,
+          "files_after": {
+            "allocated": 247107584,
+            "logical": 237632479
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25907200,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 55456291751,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "6919809080173329541-14193681903209550275",
+            "committed_version": "9084987617642670286-17150427882859862516",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "2444237003875435785-15219510399340944452",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 24541429,
+          "files_after": {
+            "allocated": 247865344,
+            "logical": 237983312
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25907200,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 57873187087,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "6518713201376268895-15294129284485313265",
+            "committed_version": "945730752622151723-10821781934213584524",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "6518713201376268895-15294129284485313265",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 25652083,
+          "files_after": {
+            "allocated": 248647680,
+            "logical": 238345385
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25915392,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 60290649109,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "5662272689189068533-7133680221291587944",
+            "committed_version": "15342158854526878664-17026976154405966598",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "3731076508378920459-18403662768109742870",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 23526758,
+          "files_after": {
+            "allocated": 249405440,
+            "logical": 238695935
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25915392,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 62713177702,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "13151588888190420093-4469245495860232409",
+            "committed_version": "9900614262782509690-13900359395382736825",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "13151588888190420093-4469245495860232409",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 19661508,
+          "files_after": {
+            "allocated": 250163200,
+            "logical": 239046773
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25542656,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25919488,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 65131354687,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "8835497051414976199-12806442554599840274",
+            "committed_version": "15330776943403037116-6087718948101369052",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "8835497051414976199-12806442554599840274",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 21364093,
+          "files_after": {
+            "allocated": 250945536,
+            "logical": 239408922
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25673728,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25919488,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 67548963201,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "9531564722701775224-17911037459569971619",
+            "committed_version": "13519595136114868817-7339015750587479859",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "13742375861729651374-4625412177589111019",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 22442684,
+          "files_after": {
+            "allocated": 251703296,
+            "logical": 239759837
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25673728,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 100,
+            "triplebit_process_peak_rss_bytes": 25919488,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 69972358742,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "16573239160604246620-17210629490339133810",
+            "committed_version": "8557924952576790641-17532666264120016230",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 0,
+            "previous_version": "16573239160604246620-17210629490339133810",
+            "status": "compacted"
+          }
+        },
+        {
+          "deferred": false,
+          "elapsed_ns": 30167171,
+          "files_after": {
+            "allocated": 252485632,
+            "logical": 240119216
+          },
+          "metrics_before": {
+            "triplebit_child_peak_rss_bytes": 25673728,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 98,
+            "triplebit_process_peak_rss_bytes": 25919488,
+            "triplebit_process_peak_rss_procfs_observed": 1
+          },
+          "offset_ns": 72388502038,
+          "publication_retry_ms": 1000,
+          "result": {
+            "captured_version": "15291662484819096884-4914114298641383642",
+            "committed_version": "1062353025641745150-6677964992963505935",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 2,
+            "previous_version": "9277941722761051143-1682655751876572194",
+            "status": "compacted"
+          }
+        }
+      ],
+      "maintenance_passes": 30,
+      "missed_read_slots": [],
+      "missed_write_slots": [
+        62,
+        795
+      ],
+      "mode": "candidate",
+      "raw_sha256": "73fa4323c97b6a6ff8e4b09b89e149328b47197cf076c440af3c3393424f7e17",
+      "read_rate_per_client": 8,
+      "read_stats": {
+        "busy": 0,
+        "conflict": 0,
+        "latency": {
+          "p50_ms": 7.833,
+          "p95_ms": 16.051,
+          "p99_ms": 33.533
+        },
+        "missed": 0,
+        "ok": 1200,
+        "service": {
+          "p50_ms": 7.683,
+          "p95_ms": 15.571,
+          "p99_ms": 31.173
+        },
+        "transport_loss": 0
+      },
+      "reads_offered": 1200,
+      "receipt_limit": 4096,
+      "receipt_usage": {
+        "limit": 4096,
+        "remaining": 2598,
+        "used": 1498,
+        "version": "13387600602190368441-11715509199643548626"
+      },
+      "windows_15s": [
+        {
+          "read": {
+            "confirmed": 240,
+            "offered": 240,
+            "p95_ms": 20.492
+          },
+          "window": 1,
+          "write": {
+            "confirmed": 299,
+            "offered": 300,
+            "p95_ms": 19.623
+          }
+        },
+        {
+          "read": {
+            "confirmed": 240,
+            "offered": 240,
+            "p95_ms": 13.609
+          },
+          "window": 2,
+          "write": {
+            "confirmed": 300,
+            "offered": 300,
+            "p95_ms": 16.9
+          }
+        },
+        {
+          "read": {
+            "confirmed": 240,
+            "offered": 240,
+            "p95_ms": 16.782
+          },
+          "window": 3,
+          "write": {
+            "confirmed": 299,
+            "offered": 300,
+            "p95_ms": 24.876
+          }
+        },
+        {
+          "read": {
+            "confirmed": 240,
+            "offered": 240,
+            "p95_ms": 16.056
+          },
+          "window": 4,
+          "write": {
+            "confirmed": 300,
+            "offered": 300,
+            "p95_ms": 20.758
+          }
+        },
+        {
+          "read": {
+            "confirmed": 240,
+            "offered": 240,
+            "p95_ms": 14.158
+          },
+          "window": 5,
+          "write": {
+            "confirmed": 300,
+            "offered": 300,
+            "p95_ms": 19.749
+          }
+        }
+      ],
+      "write_interval_s": 0.05,
+      "write_stats": {
+        "busy": 0,
+        "conflict": 0,
+        "latency": {
+          "p50_ms": 10.977,
+          "p95_ms": 20.862,
+          "p99_ms": 42.216
+        },
+        "missed": 2,
+        "ok": 1498,
+        "service": {
+          "p50_ms": 10.786,
+          "p95_ms": 20.032,
+          "p99_ms": 32.252
+        },
+        "transport_loss": 0
+      },
+      "writes_offered": 1500
+    }
+  ],
+  "service_and_benchmark_revision": "d3b1611e2143ea2ac56bae64c1faae9fa3021822"
+}
