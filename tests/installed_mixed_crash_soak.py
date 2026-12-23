@@ -7,12 +7,13 @@ replays the exact body once, whether or not the first request committed.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPResponse, IncompleteRead
 import json
 import os
 from pathlib import Path
 import secrets
 import signal
+import socket
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -25,6 +26,59 @@ from installed_http_crash_receipts import service
 
 BATCH = 8
 ROUTE = "/v1/write-receipts"
+
+
+def read_bounded_reply(reply):
+    # HTTPResponse.read(amt) can return a short body on EOF without raising
+    # IncompleteRead, unlike read() with a declared Content-Length. During
+    # the deliberately killed process group this is transport loss, not
+    # a complete-but-malformed SPARQL JSON response.
+    expected = reply.length
+    if (expected is not None and expected > 65536) or reply.getheader("X-TripleBit-API-Version") != "1":
+        raise AssertionError("unexpected HTTP result bound or version")
+    body = reply.read(65537)
+    if len(body) > 65536:
+        raise AssertionError("unexpected HTTP result bound")
+    if expected is not None and len(body) != expected:
+        raise IncompleteRead(body, expected - len(body))
+    return body
+
+
+def check_bounded_reply():
+    # Deterministic real stream EOF after a complete response header. This
+    # matches a peer killed between headers and body, even when Python's
+    # bounded read returns b"" rather than raising on the short body itself.
+    def read(body, declared):
+        receiver, sender = socket.socketpair()
+        with receiver, sender:
+            sender.sendall(b"HTTP/1.1 200 OK\r\nX-TripleBit-API-Version: 1\r\n" +
+                           f"Content-Length: {declared}\r\nConnection: close\r\n\r\n".encode("ascii") + body)
+            sender.shutdown(socket.SHUT_WR)
+            with HTTPResponse(receiver) as reply:
+                reply.begin()
+                return read_bounded_reply(reply)
+    for part in (b"", b'{"results":'):
+        try:
+            read(part, 24)
+        except IncompleteRead as error:
+            assert error.partial == part and error.expected == 24 - len(part), error
+        else:
+            raise AssertionError("truncated success response accepted")
+    assert read(b'{"ok":true}', 11) == b'{"ok":true}'
+    # A fully framed invalid JSON body must remain a test failure, not a
+    # transport interruption even if the crash event is active.
+    try:
+        json.loads(read(b"not-json", 8))
+    except json.JSONDecodeError:
+        pass
+    else:
+        raise AssertionError("complete malformed JSON unexpectedly accepted")
+    try:
+        read(b"", 65537)
+    except AssertionError as error:
+        assert "bound" in str(error)
+    else:
+        raise AssertionError("oversized declared response accepted")
 
 
 def run(binary, launcher, root, items, seconds, rounds, rate):
@@ -69,10 +123,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
         conn = connection(port, method, path, data, kind, key, credential=credential)
         try:
             reply = conn.getresponse()
-            body = reply.read(65537)
-            if len(body) > 65536 or reply.getheader("X-TripleBit-API-Version") != "1":
-                raise AssertionError("unexpected HTTP result bound or version")
-            return reply.status, body
+            return reply.status, read_bounded_reply(reply)
         finally:
             conn.close()
 
@@ -262,5 +313,6 @@ if __name__ == "__main__":
     if not (64 <= a.items <= 100000 and 3 <= a.seconds <= 120 and 2 <= a.rounds <= 5 and
             1 <= a.rate <= 4 and a.seconds * a.rounds * a.rate + a.rounds < 4096):
         parser.error("bounded synthetic workload only")
+    check_bounded_reply()
     with TemporaryDirectory(prefix="triplebit-mixed-crash-soak-") as tmp:
         run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a.items, a.seconds, a.rounds, a.rate)
