@@ -527,6 +527,22 @@ restarting. Archived receipts are not listed; use individual receipt lookup
 with the appropriate credential. No write, rotation, request body or digest
 is exposed by this method.
 
+### Verified receipt segment status
+
+With the bounded Linux operator verification route enabled, inspect active
+and cold archive capacity at a reviewed version:
+
+```java
+var status = operator.receiptSegmentStatus(reviewedVersion, "segment-check");
+System.out.println(status.archivedReceipts());
+System.out.println(status.segmentsRemaining());
+```
+
+All counts are exact `BigInteger` values and the segment ID list is immutable.
+This verifies the receipt inventory, not graph payloads, and does not authorize
+or perform rotation. Corruption, stale version, cancellation, busy, and
+time/memory limits are explicit errors rather than partial results.
+
 ### Receipt integrity preflight
 
 With the opt-in bounded Linux verification service enabled, an operator can

@@ -1732,7 +1732,10 @@ status = client.receipt_segment_status(version=reviewed_version, query_id="recei
 print(status.archived_receipts, status.segments_remaining)
 ```
 
-The frozen Python result uses exact counts. Stale versions, corruption,
+The frozen Python result uses exact counts. Java
+`TripleBitClient.receiptSegmentStatus(version, queryId)` and Node.js
+`TripleBitOperator.receiptSegmentStatus({version, queryId})` expose the
+same typed, immutable counters and segment IDs. Stale versions, corruption,
 time/memory limits, cancellation and contention fail explicitly. The route
 shares the verification inspection slot and is disabled without the bounded
 Linux verification profile. It is no-store and operator-only; it never

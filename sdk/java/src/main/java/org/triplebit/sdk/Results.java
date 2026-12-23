@@ -366,6 +366,37 @@ final class Results {
                 root.path("permanent_reader_lock").booleanValue(),false);
     }
 
+    static ReceiptSegmentStatus receiptSegmentStatus(byte[] body, String version) throws ServiceException {
+        var invalid = invalid("Invalid receipt segment status");
+        JsonNode root;
+        try { root = ERROR_JSON.readTree(body); }
+        catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || root.size() != 3) throw invalid;
+        JsonNode usage=root.path("receipt_usage"), ids=root.path("segment_ids"), cold=root.path("cold_usage");
+        if (!usage.isObject() || usage.size()!=4 || !version.equals(usage.path("version").textValue())
+                || !ids.isArray() || ids.size()>64 || !cold.isObject() || cold.size()!=5) throw invalid;
+        var segments = new ArrayList<String>();
+        var unique = new HashSet<String>();
+        for (var id:ids) {
+            if (!id.isTextual() || !id.textValue().matches("[0-9a-f]{64}") ||
+                    !unique.add(id.textValue())) throw invalid;
+            segments.add(id.textValue());
+        }
+        JsonNode used=usage.path("used"),limit=usage.path("limit"),remaining=usage.path("remaining"),
+            count=cold.path("segments_used"),max=cold.path("segments_limit"),free=cold.path("segments_remaining"),
+            archived=cold.path("archived_receipts"),per=cold.path("entries_per_segment_limit");
+        for (var n : List.of(used,limit,remaining,count,max,free,archived,per))
+            if (!u64(n)) throw invalid;
+        BigInteger u=used.bigIntegerValue(), l=limit.bigIntegerValue(), r=remaining.bigIntegerValue(),
+            c=count.bigIntegerValue(), m=max.bigIntegerValue(), f=free.bigIntegerValue(),
+            a=archived.bigIntegerValue(), p=per.bigIntegerValue();
+        if (l.signum()==0 || !r.equals(l.subtract(u).max(BigInteger.ZERO)) ||
+                !m.equals(BigInteger.valueOf(64)) || !p.equals(BigInteger.valueOf(4096)) ||
+                !c.equals(BigInteger.valueOf(segments.size())) || !f.equals(m.subtract(c)) ||
+                a.compareTo(c)<0 || a.compareTo(c.multiply(p))>0) throw invalid;
+        return new ReceiptSegmentStatus(version,u,l,r,segments,c,m,f,a,p);
+    }
+
     static GraphInfo graphInfo(byte[] body, String graph, String version) throws ServiceException {
         var invalid = invalid("Invalid graph info receipt");
         JsonNode root;

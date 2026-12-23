@@ -587,6 +587,43 @@ public final class TripleBitClient {
         } catch (ServiceException error) { throw protectedError(error); }
     }
 
+    /** Verified active and archived receipt capacity at an exact catalog; never rotates. */
+    public ReceiptSegmentStatus receiptSegmentStatus(String version) throws IOException, InterruptedException {
+        return receiptSegmentStatus(version, null);
+    }
+
+    public ReceiptSegmentStatus receiptSegmentStatus(String version, String queryId)
+            throws IOException, InterruptedException {
+        if (token == null) throw new IllegalArgumentException("Receipt segment status requires an operator credential");
+        validateQueryControlOrigin();
+        checkedGraphVersion(version);
+        if (queryId != null && !QUERY_ID.matcher(queryId).matches())
+            throw new IllegalArgumentException("Invalid query identifier");
+        String route = "maintenance/receipt-segment-status?version=" + version;
+        var request = request(route).header("Accept", "application/json").header("Cache-Control", "no-cache");
+        if (queryId != null) request.header("X-TripleBit-Query-ID", queryId);
+        HttpResponse<byte[]> response;
+        try {
+            response = localReadTransport().send(request.GET().build(),
+                    info -> new CatalogBody(info.statusCode(), "Receipt segment status response", 8192));
+        } catch (IOException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException service) throw protectedError(service);
+            }
+            throw new IOException("Authenticated receipt segment status request failed");
+        }
+        int status = response.statusCode();
+        try {
+            if (status >= 300 && status < 400)
+                throw new ServiceException(status, "redirect_refused", "Receipt segment status cannot follow redirects");
+            if (!response.headers().allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                    !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim()))
+                throw new ServiceException(status, "response_format", "Invalid receipt segment status media or API version");
+            if (status != 200) throw Results.verificationError(status, response.body());
+            return Results.receiptSegmentStatus(response.body(), version);
+        } catch (ServiceException error) { throw protectedError(error); }
+    }
+
     /** Count the default graph at an exact reviewed catalog version. */
     public GraphInfo graphInfo(String version) throws IOException, InterruptedException {
         return graphInfo("DEFAULT", version, null);
@@ -946,7 +983,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

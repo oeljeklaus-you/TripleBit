@@ -281,6 +281,7 @@ export class TripleBitOperator {
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
   verifyDataset(options: VerificationOptions): Promise<DatasetVerification>;
   receiptPreflight(options: ReceiptPreflightOptions): Promise<ReceiptPreflight>;
+  receiptSegmentStatus(options: ReceiptPreflightOptions): Promise<ReceiptSegmentStatus>;
   graphInfo(options: GraphInfoOptions): Promise<GraphInfo>;
   subclassMembership(options: SubclassMembershipOptions): Promise<SubclassMembership>;
   domainRangeMembership(options: SubclassMembershipOptions): Promise<DomainRangeMembership>;
@@ -299,6 +300,14 @@ export interface WriteReceiptUsage {
   readonly used: bigint;
   readonly limit: bigint;
   readonly remaining: bigint;
+}
+export interface ReceiptSegmentStatus extends WriteReceiptUsage {
+  readonly segmentIds: readonly string[];
+  readonly segmentsUsed: bigint;
+  readonly segmentsLimit: bigint;
+  readonly segmentsRemaining: bigint;
+  readonly archivedReceipts: bigint;
+  readonly entriesPerSegmentLimit: bigint;
 }
 export class TripleBitReceiptMonitor {
   #private;

@@ -570,6 +570,20 @@ the SDK never restarts automatically. Archived receipts are excluded, and
 neither request bodies nor digests are returned. This endpoint never rotates
 or changes data.
 
+### Verified receipt segment status
+
+With the bounded Linux operator verification route enabled:
+
+```js
+const status = await operator.receiptSegmentStatus({version: reviewedVersion, queryId: 'segment-check'});
+console.log(status.archivedReceipts, status.segmentsRemaining);
+```
+
+The frozen result and segment ID list use exact `bigint` counters. This
+read-only inspection verifies the receipt inventory, not graph payloads;
+it never authorizes or performs rotation. Corruption, stale versions,
+cancellation, busy, and time/memory limits are explicit errors.
+
 ### Receipt integrity preflight
 
 With the opt-in bounded Linux verification service enabled, an operator can

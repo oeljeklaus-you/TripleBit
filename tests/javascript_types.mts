@@ -349,3 +349,10 @@ import type {ActiveReceiptPage} from '../sdk/javascript/client.mjs';
 const activeReceipts: ActiveReceiptPage = await operator.activeReceipts({limit:2,version:'1-2'});
 const activeReceiptCount: bigint = activeReceipts.usage.used;
 if (activeReceipts.nextAfter !== null) await operator.activeReceipts({limit:2,after:activeReceipts.nextAfter,version:activeReceipts.usage.version});
+
+import type {ReceiptSegmentStatus} from '../sdk/javascript/client.mjs';
+const segmentStatus: ReceiptSegmentStatus = await operator.receiptSegmentStatus({version:'1-2'});
+const archivedReceipts: bigint = segmentStatus.archivedReceipts;
+void archivedReceipts;
+// @ts-expect-error Ordinary readers do not expose the operator status.
+await db.receiptSegmentStatus({version:'1-2'});

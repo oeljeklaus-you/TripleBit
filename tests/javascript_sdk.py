@@ -611,6 +611,12 @@ if __name__ == "__main__":
         check=True, timeout=45))
 
 
+    from receipt_segment_status_sdk import exercise_receipt_segment_status
+    exercise_receipt_segment_status(binary, lambda url,pin,stale,segment,state,tokens: subprocess.run(
+        ["node",str(ROOT/"tests/javascript_receipt_segment_status.mjs"),str(urlsplit(url).port),pin,stale,segment,state],
+        env={**os.environ, **{"TB_SYNTHETIC_"+role.upper(): token for role,token in tokens.items()}},
+        check=True,timeout=45))
+
     from active_receipts_sdk import exercise_active_receipts
     exercise_active_receipts(binary, lambda url,pin,stale,state,tokens: subprocess.run(
         ["node", str(ROOT / "tests/javascript_active_receipts.mjs"), str(urlsplit(url).port), pin, stale, state],

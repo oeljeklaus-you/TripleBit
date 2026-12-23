@@ -136,6 +136,7 @@ const localJson = {
   datasetReady: ['Expected dataset readiness JSON', null, null],
   verification: ['Expected verification receipt JSON', null, null],
   receiptPreflight: ['Expected receipt preflight JSON', null, null],
+  receiptSegmentStatus: ['Expected receipt segment status JSON', null, null],
   graphInfo: ['Expected graph info receipt JSON', null, null],
   subclassMembership: ['Expected subclass membership JSON', null, null],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
@@ -208,14 +209,14 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const cancelled = cancelQuery && res.statusCode === 204;
       const unknownQuery = cancelQuery && res.statusCode === 404;
       const missingReceipt = receiptLookup && res.statusCode === 404;
-      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification' && jsonKind !== 'receiptPreflight' && jsonKind !== 'graphInfo' && jsonKind !== 'subclassMembership') || pinnedGraph) && res.statusCode === 409;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification' && jsonKind !== 'receiptPreflight' && jsonKind !== 'receiptSegmentStatus' && jsonKind !== 'graphInfo' && jsonKind !== 'subclassMembership') || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
       const health = jsonService && (jsonKind === 'health' || jsonKind === 'datasetReady');
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
-      const verification = jsonService && (jsonKind === 'verification' || jsonKind === 'receiptPreflight');
+      const verification = jsonService && (jsonKind === 'verification' || jsonKind === 'receiptPreflight' || jsonKind === 'receiptSegmentStatus');
       const graphInfo = jsonService && jsonKind === 'graphInfo';
       const membership = jsonService && jsonKind === 'subclassMembership';
       const inspection = verification || graphInfo || membership;
@@ -531,6 +532,25 @@ function decodeReceiptPreflight(result, version) {
       result.verified_pages > usage.used || result.verified_inline > usage.used) throw invalid();
   return Object.freeze({...usage, verifiedPages:result.verified_pages, verifiedInline:result.verified_inline,
     permanentReaderLock:result.permanent_reader_lock, rotationAuthorized:false});
+}
+
+function decodeReceiptSegmentStatus(result, version) {
+  const invalid=()=>new TripleBitReadError('response_format','Invalid receipt segment status',200);
+  const fields=['receipt_usage','segment_ids','cold_usage'];
+  if (!isRecord(result)||Object.keys(result).length!==fields.length||!fields.every(k=>own(result,k))) throw invalid();
+  const usage=decodeReceiptUsage(result.receipt_usage), ids=result.segment_ids, cold=result.cold_usage;
+  const coldFields=['segments_used','segments_limit','segments_remaining','archived_receipts','entries_per_segment_limit'];
+  if(usage.version!==version || !Array.isArray(ids)||ids.length>64||
+      ids.some(id=>typeof id!=='string'||id.length!==64||!/^[0-9a-f]{64}$/u.test(id))||
+      new Set(ids).size!==ids.length || !isRecord(cold)||Object.keys(cold).length!==coldFields.length||
+      !coldFields.every(k=>own(cold,k))) throw invalid();
+  const u64=n=>typeof n==='bigint'&&n>=0n&&n<=18446744073709551615n;
+  const {segments_used:used,segments_limit:limit,segments_remaining:remaining,
+    archived_receipts:archived,entries_per_segment_limit:per}=cold;
+  if(![used,limit,remaining,archived,per].every(u64)||limit!==64n||per!==4096n||
+      used!==BigInt(ids.length)||remaining!==limit-used||archived<used||archived>used*per) throw invalid();
+  return Object.freeze({...usage,segmentIds:Object.freeze(ids.slice()),segmentsUsed:used,segmentsLimit:limit,
+    segmentsRemaining:remaining,archivedReceipts:archived,entriesPerSegmentLimit:per});
 }
 
 function decodeWriteReceipt(reply, id) {
@@ -1127,6 +1147,19 @@ export class TripleBitOperator {
     const result=await requestRead({...this.#address,path:'/v1/maintenance/receipt-preflight?'+new URLSearchParams({version}),
       media:JSON_MEDIA,headers,method:'GET',jsonKind:'receiptPreflight'});
     return decodeReceiptPreflight(result,version);
+  }
+
+  async receiptSegmentStatus(options) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['version','queryId'].includes(k)) ||
+        !own(options,'version') || !catalogVersion(options.version)) throw new TypeError('Expected exact catalog version');
+    const {version} = options;
+    const queryId = own(options,'queryId') ? options.queryId : undefined;
+    if (queryId !== undefined && !queryIdentifier(queryId)) throw new TypeError('Invalid query identifier');
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    if (queryId !== undefined) headers['X-TripleBit-Query-ID']=queryId;
+    const result=await requestRead({...this.#address,path:'/v1/maintenance/receipt-segment-status?'+new URLSearchParams({version}),
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'receiptSegmentStatus'});
+    return decodeReceiptSegmentStatus(result,version);
   }
 
   async graphInfo(options) {
