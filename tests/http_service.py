@@ -2855,23 +2855,43 @@ def managed_readiness(binary, directory):
             assert response.headers.get("Cache-Control") == "no-store" or status == 404
             return json.load(response)
 
+    def managed_metrics(url):
+        with urlopen(url + "/v1/metrics", timeout=6) as response:
+            assert response.status == 200
+            text = response.read().decode("ascii")
+        assert str(dataset) not in text
+        return {name: int(value) for line in text.splitlines()
+                if line.startswith(("triplebit_managed_catalog_enabled ", "triplebit_managed_metadata_observed ",
+                                    "triplebit_managed_graphs ", "triplebit_managed_named_graphs ",
+                                    "triplebit_managed_wal_segments "))
+                for name, value in [line.split()]}
+
+    observed = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 1,
+                "triplebit_managed_graphs": 2, "triplebit_managed_named_graphs": 1,
+                "triplebit_managed_wal_segments": 1}
+    unknown = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 0}
+
     with serving(binary, dataset, False, dataset=True) as url:
         assert get(url, "/v1/live") == {"status": "alive"}
         assert get(url, "/v1/ready") == good
+        assert managed_metrics(url) == observed
         wal.unlink()
         try:
             assert get(url, "/v1/live") == {"status": "alive"}
             assert get(url, "/v1/ready", 503) == {
                 "status": "not_ready", "check": "metadata", "reason": "metadata_unavailable"}
+            assert managed_metrics(url) == unknown
         finally:
             wal.write_bytes(original)
         assert get(url, "/v1/ready") == good
+        assert managed_metrics(url) == observed
 
     snapshot = directory / "liveness.tb"
     subprocess.run([binary, "build", "-", snapshot], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
     with serving(binary, snapshot, False) as url:
         assert get(url, "/v1/live") == {"status": "alive"}
         assert get(url, "/v1/ready", 404)["code"] == "not_found"
+        assert managed_metrics(url) == {"triplebit_managed_catalog_enabled": 0}
 
     entered, release = Event(), Event()
 
@@ -2905,6 +2925,7 @@ def managed_readiness(binary, directory):
             try:
                 assert entered.wait(5)
                 assert get(url, "/v1/ready", 503)["reason"] == "probe_busy"
+                assert managed_metrics(url) == unknown
                 assert get(url, "/v1/live") == {"status": "alive"}
             finally:
                 release.set()
@@ -2923,6 +2944,7 @@ def managed_readiness(binary, directory):
     with serving(binary, dataset, False, FailedProbe, dataset=True) as url:
         assert get(url, "/v1/ready", 503)["reason"] == "probe_timeout"
         assert get(url, "/v1/ready", 503)["reason"] == "probe_failed"
+        assert managed_metrics(url) == unknown
 
 
 def managed_graph_catalog(binary, directory):

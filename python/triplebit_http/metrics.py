@@ -124,24 +124,25 @@ class Metrics:
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
 
-    def render(self, snapshot, memory=None, audit=None):
+    def render(self, snapshot, memory=None, audit=None, managed_metadata=None):
         wal_bytes = wal_segments = 0
-        try:
-            with os.scandir(str(snapshot) + ".wal") as entries:
-                for entry in entries:
-                    if not entry.is_file(follow_symlinks=False):
-                        continue
-                    try:
-                        wal_bytes += entry.stat(follow_symlinks=False).st_size
-                        wal_segments += entry.name.endswith(".txn")
-                    except FileNotFoundError:
-                        pass  # A concurrent checkpoint reclaimed this entry.
-        except FileNotFoundError:
-            pass
+        if managed_metadata is None:
+            try:
+                with os.scandir(str(snapshot) + ".wal") as entries:
+                    for entry in entries:
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
+                        try:
+                            wal_bytes += entry.stat(follow_symlinks=False).st_size
+                            wal_segments += entry.name.endswith(".txn")
+                        except FileNotFoundError:
+                            pass  # A concurrent checkpoint reclaimed this entry.
+            except FileNotFoundError:
+                pass
         with self._lock:
-            return self._format(wal_bytes, wal_segments, memory, audit)
+            return self._format(wal_bytes, wal_segments, memory, audit, managed_metadata)
 
-    def _format(self, wal_bytes, wal_segments, memory, audit):
+    def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
@@ -156,6 +157,17 @@ class Metrics:
             ("wal_bytes", "gauge", wal_bytes),
             ("wal_segments", "gauge", wal_segments),
         ]
+        metrics.append(("managed_catalog_enabled", "gauge", int(managed_metadata is not None)))
+        if managed_metadata is not None:
+            observed = managed_metadata["status"] == "ready"
+            metrics.append(("managed_metadata_observed", "gauge", int(observed)))
+            # A busy or failed metadata probe is unknown, never zero WAL.
+            if observed:
+                metrics.extend([
+                    ("managed_graphs", "gauge", managed_metadata["graphs"]),
+                    ("managed_named_graphs", "gauge", managed_metadata["named_graphs"]),
+                    ("managed_wal_segments", "gauge", managed_metadata["wal_segments"]),
+                ])
         metrics.append(("authorization_audit_enabled", "gauge", int(audit is not None)))
         if audit is not None:
             metrics.extend([

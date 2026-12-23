@@ -230,7 +230,9 @@ database continues to change. Record application-level expected counts or
 result digests at the backup generation. For cutover, stop accepting writes,
 verify the intended recovery point, and start the service on the restored
 path. A checkpoint merges committed WAL into the base snapshot; monitor
-`triplebit_wal_segments` and free disk space when scheduling checkpoints.
+`triplebit_wal_segments` (standalone) or `triplebit_managed_wal_segments` when
+`triplebit_managed_metadata_observed=1` (managed catalog), plus free disk space
+when scheduling checkpoints.
 
 ### Managed datasets
 

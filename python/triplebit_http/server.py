@@ -2229,8 +2229,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(404, "not_found", "unknown endpoint")
             explorer = self.server.memory_explorer
             audit = self.server.auth_audit
+            # The existing bounded, single-slot metadata probe pins the live
+            # catalog. Physical directory scanning is only for standalone WAL.
+            metadata = self.server.readiness()[1] if self.server.dataset else None
             body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None,
-                                              audit.capacity_status() if audit else None)
+                                              audit.capacity_status() if audit else None, metadata)
             self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None)
             self.wfile.write(body)
         except Problem as err:
