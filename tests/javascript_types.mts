@@ -231,3 +231,18 @@ if (recordedReceipt !== null) {
 }
 // @ts-expect-error Receipt reader cannot submit writes.
 await receiptReader.update('INSERT DATA {}');
+
+import {TripleBitRecordedWriter, RecordedWriteOutcomeUnknown, RecordedWriteRejected} from '../sdk/javascript/client.mjs';
+const recordedWriter = new TripleBitRecordedWriter({token:'synthetic'});
+await recordedWriter.updateRecorded('INSERT DATA {}',{requestId:'a'.repeat(32)});
+await recordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
+// @ts-expect-error A fenced update requires an original version.
+await recordedWriter.updateRecordedAt('INSERT DATA {}',{requestId:'a'.repeat(32)});
+// @ts-expect-error Unfenced method cannot accept a fence.
+await recordedWriter.updateRecorded('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});
+const uncertain: RecordedWriteOutcomeUnknown = new RecordedWriteOutcomeUnknown('a'.repeat(32));
+const notCommitted: RecordedWriteRejected = new RecordedWriteRejected('a'.repeat(32),'conflict',409);
+const outcomeUnknown: 'unknown' = uncertain.writeOutcome;
+const outcomeRejected: 'not_committed' = notCommitted.writeOutcome;
+void outcomeUnknown;
+void outcomeRejected;

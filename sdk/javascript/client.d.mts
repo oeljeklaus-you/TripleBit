@@ -316,3 +316,29 @@ export class TripleBitGraphWriter {
   /** Return the server-assigned canonical UUIDv4 URN, not a URL to fetch. */
   createGraph(rdf: string | Uint8Array, options?: GraphCreationOptions): Promise<string>;
 }
+
+export interface RecordedWriteOptions {
+  requestId: string;
+}
+export interface FencedRecordedWriteOptions extends RecordedWriteOptions {
+  expectedVersion: string;
+}
+export class RecordedWriteOutcomeUnknown extends TripleBitWriteError {
+  constructor(requestId: string, status?: number | null, causeCode?: string);
+  readonly requestId: string;
+  readonly causeCode: string;
+  readonly code: 'write_outcome_unknown';
+  readonly writeOutcome: 'unknown';
+}
+export class RecordedWriteRejected extends TripleBitWriteError {
+  constructor(requestId: string, code: string, status: number);
+  readonly requestId: string;
+  readonly writeOutcome: 'not_committed';
+}
+/** Explicit single-attempt recorded writes; never automatically retries. */
+export class TripleBitRecordedWriter {
+  #private;
+  constructor(options?: GraphWriterOptions);
+  updateRecorded(sparql: string, options: RecordedWriteOptions): Promise<void>;
+  updateRecordedAt(sparql: string, options: FencedRecordedWriteOptions): Promise<void>;
+}

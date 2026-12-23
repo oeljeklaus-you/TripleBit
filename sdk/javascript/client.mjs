@@ -1183,3 +1183,142 @@ export class TripleBitGraphWriter {
     return requestGraphCreation(this.#address, this.#token, contentType, body);
   }
 }
+
+// Recorded SPARQL writes are explicitly single-attempt. A rejection speaks
+// only to this attempt, never to an earlier lost response for the same ID.
+const RECORDED_REJECTIONS = new Set([
+  '400:invalid_sparql', '400:encoding', '400:truncated',
+  '400:write_receipts_disabled', '400:write_request_id', '400:fenced_write_target',
+  '400:write_catalog_version', '400:unsupported_dataset',
+  '401:unauthenticated', '403:forbidden', '403:read_only', '403:host', '403:origin',
+  '404:not_found', '411:length_required', '413:request_too_large', '415:content_type',
+  '422:memory_budget', '503:busy', '504:write_admission_timeout', '507:write_receipt_capacity',
+  '409:write_request_mismatch',
+]);
+const RECORDED_PROOF_REJECTIONS = new Set(['conflict','stale_write_catalog','fenced_receipts_required']);
+
+export class RecordedWriteOutcomeUnknown extends TripleBitWriteError {
+  constructor(requestId, status = null, causeCode = 'transport_error') {
+    super('write_outcome_unknown',
+      'Recorded write outcome unknown; retain the original ID, body and version, do not automatically retry',
+      status, 'unknown');
+    this.name = 'RecordedWriteOutcomeUnknown';
+    this.requestId = requestId;
+    this.causeCode = causeCode;
+  }
+}
+
+export class RecordedWriteRejected extends TripleBitWriteError {
+  constructor(requestId, code, status) {
+    super(code, 'Recorded write attempt rejected by the service', status);
+    this.name = 'RecordedWriteRejected';
+    this.requestId = requestId;
+  }
+}
+
+function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, body) {
+  return new Promise((resolve,reject) => {
+    const agent = new Agent({keepAlive:false,proxyEnv:{}});
+    const signal = AbortSignal.timeout(timeoutMs);
+    let status=null, settled=false;
+    const finish=error=>{
+      if(settled) return;
+      settled=true;
+      agent.destroy();
+      if(error) reject(error); else resolve();
+    };
+    const unknown=cause=>new RecordedWriteOutcomeUnknown(id,status,cause);
+    const connectionError=()=>unknown(signal.aborted?'timeout':'transport_error');
+    const headers={'Content-Type':'application/sparql-update','Content-Length':body.length,
+      'Connection':'close','X-TripleBit-Write-ID':id};
+    if(token!==undefined) headers.Authorization='Bearer '+token;
+    if(expectedVersion!==undefined) headers['X-TripleBit-Write-Expect-Version']=expectedVersion;
+    const path=expectedVersion===undefined?'/v1/sparql':'/v1/recorded-sparql';
+    const req=request({hostname:'127.0.0.1',port,path,method:'POST',agent,signal,headers},res=>{
+      status=res.statusCode??null;
+      const fields=res.headersDistinct;
+      const one=key=>fields[key]?.length===1?fields[key][0]:undefined;
+      const refuse=cause=>finish(unknown(cause));
+      res.on('error',()=>finish(connectionError()));
+      res.on('close',()=>{if(!res.complete) finish(connectionError());});
+      if(one('x-triplebit-api-version')!=='1') return refuse('version_mismatch');
+      if(status>=300&&status<400) return refuse('redirect_refused');
+      if(fields['transfer-encoding']||fields['content-encoding']||fields.location) return refuse('response_format');
+      const length=one('content-length');
+      let expected;
+      if(status===204) {
+        // The service emits a bodyless HTTP 204 without Content-Length.
+        if(fields['content-length']&&length!=='0') return refuse('response_format');
+        expected=0;
+      } else if(status<400) return refuse('unexpected_status');
+      else {
+        const media=one('content-type');
+        if(!length||!/^[0-9]{1,10}$/u.test(length)||Number(length)>4096||
+            media?.split(';',1)[0].trim().toLowerCase()!==JSON_MEDIA) return refuse('response_format');
+        expected=Number(length);
+      }
+      let received=0;const parts=[];
+      res.on('data',chunk=>{
+        received+=chunk.length;
+        if(received>expected) refuse('response_format'); else parts.push(chunk);
+      });
+      res.on('end',()=>{
+        if(settled) return;
+        if(!res.complete||received!==expected) return refuse('response_format');
+        if(status===204) return finish();
+        let problem;
+        try{problem=decodeCreationProblem(Buffer.concat(parts));}catch{return refuse('response_format');}
+        const explicitlyNotCommitted=problem.write_outcome==='not_committed';
+        if((RECORDED_REJECTIONS.has(status+':'+problem.code)&&
+            (problem.write_outcome==null||explicitlyNotCommitted))||
+            (status===409&&RECORDED_PROOF_REJECTIONS.has(problem.code)&&explicitlyNotCommitted)) {
+          return finish(new RecordedWriteRejected(id,problem.code,status));
+        }
+        return refuse(status>=500?'server_error':'unconfirmed_rejection');
+      });
+    });
+    req.on('error',()=>finish(connectionError()));
+    req.on('close',()=>{if(!settled)finish(connectionError());});
+    req.on('upgrade',(res,socket)=>{status=res.statusCode??null;socket.destroy();finish(unknown('unexpected_status'));});
+    req.end(body);
+  });
+}
+
+export class TripleBitRecordedWriter {
+  #address;
+  #token;
+  constructor(options={}) {
+    if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!['port','timeoutMs','token'].includes(k))) {
+      throw new TypeError('Expected local recorded writer options');
+    }
+    const {port=7878,timeoutMs=10000,token}=options;
+    this.#address=localAddress(port,timeoutMs);
+    if(token!==undefined&&(typeof token!=='string'||token.length!==43||/[^A-Za-z0-9_-]/.test(token))) {
+      throw new TypeError('Expected a 43-character base64url write token');
+    }
+    this.#token=token;
+  }
+
+  async updateRecorded(sparql,options) {
+    return this.#submit(sparql,options,false);
+  }
+
+  async updateRecordedAt(sparql,options) {
+    return this.#submit(sparql,options,true);
+  }
+
+  #submit(sparql,options,fenced) {
+    const keys=fenced?['requestId','expectedVersion']:['requestId'];
+    if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!keys.includes(k))||
+        !keys.every(k=>own(options,k))) throw new TypeError('Expected exact recorded-write options');
+    const id=options.requestId;
+    if(typeof id!=='string'||!/^[0-9a-f]{32}$/u.test(id)) throw new TypeError('Expected a lowercase 32-hex write request ID');
+    const version=fenced?options.expectedVersion:undefined;
+    if(fenced&&!catalogVersion(version)) throw new TypeError('Expected the original dataset catalog version');
+    if(typeof sparql!=='string'||!sparql.isWellFormed()) throw new TypeError('Expected valid UTF-8 SPARQL Update');
+    if(sparql.length===0||sparql.length>GRAPH_CREATE_LIMIT||Buffer.byteLength(sparql,'utf8')>GRAPH_CREATE_LIMIT) {
+      throw new RangeError('Recorded update must be 1–1048576 UTF-8 bytes');
+    }
+    return requestRecordedWrite(this.#address,this.#token,id,version,Buffer.from(sparql,'utf8'));
+  }
+}

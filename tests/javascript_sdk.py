@@ -587,3 +587,5 @@ if __name__ == "__main__":
     sys.path.insert(0, str(python_root))
     from javascript_graph_creation import check_graph_creation
     check_graph_creation(binary)
+    from javascript_recorded_writer import check_recorded_writer
+    check_recorded_writer(binary)

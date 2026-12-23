@@ -414,3 +414,41 @@ Only a verified API v1 **receipt_not_observed** 404 returns `null`: this
 does not prove that an earlier outcome was uncommitted. Auth errors,
 unavailable endpoints, invalid responses and transport failures raise an
 error. The client never submits or retries a mutation.
+
+## Submit a durable recorded SPARQL update once
+
+The separate `TripleBitRecordedWriter` uses the existing opt-in managed
+recorded-write endpoint. Enable coordinated writes and recorded receipts
+on the trusted loopback service. Prefer the fenced form when the original
+catalog version is known. Persist the ID, exact update body and original
+version **before** submitting, for example:
+
+```js
+import {TripleBitRecordedWriter, TripleBitReceiptReader, RecordedWriteOutcomeUnknown}
+  from './sdk/javascript/client.mjs';
+const token = process.env.TB_WRITE_TOKEN;
+const writer = new TripleBitRecordedWriter({port: 7878, token});
+const receipts = new TripleBitReceiptReader({port: 7878, token});
+// Load these three values from your application's durable request record.
+try {
+  await writer.updateRecordedAt(updateBody, {requestId, expectedVersion});
+} catch (error) {
+  if (error instanceof RecordedWriteOutcomeUnknown) {
+    const receipt = await receipts.writeReceipt(error.requestId);
+    // A missing receipt does not prove the original request was uncommitted.
+    console.log(receipt);
+  }
+  throw error;
+}
+```
+
+`updateRecorded` is the unfenced variant. The SDK makes exactly one POST
+and never automatically retries, redirects or changes the original
+request. A verified 204 confirms the attempt; a
+`RecordedWriteRejected` means that **this attempt** was refused, not
+that an earlier attempt with this ID was uncommitted. An unconfirmed
+response raises `RecordedWriteOutcomeUnknown` with the original ID;
+inspect its receipt before deciding what to do. Never refresh an
+original fence or fall back to an unfenced request merely because the
+first outcome is unknown. The source SDK does not add permissions or
+change the server's receipt policy.
