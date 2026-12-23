@@ -1,0 +1,83 @@
+{
+  "rounds": [
+    {
+      "round": 0,
+      "binary": "baseline",
+      "samples_per_kind": 120,
+      "after_p50_ms": 41.518,
+      "after_p95_ms": 104.284,
+      "same_p50_ms": 40.205,
+      "same_p95_ms": 116.988,
+      "worker_cpu_s": 11.97,
+      "quads": 65569,
+      "rdf": "3f112581ff34d622d2afddb026b77e53c1d890c72e3ff0e82ef1c14db198d4db"
+    },
+    {
+      "round": 0,
+      "binary": "candidate",
+      "samples_per_kind": 120,
+      "after_p50_ms": 33.16,
+      "after_p95_ms": 81.26,
+      "same_p50_ms": 31.08,
+      "same_p95_ms": 80.473,
+      "worker_cpu_s": 9.46,
+      "quads": 65569,
+      "rdf": "3f112581ff34d622d2afddb026b77e53c1d890c72e3ff0e82ef1c14db198d4db"
+    },
+    {
+      "round": 1,
+      "binary": "baseline",
+      "samples_per_kind": 120,
+      "after_p50_ms": 41.11,
+      "after_p95_ms": 107.659,
+      "same_p50_ms": 42.264,
+      "same_p95_ms": 109.609,
+      "worker_cpu_s": 11.73,
+      "quads": 65569,
+      "rdf": "3f112581ff34d622d2afddb026b77e53c1d890c72e3ff0e82ef1c14db198d4db"
+    },
+    {
+      "round": 1,
+      "binary": "candidate",
+      "samples_per_kind": 120,
+      "after_p50_ms": 34.091,
+      "after_p95_ms": 113.865,
+      "same_p50_ms": 36.385,
+      "same_p95_ms": 90.008,
+      "worker_cpu_s": 10.09,
+      "quads": 65569,
+      "rdf": "3f112581ff34d622d2afddb026b77e53c1d890c72e3ff0e82ef1c14db198d4db"
+    }
+  ],
+  "summary": {
+    "summary": {
+      "baseline": {
+        "after_p50_ms": 41.314,
+        "after_p95_ms": 105.9715,
+        "same_p50_ms": 41.2345,
+        "same_p95_ms": 113.29849999999999,
+        "worker_cpu_s": 11.850000000000001
+      },
+      "candidate": {
+        "after_p50_ms": 33.6255,
+        "after_p95_ms": 97.5625,
+        "same_p50_ms": 33.7325,
+        "same_p95_ms": 85.2405,
+        "worker_cpu_s": 9.775
+      }
+    },
+    "binary_sha256": {
+      "baseline": "fe41b6526116c56af5fd516b65639bd50a89401b113fb69a771a100f29520ccb",
+      "candidate": "4a1383f224e52c7463234c04efa12d17b1a42c34102dd96f31f45d910037c5c6"
+    },
+    "affinity": [
+      4
+    ],
+    "items": 65536,
+    "depth": 32,
+    "samples": 120,
+    "repeats": 2,
+    "round_offset": 0,
+    "scope": "named"
+  }
+}

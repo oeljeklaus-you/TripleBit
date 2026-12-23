@@ -36,6 +36,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+#else
+#include <openssl/evp.h>
+#endif
+
 namespace triplebit::detail {
 namespace {
 
@@ -4168,26 +4174,50 @@ void require_component_stamp(const std::filesystem::path& path, const ComponentS
 // the full payload, without materializing a whole segment. pread does
 // not consume the descriptor used for the checked replay on a miss.
 std::string component_content_digest(int fd, std::uint64_t length, std::stop_token stop) {
-    constexpr std::size_t digest_bytes = index_file::checksum_size;
-    std::array<char, digest_bytes + 8192> buffer{};
+    // Only an in-process cache fingerprint, never a persisted format.
+    // Stream standard SHA-256 over every byte instead of allocating a new
+    // digest context and a hexadecimal digest for each 8 KiB block.
+    std::array<unsigned char, 32> digest{};
+#ifdef __APPLE__
+    CC_SHA256_CTX context{};
+    if (CC_SHA256_Init(&context) != 1) throw std::runtime_error("could not initialize component hash");
+#else
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    if (!context || EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) != 1)
+        throw std::runtime_error("could not initialize component hash");
+#endif
+    std::array<char, 8192> buffer{};
     std::uint64_t offset = 0;
     while (offset < length) {
         detail::check_read_stop(stop);
-        const auto bytes = static_cast<std::size_t>(std::min<std::uint64_t>(8192, length - offset));
+        const auto bytes = static_cast<std::size_t>(std::min<std::uint64_t>(buffer.size(), length - offset));
         std::size_t done = 0;
         while (done < bytes) {
-            const auto n = ::pread(fd, buffer.data() + digest_bytes + done, bytes - done,
-                                   static_cast<off_t>(offset + done));
+            const auto n = ::pread(fd, buffer.data() + done, bytes - done, static_cast<off_t>(offset + done));
             if (n < 0 && errno == EINTR) { detail::check_read_stop(stop); continue; }
             if (n < 0) detail::io_error("read cached component bytes");
             if (n == 0) detail::invalid("truncated cached component");
             done += static_cast<std::size_t>(n);
         }
-        const auto digest = index_file::sha256(std::string_view(buffer.data(), digest_bytes + bytes));
-        std::copy(digest.begin(), digest.end(), buffer.begin());
+#ifdef __APPLE__
+        if (CC_SHA256_Update(&context, buffer.data(), static_cast<CC_LONG>(bytes)) != 1)
+            throw std::runtime_error("could not hash cached component");
+#else
+        if (EVP_DigestUpdate(context.get(), buffer.data(), bytes) != 1)
+            throw std::runtime_error("could not hash cached component");
+#endif
         offset += bytes;
     }
-    return std::string(buffer.data(), digest_bytes);
+    detail::check_read_stop(stop);
+#ifdef __APPLE__
+    if (CC_SHA256_Final(digest.data(), &context) != 1)
+        throw std::runtime_error("could not finish component hash");
+#else
+    unsigned size = 0;
+    if (EVP_DigestFinal_ex(context.get(), digest.data(), &size) != 1 || size != digest.size())
+        throw std::runtime_error("could not finish component hash");
+#endif
+    return std::string(reinterpret_cast<const char*>(digest.data()), digest.size());
 }
 
 struct CachedWalMark {
