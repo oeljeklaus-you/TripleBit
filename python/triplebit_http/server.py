@@ -26,6 +26,7 @@ from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership
 from .receipt_preflight import parse_receipt_preflight
+from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
@@ -202,6 +203,7 @@ DOMAIN_RANGE_MEMBERSHIP_ROUTE = "/v1/maintenance/domain-range-membership"
 SUBPROPERTY_MEMBERSHIP_ROUTE = "/v1/maintenance/subproperty-membership"
 VERIFY_ROUTE = "/v1/maintenance/verify"
 RECEIPT_PREFLIGHT_ROUTE = "/v1/maintenance/receipt-preflight"
+ACTIVE_RECEIPT_ROUTE = "/v1/maintenance/active-receipts"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
@@ -245,6 +247,29 @@ def graph_catalog_args(query):
     if version is not None:
         args.extend(("--expect-version", version))
     return args
+
+
+def active_receipt_args(query):
+    def invalid():
+        raise Problem(400, "active_receipt_parameters", "expected limit 1..100 and optional exclusive receipt cursor with exact version")
+    try:
+        if len(query)>256 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs=parse_qsl(query,keep_blank_values=True,strict_parsing=True,errors="strict",max_num_fields=3)
+    except ValueError:
+        invalid()
+    options=dict(pairs)
+    if len(options)!=len(pairs) or options.keys()-{"limit","after","version"} or not all(options.values()):
+        invalid()
+    limit,after,version=options.get("limit","50"),options.get("after"),options.get("version")
+    if (not re.fullmatch(r"[0-9]{1,3}",limit) or not 1<=int(limit)<=100
+            or (after is not None and (not WRITE_REQUEST_ID.fullmatch(after) or version is None))
+            or (version is not None and not _VERSION.fullmatch(version))):
+        invalid()
+    args=["--limit",limit]
+    if after is not None:args.extend(("--after",after))
+    if version is not None:args.extend(("--expect-version",version))
+    return args,int(limit),after,version
 
 
 def graph_health_args(query):
@@ -1134,6 +1159,7 @@ class Endpoint(HTTPServer):
         validation = command == "dataset-validate"
         verification = command == "dataset-verify"
         receipt_preflight = command == "dataset-write-receipt-preflight"
+        active_receipts = command == "dataset-write-receipt-list"
         graph_info = command == "dataset-info"
         subclass_membership = command in ("dataset-subclass-membership", "dataset-domain-range-membership", "dataset-subproperty-membership")
         wal_inventory = catalog and "--with-wal-bytes" in args
@@ -1145,6 +1171,7 @@ class Endpoint(HTTPServer):
                      "dataset-validate": "SHACL validation",
                      "dataset-verify": "dataset verification",
                      "dataset-write-receipt-preflight": "receipt preflight",
+                     "dataset-write-receipt-list": "active receipt listing",
                      "dataset-info": "graph info",
                      "dataset-subclass-membership": "subclass membership",
                      "dataset-domain-range-membership": "domain/range membership",
@@ -1152,7 +1179,7 @@ class Endpoint(HTTPServer):
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
-        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else 8192 if verification or graph_info or receipt_preflight else SHACL_REPORT_MAX_BYTES if validation else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else ACTIVE_RECEIPT_PAGE_MAX_BYTES if active_receipts else 8192 if verification or graph_info or receipt_preflight else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -1248,6 +1275,8 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; select the current verification version")
                         if code == 4 and receipt_preflight:
                             raise Problem(409, "stale_dataset", "dataset changed; select the current receipt preflight version")
+                        if code == 4 and active_receipts:
+                            raise Problem(409, "stale_dataset", "dataset changed; restart active receipt listing")
                         if code == 4 and graph_info:
                             raise Problem(409, "stale_dataset", "dataset changed; select the current graph info version")
                         if code == 4 and body is None:
@@ -1284,6 +1313,8 @@ class Endpoint(HTTPServer):
                             if error in (b"triplebit: subclass membership exceeds 10000 pairs",
                                          b"triplebit: subclass membership exceeds 1 MiB output"):
                                 raise Problem(413,"result_too_large","subclass membership exceeded its result budget")
+                        if code == 1 and active_receipts and error == b"triplebit: active receipt listing timed out":
+                            raise Problem(504, "timeout", "active receipt listing exceeded its time budget")
                         if code == 1 and graph_info and error == b"triplebit: dataset info timed out":
                             raise Problem(504, "timeout", "graph info exceeded its time budget")
                         if code == 1 and validation:
@@ -1564,7 +1595,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if not parsed:
             return False
-        if self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE and self.command != "GET":
+        if self.path.partition("?")[0] in (WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE) and self.command != "GET":
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
@@ -1628,7 +1659,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1653,7 +1684,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2357,6 +2388,41 @@ class Handler(BaseHTTPRequestHandler):
                 self.server._verification_lock.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def active_receipt_get(self, parsed):
+        started, status, admitted = time.monotonic(), 500, False
+        try:
+            self.check_origin()
+            if (not self.server.dataset or self.server.auth_policy is None
+                    or not self.server.dataset_write_receipts):
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403, "forbidden", "an operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400, "active_receipt_parameters", "expected a bodyless active receipt GET")
+            args, limit, after, version = active_receipt_args(parsed.query)
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            args.extend(("--timeout-ms",str(self.server.timeout_ms)))
+            output = self.server._managed_read("dataset-write-receipt-list",args,started)
+            try:
+                result = parse_active_receipts(output,limit,after,version)
+            except (ValueError,TypeError,KeyError,RecursionError):
+                raise Problem(500,"engine_error","invalid active receipt page") from None
+            body = json.dumps(result,separators=(",",":")).encode("utf-8")
+            status = 200
+            self.reply(status,"application/json",len(body),no_store=True)
+            self.wfile.write(body)
+        except Problem as err:
+            status = err.status
+            self.problem(err,no_store=True)
+        finally:
+            if admitted:self.server.admission.release()
+            self.server.metrics.record(time.monotonic()-started,status)
+
     def exact_receipt_usage_request(self):
         return (self.path == WRITE_RECEIPT_USAGE_ROUTE
                 and self.requestline.split()[1] == WRITE_RECEIPT_USAGE_ROUTE
@@ -2408,6 +2474,9 @@ class Handler(BaseHTTPRequestHandler):
             self.serve_graph_export()
             return
         parsed = urlsplit(self.path)
+        if parsed.path == ACTIVE_RECEIPT_ROUTE:
+            self.active_receipt_get(parsed)
+            return
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
             return

@@ -3507,6 +3507,117 @@ def managed_wal_inventory_http(binary, directory):
     print("Operator WAL inventory preserves graph sizes, versioned paging and access boundaries")
 
 
+def managed_active_receipts_http(binary,directory):
+    from triplebit_http import Client, ActiveReceiptPage
+    from triplebit_http.auth import AuthPolicy
+    base=directory/"active-receipts-http"
+    subprocess.run([binary,"dataset-create",base],check=True)
+    tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write","receipt_monitor")}
+    config=directory/"active-receipts-auth.json"
+    config.write_text(json.dumps({"version":2,"tokens":[
+        {"role":role,"principal_id":role,"sha256":hashlib.sha256(token.encode()).hexdigest()}
+        for role,token in tokens.items()]}))
+    config.chmod(0o600)
+    opts=dict(dataset=True,auth_policy=AuthPolicy.load(config),dataset_disk_reads=True)
+    enabled=dict(dataset_coordinate_writes=True,dataset_write_receipts=True)
+    route="/v1/maintenance/active-receipts"
+    def request(url,path=route,role="operator",method="GET",body=None):
+        conn=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=15)
+        try:
+            headers={} if role is None else {"Authorization":"Bearer "+tokens[role]}
+            conn.request(method,path,body,headers)
+            r=conn.getresponse()
+            return r.status,r.getheader("Cache-Control"),json.loads(r.read())
+        finally:
+            conn.close()
+    with serving(binary,base,True,**opts,**enabled) as url:
+        op=Client(url,token=tokens["operator"]);writer=Client(url,token=tokens["write"])
+        assert op.active_receipts().receipts==()
+        ids=[f"{n:032x}" for n in (5,1,9,3,7)]
+        for rid in ids:
+            writer.update_recorded(f"INSERT DATA {{ <urn:id:{rid}> <urn:p> <urn:o> }}",request_id=rid)
+        version=writer.write_receipt_usage().version
+        before=(base/"HEAD").read_bytes()
+        first=op.active_receipts(limit=2)
+        assert isinstance(first,ActiveReceiptPage) and first.usage.version==version and first.usage.used==5
+        assert [r.request_id for r in first.receipts]==sorted(ids)[:2] and first.next_after==sorted(ids)[1]
+        raw=request(url,route+"?limit=2")
+        direct=json.loads(subprocess.check_output([binary,"dataset-write-receipt-list",base,"--limit","2"]))
+        assert raw==(200,"no-store",direct)
+        second=op.active_receipts(limit=2,after=first.next_after,version=version)
+        third=op.active_receipts(limit=2,after=second.next_after,version=version)
+        assert [r.request_id for r in first.receipts+second.receipts+third.receipts]==sorted(ids)
+        assert third.next_after is None and all(r.inserted==1 and r.deleted==0 for r in first.receipts+second.receipts+third.receipts)
+        for receipt in first.receipts+second.receipts+third.receipts:
+            assert receipt==writer.write_receipt(receipt.request_id)
+        assert request(url,role=None)[:2]==(401,"no-store")
+        for role in ("read","write","receipt_monitor"):
+            assert request(url,role=role)[:2]==(403,"no-store")
+        assert request(url,method="POST")[0]==404
+        assert request(url,body=b"x")[0]==400
+        for q in ("limit=0","limit=101","limit=2&limit=3","after="+"a"*32,"version=bad","bogus=1","after=bad&version="+version,"limit=%XX"):
+            assert request(url,route+"?"+q)[0]==400,q
+        assert (base/"HEAD").read_bytes()==before
+        # The current catalog contains several obsolete leaf versions. Select the
+        # referenced checksum from HEAD; do not choose an arbitrary old file.
+        head=(base/"HEAD").read_bytes()
+        pages=[path for path in base.glob("receipt-*.tbp") if path.stem.rsplit("-",1)[1].encode() in head]
+        assert len(pages)==1
+        saved=pages[0].read_bytes()
+        try:
+            pages[0].write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+            assert request(url)[:2]==(500,"no-store")
+        finally:
+            pages[0].write_bytes(saved)
+        assert (base/"HEAD").read_bytes()==before
+        writer.update_recorded("INSERT DATA { <urn:later> <urn:p> <urn:o> }",request_id="f"*32)
+        expect_error(lambda:op.active_receipts(limit=2,after=first.next_after,version=version),409,"stale_dataset")
+        assert request(url,route+"?version="+version)[:2]==(409,"no-store")
+    with serving(binary,base,False,**opts) as url:
+        assert request(url)[0]==404
+    with serving(binary,base,False,**opts,fixed_catalog_version=json.loads(subprocess.check_output(
+            [binary,"dataset-write-receipts",base]))["version"]) as url:
+        assert request(url)[0]==404
+    with serving(binary,base,False,dataset=True) as url:
+        assert request(url,role=None)[0]==404
+    config.write_text(json.dumps({"version":3,"tokens":[{"role":"read","principal_id":"scoped",
+        "sha256":hashlib.sha256(tokens["read"].encode()).hexdigest(),"graph_iri":"urn:scope"}]}))
+    config.chmod(0o600)
+    with serving(binary,base,False,dataset=True,auth_policy=AuthPolicy.load(config)) as url:
+        assert request(url,role="read")[:2]==(403,"no-store")
+    print("Active receipt HTTP paging: real recorded commits, operator-only scope, exact version, disabled/fixed routes")
+
+def active_receipts_python_sdk():
+    from triplebit_http import Client, ServiceError
+    client=Client("http://127.0.0.1:8080",token=secrets.token_urlsafe(32))
+    version="1-2";key1="1"*32;key2="2"*32
+    row=lambda key:dict(status="committed",request_id=key,previous_version="1-1",committed_version=version,inserted=1,deleted=0)
+    good=dict(scope="active_receipts",receipt_usage=dict(version=version,used=2,limit=1024,remaining=1022),
+        receipts=[row(key1)],next_after=key1)
+    with patch.object(client,"_request",return_value=("application/json",json.dumps(good))) as send:
+        page=client.active_receipts(limit=1)
+        assert page.next_after==key1 and page.receipts[0].request_id==key1
+        assert send.call_args.args[0].full_url.endswith("/v1/maintenance/active-receipts?limit=1")
+        assert send.call_args.kwargs["local_receipt"] and send.call_args.kwargs["strict_document"]
+    with patch.object(client,"_request",return_value=("application/json",json.dumps(dict(good,receipts=[row(key2)],next_after=None)))) as send:
+        assert client.active_receipts(limit=1,after=key1,version=version).receipts[0].request_id==key2
+        assert f"after={key1}" in send.call_args.args[0].full_url and "version=1-2" in send.call_args.args[0].full_url
+    for bad in (dict(good,scope="archive"),dict(good,next_after=None),dict(good,next_after=key2),
+                dict(good,receipt_usage=dict(good["receipt_usage"],remaining=0)),dict(good,receipts=[dict(row(key1),digest="secret")]),
+                dict(good,receipts=[dict(row(key1),inserted=True)]),dict(good,receipts=[row(key2),row(key1)])):
+        with patch.object(client,"_request",return_value=("application/json",json.dumps(bad))):
+            expect_error(lambda:client.active_receipts(limit=1),200,"response_format")
+    for args in ({"limit":True},{"limit":0},{"after":key1},{"after":"bad","version":version},{"version":"bad"}):
+        with patch.object(client,"_request") as send:
+            try:client.active_receipts(**args)
+            except ValueError:pass
+            else:raise AssertionError("accepted invalid receipt cursor")
+            send.assert_not_called()
+    with patch.object(client,"_request",side_effect=ServiceError(409,"stale_dataset","stale")):
+        expect_error(lambda:client.active_receipts(limit=1,after=key1,version=version),409,"stale_dataset")
+    print("Active receipt Python SDK: typed page, strict redaction/cursor/limits and stale propagation")
+
+
 def managed_receipt_preflight_http(binary, directory):
     """Opt-in operator integrity inspection never grants or performs rotation."""
     from triplebit_http import Client, ReceiptPreflight, ServiceError
@@ -9614,6 +9725,8 @@ if __name__ == "__main__":
         managed_graph_health_http(args.binary.resolve(), Path(temp))
         managed_graph_info_http(args.binary.resolve(), Path(temp))
         managed_verification_http(args.binary.resolve(), Path(temp))
+        managed_active_receipts_http(args.binary.resolve(), Path(temp))
+        active_receipts_python_sdk()
         managed_receipt_preflight_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))

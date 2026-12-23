@@ -17,6 +17,7 @@ from .shortest_path import ShortestPathResult, decode_shortest_path
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import DatasetVerification, parse_verification_receipt
 from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
+from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .graph_info import GraphInfo, parse_graph_info
 from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership)
 
@@ -228,6 +229,14 @@ class WriteReceiptUsage:
     used: int
     limit: int
     remaining: int
+
+
+@dataclass(frozen=True)
+class ActiveReceiptPage:
+    """Active write receipts from one committed catalog, not cold archive entries."""
+    usage: WriteReceiptUsage
+    receipts: tuple[WriteReceipt, ...]
+    next_after: str | None
 
 
 def _validate_write_id(request_id: str):
@@ -1316,6 +1325,41 @@ class Client:
         except (ValueError, TypeError, KeyError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid write receipt response") from cause
 
+
+    def active_receipts(self, *, limit: int = 50, after: str | None = None,
+                        version: str | None = None) -> ActiveReceiptPage:
+        """Read an operator-only page. Continue using next_after and usage.version.
+
+        A stale catalog raises ServiceError; no implicit restart or data change.
+        Cold receipts, bodies and digests are not included.
+        """
+        if self._token is None:
+            raise ValueError("active receipt listing requires an operator credential")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be in 1..100")
+        if version is not None and (not isinstance(version,str) or not _CATALOG_VERSION.fullmatch(version)):
+            raise ValueError("invalid catalog version")
+        if after is not None:
+            _validate_write_id(after)
+            if version is None:
+                raise ValueError("receipt cursor requires an exact catalog version")
+        params={"limit": str(limit)}
+        if after is not None: params["after"]=after
+        if version is not None: params["version"]=version
+        url=self._receipt_origin()+"/v1/maintenance/active-receipts?"+urlencode(params)
+        request=Request(url,method="GET",headers={"Accept":"application/json","Cache-Control":"no-cache"})
+        try:
+            media,content=self._request(request,maximum=ACTIVE_RECEIPT_PAGE_MAX_BYTES,local_receipt=True,
+                response_kind="active receipt page",strict_document=True,expected_status=200)
+            if media!="application/json":
+                raise ValueError("expected application/json")
+            data=parse_active_receipts(content,limit,after,version)
+            u=data["receipt_usage"]
+            return ActiveReceiptPage(WriteReceiptUsage(u["version"],u["used"],u["limit"],u["remaining"]),
+                tuple(WriteReceipt(r["request_id"],r["previous_version"],r["committed_version"],
+                                   r["inserted"],r["deleted"]) for r in data["receipts"]),data["next_after"])
+        except (ValueError,TypeError,KeyError,RecursionError,IncompleteRead) as cause:
+            raise ServiceError(200,"response_format","invalid active receipt page") from cause
 
     def write_receipt_usage(self) -> WriteReceiptUsage:
         """Get the live committed usage using an authorized local service.

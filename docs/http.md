@@ -1731,6 +1731,24 @@ public liveness response. A monitor credential cannot read graph data, look up
 individual IDs, access operator endpoints, or submit writes. Use a distinct
 credential; the policy rejects reuse of the same verifier under another role.
 
+For reconciliation, a recorded-write-enabled authenticated managed service
+also exposes `GET /v1/maintenance/active-receipts?limit=50`, with an
+**operator** credential only. The bodyless response contains the same
+`scope`, `receipt_usage`, `receipts` and `next_after` fields as
+`dataset-write-receipt-list`; it returns no request body or digest.
+The limit is 1–100, and an exclusive 32-hex `after` cursor requires the
+original catalog `version`. A stale catalog responds 409 `stale_dataset`;
+the client must restart explicitly. Responses and errors use no-store.
+Only the live active ledger is enumerated, not cold archived receipts;
+a read/write/receipt-monitor or graph-restricted credential cannot use it.
+The route is unavailable on anonymous, fixed-catalog or disabled receipt
+services. Admission, timeout and bounded result handling are unchanged.
+
+Python's `Client.active_receipts(limit=50)` returns an `ActiveReceiptPage`
+with typed `WriteReceiptUsage` and `WriteReceipt` records. Continue via
+`client.active_receipts(limit=50, after=page.next_after,
+version=page.usage.version)` only while the cursor is not None.
+
 The profile is opt-in, incompatible with bounded DATA writes, graph-scoped
 credentials and fixed catalog serving. When using auth configuration, recorded writes and individual receipt lookups
 require full-dataset write capability.
