@@ -62,3 +62,14 @@ def check_query_control(binary):
                 assert not operator.list_queries()
                 assert reader.query("ASK {}")
         assert db.read_bytes() == original
+
+        managed = root / "managed"
+        subprocess.run([binary, "dataset-create", managed], check=True)
+        subprocess.run([binary, "dataset-update", managed, "-"], input=b"INSERT DATA { GRAPH <urn:scope> { <urn:only> <urn:p> <urn:o> } }", check=True)
+        head_before = (managed / "HEAD").read_bytes()
+        with serving(binary, db, False, workers=1, queue_size=1, timeout_ms=15000) as url:
+            with serving(binary, managed, False, dataset=True) as scoped:
+                subprocess.run(["node", ROOT / "tests/javascript_identified_read.mjs",
+                                str(urlsplit(url).port), str(urlsplit(scoped).port)], check=True, timeout=30)
+        assert db.read_bytes() == original
+        assert (managed / "HEAD").read_bytes() == head_before

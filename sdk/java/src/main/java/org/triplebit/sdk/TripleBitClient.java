@@ -97,6 +97,39 @@ public final class TripleBitClient {
         return decode(post(scopedQuery(dataset), QUERY, sparql, RESULTS), Results::ask);
     }
 
+    /** Submit a SELECT under a unique caller-supplied local query identifier. */
+    public SelectResult selectWithId(String sparql, String queryId) throws IOException, InterruptedException {
+        return decode(identifiedRead("sparql", sparql, queryId, RESULTS), Results::select);
+    }
+
+    public SelectResult selectWithId(String sparql, ReadDataset dataset, String queryId)
+            throws IOException, InterruptedException {
+        return decode(identifiedRead(scopedQuery(dataset), sparql, queryId, RESULTS), Results::select);
+    }
+
+    /** Submit an ASK under a unique caller-supplied local query identifier. */
+    public boolean askWithId(String sparql, String queryId) throws IOException, InterruptedException {
+        return decode(identifiedRead("sparql", sparql, queryId, RESULTS), Results::ask);
+    }
+
+    public boolean askWithId(String sparql, ReadDataset dataset, String queryId)
+            throws IOException, InterruptedException {
+        return decode(identifiedRead(scopedQuery(dataset), sparql, queryId, RESULTS), Results::ask);
+    }
+
+    private byte[] identifiedRead(String route, String sparql, String queryId, String accept)
+            throws IOException, InterruptedException {
+        if (queryId == null || !QUERY_ID.matcher(queryId).matches()) {
+            throw new IllegalArgumentException("Expected 1–64 ASCII query identifier characters");
+        }
+        validateQueryControlOrigin();
+        var req = request(route).header("Content-Type", QUERY).header("Accept", accept)
+                .header("X-TripleBit-Query-ID",queryId)
+                .POST(HttpRequest.BodyPublishers.ofString(sparql, StandardCharsets.UTF_8)).build();
+        return send(req, info->new CatalogBody(info.statusCode(),"Identified query response",
+                info.statusCode()==200 ? 16*1024*1024 : 8192),accept,localReadTransport(),true);
+    }
+
     /** Run CONSTRUCT or DESCRIBE and return the UTF-8 N-Triples document. */
     public String graph(String sparql) throws IOException, InterruptedException {
         return new String(post("sparql", QUERY, sparql, TRIPLES), StandardCharsets.UTF_8);
@@ -664,7 +697,12 @@ public final class TripleBitClient {
             throw failure;
         }
         try {
-            if (strictLocalRead && response.statusCode() >= 300) throw localReadError(response);
+            if (strictLocalRead && response.statusCode() >= 300) {
+                if (request.headers().firstValue("X-TripleBit-Query-ID").isPresent()) {
+                    throw identifiedQueryError(response);
+                }
+                throw localReadError(response);
+            }
             var body = checkedBody(response, accept);
             if (graphVersion != null &&
                     !response.headers().allValues(GRAPH_RESPONSE_VERSION).equals(List.of(graphVersion))) {
@@ -716,6 +754,17 @@ public final class TripleBitClient {
                 .POST(HttpRequest.BodyPublishers.ofString(sparql, StandardCharsets.UTF_8));
         if (accept != null) request.header("Accept", accept);
         return send(request.build(), HttpResponse.BodyHandlers.ofByteArray(), accept);
+    }
+
+    private static ServiceException identifiedQueryError(HttpResponse<byte[]> response) {
+        int status = response.statusCode();
+        if (status < 400) return new ServiceException(status, "redirect_refused", "Local query cannot follow redirects");
+        var headers = response.headers();
+        if (!headers.allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                !"application/json".equalsIgnoreCase(headers.firstValue("Content-Type").orElse("").split(";", 2)[0].trim())) {
+            return new ServiceException(status, "http_error", "HTTP " + status);
+        }
+        return Results.identifiedQueryError(status, response.body());
     }
 
     private static ServiceException localReadError(HttpResponse<byte[]> response) {

@@ -649,6 +649,11 @@ def query_control(binary, work, classpath, sdk):
     cfg.write_text(json.dumps({"version": 1, "tokens": [
         {"role": role, "sha256": hashlib.sha256(token.encode()).hexdigest()} for role, token in tokens.items()]}))
     cfg.chmod(0o600)
+    managed = work / "java-identified-managed"
+    subprocess.run([binary, "dataset-create", managed], check=True)
+    subprocess.run([binary, "dataset-update", managed, "-"],
+                   input=b"INSERT DATA { GRAPH <urn:scope> { <urn:only> <urn:p> <urn:o> } }", check=True)
+    managed_head = (managed / "HEAD").read_bytes()
     attached = Event()
     initial = CancellableRead.attach
     def observe(control, child):
@@ -668,14 +673,16 @@ def query_control(binary, work, classpath, sdk):
                 while len(operator.list_queries()) != 2:
                     assert time.monotonic() < deadline
                     time.sleep(.01)
-                subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledQueryControl.java"), url],
-                               env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"], "TB_SYNTHETIC_READ": tokens["read"]},
-                               check=True, timeout=15)
+                with serving(binary, managed, False, dataset=True) as scoped:
+                    subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledQueryControl.java"), url, scoped],
+                                   env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"], "TB_SYNTHETIC_READ": tokens["read"]},
+                                   check=True, timeout=30)
                 for future in (running, pending):
                     expect_error(lambda: future.result(timeout=5), 409, "query_cancelled")
             assert not operator.list_queries()
             assert reader.query("ASK {}")
     assert db.read_bytes() == original
+    assert (managed / "HEAD").read_bytes() == managed_head
 
 
 def run(binary):

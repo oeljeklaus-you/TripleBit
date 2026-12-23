@@ -227,11 +227,13 @@ export class TripleBitReadError extends Error {
   status: number | null;
 }
 
+export interface IdentifiedQueryOptions { queryId: string; }
+
 export class TripleBitReader {
   #private;
   constructor(options?: ReaderOptions);
-  select(sparql: string, dataset?: ReadDataset): Promise<SelectResult>;
-  ask(sparql: string, dataset?: ReadDataset): Promise<boolean>;
+  select(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<SelectResult>;
+  ask(sparql: string, dataset?: ReadDataset, options?: IdentifiedQueryOptions): Promise<boolean>;
   /** Return one graph as N-Triples, optionally at an exact catalog version. */
   getGraph(iri?: string | null, options?: {version?: string}): Promise<string>;
   listGraphs(options?: GraphCatalogOptions): Promise<GraphCatalogPage>;

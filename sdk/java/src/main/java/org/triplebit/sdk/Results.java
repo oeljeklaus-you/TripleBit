@@ -38,6 +38,28 @@ final class Results {
         return new ServiceException(status, "http_error", "HTTP " + status);
     }
 
+    static ServiceException identifiedQueryError(int status, byte[] body) {
+        try {
+            JsonNode error = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+            if (error == null || !error.isObject() || !error.path("code").isTextual() ||
+                    !error.path("message").isTextual()) {
+                return new ServiceException(status, "response_format", "Invalid query problem response");
+            }
+            String code = error.get("code").textValue();
+            boolean known = switch (status) {
+                case 400 -> "query_id".equals(code);
+                case 409 -> "duplicate_query".equals(code) || "query_cancelled".equals(code);
+                case 503 -> "busy".equals(code);
+                case 504 -> "timeout".equals(code);
+                default -> false;
+            };
+            if (known) return new ServiceException(status, code, "Identified query failed: " + code);
+        } catch (IOException ignored) {
+            return new ServiceException(status, "response_format", "Invalid query problem response");
+        }
+        return new ServiceException(status, "http_error", "HTTP " + status);
+    }
+
     private static ServiceException invalid(String message) {
         return new ServiceException(200, "response_format", message);
     }

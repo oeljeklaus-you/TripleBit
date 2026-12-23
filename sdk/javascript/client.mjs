@@ -104,7 +104,7 @@ function scopedForm(sparql, dataset) {
   return params.toString();
 }
 
-function query({port, timeoutMs, path, media, token, dataset}, sparql) {
+function query({port, timeoutMs, path, media, token, dataset, queryOptions}, sparql) {
   if (typeof sparql !== 'string') throw new TypeError('Expected a SPARQL query string');
   const size = Buffer.byteLength(sparql, 'utf8');
   if (size === 0 || size > QUERY_LIMIT) throw new RangeError('Query must be 1–65536 UTF-8 bytes');
@@ -112,8 +112,15 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
   const body = dataset === undefined ? sparql : scopedForm(sparql, dataset);
   const headers = {'Accept': media, 'Content-Type': dataset === undefined ? QUERY_MEDIA : FORM_MEDIA,
                    'Content-Length': Buffer.byteLength(body, 'utf8')};
+  let queryId;
+  if(queryOptions!==undefined) {
+    if(!isRecord(queryOptions)||Reflect.ownKeys(queryOptions).length!==1||!own(queryOptions,'queryId')||
+        !queryIdentifier(queryOptions.queryId)) throw new TypeError('Expected valid queryId option');
+    queryId=queryOptions.queryId;
+    headers['X-TripleBit-Query-ID']=queryId;
+  }
   if (token !== undefined) headers.Authorization = 'Bearer ' + token;
-  return requestRead({port, timeoutMs, path, media, headers}, body);
+  return requestRead({port, timeoutMs, path, media, headers, queryId}, body);
 }
 
 const localJson = {
@@ -145,7 +152,7 @@ const shaclProblems = new Map([
 ]);
 
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
-                      graphVersion}, body) {
+                      graphVersion,queryId}, body) {
   const jsonService = media === JSON_MEDIA;
   const graphDocument = media === NTRIPLES;
   const formatMessage = jsonService ? localJson[jsonKind][0]
@@ -178,11 +185,12 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery) || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
+      const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
       const health = jsonService && jsonKind === 'health';
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
-      if (res.statusCode !== 200 && !cancelled && !unknownQuery && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem) {
+      if (res.statusCode !== 200 && !cancelled && !unknownQuery && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem && !namedQueryProblem) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
@@ -198,12 +206,12 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           (res.headers['content-length'] !== undefined && res.headers['content-length'] !== '0'))) {
         return rejectResponse('response_format',formatMessage);
       }
-      const responseMedia = graphProblem ? JSON_MEDIA : media;
+      const responseMedia = graphProblem || namedQueryProblem ? JSON_MEDIA : media;
       if (!cancelled && res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = cancelled ? 0 : unknownQuery ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -224,10 +232,18 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             if (received !== 0 || !res.complete) throw new Error('nonempty or incomplete cancel response');
             return resolve();
           }
-          const raw = media === TSV || (graphDocument && !graphProblem);
+          const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
-          if (shaclProblem) {
+          const strictJson = namedQueryProblem || (['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
+          const decoded = raw ? text : strictJson ? parseOperatorJson(text) : JSON.parse(text);
+          if (namedQueryProblem) {
+            const codes = {400:['query_id'],409:['query_cancelled','duplicate_query'],503:['busy'],504:['timeout']};
+            if (!isRecord(decoded) || typeof decoded.code !== 'string' || typeof decoded.message !== 'string') throw new Error('invalid problem');
+            const code=decoded.code;
+            reject(codes[res.statusCode].includes(code)
+              ? new TripleBitReadError(code,'Identified query failed: '+code,res.statusCode)
+              : new TripleBitReadError('http_status','Unexpected HTTP status '+res.statusCode,res.statusCode));
+          } else if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
             reject(shaclProblems.get(res.statusCode).has(code)
               ? new TripleBitReadError(code, 'SHACL validation request failed: ' + code, res.statusCode)
@@ -252,9 +268,9 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             resolve(health || receiptLookup ? {status: res.statusCode, data: decoded} : decoded);
           }
         } catch {
-          reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format',
-            jsonService || graphDocument ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV',
-            jsonService || graphDocument ? res.statusCode : null));
+          reject(media === RESULTS && !namedQueryProblem ? invalidResponse() : new TripleBitReadError('response_format',
+            namedQueryProblem ? 'Invalid query problem response' : jsonService || graphDocument ? formatMessage : 'Invalid UTF-8 in SPARQL Results TSV',
+            jsonService || graphDocument || namedQueryProblem ? res.statusCode : null));
         }
       });
     });
@@ -816,12 +832,12 @@ export class TripleBitReader {
     this.#address = localAddress(port, timeoutMs);
   }
 
-  async select(sparql, dataset) {
-    return decodeSelect(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
+  async select(sparql, dataset, queryOptions) {
+    return decodeSelect(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset, queryOptions}, sparql));
   }
 
-  async ask(sparql, dataset) {
-    return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset}, sparql));
+  async ask(sparql, dataset, queryOptions) {
+    return decodeAsk(await query({...this.#address, path: '/v1/sparql', media: RESULTS, dataset, queryOptions}, sparql));
   }
 
   async getGraph(iri = null, options = {}) {

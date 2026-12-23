@@ -419,3 +419,17 @@ write permissions. Both are restricted to the numeric loopback API.
 A read can finish after it is listed; a subsequent cancellation then
 returns 404 `unknown_query`. Use distinct query identifiers and never
 reuse an old identifier for a newer query.
+
+
+For a caller-chosen ID, the numeric-loopback client exposes
+`selectWithId(sparql, id)` and `askWithId(sparql, id)`. Both have a
+three-argument overload taking an explicit `ReadDataset` before the ID.
+
+```java
+var result = reader.selectWithId("SELECT * WHERE { ?s ?p ?o }", "client-request-42");
+```
+
+An operator may cancel that ID while the read is active. Identified reads
+distinguish `duplicate_query`, `query_cancelled`, `busy` and `timeout`.
+IDs are 1–64 ASCII letters, digits, underscores or hyphens. Always generate
+a new ID; the active query ID is not a durable write receipt or replay key.

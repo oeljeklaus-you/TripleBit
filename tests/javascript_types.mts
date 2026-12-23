@@ -7,6 +7,11 @@ const db = new TripleBitReader();
 const dataset = {defaultGraphUris: ['urn:local']} as const;
 const selected: SelectResult = await db.select('SELECT * WHERE { ?s ?p ?o }', dataset);
 const ask: boolean = await db.ask('ASK { ?s ?p ?o }', {namedGraphUris: ['urn:local']});
+const identified: boolean = await db.ask('ASK {}', undefined, {queryId: 'query-1'});
+const identifiedScoped: SelectResult = await db.select('SELECT * WHERE { ?s ?p ?o }', dataset, {queryId: 'query-2'});
+// @ts-expect-error Identifiers must be strings.
+await db.ask('ASK {}', undefined, {queryId: 1});
+void identified; void identifiedScoped;
 const graphDocument: string = await db.getGraph('urn:local');
 const pinnedGraph: string = await db.getGraph('urn:local', {version: '1-2'});
 void pinnedGraph;

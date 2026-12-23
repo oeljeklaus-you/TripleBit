@@ -470,3 +470,21 @@ elapsed milliseconds (`bigint`), never query text. Cancellation is a
 single bodyless DELETE request. If a read finishes before cancellation,
 the service returns `unknown_query` (404); never assume the listed read
 is still active. Use unique request IDs and do not recycle them.
+
+
+For a caller-chosen identifier, the local anonymous reader accepts an optional
+third argument. Use a fresh ID for each submitted read (1–64 ASCII letters,
+digits, underscores or hyphens). The optional second argument remains the
+explicit dataset scope.
+
+```js
+const pending = reader.select('SELECT * WHERE { ?s ?p ?o }', undefined,
+                            {queryId: 'client-request-42'});
+// A separate operator may cancel client-request-42 while it is active.
+const result = await pending;
+```
+
+An identified read distinguishes `duplicate_query` and `query_cancelled`
+(409), `busy` (503) and `timeout` (504). It is not a durable receipt,
+and an active-ID collision is not a replay of a prior result. Always generate
+a new ID, even after completion.
