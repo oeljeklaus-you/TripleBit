@@ -1,0 +1,85 @@
+{
+  "rounds": [
+    {
+      "batch": 8,
+      "logical_replacements": 1024,
+      "maintenance_ms": 488.778,
+      "physical_triple_changes": 2048,
+      "recorded_min_free_bytes": 0,
+      "reopened": {
+        "quads": 66560,
+        "sorted_rdf_sha256": "bcd82769500033a71a71c8f80109cdc8a1cb944003f73a7d619d03806477eab5"
+      },
+      "replacements_per_second": 159.64,
+      "total_wall_ms": 6414.284,
+      "transactions": 128,
+      "trial": 0,
+      "txn_p50_ms": 45.22,
+      "txn_p95_ms": 93.624,
+      "wal_depth": 1
+    },
+    {
+      "batch": 8,
+      "logical_replacements": 1024,
+      "maintenance_ms": 786.136,
+      "physical_triple_changes": 2048,
+      "recorded_min_free_bytes": 1,
+      "reopened": {
+        "quads": 66560,
+        "sorted_rdf_sha256": "bcd82769500033a71a71c8f80109cdc8a1cb944003f73a7d619d03806477eab5"
+      },
+      "replacements_per_second": 119.06,
+      "total_wall_ms": 8600.559,
+      "transactions": 128,
+      "trial": 0,
+      "txn_p50_ms": 50.042,
+      "txn_p95_ms": 125.549,
+      "wal_depth": 1
+    },
+    {
+      "batch": 8,
+      "logical_replacements": 1024,
+      "maintenance_ms": 776.876,
+      "physical_triple_changes": 2048,
+      "recorded_min_free_bytes": 1,
+      "reopened": {
+        "quads": 66560,
+        "sorted_rdf_sha256": "bcd82769500033a71a71c8f80109cdc8a1cb944003f73a7d619d03806477eab5"
+      },
+      "replacements_per_second": 130.81,
+      "total_wall_ms": 7828.224,
+      "transactions": 128,
+      "trial": 1,
+      "txn_p50_ms": 48.359,
+      "txn_p95_ms": 126.445,
+      "wal_depth": 1
+    },
+    {
+      "batch": 8,
+      "logical_replacements": 1024,
+      "maintenance_ms": 666.216,
+      "physical_triple_changes": 2048,
+      "recorded_min_free_bytes": 0,
+      "reopened": {
+        "quads": 66560,
+        "sorted_rdf_sha256": "bcd82769500033a71a71c8f80109cdc8a1cb944003f73a7d619d03806477eab5"
+      },
+      "replacements_per_second": 119.07,
+      "total_wall_ms": 8599.974,
+      "transactions": 128,
+      "trial": 1,
+      "txn_p50_ms": 52.318,
+      "txn_p95_ms": 132.765,
+      "wal_depth": 1
+    }
+  ],
+  "native_sha256": "5ac9e93ac9f9ea4cd4958edb98eb8ba8f783782af0c9717f6a8791b0fbe19233",
+  "affinity": [
+    4
+  ],
+  "items": 65536,
+  "edits": 1024,
+  "batch": 8,
+  "compact_every": 16,
+  "all_exact_replays_unchanged": true
+}

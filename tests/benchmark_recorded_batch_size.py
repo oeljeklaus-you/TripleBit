@@ -51,13 +51,18 @@ def run(args):
         exact_quads(binary, seed, points+before)
         proof = None
         for trial in range(args.trials):
-            order = args.batches if trial % 2 == 0 else list(reversed(args.batches))
-            for batch in order:
-                db = root / f"{trial}-{batch}"
+            order = [(batch, 0) for batch in args.batches]
+            if args.compare_reserve is not None:
+                order.append((args.batches[0], args.compare_reserve))
+            if trial % 2:
+                order.reverse()
+            for batch, reserve in order:
+                db = root / f"{trial}-{batch}-{reserve}"
+                reserve_flags = ["--recorded-min-free-bytes", str(reserve)] if reserve else []
                 shutil.copytree(seed, db)
                 assert inventory(binary, db) == start
                 worker = subprocess.Popen([str(binary), "dataset-protocol-worker", str(db),
-                    "--bounded-data-writes", "--coordinate-writes", "--write-receipts",
+                    "--bounded-data-writes", "--coordinate-writes", "--write-receipts", *reserve_flags,
                     "--memory-mib", "64", "--graph-memory-mib", "64", "--timeout-ms", "15000"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 latencies, receipts, maintenance_ns = [], [], 0
@@ -94,7 +99,7 @@ def run(args):
                 # The receipt lookup exposes counts and versions, not the raw digest.
                 persisted = manifest(db)
                 replay = subprocess.Popen([str(binary), "dataset-protocol-worker", str(db),
-                    "--bounded-data-writes", "--coordinate-writes", "--write-receipts",
+                    "--bounded-data-writes", "--coordinate-writes", "--write-receipts", *reserve_flags,
                     "--memory-mib", "64", "--graph-memory-mib", "64", "--timeout-ms", "15000"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 try:
@@ -107,12 +112,15 @@ def run(args):
                 assert native(binary, "dataset-verify", db) == b"verified\t3 graphs\n"
                 assert manifest(seed) == seed_files
                 depth = json.loads(native(binary,"dataset-health",db))["wal_segments"]
-                print(json.dumps(dict(trial=trial,batch=batch,transactions=len(receipts),
+                result = dict(trial=trial,batch=batch,transactions=len(receipts),
                     logical_replacements=args.edits,physical_triple_changes=2*args.edits,
                     total_wall_ms=round(elapsed/1e6,3),maintenance_ms=round(maintenance_ns/1e6,3),
                     txn_p50_ms=percentile(latencies,50),txn_p95_ms=percentile(latencies,95),
                     replacements_per_second=round(args.edits/(elapsed/1e9),2),wal_depth=depth,
-                    reopened=exact),sort_keys=True),flush=True)
+                    reopened=exact)
+                if args.compare_reserve is not None:
+                    result["recorded_min_free_bytes"] = reserve
+                print(json.dumps(result,sort_keys=True),flush=True)
                 shutil.rmtree(db)
 
 
@@ -125,7 +133,11 @@ if __name__ == "__main__":
     parser.add_argument("--trials",type=int,default=2)
     parser.add_argument("--compact-every",type=int,default=16)
     parser.add_argument("--scratch",type=Path,default=Path("/tmp"))
+    parser.add_argument("--compare-reserve",type=int,metavar="N",
+                        help="compare disabled and enabled recorded reserve at one batch size")
     args=parser.parse_args()
     if min(args.items,args.edits,args.trials,args.compact_every,*args.batches)<=0:
         parser.error("positive sizes required")
+    if args.compare_reserve is not None and (len(args.batches) != 1 or not 1 <= args.compare_reserve <= 2**63-1):
+        parser.error("--compare-reserve requires exactly one batch size and positive reserved bytes")
     run(args)
