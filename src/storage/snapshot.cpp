@@ -1584,16 +1584,37 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     Disk disk(fd.get(), static_cast<std::uint64_t>(info.st_size));
     fd.release();
     if (disk.triples != graph.size()) invalid("disk index triple count differs from snapshot");
+    // These are complete ascending table walks under an immutable snapshot
+    // pin. Read a fixed page of records at a time, but decode and check each
+    // individual CRC and compare all fields exactly as the sparse path did.
+    // Never retain verification results between calls or skip cancellation.
+    std::array<unsigned char, 4096> record_page{};
+    auto buffered_table = Disk::TableCount;
+    std::uint64_t first_record = 0, end_record = 0;
+    const auto scan_record = [&](Disk::Table table, std::uint64_t index) {
+        if (index >= disk.count(table)) invalid("disk index record out of range");
+        const auto stride = Disk::record_size(table);
+        if (table != buffered_table || index < first_record || index >= end_record) {
+            buffered_table = table;
+            first_record = index;
+            end_record = index + std::min<std::uint64_t>(record_page.size() / stride, disk.count(table) - index);
+            disk.read(disk.sections[table].offset + index * stride, record_page.data(), (end_record - index) * stride);
+        }
+        Disk::Record entry{};
+        decode_record(record_page.data() + (index - first_record) * stride, Disk::widths[table], entry.data());
+        return entry;
+    };
+    Graph::TermPages term_pages;
     std::pmr::string lexical;
     for (std::uint64_t id = 1; id <= disk.count(Disk::Terms); ++id) {
         check_batch(id - 1);
-        disk.read_term(static_cast<Id>(id), lexical);
+        disk.read_term(static_cast<Id>(id), lexical, std::numeric_limits<std::size_t>::max(), &term_pages);
         if (lexical != graph.term(static_cast<Id>(id))) invalid("disk term differs from snapshot");
     }
     std::optional<std::string_view> previous;
     for (std::uint64_t i = 0; i < disk.count(Disk::Lexical); ++i) {
         check_batch(i);
-        const auto id = disk.record(Disk::Lexical, i)[0];
+        const auto id = scan_record(Disk::Lexical, i)[0];
         if (id == 0 || id > disk.count(Disk::Terms)) invalid("lexical index term is outside dictionary");
         const auto term = graph.term(static_cast<Id>(id));
         if (previous && *previous >= term) invalid("lexical index is not strictly sorted");
@@ -1603,7 +1624,7 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
     Graph::Block actual;
     for (const auto& [predicate, bucket] : graph.buckets_) {
         check_batch(bucket_index);
-        const auto entry = disk.record(Disk::Buckets, bucket_index++);
+        const auto entry = scan_record(Disk::Buckets, bucket_index++);
         if (entry[0] != predicate || entry[1] != bucket.size || entry[2] != chunk_index ||
             entry[3] != chunk_index + bucket.so.blocks.size()) invalid("disk bucket differs from snapshot");
         for (const auto* direction : {&bucket.so, &bucket.os}) {
@@ -1634,7 +1655,7 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
             Graph::Posting::Iterator cursor;
             while (const auto predicate = cursor.next(posting)) {
                 check_batch(row);
-                const auto entry = disk.record(table, row++);
+                const auto entry = scan_record(table, row++);
                 if (entry[0] != id || entry[1] != predicate || entry[2] != posting.degree(predicate)) {
                     invalid("disk posting differs from snapshot");
                 }
