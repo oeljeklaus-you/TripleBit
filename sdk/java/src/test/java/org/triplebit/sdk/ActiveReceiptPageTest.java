@@ -30,7 +30,7 @@ class ActiveReceiptPageTest {
             var client=TripleBitClient.withToken(uri,token);
             var page=client.activeReceipts(1,null,"1-3");
             assertEquals("1-3",page.usage().version());assertEquals(id,page.nextAfter());
-            assertEquals(new BigInteger("18446744073709551615"),page.receipts().getFirst().inserted());
+            assertEquals(new BigInteger("18446744073709551615"),page.receipts().get(0).inserted());
             assertThrows(UnsupportedOperationException.class,()->page.receipts().clear());
             assertEquals("/v1/maintenance/active-receipts?limit=1&version=1-3",route.get());
             assertEquals("Bearer "+token,credential.get());

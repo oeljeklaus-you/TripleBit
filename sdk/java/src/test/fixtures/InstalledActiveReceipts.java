@@ -22,7 +22,7 @@ class InstalledActiveReceipts {
             var end=operator.activeReceipts(2,page.nextAfter(),version);
             check(end.receipts().size()==1 && end.nextAfter()==null && end.usage().equals(page.usage()));
             for(var row:page.receipts()) check(writer.writeReceipt(row.requestId()).orElseThrow().equals(row));
-            check(writer.writeReceipt(end.receipts().getFirst().requestId()).orElseThrow().equals(end.receipts().getFirst()));
+            check(writer.writeReceipt(end.receipts().get(0).requestId()).orElseThrow().equals(end.receipts().get(0)));
             fail(()->operator.activeReceipts(2,page.nextAfter(),stale),409,"stale_dataset");
             for(String role:new String[]{"READ","WRITE","RECEIPT_MONITOR"}) {
                 var other=TripleBitClient.withToken(base,System.getenv("TB_SYNTHETIC_"+role));
