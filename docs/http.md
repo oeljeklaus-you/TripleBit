@@ -629,6 +629,23 @@ unexpected byte-count changes but are not cryptographic tamper detection
 or a defense against a malicious storage administrator. Sync adds latency;
 there is no automatic rotation or transaction audit guarantee.
 
+Authenticated operator scrapes of `/v1/metrics` expose
+`triplebit_authorization_audit_enabled` and, when auditing is enabled,
+`triplebit_authorization_audit_records_total`,
+`triplebit_authorization_audit_recorded_bytes` and
+`triplebit_authorization_audit_limit_configured`. When a byte cap is
+configured they also expose `triplebit_authorization_audit_limit_bytes`
+and `triplebit_authorization_audit_remaining_bytes`. Counts reflect
+successfully synced records, including the authorization of the scrape
+itself (and any concurrent records completed before the snapshot).
+They disclose no journal path, event contents or principal IDs.
+Without auditing, only the disabled gauge is present; without a cap
+there is no finite-limit or remaining-bytes gauge. Alert well before
+remaining capacity is exhausted. Metrics themselves are audited and
+remain fail-closed at the same authorization gate when a record cannot
+be persisted. Anonymous liveness is unchanged and is not an audit
+health check.
+
 
 On the service host, verify a **closed** journal from the same OS account:
 

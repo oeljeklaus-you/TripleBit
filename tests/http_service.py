@@ -4875,6 +4875,78 @@ def bounded_authorization_audit(binary, root):
     print("Audit capacity and same-inode size changes fail closed without a partial append or dataset mutation")
 
 
+def audit_capacity_metrics(binary, root):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+
+    work = (root / "audit-capacity-metrics").resolve()
+    work.mkdir(mode=0o700)
+    base = work / "dataset"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "operator")}
+    config = work / "roles.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in tokens.items()]}))
+    config.chmod(0o600)
+    policy = AuthPolicy.load(config)
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+
+    def request(url, role="operator", route="/v1/metrics"):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=5)
+        try:
+            headers = {} if role is None else {"Authorization": "Bearer " + tokens[role]}
+            c.request("GET", route, headers=headers)
+            r = c.getresponse()
+            return r.status, r.getheader("Cache-Control"), r.read()
+        finally:
+            c.close()
+
+    def metrics(url, expected_cache="no-store"):
+        status, cache, body = request(url)
+        assert (status, cache) == (200, expected_cache), (status, cache)
+        assert str(work).encode() not in body
+        assert all(token.encode() not in body for token in tokens.values())
+        return {name: int(value) for line in body.decode().splitlines()
+                if line.startswith("triplebit_authorization_audit_")
+                for name, value in [line.split()]}
+
+    prefix = "triplebit_authorization_audit_"
+    with serving(binary, base, False, dataset=True, auth_policy=policy) as url:
+        assert metrics(url) == {prefix + "enabled": 0}
+    with AuthorizationAudit(work / "uncapped.jsonl") as audit, serving(
+            binary, base, False, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+        for role, status in ((None, 401), ("read", 403)):
+            reply = request(url, role)
+            assert reply[0] == status and b"triplebit_authorization_audit_" not in reply[2]
+        values = metrics(url, "no-store")
+        assert values == {prefix + "enabled": 1, prefix + "records_total": 3,
+                          prefix + "recorded_bytes": (work / "uncapped.jsonl").stat().st_size,
+                          prefix + "limit_configured": 0}
+    sample = work / "sample.jsonl"
+    with patch("triplebit_http.auth_audit.time.time_ns", return_value=1234567890123000000):
+        with AuthorizationAudit(sample) as audit:
+            audit.record("operator", "operator", "allow", "authorized")
+        one = sample.stat().st_size
+        path = work / "capped.jsonl"
+        with AuthorizationAudit(path, max_bytes=2*one) as audit, serving(
+                binary, base, False, dataset=True, auth_policy=policy, auth_audit=audit) as url:
+            for count in (1, 2):
+                values = metrics(url, "no-store")
+                assert values == {prefix + "enabled": 1, prefix + "records_total": count,
+                                  prefix + "recorded_bytes": count*one, prefix + "limit_configured": 1,
+                                  prefix + "limit_bytes": 2*one, prefix + "remaining_bytes": (2-count)*one}
+                assert path.stat().st_size == count*one
+            original = path.read_bytes()
+            status, _, body = request(url)
+            assert status == 503 and json.loads(body)["code"] == "audit_unavailable"
+            assert path.read_bytes() == original
+            assert request(url, None, "/v1/live")[0] == 200
+            assert path.read_bytes() == original
+    assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+    print("Operator-only audit metrics report exact synced bytes and capacity, capped audit still fails closed")
+
+
 def api_authorization_audit(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
@@ -7212,6 +7284,7 @@ if __name__ == "__main__":
         api_authentication(args.binary.resolve(), Path(temp))
         api_authorization_audit(args.binary.resolve(), Path(temp))
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
+        audit_capacity_metrics(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))

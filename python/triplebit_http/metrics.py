@@ -124,7 +124,7 @@ class Metrics:
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
 
-    def render(self, snapshot, memory=None):
+    def render(self, snapshot, memory=None, audit=None):
         wal_bytes = wal_segments = 0
         try:
             with os.scandir(str(snapshot) + ".wal") as entries:
@@ -139,9 +139,9 @@ class Metrics:
         except FileNotFoundError:
             pass
         with self._lock:
-            return self._format(wal_bytes, wal_segments, memory)
+            return self._format(wal_bytes, wal_segments, memory, audit)
 
-    def _format(self, wal_bytes, wal_segments, memory):
+    def _format(self, wal_bytes, wal_segments, memory, audit):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
@@ -156,6 +156,18 @@ class Metrics:
             ("wal_bytes", "gauge", wal_bytes),
             ("wal_segments", "gauge", wal_segments),
         ]
+        metrics.append(("authorization_audit_enabled", "gauge", int(audit is not None)))
+        if audit is not None:
+            metrics.extend([
+                ("authorization_audit_records_total", "counter", audit["records"]),
+                ("authorization_audit_recorded_bytes", "gauge", audit["bytes"]),
+                ("authorization_audit_limit_configured", "gauge", int(audit["limit"] is not None)),
+            ])
+            if audit["limit"] is not None:
+                metrics.extend([
+                    ("authorization_audit_limit_bytes", "gauge", audit["limit"]),
+                    ("authorization_audit_remaining_bytes", "gauge", audit["limit"] - audit["bytes"]),
+                ])
         lines = []
         for name, kind, value in metrics:
             lines.extend([f"# TYPE triplebit_{name} {kind}", f"triplebit_{name} {value}"])

@@ -2228,8 +2228,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/v1/metrics":
                 raise Problem(404, "not_found", "unknown endpoint")
             explorer = self.server.memory_explorer
-            body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None)
-            self.reply(200, "text/plain; version=0.0.4", len(body))
+            audit = self.server.auth_audit
+            body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None,
+                                              audit.capacity_status() if audit else None)
+            self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None)
             self.wfile.write(body)
         except Problem as err:
             self.problem(err)

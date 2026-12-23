@@ -67,6 +67,12 @@ class AuthorizationAudit:
     def version(self):
         return self._version
 
+    def capacity_status(self):
+        """Snapshot only completed, synced audit records; do not reopen the file."""
+        with self._lock:
+            return {"records": self._sequence, "bytes": self._size,
+                    "limit": self._max_bytes}
+
     def __enter__(self):
         return self
 
