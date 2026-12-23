@@ -639,7 +639,28 @@ retrying. Repeating the same ground batch is a set insertion, provided the
 administrator has not replaced, redirected, or modified the target since the
 request. This is not shared-service authorization or a retry guarantee
 across graph changes. The general Python and Java SDK update calls do not
-use this route.
+use this route. The Python SDK source now offers a dedicated method with
+the credential-selected graph (no graph parameter):
+
+```python
+from triplebit_http import Client, GraphAppendOutcomeUnknown
+
+writer = Client("http://127.0.0.1:8710", token=append_token)
+try:
+    inserted = writer.append_bound_graph('<urn:part> <urn:state> "ready" .')
+except GraphAppendOutcomeUnknown:
+    # The operator must verify the bound graph before any retry.
+    raise
+```
+
+It submits one fixed local request, validates UTF-8 and the 64 KiB maximum,
+and accepts only a well-formed unsigned insertion count as a success.
+A verified pre-dispatch rejection has `write_outcome="not_committed"`;
+unverified, malformed, lost or explicitly unknown acknowledgments raise
+`GraphAppendOutcomeUnknown`. The SDK does not follow redirects, retry the
+request, expose arbitrary response text, or provide read access to the
+write-only credential. The local server still validates ground RDF and
+chooses the graph.
 
 ### Optional authorization decision audit
 

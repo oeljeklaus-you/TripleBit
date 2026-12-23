@@ -1,6 +1,6 @@
 """TripleBit v1 HTTP client. Requires Python 3.10 or newer."""
 from .client import (ActiveQuery, CheckpointCandidate, CheckpointPlan, Client, DatasetReadiness,
-                     GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphReadiness, GraphWalEntry, GraphWalPage, RecordedWriteConflict, ServiceError, Table,
+                     GraphAppendOutcomeUnknown, GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphReadiness, GraphWalEntry, GraphWalPage, RecordedWriteConflict, ServiceError, Table,
                      WriteOutcomeUnknown, WriteReceipt, WriteReceiptUsage)
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
@@ -12,7 +12,7 @@ from .verification import DatasetVerification
 __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "EvidenceEdge", "EvidenceHit", "EvidencePath",
-    "EvidenceResult", "EvidenceSource", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
+    "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
     "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShaclReport", "ShaclViolation", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

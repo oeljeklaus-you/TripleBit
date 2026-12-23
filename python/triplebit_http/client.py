@@ -85,6 +85,78 @@ class GraphCreationOutcomeUnknown(ServiceError):
         self.cause_code = cause_code
 
 
+
+class GraphAppendOutcomeUnknown(ServiceError):
+    """The operation may have committed. Ask the local operator to read it back."""
+
+    def __init__(self, status: int = 0, cause_code: str = "transport_error"):
+        super().__init__(status, "graph_append_outcome_unknown",
+                         "graph append result unknown; have the operator inspect the graph before retrying",
+                         write_outcome="unknown")
+        self.cause_code = cause_code
+
+
+_GRAPH_APPEND_MAX_BYTES = 64 * 1024
+_GRAPH_APPEND_REJECTIONS = frozenset({
+    (400, "invalid_ground_batch"), (400, "encoding"), (400, "truncated"),
+    (401, "unauthenticated"), (403, "forbidden"), (403, "host"), (403, "origin"),
+    (404, "not_found"), (411, "length_required"), (413, "request_too_large"),
+    (415, "content_type"), (503, "busy"), (503, "audit_unavailable"), (504, "timeout"),
+})
+
+
+def _graph_append_reply(response) -> int:
+    status, headers = response.status, response.headers
+    if headers.get_all("X-TripleBit-API-Version") != ["1"]:
+        raise GraphAppendOutcomeUnknown(status, "version_mismatch")
+    if 300 <= status < 400:
+        raise GraphAppendOutcomeUnknown(status, "redirect_refused")
+    if status != 200 and status < 400:
+        raise GraphAppendOutcomeUnknown(status, "unexpected_status")
+    lengths = headers.get_all("Content-Length") or []
+    if (headers.get_all("Transfer-Encoding") or headers.get_all("Content-Encoding")
+            or headers.get_all("Location") or len(lengths) != 1
+            or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+            or int(lengths[0]) > 8192 or len(headers.get_all("Content-Type") or []) != 1
+            or headers.get_content_type() != "application/json"):
+        raise GraphAppendOutcomeUnknown(status, "response_format")
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("ambiguous response")
+            result[key] = value
+        return result
+
+    try:
+        body = response.read(int(lengths[0]) + 1)
+        if len(body) != int(lengths[0]):
+            raise ValueError("incomplete response")
+        obj = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
+        if not isinstance(obj, dict):
+            raise ValueError("invalid response object")
+        if status == 200:
+            count = obj.get("inserted")
+            if (set(obj) != {"inserted"} or type(count) is not int
+                    or not 0 <= count < 2**64):
+                raise ValueError("invalid append count")
+            return count
+        code, message = obj["code"], obj["message"]
+        if (not isinstance(code, str) or not isinstance(message, str)
+                or not set(obj) <= {"code", "message", "write_outcome"}):
+            raise ValueError("invalid error fields")
+        outcome = obj.get("write_outcome")
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise GraphAppendOutcomeUnknown(status, "response_format") from None
+    if (status, code) in _GRAPH_APPEND_REJECTIONS and outcome in (None, "not_committed"):
+        raise ServiceError(status, code, "graph append rejected by the service", write_outcome="not_committed")
+    if status == 503 and code == "append_outcome_unknown":
+        raise GraphAppendOutcomeUnknown(status, "append_outcome_unknown")
+    raise GraphAppendOutcomeUnknown(status, "server_error" if status >= 500 else "unconfirmed_rejection")
+
+
+
 def _graph_creation_reply(response) -> str:
     status = response.status
     headers = response.headers
@@ -358,6 +430,42 @@ class Client:
         finally:
             connection.close()
 
+
+    def append_bound_graph(self, rdf: str | bytes) -> int:
+        """Append ground N-Triples to the dedicated credential's registered graph.
+
+        The caller cannot select a graph. No automatic retry: an unknown
+        outcome must be checked by the local operator before retrying.
+        """
+        origin = self._auth_origin
+        if origin is None or self.endpoint != origin + "/v1/sparql":
+            raise ValueError("bound graph append requires the original local API credential")
+        match = _AUTH_ORIGIN.fullmatch(origin)
+        if not match or match[1] != origin or int(match[2]) > 65535:
+            raise ValueError("bound graph append requires http://127.0.0.1 with an explicit port")
+        if not isinstance(rdf, (str, bytes)):
+            raise TypeError("expected a UTF-8 N-Triples document as str or bytes")
+        if len(rdf) > _GRAPH_APPEND_MAX_BYTES:
+            raise ValueError("graph append document exceeds 64 KiB")
+        try:
+            body = rdf.encode("utf-8") if isinstance(rdf, str) else rdf
+            if len(body) > _GRAPH_APPEND_MAX_BYTES:
+                raise ValueError("graph append document exceeds 64 KiB")
+            if isinstance(rdf, bytes):
+                body.decode("utf-8")
+        except UnicodeError:
+            raise ValueError("expected valid UTF-8 RDF") from None
+        headers = {"Content-Type": "application/n-triples", "Content-Length": str(len(body)),
+                   "Connection": "close", "Authorization": "Bearer " + self._token}
+        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        try:
+            connection.request("POST", "/v1/append-graph", body=body, headers=headers)
+            with connection.getresponse() as response:
+                return _graph_append_reply(response)
+        except (OSError, HTTPException, UnicodeError):
+            raise GraphAppendOutcomeUnknown() from None
+        finally:
+            connection.close()
 
     def export_bound_graph(self) -> str:
         """Fetch Turtle chosen by a loopback graph-export-only credential.

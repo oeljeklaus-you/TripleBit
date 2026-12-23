@@ -6480,6 +6480,145 @@ def bounded_managed_data_writes(binary, directory):
     print("Opt-in bounded managed DATA checks credentials and reopens exact RDF")
 
 
+def graph_append_sdk_bad_responses():
+    from triplebit_http import Client, GraphAppendOutcomeUnknown, ServiceError
+    from http.server import ThreadingHTTPServer
+    token = secrets.token_urlsafe(32)
+    data = '<urn:append> <urn:p> "do-not-echo Ω" .'
+    calls, spec = [], {}
+    class Reply(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            calls.append((self.path, body, self.headers.get("Authorization"),
+                          self.headers.get("Content-Type")))
+            if spec.get("drop"):
+                self.close_connection = True
+                return
+            self.send_response(spec["status"])
+            for key,value in spec["headers"]: self.send_header(key,value)
+            self.end_headers()
+            if spec["body"]: self.wfile.write(spec["body"])
+        def do_GET(self):
+            calls.append(("unexpected GET",self.path))
+            self.send_error(500)
+        def log_message(self,*_): pass
+    with ThreadingHTTPServer(("127.0.0.1",0),Reply) as server:
+        thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+        url=f"http://127.0.0.1:{server.server_port}"
+        client=Client(url,token=token,timeout=3)
+        def case(status,body,*,expected=None,cause=None,rejected=None,headers=None,drop=False):
+            if headers is None:
+                headers=[("X-TripleBit-API-Version","1"),("Content-Type","application/json"),("Content-Length",str(len(body)))]
+            spec.update(status=status,headers=headers,body=body,drop=drop)
+            before=len(calls)
+            try:
+                assert client.append_bound_graph(data)==expected
+                assert expected is not None and cause is None and rejected is None
+            except GraphAppendOutcomeUnknown as error:
+                assert error.cause_code==cause and error.write_outcome=="unknown",(cause,error.cause_code)
+                assert token not in str(error) and data not in str(error)
+            except ServiceError as error:
+                assert (error.status,error.code,error.write_outcome)==(status,rejected,"not_committed")
+                assert token not in str(error) and data not in str(error)
+            assert calls[before:]==[("/v1/append-graph",data.encode(),"Bearer "+token,"application/n-triples")]
+        try:
+            case(200,b'{"inserted":0}',expected=0)
+            case(200,b'{"inserted":18446744073709551615}',expected=2**64-1)
+            for bad in (b'{"inserted":true}',b'{"inserted":-1}',b'{"inserted":1.0}',
+                        b'{"inserted":18446744073709551616}',b'{"inserted":1,"inserted":2}',
+                        b'{"inserted":1,"extra":0}',b'{"inserted":"1"}',b'[]',b'{}'):
+                case(200,bad,cause="response_format")
+            case(200,b'{"inserted":1}',headers=[("Content-Length","14"),("X-TripleBit-API-Version","1")],cause="response_format")
+            case(200,b'{"inserted":1}',headers=[("Content-Length","14"),("X-TripleBit-API-Version","2"),("Content-Type","application/json")],cause="version_mismatch")
+            case(200,b'{"inserted":1}',headers=[("Content-Length","100"),("X-TripleBit-API-Version","1"),("Content-Type","application/json")],cause="response_format")
+            case(302,b"",headers=[("X-TripleBit-API-Version","1"),("Location",url+"/wrong"),("Content-Length","0")],cause="redirect_refused")
+            case(503,json.dumps({"code":"append_outcome_unknown","message":token}).encode(),cause="append_outcome_unknown")
+            case(400,json.dumps({"code":"invalid_ground_batch","message":token}).encode(),rejected="invalid_ground_batch")
+            case(400,b'{"code":"invalid_ground_batch","message":"x","write_outcome":"unknown"}',cause="unconfirmed_rejection")
+            case(500,b'{"code":"unknown","message":"x"}',cause="server_error")
+            case(200,b"",drop=True,cause="transport_error")
+            before=len(calls)
+            for bad in (b"\xff", "\ud800", b"#"*65537, "轴"*22000, None):
+                try: client.append_bound_graph(bad)
+                except (ValueError,TypeError): pass
+                else: raise AssertionError("invalid append document admitted")
+            try: Client(url).append_bound_graph(data)
+            except ValueError: pass
+            else: raise AssertionError("anonymous append admitted")
+            client.endpoint=url+"/wrong/v1/sparql"
+            try: client.append_bound_graph(data)
+            except ValueError: pass
+            else: raise AssertionError("mutated endpoint admitted")
+            assert len(calls)==before
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+    print("Python bound append accepts only strict acknowledgment and never retries/redirects a request")
+
+
+def graph_append_python_sdk(binary, root):
+    from triplebit_http import Client, GraphAppendOutcomeUnknown
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    from http.server import ThreadingHTTPServer
+    work=root/"append-sdk"
+    work.mkdir(mode=0o700)
+    db=work/"db"
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=25)
+    cli("dataset-create",db)
+    cli("dataset-update",db,"-",data=b"CREATE GRAPH <urn:append:a>; CREATE GRAPH <urn:append:b>")
+    alpha,beta=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
+    config=work/"auth.json"
+    config.write_text(json.dumps({"version":5,"tokens":[
+        {"role":"write","principal_id":key,"graph_iri":"urn:append:"+key,"sha256":hashlib.sha256(token.encode()).hexdigest()}
+        for key,token in (("a",alpha),("b",beta))]}))
+    config.chmod(0o600)
+    journal=work/"audit.jsonl"
+    data=b'<urn:s> <urn:p> "a" .\n'
+    lost=b'<urn:s> <urn:p> "lost" .\n'
+    other=b'<urn:s> <urn:p> "b" .\n'
+    seen=[]
+    with AuthorizationAudit(journal,version=2) as audit, serving(
+            binary,db,True,dataset=True,auth_policy=AuthPolicy.load(config),auth_audit=audit,timeout_ms=5000) as url:
+        a,b=Client(url,token=alpha),Client(url,token=beta)
+        assert a.append_bound_graph(data)==1
+        head=(db/"HEAD").read_bytes()
+        assert a.append_bound_graph(data)==0 and (db/"HEAD").read_bytes()==head
+        assert b.append_bound_graph(other)==1
+        expect_error(lambda:a.append_bound_graph(b"_:b <urn:p> <urn:x> ."),400,"invalid_ground_batch")
+        expect_error(lambda:a.query("ASK {}"),403,"forbidden")
+        target=urlsplit(url)
+        class LosingReply(BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def do_POST(self):
+                body=self.rfile.read(int(self.headers["Content-Length"]))
+                seen.append((self.path,body,self.headers.get("Authorization")))
+                conn=HTTPConnection(target.hostname,target.port,timeout=10)
+                try:
+                    conn.request("POST",self.path,body=body,headers={
+                        "Authorization":self.headers["Authorization"],"Content-Type":self.headers["Content-Type"]})
+                    response=conn.getresponse()
+                    assert response.status==200 and json.loads(response.read())=={"inserted":1}
+                finally: conn.close()
+                self.close_connection=True
+        with ThreadingHTTPServer(("127.0.0.1",0),LosingReply) as proxy:
+            thread=Thread(target=proxy.serve_forever,daemon=True);thread.start()
+            try:
+                try: Client(f"http://127.0.0.1:{proxy.server_port}",token=alpha).append_bound_graph(lost)
+                except GraphAppendOutcomeUnknown as error:
+                    assert error.write_outcome=="unknown" and alpha not in str(error)
+                else: raise AssertionError("lost append acknowledgement was accepted")
+            finally: proxy.shutdown();thread.join(timeout=5)
+        assert seen==[("/v1/append-graph",lost,"Bearer "+alpha)]
+    expected={b'<urn:s> <urn:p> "a" <urn:append:a> .',b'<urn:s> <urn:p> "lost" <urn:append:a> .',
+              b'<urn:s> <urn:p> "b" <urn:append:b> .'}
+    assert set(cli("dataset-export",db,"nquads").splitlines())==expected
+    log=journal.read_text()
+    assert all(secret not in log for secret in (alpha,beta,"urn:append:a","urn:append:b",'"lost"'))
+    print("Python bound append preserves credential scope and exact durable data after lost acknowledgement")
+
+
 def api_graph_scoped_append(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
@@ -8093,6 +8232,8 @@ if __name__ == "__main__":
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
         api_bound_graph_query(args.binary.resolve(), Path(temp))
         api_graph_scoped_append(args.binary.resolve(), Path(temp))
+        graph_append_sdk_bad_responses()
+        graph_append_python_sdk(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
         metrics_test(args.binary.resolve(), Path(temp))
