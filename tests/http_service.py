@@ -3618,6 +3618,109 @@ def active_receipts_python_sdk():
     print("Active receipt Python SDK: typed page, strict redaction/cursor/limits and stale propagation")
 
 
+def managed_receipt_segment_status_http(binary,directory):
+    from triplebit_http import Client, ReceiptSegmentStatus
+    from triplebit_http.auth import AuthPolicy
+    root=directory/"receipt-segment-status-http";root.mkdir()
+    db,backup,candidate=(root/name for name in ("db","backup","candidate"))
+    def cli(*args):return subprocess.check_output([binary,*map(str,args)],timeout=30)
+    def obj(*args):return json.loads(cli(*args))
+    tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write","receipt_monitor")}
+    auth=root/"auth.json"
+    auth.write_text(json.dumps({"version":2,"tokens":[
+        {"role":role,"principal_id":role,"sha256":hashlib.sha256(token.encode()).hexdigest()}
+        for role,token in tokens.items()]}))
+    auth.chmod(0o600)
+    opts=dict(dataset=True,auth_policy=AuthPolicy.load(auth))
+    cli("dataset-create",db)
+    initial=obj("dataset-write-receipts",db)["version"]
+    cli("dataset-write-receipt-policy",db,"--require-fenced","--expect-version",initial)
+    with serving(binary,db,True,**opts,dataset_coordinate_writes=True,dataset_write_receipts=True) as url:
+        w=Client(url,token=tokens["write"])
+        for i in (1,2):
+            w.update_recorded_at(f"INSERT DATA {{ <urn:receipt:{i}> <urn:p> <urn:o> }}",
+                request_id=f"{i:032x}",expected_version=w.write_receipt_usage().version)
+    stale=obj("dataset-write-receipts",db)["version"]
+    cli("dataset-backup",db,backup,"--expect-version",stale)
+    archive=obj("dataset-backup-verify",backup,"--with-archive-id")["archive_id"]
+    args=[db,backup,candidate,"--expect-version",stale,"--expect-archive-id",archive]
+    segment=obj("dataset-write-receipt-segment-stage",*args)["segment_id"]
+    obj("dataset-write-receipt-rotate",*args,"--expect-segment-id",segment)
+    with serving(binary,db,True,**opts,dataset_coordinate_writes=True,dataset_write_receipts=True) as url:
+        w=Client(url,token=tokens["write"])
+        w.update_recorded_at("INSERT DATA { <urn:receipt:3> <urn:p> <urn:o> }",
+            request_id=f"{3:032x}",expected_version=w.write_receipt_usage().version)
+        version=w.write_receipt_usage().version
+    route="/v1/maintenance/receipt-segment-status"
+    def request(url,query=None,role="operator",body=None,method="GET"):
+        conn=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=15)
+        try:
+            headers={} if role is None else {"Authorization":"Bearer "+tokens[role]}
+            conn.request(method,route+"?"+(query if query is not None else "version="+version),body,headers)
+            r=conn.getresponse();return r.status,r.getheader("Cache-Control"),json.loads(r.read())
+        finally:conn.close()
+    with serving(binary,db,False,**opts) as url:
+        assert request(url)[0]==404
+    if not sys.platform.startswith("linux"):return
+    expected=ReceiptSegmentStatus(version,1,1024,1023,(segment,),1,64,63,2,4096)
+    direct=obj("dataset-write-receipt-segment-status",db,"--expect-version",version,
+               "--address-space-mib","256","--timeout-ms","5000")
+    before={p.name:p.read_bytes() for p in db.iterdir() if p.is_file()}
+    with serving(binary,db,False,**opts,dataset_verify_address_space_mib=256) as url:
+        c=Client(url,token=tokens["operator"])
+        assert request(url)==(200,"no-store",direct)
+        assert c.receipt_segment_status(version=version)==expected
+        expect_error(lambda:c.receipt_segment_status(version=stale),409,"stale_dataset")
+        for role in ("read","write","receipt_monitor"):
+            assert request(url,role=role)[:2]==(403,"no-store")
+        assert request(url,role=None)[:2]==(401,"no-store")
+        assert request(url,method="POST")[0]==404 and request(url,body=b"x")[0]==400
+        for q in ("","version=invalid","version="+version+"&version="+version,
+                  "version="+version+"&graph=DEFAULT","version="+version+"&unknown=1"):
+            assert request(url,q)[0]==400,q
+        for malformed in (
+            json.dumps({**direct,"segment_ids":[segment,segment]}),
+            json.dumps({**direct,"cold_usage":{**direct["cold_usage"],"archived_receipts":4097}}),
+            json.dumps({**direct,"cold_usage":{**direct["cold_usage"],"segments_remaining":64}}),
+            json.dumps({**direct,"receipt_usage":{**direct["receipt_usage"],"used":True}}),
+            json.dumps({**direct,"receipt_usage":{**direct["receipt_usage"],"version":stale}}),
+            json.dumps({**direct,"path":"private"}),json.dumps(direct).replace('"used": 1','"used": 1, "used": 1'),
+        ):
+            with patch.object(c,"_request",return_value=("application/json",malformed)):
+                expect_error(lambda:c.receipt_segment_status(version=version),200,"response_format")
+        # Cold receipt corruption is not a zero-count report; no details escape.
+        leaf=next(db.glob("cold-receipt-leaf-*"));saved=leaf.read_bytes()
+        leaf.write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+        try:
+            status,cache,problem=request(url)
+            assert (status,cache,problem["code"])==(500,"no-store","verification_failed")
+            assert str(db) not in json.dumps(problem)
+        finally:leaf.write_bytes(saved)
+        assert c.receipt_segment_status(version=version)==expected
+        with (db/"READERS").open("rb") as pin:
+            fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending=pool.submit(c.receipt_segment_status,version=version,query_id="segment-status-locked")
+                    deadline=time.monotonic()+5
+                    while not any(q.id=="segment-status-locked" and q.state=="running" for q in c.list_queries()):
+                        assert time.monotonic()<deadline
+                        time.sleep(0.01)
+                    expect_error(lambda:c.verify_dataset(version=version),503,"busy")
+                    c.cancel("segment-status-locked")
+                    expect_error(lambda:pending.result(timeout=5),409,"query_cancelled")
+            finally:fcntl.flock(pin,fcntl.LOCK_UN)
+        assert c.receipt_segment_status(version=version)==expected
+    with serving(binary,db,False,dataset=True) as url:
+        assert request(url,role=None)[0]==404
+    with serving(binary,db,False,**opts,dataset_verify_address_space_mib=256,timeout_ms=200) as url:
+        with (db/"READERS").open("rb") as pin:
+            fcntl.flock(pin,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:assert request(url)[0]==504
+            finally:fcntl.flock(pin,fcntl.LOCK_UN)
+    assert {p.name:p.read_bytes() for p in db.iterdir() if p.is_file()}==before
+    print("Receipt segment status: pinned active/cold capacity, corruption, cancellation and timeout; no data changes")
+
 def managed_receipt_preflight_http(binary, directory):
     """Opt-in operator integrity inspection never grants or performs rotation."""
     from triplebit_http import Client, ReceiptPreflight, ServiceError
@@ -9728,6 +9831,7 @@ if __name__ == "__main__":
         managed_active_receipts_http(args.binary.resolve(), Path(temp))
         active_receipts_python_sdk()
         managed_receipt_preflight_http(args.binary.resolve(), Path(temp))
+        managed_receipt_segment_status_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()

@@ -17,6 +17,7 @@ from .shortest_path import ShortestPathResult, decode_shortest_path
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import DatasetVerification, parse_verification_receipt
 from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
+from .receipt_segment_status import ReceiptSegmentStatus, parse_receipt_segment_status
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .graph_info import GraphInfo, parse_graph_info
 from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership)
@@ -730,6 +731,32 @@ class Client:
                                     result["verified_pages"], result["verified_inline"], result["permanent_reader_lock"])
         except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
             raise ServiceError(200, "response_format", "invalid receipt preflight result") from None
+
+    def receipt_segment_status(self, *, version: str, query_id: str | None = None) -> ReceiptSegmentStatus:
+        """Verify active and archived receipt counts at an exact catalog (operator only)."""
+        if self._token is None:
+            raise ValueError("receipt segment status requires an operator credential")
+        if not isinstance(version,str) or not _CATALOG_VERSION.fullmatch(version):
+            raise ValueError("expected an exact catalog version")
+        if query_id is not None and (not isinstance(query_id,str)
+                                     or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",query_id)):
+            raise ValueError("invalid query identifier")
+        url = self.endpoint.removesuffix("/sparql") + "/maintenance/receipt-segment-status?" + urlencode({"version":version})
+        headers = {"Accept":"application/json","Cache-Control":"no-cache"}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"] = query_id
+        try:
+            media, content = self._request(Request(url,method="GET",headers=headers),
+                maximum=8192,response_kind="receipt segment status",strict_document=True,expected_status=200)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            result = parse_receipt_segment_status(content,version)
+            u,cold = result["receipt_usage"],result["cold_usage"]
+            return ReceiptSegmentStatus(version,u["used"],u["limit"],u["remaining"],tuple(result["segment_ids"]),
+                cold["segments_used"],cold["segments_limit"],cold["segments_remaining"],
+                cold["archived_receipts"],cold["entries_per_segment_limit"])
+        except (ValueError,TypeError,KeyError,RecursionError,IncompleteRead):
+            raise ServiceError(200,"response_format","invalid receipt segment status result") from None
 
     def graph_info(self, graph: str = "DEFAULT", *, version: str,
                    query_id: str | None = None) -> GraphInfo:

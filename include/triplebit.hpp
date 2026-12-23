@@ -688,6 +688,11 @@ public:
     // to find the binding after a lost rotation response.
     static WriteReceiptSegmentStatus write_receipt_segment_status(
         const std::filesystem::path& directory, std::stop_token stop = {});
+    // Fail if the reader-pinned version differs from the reviewed version;
+    // no partial counts or rotation authorization are returned.
+    static WriteReceiptSegmentStatus write_receipt_segment_status_at(
+        const std::filesystem::path& directory, std::string_view expected_version,
+        std::stop_token stop = {});
     struct WriteReceiptSegmentCompaction {
         std::string previous_version;
         WriteReceiptUsage usage;

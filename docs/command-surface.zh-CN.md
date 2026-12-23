@@ -28,7 +28,7 @@
 | `dataset-write-receipt-segment-stage` | `triplebit dataset-write-receipt-segment-stage data backup candidate --expect-version TOKEN --expect-archive-id ID` | 在独立私有目录准备已验证但尚未绑定的冷段，不改变 HEAD 或配额。 |
 | `dataset-write-receipt-segment-verify` | `triplebit dataset-write-receipt-segment-verify data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 对保护版指定目录、归档及候选段重新核验完整回执内容，不授权回收。 |
 | `dataset-write-receipt-rotate` | `triplebit dataset-write-receipt-rotate data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 原子绑定已核验活跃回执为不可变冷段，释放活跃额度，不删除回执文件。 |
-| `dataset-write-receipt-segment-status` | `triplebit dataset-write-receipt-segment-status data` | 完整校验固定目录版本，分别显示活跃额度、已绑定冷段、归档回执数和剩余冷段额度。 |
+| `dataset-write-receipt-segment-status` | `triplebit dataset-write-receipt-segment-status data [--expect-version TOKEN]` | 完整校验固定目录版本，分别显示活跃额度、已绑定冷段、归档回执数和剩余冷段额度。 |
 | `dataset-write-receipt-segments-compact` | `triplebit dataset-write-receipt-segments-compact data --expect-version TOKEN` | 原子合并容量允许的冷段，减少查找开销，保留所有回执及活跃额度。 |
 | `dataset-write-receipt-archive-preflight` | `triplebit dataset-write-receipt-archive-preflight data backup --expect-version TOKEN --expect-archive-id ID` | 核验归档图组件与保护版回执集合完全一致；不证明 RDF 或原始源版本一致，不授权回收。 |
 | `dataset-write-receipt-preflight` | `triplebit dataset-write-receipt-preflight data --expect-version TOKEN` | 核验指定目录版本下的回执；不授权也不执行回收。 |

@@ -1714,6 +1714,35 @@ same exact counters and always-false rotation authorization. The native equivale
 triplebit dataset-write-receipt-preflight data/managed --expect-version "$version" --timeout-ms 5000 --address-space-mib 256
 ```
 
+### Verified active and cold receipt segment status
+
+The same bounded operator verification profile exposes a separate bodyless
+`GET /v1/maintenance/receipt-segment-status?version=<exact-catalog-version>`.
+It verifies the referenced active and archived receipts, rejects duplicate
+IDs across segments, and returns the existing CLI status shape: `receipt_usage`,
+`segment_ids` (at most 64 immutable SHA-256 IDs), and `cold_usage`
+(`segments_used`, `segments_limit`, `segments_remaining`,
+`archived_receipts`, `entries_per_segment_limit`).
+No receipt IDs, request bodies, digests of requests, graph data, file paths,
+or rotation authorization are returned. Full receipt verification costs more
+than the cheap aggregate usage probe; do not use it as a frequent scrape.
+
+```python
+status = client.receipt_segment_status(version=reviewed_version, query_id="receipt-status")
+print(status.archived_receipts, status.segments_remaining)
+```
+
+The frozen Python result uses exact counts. Stale versions, corruption,
+time/memory limits, cancellation and contention fail explicitly. The route
+shares the verification inspection slot and is disabled without the bounded
+Linux verification profile. It is no-store and operator-only; it never
+performs maintenance. Native status retains its unpinned legacy invocation,
+and additionally supports an exact pin and optional limits:
+
+```sh
+triplebit dataset-write-receipt-segment-status data/managed --expect-version "$version" --timeout-ms 5000 --address-space-mib 256
+```
+
 For a single caller-owned ID, run
 `triplebit dataset-write-receipt <dataset-dir> <request-id>` on the database host,
 including when the service is stopped. It prints JSON with status `committed`

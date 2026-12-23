@@ -5029,14 +5029,31 @@ DatasetStore::WriteReceiptRotation DatasetStore::rotate_write_receipts(
     return result;
 }
 
-DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_status(
-    const std::filesystem::path& directory, std::stop_token stop) {
+namespace {
+DatasetStore::WriteReceiptSegmentStatus pinned_receipt_segment_status(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected, std::stop_token stop) {
+    detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
     const auto head = detail::read_pinned_dataset(root, reader, stop);
+    if (expected && head.id != *expected)
+        throw StaleDatasetVersion("receipt segment status version is stale");
     const auto archived = detail::verify_all_receipts(root, head, stop);
+    detail::check_read_stop(stop);
     return {{head.id, head.receipt_count(), head.receipt_limit}, head.cold_segments,
             detail::receipt_archive::max_segments, archived, detail::receipt_archive::max_entries};
+}
+} // namespace
+
+DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_status(
+    const std::filesystem::path& directory, std::stop_token stop) {
+    return pinned_receipt_segment_status(directory, std::nullopt, stop);
+}
+
+DatasetStore::WriteReceiptSegmentStatus DatasetStore::write_receipt_segment_status_at(
+    const std::filesystem::path& directory, std::string_view expected_version, std::stop_token stop) {
+    if (expected_version.empty()) throw std::invalid_argument("expected a nonempty dataset version");
+    return pinned_receipt_segment_status(directory, expected_version, stop);
 }
 
 DatasetStore::WriteReceiptSegmentCompaction DatasetStore::compact_write_receipt_segments(

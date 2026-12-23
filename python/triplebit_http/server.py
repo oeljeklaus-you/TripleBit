@@ -26,6 +26,7 @@ from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership
 from .receipt_preflight import parse_receipt_preflight
+from .receipt_segment_status import parse_receipt_segment_status
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
@@ -203,6 +204,7 @@ DOMAIN_RANGE_MEMBERSHIP_ROUTE = "/v1/maintenance/domain-range-membership"
 SUBPROPERTY_MEMBERSHIP_ROUTE = "/v1/maintenance/subproperty-membership"
 VERIFY_ROUTE = "/v1/maintenance/verify"
 RECEIPT_PREFLIGHT_ROUTE = "/v1/maintenance/receipt-preflight"
+RECEIPT_SEGMENT_STATUS_ROUTE = "/v1/maintenance/receipt-segment-status"
 ACTIVE_RECEIPT_ROUTE = "/v1/maintenance/active-receipts"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
@@ -1159,6 +1161,7 @@ class Endpoint(HTTPServer):
         validation = command == "dataset-validate"
         verification = command == "dataset-verify"
         receipt_preflight = command == "dataset-write-receipt-preflight"
+        receipt_segment_status = command == "dataset-write-receipt-segment-status"
         active_receipts = command == "dataset-write-receipt-list"
         graph_info = command == "dataset-info"
         subclass_membership = command in ("dataset-subclass-membership", "dataset-domain-range-membership", "dataset-subproperty-membership")
@@ -1171,6 +1174,7 @@ class Endpoint(HTTPServer):
                      "dataset-validate": "SHACL validation",
                      "dataset-verify": "dataset verification",
                      "dataset-write-receipt-preflight": "receipt preflight",
+                     "dataset-write-receipt-segment-status": "receipt segment status",
                      "dataset-write-receipt-list": "active receipt listing",
                      "dataset-info": "graph info",
                      "dataset-subclass-membership": "subclass membership",
@@ -1179,7 +1183,7 @@ class Endpoint(HTTPServer):
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
-        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else ACTIVE_RECEIPT_PAGE_MAX_BYTES if active_receipts else 8192 if verification or graph_info or receipt_preflight else SHACL_REPORT_MAX_BYTES if validation else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else ACTIVE_RECEIPT_PAGE_MAX_BYTES if active_receipts else 8192 if verification or graph_info or receipt_preflight or receipt_segment_status else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -1232,7 +1236,7 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
-                                if verification or graph_info or receipt_preflight:
+                                if verification or graph_info or receipt_preflight or receipt_segment_status:
                                     raise Problem(413, "result_too_large", f"{operation} response exceeds 8 KiB")
                                 size = 16 if graph_store else 8 if validation else 1
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
@@ -1275,6 +1279,8 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; select the current verification version")
                         if code == 4 and receipt_preflight:
                             raise Problem(409, "stale_dataset", "dataset changed; select the current receipt preflight version")
+                        if code == 4 and receipt_segment_status:
+                            raise Problem(409, "stale_dataset", "dataset changed; select the current receipt segment status version")
                         if code == 4 and active_receipts:
                             raise Problem(409, "stale_dataset", "dataset changed; restart active receipt listing")
                         if code == 4 and graph_info:
@@ -1301,6 +1307,14 @@ class Endpoint(HTTPServer):
                                     b"triplebit: verification address-space limit is below current process mappings"):
                                 raise Problem(422, "memory_budget", "receipt preflight exceeded its process memory boundary")
                             raise Problem(500, "verification_failed", "receipt preflight did not complete")
+                        if receipt_segment_status:
+                            if code == 1 and error == b"triplebit: receipt segment status timed out":
+                                raise Problem(504, "timeout", "receipt segment status exceeded its time budget")
+                            if code == 1 and error in (
+                                    b"triplebit: receipt segment status allocation failed under address-space limit",
+                                    b"triplebit: verification address-space limit is below current process mappings"):
+                                raise Problem(422, "memory_budget", "receipt segment status exceeded its process memory boundary")
+                            raise Problem(500, "verification_failed", "receipt segment status did not complete")
                         if code == 1 and subclass_membership:
                             if error == b"triplebit: both selected graphs must be registered":
                                 raise Problem(404,"graph_not_found","both selected graphs must exist")
@@ -1595,7 +1609,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if not parsed:
             return False
-        if self.path.partition("?")[0] in (WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE) and self.command != "GET":
+        if self.path.partition("?")[0] in (WRITE_RECEIPT_USAGE_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE) and self.command != "GET":
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
@@ -1659,7 +1673,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1684,7 +1698,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2336,6 +2350,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def verification_get(self, parsed):
         receipt_preflight = parsed.path == RECEIPT_PREFLIGHT_ROUTE
+        receipt_segment_status = parsed.path == RECEIPT_SEGMENT_STATUS_ROUTE
         started, status, admitted, verifying = time.monotonic(), 500, False, False
         try:
             self.check_origin()
@@ -2348,8 +2363,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 raise Problem(400, "verification_parameters", "expected a bodyless verification GET")
             args, graph, version = verification_args(parsed.query)
-            if receipt_preflight and graph is not None:
-                raise Problem(400, "verification_parameters", "receipt preflight requires an exact catalog version only")
+            if (receipt_preflight or receipt_segment_status) and graph is not None:
+                raise Problem(400, "verification_parameters", "receipt inspection requires an exact catalog version only")
             identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
             if len(identifiers) > 1:
                 raise Problem(400, "query_id", "expected a single query identifier")
@@ -2365,13 +2380,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(503, "busy", "service queue is full")
             args.extend(("--address-space-mib", str(self.server.dataset_verify_address_space_mib),
                          "--timeout-ms", str(self.server.timeout_ms)))
-            command = "dataset-write-receipt-preflight" if receipt_preflight else "dataset-verify"
+            command = ("dataset-write-receipt-preflight" if receipt_preflight else
+                       "dataset-write-receipt-segment-status" if receipt_segment_status else "dataset-verify")
             output = self.server._managed_read(command, args, started, query_id=query_id)
             if receipt_preflight:
                 try:
                     result = parse_receipt_preflight(output, version)
                 except (ValueError, TypeError, KeyError, RecursionError):
                     raise Problem(500, "engine_error", "invalid receipt preflight result") from None
+            elif receipt_segment_status:
+                try:
+                    result = parse_receipt_segment_status(output, version)
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    raise Problem(500, "engine_error", "invalid receipt segment status result") from None
             else:
                 result = decode_verification_receipt(output, graph, version)
             body = json.dumps(result, separators=(",", ":")).encode("utf-8")
@@ -2486,7 +2507,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == GRAPH_INFO_ROUTE:
             self.graph_info_get(parsed)
             return
-        if parsed.path in (VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE):
+        if parsed.path in (VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE):
             self.verification_get(parsed)
             return
         if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE):

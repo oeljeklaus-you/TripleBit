@@ -11,10 +11,11 @@ from .verification import DatasetVerification
 from .graph_info import GraphInfo
 from .subclass_membership import MembershipPair, SubclassMembership, DomainRangeMembership, SubpropertyMembership
 from .receipt_preflight import ReceiptPreflight
+from .receipt_segment_status import ReceiptSegmentStatus
 
 __version__ = "0.13.0"
 __all__ = [
-    "ActiveQuery", "ActiveReceiptPage", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "ReceiptPreflight", "EvidenceEdge", "EvidenceHit", "EvidencePath",
+    "ActiveQuery", "ActiveReceiptPage", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "ReceiptPreflight", "ReceiptSegmentStatus", "EvidenceEdge", "EvidenceHit", "EvidencePath",
     "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "MembershipPair", "SubclassMembership", "DomainRangeMembership", "SubpropertyMembership", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
     "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShaclReport", "ShaclViolation", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",

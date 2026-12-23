@@ -58,7 +58,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-write-receipt-segment-stage <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-verify <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
         << "  triplebit dataset-write-receipt-rotate <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id> --expect-segment-id <sha256>\n"
-        << "  triplebit dataset-write-receipt-segment-status <dataset-dir>\n"
+        << "  triplebit dataset-write-receipt-segment-status <dataset-dir> [--expect-version TOKEN] [--timeout-ms N] [--address-space-mib N]\n"
         << "  triplebit dataset-write-receipt-segments-compact <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-archive-preflight <dataset-dir> <backup-dir> --expect-version <token> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token> [--timeout-ms N] [--address-space-mib N]\n"
@@ -3379,8 +3379,18 @@ int main(int argc, char** argv) {
             std::cout << ",\"rotated_receipts\":" << result.rotated_receipts
                       << ",\"cold_segment_count\":" << result.cold_segments << "}\n";
         } else if (command == "dataset-write-receipt-segment-status") {
-            if (argc != 3) throw std::invalid_argument("expected dataset-write-receipt-segment-status <dataset-dir>");
-            const auto result = triplebit::DatasetStore::write_receipt_segment_status(argv[2]);
+            const VerificationLimits limits(argc, argv);
+            if (limits.argument_count != 3 && (limits.argument_count != 5 ||
+                    std::string_view(argv[3]) != "--expect-version" || !*argv[4]))
+                throw std::invalid_argument(
+                    "expected dataset-write-receipt-segment-status <dataset-dir> [--expect-version TOKEN] [--timeout-ms N] [--address-space-mib N]");
+            triplebit::DatasetStore::WriteReceiptSegmentStatus result{};
+            limits.verify([&](std::stop_token stop) {
+                result = limits.argument_count == 3
+                    ? triplebit::DatasetStore::write_receipt_segment_status(argv[2], stop)
+                    : triplebit::DatasetStore::write_receipt_segment_status_at(argv[2], argv[4], stop);
+            }, "receipt segment status timed out",
+               "receipt segment status allocation failed under address-space limit");
             std::cout << "{\"receipt_usage\":";
             json_write_receipt_usage(std::cout, result.usage);
             std::cout << ",\"segment_ids\":[";

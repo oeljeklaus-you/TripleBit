@@ -1498,6 +1498,14 @@ def checked(binary, root):
         "permanent_reader_lock": True, "rotation_authorized": False,
     }
     run(*check, "0-0", code=4, error="preflight version is stale")
+    empty_status = ("dataset-write-receipt-segment-status", "receipts", "--expect-version", before["version"])
+    assert json.loads(run(*empty_status)) == {
+        "receipt_usage":before,"segment_ids":[],
+        "cold_usage":{"segments_used":0,"segments_limit":64,"segments_remaining":64,
+                      "archived_receipts":0,"entries_per_segment_limit":4096}}
+    if sys.platform.startswith("linux"):
+        assert not run(*empty_status, "--address-space-mib", "1", code=1,
+                       error="verification address-space limit is below current process mappings")
     assert head.read_bytes() == original
     policy = json.loads(run("dataset-write-receipt-policy", "receipts"))
     assert policy == {"receipt_usage": before, "require_fenced_receipts": False}
@@ -1656,6 +1664,23 @@ def checked(binary, root):
     assert json.loads(run("dataset-write-receipt", "full-receipt-live", format(4095,"032x")))["status"] == "committed"
     assert not run(*rotate, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live")) == status
+    segment_status = ("dataset-write-receipt-segment-status", "full-receipt-live")
+    assert json.loads(run(*segment_status, "--expect-version", rotated["receipt_usage"]["version"],
+                          "--timeout-ms", "5000")) == status
+    assert not run(*segment_status, "--expect-version", full_version["version"], code=4,
+                   error="receipt segment status version is stale")
+    assert not run(*segment_status, "--expect-version", "", code=1, error="expected")
+    assert not run(*segment_status, "--timeout-ms", "5000", "--timeout-ms", "5000",
+                   code=1, error="expected")
+    leaf_path = next((root/"full-receipt-live").glob("cold-receipt-leaf-*"))
+    leaf_saved = leaf_path.read_bytes()
+    leaf_path.write_bytes(b"damaged")
+    try:
+        assert not run(*segment_status, "--expect-version", rotated["receipt_usage"]["version"], code=1,
+                       error="receipt")
+    finally:
+        leaf_path.write_bytes(leaf_saved)
+    assert json.loads(run(*segment_status, "--expect-version", rotated["receipt_usage"]["version"])) == status
     compact = ("dataset-write-receipt-segments-compact", "full-receipt-live", "--expect-version")
     assert not run(*compact, full_version["version"], code=4, error="compaction version is stale")
     unchanged = json.loads(run(*compact, rotated["receipt_usage"]["version"]))
