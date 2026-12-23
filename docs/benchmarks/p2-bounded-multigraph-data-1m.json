@@ -1,0 +1,58 @@
+{
+  "source_base": "eb37a3944fa221d8bd498671c735c4d039f4c46d",
+  "candidate_source": "d1a84b7012d0d976b9a62f3d3647fbf3d42d776e",
+  "observations": [
+    {
+      "arm": 0,
+      "mode": "baseline",
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "per_graph_items": 500000,
+      "batch_per_graph": 8,
+      "writes": 20,
+      "initial_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+      "final_sha256": "f51dc824e1d7861b11ed4699bdedbbf819e74d9af5ac9b6e16a74543c987d2a7",
+      "p50_ms": 4299.829,
+      "p95_ms": 5533.2393,
+      "writes_per_s": 0.226
+    },
+    {
+      "arm": 1,
+      "mode": "candidate",
+      "binary_sha256": "5c2d9d9b4d111134547fff64f8ce52252c7584e4c531831da1ce31173c21acc3",
+      "per_graph_items": 500000,
+      "batch_per_graph": 8,
+      "writes": 20,
+      "initial_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+      "final_sha256": "f51dc824e1d7861b11ed4699bdedbbf819e74d9af5ac9b6e16a74543c987d2a7",
+      "p50_ms": 4.5078,
+      "p95_ms": 12.0101,
+      "writes_per_s": 184.228
+    },
+    {
+      "arm": 2,
+      "mode": "candidate",
+      "binary_sha256": "5c2d9d9b4d111134547fff64f8ce52252c7584e4c531831da1ce31173c21acc3",
+      "per_graph_items": 500000,
+      "batch_per_graph": 8,
+      "writes": 20,
+      "initial_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+      "final_sha256": "f51dc824e1d7861b11ed4699bdedbbf819e74d9af5ac9b6e16a74543c987d2a7",
+      "p50_ms": 4.4249,
+      "p95_ms": 8.1544,
+      "writes_per_s": 194.272
+    },
+    {
+      "arm": 3,
+      "mode": "baseline",
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "per_graph_items": 500000,
+      "batch_per_graph": 8,
+      "writes": 20,
+      "initial_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+      "final_sha256": "f51dc824e1d7861b11ed4699bdedbbf819e74d9af5ac9b6e16a74543c987d2a7",
+      "p50_ms": 4333.5711,
+      "p95_ms": 4852.8285,
+      "writes_per_s": 0.234
+    }
+  ]
+}
