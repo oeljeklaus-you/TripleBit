@@ -721,6 +721,27 @@ This is a catalog-specific logical-byte result, not a physical-disk saving
 guarantee or a universal cleanup rate. Reproduce on scratch copies with
 `tests/cold_vacuum_qualification.py <unused-output-dir> <new-cli> <bench-large-after-dir>`.
 
+To enumerate the bounded **active** receipt ledger for reconciliation:
+
+```sh
+triplebit dataset-write-receipt-list data --limit 50
+triplebit dataset-write-receipt-list data --limit 50 --after REQUEST_ID --expect-version TOKEN
+```
+
+Each JSON page reports active `receipt_usage`, committed request IDs in
+lexical order, previous/committed catalog versions and effect counts.
+`next_after` is an exclusive cursor (null at the end); use the reported
+catalog version for the next request. A stale token fails with exit code 4;
+no partial page is printed. Limits are 1–100; `--timeout-ms` bounds the
+operation. No request body or digest is disclosed. Pages validate the
+referenced immutable leaves they traverse, including the lookahead needed
+to determine whether another page exists. This is not full integrity
+verification, not a time-ordered change history, and excludes cold
+segments; the ordinary exact-ID lookup still resolves archived receipts.
+Use the existing rotation/segment status and verified archive procedures
+for cold-ledger reconciliation. This local operator command never changes
+catalog state.
+
 Run `triplebit dataset-write-receipts data/restored-dataset` to inspect capacity
 separately.
 

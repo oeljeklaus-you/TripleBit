@@ -52,6 +52,7 @@ void usage(std::ostream& out) {
            " [--predicate '<iri>' ...] [--graph '<iri>'|--all-graphs] [--max-hops <1..64>] [--max-edges <1..10000>] [--with-version|--expect-version <token>]\n"
         << "  triplebit dataset-analyze <dataset-dir> [--graph DEFAULT|<iri> [--expect-version <token>] [--yield-to-writes [--memory-mib N]] [--timeout-ms N]]\n"
         << "  triplebit dataset-write-receipts <dataset-dir>\n"
+        << "  triplebit dataset-write-receipt-list <dataset-dir> [--limit 1..100] [--after <request-id> --expect-version <token>] [--timeout-ms N]\n"
         << "  triplebit dataset-write-receipt-limit <dataset-dir> <1024|4096>\n"
         << "  triplebit dataset-backup-write-receipt <backup-dir> <request-id> --expect-archive-id <id>\n"
         << "  triplebit dataset-write-receipt-segment-stage <dataset-dir> <backup-dir> <candidate-dir> --expect-version <token> --expect-archive-id <id>\n"
@@ -3443,6 +3444,41 @@ int main(int argc, char** argv) {
             json_write_receipt_usage(std::cout, triplebit::DatasetStore::set_write_receipt_limit(
                 argv[2], receipt_limit_option(limit)));
             std::cout << '\n';
+        } else if (command == "dataset-write-receipt-list" && argc >= 3) {
+            std::size_t limit = 50;
+            std::optional<std::string_view> after, expected;
+            std::chrono::milliseconds timeout{};
+            bool limit_set = false, timeout_set = false;
+            for (int i = 3; i < argc; i += 2) {
+                const std::string_view key(argv[i]);
+                if (i + 1 == argc || !*argv[i + 1]) throw std::invalid_argument("missing receipt list option value");
+                if (key == "--limit" && !limit_set) {
+                    limit = number_option(argv[i + 1], 100, "active receipt page limit must be 1..100");
+                    limit_set = true;
+                } else if (key == "--after" && !after) after = argv[i + 1];
+                else if (key == "--expect-version" && !expected) expected = argv[i + 1];
+                else if (key == "--timeout-ms" && !timeout_set) {
+                    timeout = copy_timeout(argv[i + 1]);
+                    timeout_set = true;
+                } else throw std::invalid_argument("unknown or repeated receipt list option");
+            }
+            triplebit::DatasetStore::ActiveReceiptPage page;
+            with_deadline(timeout, [&](std::stop_token stop) {
+                page = triplebit::DatasetStore::list_active_receipts(argv[2], limit, after, expected, stop);
+            }, "active receipt listing timed out");
+            std::cout << "{\"scope\":\"active_receipts\",\"receipt_usage\":";
+            json_write_receipt_usage(std::cout, page.usage);
+            std::cout << ",\"receipts\":[";
+            bool first = true;
+            for (const auto& entry : page.entries) {
+                if (!first) std::cout << ',';
+                first = false;
+                json_write_receipt(std::cout, entry.request_id, entry.receipt);
+            }
+            std::cout << "],\"next_after\":";
+            if (page.next_after) json_string(std::cout, *page.next_after);
+            else std::cout << "null";
+            std::cout << "}\n";
         } else if (command == "dataset-write-receipts") {
             if (argc != 3) throw std::invalid_argument("expected dataset-write-receipts <dataset-dir>");
             json_write_receipt_usage(std::cout, triplebit::DatasetStore::write_receipt_usage(argv[2]));

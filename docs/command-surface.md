@@ -27,6 +27,7 @@ fixture that exercises all the commands below.
 | `checkpoint` | `triplebit checkpoint graph.tb` | Compact standalone WAL into the snapshot. Optional `--timing` emits a JSON phase breakdown. `--pin-inputs` lets the initial attempt prepare up to 64 WAL segments outside the shared lock. |
 | `dataset-create` | `triplebit dataset-create data` | Create one managed catalog at a new path. |
 | `dataset-write-receipts` | `triplebit dataset-write-receipts data` | Read the committed catalog version, used slots, capacity and remaining slots without changing the dataset. |
+| `dataset-write-receipt-list` | `triplebit dataset-write-receipt-list data --limit 50` | List a bounded page of active receipt IDs and effects; continuation requires the original catalog version. |
 | `dataset-backup-write-receipt` | `triplebit dataset-backup-write-receipt backup REQUEST_ID --expect-archive-id ID` | Inspect the exact archive catalog receipt (absence means not observed); graph components are not checked. |
 | `dataset-write-receipt-segment-stage` | `triplebit dataset-write-receipt-segment-stage data backup candidate --expect-version TOKEN --expect-archive-id ID` | Stage a verified, unbound cold segment in a private separate directory; no HEAD or quota change. |
 | `dataset-write-receipt-segment-verify` | `triplebit dataset-write-receipt-segment-verify data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | Recheck exact receipt rows and archive components against a pinned protected catalog and candidate; no authorization to rotate. |

@@ -1483,6 +1483,15 @@ def checked(binary, root):
     original = head.read_bytes()
     before = json.loads(run("dataset-write-receipts", "receipts"))
     assert (before["used"], before["limit"], before["remaining"]) == (0, 1024, 1024)
+    empty_list = ("dataset-write-receipt-list", "receipts")
+    assert json.loads(run(*empty_list)) == {"scope":"active_receipts","receipt_usage":before,
+                                          "receipts":[],"next_after":None}
+    assert not run(*empty_list,"--after","0"*32,code=1,error="requires a nonempty expected catalog version")
+    assert not run(*empty_list,"--after","G"*32,"--expect-version",before["version"],code=1,error="invalid receipt cursor")
+    for invalid_limit in ("0","101"):
+        assert not run(*empty_list,"--limit",invalid_limit,code=1,error="1..100")
+    assert not run(*empty_list,"--expect-version","0-0",code=4,error="active receipt listing version is stale")
+    assert not run(*empty_list,"--limit","3","--limit","2",code=1,error="repeated receipt list option")
     check = ("dataset-write-receipt-preflight", "receipts", "--expect-version")
     assert json.loads(run(*check, before["version"])) == {
         "receipt_usage": before, "verified_pages": 0, "verified_inline": 0,
@@ -1543,6 +1552,33 @@ def checked(binary, root):
     run("dataset-backup", "full-receipt-live", "full-receipt-backed-up")
     full_id = json.loads(run("dataset-backup-verify", "full-receipt-backed-up", "--with-archive-id"))["archive_id"]
     full_before = {p.name: p.read_bytes() for p in (root / "full-receipt-live").iterdir() if p.is_file()}
+    receipt_list = ("dataset-write-receipt-list", "full-receipt-live")
+    cursor=None
+    collected=[]
+    while True:
+        opts=("--after",cursor,"--expect-version",full_version["version"]) if cursor else ()
+        page=json.loads(run(*receipt_list,"--limit","100",*opts))
+        assert page["scope"]=="active_receipts" and page["receipt_usage"]==full_version
+        collected.extend(page["receipts"])
+        cursor=page["next_after"]
+        if cursor is None:break
+        assert cursor==page["receipts"][-1]["request_id"] and len(page["receipts"])==100
+    assert [r["request_id"] for r in collected]==[format(n,"032x") for n in range(4096)]
+    assert all(r["status"]=="committed" and r["inserted"]==r["deleted"]==0 and
+               r["previous_version"]=="1-1" and r["committed_version"]=="1-2" and "digest" not in r for r in collected)
+    assert json.loads(run(*receipt_list,"--after",format(4095,"032x"),"--expect-version",full_version["version"]))["receipts"]==[]
+    # A page need not open unrelated receipt leaves, but must verify any
+    # selected leaf. The synthetic restore has one active page per 32 IDs.
+    chosen=next(p for p in (root/"full-receipt-live").glob("receipt-*.tbp")
+                if format(2048,"032x").encode() in p.read_bytes())
+    saved=chosen.read_bytes()
+    try:
+        chosen.write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+        assert len(json.loads(run(*receipt_list,"--limit","1"))["receipts"])==1
+        assert not run(*receipt_list,"--after",format(2047,"032x"),"--limit","1",
+                       "--expect-version",full_version["version"],code=1,error="receipt leaf")
+    finally: chosen.write_bytes(saved)
+    assert full_before == {p.name:p.read_bytes() for p in (root/"full-receipt-live").iterdir() if p.is_file()}
     full_proof = json.loads(run("dataset-write-receipt-archive-preflight", "full-receipt-live",
                               "full-receipt-backed-up", "--expect-version", full_version["version"],
                               "--expect-archive-id", full_id))
@@ -1611,6 +1647,9 @@ def checked(binary, root):
     assert rotated["receipt_usage"]["used"] == 0 and rotated["receipt_usage"]["remaining"] == 4096
     assert rotated["segment_id"] == report["segment_id"]
     status = json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live"))
+    assert json.loads(run(*receipt_list))=={"scope":"active_receipts","receipt_usage":rotated["receipt_usage"],
+                                           "receipts":[],"next_after":None}
+    assert not run(*receipt_list,"--after","0"*32,"--expect-version",full_version["version"],code=4,error="active receipt listing version is stale")
     assert status == {"receipt_usage":rotated["receipt_usage"],"segment_ids":[report["segment_id"]],
                       "cold_usage":{"segments_used":1,"segments_limit":64,"segments_remaining":63,
                                     "archived_receipts":4096,"entries_per_segment_limit":4096}}

@@ -4709,6 +4709,55 @@ DatasetStore::WriteReceiptUsage DatasetStore::write_receipt_usage(const std::fil
     return {head.id, head.receipt_count(), head.receipt_limit};
 }
 
+DatasetStore::ActiveReceiptPage DatasetStore::list_active_receipts(
+    const std::filesystem::path& directory, std::size_t limit,
+    std::optional<std::string_view> after, std::optional<std::string_view> expected_version,
+    std::stop_token stop) {
+    if (limit < 1 || limit > 100) throw std::invalid_argument("active receipt page limit must be 1..100");
+    if (after && !detail::fixed_lower_hex(*after, 32))
+        throw std::invalid_argument("invalid receipt cursor");
+    if ((after && !expected_version) || (expected_version && expected_version->empty()))
+        throw std::invalid_argument("receipt cursor requires a nonempty expected catalog version");
+    detail::check_read_stop(stop);
+    const auto root = std::filesystem::canonical(directory);
+    const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
+    const auto head = detail::read_pinned_dataset(root, reader, stop);
+    if (expected_version && head.id != *expected_version)
+        throw StaleDatasetVersion("active receipt listing version is stale");
+    ActiveReceiptPage page{{head.id, head.receipt_count(), head.receipt_limit}, {}, {}};
+    page.entries.reserve(limit + 1);
+    const auto collect = [&](std::string_view id, const RecordedWrite& receipt) {
+        if (after && id <= *after) return;
+        if (page.entries.size() < limit + 1) page.entries.push_back({std::string(id), receipt});
+    };
+    // The immutable catalog references and reader pin protect active leaves.
+    // Check every traversed page, including the one-item lookahead; no need
+    // to read historical segments or unrelated graph payloads.
+    if (head.receipt_pages.empty()) {
+        auto row = after ? head.receipts.upper_bound(*after) : head.receipts.begin();
+        for (; row != head.receipts.end() && page.entries.size() <= limit; ++row) {
+            detail::check_read_stop(stop);
+            collect(row->first, row->second);
+        }
+    } else {
+        auto ref = after ? detail::lower_receipt_page(head, *after) : head.receipt_pages.begin();
+        for (; ref != head.receipt_pages.end() && page.entries.size() <= limit; ++ref) {
+            detail::check_read_stop(stop);
+            if (after && ref->last <= *after) continue;
+            for (const auto& row : detail::load_receipt_page(root, head, *ref)) {
+                collect(row.id, row.receipt);
+                if (page.entries.size() > limit) break;
+            }
+        }
+    }
+    detail::check_read_stop(stop);
+    if (page.entries.size() > limit) {
+        page.entries.pop_back();
+        page.next_after = page.entries.back().request_id;
+    }
+    return page;
+}
+
 DatasetStore::WriteReceiptPolicy DatasetStore::write_receipt_policy(const std::filesystem::path& directory) {
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root);

@@ -136,6 +136,22 @@ def rehearse(binary, launcher, root, items, bounded):
             assert child.wait(timeout=10) == -signal.SIGKILL
         version = inventory(binary, dataset)
         proof = exact_quads(binary, dataset, points + edits(8, batch) + [ledger_entry(i) for i in range(1, batch + 1)])
+        listed = {}
+        cursor = None
+        while True:
+            continuation = ("--after", cursor) if cursor is not None else ()
+            page = json.loads(native(binary, "dataset-write-receipt-list", dataset,
+                                     "--limit", "5", "--expect-version", version, *continuation))
+            assert page["scope"] == "active_receipts" and page["receipt_usage"]["used"] == batch
+            assert page["receipt_usage"]["version"] == version
+            for row in page["receipts"]:
+                assert row["request_id"] not in listed
+                listed[row["request_id"]] = row
+            cursor = page["next_after"]
+            if cursor is None:
+                break
+            assert cursor == page["receipts"][-1]["request_id"]
+        assert list(listed) == sorted(receipts)
         with service(launcher, binary, dataset, auth, bounded) as (_, port):
             for rid in receipts:
                 status, receipt = read_receipt_with_busy_retry(
@@ -144,6 +160,7 @@ def rehearse(binary, launcher, root, items, bounded):
                         f"Receipt GET {rid} returned busy before dispatch; retry {attempt}", file=sys.stderr, flush=True))
                 assert status == 200, (rid, status, receipt)
                 assert (receipt["status"], receipt["inserted"], receipt["deleted"]) == ("committed", 9, 8), receipt
+                assert receipt == listed[rid], (receipt, listed[rid])
             assert call(port, "POST", "/v1/sparql", payload, key) == (204, None)
             status, error = call(port, "POST", "/v1/sparql", payload + b" ", key)
             assert status == 409 and error["code"] == "write_request_mismatch", error

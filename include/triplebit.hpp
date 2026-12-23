@@ -597,6 +597,21 @@ public:
     // Capture receipt counts from one committed catalog, not service configuration.
     static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory);
     static WriteReceiptUsage write_receipt_usage(const std::filesystem::path& directory, std::stop_token stop);
+    struct ActiveReceiptEntry {
+        std::string request_id;
+        RecordedWrite receipt;
+    };
+    struct ActiveReceiptPage {
+        WriteReceiptUsage usage;
+        std::vector<ActiveReceiptEntry> entries;
+        std::optional<std::string> next_after;
+    };
+    // Enumerate only the bounded active ledger, in ascending request-ID order.
+    // The cursor is exclusive; continuation always compares the original
+    // catalog version. Cold/archived receipts are deliberately not listed.
+    static ActiveReceiptPage list_active_receipts(const std::filesystem::path& directory,
+        std::size_t limit = 50, std::optional<std::string_view> after = {},
+        std::optional<std::string_view> expected_version = {}, std::stop_token stop = {});
     struct WriteReceiptPolicy {
         WriteReceiptUsage usage;
         bool require_fenced_receipts;

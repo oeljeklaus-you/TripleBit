@@ -23,6 +23,7 @@
 | `checkpoint` | `triplebit checkpoint graph.tb` | 将单快照 WAL 合入基础快照。可选 `--timing` 输出各阶段的 JSON 耗时；`--pin-inputs` 允许首次准备在固定最多 64 个 WAL 文件后释放共享锁。 |
 | `dataset-create` | `triplebit dataset-create data` | 在新路径创建托管目录。 |
 | `dataset-write-receipts` | `triplebit dataset-write-receipts data` | 只读查询已提交目录版本、回执已用量、上限和剩余量。 |
+| `dataset-write-receipt-list` | `triplebit dataset-write-receipt-list data --limit 50` | 按请求ID分页列出活跃回执及影响数量；续页必须匹配原目录版本。 |
 | `dataset-backup-write-receipt` | `triplebit dataset-backup-write-receipt backup REQUEST_ID --expect-archive-id ID` | 读取指定归档目录回执（缺失仅表示未观察到），不核验图组件。 |
 | `dataset-write-receipt-segment-stage` | `triplebit dataset-write-receipt-segment-stage data backup candidate --expect-version TOKEN --expect-archive-id ID` | 在独立私有目录准备已验证但尚未绑定的冷段，不改变 HEAD 或配额。 |
 | `dataset-write-receipt-segment-verify` | `triplebit dataset-write-receipt-segment-verify data backup candidate --expect-version TOKEN --expect-archive-id ID --expect-segment-id SHA256` | 对保护版指定目录、归档及候选段重新核验完整回执内容，不授权回收。 |
