@@ -20,7 +20,7 @@ from threading import Barrier, Event
 from time import perf_counter_ns, sleep
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from benchmark_managed_http_mix import EMPTY, HOT, VALUE, edits, graph_update, ledger_entry, measure_ms, native, point, slot_offsets
+from benchmark_managed_http_mix import EMPTY, HOT, VALUE, digest_quads, edits, graph_update, ledger_entry, measure_ms, native, point, slot_offsets
 from benchmark_managed_maintenance import exact_quads, inventory
 from installed_http_crash_receipts import service
 
@@ -48,12 +48,44 @@ def run(binary, launcher, root, args):
     assert launcher.parent.resolve() == (Path(sys.prefix) / "bin").resolve()
     seed = root / "seed"
     points = [point(i) for i in range(args.items)]
+    noise = {}
+    # Optional graph-local compound query workload, with exact proof of
+    # every unrelated graph as well as the transaction witnesses.
+    if args.compound_unrelated:
+        points += ['<urn:mix:check> <urn:mix:quantity> "10"^^<http://www.w3.org/2001/XMLSchema#integer>',
+                   '<urn:mix:check> <urn:mix:date> "2026-12-22"^^<http://www.w3.org/2001/XMLSchema#date>']
+        for i in range(args.compound_unrelated):
+            name = f"<urn:mix:unrelated:{i}>"
+            noise[name] = [f"<urn:mix:noise:{i}:{j}> {VALUE} <urn:mix:noise-value:{j}>"
+                           for j in range(args.noise_size)]
+
+    def roster(binary, dataset):
+        if not noise:
+            return inventory(binary, dataset)
+        view = json.loads(native(binary, "dataset-list", dataset, "--json", "--limit", "100"))
+        assert set(view["graphs"]) == {None, HOT[1:-1], EMPTY[1:-1], *(g[1:-1] for g in noise)}
+        assert view["next_offset"] is None
+        return view["version"]
+
+    def prove(binary, dataset, rows):
+        if not noise:
+            return exact_quads(binary, dataset, rows)
+        observed = sorted(native(binary, "dataset-export", dataset, "nquads").decode().splitlines())
+        expected = sorted([f"{t} {HOT} ." for t in rows] +
+                          [f"{t} {g} ." for g, triples in noise.items() for t in triples])
+        assert observed == expected, "reopened RDF differs, including unrelated graphs"
+        return {"quads": len(observed), "sorted_rdf_sha256": digest_quads(observed)}
+
     native(binary, "dataset-create", seed)
     native(binary, "dataset-update", seed, "-", data=(
         f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(BATCH, 0))).encode("ascii"))
+    for name, triples in noise.items():
+        native(binary, "dataset-update", seed, "-", data=(
+            f"CREATE GRAPH {name}; INSERT DATA {{ GRAPH {name} {{ " +
+            " .\n".join(triples) + " . } }").encode("ascii"))
     native(binary, "dataset-checkpoint", seed, "--memory-mib", "64")
-    start_version = inventory(binary, seed)
-    start_proof = exact_quads(binary, seed, points + edits(BATCH, 0))
+    start_version = roster(binary, seed)
+    start_proof = prove(binary, seed, points + edits(BATCH, 0))
     auth = root / "auth.json"
     token, operator = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -82,7 +114,12 @@ def run(binary, launcher, root, args):
 
     def query(port, i):
         sparql = (f"SELECT ?v ?first ?last {{ GRAPH {HOT} {{ <urn:mix:point:{i}> {VALUE} ?v . "
-                  f"<urn:mix:epoch:0> {VALUE} ?first . <urn:mix:epoch:{BATCH - 1}> {VALUE} ?last . }} }}")
+                  f"<urn:mix:epoch:0> {VALUE} ?first . <urn:mix:epoch:{BATCH - 1}> {VALUE} ?last . ")
+        if noise:
+            sparql += ('<urn:mix:check> <urn:mix:quantity> ?q ; <urn:mix:date> ?date . '
+                       'FILTER(?q >= 10 && ?q <= 10 && '
+                       '?date >= "2026-12-01"^^<http://www.w3.org/2001/XMLSchema#date>) ')
+        sparql += "} }"
         status, raw = call(port, "POST", "/v1/sparql", sparql.encode("ascii"), "query")
         if status == 503 and json.loads(raw)["code"] == "busy":
             return None
@@ -128,7 +165,7 @@ def run(binary, launcher, root, args):
 
     def arm(binary, db, threshold, mode):
         enabled = threshold is not None
-        assert inventory(binary, db) == start_version and exact_quads(binary, db, points + edits(BATCH, 0)) == start_proof
+        assert roster(binary, db) == start_version and prove(binary, db, points + edits(BATCH, 0)) == start_proof
         common = ("--workers", "4", "--memory-mib", "64", "--timeout-ms", "15000")
         if mode in ("named-scope", "named-reuse") or args.reuse_both_binaries:
             common += ("--dataset-scope-named-reads",)
@@ -223,17 +260,17 @@ def run(binary, launcher, root, args):
             assert query(port, args.items - 1) == last and usage(port) == last
             depth_after = depth(binary, db)
 
-        proven = exact_quads(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
-        version = inventory(binary, db)
+        proven = prove(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
+        version = roster(binary, db)
         assert json.loads(native(binary, "dataset-verify", db, "--expect-version", version)) == {
-            "graphs": 3, "scope": "dataset", "status": "verified", "version": version}
+            "graphs": 3 + len(noise), "scope": "dataset", "status": "verified", "version": version}
         with service(launcher, binary, db, auth, True, extra_flags=common) as (_, port):
             assert query(port, 0) == last and usage(port) == last
             for n in range(1, last + 1):
                 code, raw = call(port, "GET", f"{ROUTE}/{n:032x}")
                 record = json.loads(raw)
                 assert (code, record["status"], record["inserted"], record["deleted"]) == (200, "committed", 9, 8)
-            assert inventory(binary, db) == version
+            assert roster(binary, db) == version
         final_depth = depth(binary, db)
         if not enabled:
             assert final_depth == last
@@ -293,7 +330,7 @@ def run(binary, launcher, root, args):
         print(json.dumps({"type": "pair", "trial": trial, "matched": matched and same,
                           "all_offered_completed": matched, "same_reopened_rdf": same}, sort_keys=True), flush=True)
     print(json.dumps({"type": "final", "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-                      "items": args.items, "seconds": args.seconds, "readers": args.readers,
+                      "items": args.items, "compound_unrelated": len(noise), "noise_size": args.noise_size if noise else 0, "seconds": args.seconds, "readers": args.readers,
                       "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2,
                       "baseline_threshold": baseline, "threshold": candidate,
                       "compare_named_reuse": args.compare_named_reuse,
@@ -320,7 +357,14 @@ if __name__ == "__main__":
                    help="compare unscoped reads vs scoped named reads without replay reuse")
     p.add_argument("--reuse-both-binaries", action="store_true",
                    help="enable identical named scope and replay reuse for both compared native binaries")
+    p.add_argument("--compound-unrelated", type=int, default=0,
+                   help="compound scalar-filter queries and N unrelated named graphs")
+    p.add_argument("--noise-size", type=int, default=1024, help="triples per unrelated graph")
     a = p.parse_args()
+    if not 0 <= a.compound_unrelated <= 64 or not 1 <= a.noise_size <= 1024:
+        p.error("bounded unrelated graph fixture: 0..64 graphs, 1..1024 triples")
+    if a.compound_unrelated and not (a.compare_named_scope or a.compare_named_reuse):
+        p.error("compound workload requires a named scope/reuse comparison")
     if a.compare_named_reuse and a.compare_named_scope:
         p.error("select only one configuration comparison")
     if (a.compare_named_reuse or a.compare_named_scope) and (a.baseline_binary is not None or a.baseline_threshold is not None):
