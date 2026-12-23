@@ -4904,6 +4904,57 @@ def bounded_authorization_audit(binary, root):
     print("Audit capacity and same-inode size changes fail closed without a partial append or dataset mutation")
 
 
+def storage_capacity_metrics(binary, root):
+    from types import SimpleNamespace
+
+    dataset = root / "capacity-dataset"
+    snapshot = root / "capacity.tb"
+    subprocess.run([binary, "dataset-create", dataset], check=True)
+    subprocess.run([binary, "build", "-", snapshot], input=b"<urn:a> <urn:p> <urn:b> .", check=True)
+    prefix = "triplebit_storage_"
+
+    def scrape(url):
+        with urlopen(url + "/v1/metrics", timeout=6) as response:
+            assert response.status == 200
+            body = response.read().decode("ascii")
+        assert str(root) not in body
+        return {name: int(value) for line in body.splitlines() if line.startswith(prefix)
+                for name, value in [line.split()]}
+
+    for path, managed in ((snapshot, False), (dataset, True)):
+        before = ({p.name: p.read_bytes() for p in path.iterdir() if p.is_file()}
+                  if managed else path.read_bytes())
+        with serving(binary, path, False, dataset=managed) as url:
+            actual = os.statvfs(path)
+            metrics = scrape(url)
+            assert metrics[prefix + "capacity_observed"] == 1
+            assert metrics[prefix + "total_bytes"] == actual.f_frsize * actual.f_blocks
+            assert 0 <= metrics[prefix + "available_bytes"] <= metrics[prefix + "total_bytes"]
+            # Synthetic capacity snapshots are exact; user-available blocks
+            # need not match privileged free blocks.
+            sample = SimpleNamespace(f_frsize=4096, f_blocks=100, f_bavail=30,
+                                     f_bfree=50, f_files=50, f_favail=7)
+            with patch("triplebit_http.metrics.os.statvfs", return_value=sample) as mocked:
+                assert scrape(url) == {prefix + "capacity_observed": 1,
+                    prefix + "total_bytes": 409600, prefix + "available_bytes": 122880,
+                    prefix + "total_inodes": 50, prefix + "available_inodes": 7}
+                mocked.assert_called_once_with(path)
+            sample.f_files = 0
+            with patch("triplebit_http.metrics.os.statvfs", return_value=sample):
+                assert scrape(url) == {prefix + "capacity_observed": 1,
+                    prefix + "total_bytes": 409600, prefix + "available_bytes": 122880}
+            for failure in (OSError("internal-path-not-public"), PermissionError("private-path")):
+                with patch("triplebit_http.metrics.os.statvfs", side_effect=failure):
+                    assert scrape(url) == {prefix + "capacity_observed": 0}
+            sample.f_bavail = 101
+            with patch("triplebit_http.metrics.os.statvfs", return_value=sample):
+                assert scrape(url) == {prefix + "capacity_observed": 0}
+        after = ({p.name: p.read_bytes() for p in path.iterdir() if p.is_file()}
+                 if managed else path.read_bytes())
+        assert before == after
+    print("Storage capacity metrics report service-available bytes/inodes, omit unknown readings and never mutate data")
+
+
 def audit_capacity_metrics(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
@@ -7314,6 +7365,7 @@ if __name__ == "__main__":
         api_authorization_audit(args.binary.resolve(), Path(temp))
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
         audit_capacity_metrics(args.binary.resolve(), Path(temp))
+        storage_capacity_metrics(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))

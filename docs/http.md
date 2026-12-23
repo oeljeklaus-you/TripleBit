@@ -1144,6 +1144,9 @@ for end-to-end p95 in seconds.
 | `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Standalone snapshot physical WAL directory bytes and transaction segment count; legacy zero values on a managed catalog are not its WAL usage |
+| `triplebit_storage_capacity_observed` | Whether filesystem capacity at the database path was successfully observed |
+| `triplebit_storage_total_bytes`, `triplebit_storage_available_bytes` | Total capacity and blocks available to the service account, in bytes; present only on successful observation |
+| `triplebit_storage_total_inodes`, `triplebit_storage_available_inodes` | Inode counts if supported by the filesystem; otherwise omitted |
 | `triplebit_managed_catalog_enabled`, `triplebit_managed_metadata_observed` | Managed-catalog mode and whether this scrape obtained a successful bounded metadata observation |
 | `triplebit_managed_metadata_throttled` | Managed scrape skipped because another scrape requested a probe less than one second earlier |
 | `triplebit_managed_graphs`, `triplebit_managed_named_graphs`, `triplebit_managed_wal_segments` | Counts from one pinned managed-catalog metadata probe, present only if observed |
@@ -1159,6 +1162,15 @@ to zero and omits the three managed counts; it does not report missing
 measurements as zero. This is metadata observation, not full integrity
 verification, and scrapes never open graph payloads for replay. Use the
 operator WAL inventory endpoint for graph-level bytes and pagination.
+
+Capacity gauges are a point-in-time observation of the filesystem at the
+database path, not a quota or a guarantee that a particular mutation will
+fit. A failed capacity syscall omits values and sets the observed gauge to
+zero; it does not imply an empty filesystem. The available count excludes
+blocks reserved from the service account. Filesystems mounted separately
+for backups, audit journals or other locations need their own monitoring.
+With credentials enabled, these gauges inherit the existing operator-only
+metrics authorization and audit gate; no path or filesystem name is exposed.
 
 ### Native protocol-worker stages
 

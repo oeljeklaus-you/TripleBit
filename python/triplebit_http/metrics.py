@@ -124,6 +124,23 @@ class Metrics:
             self.wal_maintenance_runs[result] += 1
             self.wal_maintenance_graphs += graphs
 
+    @staticmethod
+    def storage_capacity(snapshot):
+        # Free blocks available to this service account, not root-reserved
+        # blocks or a promise that a future transaction will fit.
+        try:
+            info = os.statvfs(snapshot)
+            if info.f_frsize <= 0 or not 0 <= info.f_bavail <= info.f_blocks:
+                return None
+            result = {"total_bytes": info.f_blocks * info.f_frsize,
+                      "available_bytes": info.f_bavail * info.f_frsize}
+            if info.f_files > 0 and 0 <= info.f_favail <= info.f_files:
+                result["total_inodes"] = info.f_files
+                result["available_inodes"] = info.f_favail
+            return result
+        except (OSError, AttributeError):
+            return None
+
     def render(self, snapshot, memory=None, audit=None, managed_metadata=None):
         wal_bytes = wal_segments = 0
         if managed_metadata is None:
@@ -139,10 +156,11 @@ class Metrics:
                             pass  # A concurrent checkpoint reclaimed this entry.
             except FileNotFoundError:
                 pass
+        storage = self.storage_capacity(snapshot)
         with self._lock:
-            return self._format(wal_bytes, wal_segments, memory, audit, managed_metadata)
+            return self._format(wal_bytes, wal_segments, memory, audit, managed_metadata, storage)
 
-    def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata):
+    def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata, storage):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
@@ -157,6 +175,9 @@ class Metrics:
             ("wal_bytes", "gauge", wal_bytes),
             ("wal_segments", "gauge", wal_segments),
         ]
+        metrics.append(("storage_capacity_observed", "gauge", int(storage is not None)))
+        if storage is not None:
+            metrics.extend(("storage_" + name, "gauge", value) for name, value in storage.items())
         metrics.append(("managed_catalog_enabled", "gauge", int(managed_metadata is not None)))
         if managed_metadata is not None:
             observed = managed_metadata["status"] == "ready"
