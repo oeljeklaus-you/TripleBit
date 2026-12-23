@@ -119,6 +119,7 @@ function query({port, timeoutMs, path, media, token, dataset}, sparql) {
 const localJson = {
   evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
+  receiptUsage: ['Expected write receipt usage JSON', null, null],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
@@ -164,7 +165,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         res.destroy();
       };
       const pinnedGraph = graphDocument && graphVersion !== undefined;
-      const staleCandidate = (jsonService || pinnedGraph) && res.statusCode === 409;
+      const receiptUsage = jsonService && jsonKind === 'receiptUsage';
+      const staleCandidate = ((jsonService && !receiptUsage) || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const health = jsonService && jsonKind === 'health';
@@ -187,8 +189,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = receiptUsage ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = receiptUsage ? 'Write receipt usage exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -207,7 +209,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
+          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
           if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
             reject(shaclProblems.get(res.statusCode).has(code)
@@ -426,6 +428,18 @@ function parseOperatorJson(text) {
     }
   }
   return decoded;
+}
+
+function decodeReceiptUsage(result) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid write receipt usage', 200);
+  if (!isRecord(result) || Object.keys(result).length !== 4 ||
+      !['version', 'used', 'limit', 'remaining'].every(k => own(result, k)) ||
+      !catalogVersion(result.version)) throw invalid();
+  const {version, used, limit, remaining} = result;
+  const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
+  if (![used, limit, remaining].every(u64) || limit === 0n ||
+      remaining !== (limit > used ? limit - used : 0n)) throw invalid();
+  return Object.freeze({version, used, limit, remaining});
 }
 
 function decodeWalInventory(result, catalog) {
@@ -855,6 +869,28 @@ export class TripleBitOperator {
     const result = await requestRead({...this.#address, path: '/v1/maintenance/checkpoint?' + plan.params,
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'checkpoint'});
     return decodeCheckpointPlan(result, plan);
+  }
+}
+
+// A dedicated capacity monitor. It neither submits writes nor exposes
+// individual receipts; server-side receipt_monitor authorization applies.
+export class TripleBitReceiptMonitor {
+  #address;
+  #token;
+
+  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
+      throw new TypeError('Expected a 43-character base64url receipt monitor token');
+    }
+    this.#token = token;
+  }
+
+  async writeReceiptUsage() {
+    const headers = {'Accept': JSON_MEDIA, 'Cache-Control': 'no-cache', Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/write-receipts',
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'receiptUsage'});
+    return decodeReceiptUsage(result);
   }
 }
 

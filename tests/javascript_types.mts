@@ -206,3 +206,15 @@ await db.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules'});
 await operator.validateShacl({dataGraph:'DEFAULT'});
 // @ts-expect-error Version must be a string.
 await operator.validateShacl({dataGraph:'DEFAULT', shapesGraph:'urn:rules', version:1});
+
+import {TripleBitReceiptMonitor} from '../sdk/javascript/client.mjs';
+import type {WriteReceiptUsage} from '../sdk/javascript/client.mjs';
+const receiptMonitor = new TripleBitReceiptMonitor({token: 'synthetic'});
+const receiptUsage: WriteReceiptUsage = await receiptMonitor.writeReceiptUsage();
+const remainingReceiptSlots: bigint = receiptUsage.remaining;
+void remainingReceiptSlots;
+// @ts-expect-error Receipt monitor cannot submit writes.
+await receiptMonitor.update('INSERT DATA {}');
+// @ts-expect-error Capacity counters must not be coerced to JS number.
+const receiptCount: number = receiptUsage.used;
+void receiptCount;

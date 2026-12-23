@@ -250,6 +250,22 @@ export class TripleBitOperator {
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;
 }
 
+/** Dedicated local monitor for committed recorded-write receipt capacity. */
+export interface ReceiptMonitorOptions extends LocalConnection {
+  token: string;
+}
+export interface WriteReceiptUsage {
+  readonly version: string;
+  readonly used: bigint;
+  readonly limit: bigint;
+  readonly remaining: bigint;
+}
+export class TripleBitReceiptMonitor {
+  #private;
+  constructor(options: ReceiptMonitorOptions);
+  writeReceiptUsage(): Promise<WriteReceiptUsage>;
+}
+
 export class TripleBitGraphReader {
   #private;
   constructor(options: GraphReaderOptions);

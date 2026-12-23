@@ -515,6 +515,40 @@ def check_shacl(binary, python_root):
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 
+def check_receipt_usage(binary, python_root):
+    env = {**os.environ, "PYTHONPATH": str(python_root)}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        db = root / "node-receipt-monitor"
+        subprocess.run([binary, "dataset-create", db], check=True)
+        tokens = {role: secrets.token_urlsafe(32) for role in ("receipt_monitor", "read", "write")}
+        config = root / "auth.json"
+        config.write_text(json.dumps({"version": 2, "tokens": [
+            {"role": role, "principal_id": role + "-fixture", "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
+            for role, token in tokens.items()]}), encoding="ascii")
+        config.chmod(0o600)
+        def fixture(address, used, state):
+            usage = json.loads(subprocess.check_output([binary, "dataset-write-receipts", db]))
+            assert usage["used"] == used
+            subprocess.run(["node", str(ROOT / "tests/javascript_receipt_usage.mjs"),
+                            str(urlsplit(address).port), usage["version"], str(used), state],
+                           env={**os.environ, "TB_SYNTHETIC_MONITOR": tokens["receipt_monitor"],
+                                "TB_SYNTHETIC_READ": tokens["read"],
+                                "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=45)
+        with serving(db, binary, env, "--allow-update", "--dataset-coordinate-writes",
+                     "--dataset-write-receipts", "--auth-config", config) as address:
+            fixture(address, 0, "empty")
+            from urllib.request import Request, urlopen
+            req = Request(address + "/v1/sparql", data=b"INSERT DATA { <urn:a> <urn:p> <urn:b> }",
+                          headers={"Content-Type": "application/sparql-update",
+                                   "Authorization": "Bearer " + tokens["write"],
+                                   "X-TripleBit-Write-ID": "a" * 32}, method="POST")
+            with urlopen(req, timeout=10) as reply:
+                assert reply.status == 204
+            fixture(address, 1, "recorded")
+        assert subprocess.check_output([binary, "dataset-export", db, "nquads"]) == b"<urn:a> <urn:p> <urn:b> .\n"
+
+
 @contextmanager
 def serving(database, binary, env, *args):
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as service_log, subprocess.Popen(
@@ -546,6 +580,7 @@ if __name__ == "__main__":
     check_wal_inventory(binary, python_root)
     check_graph_health(binary, python_root)
     check_shacl(binary, python_root)
+    check_receipt_usage(binary, python_root)
     # Use the same selected service package for the new in-process fixture
     # as the preceding subprocess fixtures.
     sys.path.insert(0, str(python_root))

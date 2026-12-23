@@ -375,3 +375,22 @@ The operator validates a data graph against a distinct named shapes graph;
 a nonconforming report is a normal result, not an error. Reports and findings
 are immutable, counts are exact bigint values, and stale versions, invalid
 reports, or failed checks reject the request. No writes are performed.
+
+## Monitor recorded-write receipt capacity
+
+Use a dedicated receipt-monitor credential with the opt-in managed
+recorded-write service. This read-only class does not submit writes or
+inspect individual receipts.
+
+```js
+import {TripleBitReceiptMonitor} from './sdk/javascript/client.mjs';
+const monitor = new TripleBitReceiptMonitor({port: 7878, token: process.env.TB_RECEIPT_MONITOR_TOKEN});
+const {version, used, limit, remaining} = await monitor.writeReceiptUsage();
+console.log(version, used, limit, remaining);
+```
+
+The result is immutable and counters are exact unsigned `bigint` values.
+Remaining capacity is zero if restored usage exceeds the current limit.
+A refused or disabled endpoint raises an error, never an empty-quota
+result. Reads are loopback-only, bodyless, bounded to 4 KiB and use
+the service's existing authorization.
