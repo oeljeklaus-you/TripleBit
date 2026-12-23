@@ -535,3 +535,18 @@ count. A single-graph receipt carries the raw graph IRI (or `null` for
 default). Stale versions, cancellation, memory refusal, deadlines and
 verification failure are typed errors, never partial success. The optional
 query identifier can be cancelled via `cancelQuery`.
+
+
+For the post-WAL committed counts of a selected graph, use the operator
+route with the exact reviewed catalog version:
+
+```js
+const info = await operator.graphInfo({version: page.version, graph:'urn:orders',
+                                      queryId:'count-orders-1'});
+console.log(info.triples, info.walSegments); // bigint
+```
+
+Omit graph to count only the default graph (or use `DEFAULT`). The
+immutable receipt retains the graph and version. Stale, missing,
+corruption, memory, cancellation and timeout are errors; the method does
+not verify unrelated graphs or perform maintenance.

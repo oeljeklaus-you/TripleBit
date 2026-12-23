@@ -296,3 +296,14 @@ await appender.appendBoundGraph('', {graph: 'urn:other'});
 await appender.createGraph('');
 // @ts-expect-error Read-only reader cannot append.
 await graphReader.appendBoundGraph('');
+
+
+import type {GraphInfo} from '../sdk/javascript/client.mjs';
+const graphInfo: GraphInfo = await operator.graphInfo({version:'1-2',graph:'urn:orders',queryId:'count-A'});
+const countedTriples: bigint = graphInfo.triples;
+const countedSegments: bigint = graphInfo.walSegments;
+void countedTriples; void countedSegments;
+// @ts-expect-error exact version is required
+await operator.graphInfo({graph:'DEFAULT'});
+// @ts-expect-error not an anonymous read operation
+await db.graphInfo({version:'1-2'});

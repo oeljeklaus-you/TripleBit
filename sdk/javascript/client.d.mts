@@ -87,6 +87,9 @@ export type DatasetVerification =
   | Readonly<{scope: 'dataset'; version: string; graphs: bigint}>
   | Readonly<{scope: 'single_graph'; version: string; graph: string | null}>;
 
+export interface GraphInfoOptions { version: string; graph?: string; queryId?: string; }
+export type GraphInfo = Readonly<{graph:string | null; version:string; triples:bigint; walSegments:bigint}>;
+
 export type DatasetReadiness =
   | Readonly<{ready: true; graphs: bigint; namedGraphs: bigint; walSegments: bigint; version: string | null}>
   | Readonly<{ready: false; reason: 'stale_dataset' | 'metadata_unavailable' | 'probe_busy' | 'probe_timeout' | 'probe_failed'}>;
@@ -266,6 +269,7 @@ export class TripleBitOperator {
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
   verifyDataset(options: VerificationOptions): Promise<DatasetVerification>;
+  graphInfo(options: GraphInfoOptions): Promise<GraphInfo>;
   datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;

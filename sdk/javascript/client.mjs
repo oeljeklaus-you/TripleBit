@@ -134,6 +134,7 @@ const localJson = {
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   datasetReady: ['Expected dataset readiness JSON', null, null],
   verification: ['Expected verification receipt JSON', null, null],
+  graphInfo: ['Expected graph info receipt JSON', null, null],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
   shacl: ['Expected SHACL validation JSON', 'stale_dataset', 'The graph catalog changed; refresh SHACL validation'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
@@ -166,6 +167,10 @@ const verificationProblems = new Map([
   [504, new Set(['timeout'])],
 ]);
 
+const graphInfoProblems = new Map(verificationProblems);
+graphInfoProblems.set(400, new Set(['graph_info_parameters','query_id']));
+graphInfoProblems.set(500, new Set(['engine_error']));
+
 function requestRead({port, timeoutMs, path, media, headers, method = 'POST', jsonKind = 'evidence',
                       graphVersion,queryId}, body) {
   const jsonService = media === JSON_MEDIA;
@@ -197,7 +202,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const cancelled = cancelQuery && res.statusCode === 204;
       const unknownQuery = cancelQuery && res.statusCode === 404;
       const missingReceipt = receiptLookup && res.statusCode === 404;
-      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification') || pinnedGraph) && res.statusCode === 409;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady' && jsonKind !== 'verification' && jsonKind !== 'graphInfo') || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
@@ -205,7 +210,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const verification = jsonService && jsonKind === 'verification';
-      const verificationProblem = verification && verificationProblems.has(res.statusCode);
+      const graphInfo = jsonService && jsonKind === 'graphInfo';
+      const inspection = verification || graphInfo;
+      const inspectionProblems = graphInfo ? graphInfoProblems : verificationProblems;
+      const verificationProblem = inspection && inspectionProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
       if (res.statusCode !== 200 && !cancelled && !unknownQuery && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem && !namedQueryProblem && !verificationProblem) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
@@ -227,8 +235,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (!cancelled && res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem || verification ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem || inspection ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = graphInfo ? 'Graph info receipt exceeds 8 KiB' : verification ? 'Verification receipt exceeds 8 KiB' : namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -251,7 +259,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           }
           const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const strictJson = namedQueryProblem || verification || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
+          const strictJson = namedQueryProblem || inspection || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
           const decoded = raw ? text : strictJson ? parseOperatorJson(text) : JSON.parse(text);
           if (namedQueryProblem) {
             const codes = {400:['query_id'],409:['query_cancelled','duplicate_query'],503:['busy'],504:['timeout']};
@@ -261,10 +269,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
               ? new TripleBitReadError(code,'Identified query failed: '+code,res.statusCode)
               : new TripleBitReadError('http_status','Unexpected HTTP status '+res.statusCode,res.statusCode));
           } else if (verificationProblem) {
-            if (!isRecord(decoded) || typeof decoded.code !== 'string' || typeof decoded.message !== 'string') throw new Error('invalid verification problem');
+            if (!isRecord(decoded) || typeof decoded.code !== 'string' || typeof decoded.message !== 'string') throw new Error('invalid inspection problem');
             const code=decoded.code;
-            reject(verificationProblems.get(res.statusCode).has(code)
-              ? new TripleBitReadError(code,'Verification failed: '+code,res.statusCode)
+            reject(inspectionProblems.get(res.statusCode).has(code)
+              ? new TripleBitReadError(code,(graphInfo ? 'Graph info failed: ' : 'Verification failed: ')+code,res.statusCode)
               : new TripleBitReadError('http_status','Unexpected HTTP status '+res.statusCode,res.statusCode));
           } else if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
@@ -663,6 +671,28 @@ function decodeVerification(result, requested) {
   return Object.freeze({scope:'single_graph',version:result.version,graph:result.graph});
 }
 
+function graphInfoParameters(options) {
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version','queryId'].includes(k)) ||
+      !own(options,'version')) throw new TypeError('Expected exact catalog version and optional graph/queryId');
+  const version=options.version;
+  const graph=own(options,'graph') ? options.graph : 'DEFAULT';
+  const queryId=own(options,'queryId') ? options.queryId : undefined;
+  if (!catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  if (graph !== 'DEFAULT' && !checkpointIri(graph)) throw new TypeError('Expected DEFAULT or raw named graph IRI');
+  if (queryId !== undefined && !queryIdentifier(queryId)) throw new TypeError('Invalid query identifier');
+  return {params:new URLSearchParams({graph,version}),graph:graph==='DEFAULT'?null:graph,version,queryId};
+}
+
+function decodeGraphInfo(result,requested) {
+  const invalid=()=>new TripleBitReadError('response_format','Invalid graph info receipt',200);
+  const fields=['scope','graph','version','triples','wal_segments'];
+  const u64=n=>typeof n==='bigint' && n>=0n && n<=18446744073709551615n;
+  if (!isRecord(result) || Object.keys(result).length !== fields.length || !fields.every(key=>own(result,key)) ||
+      result.scope !== 'single_graph' || result.version !== requested.version || result.graph !== requested.graph ||
+      !u64(result.triples) || !u64(result.wal_segments)) throw invalid();
+  return Object.freeze({graph:result.graph,version:result.version,triples:result.triples,walSegments:result.wal_segments});
+}
+
 function healthParameters(options) {
   if (!isRecord(options) || Reflect.ownKeys(options).some(k => !['graph','version'].includes(k))) {
     throw new TypeError('Expected graph readiness options');
@@ -990,6 +1020,15 @@ export class TripleBitOperator {
     const result=await requestRead({...this.#address,path:'/v1/maintenance/verify?'+requested.params,
       media:JSON_MEDIA,headers,method:'GET',jsonKind:'verification'});
     return decodeVerification(result,requested);
+  }
+
+  async graphInfo(options) {
+    const requested=graphInfoParameters(options);
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    if (requested.queryId !== undefined) headers['X-TripleBit-Query-ID']=requested.queryId;
+    const result=await requestRead({...this.#address,path:'/v1/maintenance/info?'+requested.params,
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'graphInfo'});
+    return decodeGraphInfo(result,requested);
   }
 
   async datasetReadiness() {
