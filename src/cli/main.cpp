@@ -43,7 +43,7 @@ void usage(std::ostream& out) {
         << "  triplebit checkpoint <database.tb> [--memory-mib <N>] [--timing] [--pin-inputs]\n"
         << "  triplebit dataset-create <new-dataset-dir>\n"
         << "  triplebit dataset-list <dataset-dir> [--json [--with-wal] [--with-wal-bytes] [--limit <1..100>] [--offset <N> --expect-version <token>]] [--timeout-ms N]\n"
-        << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]] [--timeout-ms N]\n"
+        << "  triplebit dataset-health <dataset-dir> [--with-version | --expect-version <token> | --graph DEFAULT|'<iri>' [--expect-version <token>]] [--with-receipt-usage (whole catalog only)] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> [--with-version|--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-info <dataset-dir> --graph DEFAULT|<iri> [--expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-neighbors <dataset-dir> '<iri>|_:blank' [--direction out|in|both]"
@@ -2940,11 +2940,13 @@ int main(int argc, char** argv) {
             }
             if (limit == 3 || std::string_view(argv[3]) != "--graph") {
                 const bool versioned = argc > 3;
-                const auto expected = limit > 3 ? catalog_receipt_options(limit, argv, 3) : std::nullopt;
-                triplebit::DatasetStore::VersionedHealth result;
+                const bool with_receipts = limit > 3 && std::string_view(argv[limit - 1]) == "--with-receipt-usage";
+                const int pin_limit = limit - static_cast<int>(with_receipts);
+                const auto expected = pin_limit > 3 ? catalog_receipt_options(pin_limit, argv, 3) : std::nullopt;
+                triplebit::DatasetStore::HealthReceiptUsage result;
                 try {
                     with_deadline(timeout, [&](std::stop_token stop) {
-                        result = triplebit::DatasetStore::health_versioned(argv[2], expected, stop);
+                        result = triplebit::DatasetStore::health_with_receipt_usage(argv[2], expected, stop);
                     }, "dataset health timed out");
                 } catch (const triplebit::StaleDatasetVersion&) {
                     throw;  // A stale token gets no readiness receipt.
@@ -2955,12 +2957,16 @@ int main(int argc, char** argv) {
                     std::cout << "}\n";
                     throw;
                 }
-                const auto& health = result.counts;
+                const auto& health = result.health.counts;
                 std::cout << "{\"status\":\"ready\",\"check\":\"metadata\",\"graphs\":" << health.graphs
                           << ",\"named_graphs\":" << health.named_graphs << ",\"wal_segments\":" << health.wal_segments;
                 if (versioned) {
                     std::cout << ",\"version\":";
-                    json_string(std::cout, result.version);
+                    json_string(std::cout, result.health.version);
+                }
+                if (with_receipts) {
+                    std::cout << ",\"receipt_usage\":";
+                    json_write_receipt_usage(std::cout, result.receipts);
                 }
                 std::cout << "}\n";
             } else {

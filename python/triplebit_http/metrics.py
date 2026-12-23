@@ -152,7 +152,7 @@ class Metrics:
         except (OSError, AttributeError):
             return None
 
-    def render(self, snapshot, memory=None, audit=None, managed_metadata=None):
+    def render(self, snapshot, memory=None, audit=None, managed_metadata=None, *, receipt_capacity=False):
         wal_bytes = wal_segments = 0
         if managed_metadata is None:
             try:
@@ -169,9 +169,9 @@ class Metrics:
                 pass
         storage = self.storage_capacity(snapshot)
         with self._lock:
-            return self._format(wal_bytes, wal_segments, memory, audit, managed_metadata, storage)
+            return self._format(wal_bytes, wal_segments, memory, audit, managed_metadata, storage, receipt_capacity)
 
-    def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata, storage):
+    def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata, storage, receipt_capacity=False):
         scale = 1 if sys.platform == "darwin" else 1024
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
@@ -216,6 +216,14 @@ class Metrics:
                     ("managed_named_graphs", "gauge", managed_metadata["named_graphs"]),
                     ("managed_wal_segments", "gauge", managed_metadata["wal_segments"]),
                 ])
+        metrics.append(("recorded_receipt_capacity_enabled", "gauge", int(receipt_capacity)))
+        if receipt_capacity:
+            usage = managed_metadata.get("receipt_usage") if managed_metadata and managed_metadata["status"] == "ready" else None
+            metrics.append(("recorded_receipt_capacity_observed", "gauge", int(usage is not None)))
+            if usage is not None:
+                metrics.extend(("recorded_receipt_" + name, "gauge", usage[name])
+                               for name in ("used", "limit", "remaining"))
+                metrics.append(("recorded_receipt_capacity_exhausted", "gauge", int(usage["remaining"] == 0)))
         metrics.append(("authorization_audit_enabled", "gauge", int(audit is not None)))
         if audit is not None:
             metrics.extend([

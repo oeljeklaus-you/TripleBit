@@ -1280,6 +1280,8 @@ for end-to-end p95 in seconds.
 | `triplebit_recorded_storage_reserve_observed`, `triplebit_recorded_storage_below_reserve` | Whether a configured reserve comparison was observed; below-reserve omitted when unknown |
 | `triplebit_recorded_storage_headroom_bytes`, `triplebit_recorded_storage_shortfall_bytes` | Nonnegative surplus or deficit against the configured reserve; omitted when comparison is unknown |
 | `triplebit_recorded_storage_refusals_total{reason="reserve"|"probe_unavailable"}` | Native typed pre-application recorded-write refusals; replay, fence and mismatch do not count |
+| `triplebit_recorded_receipt_capacity_enabled`, `triplebit_recorded_receipt_capacity_observed` | Authenticated recorded-write mode and successful receipt-capacity observation (observed omitted when disabled) |
+| `triplebit_recorded_receipt_used`, `triplebit_recorded_receipt_limit`, `triplebit_recorded_receipt_remaining`, `triplebit_recorded_receipt_capacity_exhausted` | Active receipt count, catalog admission limit, remaining slots (clamped to zero), and exhaustion; omitted on failed or throttled probes |
 | `triplebit_managed_catalog_enabled`, `triplebit_managed_metadata_observed` | Managed-catalog mode and whether this scrape obtained a successful bounded metadata observation |
 | `triplebit_managed_metadata_throttled` | Managed scrape skipped because another scrape requested a probe less than one second earlier |
 | `triplebit_managed_graphs`, `triplebit_managed_named_graphs`, `triplebit_managed_wal_segments` | Counts from one pinned managed-catalog metadata probe, present only if observed |
@@ -1299,6 +1301,17 @@ to zero and omits the three managed counts; it does not report missing
 measurements as zero. This is metadata observation, not full integrity
 verification, and scrapes never open graph payloads for replay. Use the
 operator WAL inventory endpoint for graph-level bytes and pagination.
+
+In authenticated recorded-write mode, the operator-only metrics scrape also
+reads receipt usage from the same pinned metadata observation via native
+`dataset-health --with-receipt-usage`. It neither scans receipt pages nor
+verifies their contents; use receipt preflight for integrity. Explicit
+readiness response and receipt-monitor authorization remain unchanged.
+Receipt counts are never exposed in unauthenticated mode, never cached across
+scrapes, and omitted when the observation is unavailable (including an older
+native binary lacking the probe option). The authenticated capacity response is
+marked no-store. No graph name, request ID, catalog version or path is a
+metric label.
 
 Capacity gauges are a point-in-time observation of the filesystem at the
 database path, not a quota or a guarantee that a particular mutation will

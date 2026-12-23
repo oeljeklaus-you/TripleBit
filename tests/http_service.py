@@ -6080,6 +6080,107 @@ def storage_capacity_metrics(binary, root):
     print("Storage capacity metrics report service-available bytes/inodes, omit unknown readings and never mutate data")
 
 
+def recorded_receipt_capacity_metrics(binary, root):
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    db = root / "recorded-receipt-capacity-metrics"
+    def cli(*args):
+        return subprocess.check_output([binary, *args], timeout=15)
+    cli("dataset-create", db)
+    def health(version=None):
+        args = ("--expect-version", version) if version else ()
+        result = json.loads(cli("dataset-health", db, *args, "--with-receipt-usage"))
+        assert result["version"] == result["receipt_usage"]["version"]
+        assert result["receipt_usage"] == json.loads(cli("dataset-write-receipts", db))
+        return result["receipt_usage"]
+    first = health()
+    assert first["used"] == 0 and first["limit"] == 1024
+    assert "receipt_usage" not in json.loads(cli("dataset-health", db))
+    assert health(first["version"]) == first
+    for flags in (("--graph","DEFAULT","--with-receipt-usage"),
+                  ("--with-receipt-usage","--with-receipt-usage")):
+        rejected = subprocess.run([binary,"dataset-health",db,*flags],capture_output=True,timeout=5)
+        assert rejected.returncode != 0 and not rejected.stdout
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read","write","operator")}
+    config = root / "recorded-receipt-capacity-roles.json"
+    config.write_text(json.dumps({"version":1,"tokens":[
+        {"role":r,"sha256":hashlib.sha256(t.encode()).hexdigest()} for r,t in tokens.items()]}))
+    config.chmod(0o600)
+    profile = dict(dataset=True,dataset_coordinate_writes=True,dataset_write_receipts=True,
+                   auth_policy=AuthPolicy.load(config))
+    prefix = "triplebit_recorded_receipt_"
+    def scrape(url, role="operator", code=200):
+        request = Request(url+"/v1/metrics", headers={"Authorization":"Bearer "+tokens[role]})
+        try:
+            response = urlopen(request, timeout=6)
+        except HTTPError as error:
+            response = error
+        with response:
+            assert response.status == code
+            if code != 200:
+                assert prefix.encode() not in response.read()
+                return None
+            assert response.headers.get("Cache-Control")=="no-store"
+            body = response.read().decode("ascii")
+            assert str(db) not in body and not any(t in body for t in tokens.values())
+            return {k.removeprefix(prefix):int(v) for line in body.splitlines()
+                    if line.startswith(prefix) for k,v in [line.split()]}
+    def expected(used,limit):
+        return {"capacity_enabled":1,"capacity_observed":1,"used":used,"limit":limit,
+                "remaining":max(0,limit-used),"capacity_exhausted":int(used>=limit)}
+    unknown = {"capacity_enabled":1,"capacity_observed":0}
+    with serving(binary, db, True, **profile) as url:
+        assert scrape(url,"read",403) is None and scrape(url,"write",403) is None
+        assert scrape(url) == expected(0,1024)
+        assert scrape(url) == unknown  # throttled, never stale data or fabricated zero
+        writer = Client(url, token=tokens["write"])
+        rid = "1234"*8
+        body = "INSERT DATA { <urn:capacity> <urn:p> <urn:o> }"
+        writer.update_recorded(body,request_id=rid)
+        writer.update_recorded(body,request_id=rid)
+        assert health()["used"] == 1
+        cli("dataset-write-receipt-limit", db,"4096")
+        now = health()
+        assert now["limit"]==4096 and now["used"]==1
+        stale = subprocess.run([binary,"dataset-health",db,"--expect-version",first["version"],
+                                "--with-receipt-usage"],capture_output=True,timeout=5)
+        assert stale.returncode==4 and not stale.stdout
+        time.sleep(1.05)
+        assert scrape(url) == expected(1,4096)
+        cli("dataset-write-receipt-limit",db,"1024")
+        time.sleep(1.05)
+        assert scrape(url) == expected(1,1024)
+        wal = next(db.glob("delta-*.txn")); raw = wal.read_bytes()
+        time.sleep(1.05)
+        wal.unlink()
+        try:
+            assert scrape(url) == unknown
+        finally:
+            wal.write_bytes(raw)
+        time.sleep(1.05)
+        assert scrape(url) == expected(1,1024)
+        req = Request(url+"/v1/ready", headers={"Authorization":"Bearer "+tokens["operator"]})
+        assert "receipt_usage" not in json.load(urlopen(req,timeout=6))
+    # Unauthenticated metrics never expose the capacity even if the protocol
+    # is enabled. A failed or malformed native probe must omit the figures.
+    with serving(binary,db,True,dataset=True,dataset_coordinate_writes=True,dataset_write_receipts=True) as url:
+        with urlopen(url+"/v1/metrics",timeout=6) as response:
+            lines=[l for l in response.read().decode("ascii").splitlines() if l.startswith(prefix)]
+        assert lines == [prefix+"capacity_enabled 0"]
+    class InvalidReceiptProbe(Endpoint):
+        def _metadata_probe(self,with_receipts=False):
+            response = super()._metadata_probe(with_receipts)
+            if with_receipts:
+                data=json.loads(response.stdout);data["receipt_usage"]["remaining"]+=1
+                return subprocess.CompletedProcess(response.args,0,json.dumps(data).encode(),b"")
+            return response
+    with serving(binary,db,True,InvalidReceiptProbe,**profile) as url:
+        assert scrape(url)==unknown
+    print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics")
+
+
 def audit_capacity_metrics(binary, root):
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.auth_audit import AuthorizationAudit
@@ -7769,7 +7870,7 @@ def recorded_managed_http_write(binary, directory):
     base = directory / "receipts"
     subprocess.run([binary, "dataset-create", base], check=True, timeout=15)
     config = directory / "receipts-auth.json"
-    tokens = {role: secrets.token_urlsafe(32) for role in ("write", "read")}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("write", "read", "operator")}
     config.write_text(json.dumps({"version": 1, "tokens": [
         {"role": role, "sha256": hashlib.sha256(value.encode()).hexdigest()}
         for role, value in tokens.items()]}))
@@ -7883,6 +7984,17 @@ def recorded_managed_http_write(binary, directory):
         usage = cli_capacity()
         assert call(reopened, "GET", capacity_route) == (200, "no-store", usage)
         assert (usage["used"], usage["limit"], usage["remaining"]) == (1024, 1024, 0)
+        def capacity_metrics():
+            req = Request(reopened + "/v1/metrics", headers={"Authorization":"Bearer "+tokens["operator"]})
+            with urlopen(req,timeout=6) as response:
+                assert response.headers.get("Cache-Control")=="no-store"
+                return {k:int(v) for line in response.read().decode("ascii").splitlines()
+                        if line.startswith("triplebit_recorded_receipt_") for k,v in [line.split()]}
+        assert capacity_metrics() == {
+            "triplebit_recorded_receipt_capacity_enabled":1,"triplebit_recorded_receipt_capacity_observed":1,
+            "triplebit_recorded_receipt_used":1024,"triplebit_recorded_receipt_limit":1024,
+            "triplebit_recorded_receipt_remaining":0,"triplebit_recorded_receipt_capacity_exhausted":1}
+
         assert call(reopened, "POST", "/v1/sparql", data, key=rid) == (204, "no-store", None)
         assert call(reopened, "POST", "/v1/sparql", data + b" ", key=rid)[2]["code"] == "write_request_mismatch"
         fresh = "f" * 32
@@ -7896,6 +8008,15 @@ def recorded_managed_http_write(binary, directory):
         assert unparsed[:2] == (507, "no-store") and unparsed[2]["code"] == "write_receipt_capacity"
         assert call(reopened, "GET", "/v1/write-receipts/" + fresh)[2]["code"] == "receipt_not_observed"
         assert (base / "HEAD").read_bytes() == full
+        subprocess.check_output([binary,"dataset-write-receipt-limit",base,"4096"],timeout=10)
+        assert call(reopened,"POST","/v1/sparql",b"PREFIX ex: <urn:example:> # no operations",key=fresh)==(204,"no-store",None)
+        subprocess.check_output([binary,"dataset-write-receipt-limit",base,"1024"],timeout=10)
+        time.sleep(1.05)
+        assert capacity_metrics() == {
+            "triplebit_recorded_receipt_capacity_enabled":1,"triplebit_recorded_receipt_capacity_observed":1,
+            "triplebit_recorded_receipt_used":1025,"triplebit_recorded_receipt_limit":1024,
+            "triplebit_recorded_receipt_remaining":0,"triplebit_recorded_receipt_capacity_exhausted":1}
+
     assert subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10) == exact
     print("HTTP write receipts: lost reply, exact reopen, write authorization, no-store, replay and full capacity verified")
 
@@ -8801,6 +8922,7 @@ if __name__ == "__main__":
         bounded_authorization_audit(args.binary.resolve(), Path(temp))
         audit_capacity_metrics(args.binary.resolve(), Path(temp))
         storage_capacity_metrics(args.binary.resolve(), Path(temp))
+        recorded_receipt_capacity_metrics(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))

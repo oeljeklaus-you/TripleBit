@@ -901,6 +901,13 @@ public:
                                              std::optional<std::string_view> expected_version = {});
     static VersionedHealth health_versioned(const std::filesystem::path& directory,
                                              std::optional<std::string_view> expected_version, std::stop_token stop);
+    struct HealthReceiptUsage {
+        VersionedHealth health;
+        WriteReceiptUsage receipts;
+    };
+    // The receipt usage is catalog metadata, not verification of receipt leaf files.
+    static HealthReceiptUsage health_with_receipt_usage(const std::filesystem::path& directory,
+        std::optional<std::string_view> expected_version, std::stop_token stop);
     struct GraphHealth {
         std::string version, name;  // Empty name is the default graph.
         std::size_t wal_segments;

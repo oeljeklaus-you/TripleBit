@@ -830,14 +830,16 @@ class Endpoint(HTTPServer):
         connection.settimeout(10)
         return connection, address
 
-    def _metadata_probe(self):
+    def _metadata_probe(self, with_receipts=False):
         command = [self.binary, "dataset-health", self.snapshot]
         if self.fixed_catalog_readiness:
             command.extend(("--expect-version", self.fixed_catalog_version))
+        if with_receipts:
+            command.append("--with-receipt-usage")
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=READINESS_TIMEOUT_SECONDS)
 
-    def readiness(self):
+    def readiness(self, *, with_receipts=False):
         def unavailable(reason):
             return 503, {"status": "not_ready", "check": "metadata", "reason": reason}
 
@@ -846,7 +848,7 @@ class Endpoint(HTTPServer):
             return unavailable("probe_busy")
         try:
             try:
-                probe = self._metadata_probe()
+                probe = self._metadata_probe(with_receipts=True) if with_receipts else self._metadata_probe()
                 if self.fixed_catalog_readiness and probe.returncode == 4 and not probe.stdout.strip():
                     return unavailable("stale_dataset")
                 result = json.loads(probe.stdout)
@@ -867,6 +869,17 @@ class Endpoint(HTTPServer):
                 if result.get("version") != self.fixed_catalog_version:
                     return unavailable("probe_failed")
                 counts["version"] = self.fixed_catalog_version
+            if with_receipts:
+                usage = result.get("receipt_usage")
+                if (not isinstance(usage, dict) or set(usage) != {"version", "used", "limit", "remaining"}
+                        or not isinstance(result.get("version"), str) or not result["version"]
+                        or usage["version"] != result["version"]
+                        or type(usage["used"]) is not int or not 0 <= usage["used"] <= 4096
+                        or type(usage["limit"]) is not int or usage["limit"] not in (1024,4096)
+                        or type(usage["remaining"]) is not int
+                        or usage["remaining"] != max(0, usage["limit"] - usage["used"])):
+                    return unavailable("probe_failed")
+                counts["receipt_usage"] = usage
             return 200, {"status": "ready", "check": "metadata", **counts}
         finally:
             self._readiness_lock.release()
@@ -879,7 +892,7 @@ class Endpoint(HTTPServer):
             if now < self._metrics_metadata_next:
                 return {"status": "not_ready", "reason": "scrape_throttled"}
             self._metrics_metadata_next = now + METRICS_METADATA_MIN_INTERVAL_SECONDS
-        return self.readiness()[1]
+        return self.readiness(with_receipts=self.dataset_write_receipts and self.auth_policy is not None)[1]
 
     def graph_health(self, graph, expected):
         name = None if graph == "DEFAULT" else graph
@@ -2374,8 +2387,9 @@ class Handler(BaseHTTPRequestHandler):
             # catalog. Physical directory scanning is only for standalone WAL.
             metadata = self.server.metrics_metadata() if self.server.dataset else None
             body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None,
-                                              audit.capacity_status() if audit else None, metadata)
-            self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None or self.server.recorded_min_free_bytes is not None)
+                                              audit.capacity_status() if audit else None, metadata,
+                                              receipt_capacity=self.server.dataset_write_receipts and self.server.auth_policy is not None)
+            self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None or self.server.recorded_min_free_bytes is not None or (self.server.dataset_write_receipts and self.server.auth_policy is not None))
             self.wfile.write(body)
         except Problem as err:
             self.problem(err)
