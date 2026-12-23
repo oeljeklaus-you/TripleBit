@@ -90,6 +90,8 @@ if(BUILD_TESTING)
     # Optional same-dataset receipt lookup/recorded-write benchmark.
     add_executable(triplebit_receipt_preflight_bench EXCLUDE_FROM_ALL tests/benchmark_receipt_preflight.cpp)
     target_link_libraries(triplebit_receipt_preflight_bench PRIVATE triplebit_core)
+    add_executable(triplebit_receipt_capacity_bench EXCLUDE_FROM_ALL tests/benchmark_receipt_capacity.cpp)
+    target_link_libraries(triplebit_receipt_capacity_bench PRIVATE triplebit_core)
     add_executable(triplebit_cold_receipt_bench EXCLUDE_FROM_ALL tests/benchmark_cold_receipts.cpp)
     target_include_directories(triplebit_cold_receipt_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(triplebit_cold_receipt_bench PRIVATE triplebit_core)

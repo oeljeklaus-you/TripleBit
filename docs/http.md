@@ -1542,8 +1542,11 @@ require full-dataset write capability.
 - A changed request under an existing ID returns 409
   `write_request_mismatch`. At or above the dataset's configured limit,
   a fresh ID returns 507 `write_receipt_capacity` without changing the
-  catalog. The default is 1,024; 4,096 is an explicit operator choice.
-  Existing receipts still work. There is no automatic expiry or eviction.
+  catalog. After the authoritative replay and fence checks, a full pinned
+  catalog refuses a fresh recorded request before SPARQL parsing or graph
+  replay. The publication lock still rechecks capacity. The default is
+  1,024; 4,096 is an explicit operator choice. Existing receipts still work.
+  There is no automatic expiry or eviction.
   This prototype is not sized for sustained recorded writes.
 - An optional `--recorded-min-free-bytes N` (positive bytes, requires
   `--dataset-write-receipts`) refuses **fresh recorded** updates below

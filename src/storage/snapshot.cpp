@@ -4679,6 +4679,12 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
         detail::check_recorded_storage_reserve(tx.state_->root, minimum_available_bytes);
         detail::check_write_admission(deadline);
     }
+    // The coordinated transaction already pinned the authoritative catalog
+    // and ruled out replay. Do not parse or replay graph payloads for a fresh
+    // request that cannot acquire a receipt in that catalog. The publication
+    // path still checks capacity against the current catalog under HEAD.
+    if (tx.state_->head.receipt_count() >= tx.state_->head.receipt_limit)
+        throw std::length_error("managed write receipt capacity reached");
     tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
     return tx.commit_recorded(request_id, digest);
 }

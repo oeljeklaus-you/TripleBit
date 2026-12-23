@@ -1,0 +1,46 @@
+{
+  "source_base": "35dadd2c0048fe6e82cf5ba7853b5c4e29a1f689",
+  "baseline_benchmark_sha256": "f7ec5646716cb3511251c8772870868692c92157f94b94d3be3a2ba7f792b9a9",
+  "candidate_benchmark_sha256": "a64d4fac4516071d20ba1551c8aefb96a88ab6a45369aa1edf220e06c2364e72",
+  "candidate_cli_sha256": "f146f5670221da721d0234db859520d5e59cbb30a70817b0aba89e897bb31991",
+  "graph_triples": 16384,
+  "warmups_per_arm": 5,
+  "observations": [
+    {
+      "arm": "baseline-first",
+      "samples": 40,
+      "receipt_count": 1024,
+      "body_bytes": 142285,
+      "unconsumed": 0,
+      "p50_ms": 318.101,
+      "p95_ms": 679.853
+    },
+    {
+      "arm": "candidate-second",
+      "samples": 40,
+      "receipt_count": 1024,
+      "body_bytes": 142285,
+      "unconsumed": 40,
+      "p50_ms": 0.228007,
+      "p95_ms": 28.6274
+    },
+    {
+      "arm": "candidate-first",
+      "samples": 40,
+      "receipt_count": 1024,
+      "body_bytes": 142285,
+      "unconsumed": 40,
+      "p50_ms": 0.3102,
+      "p95_ms": 11.2793
+    },
+    {
+      "arm": "baseline-second",
+      "samples": 40,
+      "receipt_count": 1024,
+      "body_bytes": 142285,
+      "unconsumed": 0,
+      "p50_ms": 242.186,
+      "p95_ms": 567.656
+    }
+  ]
+}

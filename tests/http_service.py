@@ -7632,6 +7632,11 @@ def recorded_managed_http_write(binary, directory):
                         key=fresh)
         assert rejected[:2] == (507, "no-store") and rejected[2]["code"] == "write_receipt_capacity"
         assert call(reopened, "GET", "/v1/write-receipts/" + fresh)[2]["code"] == "receipt_not_observed"
+        # A fresh recorded request is rejected at the full pinned catalog
+        # before parsing/applying SPARQL. Existing ID replay still wins.
+        unparsed = call(reopened, "POST", "/v1/sparql", b"INSERT DATA {", key=fresh)
+        assert unparsed[:2] == (507, "no-store") and unparsed[2]["code"] == "write_receipt_capacity"
+        assert call(reopened, "GET", "/v1/write-receipts/" + fresh)[2]["code"] == "receipt_not_observed"
         assert (base / "HEAD").read_bytes() == full
     assert subprocess.check_output([binary, "dataset-export", base, "nquads"], text=True, timeout=10) == exact
     print("HTTP write receipts: lost reply, exact reopen, write authorization, no-store, replay and full capacity verified")
