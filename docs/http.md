@@ -330,8 +330,10 @@ open only the default graph for simple SELECT and ASK over a plain triple
 conjunction, without dataset clauses. Filter-free conjunctions can combine
 ordinary triples with inline or trailing `VALUES`; the normal evaluator
 still preserves duplicates and `UNDEF`. Alternatively a conjunction
-without `VALUES` may have one `FILTER(sameTerm(?boundVariable, <iri>))`
-(either argument order), where the variable occurs in a mandatory triple.
+without `VALUES` may have up to eight elementary scalar predicates per
+group, expressed as separate FILTERs or connected by binary `&&`, with every
+leaf's variable bound by a mandatory triple. For example,
+`FILTER(sameTerm(?boundVariable, <iri>))` (either argument order).
 Elementary `=`, `!=`, `<`, `<=`, `>` or `>=` comparisons between
 that variable and a recognized constant RDF term also qualify, including
 numeric, string, language-tagged, boolean, IRI, date and date-time values.
@@ -379,14 +381,17 @@ expressions, inline VALUES in the outer group or graph groups and trailing
 VALUES can bind those triples. Each GRAPH clause must still contain a
 basic triple; VALUES-only graph groups, graph-variable bindings and
 COUNT combined with VALUES remain on the existing path.
-The same simple slice also permits one scalar
-`FILTER(sameTerm(?boundVariable, <urn:example>))` per group (either operand
-order), including a variable bound by a mandatory triple in one of the
+The same simple slice also permits up to eight scalar predicate leaves per
+group, as separate FILTERs or binary `&&` conjunctions, including
+`FILTER(sameTerm(?boundVariable, <urn:example>))` (either operand order).
+Each inner GRAPH filter variable must occur in a mandatory local triple;
+outer filter variables may be bound by mandatory triples in any of the
 selected graphs. Elementary scalar comparisons of the same variable-to-
 constant forms as the default-graph slice also qualify. The original
 evaluator applies RDF identity or value comparison to the original
-bindings. Unbound variables, other filters, nested expressions and COUNT
-with filters retain the existing path. The basic nonaggregate SELECT
+bindings, including boolean error and value comparison semantics.
+Unbound variables, OR, other filters, nested non-conjunction expressions
+and COUNT with filters retain the existing path. The basic nonaggregate SELECT
 forms accept the same variable-only ORDER BY and paging slice as default
 reads, including ORDER BY of a variable not projected in the result.
 A separate filter-free SELECT/ASK slice admits at most one outer flat

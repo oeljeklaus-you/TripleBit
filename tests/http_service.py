@@ -1104,6 +1104,22 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
     mixed=("SELECT ?v { ?s <urn:qty> ?qty . GRAPH <urn:second> { ?s <urn:label> ?v } FILTER(?qty > 10) }")
     expected[outer]=expected[default]
     expected[cross]=expected[mixed]=Table(("v",),(("<urn:one>",),("<urn:two>",),("<urn:two>",)))
+    # Each conjunct must have a mandatory triple binding in the group.
+    def subjects(*names):
+        return Table(("s",),tuple(("<urn:"+name+">",) for name in names))
+    for body, wanted in (
+        ("?s <urn:qty> ?v FILTER(?v > 10 && ?v < 99)", subjects("b","c")),
+        ("?s <urn:qty> ?v FILTER(?v > 10) FILTER(?v < 99)", subjects("b","c")),
+        ('?s <urn:qty> ?v . ?s <urn:state> ?state FILTER(?v > 10 && ?state = "ready")', subjects("c")),
+        ('?s <urn:qty> ?v . ?s <urn:due> ?due FILTER(?v > 10) FILTER(?due < "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>)', subjects("c")),
+        ("?s <urn:qty> ?v FILTER("+" && ".join(f"?v > {n}" for n in range(8))+")", subjects("a","b","c")),
+    ):
+        for q in (f"SELECT ?s {{ {body} }}",f"SELECT ?s {{ GRAPH <urn:target> {{ {body} }} }}"):
+            expected[q]=wanted
+    for q in (cross,mixed):
+        expected[q.replace("FILTER(?qty > 10)", "FILTER(?qty > 10 && ?v != <urn:one>)")]=Table(("v",),(("<urn:two>",),)*2)
+    expected[outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?v < 99)")]=subjects("b","c")
+
     for g in ("empty","absent"):
         expected[outer.replace("urn:target","urn:"+g)]=Table(("s",),())
     ask=outer.replace("SELECT ?s","ASK")
@@ -1112,8 +1128,12 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         outer.replace("FILTER(?v > 10)","FILTER(?missing > 10)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > ?s)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v + 1 > 10)"),
-        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?v < 99)"),
-        outer.replace("FILTER(?v > 10)","FILTER(?v > 10) FILTER(?v < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || ?v < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?missing < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && BOUND(?v))"),
+        outer.replace("FILTER(?v > 10)","FILTER("+" && ".join(f"?v > {n}" for n in range(9))+")"),
+        outer.replace("FILTER(?v > 10)"," ".join(f"FILTER(?v > {n})" for n in range(9))),
+        'SELECT ?s { ?s <urn:qty> ?qty . GRAPH <urn:target> { ?s <urn:state> ?state FILTER(?qty > 10 && ?state = "ready") } }',
         outer.replace("FILTER(?v > 10)","FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)"),
     )

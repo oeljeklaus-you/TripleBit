@@ -1,0 +1,102 @@
+{
+  "base_commit": "629c8c5804d0252302c067fa12fdf01713e0c5b2",
+  "cpu": 4,
+  "profile": "multi-filters",
+  "runs": [
+    {
+      "binary_sha256": "ace8d41ecb7a1cd210846b8c2f2425ca34218745335002dd301081652b868ccd",
+      "first_mode": "standard",
+      "head_sha256": "9bb4a7c5821dc23189c3637c7fd8a38d7b6acc39ab9e8a989f24459bc07f0dfb",
+      "latency": {
+        "scoped": {
+          "cross_named_filter": {
+            "p50_ms": 3.823,
+            "p95_ms": 20.58
+          },
+          "default_range": {
+            "p50_ms": 3.267,
+            "p95_ms": 26.138
+          },
+          "mixed_filter_page": {
+            "p50_ms": 3.858,
+            "p95_ms": 11.945
+          },
+          "named_quantity_date": {
+            "p50_ms": 3.496,
+            "p95_ms": 21.366
+          }
+        },
+        "standard": {
+          "cross_named_filter": {
+            "p50_ms": 8.241,
+            "p95_ms": 39.855
+          },
+          "default_range": {
+            "p50_ms": 7.11,
+            "p95_ms": 38.151
+          },
+          "mixed_filter_page": {
+            "p50_ms": 8.113,
+            "p95_ms": 36.034
+          },
+          "named_quantity_date": {
+            "p50_ms": 7.037,
+            "p95_ms": 31.596
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "ace8d41ecb7a1cd210846b8c2f2425ca34218745335002dd301081652b868ccd",
+      "first_mode": "scoped",
+      "head_sha256": "8011e31be1906b950162f501cea7769b63bc3a985fe8e1638d75f9cd381b4d99",
+      "latency": {
+        "scoped": {
+          "cross_named_filter": {
+            "p50_ms": 5.35,
+            "p95_ms": 20.715
+          },
+          "default_range": {
+            "p50_ms": 4.842,
+            "p95_ms": 22.915
+          },
+          "mixed_filter_page": {
+            "p50_ms": 5.489,
+            "p95_ms": 23.632
+          },
+          "named_quantity_date": {
+            "p50_ms": 4.758,
+            "p95_ms": 21.89
+          }
+        },
+        "standard": {
+          "cross_named_filter": {
+            "p50_ms": 9.938,
+            "p95_ms": 30.786
+          },
+          "default_range": {
+            "p50_ms": 10.603,
+            "p95_ms": 35.838
+          },
+          "mixed_filter_page": {
+            "p50_ms": 10.621,
+            "p95_ms": 38.304
+          },
+          "named_quantity_date": {
+            "p50_ms": 9.966,
+            "p95_ms": 36.96
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ],
+  "verified_measured_responses": 1920,
+  "verified_warmup_responses": 320,
+  "warmup_per_shape_and_mode": 20
+}

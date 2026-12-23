@@ -2348,6 +2348,50 @@ std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Q
     return std::string_view(variable);
 }
 
+// A small conjunction of already supported scalar predicates is still
+// graph-local. Track every leaf's mandatory triple binding, rather than
+// treating an outer binding as proof that an inner GRAPH filter is safe.
+struct ScopedFilterVariables {
+    static constexpr std::size_t limit = 8;
+    std::array<std::string_view, limit> variables{};
+    std::array<bool, limit> bound{};
+    std::size_t size = 0;
+
+    bool add(const triplebit::Query::Expression& expression, std::size_t depth = 0) {
+        using Op = triplebit::Query::Expression::Op;
+        if (size == limit || depth >= limit || expression.pattern) return false;
+        if (expression.op == Op::And)
+            return expression.args.size() == 2 &&
+                   add(expression.args[0], depth + 1) && add(expression.args[1], depth + 1);
+        const auto variable = scoped_scalar_filter_variable(expression);
+        if (!variable) return false;
+        variables[size++] = *variable;
+        return true;
+    }
+
+    void observe(const triplebit::Query::Pattern& triple) {
+        for (std::size_t i = 0; i < size; ++i) {
+            if (bound[i]) continue;
+            const auto mentions = [&](const triplebit::Query::Term& term) {
+                return term.variable && term.text == variables[i];
+            };
+            bound[i] = mentions(triple.subject) || mentions(triple.predicate) || mentions(triple.object);
+        }
+    }
+
+    bool all_bound() const {
+        return std::all_of(bound.begin(), bound.begin() + size, [](bool value) { return value; });
+    }
+};
+
+std::optional<ScopedFilterVariables> scoped_filter_variables(const triplebit::Query::Group& group) {
+    ScopedFilterVariables variables;
+    if (group.filters.size() > ScopedFilterVariables::limit) return {};
+    for (const auto& filter : group.filters)
+        if (!variables.add(filter)) return {};
+    return variables;
+}
+
 bool can_scope_default_read(const triplebit::Query& query) {
     if (const auto scope = scoped_extended_read(query))
         return scope->include_default && scope->named.empty();
@@ -2383,20 +2427,17 @@ bool can_scope_default_read(const triplebit::Query& query) {
         }
         return has_triple;
     }
-    if (group.filters.size() != 1 || query.trailing_values) return false;
-    const auto variable = scoped_scalar_filter_variable(group.filters.front());
-    if (!variable) return false;
+    if (query.trailing_values) return false;
+    auto filters = scoped_filter_variables(group);
+    if (!filters) return false;
 
     // All steps are mandatory, ordinary triples of the default graph.
-    // The comparison remains in the ordinary RDF query evaluator.
-    bool bound = false;
+    // The original comparison/conjunction evaluator is unchanged.
     for (const auto& step : group.steps) {
         if (!ordinary_triple(step)) return false;
-        const auto& triple = step.pattern;
-        const auto mentions = [&](const Query::Term& term) { return term.variable && term.text == *variable; };
-        bound = bound || mentions(triple.subject) || mentions(triple.predicate) || mentions(triple.object);
+        filters->observe(step.pattern);
     }
-    return bound;
+    return filters->all_bound();
 }
 
 std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
@@ -2419,22 +2460,15 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     if (query.aggregates.empty()) {
         if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else if (!can_scope_count_modifiers(query)) return {};
-    // One elementary scalar filter per group, with its variable bound by
-    // ordinary mandatory triples. No nested expression or graph access.
-    const auto filter_variable = [&](const auto& group) -> std::optional<std::string_view> {
-        if (group.filters.empty()) return std::string_view{};
-        if (!query.aggregates.empty() || group.filters.size() != 1) return {};
-        return scoped_scalar_filter_variable(group.filters.front());
-    };
-    const auto mentions = [](const Query::Step& step, std::string_view variable) {
-        if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;
-        const auto matches = [&](const Query::Term& term) { return term.variable && term.text == variable; };
-        return matches(step.pattern.subject) || matches(step.pattern.predicate) || matches(step.pattern.object);
+    // Every elementary scalar filter leaf must be bound by a mandatory
+    // triple in its own group. No graph-access expressions or aggregates.
+    const auto filter_variables = [&](const Query::Group& group) -> std::optional<ScopedFilterVariables> {
+        if (!query.aggregates.empty() && !group.filters.empty()) return {};
+        return scoped_filter_variables(group);
     };
     const auto& outer = *query.group;
-    const auto outer_filter = filter_variable(outer);
-    if (outer.has_anonymous || !outer_filter || outer.steps.empty()) return {};
-    bool outer_bound = outer_filter->empty();
+    auto outer_filters = filter_variables(outer);
+    if (outer.has_anonymous || !outer_filters || outer.steps.empty()) return {};
     // VALUES binds terms only. Keep the existing count slice unchanged and
     // admit bindings solely in the simple SELECT/ASK slice, without other
     // expressions, variable graph names or hidden graph-access algebra.
@@ -2445,7 +2479,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     for (const auto& step : outer.steps) {
         if (step.kind == Query::Step::Kind::Triple && !step.has_path()) {
             result.include_default = true;
-            if (!outer_bound) outer_bound = mentions(step, *outer_filter);
+            outer_filters->observe(step.pattern);
             continue;
         }
         if (values(step)) continue;
@@ -2454,23 +2488,23 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
             triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return {};
         const auto& group = *step.group;
-        const auto inner_filter = filter_variable(group);
-        if (group.has_anonymous || !inner_filter || group.steps.empty()) return {};
-        bool has_triple = false, inner_bound = inner_filter->empty();
+        auto inner_filters = filter_variables(group);
+        if (group.has_anonymous || !inner_filters || group.steps.empty()) return {};
+        bool has_triple = false;
         for (const auto& child : group.steps) {
             if (child.kind == Query::Step::Kind::Triple && !child.has_path()) {
                 has_triple = true;
-                if (!inner_bound) inner_bound = mentions(child, *inner_filter);
-                if (!outer_bound) outer_bound = mentions(child, *outer_filter);
+                inner_filters->observe(child.pattern);
+                outer_filters->observe(child.pattern);
             } else if (!values(child)) return {};
         }
-        if (!has_triple || !inner_bound) return {};
+        if (!has_triple || !inner_filters->all_bound()) return {};
         if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
             if (result.named.size() == 16) return {};
             result.named.push_back(name);
         }
     }
-    if (result.named.empty() || !outer_bound) return {};
+    if (result.named.empty() || !outer_filters->all_bound()) return {};
     return result;
 }
 

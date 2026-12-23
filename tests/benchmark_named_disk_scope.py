@@ -163,6 +163,25 @@ ORDERED_QUERIES = {
 }
 
 
+MULTI_FILTER_QUERIES = {
+    "default_range": (
+        "SELECT ?s WHERE { ?s <urn:qty> ?v FILTER(?v > 10 && ?v < 99) } ORDER BY ?s",
+        b"?s\n<urn:cmp-b>\n<urn:cmp-c>\n"),
+    "named_quantity_date": (
+        f'SELECT ?s WHERE {{ GRAPH {TARGET} {{ ?s <urn:qty> ?v . ?s <urn:due> ?d '
+        'FILTER(?v > 10) FILTER(?d < "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>) } } ORDER BY ?s',
+        b"?s\n<urn:cmp-c>\n"),
+    "cross_named_filter": (
+        f"SELECT ?v WHERE {{ GRAPH {TARGET} {{ ?s <urn:qty> ?qty }} "
+        f"GRAPH {SECOND} {{ ?s <urn:label> ?v }} FILTER(?qty > 10 && ?v != <urn:one>) }} ORDER BY ?v",
+        b"?v\n<urn:two>\n<urn:two>\n"),
+    "mixed_filter_page": (
+        f"SELECT ?v WHERE {{ ?s <urn:qty> ?qty . GRAPH {SECOND} {{ ?s <urn:label> ?v }} "
+        "FILTER(?qty > 10) FILTER(?v != <urn:one>) } ORDER BY ?qty ?v LIMIT 1 OFFSET 1",
+        b"?v\n<urn:two>\n"),
+}
+
+
 def integer(n):
     return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
 
@@ -179,7 +198,7 @@ COUNT_QUERIES = {
 }
 
 
-def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16, unions=False, comparisons=False, ordered=False):
+def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16, unions=False, comparisons=False, ordered=False, multi_filters=False):
     def cli(*args, data=None):
         subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
 
@@ -187,8 +206,8 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
             " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
             " <urn:b> <urn:next> <urn:end> . }")
-    queries = ORDERED_QUERIES if ordered else COMPARISON_QUERIES if comparisons else UNION_QUERIES if unions else PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
-    if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered:
+    queries = MULTI_FILTER_QUERIES if multi_filters else ORDERED_QUERIES if ordered else COMPARISON_QUERIES if comparisons else UNION_QUERIES if unions else PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
+    if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters:
         data += (" <urn:root> <urn:root-edge> <urn:start> . "
                  f"GRAPH {SECOND} {{ <urn:a> <urn:q> <urn:end> . <urn:b> <urn:q> <urn:end> . }}")
     if counts:
@@ -196,7 +215,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     if optional:
         items = "<urn:opt-a> <urn:opt-item> <urn:o>; <urn:opt-value> <urn:value> . <urn:opt-b> <urn:opt-item> <urn:o> ."
         data += f" {items} GRAPH {TARGET} {{ {items} }} GRAPH {SECOND} {{ <urn:opt-a> <urn:opt-value> <urn:other> . }}"
-    if comparisons or ordered:
+    if comparisons or ordered or multi_filters:
         values = ('<urn:cmp-a> <urn:qty> 10; <urn:due> "2026-12-31"^^<http://www.w3.org/2001/XMLSchema#date> . '
                   '<urn:cmp-b> <urn:qty> 20.5; <urn:due> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date> . '
                   '<urn:cmp-c> <urn:qty> 30; <urn:due> "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date> . '
@@ -236,7 +255,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
         for mode in modes:
             url = urlsplit(stack.enter_context(serving(binary, db, False, dataset=True,
                                 dataset_disk_reads=True, workers=1, dataset_scope_named_reads=mode == "scoped",
-                                dataset_scope_default_reads=(optional or paths or unions or comparisons or ordered) and mode == "scoped")))
+                                dataset_scope_default_reads=(optional or paths or unions or comparisons or ordered or multi_filters) and mode == "scoped")))
             conn = HTTPConnection(url.hostname, url.port, timeout=20)
             stack.callback(conn.close)
             connections[mode] = conn
@@ -252,7 +271,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
         ordered = sorted(values)
         return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
                 for p in (50, 95)}
-    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered else 1), "unrelated_triples": unrelated * noise_size,
+    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters else 1), "unrelated_triples": unrelated * noise_size,
             "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
             "head_sha256": hashlib.sha256(head).hexdigest(),
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -277,10 +296,11 @@ if __name__ == "__main__":
     profile.add_argument("--unions", action="store_true", help="measure flat local and cross-graph UNION")
     profile.add_argument("--comparisons", action="store_true", help="measure scalar numeric and date comparisons")
     profile.add_argument("--ordered", action="store_true", help="measure exact variable ORDER BY and pagination")
+    profile.add_argument("--multi-filters", action="store_true", help="measure conjunctions of scalar comparisons")
     a = p.parse_args()
     if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000 and
             1 <= a.noise_size <= 1024 and a.unrelated * a.noise_size <= 131072):
         p.error("use 0..512 unrelated graphs, 1..1024 triples per graph (at most 131072 total), and 100..1000 samples")
     with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
-        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size, a.unions, a.comparisons, a.ordered),
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size, a.unions, a.comparisons, a.ordered, a.multi_filters),
                          sort_keys=True))
