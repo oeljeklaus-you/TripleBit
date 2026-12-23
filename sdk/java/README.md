@@ -494,3 +494,18 @@ an exact `BigInteger` count only for whole-dataset verification. Stale
 versions, cancellation, resource refusal, deadlines and verification
 failure are service errors, not partial success. The optional identifier
 can be cancelled using `cancelQuery`.
+
+
+To inspect the exact committed triple and WAL segment counts of one graph,
+use the authenticated operator graph-info route. Both graph and reviewed
+catalog version are pinned, with no automatic refresh:
+
+```java
+GraphInfo info = operator.graphInfo("urn:orders", reviewedVersion, "count-orders-1");
+System.out.println(info.triples());
+GraphInfo defaultInfo = operator.graphInfo(reviewedVersion);
+```
+
+Both counts use `BigInteger`. An absent graph, stale catalog, corruption,
+workspace refusal, deadline or cancellation is an error, not a partial
+count. This is a selected-graph read, not full integrity verification.

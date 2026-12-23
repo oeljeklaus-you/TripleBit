@@ -286,6 +286,47 @@ final class Results {
         return new DatasetVerification(version, "single_graph", actual.textValue(), null);
     }
 
+    static GraphInfo graphInfo(byte[] body, String graph, String version) throws ServiceException {
+        var invalid = invalid("Invalid graph info receipt");
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || root.size() != 5 ||
+                !"single_graph".equals(root.path("scope").textValue()) ||
+                !version.equals(root.path("version").textValue())) throw invalid;
+        JsonNode actual = root.path("graph"), triples = root.path("triples"), segments = root.path("wal_segments");
+        if (!("DEFAULT".equals(graph) ? actual.isNull() : graph.equals(actual.textValue())) ||
+                !u64(triples) || !u64(segments)) throw invalid;
+        return new GraphInfo(actual.textValue(), version, triples.bigIntegerValue(), segments.bigIntegerValue());
+    }
+
+    static ServiceException graphInfoError(int status, byte[] body) {
+        try {
+            JsonNode error = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+            if (error == null || !error.isObject() || !error.path("code").isTextual() ||
+                    !error.path("message").isTextual()) throw new IOException("invalid graph info problem");
+            String code = error.path("code").textValue();
+            boolean known = switch (status) {
+                case 400 -> Set.of("graph_info_parameters", "query_id").contains(code);
+                case 401 -> "unauthenticated".equals(code);
+                case 403 -> "forbidden".equals(code);
+                case 404 -> Set.of("not_found", "graph_not_found").contains(code);
+                case 409 -> Set.of("stale_dataset", "duplicate_query", "query_cancelled").contains(code);
+                case 413 -> "result_too_large".equals(code);
+                case 422 -> "memory_budget".equals(code);
+                case 500 -> "engine_error".equals(code);
+                case 503 -> Set.of("busy", "audit_unavailable").contains(code);
+                case 504 -> "timeout".equals(code);
+                default -> false;
+            };
+            if (known) return new ServiceException(status, code, "Graph info failed: " + code);
+        } catch (IOException ignored) {
+            return new ServiceException(status, "response_format", "Invalid graph info problem");
+        }
+        return new ServiceException(status, "http_error", "HTTP " + status);
+    }
+
     static ServiceException verificationError(int status, byte[] body) {
         try {
             JsonNode error = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
