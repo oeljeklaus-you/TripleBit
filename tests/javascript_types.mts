@@ -337,3 +337,10 @@ const domainProfile: 'domain_range_subclass' = domainRange.profile;
 void domainProfile;
 // @ts-expect-error Anonymous reader has no domain/range operator method.
 await db.domainRangeMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+
+import type {SubpropertyMembership} from '../sdk/javascript/client.mjs';
+const inherited: SubpropertyMembership = await operator.subpropertyMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+const inheritedProfile: 'subproperty_domain_range_subclass' = inherited.profile;
+void inheritedProfile;
+// @ts-expect-error Anonymous reader has no subproperty operator method.
+await db.subpropertyMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});

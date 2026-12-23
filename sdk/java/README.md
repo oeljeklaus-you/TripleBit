@@ -542,3 +542,10 @@ For explicit property domain/range-derived types plus subclass closure, use
 This separate method returns `DomainRangeMembership` with profile
 `domain_range_subclass`; the subclass-only method still rejects that broader
 receipt.
+
+For explicit subproperty inheritance, use
+`operator.subpropertyMembership("urn:orders", "urn:classes", reviewedVersion)`.
+The immutable `SubpropertyMembership` receipt has the distinct profile
+`subproperty_domain_range_subclass`. It adds transitive subproperty
+domain/range inheritance to subclass closure, without materialization or
+full RDFS/OWL entailment.

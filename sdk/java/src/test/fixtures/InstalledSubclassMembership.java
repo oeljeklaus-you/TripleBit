@@ -21,12 +21,21 @@ class InstalledSubclassMembership {
         check(dr.version().equals(version)&&dr.profile().equals("domain_range_subclass")&&dr.pairs().equals(List.of(
                 new SubclassMembership.Pair("<urn:x>","<urn:Leaf>"),new SubclassMembership.Pair("<urn:x>","<urn:Root>"),
                 new SubclassMembership.Pair("<urn:y>","<urn:Root>"))));
+        var inherited=c.subpropertyMembership("urn:data","urn:schema",version,"java-subproperty");
+        var expected=new java.util.ArrayList<>(dr.pairs());
+        expected.add(new SubclassMembership.Pair("<urn:z>","<urn:Leaf>"));
+        expected.add(new SubclassMembership.Pair("<urn:z>","<urn:Root>"));
+        expected.add(new SubclassMembership.Pair("<urn:z2>","<urn:Root>"));
+        check(inherited.version().equals(version)&&inherited.profile().equals("subproperty_domain_range_subclass")&&inherited.pairs().equals(expected));
+        failure(()->c.subpropertyMembership("urn:data","urn:schema",stale),409,"stale_dataset");
+        failure(()->c.subpropertyMembership("urn:data","urn:absent",version),404,"graph_not_found");
         failure(()->c.domainRangeMembership("urn:data","urn:schema",stale),409,"stale_dataset");
         failure(()->c.subclassMembership("urn:data","urn:schema",stale),409,"stale_dataset");
         failure(()->c.subclassMembership("urn:data","urn:absent",version),404,"graph_not_found");
         for(String role:new String[]{"READ","WRITE"}) {
             var other=TripleBitClient.withToken(uri,System.getenv("TB_SYNTHETIC_"+role));
             failure(()->other.subclassMembership("urn:data","urn:schema",version),403,"forbidden");
+            failure(()->other.subpropertyMembership("urn:data","urn:schema",version),403,"forbidden");
             failure(()->other.domainRangeMembership("urn:data","urn:schema",version),403,"forbidden");
         }
         System.out.println("Installed Java subclass membership: real pinned data and authorization");

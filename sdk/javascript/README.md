@@ -580,3 +580,8 @@ Use `operator.domainRangeMembership({dataGraph:'urn:orders', schemaGraph:'urn:cl
 for the explicit domain/range-plus-subclass profile. The frozen result contains
 `profile: 'domain_range_subclass'`; the subclass-only method will not accept
 that broader receipt.
+
+Use `operator.subpropertyMembership({dataGraph:'urn:orders', schemaGraph:'urn:classes', version:page.version})`
+for the explicit subproperty-inherited domain/range and subclass closure.
+The immutable typed result has profile `subproperty_domain_range_subclass`;
+it does not enable general RDFS/OWL inference or materialization.

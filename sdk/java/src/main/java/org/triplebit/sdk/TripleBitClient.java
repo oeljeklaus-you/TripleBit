@@ -614,7 +614,7 @@ public final class TripleBitClient {
 
     public SubclassMembership subclassMembership(String data, String schema, String version, String queryId)
             throws IOException, InterruptedException {
-        return membership(data,schema,version,queryId,false);
+        return membership(data,schema,version,queryId,"subclass-membership",null);
     }
 
     public DomainRangeMembership domainRangeMembership(String data,String schema,String version)
@@ -624,11 +624,22 @@ public final class TripleBitClient {
 
     public DomainRangeMembership domainRangeMembership(String data,String schema,String version,String queryId)
             throws IOException, InterruptedException {
-        var result=membership(data,schema,version,queryId,true);
+        var result=membership(data,schema,version,queryId,"domain-range-membership","domain_range_subclass");
         return new DomainRangeMembership(result.version(),result.dataGraph(),result.schemaGraph(),result.pairs());
     }
 
-    private SubclassMembership membership(String data,String schema,String version,String queryId,boolean domainRange)
+    public SubpropertyMembership subpropertyMembership(String data,String schema,String version)
+            throws IOException, InterruptedException {
+        return subpropertyMembership(data,schema,version,null);
+    }
+
+    public SubpropertyMembership subpropertyMembership(String data,String schema,String version,String queryId)
+            throws IOException, InterruptedException {
+        var result=membership(data,schema,version,queryId,"subproperty-membership","subproperty_domain_range_subclass");
+        return new SubpropertyMembership(result.version(),result.dataGraph(),result.schemaGraph(),result.pairs());
+    }
+
+    private SubclassMembership membership(String data,String schema,String version,String queryId,String operation,String profile)
             throws IOException, InterruptedException {
         if (token == null) throw new IllegalArgumentException("Subclass membership requires an operator credential");
         validateQueryControlOrigin();
@@ -638,7 +649,7 @@ public final class TripleBitClient {
             throw new IllegalArgumentException("Expected distinct named graph IRIs");
         if (queryId != null && !QUERY_ID.matcher(queryId).matches())
             throw new IllegalArgumentException("Invalid query identifier");
-        String route="maintenance/"+(domainRange?"domain-range-membership":"subclass-membership")+"?data="+URLEncoder.encode(data,StandardCharsets.UTF_8)
+        String route="maintenance/"+operation+"?data="+URLEncoder.encode(data,StandardCharsets.UTF_8)
                 +"&schema="+URLEncoder.encode(schema,StandardCharsets.UTF_8)+"&version="+version;
         var req=request(route).header("Accept","application/json").header("Cache-Control","no-cache");
         if(queryId!=null) req.header("X-TripleBit-Query-ID",queryId);
@@ -660,7 +671,7 @@ public final class TripleBitClient {
                     !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";",2)[0].trim()))
                 throw new ServiceException(status,"response_format","Invalid subclass membership media or API version");
             if(status!=200) throw Results.membershipError(status,response.body());
-            return Results.subclassMembership(response.body(),data,schema,version,domainRange);
+            return Results.subclassMembership(response.body(),data,schema,version,profile);
         } catch(ServiceException error) { throw protectedError(error); }
     }
 
@@ -910,7 +921,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

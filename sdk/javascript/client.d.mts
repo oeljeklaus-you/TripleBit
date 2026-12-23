@@ -98,6 +98,7 @@ export interface SubclassMembershipOptions { dataGraph:string; schemaGraph:strin
 export type MembershipPair = Readonly<{entity:string;classIri:string}>;
 export type SubclassMembership = Readonly<{version:string;dataGraph:string;schemaGraph:string;pairs:readonly MembershipPair[]}>;
 export type DomainRangeMembership = SubclassMembership & Readonly<{profile:"domain_range_subclass"}>;
+export type SubpropertyMembership = SubclassMembership & Readonly<{profile:"subproperty_domain_range_subclass"}>;
 
 export type DatasetReadiness =
   | Readonly<{ready: true; graphs: bigint; namedGraphs: bigint; walSegments: bigint; version: string | null}>
@@ -282,6 +283,7 @@ export class TripleBitOperator {
   graphInfo(options: GraphInfoOptions): Promise<GraphInfo>;
   subclassMembership(options: SubclassMembershipOptions): Promise<SubclassMembership>;
   domainRangeMembership(options: SubclassMembershipOptions): Promise<DomainRangeMembership>;
+  subpropertyMembership(options: SubclassMembershipOptions): Promise<SubpropertyMembership>;
   datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;

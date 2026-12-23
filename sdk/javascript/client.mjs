@@ -721,11 +721,11 @@ function membershipParameters(options) {
   return {dataGraph,schemaGraph,version,queryId,params:new URLSearchParams({data:dataGraph,schema:schemaGraph,version})};
 }
 
-function decodeMembership(result,requested,domainRange=false) {
+function decodeMembership(result,requested,profile=null) {
   const invalid=()=>new TripleBitReadError('response_format','Invalid subclass membership receipt',200);
-  if(!isRecord(result)||Object.keys(result).length!==(domainRange?5:4)||
+  if(!isRecord(result)||Object.keys(result).length!==(profile!==null?5:4)||
      !['version','data_graph','schema_graph','pairs'].every(k=>own(result,k))||
-     (domainRange&&result.profile!=='domain_range_subclass')||
+     (profile!==null&&result.profile!==profile)||
      result.version!==requested.version||result.data_graph!=='<'+requested.dataGraph+'>'||
      result.schema_graph!=='<'+requested.schemaGraph+'>'||!Array.isArray(result.pairs)||result.pairs.length>10000) throw invalid();
   const iri=term=>typeof term==='string'&&/^<[A-Za-z][A-Za-z0-9+.-]*:[^<>\s\x00-\x20\x7f"{}|^\x60\\]*>$/u.test(term)&&!/[\ud800-\udfff]/u.test(term);
@@ -738,7 +738,7 @@ function decodeMembership(result,requested,domainRange=false) {
     return Object.freeze({entity:row.entity,classIri:row.class});
   });
   return Object.freeze({version:requested.version,dataGraph:requested.dataGraph,schemaGraph:requested.schemaGraph,pairs:Object.freeze(pairs),
-    ...(domainRange?{profile:"domain_range_subclass"}:{})});
+    ...(profile!==null?{profile}:{})});
 }
 
 function healthParameters(options) {
@@ -1093,20 +1093,24 @@ export class TripleBitOperator {
   }
 
   async subclassMembership(options) {
-    return this.#membership(options,false);
+    return this.#membership(options,"subclass-membership",null);
   }
 
   async domainRangeMembership(options) {
-    return this.#membership(options,true);
+    return this.#membership(options,"domain-range-membership","domain_range_subclass");
   }
 
-  async #membership(options,domainRange) {
+  async subpropertyMembership(options) {
+    return this.#membership(options,"subproperty-membership","subproperty_domain_range_subclass");
+  }
+
+  async #membership(options,route,profile) {
     const requested=membershipParameters(options);
     const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
     if(requested.queryId!==undefined) headers['X-TripleBit-Query-ID']=requested.queryId;
-    const result=await requestRead({...this.#address,path:'/v1/maintenance/'+(domainRange?'domain-range-membership':'subclass-membership')+'?'+requested.params,
+    const result=await requestRead({...this.#address,path:'/v1/maintenance/'+route+'?'+requested.params,
       media:JSON_MEDIA,headers,method:'GET',jsonKind:'subclassMembership'});
-    return decodeMembership(result,requested,domainRange);
+    return decodeMembership(result,requested,profile);
   }
 
   async datasetReadiness() {
