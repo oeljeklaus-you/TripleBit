@@ -4088,7 +4088,12 @@ def slow_request_headers_release_connection_slots(binary, directory):
         # A complete request including body bytes may arrive in one read.
         client = Client(url)
         client.update("INSERT DATA { <urn:after> <urn:p> <urn:o> }")
-        assert client.query("ASK { <urn:after> <urn:p> <urn:o> }") is True
+        # A 204 can reach the client immediately before the handler's
+        # finally block releases the only engine admission slot. Permit
+        # only bounded retries on an explicit pre-execution 503 busy;
+        # a leaked slot, timeout, or wrong committed result still fails.
+        observed, _ = with_busy_retry(lambda: client.query("ASK { <urn:after> <urn:p> <urn:o> }"))
+        assert observed is True
     assert subprocess.check_output([binary, "dataset-export", dataset, "nquads"], text=True) == (
         "<urn:after> <urn:p> <urn:o> .\n")
     print("Absolute request-line/header deadline closes dripping connections, preserves normal buffered bodies and exact writes")
