@@ -4995,6 +4995,71 @@ def buffered_disk_wal_lexing(binary, root):
 
 
 
+def subclass_membership(binary, root):
+    import fcntl
+    from contextlib import contextmanager
+    T="<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+    S="<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+    D="<urn:data>"; C="<urn:schema>"; X="<urn:decoy>"
+    def call(*args, body=None, code=0):
+        r=subprocess.run([binary,args[0],root,*args[1:]],input=body,text=True,capture_output=True,timeout=30)
+        assert r.returncode==code,(args,r.returncode,r.stderr)
+        return r
+    call("dataset-create")
+    default,=root.glob("graph-*.tb")
+    def graph(name):
+        before=set(root.glob("graph-*.tb"))
+        call("dataset-update","-",body=f"CREATE GRAPH {name}")
+        found,=set(root.glob("graph-*.tb"))-before
+        return found
+    data, schema, decoy=(graph(g) for g in (D,C,X))
+    facts=' '.join(f"<urn:{a}> {T} <urn:{b}> ." for a,b in (("a","Leaf"),("a","Left"),("b","CycleB"),("c","Unlisted")))
+    # Blank/literal type assertions are excluded; subclass cycles and diamonds deduplicate.
+    facts+=f' _:blank {T} <urn:Leaf> . <urn:bad> {T} "literal" . <urn:d> <urn:prop> <urn:value> .'
+    rules=' '.join(f"<urn:{a}> {S} <urn:{b}> ." for a,b in (("Leaf","Left"),("Leaf","Right"),("Left","Root"),("Right","Root"),("Root","Top"),("CycleA","CycleB"),("CycleB","CycleA")))
+    rules+=' <urn:prop> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:NotInferred> .'
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {D} {{ {facts} }} GRAPH {C} {{ {rules} }} GRAPH {X} {{ <urn:Leaf> {S} <urn:Hidden> . <urn:decoy> {T} <urn:Leaf> }} <urn:other> {T} <urn:Leaf> }}")
+    expected=[(f"<urn:{a}>",f"<urn:{b}>") for a,b in (("a","Leaf"),("a","Left"),("a","Right"),("a","Root"),("a","Top"),("b","CycleA"),("b","CycleB"),("c","Unlisted"))]
+    def version(): return json.loads(call("dataset-list","--json").stdout)["version"]
+    opts=("--graph-memory-mib","1","--timeout-ms","10000")
+    def membership(*args,code=0):
+        return call("dataset-subclass-membership",D,C,*opts,*args,code=code)
+    v=version();head=(root/"HEAD").read_bytes()
+    before=call("dataset-export","nquads").stdout
+    result=json.loads(membership("--expect-version",v).stdout)
+    assert result=={"version":v,"data_graph":D,"schema_graph":C,"pairs":[{"entity":a,"class":b} for a,b in sorted(expected)]},result
+    assert (root/"HEAD").read_bytes()==head and call("dataset-export","nquads").stdout==before
+    @contextmanager
+    def hidden(path):
+        saved=path.with_suffix(".held");path.rename(saved)
+        try: yield
+        finally: saved.rename(path)
+    with hidden(default),hidden(decoy):
+        assert json.loads(membership().stdout)==result
+    for p in (schema,data):
+        with hidden(p): assert not membership(code=1).stdout
+    assert not call("dataset-subclass-membership",D,"<urn:missing>",*opts,code=1).stdout
+    for names,flags in (((D,D),opts),((D,"<relative>"),opts),((D,C),()),((D,C),opts+("--timeout-ms","1"))):
+        assert not call("dataset-subclass-membership",*names,*flags,code=1).stdout
+    with (root/"READERS").open("rb") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        r=call("dataset-subclass-membership",D,C,"--graph-memory-mib","1","--timeout-ms","50",code=1)
+        assert not r.stdout and "timed out" in r.stderr
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {C} {{ <urn:Leaf> {S} <urn:New> }} }}")
+    assert not membership("--expect-version",v,code=4).stdout
+    assert len(json.loads(membership().stdout)["pairs"])==9
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {C} {{ <urn:Root> {S} _:b . _:b {S} <urn:Hidden> }} }}")
+    rejected=membership(code=1)
+    assert not rejected.stdout and "non-IRI" in rejected.stderr
+    # New separate schema avoids the intentionally malformed prior graph.
+    B="<urn:big>"; E="<urn:empty>"; graph(B);graph(E)
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {B} {{ "+
+         " ".join(f"<urn:limit:{i}> {T} <urn:Class> ." for i in range(10001))+" } }")
+    exceeded=call("dataset-subclass-membership",B,E,"--graph-memory-mib","64","--timeout-ms","30000",code=1)
+    assert not exceeded.stdout and "10000 pairs" in exceeded.stderr,exceeded.stderr
+    print("Subclass membership: exact diamond/cycle, scoped data, version, validation and no partial output")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -5056,3 +5121,4 @@ if __name__ == "__main__":
         info_one_graph(binary, Path(temp) / "info-graph")
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")
+        subclass_membership(binary, Path(temp) / "subclass-membership")

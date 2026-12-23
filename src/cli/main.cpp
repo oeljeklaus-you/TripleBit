@@ -68,6 +68,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
+        << "  triplebit dataset-subclass-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>'] [--output <file>]\n"
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
@@ -1590,6 +1591,91 @@ ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
 }
 
+// One explicit, read-only RDFS subclass membership profile. The fixed query
+// cannot consult other graphs or fetch external ontologies.
+int subclass_membership(int argc, char** argv) {
+    constexpr std::size_t mib = 1024 * 1024, row_limit = 10000, output_limit = mib;
+    const std::string_view data = argv[3], schema = argv[4];
+    const auto valid_name = [](std::string_view term) {
+        if (term.size() < 3 || term.size() > 2048 || term.front() != '<' || term.back() != '>') return false;
+        const auto iri = term.substr(1, term.size() - 2);
+        return !triplebit::detail::iri_scheme(iri).empty() &&
+               iri.find_first_of("<>\"{}|^`\\") == iri.npos &&
+               std::none_of(iri.begin(), iri.end(), [](unsigned char c) { return c <= 32 || c == 127; });
+    };
+    if (!valid_name(data) || !valid_name(schema) || data == schema)
+        throw std::invalid_argument("expected two distinct absolute named graph IRIs");
+    std::size_t workspace = 0;
+    std::chrono::milliseconds timeout{};
+    std::optional<std::string_view> expected;
+    for (int i = 5; i < argc; ++i) {
+        const std::string_view flag = argv[i];
+        if (++i == argc) throw std::invalid_argument("missing subclass membership option value");
+        const std::string_view value = argv[i];
+        if (flag == "--graph-memory-mib" && !workspace)
+            workspace = mib * number_option(value, 64, "expected graph memory 1..64 MiB");
+        else if (flag == "--timeout-ms" && !timeout.count())
+            timeout = std::chrono::milliseconds(number_option(value, 30000, "expected timeout 1..30000 ms"));
+        else if (flag == "--expect-version" && !expected && !value.empty() && value.size() <= 128 && !value.starts_with("--"))
+            expected = value;
+        else throw std::invalid_argument("invalid or duplicate subclass membership option");
+    }
+    if (!workspace || !timeout.count()) throw std::invalid_argument("subclass membership requires explicit workspace and deadline");
+
+    const std::string dg(data), sg(schema);
+    const std::string rdf = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+    const std::string sub = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
+    // Reject non-IRI subclass edges rather than following a path through a
+    // blank-node expression or ignoring a malformed schema edge silently.
+    const auto validate = "ASK { GRAPH " + sg + " { ?a " + sub + " ?b } FILTER(!isIRI(?a) || !isIRI(?b)) }";
+    const auto query = "SELECT DISTINCT ?entity ?class WHERE { { GRAPH " + dg +
+        " { ?entity " + rdf + " ?class } FILTER(isIRI(?entity) && isIRI(?class)) } UNION { GRAPH " + dg +
+        " { ?entity " + rdf + " ?direct } GRAPH " + sg + " { ?direct " + sub +
+        "+ ?class } FILTER(isIRI(?entity) && isIRI(?direct) && isIRI(?class)) } } ORDER BY ?entity ?class";
+    std::ostringstream output;
+    with_deadline(timeout, [&](std::stop_token stop) {
+        auto [dataset, version] = triplebit::DatasetStore::open_versioned_disk_query_scope(
+            argv[2], {data, schema}, false, workspace, expected, stop);
+        bool has_data = false, has_schema = false;
+        dataset.visit_graphs([&](std::string_view name, const triplebit::Store&) {
+            has_data = has_data || name == data;
+            has_schema = has_schema || name == schema;
+        });
+        if (!has_data || !has_schema) throw std::invalid_argument("both selected graphs must be registered");
+        std::istringstream validation(validate);
+        if (dataset.ask(triplebit::parse_query(validation), 1, stop))
+            throw std::invalid_argument("subclass schema contains a non-IRI edge");
+        std::istringstream request(query);
+        output << "{\"version\":";
+        json_string(output, version);
+        output << ",\"data_graph\":";
+        json_string(output, data);
+        output << ",\"schema_graph\":";
+        json_string(output, schema);
+        output << ",\"pairs\":[";
+        std::size_t rows = 0;
+        dataset.select(triplebit::parse_query(request), [&](const triplebit::Store::Row& row) {
+            if (rows == row_limit) throw std::length_error("subclass membership exceeds 10000 pairs");
+            if (row.size() != 2 || triplebit::detail::rdf_value(row[0]).kind != triplebit::detail::RdfKind::Iri ||
+                triplebit::detail::rdf_value(row[1]).kind != triplebit::detail::RdfKind::Iri)
+                throw std::runtime_error("invalid subclass membership pair");
+            if (rows++) output << ',';
+            output << "{\"entity\":";
+            json_string(output, row[0]);
+            output << ",\"class\":";
+            json_string(output, row[1]);
+            output << '}';
+            if (output.tellp() > static_cast<std::streamoff>(output_limit - 3))
+                throw std::length_error("subclass membership exceeds 1 MiB output");
+        }, 1, stop);
+        output << "]}\n";
+    }, "subclass membership timed out");
+    // No result is exposed on validation, cancellation or budget failure.
+    std::cout << output.str() << std::flush;
+    if (!std::cout) throw std::runtime_error("output write failed");
+    return 0;
+}
+
 int bound_graph_query(const char* directory, std::string_view name, const QueryOptions& options) {
     constexpr std::size_t request_limit = 64 * 1024, result_limit = 1024 * 1024;
     if (!options.graph_workspace || !options.timeout.count() ||
@@ -2792,6 +2878,8 @@ int main(int argc, char** argv) {
             if (preview && !expected) throw std::invalid_argument("--dry-run requires --expect-version");
             if (with_receipt && !expected) throw std::invalid_argument("--with-receipt requires --expect-version");
             return append_ground_graph(argv[2], argv[3], workspace, expected, preview, with_receipt);
+        } else if (command == "dataset-subclass-membership" && argc >= 5) {
+            return subclass_membership(argc, argv);
         } else if (command == "dataset-bound-graph-query" && argc >= 4) {
             const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
             return bound_graph_query(argv[2], argv[3], options);

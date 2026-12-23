@@ -49,3 +49,29 @@ conformance, an incremental materializer, new service functionality or a
 claim that arbitrary schema files are safe. An opt-in engine feature, if
 needed later, requires a separate design for supported rules, graph
 identity, budgets, provenance and compatibility before implementation.
+
+## Explicit bounded CLI profile
+
+The engine also provides a read-only, named-graph-only membership command:
+
+    triplebit dataset-subclass-membership /path/to/local/catalog '<urn:slice:data>' '<urn:slice:schema>' --graph-memory-mib 8 --timeout-ms 5000
+
+Both graph names must be distinct, registered absolute IRIs. The command reads
+only those graphs under one committed catalog pin, rejects schema
+`rdfs:subClassOf` edges with non-IRI endpoints, and computes the same direct
+and transitive membership as the query above. Only IRI entities and classes
+are included; duplicate proofs and cycles do not repeat pairs. Domain, range,
+OWL and inferred triples in storage are outside this profile.
+
+The JSON result reports the exact catalog `version`, both selected RDF graph
+terms, and sorted `pairs` with `entity` and `class` RDF IRI terms (angle
+brackets retained). Supply `--expect-version` to reject a stale catalog.
+The explicit per-graph query workspace (1–64 MiB) and deadline (1–30,000 ms)
+are required; result size is limited to 10,000 pairs and 1 MiB JSON.
+Errors, cancellation, missing selected graphs and exceeded limits return no
+partial JSON. The workspace budget is not a process RSS limit. This command
+does not perform inference for arbitrary queries, modify data, or grant
+access control. The CLI regression independently verifies a diamond, cycle,
+direct type, non-IRI rejection, missing/unrelated graph isolation, stale
+catalog, deadline and oversized result; the original Jena experiment remains
+a separate external-oracle recipe.
