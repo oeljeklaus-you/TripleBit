@@ -19,16 +19,18 @@ includes a matching worker for Linux x86-64, and must be enabled explicitly.
 
 ## Install and start
 
-Download the archive, wheel and SHA256SUMS from the same GitHub release.
+Download the archive, wheel and SHA256SUMS from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0). The commands below are pinned to those published assets; [latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest) is the navigation link.
 From their directory run:
 
 ```sh
-sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.12.0
-tar xzf TripleBit-0.12.0-linux-x86_64.tar.gz -C triplebit-0.12.0
-cd triplebit-0.12.0
+test -f TripleBit-0.13.0-linux-x86_64.tar.gz
+test -f triplebit_http-0.13.0-py3-none-any.whl
+sha256sum --strict --ignore-missing -c SHA256SUMS
+mkdir triplebit-0.13.0
+tar xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0
+cd triplebit-0.13.0
 python3 -m venv env
-env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.12.0-py3-none-any.whl
+env/bin/python -m pip install --no-index --no-deps ./triplebit_http-0.13.0-py3-none-any.whl
 mkdir -p data
 printf '<urn:a> <urn:label> "ready" .\n' | bin/triplebit build - data/graph.tb
 env/bin/triplebit-serve data/graph.tb --binary bin/triplebit --port 7878
@@ -40,7 +42,7 @@ RDF/XML and JSON-LD Graph Store support, install the same wheel with the
 `rdf` extra into a separate environment or enable it before deployment:
 
 ```sh
-env/bin/python -m pip install './triplebit_http-0.12.0-py3-none-any.whl[rdf]'
+env/bin/python -m pip install './triplebit_http-0.13.0-py3-none-any.whl[rdf]'
 ```
 
 Prefer a local, vetted wheelhouse with `--no-index --find-links PATH`
@@ -92,7 +94,7 @@ fallback; legacy and no-op recovery cleanup also take the conservative
 path. File and directory sync and WAL cleanup retain their original
 ordering.
 
-For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.12.0/docs/container.md). It does not change the release archive or host access policies.
+For Docker-based single-node evaluation, use the [source container preview](https://github.com/oeljeklaus-you/TripleBit/blob/v0.13.0/docs/container.md). It does not change the release archive or host access policies.
 
 ### Verify a Linux candidate before publishing
 
@@ -111,13 +113,13 @@ report is evidence for one build host, not a substitute for cross-platform CI.
 
 ### Install the separate Linux resident preview
 
-Download `TripleBit-0.12.0-linux-x86_64-resident-preview.tar.gz` and
-`SHA256SUMS` from the [same release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0).
+Download `TripleBit-0.13.0-linux-x86_64-resident-preview.tar.gz` and
+`SHA256SUMS` from the [same release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
 The archive contains its matching CLI, Python wheel and private worker.
 In the download directory, verify the archive and unpack it into a fresh prefix:
 
 ```sh
-archive=TripleBit-0.12.0-linux-x86_64-resident-preview.tar.gz
+archive=TripleBit-0.13.0-linux-x86_64-resident-preview.tar.gz
 test -f "$archive"
 grep -F "  $archive" SHA256SUMS | sha256sum --strict -c -
 prefix="$(mktemp -d)"
@@ -155,7 +157,7 @@ To reproduce the Linux archives from one Git revision, build into separate
 fresh directories:
 
 ```sh
-python3 tools/release.py --ref v0.12.0 --output dist/base \
+python3 tools/release.py --ref v0.13.0 --output dist/base \
   --resident-preview-output dist/resident-preview
 (cd dist/resident-preview && sha256sum -c SHA256SUMS)
 ```

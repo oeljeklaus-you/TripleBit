@@ -1,6 +1,6 @@
 # TripleBit user guide
 
-[中文快速开始](#中文快速开始) · [v0.12.0 downloads](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0)
+[中文快速开始](#中文快速开始) · [Latest release](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
 
 TripleBit is a single-node RDF database with a C++20 engine, CLI and optional
 loopback SPARQL service. A standalone snapshot holds one graph. A managed
@@ -15,7 +15,11 @@ Version 0.11.0 exposes [ranked Java evidence](../sdk/java/README.md#read-ranked-
 Version 0.12.0 adds [bounded SHACL paths](shacl.md) and expands the
 [local-only Node.js source SDK](../sdk/javascript/README.md) with types,
 source-backed evidence, graph listing and version-pinned traversal.
+Version 0.13.0 adds version-pinned shortest paths to Python and Java,
+expands bounded SHACL paths and optimizes particular managed disk reads.
 The Node.js SDK remains a source preview, not a package on npm.
+The installation below is pinned to the published 0.13.0 assets; later
+main-branch features may require a source build.
 The [offline batch tools](../experiments/offline_batch/README.md) are a separate,
 unpackaged source preview, not continuous replication.
 The [local credentials](http.md#graph-export-only-credentials) introduced
@@ -24,20 +28,22 @@ in v0.6.0 remain opt-in and do not grant shared access.
 ## Install
 
 On Ubuntu 24.04 x86-64, download the Linux archive, Python wheel and
-`SHA256SUMS` into one directory. Install PCRE2 and OpenSSL runtime libraries as
+`SHA256SUMS` from [v0.13.0](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0) into one directory. Install PCRE2 and OpenSSL runtime libraries as
 described in the [operator guide](operations.md#install-and-start).
 
 ```sh
-sha256sum --ignore-missing -c SHA256SUMS
-mkdir triplebit-0.12.0
-tar -xzf TripleBit-0.12.0-linux-x86_64.tar.gz -C triplebit-0.12.0
-cd triplebit-0.12.0
+test -f TripleBit-0.13.0-linux-x86_64.tar.gz
+test -f triplebit_http-0.13.0-py3-none-any.whl
+sha256sum --strict --ignore-missing -c SHA256SUMS
+mkdir triplebit-0.13.0
+tar -xzf TripleBit-0.13.0-linux-x86_64.tar.gz -C triplebit-0.13.0
+cd triplebit-0.13.0
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.12.0-py3-none-any.whl
+.venv/bin/python -m pip install --no-index --no-deps triplebit_http-0.13.0-py3-none-any.whl
 ```
 
 For macOS, use a C++20 compiler, GNU Make and PCRE2. Clone or download the
-`v0.12.0` source, run `make -j4 all test` and use `build/triplebit` in the
+`v0.13.0` source, run `make -j4 all test` and use `build/triplebit` in the
 examples. Run the service from that checkout with
 `PYTHONPATH=python python3 -m triplebit_http.server`. [Build dependencies and tests](../CONTRIBUTING.md#build-and-test)
 
@@ -75,7 +81,7 @@ table = db.query("SELECT ?name WHERE { GRAPH <urn:places> { <urn:beijing> <urn:n
 print(table.rows)
 ```
 
-Java 17+ projects use `org.triplebit:triplebit-client:0.12.0`. Install the
+Java 17+ projects use `org.triplebit:triplebit-client:0.13.0`. Install the
 release JAR and POM into your Maven repository and instantiate
 `new TripleBitClient(URI.create("http://127.0.0.1:7878"))`. Use `select` for
 typed results, `ask` for boolean queries and `update` to submit SPARQL Update
@@ -110,9 +116,9 @@ passed verification and application checks. [Upgrade and recovery guide](operati
 
 ## 中文快速开始
 
-TripleBit v0.12.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
-CLI 压缩包和 Python wheel。macOS 用户从 `v0.12.0` 源码构建。托管数据集支持默认图、
-命名图和跨图原子更新。[下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0)
+TripleBit v0.13.0 面向单机 RDF 数据库场景。Ubuntu 24.04 x86-64 用户下载并校验
+CLI 压缩包和 Python wheel。macOS 用户从 `v0.13.0` 源码构建。托管数据集支持默认图、
+命名图和跨图原子更新。[最新发布下载](https://github.com/oeljeklaus-you/TripleBit/releases/latest)
 
 1. 用 `dataset-create` 新建托管库。
 2. 用 `dataset-update` 写入 SPARQL Update，再用 `dataset-query` 查询。
@@ -127,5 +133,5 @@ Linux x86-64 提供[独立内存预览包](operations.md#install-the-separate-li
 
 v0.12.0 加入受限的 SHACL 顺序、备选及重复路径，并扩展 Node.js 只读源码 SDK。
 新增路径可用于指定图校验及失败回滚，不是对完整 SHACL 的支持。
-HTTP 服务仍面向可信本地环境。
+v0.13.0 增加 Python 和 Java 的指定版本最短路径，并扩展有边界的 SHACL；HTTP 服务仍面向可信本地环境。
 [中文命令清单](command-surface.zh-CN.md) · [中文路线图](roadmap.zh-CN.md) · [单机验收范围](v0.3-acceptance.md#验收结论)

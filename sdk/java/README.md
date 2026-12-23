@@ -4,14 +4,14 @@ A synchronous Java 17+ client for TripleBit HTTP API v1. The integration test ru
 
 ## Install
 
-Download `triplebit-client-0.12.0.jar`, `triplebit-client-0.12.0.pom` and
-`SHA256SUMS` from the [v0.12.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0).
+Download `triplebit-client-0.13.0.jar`, `triplebit-client-0.13.0.pom` and
+`SHA256SUMS` from the [v0.13.0 release](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.13.0).
 Compare the downloaded Java files against the two entries in `SHA256SUMS`
 before installing them into your local Maven repository:
 
 ```sh
 mvn org.apache.maven.plugins:maven-install-plugin:3.1.1:install-file \
-  -Dfile=triplebit-client-0.12.0.jar -DpomFile=triplebit-client-0.12.0.pom
+  -Dfile=triplebit-client-0.13.0.jar -DpomFile=triplebit-client-0.13.0.pom
 ```
 
 ### Install from source
@@ -22,7 +22,7 @@ From the TripleBit repository root, run `mvn -f sdk/java/pom.xml install` with M
 <dependency>
   <groupId>org.triplebit</groupId>
   <artifactId>triplebit-client</artifactId>
-  <version>0.12.0</version>
+  <version>0.13.0</version>
 </dependency>
 ```
 
@@ -73,7 +73,7 @@ The default timeout is 35 seconds. Use `new TripleBitClient(uri, Duration.ofSeco
 
 A managed server supporting selector-free Graph Store POST can assign a
 new graph IRI directly. Use the current source build of the SDK (this
-method is not part of the previously published v0.12.0 JAR):
+method is not part of the published v0.13.0 JAR):
 
 ```java
 import java.net.URI;
@@ -152,7 +152,7 @@ an ordinary read token grants access to that dedicated route.
 
 ## Authenticate to a local service
 
-Use the v0.12.0 SDK and service. Start the service with the optional
+Use the v0.13.0 SDK and service. Start the service with the optional
 [`--auth-config` profile](../../docs/http.md#local-api-credentials).
 
 ```java

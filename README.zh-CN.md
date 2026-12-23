@@ -1,6 +1,6 @@
 # TripleBit 中文文档
 
-[English](README.md) · [v0.12.0 下载](https://github.com/oeljeklaus-you/TripleBit/releases/tag/v0.12.0) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
+[English](README.md) · [最新发布下载](https://github.com/oeljeklaus-you/TripleBit/releases/latest) · [使用手册](docs/wiki.md) · [Wiki](https://github.com/oeljeklaus-you/TripleBit/wiki)
 
 **面向本地知识图谱的持久化 RDF 数据库，下一阶段优先做内存图探索。**
 
@@ -18,6 +18,7 @@ TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，�
 - **v0.10.0 固定版本读取：** [本机只读模式](docs/http.md#fixed-version-managed-reads)让 SELECT／ASK 只读已核验的恢复库版本；版本推进后拒绝查询，不返回新版本的数据。[离线逐笔恢复与截点核验](experiments/offline_batch/README.md)仍是有明确大小限制的源码实验，不随包安装，不是持续复制或自动切换。
 - **v0.11.0 Java 证据检索：** [Java 17 SDK](sdk/java/README.md#read-ranked-evidence)支持关键词、向量和混合检索，返回 RDF、版本和引用。沿用现有的可选本机接口，不改变服务默认或凭据。
 - **v0.12.0 SHACL 路径与 Node.js 读取：** [有边界的 SHACL 路径](docs/shacl.md)支持指定图校验和验证失败回滚。[Node.js 只读源码 SDK](sdk/javascript/README.md)新增 TypeScript 类型、证据检索、图目录及带版本的邻域和最短路径。不发布 npm 包，不新增远程模式，不代表完整 SHACL 支持。
+- **v0.13.0 已发布：** Python 和 Java 支持指定目录版本的最短路径；托管 SHACL 扩展受限路径，部分磁盘查询与 WAL 回放优化。[发布记录](CHANGELOG.md#0130)说明发布范围；main 后续开发尚不属于此版本。
 - **早期引擎基准：** 在 1,000 万条专利引用边上，2–4 跳热查询相较现有内存加载方式，p95 从 **0.288 ms 降到 0.105 ms（2.7 倍）**。这是引擎内的结果，不是 HTTP 提速。见[负载与实测结果](docs/benchmarks/memory-traversal.md)。
 
 项目沿用 [2013 年 TripleBit 论文](https://www.vldb.org/pvldb/vol6/p517-yuan.pdf)的 Triple Matrix 思想。文件格式、执行方式和性能数据以本实现为准。
