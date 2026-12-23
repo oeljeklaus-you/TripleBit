@@ -3809,7 +3809,7 @@ void managed_replay_cache_colliding_terms() {
         remember(standalone, a, 11, false);
         remember(standalone, b, 17, false);
         require(lookup(standalone, a, false) == 0 && lookup(standalone, b, false) == 17,
-                "standalone and writer replay retain original direct placement");
+                "standalone replay retains original direct placement");
         require(!managed.slot(std::string(97, 'x'), true) &&
                     !standalone.slot(std::string(97, 'x'), false),
                 "long replay terms must use the checked fallback");

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <set>
@@ -81,11 +82,37 @@ struct Probe {
     ~Probe(){detail::managed_write_probe=nullptr; trace=nullptr;}
 };
 using Rows = std::set<std::array<std::string,3>>;
+std::string collision_predicate, collision_object;
+void choose_collision() {
+    collision_predicate="<urn:writer:collision:p>";
+    const auto slot=std::hash<std::string_view>{}(collision_predicate)%32;
+    for(unsigned i=0;i<4096;++i) {
+        auto term="<urn:writer:collision:o:"+std::to_string(i)+">";
+        if(std::hash<std::string_view>{}(term)%32==slot) {
+            collision_object=std::move(term);
+            return;
+        }
+    }
+    throw std::runtime_error("could not construct colliding hot RDF terms");
+}
+std::array<std::string,3> toggle(int i,std::string_view epoch) {
+    if(collision_object.empty())
+        return {"<urn:toggle:"+std::to_string(i)+">","<urn:p>","<urn:"+std::string(epoch)+">"};
+    const auto set=std::hash<std::string_view>{}(collision_predicate)%16;
+    // Keep the two repeatedly looked-up keys in the colliding set; the
+    // changed subject must not be a third key evicting either one.
+    for(unsigned salt=0;salt<4096;++salt) {
+        auto subject="<urn:toggle:"+std::string(epoch)+":"+std::to_string(i)+":"+std::to_string(salt)+">";
+        if(std::hash<std::string_view>{}(subject)%16!=set)
+            return {std::move(subject),collision_predicate,collision_object};
+    }
+    throw std::runtime_error("could not select a noncolliding changed subject");
+}
 Rows expected(std::size_t points,std::string epoch) {
     Rows rows;
     for (std::size_t i=0;i<points;++i)
         rows.insert({"<urn:point:"+std::to_string(i)+">","<urn:p>","<urn:value:"+std::to_string(i)+">"});
-    for (int i=0;i<8;++i) rows.insert({"<urn:toggle:"+std::to_string(i)+">","<urn:p>","<urn:"+epoch+">"});
+    for (int i=0;i<8;++i) rows.insert(toggle(i,epoch));
     return rows;
 }
 std::string triples(const Rows& rows) {
@@ -96,9 +123,8 @@ std::string triples(const Rows& rows) {
 std::string edit(std::string_view from,std::string_view to) {
     Rows removed,inserted;
     for(int i=0;i<8;++i) {
-        auto name="<urn:toggle:"+std::to_string(i)+">";
-        removed.insert({name,"<urn:p>","<urn:"+std::string(from)+">"});
-        inserted.insert({name,"<urn:p>","<urn:"+std::string(to)+">"});
+        removed.insert(toggle(i,from));
+        inserted.insert(toggle(i,to));
     }
     return "DELETE DATA { GRAPH <urn:hot> { "+triples(removed)+" } }; INSERT DATA { GRAPH <urn:hot> { "+triples(inserted)+" } }";
 }
@@ -109,31 +135,58 @@ void verify(const fs::path& path,const Rows& wanted) {
     dataset.select(parse_query(text),[&](const Store::Row& row){check(row.size()==3,"unexpected result width");check(observed.insert({std::string(row[0]),std::string(row[1]),std::string(row[2])}).second,"duplicate RDF");});
     check(observed==wanted,"reopened exact RDF mismatch");
 }
-void run(std::size_t points,std::size_t samples,const std::vector<std::size_t>& depths, std::size_t prior_receipts) {
+void run(std::size_t points,std::size_t samples,const std::vector<std::size_t>& depths, std::size_t prior_receipts,
+         const fs::path& fixture) {
     Temp tmp;
-    const auto seed=tmp.root/"seed";
+    const auto seed=fixture.empty()?tmp.root/"seed":fixture;
     auto initial=expected(points,"a");
-    std::istringstream data(triples(initial));
-    Dataset dataset(Store{});
-    dataset.add_graph("<urn:hot>",Store::build(data));
-    DatasetStore::create(seed,dataset);
     const std::string request_id(32,'a'), digest(64,'b');
     std::string first_version;
-    for (std::size_t i=0;i<prior_receipts;++i) {
-        std::ostringstream id;
-        id << std::hex << std::setw(32) << std::setfill('0') << i;
-        auto tx=DatasetStore::begin(seed);
-        auto receipt=tx.commit_recorded(id.str(),digest);
-        check(receipt.changes.inserted==0 && receipt.changes.deleted==0,"seed receipt changed graph");
-        if(i==0) first_version=receipt.committed_version;
-    }
     std::size_t grown=0;
+    if(!fixture.empty() && fs::exists(seed)) {
+        check(depths.size()==1 && DatasetStore::health(seed).wal_segments==depths.front(),
+              "existing shared seed has the wrong depth");
+        check(DatasetStore::write_receipt_usage(seed).used==prior_receipts,"shared seed receipt count");
+        if(prior_receipts) {
+            auto prior=DatasetStore::recorded_write(seed,std::string(32,'0'));
+            check(prior && prior->digest==digest,"shared seed prior receipt");
+            first_version=prior->committed_version;
+        }
+        grown=depths.front();
+    } else {
+        std::istringstream data(triples(initial));
+        Dataset dataset(Store{});
+        dataset.add_graph("<urn:hot>",Store::build(data));
+        DatasetStore::create(seed,dataset);
+        for (std::size_t i=0;i<prior_receipts;++i) {
+            std::ostringstream id;
+            id << std::hex << std::setw(32) << std::setfill('0') << i;
+            auto tx=DatasetStore::begin(seed);
+            auto receipt=tx.commit_recorded(id.str(),digest);
+            check(receipt.changes.inserted==0 && receipt.changes.deleted==0,"seed receipt changed graph");
+            if(i==0) first_version=receipt.committed_version;
+        }
+    }
     for(auto depth:depths) {
         while(grown<depth) {
-            std::istringstream input(edit(grown%2?"b":"a",grown%2?"a":"b"));
-            auto tx=DatasetStore::begin(seed);
-            tx.apply_sparql(input);
-            auto result=tx.commit();
+            const auto from=grown%2?"b":"a",to=grown%2?"a":"b";
+            Store::UpdateResult result;
+            if(fixture.empty()) {
+                std::istringstream input(edit(from,to));
+                auto tx=DatasetStore::begin(seed);
+                tx.apply_sparql(input);
+                result=tx.commit();
+            } else {
+                // Build the shared seed once using durable bounded graph edits.
+                // This is setup, outside all measured logical writes.
+                Rows removed,inserted;
+                for(int i=0;i<8;++i) {removed.insert(toggle(i,from));inserted.insert(toggle(i,to));}
+                std::istringstream deletions(triples(removed)), insertions(triples(inserted));
+                auto tx=DatasetStore::begin_graph_edits(seed,workspace);
+                tx.apply("<urn:hot>",deletions,Store::Edit::Delete);
+                tx.apply("<urn:hot>",insertions,Store::Edit::Insert);
+                result=tx.commit();
+            }
             check(result.inserted==8 && result.deleted==8,"seed write change count");
             ++grown;
         }
@@ -169,7 +222,10 @@ void run(std::size_t points,std::size_t samples,const std::vector<std::size_t>& 
             fs::remove_all(target);
         }
         verify(seed,initial);
-        std::cout<<"{\"depth\":"<<depth<<",\"samples\":"<<samples<<",\"points\":"<<points<<",\"prior_receipts\":"<<prior_receipts<<",\"phases\":{";
+        std::cout<<"{\"depth\":"<<depth<<",\"samples\":"<<samples<<",\"points\":"<<points<<",\"prior_receipts\":"<<prior_receipts;
+        if(!collision_object.empty())
+            std::cout<<",\"collision_predicate\":\""<<collision_predicate<<"\",\"collision_object\":\""<<collision_object<<"\"";
+        std::cout<<",\"phases\":{";
         for(std::size_t k=0;k<names.size();++k) {
             std::vector<double> sorted;for(const auto& v:measurements)sorted.push_back(v[k]);
             std::sort(sorted.begin(),sorted.end());
@@ -183,21 +239,28 @@ void run(std::size_t points,std::size_t samples,const std::vector<std::size_t>& 
 } // namespace
 int main(int argc,char** argv) {
     try {
-        bool smoke=false,paged=false;
+        bool smoke=false,paged=false,collision=false;
+        std::size_t samples=100;
         std::vector<std::size_t> selected;
+        fs::path fixture;
         for(int i=1;i<argc;++i) {
             const std::string_view arg(argv[i]);
             if(arg=="--smoke" && !smoke) smoke=true;
             else if(arg=="--paged" && !paged) paged=true;
-            else if(arg=="--depth=0" || arg=="--depth=8" || arg=="--depth=32" || arg=="--depth=64") {
+            else if(arg=="--collision" && !collision) collision=true;
+            else if(arg=="--samples=48") samples=48;
+            else if(arg.starts_with("--fixture=") && fixture.empty()) fixture=std::string(arg.substr(10));
+            else if(arg=="--depth=0" || arg=="--depth=8" || arg=="--depth=32" || arg=="--depth=64" || arg=="--depth=256") {
                 if(!selected.empty()) throw std::invalid_argument("one --depth allowed");
                 selected.push_back(static_cast<std::size_t>(std::stoul(std::string(arg.substr(8)))));
             }
-            else throw std::invalid_argument("use --smoke, --paged and/or --depth=0|8|32|64");
+            else throw std::invalid_argument("use --smoke, --paged, --collision, --samples=48, --fixture=PATH and/or --depth=0|8|32|64|256");
         }
         if(smoke && !selected.empty()) throw std::invalid_argument("smoke uses its own depths");
+        if(!fixture.empty() && (smoke || selected.size()!=1)) throw std::invalid_argument("shared fixture requires one explicit depth");
         if(selected.empty()) selected=smoke?std::vector<std::size_t>{0,2}:std::vector<std::size_t>{0,8,32,64};
-        run(smoke?64:16384,smoke?3:100,selected,
-            paged?32:0);
+        if(collision) choose_collision();
+        run(smoke?64:16384,smoke?3:samples,selected,
+            paged?32:0,fixture);
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

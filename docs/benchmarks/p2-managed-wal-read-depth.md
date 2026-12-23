@@ -117,7 +117,9 @@ lexical keys hash to the same slot. Give that path 16 two-way sets rather
 than 32 direct slots. It still holds 32 short terms for one replay only,
 checks the entire key and positive ID, and stays inside the existing
 scratch allowance. It does not share views, cache failures, skip segment
-validation or alter the unbuffered read and writer paths.
+validation or alter the unbuffered read and writer paths in that reader experiment.
+The later [managed writer cache comparison](p2-managed-writer-paired-replay.md)
+measures the separately scoped writer change.
 
 In the collision fixture, two frequently used keys displaced one another
 8,191 times during a single 512-segment replay with the old layout on
