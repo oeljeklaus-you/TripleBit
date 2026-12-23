@@ -1,0 +1,96 @@
+{
+  "rounds": [
+    {
+      "binary_sha256": "a8dfbb3ec5af4709fd83b9ff351a3905e772b3372ead0a7378546213516aa05d",
+      "first_mode": "standard",
+      "head_sha256": "527a69f639e99bf707d2e8db8dbd251f998ac3ecac805d19dcc731757ef62dbf",
+      "latency": {
+        "scoped": {
+          "inner_sameterm": {
+            "p50_ms": 4.752,
+            "p95_ms": 13.77
+          },
+          "joined_sameterm": {
+            "p50_ms": 5.407,
+            "p95_ms": 16.918
+          },
+          "outer_sameterm": {
+            "p50_ms": 5.169,
+            "p95_ms": 16.08
+          },
+          "values_sameterm": {
+            "p50_ms": 5.608,
+            "p95_ms": 15.282
+          }
+        },
+        "standard": {
+          "inner_sameterm": {
+            "p50_ms": 8.413,
+            "p95_ms": 25.879
+          },
+          "joined_sameterm": {
+            "p50_ms": 8.869,
+            "p95_ms": 23.542
+          },
+          "outer_sameterm": {
+            "p50_ms": 8.28,
+            "p95_ms": 25.575
+          },
+          "values_sameterm": {
+            "p50_ms": 8.314,
+            "p95_ms": 27.733
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "a8dfbb3ec5af4709fd83b9ff351a3905e772b3372ead0a7378546213516aa05d",
+      "first_mode": "scoped",
+      "head_sha256": "695bc212ae8fa4bb1ad9e91a3d8226b80940ecaca81f1ca8b354797827931498",
+      "latency": {
+        "scoped": {
+          "inner_sameterm": {
+            "p50_ms": 5.709,
+            "p95_ms": 17.278
+          },
+          "joined_sameterm": {
+            "p50_ms": 5.558,
+            "p95_ms": 21.883
+          },
+          "outer_sameterm": {
+            "p50_ms": 5.183,
+            "p95_ms": 17.793
+          },
+          "values_sameterm": {
+            "p50_ms": 5.888,
+            "p95_ms": 15.654
+          }
+        },
+        "standard": {
+          "inner_sameterm": {
+            "p50_ms": 9.316,
+            "p95_ms": 27.235
+          },
+          "joined_sameterm": {
+            "p50_ms": 9.359,
+            "p95_ms": 28.797
+          },
+          "outer_sameterm": {
+            "p50_ms": 9.145,
+            "p95_ms": 26.967
+          },
+          "values_sameterm": {
+            "p50_ms": 9.55,
+            "p95_ms": 28.02
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    }
+  ]
+}

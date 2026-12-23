@@ -2216,10 +2216,36 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         for (const auto& order : query.order)
             if (!variable_term(order.expression)) return {};
     }
+    // The simple slice can also evaluate one scalar RDF identity filter
+    // per group. No nested expression/tree or graph access is admitted.
+    const auto filter_variable = [&](const auto& group) -> std::optional<std::string_view> {
+        if (group.filters.empty()) return std::string_view{};
+        if (!query.aggregates.empty() || group.filters.size() != 1) return {};
+        const auto& filter = group.filters.front();
+        const auto scalar = [](const Query::Expression& argument) {
+            return argument.op == Query::Expression::Op::Term && argument.args.empty() && !argument.pattern;
+        };
+        if (filter.op != Query::Expression::Op::SameTerm || filter.pattern || filter.args.size() != 2 ||
+            !scalar(filter.args[0]) || !scalar(filter.args[1])) return {};
+        const auto& first = filter.args[0].term;
+        const auto& second = filter.args[1].term;
+        if (first.variable == second.variable) return {};
+        const auto& variable = first.variable ? first.text : second.text;
+        const auto& constant = first.variable ? second.text : first.text;
+        if (triplebit::detail::rdf_value(constant).kind != triplebit::detail::RdfKind::Iri) return {};
+        return std::string_view(variable);
+    };
+    const auto mentions = [](const Query::Step& step, std::string_view variable) {
+        if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;
+        const auto matches = [&](const Query::Term& term) { return term.variable && term.text == variable; };
+        return matches(step.pattern.subject) || matches(step.pattern.predicate) || matches(step.pattern.object);
+    };
     const auto& outer = *query.group;
-    if (outer.has_anonymous || !outer.filters.empty() || outer.steps.empty()) return {};
+    const auto outer_filter = filter_variable(outer);
+    if (outer.has_anonymous || !outer_filter || outer.steps.empty()) return {};
+    bool outer_bound = outer_filter->empty();
     // VALUES binds terms only. Keep the existing count slice unchanged and
-    // admit bindings solely in the simple SELECT/ASK slice, without filters,
+    // admit bindings solely in the simple SELECT/ASK slice, without other
     // expressions, variable graph names or hidden graph-access algebra.
     const auto values = [&](const Query::Step& step) {
         return query.aggregates.empty() && step.kind == Query::Step::Kind::Values && step.values;
@@ -2228,6 +2254,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     for (const auto& step : outer.steps) {
         if (step.kind == Query::Step::Kind::Triple && !step.has_path()) {
             result.include_default = true;
+            if (!outer_bound) outer_bound = mentions(step, *outer_filter);
             continue;
         }
         if (values(step)) continue;
@@ -2236,19 +2263,23 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
             triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return {};
         const auto& group = *step.group;
-        if (group.has_anonymous || !group.filters.empty() || group.steps.empty()) return {};
-        bool has_triple = false;
+        const auto inner_filter = filter_variable(group);
+        if (group.has_anonymous || !inner_filter || group.steps.empty()) return {};
+        bool has_triple = false, inner_bound = inner_filter->empty();
         for (const auto& child : group.steps) {
-            if (child.kind == Query::Step::Kind::Triple && !child.has_path()) has_triple = true;
-            else if (!values(child)) return {};
+            if (child.kind == Query::Step::Kind::Triple && !child.has_path()) {
+                has_triple = true;
+                if (!inner_bound) inner_bound = mentions(child, *inner_filter);
+                if (!outer_bound) outer_bound = mentions(child, *outer_filter);
+            } else if (!values(child)) return {};
         }
-        if (!has_triple) return {};
+        if (!has_triple || !inner_bound) return {};
         if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
             if (result.named.size() == 16) return {};
             result.named.push_back(name);
         }
     }
-    if (result.named.empty()) return {};
+    if (result.named.empty() || !outer_bound) return {};
     return result;
 }
 

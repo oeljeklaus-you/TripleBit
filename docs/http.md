@@ -355,6 +355,12 @@ ordering, inline VALUES in the outer group or graph groups and trailing
 VALUES can bind those triples. Each GRAPH clause must still contain a
 basic triple; VALUES-only graph groups, graph-variable bindings and
 COUNT combined with VALUES remain on the existing path.
+The same simple slice also permits one scalar
+`FILTER(sameTerm(?boundVariable, <urn:example>))` per group (either operand
+order), including a variable bound by a mandatory triple in one of the
+selected graphs. The original evaluator still applies RDF identity to
+the original bindings. Unbound variables, other filters, nested
+expressions and COUNT with filters retain the existing path.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes
