@@ -40,6 +40,25 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: tests/rdf4j-pom.xml
+      - name: Exercise release dependency cache validation
+        if: runner.os == 'Linux'
+        run: python3 tests/release_java_dependency_cache.py
+      - name: Restore pinned v0.13.0 Java runtime
+        if: runner.os == 'Linux'
+        id: release-v0130-java-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-v0130-jackson
+          key: ${{ runner.os }}-released-v0130-jackson-${{ hashFiles('tests/release-v0130-jackson.sha256') }}
+      - name: Prepare and verify pinned v0.13.0 Java runtime
+        if: runner.os == 'Linux'
+        run: bash tests/prepare_release_v0130_java_deps.sh "$RUNNER_TEMP/triplebit-v0130-jackson"
+      - name: Save verified v0.13.0 Java runtime
+        if: runner.os == 'Linux' && steps.release-v0130-java-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/triplebit-v0130-jackson
+          key: ${{ steps.release-v0130-java-cache.outputs.cache-primary-key }}
       - name: Rehearse upgrade from the released v0.13.0 CLI and client SDKs
         if: runner.os == 'Linux'
         run: |
@@ -61,24 +80,12 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
             "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$jar" -o "$old/$jar"
           (cd "$old"; echo "c2e2651ab3f70ab0f32e1d666a8ace75649c311f1e92f95845b73d8478815d6f  $jar" | sha256sum -c -)
-          mkdir "$old/java-deps"
-          for part in annotations core databind; do
-            dependency="jackson-$part"
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              --retry 2 --connect-timeout 10 --max-time 90 \
-              "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/$dependency/2.17.2/$dependency-2.17.2.jar" \
-              -o "$old/java-deps/$dependency-2.17.2.jar"
-          done
-          (cd "$old/java-deps"; sha256sum -c - <<'SUMS'
-          873a606e23507969f9bbbea939d5e19274a88775ea5a169ba7e2d795aa5156e1  jackson-annotations-2.17.2.jar
-          721a189241dab0525d9e858e5cb604d3ecc0ede081e2de77d6f34fa5779a5b46  jackson-core-2.17.2.jar
-          c04993f33c0f845342653784f14f38373d005280e6359db5f808701cfae73c0c  jackson-databind-2.17.2.jar
-          SUMS
-          )
+          deps="$RUNNER_TEMP/triplebit-v0130-jackson"
+          (cd "$deps"; sha256sum --check "$GITHUB_WORKSPACE/tests/release-v0130-jackson.sha256")
           python3 tests/candidate_upgrade_rollback.py --released "$old/bin/triplebit" \
             --candidate "$RUNNER_TEMP/triplebit-ops/bin/triplebit" --check-v0130-expanded-quota \
             --released-python "$old/python/bin/python" --released-java "$old/$jar" \
-            --released-java-deps "$old/java-deps"
+            --released-java-deps "$deps"
       - name: Verify opt-in resident source install and disk-only restart
         run: |
           opt_in="$RUNNER_TEMP/triplebit-resident"
