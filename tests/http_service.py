@@ -1045,6 +1045,139 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
     print("Opt-in default disk sameTerm and COUNT preserve bags, scope, fallback and current commits")
 
 
+def scoped_union_disk_reads(binary, directory, reuse=False):
+    """Flat UNION preserves result bags, unbound cells and all required graph checks."""
+    from collections import Counter
+    from triplebit_http import Client, Table
+    db = directory / ("union-scope-cache" if reuse else "union-scope")
+    def cli(*args, data=None):
+        return subprocess.check_output([binary, *args], input=data, timeout=20)
+    def graph(name):
+        before = set(db.glob("graph-*.tb"))
+        cli("dataset-update", db, "-", data=f"CREATE GRAPH <{name}>".encode())
+        payload, = set(db.glob("graph-*.tb")) - before
+        return payload
+    @contextmanager
+    def withhold(*paths):
+        moved = []
+        try:
+            for path in paths:
+                held = path.with_suffix(".held")
+                path.rename(held)
+                moved.append((path, held))
+            yield
+        finally:
+            for path, held in reversed(moved):
+                held.rename(path)
+
+    cli("dataset-create", db)
+    default_payload, = db.glob("graph-*.tb")
+    target, second, noise = (graph("urn:"+g) for g in ("target","second","noise"))
+    graph("urn:empty")
+    cli("dataset-update", db, "-", data=b"""
+      INSERT DATA {
+        <urn:a> <urn:p> <urn:same>; <urn:q> <urn:other>; <urn:join> <urn:marker> .
+        GRAPH <urn:target> { <urn:a> <urn:p> <urn:same>, <urn:specific>; <urn:q> <urn:other> . _:shared <urn:kind> <urn:thing> . }
+        GRAPH <urn:second> { <urn:a> <urn:p> <urn:same>; <urn:label> <urn:z> . _:shared <urn:label> <urn:blank-label> . }
+        GRAPH <urn:noise> { <urn:a> <urn:p> <urn:unrelated> . }
+      }""")
+    head = (db / "HEAD").read_bytes()
+    default = "SELECT ?v { { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } }"
+    local = "SELECT ?v { GRAPH <urn:target> { { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } } }"
+    cross = ("SELECT ?v { { GRAPH <urn:target> { <urn:a> <urn:p> ?v } } UNION "
+             "{ GRAPH <urn:second> { <urn:a> <urn:p> ?v } } }")
+    mixed = ("SELECT ?v { { <urn:a> <urn:p> ?v } UNION "
+             "{ GRAPH <urn:second> { <urn:a> <urn:p> ?v } } }")
+    joined = ("SELECT ?v { ?s <urn:join> <urn:marker> . "
+              "{ GRAPH <urn:target> { ?s <urn:p> ?v } } UNION { GRAPH <urn:second> { ?s <urn:label> ?v } } }")
+    blank_join = ("SELECT ?v { GRAPH <urn:target> { ?x <urn:kind> <urn:thing> } "
+                  "{ GRAPH <urn:second> { ?x <urn:label> ?v } } UNION { GRAPH <urn:second> { ?x <urn:p> ?v } } }")
+    unbound = ("SELECT ?v ?w { { GRAPH <urn:target> { <urn:a> <urn:p> ?v } } UNION "
+               "{ GRAPH <urn:second> { <urn:a> <urn:label> ?w } } }")
+    missing, empty, repeated = (cross.replace("urn:second", "urn:"+g) for g in ("absent","empty","target"))
+    ask = cross.replace("SELECT ?v", "ASK")
+    false_ask = ask.replace("urn:a", "urn:missing")
+    rows = lambda *terms: tuple(("<urn:"+term+">",) for term in terms)
+    expected = {q: Table(("v",), r) for q,r in (
+        (default,rows("same","other")), (local,rows("same","specific","other")),
+        (cross,rows("same","specific","same")), (mixed,rows("same","same")),
+        (joined,rows("same","specific","z")), (blank_join,rows("blank-label")), (missing,rows("same","specific")),
+        (empty,rows("same","specific")), (repeated,rows("same","specific","same","specific")))}
+    expected[unbound] = Table(("v","w"),(("<urn:same>",None),("<urn:specific>",None),(None,"<urn:z>")))
+    def check(client, query):
+        got, want = client.query(query), expected[query]
+        assert isinstance(got, Table) and got.columns == want.columns and Counter(got.rows) == Counter(want.rows), (query,got)
+    fallback = (
+        cross.replace("GRAPH <urn:second>", "GRAPH ?g"),
+        cross.replace("<urn:a> <urn:p> ?v } } UNION", "<urn:a> <urn:p> ?v FILTER(BOUND(?v)) } } UNION",1),
+        cross.replace("<urn:a> <urn:p> ?v } } UNION", "<urn:a> <urn:p>+ ?v } } UNION",1),
+        cross.replace("<urn:a> <urn:p> ?v } } UNION", "<urn:a> <urn:p> ?v OPTIONAL { ?v <urn:p> ?w } } } UNION",1),
+        cross + " ORDER BY ?v",
+        cross + " LIMIT 1",
+        cross + " OFFSET 1",
+        cross.replace("SELECT ?v","SELECT DISTINCT ?v"),
+        cross.replace("SELECT ?v", "SELECT (COUNT(*) AS ?n)"),
+        "SELECT ?v { { { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } } UNION { <urn:a> <urn:p> ?v } }",
+        "SELECT ?v { { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } }",
+        "SELECT ?v { " + " UNION ".join(["{ <urn:a> <urn:p> ?v }"]*17) + " }",
+        "SELECT ?v { " + " ".join(f"GRAPH <urn:missing:{n}> {{ <urn:a> <urn:p> ?v }}" for n in range(17))
+        + " { <urn:a> <urn:p> ?v } UNION { <urn:a> <urn:q> ?v } }",
+    )
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        for q in expected: check(client,q)
+        for q in fallback: assert isinstance(client.query(q),Table)
+        assert client.query(ask) is True and client.query(false_ask) is False
+        with withhold(noise):
+            expect_error(lambda:client.query(cross),500,"engine_error")
+    options = dict(dataset=True,dataset_disk_reads=True,dataset_scope_default_reads=True,
+                   dataset_scope_named_reads=True,dataset_reuse_default_reads=reuse,
+                   dataset_reuse_named_reads=reuse,workers=1)
+    with serving(binary,db,False,**options) as url:
+        client=Client(url)
+        with withhold(noise):
+            for q in expected: check(client,q)
+            for q in fallback: expect_error(lambda:client.query(q),500,"engine_error")
+            assert client.query(ask) is True and client.query(false_ask) is False
+            assert not client.dataset_readiness().ready
+        with withhold(default_payload):
+            check(client,cross); check(client,local)
+            for q in (default,mixed,joined): expect_error(lambda:client.query(q),500,"engine_error")
+        with withhold(second):
+            check(client,local)
+            # All explicitly referenced payloads must be validated, even if
+            # the first branch alone would already satisfy ASK.
+            expect_error(lambda:client.query(ask),500,"engine_error")
+            expect_error(lambda:client.query(cross),500,"engine_error")
+        with withhold(target):
+            expect_error(lambda:client.query(local),500,"engine_error")
+        assert (db/"HEAD").read_bytes()==head
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:target> { <urn:a> <urn:p> <urn:new> } }")
+        assert Counter(client.query(local).rows)==Counter(rows("same","specific","other","new"))
+    # Exercise each independently opt-in flag on unmodified query forms.
+    for named in (True,False):
+        if reuse: continue
+        with serving(binary,db,False,dataset=True,dataset_disk_reads=True,
+                     dataset_scope_named_reads=named,dataset_scope_default_reads=not named,workers=1) as url:
+            client=Client(url)
+            with withhold(noise):
+                if named:
+                    check(client,mixed)
+                    expect_error(lambda:client.query(default),500,"engine_error")
+                else:
+                    check(client,default)
+                    expect_error(lambda:client.query(mixed),500,"engine_error")
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**options) as url:
+        client=Client(url)
+        with withhold(noise):
+            check(client,mixed)
+            assert not client.dataset_readiness().ready
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:p> <urn:o> } }")
+        for q in (cross,mixed,local,ask): expect_error(lambda:client.query(q),409,"stale_dataset")
+    print("Flat UNION scopes all required graphs while preserving bags, unbound rows, fallbacks and version pins")
+
+
 def scoped_path_disk_reads(binary, directory, reuse=False):
     """Property paths are graph-local even when joining across graphs."""
     from collections import Counter
@@ -7862,6 +7995,8 @@ if __name__ == "__main__":
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_union_disk_reads(args.binary.resolve(), Path(temp))
+        scoped_union_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_path_disk_reads(args.binary.resolve(), Path(temp))
         scoped_path_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp))

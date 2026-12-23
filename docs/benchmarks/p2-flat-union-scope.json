@@ -1,0 +1,103 @@
+{
+  "baseline_commit": "7c39e1da5e3505fc176b69250f668d491d0133bc",
+  "host": "shared Linux x86-64 AMD EPYC 7763, CPU 4 affinity",
+  "configurations": [
+    "standard",
+    "scoped default and named"
+  ],
+  "timed_results": 1920,
+  "arms": [
+    {
+      "binary_sha256": "0c18efe75ed4fbc171b62100fedad0d185ec4d8a8569a6ae35f449e51b5d8963",
+      "first_mode": "standard",
+      "head_sha256": "b0e94d2ad2f10cc6f9e866d35c23666f127e79de3da256f9edf83099f3cb1fcb",
+      "latency": {
+        "scoped": {
+          "cross_named_union": {
+            "p50_ms": 1.247,
+            "p95_ms": 1.982
+          },
+          "default_named_union": {
+            "p50_ms": 1.301,
+            "p95_ms": 2.456
+          },
+          "default_union": {
+            "p50_ms": 1.247,
+            "p95_ms": 2.136
+          },
+          "local_named_union": {
+            "p50_ms": 1.228,
+            "p95_ms": 2.337
+          }
+        },
+        "standard": {
+          "cross_named_union": {
+            "p50_ms": 2.656,
+            "p95_ms": 4.508
+          },
+          "default_named_union": {
+            "p50_ms": 2.624,
+            "p95_ms": 4.333
+          },
+          "default_union": {
+            "p50_ms": 2.564,
+            "p95_ms": 4.445
+          },
+          "local_named_union": {
+            "p50_ms": 2.561,
+            "p95_ms": 4.374
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "0c18efe75ed4fbc171b62100fedad0d185ec4d8a8569a6ae35f449e51b5d8963",
+      "first_mode": "scoped",
+      "head_sha256": "bc81a047428789c92b493e1d08e542a21df3c26a16c8deab20ff87518787a6cf",
+      "latency": {
+        "scoped": {
+          "cross_named_union": {
+            "p50_ms": 1.324,
+            "p95_ms": 2.356
+          },
+          "default_named_union": {
+            "p50_ms": 1.332,
+            "p95_ms": 2.092
+          },
+          "default_union": {
+            "p50_ms": 1.256,
+            "p95_ms": 2.045
+          },
+          "local_named_union": {
+            "p50_ms": 1.268,
+            "p95_ms": 2.167
+          }
+        },
+        "standard": {
+          "cross_named_union": {
+            "p50_ms": 2.692,
+            "p95_ms": 3.855
+          },
+          "default_named_union": {
+            "p50_ms": 2.605,
+            "p95_ms": 3.844
+          },
+          "default_union": {
+            "p50_ms": 2.545,
+            "p95_ms": 3.76
+          },
+          "local_named_union": {
+            "p50_ms": 2.695,
+            "p95_ms": 4.005
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ]
+}

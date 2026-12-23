@@ -2131,6 +2131,69 @@ struct NamedReadScope {
     std::vector<std::string_view> named;
 };
 
+// One flat UNION can be evaluated by the ordinary algebra on a pinned
+// collection of required graphs. Do not infer a graph from variable
+// bindings, filters, nested algebra, or a branch's apparent emptiness.
+std::optional<NamedReadScope> scoped_flat_union(const triplebit::Query::Group& outer) {
+    using Query = triplebit::Query;
+    using Kind = Query::Step::Kind;
+    NamedReadScope result;
+    bool saw_union = false;
+    const auto clean = [](const Query::Group& group) {
+        return !group.has_anonymous && group.filters.empty() && !group.steps.empty();
+    };
+    const auto plain = [](const Query::Step& step) {
+        return step.kind == Kind::Triple && !step.has_path();
+    };
+    const auto flat = [&](const Query::Group& group) {
+        return clean(group) && std::all_of(group.steps.begin(), group.steps.end(), plain);
+    };
+    const auto admit_union = [&](const Query::Step& step) {
+        if (saw_union || step.kind != Kind::Union || step.branches.size() < 2 ||
+            step.branches.size() > 16) return false;
+        saw_union = true;
+        return true;
+    };
+    const auto graph = [&](const Query::Step& step, bool allow_union) {
+        if (step.kind != Kind::Graph || step.graph.variable || !step.group || !clean(*step.group))
+            return false;
+        const std::string_view name = step.graph.text;
+        if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+            triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return false;
+        for (const auto& child : step.group->steps) {
+            if (plain(child)) continue;
+            if (!allow_union || !admit_union(child)) return false;
+            for (const auto& branch : child.branches)
+                if (!branch || !flat(*branch)) return false;
+        }
+        if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
+            if (result.named.size() == 16) return false;
+            result.named.push_back(name);
+        }
+        return true;
+    };
+    const auto branch = [&](const Query::Group& group) {
+        if (!clean(group)) return false;
+        for (const auto& child : group.steps) {
+            if (plain(child)) result.include_default = true;
+            else if (!graph(child, false)) return false;
+        }
+        return true;
+    };
+    if (!clean(outer)) return {};
+    for (const auto& step : outer.steps) {
+        if (plain(step)) result.include_default = true;
+        else if (step.kind == Kind::Graph) {
+            if (!graph(step, true)) return {};
+        } else if (admit_union(step)) {
+            for (const auto& group : step.branches)
+                if (!group || !branch(*group)) return {};
+        } else return {};
+    }
+    if (!saw_union) return {};
+    return result;
+}
+
 // Admit flat OPTIONAL branches or ordinary property-path conjunctions.
 // The evaluator still owns left joins and path semantics. Collect all
 // required constant graph names before opening a pinned catalog.
@@ -2142,9 +2205,10 @@ std::optional<NamedReadScope> scoped_extended_read(const triplebit::Query& query
         !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
         !query.having.empty() || !query.select_expressions.empty() ||
         !query.group_expressions.empty() || query.trailing_values) return {};
-    bool has_optional = false, has_path = false;
+    bool has_optional = false, has_path = false, has_union = false;
     const auto detect = [&](const Query::Step& step) {
         has_optional = has_optional || step.kind == Kind::Optional;
+        has_union = has_union || step.kind == Kind::Union;
         has_path = has_path || (step.kind == Kind::Triple && step.has_path());
     };
     // Don't allocate scope vectors or revalidate normal GRAPH clauses on
@@ -2153,6 +2217,10 @@ std::optional<NamedReadScope> scoped_extended_read(const triplebit::Query& query
         detect(step);
         if (step.kind == Kind::Graph && step.group)
             for (const auto& child : step.group->steps) detect(child);
+    }
+    if (has_union) {
+        if (query.distinct || query.limit || query.offset) return {};
+        return scoped_flat_union(*query.group);
     }
     // The two slices are independent: do not mix paths and OPTIONAL,
     // especially inside an optional branch.

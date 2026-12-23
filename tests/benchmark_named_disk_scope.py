@@ -111,6 +111,23 @@ PATH_QUERIES = {
 }
 
 
+UNION_QUERIES = {
+    "default_union": (
+        "SELECT ?v WHERE { { <urn:start> <urn:p> ?v } UNION { <urn:start> <urn:next> ?v } }",
+        b"?v\n<urn:point>\n<urn:a>\n"),
+    "local_named_union": (
+        f"SELECT ?v WHERE {{ GRAPH {TARGET} {{ {{ <urn:start> <urn:p> ?v }} UNION {{ <urn:start> <urn:next> ?v }} }} }}",
+        b"?v\n<urn:point>\n<urn:a>\n"),
+    "cross_named_union": (
+        f"SELECT ?v WHERE {{ {{ GRAPH {TARGET} {{ <urn:start> <urn:p> ?v }} }} UNION "
+        f"{{ GRAPH {SECOND} {{ <urn:a> <urn:q> ?v }} }} UNION {{ GRAPH {SECOND} {{ <urn:b> <urn:q> ?v }} }} }}",
+        b"?v\n<urn:point>\n<urn:end>\n<urn:end>\n"),
+    "default_named_union": (
+        f"SELECT ?v ?w WHERE {{ {{ <urn:start> <urn:p> ?v }} UNION {{ GRAPH {SECOND} {{ <urn:a> <urn:q> ?w }} }} }}",
+        b"?v\t?w\n<urn:point>\t\n\t<urn:end>\n"),
+}
+
+
 def integer(n):
     return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
 
@@ -127,7 +144,7 @@ COUNT_QUERIES = {
 }
 
 
-def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16):
+def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16, unions=False):
     def cli(*args, data=None):
         subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
 
@@ -135,8 +152,8 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
             " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
             " <urn:b> <urn:next> <urn:end> . }")
-    queries = PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
-    if joins or counts or values or sameterm or optional or paths:
+    queries = UNION_QUERIES if unions else PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
+    if joins or counts or values or sameterm or optional or paths or unions:
         data += (" <urn:root> <urn:root-edge> <urn:start> . "
                  f"GRAPH {SECOND} {{ <urn:a> <urn:q> <urn:end> . <urn:b> <urn:q> <urn:end> . }}")
     if counts:
@@ -144,6 +161,8 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     if optional:
         items = "<urn:opt-a> <urn:opt-item> <urn:o>; <urn:opt-value> <urn:value> . <urn:opt-b> <urn:opt-item> <urn:o> ."
         data += f" {items} GRAPH {TARGET} {{ {items} }} GRAPH {SECOND} {{ <urn:opt-a> <urn:opt-value> <urn:other> . }}"
+    if unions:
+        data += " <urn:start> <urn:p> <urn:point>; <urn:next> <urn:a> . "
     if paths:
         data += " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> . <urn:b> <urn:next> <urn:end> . "
     data += "".join(f"GRAPH <urn:benchmark:noise:{i}> {{ " +
@@ -160,7 +179,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
             "Content-Type": "application/sparql-query", "Accept": "text/tab-separated-values"})
         response = connection.getresponse()
         body = response.read()
-        if optional or paths:
+        if optional or paths or unions:
             elapsed = perf_counter_ns() - start
             # No ORDER BY is admitted in this slice. Compare exact TSV headers
             # and row multisets (including empty unbound cells).
@@ -169,14 +188,14 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
                 sorted(actual_lines[1:]) == sorted(expected_lines[1:]), (response.status, body)
         else:
             assert (response.status, body) == (200, expected), (response.status, body)
-        return elapsed if optional or paths else perf_counter_ns() - start
+        return elapsed if optional or paths or unions else perf_counter_ns() - start
 
     with ExitStack() as stack:
         connections = {}
         for mode in modes:
             url = urlsplit(stack.enter_context(serving(binary, db, False, dataset=True,
                                 dataset_disk_reads=True, workers=1, dataset_scope_named_reads=mode == "scoped",
-                                dataset_scope_default_reads=(optional or paths) and mode == "scoped")))
+                                dataset_scope_default_reads=(optional or paths or unions) and mode == "scoped")))
             conn = HTTPConnection(url.hostname, url.port, timeout=20)
             stack.callback(conn.close)
             connections[mode] = conn
@@ -192,7 +211,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
         ordered = sorted(values)
         return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
                 for p in (50, 95)}
-    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths else 1), "unrelated_triples": unrelated * noise_size,
+    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths or unions else 1), "unrelated_triples": unrelated * noise_size,
             "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
             "head_sha256": hashlib.sha256(head).hexdigest(),
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -214,10 +233,11 @@ if __name__ == "__main__":
     profile.add_argument("--sameterm", action="store_true", help="measure restricted named RDF identity filters")
     profile.add_argument("--optional", action="store_true", help="measure flat local and cross-graph OPTIONAL")
     profile.add_argument("--paths", action="store_true", help="measure local and joined property paths")
+    profile.add_argument("--unions", action="store_true", help="measure flat local and cross-graph UNION")
     a = p.parse_args()
     if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000 and
             1 <= a.noise_size <= 1024 and a.unrelated * a.noise_size <= 131072):
         p.error("use 0..512 unrelated graphs, 1..1024 triples per graph (at most 131072 total), and 100..1000 samples")
     with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
-        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size),
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size, a.unions),
                          sort_keys=True))
