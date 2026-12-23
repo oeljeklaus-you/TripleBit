@@ -186,7 +186,10 @@ def resident_engine(binary, directory):
         return child
 
     with patch("subprocess.Popen", side_effect=track):
-        with serving(binary, db, True, workers=1, timeout_ms=10) as url:
+        # The normal visibility/recovery probes are not a 10ms performance
+        # SLA on shared CI hosts. The Cartesian query below still exercises
+        # a real, bounded timeout on the very same resident worker.
+        with serving(binary, db, True, workers=1, timeout_ms=100) as url:
             client = Client(url)
             def visible():
                 return client.query("ASK { <external> <p> <o> }")
@@ -1073,6 +1076,15 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
     noise_join = "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } }"
     too_many = "ASK { " + " ".join(f"GRAPH <urn:absent:{i}> {{ ?s <urn:p> ?o }}" for i in range(17)) + " }"
     named_joins = (joined, repeated, cross_blank, missing_join)
+    values_outer = "SELECT ?s { VALUES ?s { <urn:a> <urn:a> UNDEF } GRAPH <urn:target> { ?s <urn:p> <urn:o> } }"
+    values_inner = "SELECT ?s { GRAPH <urn:target> { VALUES ?s { <urn:b> <urn:b> UNDEF } ?s <urn:p> <urn:o> } }"
+    values_trailing = "SELECT ?s { GRAPH <urn:target> { ?s <urn:p> <urn:o> } } VALUES ?s { <urn:a> <urn:a> UNDEF }"
+    values_join = "SELECT ?end { VALUES ?s { <urn:a> <urn:a> } GRAPH <urn:target> { ?s <urn:p> ?o } GRAPH <urn:second> { ?o <urn:q> ?end } }"
+    values_ask = "ASK { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> <urn:o> } }"
+    values_missing = values_outer.replace("urn:target", "urn:absent")
+    values_empty = values_outer.replace("urn:target", "urn:empty")
+    values_default = "SELECT ?o { VALUES ?s { <urn:a> <urn:a> } <urn:default> <urn:key> ?s . GRAPH <urn:target> { ?s <urn:p> ?o } }"
+    named_values = (values_outer, values_inner, values_trailing, values_join, values_ask, values_missing, values_empty)
     count = "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } }"
     count_var = count.replace("COUNT(*)", "COUNT(?s)")
     count_distinct = count.replace("COUNT(*)", "COUNT(DISTINCT ?o)")
@@ -1108,13 +1120,15 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         count + " GROUP BY STR(?o)",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p>/<urn:p> ?x } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> OPTIONAL { ?s <urn:p> ?o } } }",
-        "ASK { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+        "ASK { VALUES ?g { <urn:target> } GRAPH ?g { <urn:a> <urn:p> <urn:o> } }",
+        "ASK { GRAPH <urn:target> { VALUES ?s { <urn:a> } } }",
+        "SELECT (COUNT(*) AS ?n) { VALUES ?s { <urn:a> } GRAPH <urn:target> { ?s <urn:p> ?o } }",
     )
     options = dict(dataset=True, dataset_disk_reads=True, workers=1)
     with serving(binary, db, False, **options) as url:
         standard = Client(url)
         base = {query: standard.query(query) for query in (select, ask, blank, empty, missing, empty_graph, missing_graph,
-                   *named_joins, default_join, noise_join, *counts, count_default, *fallback)}
+                   *named_joins, default_join, noise_join, *named_values, values_default, *counts, count_default, *fallback)}
         assert base[select] == Table(("o",), (("<urn:o>",),) * 2)
         assert base[ask] is True and base[empty].rows == base[missing].rows == ()
         assert base[empty_graph] is True and base[missing_graph] is False
@@ -1124,6 +1138,12 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         assert sorted(base[repeated].rows) == [("<urn:a>",), ("<urn:b>",)]
         assert base[cross_blank].rows == (('"shared"',),)
         assert base[missing_join] is False and base[noise_join] is True
+        assert sorted(base[values_outer].rows) == [("<urn:a>",)] * 3 + [("<urn:b>",)]
+        assert sorted(base[values_inner].rows) == [("<urn:a>",)] + [("<urn:b>",)] * 3
+        assert sorted(base[values_trailing].rows) == sorted(base[values_outer].rows)
+        assert base[values_join].rows == (("<urn:end>",),) * 2
+        assert base[values_ask] is True and base[values_empty].rows == base[values_missing].rows == ()
+        assert base[values_default].rows == (("<urn:o>",),) * 2
         for q, n in ((count, 2), (count_var, 2), (count_distinct, 1), (count_distinct_star, 2),
                      (count_join, 2), (count_default, 1), (count_empty, 0), (count_missing, 0),
                      (count_missing_join, 0)):
@@ -1183,11 +1203,11 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
                 target_wal.write_bytes(original)
             same(client.query(select), base[select])
         with withhold(noise_payload, noise_wal):
-            for q in (*named_joins, default_join, *counts, count_default):
+            for q in (*named_joins, default_join, *named_values, values_default, *counts, count_default):
                 same(client.query(q), base[q])
             expect_error(lambda: client.query(noise_join), 500, "engine_error")
         with withhold(default_payload, noise_payload, noise_wal):
-            for q in (select, ask, blank, empty, missing, *named_joins, *counts):
+            for q in (select, ask, blank, empty, missing, *named_joins, *named_values, *counts):
                 same(client.query(q), base[q])
             assert client.query(ask, named_graph_uris=["urn:target"]) is True
             expect_error(lambda: client.query(ask, named_graph_uris=["urn:noise"]), 500, "engine_error")
@@ -1195,6 +1215,7 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
                 expect_error(lambda: client.query(q), 500, "engine_error")
             expect_error(lambda: client.query("ASK { <urn:default> <urn:p> <urn:o> }"), 500, "engine_error")
             expect_error(lambda: client.query(default_join), 500, "engine_error")
+            expect_error(lambda: client.query(values_default), 500, "engine_error")
             expect_error(lambda: client.query(count_default), 500, "engine_error")
             try:
                 with urlopen(url + "/v1/ready", timeout=5):
@@ -1207,12 +1228,14 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
                 expect_error(lambda: client.query(select), 500, "engine_error")
                 expect_error(lambda: client.query(joined), 500, "engine_error")
                 expect_error(lambda: client.query(count), 500, "engine_error")
+                expect_error(lambda: client.query(values_inner), 500, "engine_error")
                 assert client.query(missing).rows == ()
         for part in (second_payload, second_wal):
             with withhold(part):
                 expect_error(lambda: client.query(joined), 500, "engine_error")
                 expect_error(lambda: client.query(missing_join), 500, "engine_error")
                 expect_error(lambda: client.query(count_join), 500, "engine_error")
+                expect_error(lambda: client.query(values_join), 500, "engine_error")
                 expect_error(lambda: client.query(count_missing_join), 500, "engine_error")
                 same(client.query(select), base[select])
         assert (db / "HEAD").read_bytes() == head
@@ -1233,13 +1256,15 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
             assert client.query(ask)
             assert client.query(joined).rows == (("<urn:end>",),) * 3
             assert client.query(default_join).rows == (("<urn:o>",),)
+            assert client.query(values_default).rows == (("<urn:o>",),) * 2
+            assert client.query(values_ask) is True
             assert client.query(missing).rows == ()
             assert client.query(count).rows == ((integer(3),),)
             expect_error(lambda: client.query("ASK { <urn:default> <urn:p> <urn:o> }"), 500, "engine_error")
             expect_error(lambda: client.query(fallback[0]), 500, "engine_error")
             assert not client.dataset_readiness().ready
         cli("dataset-update", db, "-", input=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:p> <urn:o> } }")
-        for q in (select, ask, missing, joined, default_join, count, grouped, fallback[0]):
+        for q in (select, ask, missing, joined, default_join, values_ask, values_join, count, grouped, fallback[0]):
             expect_error(lambda: client.query(q), 409, "stale_dataset")
     print("Constant named graph disk scoping preserves JOINs, bags, shared blanks, missing graphs, fallback, pin and readiness")
 

@@ -350,6 +350,11 @@ With a managed, disk-indexed dataset, the independent opt-in
 `SELECT` or `ASK` whose top-level group is a conjunction of one or more
 constant `GRAPH <absolute-iri> { ... }` clauses containing nonempty
 ordinary basic triples, optionally with ordinary default-graph triples.
+For the simple SELECT/ASK slice without aggregation, expressions or
+ordering, inline VALUES in the outer group or graph groups and trailing
+VALUES can bind those triples. Each GRAPH clause must still contain a
+basic triple; VALUES-only graph groups, graph-variable bindings and
+COUNT combined with VALUES remain on the existing path.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes
@@ -369,7 +374,7 @@ all registered payloads. The flag is separate from
 `--dataset-scope-default-reads` and its optional replay cache; it
 does not turn default-graph scoping or caching on. Variable graph names,
 empty graph groups, property paths, other groups or filters, complex
-expressions, HAVING, non-COUNT aggregates, other ordering, VALUES, dataset
+expressions, HAVING, non-COUNT aggregates, other ordering, other VALUES forms, dataset
 clauses, explicit protocol selectors, and graph-producing forms keep their
 existing behavior. The option changes
 neither write behavior nor permissions, and cannot be combined with

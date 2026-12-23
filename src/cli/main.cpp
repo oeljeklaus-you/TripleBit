@@ -2195,7 +2195,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     // no algebra rewrite, no changed multiplicities or graph identities.
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
         !query.patterns.empty() || !query.group || !query.having.empty() ||
-        !query.group_expressions.empty() || query.trailing_values)
+        !query.group_expressions.empty())
         return {};
     // COUNT over the same mandatory bindings cannot inspect another graph.
     // Require plain variable terms for counts, projections and sort keys:
@@ -2203,7 +2203,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     if (query.aggregates.empty()) {
         if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else {
-        if (query.form != Form::Select) return {};
+        if (query.form != Form::Select || query.trailing_values) return {};
         const auto variable_term = [](const Query::Expression& expression) {
             return expression.op == Query::Expression::Op::Term && expression.term.variable &&
                    expression.args.empty() && !expression.pattern;
@@ -2218,20 +2218,31 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     }
     const auto& outer = *query.group;
     if (outer.has_anonymous || !outer.filters.empty() || outer.steps.empty()) return {};
+    // VALUES binds terms only. Keep the existing count slice unchanged and
+    // admit bindings solely in the simple SELECT/ASK slice, without filters,
+    // expressions, variable graph names or hidden graph-access algebra.
+    const auto values = [&](const Query::Step& step) {
+        return query.aggregates.empty() && step.kind == Query::Step::Kind::Values && step.values;
+    };
     NamedReadScope result;
     for (const auto& step : outer.steps) {
         if (step.kind == Query::Step::Kind::Triple && !step.has_path()) {
             result.include_default = true;
             continue;
         }
+        if (values(step)) continue;
         if (step.kind != Query::Step::Kind::Graph || step.graph.variable || !step.group) return {};
         const auto name = std::string_view(step.graph.text);
         if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
             triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return {};
         const auto& group = *step.group;
         if (group.has_anonymous || !group.filters.empty() || group.steps.empty()) return {};
-        for (const auto& child : group.steps)
-            if (child.kind != Query::Step::Kind::Triple || child.has_path()) return {};
+        bool has_triple = false;
+        for (const auto& child : group.steps) {
+            if (child.kind == Query::Step::Kind::Triple && !child.has_path()) has_triple = true;
+            else if (!values(child)) return {};
+        }
+        if (!has_triple) return {};
         if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
             if (result.named.size() == 16) return {};
             result.named.push_back(name);
