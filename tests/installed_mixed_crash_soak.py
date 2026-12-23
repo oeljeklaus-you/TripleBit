@@ -81,7 +81,7 @@ def check_bounded_reply():
         raise AssertionError("oversized declared response accepted")
 
 
-def run(binary, launcher, root, items, seconds, rounds, rate):
+def run(binary, launcher, root, items, seconds, rounds, rate, multi_graph=False):
     from triplebit_http import __file__ as wheel_module
 
     assert Path(wheel_module).is_relative_to(sys.prefix), wheel_module
@@ -89,7 +89,25 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
     dataset = root / "dataset"
     points = [point(i) for i in range(items)]
     native(binary, "dataset-create", dataset)
-    setup = f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(BATCH, 0))
+    def data_update(verb, hot, mirror):
+        if not multi_graph:
+            return graph_update(verb, hot)
+        return verb + " DATA { " + " ".join(
+            f"GRAPH {graph} {{ " + " .\n".join(rows) + " . }"
+            for graph,rows in ((HOT,hot),(EMPTY,mirror))) + " }"
+
+    def exact_proof(db, n):
+        rows = points + edits(BATCH,n) + [ledger_entry(k) for k in range(1,n+1)]
+        if not multi_graph:
+            return exact_quads(binary,db,rows)
+        actual = sorted(native(binary,"dataset-export",db,"nquads").decode().splitlines())
+        wanted = sorted([f"{triple} {HOT} ." for triple in rows] +
+                        [f"{triple} {EMPTY} ." for triple in points + edits(BATCH,n)])
+        assert actual == wanted, "reopened multi-graph RDF differs from acknowledged ledger"
+        return {"quads":len(actual),"sorted_rdf_sha256":hashlib.sha256(("\n".join(actual)+"\n").encode()).hexdigest()}
+
+    setup = f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + data_update("INSERT", points + edits(BATCH, 0),
+                                                                           points + edits(BATCH,0))
     native(binary, "dataset-update", dataset, "-", data=setup.encode("ascii"))
     native(binary, "dataset-checkpoint", dataset, "--memory-mib", "64")
     auth = root / "auth.json"
@@ -102,6 +120,9 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
     flags = ("--dataset-auto-wal-compact-segments", "8",
              "--dataset-auto-wal-compact-interval-ms", "1000",
              "--dataset-auto-wal-compact-timeout-ms", "5000")
+    if multi_graph:
+        flags += ("--dataset-auto-wal-max-graphs-per-pass","1","--dataset-auto-wal-rotate-graphs",
+                  "--dataset-auto-wal-publication-retry-ms","1000","--dataset-auto-wal-allow-budget-skip")
 
     def connection(port, method, path, data=None, kind=None, key=None, *, credential=token):
         headers = {"Authorization": f"Bearer {credential}", "Connection": "close"}
@@ -131,31 +152,42 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
         status, raw = call(port, "GET", f"{ROUTE}/{n:032x}")
         body = json.loads(raw)
         if status == 200:
-            assert (body["status"], body["inserted"], body["deleted"]) == ("committed", 9, 8), body
+            expected = ("committed",17,16) if multi_graph else ("committed",9,8)
+            assert (body["status"], body["inserted"], body["deleted"]) == expected, body
         else:
             assert status == 404 and body["code"] == "receipt_not_observed", (status, body)
         return status, body
 
     def query(port, i):
+        vars_ = ["v","first","last"]
         sparql = (f"SELECT ?v ?first ?last {{ GRAPH {HOT} {{ <urn:mix:point:{i}> {VALUE} ?v . "
                   f"<urn:mix:epoch:0> {VALUE} ?first . <urn:mix:epoch:{BATCH - 1}> {VALUE} ?last . }} }}")
+        if multi_graph:
+            vars_ += ["mirrorPoint","mirrorFirst","mirrorLast"]
+            sparql = (f"SELECT ?v ?first ?last ?mirrorPoint ?mirrorFirst ?mirrorLast {{ GRAPH {HOT} {{ "
+                      f"<urn:mix:point:{i}> {VALUE} ?v . <urn:mix:epoch:0> {VALUE} ?first . "
+                      f"<urn:mix:epoch:{BATCH-1}> {VALUE} ?last . }} GRAPH {EMPTY} {{ "
+                      f"<urn:mix:point:{i}> {VALUE} ?mirrorPoint . <urn:mix:epoch:0> {VALUE} ?mirrorFirst . "
+                      f"<urn:mix:epoch:{BATCH-1}> {VALUE} ?mirrorLast . }} }}")
         status, raw = call(port, "POST", "/v1/sparql", sparql.encode("ascii"), "query")
         if status == 503 and json.loads(raw)["code"] == "busy":
             return None
         assert status == 200, (status, raw)
         response = json.loads(raw)
         rows = response["results"]["bindings"]
-        assert response["head"]["vars"] == ["v", "first", "last"] and len(rows) == 1, response
+        assert response["head"]["vars"] == vars_ and len(rows) == 1, response
         row = rows[0]
         assert row["v"] == {"type": "uri", "value": f"urn:mix:value:{i}"} and row["first"] == row["last"], row
+        if multi_graph:
+            assert row["v"] == row["mirrorPoint"] and row["first"] == row["mirrorFirst"] == row["mirrorLast"], row
         prefix = "urn:mix:commit:"
         term = row["first"]
         assert term["type"] == "uri" and term["value"].startswith(prefix), row
         return int(term["value"][len(prefix):])
 
     def payload(n):
-        return (graph_update("DELETE", edits(BATCH, n - 1)) + "; " +
-                graph_update("INSERT", edits(BATCH, n) + [ledger_entry(n)])).encode("ascii")
+        return (data_update("DELETE", edits(BATCH,n-1), edits(BATCH,n-1)) + "; " +
+                data_update("INSERT", edits(BATCH,n)+[ledger_entry(n)], edits(BATCH,n))).encode("ascii")
 
     def update(port, n):
         return call(port, "POST", "/v1/sparql", payload(n), "update", f"{n:032x}")
@@ -265,7 +297,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
         n = uncertain
         after = inventory(binary, dataset)
         assert not was_committed or before == after, "replay of committed key changed catalog"
-        proof = exact_quads(binary, dataset, points + edits(BATCH, n) + [ledger_entry(k) for k in range(1, n + 1)])
+        proof = exact_proof(dataset,n)
         assert json.loads(native(binary, "dataset-verify", dataset, "--expect-version", after)) == {
             "graphs": 3, "scope": "dataset", "status": "verified", "version": after}
         counters = {k: int(v) for k, v in stats.items() if k.startswith("triplebit_managed_wal_maintenance_runs_total")}
@@ -280,7 +312,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
     backup, restored = root / "backup", root / "restored"
     native(binary, "dataset-backup", dataset, backup)
     native(binary, "dataset-restore", backup, restored)
-    restored_proof = exact_quads(binary, restored, points + edits(BATCH, n) + [ledger_entry(k) for k in range(1, n + 1)])
+    restored_proof = exact_proof(restored,n)
     with service(launcher, binary, restored, auth, True) as (_, port):
         assert query(port, items - 1) == n
         for k in range(1, n + 1):
@@ -293,7 +325,7 @@ def run(binary, launcher, root, items, seconds, rounds, rate):
     print(json.dumps({"format": "triplebit-installed-mixed-crash-soak-v1",
                       "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                       "items": items, "seconds_per_round": seconds, "rounds": rounds,
-                      "rate": rate, "recorded_batches": n,
+                      "rate": rate, "recorded_batches": n, "multi_graph":multi_graph,
                       "confirmed_reads": sum(r["reads"] for round in observed_rounds for r in round["readers"]),
                       "restored": restored_proof}, sort_keys=True), flush=True)
 
@@ -307,12 +339,15 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--rate", type=int, default=2)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--multi-graph", action="store_true", help="mirror each epoch atomically into a second graph and rotate WAL maintenance")
     a = parser.parse_args()
     if a.smoke:
         a.items, a.seconds, a.rounds, a.rate = 64, 5, 2, 2
     if not (64 <= a.items <= 100000 and 3 <= a.seconds <= 120 and 2 <= a.rounds <= 5 and
             1 <= a.rate <= 4 and a.seconds * a.rounds * a.rate + a.rounds < 4096):
         parser.error("bounded synthetic workload only")
+    if a.multi_graph and a.seconds*a.rounds*a.rate+a.rounds >= 1024:
+        parser.error("multi-graph soak must fit the default recorded receipt capacity")
     check_bounded_reply()
     with TemporaryDirectory(prefix="triplebit-mixed-crash-soak-") as tmp:
-        run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a.items, a.seconds, a.rounds, a.rate)
+        run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a.items, a.seconds, a.rounds, a.rate, a.multi_graph)

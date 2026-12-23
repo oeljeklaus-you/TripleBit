@@ -150,6 +150,8 @@ jobs:
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" 64 --bounded
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" --smoke
+          "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
+            "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve" --smoke --multi-graph
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_fenced_write_recovery.py" \
             "$RUNNER_TEMP/triplebit-ops/bin/triplebit" "$base/service/bin/triplebit-serve"
           "$base/service/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_cold_receipts.py" \
@@ -593,6 +595,8 @@ jobs:
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" 64 --bounded
           "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" --smoke
+          "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_mixed_crash_soak.py" \
+            "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve" --smoke --multi-graph
           "$base/bare/bin/python" -I "$GITHUB_WORKSPACE/tests/installed_fenced_write_recovery.py" \
             "$base/native/bin/triplebit" "$base/bare/bin/triplebit-serve"
       - name: Prepare the Java SDK Maven cache input
