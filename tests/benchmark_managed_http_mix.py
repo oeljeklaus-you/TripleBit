@@ -104,7 +104,7 @@ class ReadTransportLoss(Exception):
     """The connection closed without a confirmed query response."""
 
 
-def http(port, operation, sparql, *, named_read=False):
+def http(port, operation, sparql, *, named_read=False, token=None, write_id=None):
     connection = HTTPConnection("127.0.0.1", port, timeout=20)
     try:
         path = "/v1/sparql"
@@ -112,11 +112,18 @@ def http(port, operation, sparql, *, named_read=False):
             if operation != "query":
                 raise ValueError("a read selector cannot change the update dataset")
             path += "?" + urlencode({"named-graph-uri": HOT[1:-1]})
-        connection.request("POST", path, sparql.encode("ascii"), {
+        headers = {
             "Content-Type": "application/sparql-" + operation,
             "Accept": "application/sparql-results+json",
             "Connection": "close",
-        })
+        }
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
+        if write_id is not None:
+            if operation != "update":
+                raise ValueError("a write receipt ID requires an update")
+            headers["X-TripleBit-Write-ID"] = write_id
+        connection.request("POST", path, sparql.encode("ascii"), headers)
         response = connection.getresponse()
         content = response.read(64 * 1024 + 1)
         if response.getheader("X-TripleBit-API-Version") != "1" or len(content) > 64 * 1024:
@@ -125,6 +132,8 @@ def http(port, operation, sparql, *, named_read=False):
             raise Busy()
         if operation == "update":
             if response.status == 409 and json.loads(content).get("code") == "conflict":
+                if write_id is not None and json.loads(content).get("write_outcome") != "not_committed":
+                    raise RuntimeError("recorded write conflict did not establish precommit rejection")
                 raise WriteConflict("the catalog changed before the update could commit")
             if response.status != 204 or content:
                 raise RuntimeError(f"update not acknowledged: HTTP {response.status}, {content[:200]!r}")

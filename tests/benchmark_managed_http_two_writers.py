@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import platform
 import os
+import secrets
 from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 from time import perf_counter_ns, sleep
@@ -22,7 +23,7 @@ from benchmark_managed_http_mix import (
 
 
 @contextmanager
-def traced_endpoint(binary, dataset, options, spans, *, updates=True):
+def traced_endpoint(binary, dataset, options, spans, *, updates=True, policy=None):
     from triplebit_http.server import Endpoint
 
     class TracedEndpoint(Endpoint):
@@ -40,6 +41,7 @@ def traced_endpoint(binary, dataset, options, spans, *, updates=True):
     with TracedEndpoint(binary, dataset, updates=updates, dataset=True, dataset_disk_reads=True,
                         dataset_bounded_data_writes=updates, memory_mib=64,
                         dataset_coordinate_writes=updates and options.coordinate_writes,
+                        dataset_write_receipts=updates and options.recorded, auth_policy=policy,
                         workers=options.workers, queue_size=options.queue,
                         timeout_ms=15000) as endpoint:
         class QuietHandler(endpoint.RequestHandlerClass):
@@ -83,10 +85,10 @@ def block(graph, opcode, data):
     return f"{opcode} DATA {{ GRAPH {graph} {{ " + " . ".join(data) + " . } }"
 
 
-def read(port, graph, w, i):
+def read(port, graph, w, i, *, token=None):
     q = (f"SELECT ?v ?a ?b WHERE {{ GRAPH {graph} {{ <urn:dual:point:{i}> {VALUE} ?v . "
          f"<urn:dual:witness:{w}:0> {VALUE} ?a . <urn:dual:witness:{w}:1> {VALUE} ?b . }} }}")
-    obj = http(port, "query", q)
+    obj = http(port, "query", q, token=token)
     data = obj["results"]["bindings"]
     if obj["head"]["vars"] != ["v","a","b"] or len(data)!=1:
         raise AssertionError("read returned a missing or duplicated snapshot")
@@ -122,15 +124,29 @@ def init(binary, db, items):
 def exercise(binary, root, mode, o):
     db=root/mode
     before=init(binary,db,o.items)
+    initial_version=json.loads(native(binary,"dataset-list",db,"--json"))["version"]
+    token=policy=None
+    if o.recorded:
+        from triplebit_http.auth import AuthPolicy
+        token=secrets.token_urlsafe(32)
+        cfg=root/(mode+"-auth.json")
+        fd=os.open(cfg,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w") as f:
+            json.dump({"version":1,"tokens":[{"role":"write","sha256":hashlib.sha256(token.encode()).hexdigest()}]},f)
+        policy=AuthPolicy.load(cfg)
+    def write_id(writer,slot):
+        # Request IDs are deterministic per disposable catalog and unique even
+        # when both clients use the same graph and offered slot.
+        return f"{writer+1:016x}{slot+1:016x}"
     graphs=(GRAPHS[0],GRAPHS[0] if mode=="shared" else GRAPHS[1])
     barrier=Barrier(5,timeout=5)
     spans = tuple([] for _ in range(o.endpoints))
     with ExitStack() as stack:
-        ports = [stack.enter_context(traced_endpoint(binary, db, o, timeline)) for timeline in spans]
+        ports = [stack.enter_context(traced_endpoint(binary, db, o, timeline, policy=policy)) for timeline in spans]
         if o.endpoints == 1:
             ports *= 2
         for k,g in enumerate(graphs):
-            assert read(ports[k],g,k,0)==0
+            assert read(ports[k],g,k,0,token=token)==0
         start=perf_counter_ns() + NS//5
 
         def work(kind,w):
@@ -156,13 +172,13 @@ def exercise(binary, root, mode, o):
                     continue
                 try:
                     if kind=="read":
-                        k=read(port,g,w,(w*53+i*67)%o.items)
+                        k=read(port,g,w,(w*53+i*67)%o.items,token=token)
                         if k<last: raise AssertionError("same reader went backwards")
                         last=k
                     else:
                         k=i+1
                         edits=block(g,"DELETE",witnesses(w,last))+";\n"+block(g,"INSERT",witnesses(w,k)+[ledger(w,k)])
-                        http(port,"update",edits)
+                        http(port,"update",edits,token=token,write_id=write_id(w,i) if o.recorded else None)
                         last=k
                     status="ok"
                 except Busy:
@@ -208,6 +224,37 @@ def exercise(binary, root, mode, o):
     assert receipt=={"graphs":4,"scope":"dataset","status":"verified","version":roster["version"]}
     actual=exports(binary,db)
     assert actual==sorted(expected), "reopened RDF disagrees with confirmed writes"
+    receipt_proof=None
+    if o.recorded:
+        committed_receipts=[]
+        absent=0
+        for w in range(2):
+            for event in by[f"write{w}"]:
+                request_id=write_id(w,event["slot"])
+                observed=json.loads(native(binary,"dataset-write-receipt",db,request_id))
+                assert observed["request_id"]==request_id
+                if event["status"]=="ok":
+                    assert (observed["status"],observed["inserted"],observed["deleted"])==("committed",3,2)
+                    committed_receipts.append(observed)
+                else:
+                    assert observed=={"status":"not_observed","request_id":request_id},(event,observed)
+                    absent+=1
+        usage=json.loads(native(binary,"dataset-write-receipts",db))
+        assert usage["used"]==len(committed_receipts) and usage["version"]==roster["version"]
+        # With maintenance disabled in this benchmark, every new catalog
+        # generation is one acknowledged edit. Prove one contiguous chain,
+        # not merely a count or a collection of independent receipt lookups.
+        edges={r["previous_version"]:r["committed_version"] for r in committed_receipts}
+        assert len(edges)==len(committed_receipts) and len(set(edges.values()))==len(edges)
+        previous=initial_version
+        seen=set()
+        while previous in edges:
+            assert previous not in seen
+            seen.add(previous);previous=edges[previous]
+        assert len(seen)==len(edges) and previous==roster["version"]
+        receipt_proof={"committed":len(committed_receipts),"not_observed":absent,
+                       "initial_version":initial_version,"final_version":previous,
+                       "continuous_version_chain":True}
     with loopback(binary,db,False,o,updates=False) as port:
         assert [read(port,g,i,0) for i,g in enumerate(graphs)]==[r[-1] for r in accepted]
     def summary(kind):
@@ -247,7 +294,7 @@ def exercise(binary, root, mode, o):
             "write_round_trip_slot_overlaps":overlaps,"read":summary("read"),"write":summary("write"),
             "reopened_exact_quads":len(actual),"reopened_sha256":digest_quads(actual),
             "reopened_wal_segments":json.loads(native(binary,"dataset-health",db))["wal_segments"],
-            "events":by}
+            "receipts":receipt_proof,"events":by}
 
 
 def main():
@@ -263,7 +310,12 @@ def main():
     p.add_argument("--reverse",action="store_true")
     p.add_argument("--coordinate-writes", action="store_true",
                    help="use the existing shared native writer coordinator on all endpoints")
+    p.add_argument("--recorded",action="store_true",help="use authenticated durable recorded writes and verify every offered ID")
     o=p.parse_args()
+    if o.recorded and not o.coordinate_writes:
+        p.error("recorded writes require --coordinate-writes")
+    if o.recorded and o.seconds*o.writes*2 > 512:
+        p.error("bounded recorded fixture: at most 512 offered writes")
     if min(o.seconds, o.items, o.reads, o.writes, o.workers) < 1 or o.queue < 0:
         p.error("positive seconds/items/rates/workers and a nonnegative queue are required")
     binary=o.binary.resolve(strict=True)
@@ -276,7 +328,7 @@ def main():
          "platform":platform.platform(),"cpu_affinity":sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
          "settings":{"loopback_endpoint_instances":o.endpoints,"seconds":o.seconds,"items_per_graph":o.items,"readers":2,"writers":2,"reads_per_reader_per_second":o.reads,
                      "writes_per_writer_per_second":o.writes,"workers":o.workers,"server_queue":o.queue,"bounded_opt_in":True,
-                     "coordinate_writes":o.coordinate_writes},
+                     "coordinate_writes":o.coordinate_writes,"recorded":o.recorded},
          "profiles":result},sort_keys=True))
 
 if __name__=="__main__":
