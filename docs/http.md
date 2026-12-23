@@ -1008,6 +1008,39 @@ info = operator.graph_info("urn:orders", version=reviewed_version,
 print(info.triples, info.wal_segments)
 ```
 
+
+### Explicit subclass membership at a pinned catalog
+
+`GET /v1/maintenance/subclass-membership?data=urn%3Aorders&schema=urn%3Aclasses&version=123-456`
+requires an authenticated operator credential, two distinct named absolute
+IRIs and an exact catalog version. The endpoint is unavailable on a standalone
+snapshot, unauthenticated service or fixed-catalog query-only service. Scoped
+read/append/export credentials and receipt monitors do not gain this access.
+
+The native `dataset-subclass-membership` command reads only the two selected
+graphs. It verifies named-IRI subclass edges and returns direct and transitive
+IRI type membership, deduplicated across cycles and multiple proofs. It does
+not infer domain/range, OWL, or materialize any triples. Results contain the
+exact version, RDF graph terms and sorted pairs; a missing graph is 404, a
+non-IRI subclass edge is 400 `invalid_subclass_schema`, stale version is 409,
+oversize results are 413 and timeout is 504. Results cap at 10,000 pairs and
+1 MiB, using the smaller of the configured per-graph memory/deadline and
+64 MiB/30 seconds. The workspace is not an RSS limit. No partial data is
+returned, and successful and failed reads use no-store. A supplied
+`X-TripleBit-Query-ID` supports the existing cancellation API; this inspection
+shares the verification and graph-info slot.
+
+Python installed SDK records immutable typed pairs:
+
+```python
+membership = client.subclass_membership("urn:orders", "urn:classes", version=version)
+for pair in membership.pairs:
+    print(pair.entity, pair.class_iri)
+```
+The SDK validates both selected graphs, the exact version, sizes, distinct
+IRI pairs, and the JSON field set. The endpoint is not an RDFS entailment
+regime for SPARQL.
+
 ## Operator SHACL validation
 
 For an authenticated managed dataset, an operator may perform read-only

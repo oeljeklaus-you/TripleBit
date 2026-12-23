@@ -9,12 +9,13 @@ from .shortest_path import ShortestPathEdge, ShortestPathResult
 from .shacl import ShaclReport, ShaclViolation
 from .verification import DatasetVerification
 from .graph_info import GraphInfo
+from .subclass_membership import MembershipPair, SubclassMembership
 from .receipt_preflight import ReceiptPreflight
 
 __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "ReceiptPreflight", "EvidenceEdge", "EvidenceHit", "EvidencePath",
-    "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
+    "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "MembershipPair", "SubclassMembership", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
     "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShaclReport", "ShaclViolation", "ShortestPathEdge", "ShortestPathResult", "Table",
     "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

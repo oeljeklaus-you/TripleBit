@@ -18,6 +18,7 @@ from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import DatasetVerification, parse_verification_receipt
 from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
 from .graph_info import GraphInfo, parse_graph_info
+from .subclass_membership import (SubclassMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership)
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -746,6 +747,32 @@ class Client:
             return GraphInfo(result["graph"], version, result["triples"], result["wal_segments"])
         except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
             raise ServiceError(200, "response_format", "invalid graph info receipt") from None
+
+    def subclass_membership(self, data_graph: str, schema_graph: str, *, version: str,
+                            query_id: str | None = None) -> SubclassMembership:
+        """Read explicit IRI subclass membership from two named graphs at an exact catalog."""
+        if self._token is None:
+            raise ValueError("subclass membership requires an operator credential")
+        if not membership_graph(data_graph) or not membership_graph(schema_graph) or data_graph == schema_graph:
+            raise ValueError("expected distinct named graph IRIs")
+        if not isinstance(version,str) or not _CATALOG_VERSION.fullmatch(version):
+            raise ValueError("expected an exact catalog version")
+        if query_id is not None and (not isinstance(query_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",query_id)):
+            raise ValueError("invalid query identifier")
+        url=self.endpoint.removesuffix("/sparql")+"/maintenance/subclass-membership?"+urlencode({
+            "data":data_graph,"schema":schema_graph,"version":version})
+        headers={"Accept":"application/json","Cache-Control":"no-cache"}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"]=query_id
+        try:
+            media,content=self._request(Request(url,method="GET",headers=headers),maximum=MEMBERSHIP_MAX_BYTES,
+                response_kind="subclass membership",strict_document=True,expected_status=200)
+            if media!="application/json":
+                raise ValueError("expected application/json")
+            return parse_subclass_membership(content,data_graph,schema_graph,version)
+        except (ValueError,TypeError,KeyError,RecursionError,IncompleteRead):
+            raise ServiceError(200,"response_format","invalid subclass membership receipt") from None
+
 
     def graph_health(self, graph: str = "DEFAULT", *, version: str | None = None) -> GraphReadiness:
         """Probe one graph with an operator credential; pin an optional version.

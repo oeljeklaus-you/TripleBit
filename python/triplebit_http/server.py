@@ -24,6 +24,7 @@ from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
+from .subclass_membership import membership_graph, parse_subclass_membership
 from .receipt_preflight import parse_receipt_preflight
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
@@ -196,6 +197,7 @@ CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
 GRAPH_INFO_ROUTE = "/v1/maintenance/info"
+SUBCLASS_MEMBERSHIP_ROUTE = "/v1/maintenance/subclass-membership"
 VERIFY_ROUTE = "/v1/maintenance/verify"
 RECEIPT_PREFLIGHT_ROUTE = "/v1/maintenance/receipt-preflight"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
@@ -277,6 +279,24 @@ def graph_info_args(query):
         raise Problem(400, "graph_info_parameters", "expected a graph and exact catalog version")
     return ["--graph", "DEFAULT" if graph == "DEFAULT" else "<" + graph + ">",
             "--expect-version", version], graph, version
+
+
+def subclass_membership_args(query):
+    def invalid():
+        raise Problem(400, "membership_parameters", "expected distinct data and schema graphs and exact catalog version")
+    try:
+        if len(query)>16384 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs=parse_qsl(query,keep_blank_values=True,strict_parsing=True,errors="strict",max_num_fields=3)
+    except ValueError:
+        invalid()
+    o=dict(pairs)
+    if len(pairs)!=3 or o.keys()!={"data","schema","version"}:
+        invalid()
+    data,schema,version=(o[k] for k in ("data","schema","version"))
+    if not membership_graph(data) or not membership_graph(schema) or data==schema or not _VERSION.fullmatch(version):
+        invalid()
+    return ["<"+data+">","<"+schema+">","--expect-version",version],data,schema,version
 
 
 def verification_args(query):
@@ -1113,6 +1133,7 @@ class Endpoint(HTTPServer):
         verification = command == "dataset-verify"
         receipt_preflight = command == "dataset-write-receipt-preflight"
         graph_info = command == "dataset-info"
+        subclass_membership = command == "dataset-subclass-membership"
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
@@ -1123,6 +1144,7 @@ class Endpoint(HTTPServer):
                      "dataset-verify": "dataset verification",
                      "dataset-write-receipt-preflight": "receipt preflight",
                      "dataset-info": "graph info",
+                     "dataset-subclass-membership": "subclass membership",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
@@ -1246,6 +1268,16 @@ class Endpoint(HTTPServer):
                                     b"triplebit: verification address-space limit is below current process mappings"):
                                 raise Problem(422, "memory_budget", "receipt preflight exceeded its process memory boundary")
                             raise Problem(500, "verification_failed", "receipt preflight did not complete")
+                        if code == 1 and subclass_membership:
+                            if error == b"triplebit: both selected graphs must be registered":
+                                raise Problem(404,"graph_not_found","both selected graphs must exist")
+                            if error == b"triplebit: subclass schema contains a non-IRI edge":
+                                raise Problem(400,"invalid_subclass_schema","subclass schema contains a non-IRI edge")
+                            if error == b"triplebit: subclass membership timed out":
+                                raise Problem(504,"timeout","subclass membership exceeded its time budget")
+                            if error in (b"triplebit: subclass membership exceeds 10000 pairs",
+                                         b"triplebit: subclass membership exceeds 1 MiB output"):
+                                raise Problem(413,"result_too_large","subclass membership exceeded its result budget")
                         if code == 1 and graph_info and error == b"triplebit: dataset info timed out":
                             raise Problem(504, "timeout", "graph info exceeded its time budget")
                         if code == 1 and validation:
@@ -1590,7 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1615,7 +1647,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2215,6 +2247,51 @@ class Handler(BaseHTTPRequestHandler):
                 self.server._verification_lock.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def subclass_membership_get(self, parsed):
+        started, status, admitted, inspecting = time.monotonic(), 500, False, False
+        try:
+            self.check_origin()
+            if not self.server.dataset or self.server.auth_policy is None:
+                raise Problem(404,"not_found","unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403,"forbidden","an operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None,["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400,"membership_parameters","expected a bodyless subclass membership GET")
+            args,data,schema,version=subclass_membership_args(parsed.query)
+            identifiers=self.headers.get_all("X-TripleBit-Query-ID") or []
+            if len(identifiers)>1:
+                raise Problem(400,"query_id","expected a single query identifier")
+            query_id=identifiers[0] if identifiers else uuid4().hex
+            if not QUERY_ID.fullmatch(query_id):
+                raise Problem(400,"query_id","expected a valid query identifier")
+            inspecting=self.server._verification_lock.acquire(blocking=False)
+            if not inspecting:
+                raise Problem(503,"busy","another integrity or graph inspection is active")
+            admitted=self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503,"busy","service queue is full")
+            args.extend(("--graph-memory-mib",str(min(64,self.server.memory_mib)),
+                         "--timeout-ms",str(min(30000,self.server.timeout_ms))))
+            output=self.server._managed_read("dataset-subclass-membership",args,started,query_id=query_id)
+            try:
+                parse_subclass_membership(output,data,schema,version)
+            except (ValueError,TypeError,KeyError,RecursionError):
+                raise Problem(500,"engine_error","invalid subclass membership receipt") from None
+            status=200
+            self.reply(status,"application/json",len(output),no_store=True)
+            self.wfile.write(output)
+        except Problem as err:
+            status=err.status
+            self.problem(err,no_store=True)
+        finally:
+            if admitted: self.server.admission.release()
+            if inspecting: self.server._verification_lock.release()
+            self.server.metrics.record(time.monotonic()-started,status)
+
+
     def verification_get(self, parsed):
         receipt_preflight = parsed.path == RECEIPT_PREFLIGHT_ROUTE
         started, status, admitted, verifying = time.monotonic(), 500, False, False
@@ -2322,6 +2399,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
+            return
+        if parsed.path == SUBCLASS_MEMBERSHIP_ROUTE:
+            self.subclass_membership_get(parsed)
             return
         if parsed.path == GRAPH_INFO_ROUTE:
             self.graph_info_get(parsed)

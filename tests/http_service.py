@@ -6162,6 +6162,103 @@ def storage_capacity_metrics(binary, root):
     print("Storage capacity metrics report service-available bytes/inodes, omit unknown readings and never mutate data")
 
 
+def subclass_membership_http(binary, root):
+    from triplebit_http import Client, MembershipPair, SubclassMembership
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+    from triplebit_http.subclass_membership import parse_subclass_membership
+    import fcntl
+
+    db=root/"subclass-membership-http"
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=20)
+    cli("dataset-create",db)
+    default,=db.glob("graph-*.tb")
+    def graph(name):
+        before=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <{name}>".encode())
+        payload,=set(db.glob("graph-*.tb"))-before
+        return payload
+    dg,sg,decoy="urn:data","urn:schema","urn:decoy"
+    data,schema,noise=(graph(g) for g in (dg,sg,decoy))
+    t="<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+    sub="<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+    cli("dataset-update",db,"-",data=(f"INSERT DATA {{ GRAPH <{dg}> {{ <urn:x> {t} <urn:Leaf> . <urn:y> {t} <urn:Distinct> }} "
+        f"GRAPH <{sg}> {{ <urn:Leaf> {sub} <urn:Root> . <urn:Root> {sub} <urn:Leaf> }} "
+        f"GRAPH <{decoy}> {{ <urn:Root> {sub} <urn:Hidden> }} }}").encode())
+    def version(): return json.loads(cli("dataset-list",db,"--json"))["version"]
+    v=version()
+    tokens={role:secrets.token_urlsafe(32) for role in ("read","write","operator")}
+    config=root/"membership-roles.json"
+    config.write_text(json.dumps({"version":1,"tokens":[{"role":r,"sha256":hashlib.sha256(token.encode()).hexdigest()} for r,token in tokens.items()]}))
+    config.chmod(0o600)
+    profile=dict(dataset=True,auth_policy=AuthPolicy.load(config),timeout_ms=1000)
+    path="/v1/maintenance/subclass-membership"
+    params=urlencode({"data":dg,"schema":sg,"version":v})
+    expected=SubclassMembership(v,dg,sg,(MembershipPair("<urn:x>","<urn:Leaf>"),MembershipPair("<urn:x>","<urn:Root>"),MembershipPair("<urn:y>","<urn:Distinct>")))
+    def raw(url,query=params,role="operator",body=None,method="GET",status=200):
+        conn=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=6)
+        try:
+            headers={} if role is None else {"Authorization":"Bearer "+tokens[role]}
+            conn.request(method,path+"?"+query,body=body,headers=headers)
+            reply=conn.getresponse();content=reply.read()
+            assert reply.status==status,(reply.status,content)
+            assert reply.getheader("Cache-Control")=="no-store"
+            return json.loads(content)
+        finally: conn.close()
+    with serving(binary,db,False,dataset=True) as url:
+        # An operator-only feature does not become anonymously accessible.
+        assert raw(url,role=None,status=404)["code"]=="not_found"
+    with serving(binary,db,False,**profile) as url:
+        c=Client(url,token=tokens["operator"])
+        for role in ("read","write",None):
+            raw(url,role=role,status=401 if role is None else 403)
+        for invalid in ("",params+"&schema=urn:x",params+"&other=x",params.replace("urn%3Aschema","relative"),params.split("&version")[0],params.replace("urn%3Aschema","urn%3Adata")):
+            assert raw(url,query=invalid,status=400)["code"]=="membership_parameters"
+        assert raw(url,body=b"x",status=400)["code"]=="membership_parameters"
+        result=raw(url)
+        assert c.subclass_membership(dg,sg,version=v)==expected
+        assert parse_subclass_membership(json.dumps(result).encode(),dg,sg,v)==expected
+        head=(db/"HEAD").read_bytes()
+        for payload in (default,noise):
+            held=payload.with_suffix(".held");payload.rename(held)
+            try: assert c.subclass_membership(dg,sg,version=v)==expected
+            finally: held.rename(payload)
+        held=data.with_suffix(".held");data.rename(held)
+        try: expect_error(lambda:c.subclass_membership(dg,sg,version=v),500,"engine_error")
+        finally: held.rename(data)
+        expect_error(lambda:c.subclass_membership(dg,"urn:absent",version=v),404,"graph_not_found")
+        with (db/"READERS").open("rb") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            expect_error(lambda:c.subclass_membership(dg,sg,version=v),504,"timeout")
+            with ThreadPoolExecutor(max_workers=1) as calls:
+                future=calls.submit(c.subclass_membership,dg,sg,version=v,query_id="subclass-cancel")
+                deadline=time.monotonic()+.7
+                while not any(q.id=="subclass-cancel" for q in c.list_queries()):
+                    assert time.monotonic()<deadline
+                    time.sleep(.01)
+                c.cancel("subclass-cancel")
+                expect_error(lambda:future.result(timeout=5),409,"query_cancelled")
+        assert (db/"HEAD").read_bytes()==head
+        cli("dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <{sg}> {{ <urn:Root> {sub} _:bad }} }}".encode())
+        expect_error(lambda:c.subclass_membership(dg,sg,version=v),409,"stale_dataset")
+        expect_error(lambda:c.subclass_membership(dg,sg,version=version()),400,"invalid_subclass_schema")
+    for malformed in (
+        {**result,"version":"1-1"},{**result,"pairs":[result["pairs"][0]]*2},
+        {**result,"pairs":[{"entity":"_:b","class":"<urn:Root>"}]},{**result,"schema_graph":"<urn:other>"}):
+        try: parse_subclass_membership(json.dumps(malformed).encode(),dg,sg,v)
+        except ValueError: pass
+        else: raise AssertionError("invalid membership receipt accepted")
+    class Broken(Endpoint):
+        def _managed_read(self, command, args, started, **kwargs):
+            if command=="dataset-subclass-membership":
+                return json.dumps({**result,"version":"1-1"}).encode()
+            return super()._managed_read(command,args,started,**kwargs)
+    with serving(binary,db,False,Broken,**profile) as url:
+        expect_error(lambda:Client(url,token=tokens["operator"]).subclass_membership(dg,sg,version=v),500,"engine_error")
+    print("HTTP subclass membership: exact scope/version, typed SDK, auth, timeout and fail-closed receipt")
+
+
 def recorded_receipt_capacity_metrics(binary, root):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -9005,6 +9102,7 @@ if __name__ == "__main__":
         audit_capacity_metrics(args.binary.resolve(), Path(temp))
         storage_capacity_metrics(args.binary.resolve(), Path(temp))
         recorded_receipt_capacity_metrics(args.binary.resolve(), Path(temp))
+        subclass_membership_http(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))
