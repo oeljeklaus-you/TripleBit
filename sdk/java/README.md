@@ -509,3 +509,16 @@ GraphInfo defaultInfo = operator.graphInfo(reviewedVersion);
 Both counts use `BigInteger`. An absent graph, stale catalog, corruption,
 workspace refusal, deadline or cancellation is an error, not a partial
 count. This is a selected-graph read, not full integrity verification.
+
+### Receipt integrity preflight
+
+With the opt-in bounded Linux verification service enabled, an operator can
+inspect the receipt inventory at an exact catalog version:
+
+```java
+var preflight = operator.receiptPreflight(reviewedVersion, "receipt-check");
+```
+
+Counters use `BigInteger`. This is receipt-only inspection, not graph-data
+verification, archive evidence, or authorization to rotate receipts
+(`rotationAuthorized()` is always false).

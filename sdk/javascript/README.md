@@ -550,3 +550,16 @@ Omit graph to count only the default graph (or use `DEFAULT`). The
 immutable receipt retains the graph and version. Stale, missing,
 corruption, memory, cancellation and timeout are errors; the method does
 not verify unrelated graphs or perform maintenance.
+
+### Receipt integrity preflight
+
+With the opt-in bounded Linux verification service enabled, an operator can
+inspect the receipt inventory at an exact catalog version:
+
+```js
+const preflight = await operator.receiptPreflight({version: page.version, queryId: 'receipt-check'});
+```
+
+Counters are exact `bigint` values. This is read-only receipt integrity
+inspection, not graph-data verification, archive evidence, or authorization
+to rotate receipts (`rotationAuthorized` is always false).

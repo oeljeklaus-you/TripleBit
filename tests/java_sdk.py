@@ -878,6 +878,13 @@ def run(binary):
             env={**os.environ, "TB_SYNTHETIC_OPERATOR": auth["operator"], "TB_SYNTHETIC_READ": auth["read"]},
             check=True, timeout=45))
 
+        from receipt_preflight_sdk import exercise_receipt_preflight
+        exercise_receipt_preflight(binary, lambda url,pin,stale,state,tokens: subprocess.run(
+            ["java","-cp",package_classpath,str(sdk / "src/test/fixtures/InstalledReceiptPreflight.java"),
+             url,pin,stale,state],
+            env={**os.environ, **{"TB_SYNTHETIC_"+role.upper(): token for role,token in tokens.items()}},
+            check=True, timeout=45))
+
 
 if __name__ == "__main__":
     run(str(Path(sys.argv[1]).resolve()))

@@ -604,3 +604,8 @@ if __name__ == "__main__":
         ["node", str(ROOT / "tests/javascript_verification.mjs"), str(urlsplit(url).port), pin, stale, iri, state],
         env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"], "TB_SYNTHETIC_READ": tokens["read"]},
         check=True, timeout=45))
+    from receipt_preflight_sdk import exercise_receipt_preflight
+    exercise_receipt_preflight(binary, lambda url,pin,stale,state,tokens: subprocess.run(
+        ["node", str(ROOT / "tests/javascript_receipt_preflight.mjs"), str(urlsplit(url).port), pin, stale, state],
+        env={**os.environ, **{"TB_SYNTHETIC_"+role.upper(): token for role,token in tokens.items()}},
+        check=True, timeout=45))

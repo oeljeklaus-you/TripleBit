@@ -1543,7 +1543,9 @@ option is configured and does not grant ordinary write/read or
 receipt-monitor credentials additional access.
 
 The Python SDK supplies `Client.receipt_preflight(version=..., query_id=...)`
-with a typed `ReceiptPreflight`. The native equivalent accepts
+with a typed `ReceiptPreflight`. Java `TripleBitClient.receiptPreflight(version, queryId)`
+and Node.js `TripleBitOperator.receiptPreflight({version, queryId})` expose the
+same exact counters and always-false rotation authorization. The native equivalent accepts
 `--timeout-ms N` and `--address-space-mib N`:
 
 ```sh

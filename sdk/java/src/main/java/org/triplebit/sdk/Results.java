@@ -286,6 +286,27 @@ final class Results {
         return new DatasetVerification(version, "single_graph", actual.textValue(), null);
     }
 
+    static ReceiptPreflight receiptPreflight(byte[] body, String version) throws ServiceException {
+        var invalid = invalid("Invalid receipt preflight");
+        JsonNode root;
+        try {
+            root = ERROR_JSON.readTree(body);
+        } catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || root.size() != 5 ||
+                !root.path("rotation_authorized").isBoolean() || root.path("rotation_authorized").booleanValue() ||
+                !root.path("permanent_reader_lock").isBoolean()) throw invalid;
+        JsonNode usage = root.path("receipt_usage"), pages = root.path("verified_pages"), inline = root.path("verified_inline");
+        if (!usage.isObject() || usage.size() != 4 || !version.equals(usage.path("version").textValue()) ||
+                !u64(pages) || !u64(inline)) throw invalid;
+        JsonNode used=usage.path("used"), limit=usage.path("limit"), remaining=usage.path("remaining");
+        if (!u64(used) || !u64(limit) || !u64(remaining)) throw invalid;
+        BigInteger u=used.bigIntegerValue(), l=limit.bigIntegerValue(), r=remaining.bigIntegerValue();
+        if (l.signum()==0 || !r.equals(l.subtract(u).max(BigInteger.ZERO)) ||
+                pages.bigIntegerValue().compareTo(u)>0 || inline.bigIntegerValue().compareTo(u)>0) throw invalid;
+        return new ReceiptPreflight(version,u,l,r,pages.bigIntegerValue(),inline.bigIntegerValue(),
+                root.path("permanent_reader_lock").booleanValue(),false);
+    }
+
     static GraphInfo graphInfo(byte[] body, String graph, String version) throws ServiceException {
         var invalid = invalid("Invalid graph info receipt");
         JsonNode root;

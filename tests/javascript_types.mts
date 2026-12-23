@@ -307,3 +307,15 @@ void countedTriples; void countedSegments;
 await operator.graphInfo({graph:'DEFAULT'});
 // @ts-expect-error not an anonymous read operation
 await db.graphInfo({version:'1-2'});
+
+import type {ReceiptPreflight} from '../sdk/javascript/client.mjs';
+const preflight: ReceiptPreflight = await operator.receiptPreflight({version:'1-2',queryId:'receipt-check'});
+const exactReceiptPages: bigint = preflight.verifiedPages;
+const neverAuthorized: false = preflight.rotationAuthorized;
+void [exactReceiptPages,neverAuthorized];
+// @ts-expect-error Exact version is required.
+await operator.receiptPreflight({queryId:'check'});
+// @ts-expect-error Cannot scope this receipt-only route to graphs.
+await operator.receiptPreflight({version:'1-2',graph:'DEFAULT'});
+// @ts-expect-error Anonymous reader has no operator method.
+await db.receiptPreflight({version:'1-2'});

@@ -87,6 +87,10 @@ export type DatasetVerification =
   | Readonly<{scope: 'dataset'; version: string; graphs: bigint}>
   | Readonly<{scope: 'single_graph'; version: string; graph: string | null}>;
 
+export interface ReceiptPreflightOptions { version: string; queryId?: string; }
+export type ReceiptPreflight = Readonly<{version:string; used:bigint; limit:bigint; remaining:bigint;
+  verifiedPages:bigint; verifiedInline:bigint; permanentReaderLock:boolean; rotationAuthorized:false}>;
+
 export interface GraphInfoOptions { version: string; graph?: string; queryId?: string; }
 export type GraphInfo = Readonly<{graph:string | null; version:string; triples:bigint; walSegments:bigint}>;
 
@@ -269,6 +273,7 @@ export class TripleBitOperator {
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
   verifyDataset(options: VerificationOptions): Promise<DatasetVerification>;
+  receiptPreflight(options: ReceiptPreflightOptions): Promise<ReceiptPreflight>;
   graphInfo(options: GraphInfoOptions): Promise<GraphInfo>;
   datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
