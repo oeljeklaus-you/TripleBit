@@ -5086,20 +5086,27 @@ def domain_range_membership(binary, root):
           <urn:a> <urn:p> "literal" . _:blank <urn:p> <urn:b> .
           <urn:explicit> {T} <urn:Child> .
           <urn:no> <urn:q> <urn:no2> .
+          <urn:deep> <urn:r> <urn:deep2> .
+          <urn:unrelated> <urn:unmapped> <urn:unrelated2> .
         }}
         GRAPH {schema_graph} {{
           <urn:p> {D} <urn:Child>, <urn:Parent>; {R} <urn:Range> .
           <urn:Child> {S} <urn:Parent> .
           <urn:Range> {S} <urn:Parent> .
-          <urn:q> {P} <urn:p> .
+          <urn:q> {P} <urn:p>, <urn:other> .
+          <urn:p> {P} <urn:q> .
+          <urn:r> {P} <urn:q> .
+          <urn:other> {D} <urn:Child>; {R} <urn:Range> .
         }}
-        GRAPH {noise_graph} {{ <urn:q> {D} <urn:Decoy> }}
+        GRAPH {noise_graph} {{ <urn:q> {D} <urn:Decoy> . <urn:unmapped> {P} <urn:p> }}
         <urn:extra> <urn:p> <urn:b> .
     }}""")
     opts=("--graph-memory-mib","2","--timeout-ms","10000")
     def membership(*args,code=0,subclass=False):
         return call("dataset-subclass-membership" if subclass else "dataset-domain-range-membership",
                     data_graph,schema_graph,*opts,*args,code=code)
+    def inherited(*args,code=0):
+        return call("dataset-subproperty-membership",data_graph,schema_graph,*opts,*args,code=code)
     def version():return json.loads(call("dataset-list","--json").stdout)["version"]
     v=version()
     expected=[{"entity":f"<urn:{a}>","class":f"<urn:{c}>"} for a,c in
@@ -5107,6 +5114,12 @@ def domain_range_membership(binary, root):
     receipt={"version":v,"data_graph":data_graph,"schema_graph":schema_graph,
              "profile":"domain_range_subclass","pairs":expected}
     assert json.loads(membership("--expect-version",v).stdout)==receipt
+    extra=[{"entity":f"<urn:{a}>","class":f"<urn:{c}>"} for a,c in
+           (("deep","Child"),("deep","Parent"),("deep2","Parent"),("deep2","Range"),
+            ("no","Child"),("no","Parent"),("no2","Parent"),("no2","Range"))]
+    inherited_receipt={**receipt,"profile":"subproperty_domain_range_subclass",
+                       "pairs":sorted(expected+extra,key=lambda p:(p["entity"][1:-1],p["class"][1:-1]))}
+    actual=json.loads(inherited("--expect-version",v).stdout); assert actual==inherited_receipt,(actual,inherited_receipt)
     old=json.loads(membership("--expect-version",v,subclass=True).stdout)
     assert old=={"version":v,"data_graph":data_graph,"schema_graph":schema_graph,
                  "pairs":[p for p in expected if p["entity"]!="<urn:b>"]}
@@ -5116,16 +5129,25 @@ def domain_range_membership(binary, root):
         held=path.with_suffix(".held");path.rename(held)
         try:yield
         finally:held.rename(path)
-    with hidden(default),hidden(noise): assert json.loads(membership().stdout)==receipt
-    with hidden(data): assert not membership(code=1).stdout
-    with hidden(schema): assert not membership(code=1).stdout
+    with hidden(default),hidden(noise):
+        assert json.loads(membership().stdout)==receipt
+        assert json.loads(inherited().stdout)==inherited_receipt
+    with hidden(data):
+        assert not membership(code=1).stdout and not inherited(code=1).stdout
+    with hidden(schema):
+        assert not membership(code=1).stdout and not inherited(code=1).stdout
     assert (root/"HEAD").read_bytes()==head and call("dataset-export","nquads").stdout==before
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {schema_graph} {{ <urn:p> {P} _:bad }} }}")
+    assert not inherited("--expect-version",v,code=4).stdout
+    bad=inherited(code=1);assert not bad.stdout and "non-IRI" in bad.stderr
+    assert json.loads(membership().stdout)["pairs"]==expected
+    assert json.loads(membership(subclass=True).stdout)["pairs"]==old["pairs"]
     call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {schema_graph} {{ <urn:p> {D} _:bad }} }}")
     assert not membership("--expect-version",v,code=4).stdout
     bad=membership(code=1);assert not bad.stdout and "non-IRI" in bad.stderr
     # A malformed domain statement is outside, and does not change, the old profile.
     assert json.loads(membership(subclass=True).stdout)["pairs"]==old["pairs"]
-    print("Domain/range membership: direct properties, subclass closure, strict schema and original profile isolation")
+    print("Domain/range and subproperty membership: transitive cycles, deduplication, strict schema and original profile isolation")
 
 
 if __name__ == "__main__":

@@ -1641,6 +1641,32 @@ def checked(binary, root):
     assert (root / "append-surface" / "HEAD").read_bytes() == append_head
     assert run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface") == a
 
+    # Exercise all three advertised membership commands on the same pinned data.
+    run("dataset-create", "membership")
+    run("dataset-update", "membership", "-", data="""PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        INSERT DATA {
+          GRAPH <urn:members> { <urn:x> rdf:type <urn:Leaf> ;
+                                <urn:childProperty> <urn:y> . }
+          GRAPH <urn:rules> { <urn:Leaf> rdfs:subClassOf <urn:Root> .
+                              <urn:childProperty> rdfs:subPropertyOf <urn:parentProperty> .
+                              <urn:childProperty> rdfs:range <urn:Direct> .
+                              <urn:parentProperty> rdfs:range <urn:Inherited> . }
+        }""")
+    version = json.loads(run("dataset-list", "membership", "--json"))["version"]
+    args = ("membership", "<urn:members>", "<urn:rules>", "--graph-memory-mib", "2",
+            "--timeout-ms", "5000", "--expect-version", version)
+    ordinary = {"version": version, "data_graph": "<urn:members>", "schema_graph": "<urn:rules>",
+                "pairs": [{"entity": "<urn:x>", "class": "<urn:Leaf>"},
+                          {"entity": "<urn:x>", "class": "<urn:Root>"}]}
+    assert json.loads(run("dataset-subclass-membership", *args)) == ordinary
+    direct = {**ordinary, "profile": "domain_range_subclass",
+              "pairs": ordinary["pairs"] + [{"entity": "<urn:y>", "class": "<urn:Direct>"}]}
+    assert json.loads(run("dataset-domain-range-membership", *args)) == direct
+    inherited = {**direct, "profile": "subproperty_domain_range_subclass",
+                 "pairs": direct["pairs"] + [{"entity": "<urn:y>", "class": "<urn:Inherited>"}]}
+    assert json.loads(run("dataset-subproperty-membership", *args)) == inherited
+
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")
     run("dataset-query", "data", "-", "--memory-mib", "1", code=1,

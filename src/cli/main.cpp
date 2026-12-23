@@ -68,6 +68,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
+        << "  triplebit dataset-subproperty-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-domain-range-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-subclass-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>'] [--output <file>]\n"
@@ -1592,9 +1593,9 @@ ProtocolResult protocol_query(const View& store, const triplebit::Query& query,
                 "text/tab-separated-values", a.peak_workspace_bytes, spill};
 }
 
-// One explicit, read-only RDFS subclass membership profile. The fixed query
+// Explicit, read-only RDFS membership profiles. The fixed query
 // cannot consult other graphs or fetch external ontologies.
-int subclass_membership(int argc, char** argv, bool domain_range = false) {
+int subclass_membership(int argc, char** argv, bool domain_range = false, bool subproperty = false) {
     constexpr std::size_t mib = 1024 * 1024, row_limit = 10000, output_limit = mib;
     const std::string_view data = argv[3], schema = argv[4];
     const auto valid_name = [](std::string_view term) {
@@ -1630,20 +1631,28 @@ int subclass_membership(int argc, char** argv, bool domain_range = false) {
     // blank-node expression or ignoring a malformed schema edge silently.
     const std::string domain = "<http://www.w3.org/2000/01/rdf-schema#domain>";
     const std::string range = "<http://www.w3.org/2000/01/rdf-schema#range>";
+    const std::string subprop = "<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>";
     const auto validate = domain_range
         ? "ASK { GRAPH " + sg + " { VALUES ?rule { " + sub + " " + domain + " " + range +
-            " } ?a ?rule ?b } FILTER(!isIRI(?a) || !isIRI(?b)) }"
+            (subproperty ? " " + subprop : "") + " } ?a ?rule ?b } FILTER(!isIRI(?a) || !isIRI(?b)) }"
         : "ASK { GRAPH " + sg + " { ?a " + sub + " ?b } FILTER(!isIRI(?a) || !isIRI(?b)) }";
     // Domain/range rules apply to explicit property statements only. They
     // supply additional direct classes, then the same subclass closure runs.
-    // No schema entailment, subproperties, OWL, or stored inference.
+    // The separate subproperty profile also follows positive property paths
+    // to inherited domain/range declarations. No schema entailment, OWL,
+    // inferred property triples, or stored inference.
     const auto direct_types = [&](const std::string& cls) {
         const auto explicit_types = "GRAPH " + dg + " { ?entity " + rdf + " " + cls + " }";
         if (!domain_range) return explicit_types;
+        const auto declarations = [&](const std::string& rule) {
+            const auto direct = "GRAPH " + sg + " { ?property " + rule + " " + cls + " }";
+            if (!subproperty) return direct;
+            return "{ { " + direct + " } UNION { GRAPH " + sg + " { ?property " + subprop +
+                "+ ?ancestor . ?ancestor " + rule + " " + cls + " } } }";
+        };
         return "{ { " + explicit_types + " } UNION { GRAPH " + dg +
-            " { ?entity ?property ?object } GRAPH " + sg + " { ?property " + domain + " " + cls +
-            " } } UNION { GRAPH " + dg + " { ?subject ?property ?entity } GRAPH " + sg +
-            " { ?property " + range + " " + cls + " } } }";
+            " { ?entity ?property ?object } " + declarations(domain) +
+            " } UNION { GRAPH " + dg + " { ?subject ?property ?entity } " + declarations(range) + " } }";
     };
     const auto query = "SELECT DISTINCT ?entity ?class WHERE { { " + direct_types("?class") +
         " FILTER(isIRI(?entity) && isIRI(?class)) } UNION { " + direct_types("?direct") +
@@ -1661,7 +1670,8 @@ int subclass_membership(int argc, char** argv, bool domain_range = false) {
         if (!has_data || !has_schema) throw std::invalid_argument("both selected graphs must be registered");
         std::istringstream validation(validate);
         if (dataset.ask(triplebit::parse_query(validation), 1, stop))
-            throw std::invalid_argument(domain_range ? "domain/range/subclass schema contains a non-IRI edge" :
+            throw std::invalid_argument(subproperty ? "domain/range/subclass/subproperty schema contains a non-IRI edge" :
+                                        domain_range ? "domain/range/subclass schema contains a non-IRI edge" :
                                         "subclass schema contains a non-IRI edge");
         std::istringstream request(query);
         output << "{\"version\":";
@@ -1670,7 +1680,8 @@ int subclass_membership(int argc, char** argv, bool domain_range = false) {
         json_string(output, data);
         output << ",\"schema_graph\":";
         json_string(output, schema);
-        if (domain_range) output << ",\"profile\":\"domain_range_subclass\"";
+        if (subproperty) output << ",\"profile\":\"subproperty_domain_range_subclass\"";
+        else if (domain_range) output << ",\"profile\":\"domain_range_subclass\"";
         output << ",\"pairs\":[";
         std::size_t rows = 0;
         dataset.select(triplebit::parse_query(request), [&](const triplebit::Store::Row& row) {
@@ -2897,8 +2908,10 @@ int main(int argc, char** argv) {
             if (preview && !expected) throw std::invalid_argument("--dry-run requires --expect-version");
             if (with_receipt && !expected) throw std::invalid_argument("--with-receipt requires --expect-version");
             return append_ground_graph(argv[2], argv[3], workspace, expected, preview, with_receipt);
-        } else if ((command == "dataset-subclass-membership" || command == "dataset-domain-range-membership") && argc >= 5) {
-            return subclass_membership(argc, argv, command == "dataset-domain-range-membership");
+        } else if ((command == "dataset-subclass-membership" || command == "dataset-domain-range-membership" ||
+                    command == "dataset-subproperty-membership") && argc >= 5) {
+            return subclass_membership(argc, argv, command != "dataset-subclass-membership",
+                                        command == "dataset-subproperty-membership");
         } else if (command == "dataset-bound-graph-query" && argc >= 4) {
             const auto options = query_options(argc, argv, 4, true, false, false, MaintenanceDetail::None, true);
             return bound_graph_query(argv[2], argv[3], options);
