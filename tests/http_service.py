@@ -1109,6 +1109,10 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         return Table(("s",),tuple(("<urn:"+name+">",) for name in names))
     for body, wanted in (
         ("?s <urn:qty> ?v FILTER(?v > 10 && ?v < 99)", subjects("b","c")),
+        ("?s <urn:qty> ?v FILTER(?v > 10 || ?v < 99)", subjects("a","b","c")),
+        ("?s <urn:qty> ?v FILTER(?v > 10 || sameTerm(?v, <urn:forty>))", subjects("b","c","e")),
+        ("?s <urn:qty> ?v FILTER(!(?v > 10))", subjects("a")),
+        ("?s <urn:qty> ?v FILTER(!(?v > 10 || sameTerm(?v, <urn:forty>)))", subjects("a")),
         ("?s <urn:qty> ?v FILTER(?v > 10) FILTER(?v < 99)", subjects("b","c")),
         ('?s <urn:qty> ?v . ?s <urn:state> ?state FILTER(?v > 10 && ?state = "ready")', subjects("c")),
         ('?s <urn:qty> ?v . ?s <urn:due> ?due FILTER(?v > 10) FILTER(?due < "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>)', subjects("c")),
@@ -1118,7 +1122,10 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
             expected[q]=wanted
     for q in (cross,mixed):
         expected[q.replace("FILTER(?qty > 10)", "FILTER(?qty > 10 && ?v != <urn:one>)")]=Table(("v",),(("<urn:two>",),)*2)
+        expected[q.replace("FILTER(?qty > 10)", "FILTER(?qty > 25 || ?v = <urn:one>)")]=Table(("v",),(("<urn:one>",),("<urn:two>",)))
     expected[outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?v < 99)")]=subjects("b","c")
+    expected[outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || ?v < 99)")]=subjects("a","b","c")
+
 
     def count(n):
         return Table(("n",), ((f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>',),))
@@ -1128,6 +1135,7 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         (default.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)"),2),
         (default.replace("SELECT ?s","SELECT (COUNT(?missing) AS ?n)"),0),
         (outer.replace("SELECT ?s","SELECT (COUNT(DISTINCT ?s) AS ?n)"),2),
+        (outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 || ?v < 99"),3),
         (outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 && ?v < 30"),1),
         (cross.replace("SELECT ?v","SELECT (COUNT(*) AS ?n)"),3),
         (cross.replace("SELECT ?v","SELECT (COUNT(DISTINCT ?v) AS ?n)"),2),
@@ -1146,14 +1154,16 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         outer.replace("FILTER(?v > 10)","FILTER(?missing > 10)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > ?s)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v + 1 > 10)"),
-        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || ?v < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || ?missing < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || EXISTS { GRAPH <urn:noise> { ?a ?b ?c } })"),
+        outer.replace("FILTER(?v > 10)","FILTER("+" || ".join(f"?v > {n}" for n in range(9))+")"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?missing < 99)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && BOUND(?v))"),
         outer.replace("FILTER(?v > 10)","FILTER("+" && ".join(f"?v > {n}" for n in range(9))+")"),
         outer.replace("FILTER(?v > 10)"," ".join(f"FILTER(?v > {n})" for n in range(9))),
         'SELECT ?s { ?s <urn:qty> ?qty . GRAPH <urn:target> { ?s <urn:state> ?state FILTER(?qty > 10 && ?state = "ready") } }',
         outer.replace("FILTER(?v > 10)","FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
-        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 || ?v < 99"),
+        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 || ?missing < 99"),
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" VALUES ?s { <urn:b> }",
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" HAVING(COUNT(*) > 0)",
         outer.replace("SELECT ?s","SELECT (SUM(?v + 1) AS ?n)"),

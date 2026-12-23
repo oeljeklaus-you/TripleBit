@@ -2357,7 +2357,7 @@ std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Q
     return std::string_view(variable);
 }
 
-// A small conjunction of already supported scalar predicates is still
+// A bounded boolean tree of already supported scalar predicates is still
 // graph-local. Track every leaf's mandatory triple binding, rather than
 // treating an outer binding as proof that an inner GRAPH filter is safe.
 struct ScopedFilterVariables {
@@ -2369,9 +2369,11 @@ struct ScopedFilterVariables {
     bool add(const triplebit::Query::Expression& expression, std::size_t depth = 0) {
         using Op = triplebit::Query::Expression::Op;
         if (size == limit || depth >= limit || expression.pattern) return false;
-        if (expression.op == Op::And)
+        if (expression.op == Op::And || expression.op == Op::Or)
             return expression.args.size() == 2 &&
                    add(expression.args[0], depth + 1) && add(expression.args[1], depth + 1);
+        if (expression.op == Op::Not)
+            return expression.args.size() == 1 && add(expression.args[0], depth + 1);
         const auto variable = scoped_scalar_filter_variable(expression);
         if (!variable) return false;
         variables[size++] = *variable;
@@ -2446,7 +2448,7 @@ bool can_scope_default_read(const triplebit::Query& query) {
     if (!filters) return false;
 
     // All steps are mandatory, ordinary triples of the default graph.
-    // The original comparison/conjunction evaluator is unchanged.
+    // The original comparison/boolean evaluator is unchanged.
     for (const auto& step : group.steps) {
         if (!ordinary_triple(step)) return false;
         filters->observe(step.pattern);

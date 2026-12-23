@@ -331,8 +331,8 @@ conjunction, without dataset clauses. Filter-free conjunctions can combine
 ordinary triples with inline or trailing `VALUES`; the normal evaluator
 still preserves duplicates and `UNDEF`. Alternatively a conjunction
 without `VALUES` may have up to eight elementary scalar predicates per
-group, expressed as separate FILTERs or connected by binary `&&`, with every
-leaf's variable bound by a mandatory triple. For example,
+group, expressed as separate FILTERs or a bounded boolean tree of binary
+`&&` and `||` or unary `!`, with every leaf's variable bound by a mandatory triple. For example,
 `FILTER(sameTerm(?boundVariable, <iri>))` (either argument order).
 Elementary `=`, `!=`, `<`, `<=`, `>` or `>=` comparisons between
 that variable and a recognized constant RDF term also qualify, including
@@ -380,9 +380,10 @@ For the simple SELECT/ASK slice without aggregation or projection
 expressions, inline VALUES in the outer group or graph groups and trailing
 VALUES can bind those triples. Each GRAPH clause must still contain a
 basic triple; VALUES-only graph groups, graph-variable bindings and
-COUNT combined with VALUES remain on the existing path.
+aggregates combined with VALUES remain on the existing path.
 The same simple slice also permits up to eight scalar predicate leaves per
-group, as separate FILTERs or binary `&&` conjunctions, including
+group, as separate FILTERs or bounded boolean trees of binary `&&` and
+`||` or unary `!`, including
 `FILTER(sameTerm(?boundVariable, <urn:example>))` (either operand order).
 Each inner GRAPH filter variable must occur in a mandatory local triple;
 outer filter variables may be bound by mandatory triples in any of the
@@ -390,7 +391,7 @@ selected graphs. Elementary scalar comparisons of the same variable-to-
 constant forms as the default-graph slice also qualify. The original
 evaluator applies RDF identity or value comparison to the original
 bindings, including boolean error and value comparison semantics.
-Unbound variables, OR, other filters and nested non-conjunction expressions
+Unbound variables, other filters and non-boolean expression trees
 retain the existing path. The basic nonaggregate SELECT
 forms accept the same variable-only ORDER BY and paging slice as default
 reads, including ORDER BY of a variable not projected in the result.
@@ -423,7 +424,7 @@ The default graph is opened only if explicitly required; unrelated
 named payloads are not opened for eligible reads. A SELECT with
 `COUNT(*)`, or `COUNT(?variable)`, `SUM(?variable)`, `AVG(?variable)`,
 `MIN(?variable)` and `MAX(?variable)` (including DISTINCT) over these same
-basic bindings, including the bounded scalar filter conjunctions above, also qualifies
+basic bindings, including the bounded scalar boolean filters above, also qualifies
 (without VALUES), with optional variable-only GROUP BY and variable-only ORDER BY
 (including aggregate aliases), LIMIT and OFFSET. The original aggregation and ordering
 still run, including numeric promotion, errors, and empty or missing graph results.
@@ -442,7 +443,8 @@ graph-scoped credential profiles. It remains off by default. See the
 [paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)
 [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md),
 and [paired count measurements](benchmarks/p2-named-disk-counts.md) and
-[paired variable aggregate measurements](benchmarks/p2-variable-aggregate-scope.md).
+[paired variable aggregate measurements](benchmarks/p2-variable-aggregate-scope.md),
+and [paired boolean filter measurements](benchmarks/p2-boolean-filter-scope.md).
 
 ### Fixed-version managed reads
 

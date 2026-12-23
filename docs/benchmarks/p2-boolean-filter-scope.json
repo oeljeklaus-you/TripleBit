@@ -1,0 +1,98 @@
+{
+  "source_base": "564229632395942d9a1a4c8ac28bcbd619a7bcef",
+  "warmups_per_shape_mode": 20,
+  "observations": [
+    {
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "first_mode": "standard",
+      "head_sha256": "e2e29cf8fd1397a0f8ad459cd958b55de950730a09583773f931ad216c24ed4b",
+      "latency": {
+        "scoped": {
+          "cross_graph_disjunction": {
+            "p50_ms": 1.906,
+            "p95_ms": 3.894
+          },
+          "default_boolean_count": {
+            "p50_ms": 1.823,
+            "p95_ms": 3.802
+          },
+          "default_or": {
+            "p50_ms": 1.8,
+            "p95_ms": 3.398
+          },
+          "named_negation": {
+            "p50_ms": 1.819,
+            "p95_ms": 3.953
+          }
+        },
+        "standard": {
+          "cross_graph_disjunction": {
+            "p50_ms": 3.118,
+            "p95_ms": 6.301
+          },
+          "default_boolean_count": {
+            "p50_ms": 3.003,
+            "p95_ms": 4.481
+          },
+          "default_or": {
+            "p50_ms": 2.959,
+            "p95_ms": 5.059
+          },
+          "named_negation": {
+            "p50_ms": 2.964,
+            "p95_ms": 5.279
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "first_mode": "scoped",
+      "head_sha256": "b51a75b7d047f297e9ec4f86af74a0fe8d63f8d517adeefffa7351e2eea0716f",
+      "latency": {
+        "scoped": {
+          "cross_graph_disjunction": {
+            "p50_ms": 1.882,
+            "p95_ms": 4.095
+          },
+          "default_boolean_count": {
+            "p50_ms": 1.869,
+            "p95_ms": 3.547
+          },
+          "default_or": {
+            "p50_ms": 1.852,
+            "p95_ms": 3.122
+          },
+          "named_negation": {
+            "p50_ms": 1.875,
+            "p95_ms": 3.32
+          }
+        },
+        "standard": {
+          "cross_graph_disjunction": {
+            "p50_ms": 3.126,
+            "p95_ms": 4.94
+          },
+          "default_boolean_count": {
+            "p50_ms": 3.04,
+            "p95_ms": 6.374
+          },
+          "default_or": {
+            "p50_ms": 3.005,
+            "p95_ms": 5.346
+          },
+          "named_negation": {
+            "p50_ms": 3.01,
+            "p95_ms": 5.592
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    }
+  ]
+}
