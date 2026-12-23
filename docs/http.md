@@ -645,7 +645,7 @@ the credential-selected graph (no graph parameter):
 ```python
 from triplebit_http import Client, GraphAppendOutcomeUnknown
 
-writer = Client("http://127.0.0.1:8710", token=append_token)
+writer = Client("http://127.0.0.1:7878", token=append_token)
 try:
     inserted = writer.append_bound_graph('<urn:part> <urn:state> "ready" .')
 except GraphAppendOutcomeUnknown:

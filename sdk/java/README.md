@@ -323,7 +323,7 @@ With a dedicated version-5 append-only credential, the server chooses
 the registered named graph. The client cannot supply a graph name:
 
 ```java
-var writer = TripleBitClient.withToken(URI.create("http://127.0.0.1:8710"), appendToken);
+var writer = TripleBitClient.withToken(URI.create("http://127.0.0.1:7878"), appendToken);
 BigInteger inserted = writer.appendBoundGraph("<urn:part> <urn:state> \"ready\" .");
 ```
 
@@ -387,7 +387,7 @@ To monitor aggregate receipt capacity without write access, use a named
 `receipt_monitor` credential with the authenticated loopback service:
 
 ```java
-var monitor = TripleBitClient.withToken(URI.create("http://127.0.0.1:8710"), monitorToken);
+var monitor = TripleBitClient.withToken(URI.create("http://127.0.0.1:7878"), monitorToken);
 WriteReceiptUsage usage = monitor.writeReceiptUsage();
 System.out.printf("%s/%s used (%s remaining)%n", usage.used(), usage.limit(), usage.remaining());
 ```
