@@ -14,6 +14,8 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import zlib
 
 sys.path.append(str(Path(__file__).resolve().parent))
@@ -343,6 +345,129 @@ def real_rotation(binary, launcher, root, bounded):
     print(f"bounded={bounded}: two actual rotations and 2-to-1 compaction while serving, verified cold GC; four real receipts retained; stale/replay/corruption/historical restore validated")
 
 
+def rotation_race(binary, launcher, root, bounded):
+    """Prepared archive proof cannot retire a newly confirmed receipt."""
+    assert Path(wheel_module).is_relative_to(sys.prefix)
+    token = secrets.token_urlsafe(32)
+    auth = root/"auth.json"
+    fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"version":1,"tokens":[{"role":"write",
+                  "sha256":hashlib.sha256(token.encode()).hexdigest()}]},stream)
+    live = root/"live"
+    def run(*args):
+        return subprocess.run([binary,*map(str,args)], capture_output=True, timeout=30)
+    def cli(*args):
+        result=run(*args)
+        assert result.returncode==0,(args,result.returncode,result.stderr)
+        return result.stdout
+    def obj(*args): return json.loads(cli(*args))
+    def version(): return obj("dataset-write-receipts",live)["version"]
+    def rdf(): return sorted(cli("dataset-export",live,"nquads").splitlines())
+    def prepare(name):
+        pin=version()
+        archive,candidate=root/("archive-"+name),root/("candidate-"+name)
+        cli("dataset-backup",live,archive,"--expect-version",pin)
+        aid=obj("dataset-backup-verify",archive,"--with-archive-id")["archive_id"]
+        args=[live,archive,candidate,"--expect-version",pin,"--expect-archive-id",aid]
+        segment=obj("dataset-write-receipt-segment-stage",*args)["segment_id"]
+        return pin,["dataset-write-receipt-rotate",*args,"--expect-segment-id",segment]
+
+    cli("dataset-create",live)
+    cli("dataset-write-receipt-policy",live,"--require-fenced","--expect-version",version())
+    known={}
+    absent=[]
+    expected=[]
+    def query(i): return f"INSERT DATA {{ <urn:race:{i}> <urn:p> <urn:o> }}"
+    def request(i): return f"{i:032x}"
+    def remember(client,i,pin):
+        rid=request(i)
+        receipt=client.write_receipt(rid)
+        assert receipt is not None and receipt.previous_version==pin and receipt.inserted==1
+        known[rid]=(query(i),pin,receipt)
+        expected.append(f"<urn:race:{i}> <urn:p> <urn:o> .".encode())
+
+    with service(launcher,binary,live,auth,bounded) as (_,port):
+        client=Client(f"http://127.0.0.1:{port}",token=token,timeout=20)
+        for i in (1,2):
+            pin=version()
+            client.update_recorded_at(query(i),request_id=request(i),expected_version=pin)
+            remember(client,i,pin)
+        # Prepare a real archive and then commit one more write; the reviewed
+        # version is obsolete even though the original receipts still exist.
+        pin,old=prepare("stale")
+        client.update_recorded_at(query(3),request_id=request(3),expected_version=pin)
+        remember(client,3,pin)
+        before=(live/"HEAD").read_bytes()
+        stale=run(*old)
+        assert stale.returncode==4 and not stale.stdout,stale
+        assert (live/"HEAD").read_bytes()==before and client.write_receipt_usage().used==3
+
+        pin,args=prepare("race")
+        ready=Barrier(2,timeout=10)
+        def rotate():
+            ready.wait()
+            return run(*args)
+        def write():
+            ready.wait()
+            try:
+                client.update_recorded_at(query(4),request_id=request(4),expected_version=pin)
+                return None
+            except ServiceError as err:
+                return err
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rotation=pool.submit(rotate)
+            writer=pool.submit(write)
+            result,error=rotation.result(timeout=35),writer.result(timeout=25)
+        if result.returncode==0:
+            rotation_report=json.loads(result.stdout)
+            assert rotation_report["previous_version"]==pin and rotation_report["rotated_receipts"]==3
+            assert error is not None and error.status==409 and error.code in ("stale_write_catalog","conflict")
+            assert error.write_outcome=="not_committed"
+            assert client.write_receipt(request(4)) is None
+            absent.append(request(4))
+            assert client.write_receipt_usage().used==0
+            # The rejected intent is explicitly reviewed again with a new ID
+            # and current pin. This is not an automatic retry of the stale ID.
+            fresh=version()
+            client.update_recorded_at(query(5),request_id=request(5),expected_version=fresh)
+            remember(client,5,fresh)
+            outcome="rotation won"
+        else:
+            assert result.returncode==4 and not result.stdout and error is None,(result,error)
+            remember(client,4,pin)
+            assert client.write_receipt_usage().used==4
+            outcome="write won"
+        # Re-review all remaining active receipts before retiring them.
+        pin,args=prepare("finish")
+        remaining=client.write_receipt_usage().used
+        report=obj(*args)
+        assert report["previous_version"]==pin and report["rotated_receipts"]==remaining
+        assert report["receipt_usage"]["used"]==0
+        final=version()
+        # A fresh write from the pre-rotation version cannot bypass the fence.
+        try:
+            client.update_recorded_at(query(6),request_id=request(6),expected_version=pin)
+        except ServiceError as err:
+            assert (err.status,err.code,err.write_outcome)==(409,"stale_write_catalog","not_committed")
+        else:
+            raise AssertionError("rotation did not invalidate an obsolete write fence")
+        absent.append(request(6))
+        for rid,(body,old_pin,receipt) in known.items():
+            assert client.write_receipt(rid)==receipt
+            client.update_recorded_at(body,request_id=rid,expected_version=old_pin)
+        for rid in absent: assert client.write_receipt(rid) is None
+        assert version()==final and rdf()==sorted(expected)
+    assert obj("dataset-verify",live,"--expect-version",final)["version"]==final
+    with service(launcher,binary,live,auth,bounded) as (_,port):
+        client=Client(f"http://127.0.0.1:{port}",token=token)
+        assert client.write_receipt_usage().version==final
+        for rid,(_,_,receipt) in known.items(): assert client.write_receipt(rid)==receipt
+        for rid in absent: assert client.write_receipt(rid) is None
+    assert rdf()==sorted(expected)
+    print(f"bounded={bounded}: stale staged archive refused, concurrent {outcome}; all {len(known)} receipts retained and replayed, precise RDF after reopen")
+
+
 if __name__ == "__main__":
     binary,launcher = (Path(p).absolute() for p in sys.argv[1:3])
     for bounded in (False, True):
@@ -350,3 +475,5 @@ if __name__ == "__main__":
             rehearse(binary,launcher,Path(root),bounded)
         with TemporaryDirectory(prefix="triplebit-real-rotation-") as root:
             real_rotation(binary,launcher,Path(root),bounded)
+        with TemporaryDirectory(prefix="triplebit-rotation-race-") as root:
+            rotation_race(binary,launcher,Path(root),bounded)
