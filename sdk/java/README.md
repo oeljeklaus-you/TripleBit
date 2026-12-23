@@ -317,6 +317,24 @@ Incomplete sources have no invented quote or offsets. On
 does not silently retry or switch modes. It does not enable a remote
 evidence endpoint or add permissions to authenticated clients.
 
+### Append to one credential-bound graph
+
+With a dedicated version-5 append-only credential, the server chooses
+the registered named graph. The client cannot supply a graph name:
+
+```java
+var writer = TripleBitClient.withToken(URI.create("http://127.0.0.1:8710"), appendToken);
+BigInteger inserted = writer.appendBoundGraph("<urn:part> <urn:state> \"ready\" .");
+```
+
+The method submits one UTF-8 ground N-Triples document (maximum 64 KiB)
+over a single direct numeric-loopback socket. It returns the unsigned
+insertion count as `BigInteger`. A verified pre-dispatch rejection raises
+`GraphAppendRejectedException`; a lost, malformed, or ambiguous result
+raises `GraphAppendOutcomeUnknownException`. Have the local operator
+inspect the bound graph before retrying. This API neither retries nor
+falls back to generic updates; it does not grant read permissions.
+
 ### Recorded writes and uncertain outcomes
 
 On a managed loopback service explicitly started with `--dataset --allow-update

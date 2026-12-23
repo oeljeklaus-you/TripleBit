@@ -1,6 +1,7 @@
 package org.triplebit.sdk;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -221,6 +222,31 @@ public final class TripleBitClient {
         if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
                 || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))
             throw new IllegalArgumentException("Graph creation requires http://127.0.0.1 with an explicit port");
+    }
+
+    /**
+     * Append ground N-Triples to the graph bound by a dedicated append-only
+     * local credential. The operator selects the graph, not this client.
+     * A lost or unverified reply is not proof of rollback; inspect the graph
+     * through the operator before retrying. This API never automatically retries.
+     */
+    public BigInteger appendBoundGraph(String rdf) throws IOException, InterruptedException {
+        checkBoundAppendOrigin();
+        return GraphCreationTransport.append(base.getPort(), timeout, token,
+                GraphCreationTransport.appendBody(rdf));
+    }
+
+    /** Append a UTF-8 N-Triples batch of at most 64 KiB; bytes are copied. */
+    public BigInteger appendBoundGraph(byte[] rdf) throws IOException, InterruptedException {
+        checkBoundAppendOrigin();
+        return GraphCreationTransport.append(base.getPort(), timeout, token,
+                GraphCreationTransport.appendBody(rdf));
+    }
+
+    private void checkBoundAppendOrigin() {
+        if (token == null || !LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath()))
+            throw new IllegalArgumentException("Bound graph append requires a local API credential");
     }
 
     /**

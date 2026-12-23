@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.StandardProtocolFamily;
@@ -46,6 +47,24 @@ final class GraphCreationTransport {
             "413:request_too_large", "415:content_type", "415:rdf_dependency",
             "503:busy", "503:audit_unavailable", "504:write_admission_timeout");
 
+    private static final int MAX_APPEND = 64 * 1024;
+    private static final Set<String> APPEND_REJECTIONS = Set.of(
+            "400:invalid_ground_batch", "400:encoding", "400:truncated",
+            "401:unauthenticated", "403:forbidden", "403:host", "403:origin",
+            "404:not_found", "411:length_required", "413:request_too_large",
+            "415:content_type", "503:busy", "503:audit_unavailable", "504:timeout");
+
+    private enum Mode {
+        CREATE("/v1/data"), APPEND("/v1/append-graph");
+        final String path;
+        Mode(String path) { this.path = path; }
+        ServiceException unknown(int status, String cause) {
+            return this == CREATE ? new GraphCreationOutcomeUnknownException(status, cause)
+                    : new GraphAppendOutcomeUnknownException(status, cause);
+        }
+    }
+    private record Reply(String location, BigInteger inserted) {}
+
     private GraphCreationTransport() {}
 
     private static void checkMedia(String media) {
@@ -83,6 +102,21 @@ final class GraphCreationTransport {
         return copy;
     }
 
+    static byte[] appendBody(String rdf) {
+        if (rdf == null || rdf.length() > MAX_APPEND)
+            throw new IllegalArgumentException("Expected a graph append document of at most 64 KiB");
+        byte[] bytes = body(rdf, "application/n-triples");
+        if (bytes.length > MAX_APPEND)
+            throw new IllegalArgumentException("Graph append document exceeds 64 KiB");
+        return bytes;
+    }
+
+    static byte[] appendBody(byte[] rdf) {
+        if (rdf == null || rdf.length > MAX_APPEND)
+            throw new IllegalArgumentException("Expected a graph append document of at most 64 KiB");
+        return body(rdf, "application/n-triples");
+    }
+
     private static String utf8(byte[] bytes) throws CharacterCodingException {
         return StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -91,7 +125,17 @@ final class GraphCreationTransport {
 
     static String create(int port, Duration timeout, String token, String media, byte[] body)
             throws IOException, InterruptedException {
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Graph creation not started");
+        return exchange(port, timeout, token, media, body, Mode.CREATE).location();
+    }
+
+    static BigInteger append(int port, Duration timeout, String token, byte[] body)
+            throws IOException, InterruptedException {
+        return exchange(port, timeout, token, "application/n-triples", body, Mode.APPEND).inserted();
+    }
+
+    private static Reply exchange(int port, Duration timeout, String token, String media, byte[] body, Mode mode)
+            throws IOException, InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Graph write not started");
         long nanos;
         try { nanos = timeout.toNanos(); }
         catch (ArithmeticException overflow) { throw new IllegalArgumentException("Graph creation timeout out of range"); }
@@ -101,25 +145,25 @@ final class GraphCreationTransport {
         // redirect, reconnect, authentication negotiation, or JVM retry.
         try (var selector = Selector.open(); var channel = SocketChannel.open(StandardProtocolFamily.INET)) {
             channel.configureBlocking(false);
-            exchange = new Exchange(channel, selector, nanos);
+            exchange = new Exchange(channel, selector, nanos, mode);
             var address = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), port);
             if (!channel.connect(address)) {
                 while (!channel.finishConnect()) exchange.await(SelectionKey.OP_CONNECT);
             }
-            String headers = "POST /v1/data HTTP/1.1\r\nHost: 127.0.0.1:" + port
+            String headers = "POST " + mode.path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port
                     + "\r\nContent-Type: " + media + "\r\nContent-Length: " + body.length
                     + "\r\nConnection: close\r\n"
                     + (token == null ? "" : "Authorization: Bearer " + token + "\r\n") + "\r\n";
             exchange.send(ByteBuffer.wrap(headers.getBytes(StandardCharsets.US_ASCII)));
             exchange.send(ByteBuffer.wrap(body));
             return exchange.response();
-        } catch (GraphCreationRejectedException | GraphCreationOutcomeUnknownException known) {
+        } catch (ServiceException known) {
             throw known;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new GraphCreationOutcomeUnknownException(exchange == null ? 0 : exchange.status, "interrupted");
+            throw mode.unknown(exchange == null ? 0 : exchange.status, "interrupted");
         } catch (IOException failed) {
-            throw new GraphCreationOutcomeUnknownException(exchange == null ? 0 : exchange.status,
+            throw mode.unknown(exchange == null ? 0 : exchange.status,
                     exchange != null && exchange.expired() ? "timeout" : "transport_error");
         }
     }
@@ -129,15 +173,17 @@ final class GraphCreationTransport {
         private final Selector selector;
         private final SelectionKey key;
         private final long budget;
+        private final Mode mode;
         private final long start = System.nanoTime();
         private final ByteBuffer input = ByteBuffer.allocate(4096);
         private int headerBytes = 0;
         private int status = 0;
 
-        Exchange(SocketChannel channel, Selector selector, long budget) throws IOException {
+        Exchange(SocketChannel channel, Selector selector, long budget, Mode mode) throws IOException {
             this.channel = channel;
             this.selector = selector;
             this.budget = budget;
+            this.mode = mode;
             key = channel.register(selector, 0);
             input.limit(0);
         }
@@ -213,7 +259,7 @@ final class GraphCreationTransport {
             return entries != null && entries.size() == 1 ? entries.get(0) : null;
         }
 
-        String response() throws IOException, InterruptedException {
+        Reply response() throws IOException, InterruptedException {
             var statusLine = STATUS.matcher(line());
             if (!statusLine.matches()) throw unknown("response_format");
             status = Integer.parseInt(statusLine.group(1));
@@ -234,13 +280,13 @@ final class GraphCreationTransport {
                 throw unknown("response_format");
             String length = only(headers, "content-length");
             String location = only(headers, "location");
-            if (status == 201) {
+            if (mode == Mode.CREATE && status == 201) {
                 if (!"0".equals(length) || location == null || !IRI.matcher(location).matches()
                         || input.hasRemaining()) throw unknown("response_format");
                 // Content-Length frames the response. Never use this socket again.
-                return location;
+                return new Reply(location, null);
             }
-            if (status < 400) throw unknown("unexpected_status");
+            if (status < 400 && !(mode == Mode.APPEND && status == 200)) throw unknown("unexpected_status");
             String media = only(headers, "content-type");
             if (headers.containsKey("location") || length == null || !length.matches("[0-9]{1,10}")
                     || Long.parseLong(length) > MAX_ERROR || media == null
@@ -249,6 +295,18 @@ final class GraphCreationTransport {
             byte[] error = new byte[Integer.parseInt(length)];
             for (int i = 0; i < error.length; i++) error[i] = (byte) nextByte();
             if (input.hasRemaining()) throw unknown("response_format");
+            if (mode == Mode.APPEND && status == 200) {
+                try {
+                    var node = JSON.readTree(utf8(error));
+                    if (node == null || !node.isObject() || node.size() != 1
+                            || !node.path("inserted").isIntegralNumber()) throw unknown("response_format");
+                    BigInteger count = node.get("inserted").bigIntegerValue();
+                    if (count.signum() < 0 || count.bitLength() > 64) throw unknown("response_format");
+                    return new Reply(null, count);
+                } catch (IOException | RuntimeException invalid) {
+                    throw unknown("response_format");
+                }
+            }
             String code, outcome;
             try {
                 var node = JSON.readTree(utf8(error));
@@ -264,6 +322,14 @@ final class GraphCreationTransport {
             } catch (IOException | RuntimeException invalid) {
                 throw unknown("response_format");
             }
+            if (mode == Mode.APPEND) {
+                if (APPEND_REJECTIONS.contains(status + ":" + code)
+                        && (outcome == null || "not_committed".equals(outcome)))
+                    throw new GraphAppendRejectedException(status, code);
+                if (status == 503 && "append_outcome_unknown".equals(code))
+                    throw unknown("append_outcome_unknown");
+                throw unknown(status >= 500 ? "server_error" : "unconfirmed_rejection");
+            }
             if (REJECTIONS.contains(status + ":" + code) && (outcome == null || "not_committed".equals(outcome))
                     || status == 409 && Set.of("graph_exists", "conflict").contains(code)
                     && "not_committed".equals(outcome)) {
@@ -272,8 +338,8 @@ final class GraphCreationTransport {
             throw unknown(status >= 500 ? "server_error" : "unconfirmed_rejection");
         }
 
-        GraphCreationOutcomeUnknownException unknown(String cause) {
-            return new GraphCreationOutcomeUnknownException(status, cause);
+        ServiceException unknown(String cause) {
+            return mode.unknown(status, cause);
         }
     }
 }

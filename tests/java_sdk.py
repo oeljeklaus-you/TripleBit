@@ -176,6 +176,55 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
         assert json.loads(subprocess.check_output([binary, "dataset-write-receipts", dataset]))["used"] == 3
 
 
+def bound_graph_append(binary, work, classpath, sdk):
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.auth_audit import AuthorizationAudit
+    db=work/"java-bound-append"
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=25)
+    cli("dataset-create",db)
+    cli("dataset-update",db,"-",data=b"CREATE GRAPH <urn:append:a>; CREATE GRAPH <urn:append:b>")
+    tokens={k:secrets.token_urlsafe(32) for k in ("a","b")}
+    cfg=work/"java-append-auth.json"
+    cfg.write_text(json.dumps({"version":5,"tokens":[
+        {"role":"write","principal_id":"append-"+k,"graph_iri":"urn:append:"+k,
+         "sha256":hashlib.sha256(v.encode()).hexdigest()} for k,v in tokens.items()]}))
+    cfg.chmod(0o600)
+    journal=work/"java-append-audit.jsonl";seen=[]
+    with AuthorizationAudit(journal,version=2) as audit, serving(
+            binary,db,True,dataset=True,auth_policy=AuthPolicy.load(cfg),auth_audit=audit,timeout_ms=5000) as url:
+        target=urlsplit(url)
+        class LosingReply(BaseHTTPRequestHandler):
+            def log_message(self,*_): pass
+            def do_POST(self):
+                body=self.rfile.read(int(self.headers["Content-Length"]))
+                seen.append((self.path,body,self.headers.get("Authorization")))
+                conn=HTTPConnection(target.hostname,target.port,timeout=10)
+                try:
+                    conn.request("POST",self.path,body=body,headers={
+                        "Authorization":self.headers["Authorization"],"Content-Type":self.headers["Content-Type"]})
+                    response=conn.getresponse()
+                    assert response.status==200 and json.loads(response.read())=={"inserted":1}
+                finally: conn.close()
+                self.close_connection=True
+        with ThreadingHTTPServer(("127.0.0.1",0),LosingReply) as proxy:
+            thread=Thread(target=proxy.serve_forever,daemon=True);thread.start()
+            try:
+                subprocess.run(["java","-Djdk.httpclient.enableAllMethodRetry=true","-cp",classpath,
+                    str(sdk/"src/test/fixtures/InstalledBoundGraphAppend.java"),url,
+                    f"http://127.0.0.1:{proxy.server_port}"],
+                    env={**os.environ,"TB_SYNTHETIC_APPEND_A":tokens["a"],"TB_SYNTHETIC_APPEND_B":tokens["b"]},
+                    check=True,timeout=90)
+            finally: proxy.shutdown();thread.join(timeout=5)
+        assert seen==[("/v1/append-graph",b'<urn:s> <urn:p> "lost" .\n',"Bearer "+tokens["a"])],seen
+    assert set(cli("dataset-export",db,"nquads").splitlines())=={
+        b'<urn:s> <urn:p> "a" <urn:append:a> .',b'<urn:s> <urn:p> "lost" <urn:append:a> .',
+        b'<urn:s> <urn:p> "b" <urn:append:b> .'}
+    log=journal.read_text()
+    assert all(secret not in log for secret in (*tokens.values(),"urn:append:a","urn:append:b",'"lost"'))
+    print("Packaged Java append preserves credential scope and exact data after a single lost acknowledgment")
+
+
 def fenced_recorded_writes(binary, work, classpath, sdk, policy, tokens):
     """Exercise Java fenced recovery against actual commit, lost acknowledgment and restore."""
     live, old, current, old_restored, current_restored = (
@@ -813,6 +862,7 @@ def run(binary):
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
+        bound_graph_append(binary, work, package_classpath, sdk)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)
