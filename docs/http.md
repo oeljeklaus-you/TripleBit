@@ -334,12 +334,12 @@ open only the default graph for simple SELECT and ASK over a plain triple
 conjunction, without dataset clauses. Filter-free conjunctions can combine
 ordinary triples with inline or trailing `VALUES`; the normal evaluator
 still preserves duplicates and `UNDEF`. Alternatively a conjunction
-without `VALUES` may have up to eight elementary scalar predicates per
+may have up to eight elementary scalar predicates per
 group, expressed as separate FILTERs or a bounded boolean tree of binary
-`&&` and `||` or unary `!`, with every leaf's variable bound by a mandatory triple. For example,
+`&&` and `||` or unary `!`, with every leaf's variables bound by mandatory triples. For example,
 `FILTER(sameTerm(?boundVariable, <iri>))` (either argument order).
 Elementary `=`, `!=`, `<`, `<=`, `>` or `>=` comparisons between
-that variable and a recognized constant RDF term also qualify, including
+two mandatory variables, or a variable and a recognized constant RDF term, also qualify, including
 numeric, string, language-tagged, boolean, IRI, date and date-time values.
 The normal evaluator handles promotion, types and comparison errors.
 These basic nonaggregate SELECT forms also admit ORDER BY with up to 16
@@ -391,8 +391,8 @@ group, as separate FILTERs or bounded boolean trees of binary `&&` and
 `FILTER(sameTerm(?boundVariable, <urn:example>))` (either operand order).
 Each inner GRAPH filter variable must occur in a mandatory local triple;
 outer filter variables may be bound by mandatory triples in any of the
-selected graphs. Elementary scalar comparisons of the same variable-to-
-constant forms as the default-graph slice also qualify. The original
+selected graphs. The same variable-to-variable and variable-to-constant
+scalar comparison forms as the default-graph slice also qualify. The original
 evaluator applies RDF identity or value comparison to the original
 bindings, including boolean error and value comparison semantics.
 Unbound variables, other filters and non-boolean expression trees

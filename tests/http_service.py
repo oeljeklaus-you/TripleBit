@@ -1162,7 +1162,7 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
     fallback=(
         outer.replace("GRAPH <urn:target>","GRAPH ?g"),
         outer.replace("FILTER(?v > 10)","FILTER(?missing > 10)"),
-        outer.replace("FILTER(?v > 10)","FILTER(?v > ?s)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > ?not_bound)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v + 1 > 10)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || ?missing < 99)"),
         outer.replace("FILTER(?v > 10)","FILTER(?v > 10 || EXISTS { GRAPH <urn:noise> { ?a ?b ?c } })"),
@@ -1210,6 +1210,88 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         for q in (cross,mixed,outer,ask,outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")):
             expect_error(lambda:client.query(q),409,"stale_dataset")
     print("Scoped scalar comparisons preserve numeric, date, string and error semantics and version checks")
+
+
+def scoped_bound_comparison_reads(binary, directory, reuse=False):
+    from collections import Counter
+    from triplebit_http import Client, Table
+    db=directory/("bound-comparison-cache" if reuse else "bound-comparison")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=20)
+    def graph(name):
+        before=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <urn:{name}>".encode())
+        payload,=set(db.glob("graph-*.tb"))-before
+        return payload
+    cli("dataset-create",db)
+    default,=db.glob("graph-*.tb")
+    target,second,noise=(graph(g) for g in ("target","second","noise"))
+    orders='<urn:a> <urn:ordered> 10 . <urn:b> <urn:ordered> 20.5 . <urn:c> <urn:ordered> 30 . <urn:d> <urn:ordered> 40 . <urn:e> <urn:ordered> 1 .'
+    delivered='<urn:a> <urn:delivered> 5.0 . <urn:b> <urn:delivered> 20.5 . <urn:c> <urn:delivered> 35 . <urn:d> <urn:delivered> "bad" .'
+    dates='<urn:a> <urn:due> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>; <urn:actual> "2027-01-03"^^<http://www.w3.org/2001/XMLSchema#date> . <urn:b> <urn:due> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>; <urn:actual> "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date> .'
+    cli("dataset-update",db,"-",data=("INSERT DATA { "+orders+delivered+dates+
+        " GRAPH <urn:target> { "+orders+delivered+dates+" } GRAPH <urn:second> { "+delivered+
+        " } GRAPH <urn:noise> { <urn:noise> <urn:ordered> 100 } }").encode())
+    head=(db/"HEAD").read_bytes()
+    body="?s <urn:ordered> ?q . ?s <urn:delivered> ?d"
+    condition="FILTER(?d < ?q)"
+    simple=f"SELECT ?s {{ {body} {condition} }}"
+    named=f"SELECT ?s {{ GRAPH <urn:target> {{ {body} {condition} }} }}"
+    cross=f"SELECT ?s {{ GRAPH <urn:target> {{ ?s <urn:ordered> ?q }} GRAPH <urn:second> {{ ?s <urn:delivered> ?d }} {condition} }}"
+    mixed=f"SELECT ?s {{ ?s <urn:ordered> ?q . GRAPH <urn:second> {{ ?s <urn:delivered> ?d }} {condition} }}"
+    count=cross.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")
+    grouped=cross.replace("SELECT ?s","SELECT ?s (SUM(?q) AS ?n)")+" GROUP BY ?s ORDER BY ?s"
+    vals=simple.replace("{ ","{ VALUES ?s { <urn:a> <urn:a> UNDEF } ",1)
+    date='SELECT ?s { GRAPH <urn:target> { ?s <urn:due> ?due . ?s <urn:actual> ?actual FILTER(?actual > ?due) } }'
+    eight=simple.replace(condition,"FILTER("+" && ".join(["?d < ?q"]*8)+")")
+    eq=simple.replace(condition,"FILTER(?d = ?q)")
+    nine=simple.replace(condition,"FILTER("+" && ".join(["?d < ?q"]*9)+")")
+    fallbacks=(nine,simple.replace(condition,"FILTER(?d < ?missing)"),
+      simple.replace(condition,"FILTER(?d + 1 < ?q)"),
+      simple.replace(condition,"FILTER(?d < ?q && BOUND(?s))"),
+      simple.replace(condition,"VALUES ?other { 10 } FILTER(?d < ?other)"),
+      cross.replace(" } FILTER(?d < ?q)"," FILTER(?d < ?q) }"),
+      simple.replace("?s <urn:delivered> ?d","OPTIONAL { ?s <urn:delivered> ?d }"))
+    queries=(simple,named,cross,mixed,count,grouped,vals,date,eight,eq)
+    def withhold(path):
+        @contextmanager
+        def holder():
+            held=path.with_suffix(".held");path.rename(held)
+            try: yield
+            finally: held.rename(path)
+        return holder()
+    options=dict(dataset=True,dataset_disk_reads=True)
+    with serving(binary,db,False,**options) as url:
+        c=Client(url); expected={q:c.query(q) for q in queries}
+        for q in fallbacks: assert isinstance(c.query(q),Table)
+    one=Table(("s",),(("<urn:a>",),))
+    for q in (simple,named,cross,mixed,date,eight): assert expected[q]==one,(q,expected[q])
+    assert expected[eq]==Table(("s",),(("<urn:b>",),))
+    assert expected[vals]==Table(("s",),(("<urn:a>",),)*3)
+    assert expected[count].rows==(('"1"^^<http://www.w3.org/2001/XMLSchema#integer>',),)
+    options.update(dataset_scope_default_reads=True,dataset_scope_named_reads=True,
+                   dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse)
+    def check(c,q):
+        got,want=c.query(q),expected[q]
+        assert got.columns==want.columns and Counter(got.rows)==Counter(want.rows),(q,got,want)
+    with serving(binary,db,False,**options) as url:
+        c=Client(url)
+        with withhold(noise):
+            for q in queries: check(c,q)
+            for q in fallbacks: expect_error(lambda:c.query(q),500,"engine_error")
+        with withhold(default):
+            for q in (named,cross,date,count,grouped): check(c,q)
+            expect_error(lambda:c.query(simple),500,"engine_error")
+        with withhold(target): expect_error(lambda:c.query(cross),500,"engine_error")
+        with withhold(second): expect_error(lambda:c.query(cross),500,"engine_error")
+    assert (db/"HEAD").read_bytes()==head
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**options) as url:
+        c=Client(url)
+        with withhold(noise): check(c,cross)
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:ordered> 1 } }")
+        for q in queries: expect_error(lambda:c.query(q),409,"stale_dataset")
+    print("Two-bound-variable comparisons preserve exact typed outcomes and graph scope",reuse)
 
 
 def scoped_variable_aggregate_reads(binary, directory, reuse=False):
@@ -8946,6 +9028,8 @@ if __name__ == "__main__":
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp))
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_bound_comparison_reads(args.binary.resolve(), Path(temp))
+        scoped_bound_comparison_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp))
         scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_ordered_disk_reads(args.binary.resolve(), Path(temp))

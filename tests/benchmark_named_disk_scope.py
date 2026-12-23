@@ -278,6 +278,22 @@ FILTER_VALUES_QUERIES = {
 }
 
 
+BOUND_COMPARISON_QUERIES = {
+    "default_short_qty": (
+        "SELECT (COUNT(*) AS ?n) { ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) }",
+        f"?n\n{integer(1)}\n".encode("ascii")),
+    "named_short_qty": (
+        f"SELECT (SUM(?q) AS ?n) {{ GRAPH {TARGET} {{ ?s <urn:ordered> ?q . ?s <urn:delivered> ?d FILTER(?d < ?q) }} }}",
+        f"?n\n{integer(10)}\n".encode("ascii")),
+    "cross_short_qty": (
+        f"SELECT (COUNT(*) AS ?n) {{ GRAPH {TARGET} {{ ?s <urn:ordered> ?q }} GRAPH {SECOND} {{ ?s <urn:delivered> ?d }} FILTER(?d < ?q) }}",
+        f"?n\n{integer(1)}\n".encode("ascii")),
+    "named_late_date": (
+        f"SELECT (COUNT(*) AS ?n) {{ GRAPH {TARGET} {{ ?s <urn:due-date> ?due . ?s <urn:actual-date> ?actual FILTER(?actual > ?due) }} }}",
+        f"?n\n{integer(1)}\n".encode("ascii")),
+}
+
+
 COUNT_QUERIES = {
     "named_join_count": (
         f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH {TARGET} {{ ?s <urn:next> ?x }} "
@@ -290,7 +306,7 @@ COUNT_QUERIES = {
 }
 
 
-def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16, unions=False, comparisons=False, ordered=False, multi_filters=False, filtered_counts=False, variable_aggregates=False, boolean_filters=False, values_aggregates=False, filter_values=False):
+def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=False, values=False, sameterm=False, optional=False, paths=False, noise_size=16, unions=False, comparisons=False, ordered=False, multi_filters=False, filtered_counts=False, variable_aggregates=False, boolean_filters=False, values_aggregates=False, filter_values=False, bound_comparisons=False):
     def cli(*args, data=None):
         subprocess.run([binary, *args], input=data, check=True, capture_output=True, timeout=60)
 
@@ -298,8 +314,8 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     data = (f"GRAPH {TARGET} {{ <urn:start> <urn:p> <urn:point> ."
             " <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> ."
             " <urn:b> <urn:next> <urn:end> . }")
-    queries = FILTER_VALUES_QUERIES if filter_values else VALUES_AGGREGATE_QUERIES if values_aggregates else BOOLEAN_FILTER_QUERIES if boolean_filters else VARIABLE_AGGREGATE_QUERIES if variable_aggregates else FILTERED_COUNT_QUERIES if filtered_counts else MULTI_FILTER_QUERIES if multi_filters else ORDERED_QUERIES if ordered else COMPARISON_QUERIES if comparisons else UNION_QUERIES if unions else PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
-    if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values:
+    queries = BOUND_COMPARISON_QUERIES if bound_comparisons else FILTER_VALUES_QUERIES if filter_values else VALUES_AGGREGATE_QUERIES if values_aggregates else BOOLEAN_FILTER_QUERIES if boolean_filters else VARIABLE_AGGREGATE_QUERIES if variable_aggregates else FILTERED_COUNT_QUERIES if filtered_counts else MULTI_FILTER_QUERIES if multi_filters else ORDERED_QUERIES if ordered else COMPARISON_QUERIES if comparisons else UNION_QUERIES if unions else PATH_QUERIES if paths else OPTIONAL_QUERIES if optional else SAMETERM_QUERIES if sameterm else VALUES_QUERIES if values else COUNT_QUERIES if counts else JOIN_QUERIES if joins else QUERIES
+    if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values or bound_comparisons:
         data += (" <urn:root> <urn:root-edge> <urn:start> . "
                  f"GRAPH {SECOND} {{ <urn:a> <urn:q> <urn:end> . <urn:b> <urn:q> <urn:end> . }}")
     if counts:
@@ -307,12 +323,17 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
     if optional:
         items = "<urn:opt-a> <urn:opt-item> <urn:o>; <urn:opt-value> <urn:value> . <urn:opt-b> <urn:opt-item> <urn:o> ."
         data += f" {items} GRAPH {TARGET} {{ {items} }} GRAPH {SECOND} {{ <urn:opt-a> <urn:opt-value> <urn:other> . }}"
-    if comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values:
+    if comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values or bound_comparisons:
         values = ('<urn:cmp-a> <urn:qty> 10; <urn:due> "2026-12-31"^^<http://www.w3.org/2001/XMLSchema#date> . '
                   '<urn:cmp-b> <urn:qty> 20.5; <urn:due> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date> . '
                   '<urn:cmp-c> <urn:qty> 30; <urn:due> "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date> . '
                   '<urn:cmp-d> <urn:qty> "40" .')
         data += f" {values} GRAPH {TARGET} {{ {values} }} GRAPH {SECOND} {{ <urn:cmp-b> <urn:label> <urn:one>, <urn:two> . <urn:cmp-c> <urn:label> <urn:two> . }}"
+    if bound_comparisons:
+        orders = "<urn:cmp-a> <urn:ordered> 10 . <urn:cmp-b> <urn:ordered> 20.5 . <urn:cmp-c> <urn:ordered> 30 . <urn:cmp-d> <urn:ordered> 40 ."
+        delivered = '<urn:cmp-a> <urn:delivered> 5.0 . <urn:cmp-b> <urn:delivered> 20.5 . <urn:cmp-c> <urn:delivered> 35 . <urn:cmp-d> <urn:delivered> "bad" .'
+        dates = '<urn:cmp-a> <urn:due-date> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>; <urn:actual-date> "2027-01-03"^^<http://www.w3.org/2001/XMLSchema#date> . <urn:cmp-b> <urn:due-date> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date>; <urn:actual-date> "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date> .'
+        data += f" {orders} {delivered} {dates} GRAPH {TARGET} {{ {orders} {delivered} {dates} }} GRAPH {SECOND} {{ {delivered} }}"
     if unions:
         data += " <urn:start> <urn:p> <urn:point>; <urn:next> <urn:a> . "
     if paths:
@@ -347,7 +368,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
         for mode in modes:
             url = urlsplit(stack.enter_context(serving(binary, db, False, dataset=True,
                                 dataset_disk_reads=True, workers=1, dataset_scope_named_reads=mode == "scoped",
-                                dataset_scope_default_reads=(optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values) and mode == "scoped")))
+                                dataset_scope_default_reads=(optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values or bound_comparisons) and mode == "scoped")))
             conn = HTTPConnection(url.hostname, url.port, timeout=20)
             stack.callback(conn.close)
             connections[mode] = conn
@@ -363,7 +384,7 @@ def measure(binary, db, unrelated, iterations, reverse, joins=False, counts=Fals
         ordered = sorted(values)
         return {f"p{p}_ms": round(ordered[math.ceil(len(ordered) * p / 100) - 1] / 1e6, 3)
                 for p in (50, 95)}
-    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values else 1), "unrelated_triples": unrelated * noise_size,
+    return {"named_graphs": unrelated + (2 if joins or counts or values or sameterm or optional or paths or unions or comparisons or ordered or multi_filters or filtered_counts or variable_aggregates or boolean_filters or values_aggregates or filter_values or bound_comparisons else 1), "unrelated_triples": unrelated * noise_size,
             "samples_per_shape_and_mode": iterations, "first_mode": modes[0],
             "head_sha256": hashlib.sha256(head).hexdigest(),
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -394,10 +415,11 @@ if __name__ == "__main__":
     profile.add_argument("--boolean-filters", action="store_true", help="measure bounded OR and NOT over scalar comparisons")
     profile.add_argument("--values-aggregates", action="store_true", help="measure filter-free variable aggregates with VALUES")
     profile.add_argument("--filter-values", action="store_true", help="measure bounded scalar filters combined with VALUES and variable aggregates")
+    profile.add_argument("--bound-comparisons", action="store_true", help="measure mandatory variable-to-variable comparisons for quantities and dates")
     a = p.parse_args()
     if not (0 <= a.unrelated <= 512 and 100 <= a.iterations <= 1000 and
             1 <= a.noise_size <= 1024 and a.unrelated * a.noise_size <= 131072):
         p.error("use 0..512 unrelated graphs, 1..1024 triples per graph (at most 131072 total), and 100..1000 samples")
     with TemporaryDirectory(prefix="triplebit-named-disk-scope-") as d:
-        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size, a.unions, a.comparisons, a.ordered, a.multi_filters, a.filtered_counts, a.variable_aggregates, a.boolean_filters, a.values_aggregates, a.filter_values),
+        print(json.dumps(measure(a.binary.resolve(), Path(d) / "dataset", a.unrelated, a.iterations, a.reverse, a.joins, a.counts, a.values, a.sameterm, a.optional, a.paths, a.noise_size, a.unions, a.comparisons, a.ordered, a.multi_filters, a.filtered_counts, a.variable_aggregates, a.boolean_filters, a.values_aggregates, a.filter_values, a.bound_comparisons),
                          sort_keys=True))

@@ -2321,10 +2321,10 @@ bool can_scope_variable_aggregate_modifiers(const triplebit::Query& query) {
     return true;
 }
 
-// An elementary RDF comparison between a mandatory bound variable and
-// one recognized constant cannot access other graphs. Keep the evaluator
-// responsible for value equality, type errors, ordering and promotion.
-std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Query::Expression& filter) {
+// An elementary RDF comparison between mandatory bound variables, or a
+// mandatory variable and one recognized constant, cannot access other graphs.
+// Keep the original evaluator responsible for equality, errors and promotion.
+std::optional<std::array<std::string_view, 2>> scoped_scalar_filter_variables(const triplebit::Query::Expression& filter) {
     using Query = triplebit::Query;
     using Op = Query::Expression::Op;
     using RdfKind = triplebit::detail::RdfKind;
@@ -2335,7 +2335,15 @@ std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Q
         return {};
     const auto& first = filter.args[0].term;
     const auto& second = filter.args[1].term;
-    if (first.variable == second.variable) return {};
+    if (!first.variable && !second.variable) return {};
+    if (first.variable && second.variable) {
+        switch (filter.op) {
+            case Op::Equal: case Op::NotEqual: case Op::Less: case Op::LessEqual:
+            case Op::Greater: case Op::GreaterEqual:
+                return std::array<std::string_view, 2>{first.text, second.text};
+            default: return {};
+        }
+    }
     const auto& variable = first.variable ? first.text : second.text;
     const auto& constant = first.variable ? second.text : first.text;
     switch (filter.op) {
@@ -2354,7 +2362,7 @@ std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Q
             break;
         default: return {};
     }
-    return std::string_view(variable);
+    return std::array<std::string_view, 2>{variable, {}};
 }
 
 // A bounded boolean tree of already supported scalar predicates is still
@@ -2362,21 +2370,22 @@ std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Q
 // treating an outer binding as proof that an inner GRAPH filter is safe.
 struct ScopedFilterVariables {
     static constexpr std::size_t limit = 8;
-    std::array<std::string_view, limit> variables{};
-    std::array<bool, limit> bound{};
-    std::size_t size = 0;
+    std::array<std::string_view, limit * 2> variables{};
+    std::array<bool, limit * 2> bound{};
+    std::size_t size = 0, leaves = 0;
 
     bool add(const triplebit::Query::Expression& expression, std::size_t depth = 0) {
         using Op = triplebit::Query::Expression::Op;
-        if (size == limit || depth >= limit || expression.pattern) return false;
+        if (leaves == limit || depth >= limit || expression.pattern) return false;
         if (expression.op == Op::And || expression.op == Op::Or)
             return expression.args.size() == 2 &&
                    add(expression.args[0], depth + 1) && add(expression.args[1], depth + 1);
         if (expression.op == Op::Not)
             return expression.args.size() == 1 && add(expression.args[0], depth + 1);
-        const auto variable = scoped_scalar_filter_variable(expression);
-        if (!variable) return false;
-        variables[size++] = *variable;
+        const auto pair = scoped_scalar_filter_variables(expression);
+        if (!pair) return false;
+        ++leaves;
+        for (auto variable : *pair) if (!variable.empty()) variables[size++] = variable;
         return true;
     }
 
