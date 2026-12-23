@@ -828,6 +828,27 @@ bin/triplebit dataset-verify data/managed --expect-version "$version" --timeout-
 bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --expect-version "$version" --timeout-ms 30000
 ```
 
+Full verification loads one graph at a time, including its dictionary and
+indexes, and may use substantially more memory than its encoded file size.
+On Linux, a separate optional trailing `--address-space-mib N` limits the
+**whole CLI process's virtual address space** with `RLIMIT_AS`, not its RSS
+or query workspace. It never raises an inherited limit. It can be combined
+with a version pin and `--timeout-ms`, in either resource-option order:
+
+```sh
+bin/triplebit dataset-verify data/managed --expect-version "$version" --address-space-mib 512 --timeout-ms 30000
+bin/triplebit dataset-verify data/managed --graph '<urn:orders>' --address-space-mib 512
+```
+
+The limit includes the executable, libraries, stacks and allocations; it does
+not estimate how much memory a graph needs. Too small a limit can cause an
+allocation or thread-creation failure, with no success receipt. Retry with
+a reviewed higher cap or verify an individual graph. A cap does not make a
+partial check successful or replace storage/device integrity tests. Other
+platforms explicitly refuse this option rather than silently ignoring it.
+No limit is added by default, and the HTTP readiness route remains a metadata
+probe, not a full graph verification.
+
 To refresh the query planner's estimates for a graph after changing its data,
 without opening other graphs, run:
 

@@ -10,6 +10,7 @@
 #include <iomanip>
 
 #include <charconv>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
@@ -17,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -61,8 +63,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-write-receipt-preflight <dataset-dir> --expect-version <token>\n"
         << "  triplebit dataset-write-receipt-policy <dataset-dir> [--require-fenced --expect-version <token>]\n"
         << "  triplebit dataset-write-receipt <dataset-dir> <request-id>\n"
-        << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>] [--timeout-ms N]\n"
-        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>] [--timeout-ms N]\n"
+        << "  triplebit dataset-verify <dataset-dir> [--with-version|--expect-version <token>] [--timeout-ms N] [--address-space-mib N (Linux)]\n"
+        << "  triplebit dataset-verify <dataset-dir> --graph DEFAULT|'<iri>' [--expect-version <token>] [--timeout-ms N] [--address-space-mib N (Linux)]\n"
         << "  triplebit dataset-validate <dataset-dir> DEFAULT|'<data-iri>' '<shapes-iri>'"
            " [--with-version | --expect-version <token>] [--graph-memory-mib <N>] [--timeout-ms N]\n"
         << "  triplebit dataset-export <dataset-dir> <turtle|nquads|trig> [--graph DEFAULT|<absolute-IRI> (turtle only)] [--expect-version <token>] [--graph-memory-mib <N>] [--output <file>] [--sequential-graphs [--timeout-ms <N>]]\n"
@@ -1163,6 +1165,39 @@ std::chrono::milliseconds copy_timeout(const char* value) {
     using namespace std::chrono;
     constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
     return milliseconds(number_option(value, maximum, "expected a positive --timeout-ms value"));
+}
+
+// Full verification is eager for each graph. Protect an explicitly bounded
+// Linux CLI process rather than pretending that query workspace bounds apply
+// to its dictionary, indexes, replay or receipt pages. Never raise an inherited
+// soft or hard limit, and do not offer an unenforced limit on other platforms.
+void limit_verification_address_space(std::size_t mib) {
+#if defined(__linux__) && defined(RLIMIT_AS)
+    constexpr std::size_t bytes_per_mib = 1024 * 1024;
+    if (mib > std::numeric_limits<rlim_t>::max() / bytes_per_mib)
+        throw std::invalid_argument("verification address-space limit is too large");
+    const auto requested = static_cast<rlim_t>(mib) * bytes_per_mib;
+    struct rlimit limits {};
+    if (::getrlimit(RLIMIT_AS, &limits) != 0)
+        throw std::system_error(errno, std::generic_category(), "read verification address-space limit");
+    if (limits.rlim_cur == RLIM_INFINITY || requested < limits.rlim_cur) {
+        limits.rlim_cur = requested;
+        if (::setrlimit(RLIMIT_AS, &limits) != 0)
+            throw std::system_error(errno, std::generic_category(), "set verification address-space limit");
+    }
+    // RLIMIT_AS does not shrink mappings already loaded by the dynamic
+    // linker. Reject an impossible bound before reading catalog or RDF.
+    const long page_size = ::sysconf(_SC_PAGESIZE);
+    std::uint64_t mapped_pages = 0;
+    std::ifstream statm("/proc/self/statm");
+    if (page_size <= 0 || !(statm >> mapped_pages))
+        throw std::runtime_error("cannot check current verification address space");
+    if (mapped_pages > limits.rlim_cur / static_cast<rlim_t>(page_size))
+        throw std::runtime_error("verification address-space limit is below current process mappings");
+#else
+    (void)mib;
+    throw std::invalid_argument("--address-space-mib is supported only on Linux");
+#endif
 }
 
 triplebit::DatasetStore::DatasetCopyObserver copy_progress(bool enabled, const char* operation) {
@@ -2871,13 +2906,30 @@ int main(int argc, char** argv) {
             std::cout << '\n';
         } else if (command == "dataset-verify" && argc >= 3) {
             std::chrono::milliseconds timeout{};
+            std::size_t address_mib = 0;
             int limit = argc;
-            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
-                timeout = copy_timeout(argv[argc - 1]);
+            // The two optional resource flags may follow the scope in either
+            // order. Remove suffix pairs only; existing scope parsing remains
+            // strict, and repeated or incomplete flags are rejected.
+            while (limit >= 5) {
+                const std::string_view flag(argv[limit - 2]);
+                if (flag == "--timeout-ms" && !timeout.count()) {
+                    timeout = copy_timeout(argv[limit - 1]);
+                } else if (flag == "--address-space-mib" && !address_mib) {
+                    address_mib = number_option(argv[limit - 1],
+                        std::numeric_limits<std::size_t>::max() / (1024 * 1024),
+                        "expected a positive --address-space-mib value");
+                } else break;
                 limit -= 2;
             }
             const auto verify = [&](auto action) {
-                with_deadline(timeout, action, "dataset verification timed out");
+                try {
+                    if (address_mib) limit_verification_address_space(address_mib);
+                    with_deadline(timeout, action, "dataset verification timed out");
+                } catch (const std::bad_alloc&) {
+                    if (!address_mib) throw;
+                    throw std::runtime_error("dataset verification allocation failed under address-space limit");
+                }
             };
             if (limit == 3) {
                 triplebit::DatasetStore::VerificationResult receipt{};

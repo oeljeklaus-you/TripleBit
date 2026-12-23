@@ -559,6 +559,96 @@ def verify_one_graph(binary, root):
     print("Whole-dataset verification receipts are versioned, read-only and absent on stale or damaged input")
 
 
+
+def verify_address_space(binary, root):
+    """The opt-in Linux process limit must reject large verification safely."""
+    def call(*args, sparql=None, check=True, **options):
+        return subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
+                              text=True, capture_output=True, timeout=60, check=check, **options)
+
+    call("dataset-create")
+    small = call("dataset-verify", "--with-version").stdout
+    if not sys.platform.startswith("linux"):
+        refused = call("dataset-verify", "--address-space-mib", "256", check=False)
+        assert refused.returncode == 1 and not refused.stdout and "supported only on Linux" in refused.stderr
+        assert call("dataset-verify", "--with-version").stdout == small
+        return
+
+    # The selected graph contains enough unique terms that eager verification
+    # cannot complete inside 40 MiB, but the clean default graph still can.
+    graph = "<urn:verify:large>"
+    data = f"CREATE GRAPH {graph}; INSERT DATA {{ GRAPH {graph} {{ " + "".join(
+        f"<urn:verify:s:{i}> <urn:verify:p> <urn:verify:o:{i}> .\n" for i in range(65536)
+    ) + "} }"
+    call("dataset-update", "-", sparql=data)
+    call("dataset-checkpoint", "--memory-mib", "64")
+    call("dataset-update", "-", sparql=f"INSERT DATA {{ GRAPH {graph} {{ <urn:wal> <urn:p> <urn:o> }} }}")
+    current = json.loads(call("dataset-verify", "--with-version").stdout)
+    version = current["version"]
+    scoped = json.loads(call("dataset-verify", "--graph", graph, "--expect-version", version).stdout)
+    def snapshot():
+        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+    original = snapshot()
+
+    # The unmodified whole and scoped verification success receipts match.
+    for order in (("--address-space-mib", "256", "--timeout-ms", "10000"),
+                  ("--timeout-ms", "10000", "--address-space-mib", "256")):
+        assert json.loads(call("dataset-verify", "--expect-version", version, *order).stdout) == current
+        assert json.loads(call("dataset-verify", "--graph", graph, "--expect-version", version, *order).stdout) == scoped
+    for scope in (("--with-version",), ("--graph", graph, "--expect-version", version)):
+        failure = call("dataset-verify", *scope, "--address-space-mib", "40", check=False)
+        assert failure.returncode == 1 and not failure.stdout and "allocation failed under address-space limit" in failure.stderr, failure
+    default = json.loads(call("dataset-verify", "--graph", "DEFAULT", "--address-space-mib", "40").stdout)
+    assert default["graph"] is None and default["version"] == version
+    assert snapshot() == original
+
+    # The option is a maximum, not an instruction to raise a supervisor's
+    # existing tighter soft limit.
+    import resource
+    def lower_limit():
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        requested = 40 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (requested if soft == resource.RLIM_INFINITY else min(soft, requested), hard))
+    inherited = call("dataset-verify", "--with-version", "--address-space-mib", "256", check=False,
+                     preexec_fn=lower_limit)
+    assert inherited.returncode == 1 and not inherited.stdout and "allocation failed under address-space limit" in inherited.stderr, inherited
+    for invalid in (("--address-space-mib",), ("--address-space-mib", "0"),
+                    ("--address-space-mib", "-1"), ("--address-space-mib", "18446744073709551615"),
+                    ("--address-space-mib", "128", "--address-space-mib", "256"),
+                    ("--timeout-ms", "100", "--address-space-mib", "256", "--timeout-ms", "100")):
+        rejected = call("dataset-verify", *invalid, check=False)
+        assert rejected.returncode == 1 and not rejected.stdout, rejected
+    impossible = call("dataset-verify", "--graph", "DEFAULT", "--address-space-mib", "1", check=False)
+    assert impossible.returncode == 1 and not impossible.stdout, impossible
+    stale = call("dataset-verify", "--expect-version", "0-0", "--address-space-mib", "256", check=False)
+    assert stale.returncode == 4 and not stale.stdout
+    # Full verification still checks the index and WAL; a cap never turns the
+    # command into metadata readiness or a partial successful scan.
+    wal, = root.glob("*.txn")
+    old = wal.read_bytes()
+    wal.write_bytes(old[:-1] + bytes([old[-1] ^ 1]))
+    try:
+        bad = call("dataset-verify", "--graph", graph, "--address-space-mib", "256", check=False)
+        assert bad.returncode == 1 and not bad.stdout, bad
+        bad = call("dataset-verify", "--with-version", "--address-space-mib", "256", check=False)
+        assert bad.returncode == 1 and not bad.stdout, bad
+    finally:
+        wal.write_bytes(old)
+    base = max(root.glob("graph-*.tb"), key=lambda p: p.stat().st_size)
+    base_bytes = original[base.name]
+    base.write_bytes(base_bytes[:-8])
+    try:
+        rejected = call("dataset-verify", "--graph", graph, "--address-space-mib", "256", check=False)
+        assert rejected.returncode == 1 and not rejected.stdout, rejected
+        rejected = call("dataset-verify", "--with-version", "--address-space-mib", "256", check=False)
+        assert rejected.returncode == 1 and not rejected.stdout, rejected
+    finally:
+        base.write_bytes(base_bytes)
+    assert snapshot() == original
+    assert json.loads(call("dataset-verify", "--with-version", "--address-space-mib", "256").stdout) == current
+    print("Full Linux verification enforces an opt-in process address-space maximum, preserves receipts and refuses oversized input without writes")
+
+
 def analyze_one_graph(binary, root):
     def call(*args, sparql=None, code=0):
         result = subprocess.run([binary, args[0], root, *args[1:]], input=sparql,
@@ -4870,6 +4960,7 @@ if __name__ == "__main__":
         append_ground_graph(binary, Path(temp) / "ground-append")
         versioned_dataset_info(binary, Path(temp) / "versioned-dataset-info")
         verify_one_graph(binary, Path(temp) / "verify")
+        verify_address_space(binary, Path(temp) / "verify-address-space")
         analyze_one_graph(binary, Path(temp) / "analyze")
         shacl_relationship_targets(binary, Path(temp) / "relationships")
         shacl_node_kinds(binary, Path(temp) / "node-kinds")
