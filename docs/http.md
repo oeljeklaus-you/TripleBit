@@ -639,7 +639,7 @@ retrying. Repeating the same ground batch is a set insertion, provided the
 administrator has not replaced, redirected, or modified the target since the
 request. This is not shared-service authorization or a retry guarantee
 across graph changes. The general Python and Java SDK update calls do not
-use this route. The Python and Java SDK sources now offer dedicated methods with
+use this route. The Python, Java and Node.js SDK sources offer dedicated methods with
 the credential-selected graph (no graph parameter):
 
 ```python
@@ -661,8 +661,10 @@ unverified, malformed, lost or explicitly unknown acknowledgments raise
 request, expose arbitrary response text, or provide read access to the
 write-only credential. For Java, use `TripleBitClient.appendBoundGraph(rdf)`
 with the dedicated credential; the insertion count is a `BigInteger`, and
-unknown acknowledgments raise `GraphAppendOutcomeUnknownException`. The local server still validates ground RDF and
-chooses the graph.
+unknown acknowledgments raise `GraphAppendOutcomeUnknownException`. For Node.js,
+use `new TripleBitBoundGraphWriter({token: appendToken}).appendBoundGraph(rdf)`;
+the insertion count is a `bigint` and unknown acknowledgments raise
+`GraphAppendOutcomeUnknown`. The local server still validates ground RDF and chooses the graph.
 
 ### Optional authorization decision audit
 

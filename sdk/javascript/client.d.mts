@@ -338,6 +338,28 @@ export class TripleBitGraphWriter {
   createGraph(rdf: string | Uint8Array, options?: GraphCreationOptions): Promise<string>;
 }
 
+/** Dedicated fixed-graph write credential; no remote host or graph selector. */
+export interface BoundGraphWriterOptions extends LocalConnection {
+  token: string;
+}
+export class GraphAppendOutcomeUnknown extends TripleBitWriteError {
+  constructor(status?: number | null, causeCode?: string);
+  name: 'GraphAppendOutcomeUnknown';
+  code: 'graph_append_outcome_unknown';
+  writeOutcome: 'unknown';
+  causeCode: string;
+}
+export class GraphAppendRejected extends TripleBitWriteError {
+  constructor(code: string, status: number);
+  writeOutcome: 'not_committed';
+}
+/** Single attempt; the server chooses the graph using the dedicated token. */
+export class TripleBitBoundGraphWriter {
+  #private;
+  constructor(options: BoundGraphWriterOptions);
+  appendBoundGraph(rdf: string | Uint8Array): Promise<bigint>;
+}
+
 export interface RecordedWriteOptions {
   requestId: string;
 }

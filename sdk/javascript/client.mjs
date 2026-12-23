@@ -1125,6 +1125,13 @@ export class TripleBitGraphReader {
 // Graph creation is an explicitly separate, non-idempotent write API. The
 // reader classes above retain exactly their read-only method sets.
 const GRAPH_CREATE_LIMIT = 1024 * 1024;
+const GRAPH_APPEND_LIMIT = 64 * 1024;
+const GRAPH_APPEND_REJECTIONS = new Set([
+  '400:invalid_ground_batch', '400:encoding', '400:truncated',
+  '401:unauthenticated', '403:forbidden', '403:host', '403:origin',
+  '404:not_found', '411:length_required', '413:request_too_large',
+  '415:content_type', '503:busy', '503:audit_unavailable', '504:timeout',
+]);
 const GRAPH_CREATE_MEDIA = new Set([NTRIPLES, 'text/turtle', 'application/rdf+xml', 'application/ld+json']);
 const GENERATED_GRAPH_IRI = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const GRAPH_CREATE_REJECTIONS = new Set([
@@ -1153,6 +1160,34 @@ export class GraphCreationOutcomeUnknown extends TripleBitWriteError {
     this.name = 'GraphCreationOutcomeUnknown';
     this.causeCode = causeCode;
   }
+}
+
+export class GraphAppendOutcomeUnknown extends TripleBitWriteError {
+  constructor(status = null, causeCode = 'transport_error') {
+    super('graph_append_outcome_unknown',
+      'Graph append result unknown; inspect the bound graph, do not automatically resubmit',
+      status, 'unknown');
+    this.name = 'GraphAppendOutcomeUnknown';
+    this.causeCode = causeCode;
+  }
+}
+
+export class GraphAppendRejected extends TripleBitWriteError {
+  constructor(code, status) {
+    super(code, 'Graph append rejected by the service', status);
+    this.name = 'GraphAppendRejected';
+  }
+}
+
+// Do not parse the count as a JS Number: uint64 values can lose precision.
+// A single member only, with exact JSON integer syntax and no duplicate keys.
+function decodeAppendCount(bytes) {
+  const input = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+  const match = /^[ \t\r\n]*\{[ \t\r\n]*("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9A-Fa-f]{4}))*")[ \t\r\n]*:[ \t\r\n]*(0|[1-9][0-9]{0,19})[ \t\r\n]*\}[ \t\r\n]*(?![\s\S])/u.exec(input);
+  if (!match || JSON.parse(match[1]) !== 'inserted') throw new Error('invalid insertion count');
+  const count = BigInt(match[2]);
+  if (count > 18446744073709551615n) throw new Error('invalid insertion count');
+  return count;
 }
 
 // The v1 problem envelope is a small flat JSON object of string fields
@@ -1208,7 +1243,7 @@ function decodeCreationProblem(bytes) {
   return fields;
 }
 
-function requestGraphCreation({port, timeoutMs}, token, contentType, body) {
+function requestGraphCreation({port, timeoutMs}, token, contentType, body, append = false) {
   return new Promise((resolve, reject) => {
     // No inherited agent, process proxy, redirect handler or retry.
     const agent = new Agent({keepAlive: false, proxyEnv: {}});
@@ -1222,12 +1257,13 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body) {
       if (error) reject(error);
       else resolve(result);
     };
-    const unknown = cause => new GraphCreationOutcomeUnknown(status, cause);
+    const unknown = cause => append ? new GraphAppendOutcomeUnknown(status, cause) :
+      new GraphCreationOutcomeUnknown(status, cause);
     const connectionError = () => unknown(signal.aborted ? 'timeout' : 'transport_error');
     const headers = {'Content-Type': contentType, 'Content-Length': body.length, 'Connection': 'close'};
     if (token !== undefined) headers.Authorization = 'Bearer ' + token;
 
-    const req = request({hostname: '127.0.0.1', port, path: '/v1/data', method: 'POST',
+    const req = request({hostname: '127.0.0.1', port, path: append ? '/v1/append-graph' : '/v1/data', method: 'POST',
       agent, signal, headers}, res => {
       status = res.statusCode ?? null;
       const fields = res.headersDistinct;
@@ -1241,10 +1277,10 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body) {
       const length = one('content-length');
       const location = one('location');
       let expected;
-      if (status === 201) {
+      if (!append && status === 201) {
         if (length !== '0' || location?.length !== 45 || !GENERATED_GRAPH_IRI.test(location)) return refuse('response_format');
         expected = 0;
-      } else if (status < 400) {
+      } else if (status < 400 && !(append && status === 200)) {
         return refuse('unexpected_status');
       } else {
         const media = one('content-type');
@@ -1265,12 +1301,24 @@ function requestGraphCreation({port, timeoutMs}, token, contentType, body) {
       res.on('end', () => {
         if (settled) return;
         if (!res.complete || received !== expected) return refuse('response_format');
-        if (status === 201) return finish(null, location);
+        if (!append && status === 201) return finish(null, location);
+        if (append && status === 200) {
+          try { return finish(null, decodeAppendCount(Buffer.concat(parts))); }
+          catch { return refuse('response_format'); }
+        }
         let problem;
         try {
           problem = decodeCreationProblem(Buffer.concat(parts));
         } catch {
           return refuse('response_format');
+        }
+        if (append) {
+          if (GRAPH_APPEND_REJECTIONS.has(status + ':' + problem.code)
+              && (problem.write_outcome == null || problem.write_outcome === 'not_committed')) {
+            return finish(new GraphAppendRejected(problem.code, status));
+          }
+          if (status === 503 && problem.code === 'append_outcome_unknown') return refuse('append_outcome_unknown');
+          return refuse(status >= 500 ? 'server_error' : 'unconfirmed_rejection');
         }
         if ((GRAPH_CREATE_REJECTIONS.has(status + ':' + problem.code)
               && (problem.write_outcome == null || problem.write_outcome === 'not_committed'))
@@ -1333,6 +1381,44 @@ export class TripleBitGraphWriter {
       throw new TypeError('Expected an RDF string or Uint8Array');
     }
     return requestGraphCreation(this.#address, this.#token, contentType, body);
+  }
+}
+
+// Separate append-only writer: no caller-selected graph or broader operations.
+export class TripleBitBoundGraphWriter {
+  #address;
+  #token;
+
+  constructor(options) {
+    if (!isRecord(options) || Reflect.ownKeys(options).some(key => !['port', 'timeoutMs', 'token'].includes(key))) {
+      throw new TypeError('Expected local bound graph writer options');
+    }
+    const {port = 7878, timeoutMs = 10000, token} = options;
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
+      throw new TypeError('Expected a 43-character base64url append token');
+    }
+    this.#token = token;
+  }
+
+  async appendBoundGraph(rdf) {
+    if (arguments.length !== 1) throw new TypeError('Expected only the RDF document');
+    let body;
+    if (typeof rdf === 'string') {
+      if (rdf.length > GRAPH_APPEND_LIMIT || Buffer.byteLength(rdf, 'utf8') > GRAPH_APPEND_LIMIT) {
+        throw new RangeError('Graph append document exceeds 64 KiB');
+      }
+      if (!rdf.isWellFormed()) throw new TypeError('Expected valid UTF-8 RDF');
+      body = Buffer.from(rdf, 'utf8');
+    } else if (rdf instanceof Uint8Array) {
+      if (rdf.byteLength > GRAPH_APPEND_LIMIT) throw new RangeError('Graph append document exceeds 64 KiB');
+      body = Buffer.from(rdf);
+      try { new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(body); }
+      catch { throw new TypeError('Expected valid UTF-8 RDF'); }
+    } else {
+      throw new TypeError('Expected an RDF string or Uint8Array');
+    }
+    return requestGraphCreation(this.#address, this.#token, NTRIPLES, body, true);
   }
 }
 

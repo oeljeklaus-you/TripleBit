@@ -271,3 +271,28 @@ if (verified.scope==='dataset') { const exactCount:bigint=verified.graphs; void 
 else { const name:string|null=verified.graph; void name; }
 // @ts-expect-error exact version required
 await operator.verifyDataset({graph:'DEFAULT'});
+
+
+import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown, GraphAppendRejected} from '../sdk/javascript/client.mjs';
+const appender = new TripleBitBoundGraphWriter({port: 7878, token: 'compile-only'});
+const inserted: bigint = await appender.appendBoundGraph(new Uint8Array());
+void inserted;
+try {
+  await appender.appendBoundGraph('');
+} catch (err: unknown) {
+  if (err instanceof GraphAppendOutcomeUnknown) {
+    const outcome: 'unknown' = err.writeOutcome;
+    void outcome;
+  } else if (err instanceof GraphAppendRejected) {
+    const rejected: 'not_committed' = err.writeOutcome;
+    void rejected;
+  }
+}
+// @ts-expect-error A dedicated token is required.
+new TripleBitBoundGraphWriter({port: 7878});
+// @ts-expect-error No graph selector.
+await appender.appendBoundGraph('', {graph: 'urn:other'});
+// @ts-expect-error No arbitrary writes.
+await appender.createGraph('');
+// @ts-expect-error Read-only reader cannot append.
+await graphReader.appendBoundGraph('');

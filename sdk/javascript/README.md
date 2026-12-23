@@ -78,6 +78,32 @@ rejection. The cause code is diagnostic, not a receipt. Neither the peer's
 error message nor its response headers are exposed. There is no idempotency key.
 The SDK remains a source preview, not an npm release.
 
+## Append to a credential-selected graph
+
+Use a dedicated version-5 fixed-graph write token; the server chooses its graph.
+This separate writer exposes neither generic updates nor reads.
+
+```js
+import {TripleBitBoundGraphWriter, GraphAppendOutcomeUnknown} from './sdk/javascript/client.mjs';
+const appender = new TripleBitBoundGraphWriter({port: 7878, token: appendToken});
+try {
+  const inserted = await appender.appendBoundGraph('<urn:s> <urn:p> "ready" .');
+  console.log(inserted); // bigint; duplicate statements insert zero
+} catch (error) {
+  if (error instanceof GraphAppendOutcomeUnknown) {
+    // Verify the bound graph with an operator before any manual retry.
+  }
+  throw error;
+}
+```
+
+Accepts a UTF-8 string or byte array of at most 64 KiB, containing ground
+N-Triples. It sends one POST to `/v1/append-graph` without redirects, proxies
+or retry. The insertion count is an exact unsigned 64-bit `bigint`, and
+verified pre-commit rejections raise `GraphAppendRejected`; a lost or
+malformed acknowledgment raises `GraphAppendOutcomeUnknown`. Neither error
+exposes the peer's response message or the credential.
+
 ## Use from a TypeScript ESM project
 
 Keep both `client.mjs` and `client.d.mts` together, and import `client.mjs`
