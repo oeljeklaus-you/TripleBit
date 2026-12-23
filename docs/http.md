@@ -336,6 +336,10 @@ A filter-free conjunction of ordinary triples also admits SELECT with
 COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
 grouping, projections and sort keys; no VALUES in this aggregate slice.
 The original aggregation and slicing semantics remain in the evaluator.
+A separate filter-free SELECT/ASK slice allows one flat OPTIONAL branch
+of ordinary default-graph triples alongside mandatory ordinary triples.
+It does not combine OPTIONAL with VALUES, aggregates, nested groups or
+expressions; the original left join preserves multiplicity and unbound cells.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
 property paths, other ORDER BY and aggregate shapes, explicit protocol selectors
@@ -365,6 +369,16 @@ order), including a variable bound by a mandatory triple in one of the
 selected graphs. The original evaluator still applies RDF identity to
 the original bindings. Unbound variables, other filters, nested
 expressions and COUNT with filters retain the existing path.
+A separate filter-free SELECT/ASK slice admits at most one outer flat
+OPTIONAL branch of ordinary default triples and/or constant GRAPH clauses
+containing only ordinary triples. A mandatory constant GRAPH clause may
+itself contain one flat OPTIONAL of ordinary local triples. At least one
+mandatory triple or constant GRAPH clause is required, and each GRAPH
+group must have a mandatory triple. All graphs referenced on the optional
+side are selected too; a missing registered payload remains an error, not
+an unbound solution. No VALUES, filters, aggregates, nested OPTIONALs
+or graph variables enter this slice. The original left-join evaluator
+produces the same bags and unbound cells.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes

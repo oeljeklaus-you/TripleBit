@@ -2126,6 +2126,83 @@ struct ProtocolDataset {
     }
 };
 
+struct NamedReadScope {
+    bool include_default = false;
+    std::vector<std::string_view> named;
+};
+
+// Admit flat OPTIONAL branches only. The ordinary evaluator still computes
+// every left join, unbound cell and duplicate. Collect all constant graph
+// names, including the optional side, before opening a pinned catalog.
+std::optional<NamedReadScope> scoped_optional_read(const triplebit::Query& query) {
+    using Query = triplebit::Query;
+    using Kind = Query::Step::Kind;
+    if ((query.form != Query::Form::Select && query.form != Query::Form::Ask) ||
+        query.has_dataset_clause() || !query.group || !query.patterns.empty() ||
+        !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
+        !query.having.empty() || !query.select_expressions.empty() ||
+        !query.group_expressions.empty() || query.trailing_values) return {};
+    const auto optional_step = [](const Query::Step& step) { return step.kind == Kind::Optional; };
+    // Don't allocate scope vectors or revalidate ordinary GRAPH clauses on
+    // the already accepted non-OPTIONAL hot path.
+    if (std::none_of(query.group->steps.begin(), query.group->steps.end(), [&](const auto& step) {
+        return optional_step(step) || (step.kind == Kind::Graph && step.group &&
+            std::any_of(step.group->steps.begin(), step.group->steps.end(), optional_step));
+    })) return {};
+    NamedReadScope result;
+    bool saw_optional = false;
+    const auto triple = [](const Query::Step& step) {
+        return step.kind == Kind::Triple && !step.has_path();
+    };
+    const auto clean = [](const Query::Group& group) {
+        return !group.has_anonymous && group.filters.empty() && !group.steps.empty();
+    };
+    const auto flat_triples = [&](const Query::Group& group) {
+        return clean(group) && std::all_of(group.steps.begin(), group.steps.end(), triple);
+    };
+    const auto graph = [&](const Query::Step& step, bool allow_optional) {
+        if (step.kind != Kind::Graph || step.graph.variable || !step.group || !clean(*step.group))
+            return false;
+        const std::string_view name = step.graph.text;
+        if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
+            triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return false;
+        bool mandatory = false, optional = false;
+        for (const auto& child : step.group->steps) {
+            if (triple(child)) mandatory = true;
+            else if (allow_optional && !optional && child.kind == Kind::Optional && child.group &&
+                     flat_triples(*child.group)) optional = true;
+            else return false;
+        }
+        if (!mandatory) return false;
+        saw_optional = saw_optional || optional;
+        if (std::find(result.named.begin(), result.named.end(), name) == result.named.end()) {
+            if (result.named.size() == 16) return false;
+            result.named.push_back(name);
+        }
+        return true;
+    };
+    const auto& outer = *query.group;
+    if (!clean(outer)) return {};
+    bool mandatory = false, optional = false;
+    for (const auto& step : outer.steps) {
+        if (triple(step)) {
+            mandatory = true;
+            result.include_default = true;
+        } else if (step.kind == Kind::Graph) {
+            if (!graph(step, true)) return {};
+            mandatory = true;
+        } else if (step.kind == Kind::Optional && !optional && step.group && clean(*step.group)) {
+            optional = saw_optional = true;
+            for (const auto& child : step.group->steps) {
+                if (triple(child)) result.include_default = true;
+                else if (!graph(child, false)) return {};
+            }
+        } else return {};
+    }
+    if (!mandatory || !saw_optional) return {};
+    return result;
+}
+
 // COUNT and variable-only grouping/projection/order do not inspect graphs
 // beyond the mandatory triple bindings. Callers still check all group steps.
 bool can_scope_count_modifiers(const triplebit::Query& query) {
@@ -2147,6 +2224,8 @@ bool can_scope_count_modifiers(const triplebit::Query& query) {
 }
 
 bool can_scope_default_read(const triplebit::Query& query) {
+    if (const auto optional = scoped_optional_read(query))
+        return optional->include_default && optional->named.empty();
     using Query = triplebit::Query;
     using Form = Query::Form;
     using Op = Query::Expression::Op;
@@ -2208,12 +2287,11 @@ bool can_scope_default_read(const triplebit::Query& query) {
     return bound;
 }
 
-struct NamedReadScope {
-    bool include_default = false;
-    std::vector<std::string_view> named;
-};
-
 std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
+    if (auto optional = scoped_optional_read(query)) {
+        if (!optional->named.empty()) return optional;
+        return {};
+    }
     using Query = triplebit::Query;
     using Form = Query::Form;
     // Admit only a conjunction of plain default triples and constant GRAPH
