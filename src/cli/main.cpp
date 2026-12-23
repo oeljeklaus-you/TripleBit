@@ -2126,6 +2126,26 @@ struct ProtocolDataset {
     }
 };
 
+// COUNT and variable-only grouping/projection/order do not inspect graphs
+// beyond the mandatory triple bindings. Callers still check all group steps.
+bool can_scope_count_modifiers(const triplebit::Query& query) {
+    using Query = triplebit::Query;
+    if (query.form != Query::Form::Select || query.aggregates.empty() || query.trailing_values ||
+        !query.having.empty() || !query.group_expressions.empty()) return false;
+    const auto variable_term = [](const Query::Expression& expression) {
+        return expression.op == Query::Expression::Op::Term && expression.term.variable &&
+               expression.args.empty() && !expression.pattern;
+    };
+    for (const auto& aggregate : query.aggregates)
+        if (aggregate.kind != Query::Aggregate::Kind::Count ||
+            (!aggregate.star && !variable_term(aggregate.expression))) return false;
+    for (const auto& expression : query.select_expressions)
+        if (!variable_term(expression.expression)) return false;
+    for (const auto& order : query.order)
+        if (!variable_term(order.expression)) return false;
+    return true;
+}
+
 bool can_scope_default_read(const triplebit::Query& query) {
     using Query = triplebit::Query;
     using Form = Query::Form;
@@ -2133,10 +2153,12 @@ bool can_scope_default_read(const triplebit::Query& query) {
     // Expressions outside a basic group can access named graphs via EXISTS.
     // A selector-specific request takes its own path before this check.
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
-        !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
-        !query.having.empty() || !query.select_expressions.empty() ||
-        !query.group_expressions.empty())
+        !query.having.empty() || !query.group_expressions.empty())
         return false;
+    const bool count = !query.aggregates.empty();
+    if (count) {
+        if (!can_scope_count_modifiers(query) || !query.group) return false;
+    } else if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return false;
     if (!query.group) return !query.patterns.empty();
 
     const auto& group = *query.group;
@@ -2144,6 +2166,10 @@ bool can_scope_default_read(const triplebit::Query& query) {
     const auto ordinary_triple = [](const Query::Step& step) {
         return step.kind == Query::Step::Kind::Triple && !step.has_path();
     };
+    if (count) {
+        return group.filters.empty() &&
+            std::all_of(group.steps.begin(), group.steps.end(), ordinary_triple);
+    }
     // Inline and trailing VALUES only bind RDF terms. Require an ordinary
     // triple so this remains a graph read; no nested algebra or expressions.
     if (group.filters.empty()) {
@@ -2202,20 +2228,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     // expressions such as EXISTS can access graphs outside the basic group.
     if (query.aggregates.empty()) {
         if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return {};
-    } else {
-        if (query.form != Form::Select || query.trailing_values) return {};
-        const auto variable_term = [](const Query::Expression& expression) {
-            return expression.op == Query::Expression::Op::Term && expression.term.variable &&
-                   expression.args.empty() && !expression.pattern;
-        };
-        for (const auto& aggregate : query.aggregates)
-            if (aggregate.kind != Query::Aggregate::Kind::Count ||
-                (!aggregate.star && !variable_term(aggregate.expression))) return {};
-        for (const auto& expression : query.select_expressions)
-            if (!variable_term(expression.expression)) return {};
-        for (const auto& order : query.order)
-            if (!variable_term(order.expression)) return {};
-    }
+    } else if (!can_scope_count_modifiers(query)) return {};
     // The simple slice can also evaluate one scalar RDF identity filter
     // per group. No nested expression/tree or graph access is admitted.
     const auto filter_variable = [&](const auto& group) -> std::optional<std::string_view> {

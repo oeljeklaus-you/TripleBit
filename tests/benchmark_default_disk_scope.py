@@ -26,6 +26,23 @@ FILTERED = {
 }
 
 
+
+def integer(n):
+    return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+
+
+COUNTS = {
+    "count_all": ("SELECT (COUNT(*) AS ?n) { ?s <urn:tag> ?tag }",
+        f"?n\n{integer(3)}\n".encode("ascii")),
+    "count_distinct": ("SELECT (COUNT(DISTINCT ?tag) AS ?n) { ?s <urn:tag> ?tag }",
+        f"?n\n{integer(2)}\n".encode("ascii")),
+    "joined_grouped_count": (
+        "SELECT ?tag (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:link> ?target . ?s <urn:tag> ?tag } "
+        "GROUP BY ?tag ORDER BY DESC(?n) ?tag LIMIT 2",
+        f"?tag\t?n\n<urn:duplicate>\t{integer(2)}\n<urn:ignored>\t{integer(1)}\n".encode("ascii")),
+}
+
+
 def percentiles(samples):
     values = sorted(samples)
     return {f"p{p}_ms": round(values[math.ceil(p * len(values) / 100) - 1] / 1e6, 4)
@@ -42,7 +59,7 @@ def query(connection, text, expected):
     return time.perf_counter_ns() - start
 
 
-def measure(binary, db, named_graphs, iterations, exact_filter=False, reverse=False):
+def measure(binary, db, named_graphs, iterations, exact_filter=False, reverse=False, counts=False):
     def cli(*args, input=None):
         subprocess.run([binary, *args], input=input, check=True, stdout=subprocess.DEVNULL)
 
@@ -50,8 +67,8 @@ def measure(binary, db, named_graphs, iterations, exact_filter=False, reverse=Fa
     data = """<urn:start> <urn:p> <urn:point> .
         <urn:start> <urn:next> <urn:a> . <urn:a> <urn:next> <urn:b> .
         <urn:b> <urn:next> <urn:end> ."""
-    queries = FILTERED if exact_filter else QUERIES
-    if exact_filter:
+    queries = COUNTS if counts else FILTERED if exact_filter else QUERIES
+    if exact_filter or counts:
         data += """<urn:a> <urn:link> <urn:match>; <urn:tag> <urn:duplicate> .
             <urn:b> <urn:link> <urn:match>; <urn:tag> <urn:duplicate> .
             <urn:c> <urn:link> <urn:other>; <urn:tag> <urn:ignored> ."""
@@ -85,6 +102,7 @@ def measure(binary, db, named_graphs, iterations, exact_filter=False, reverse=Fa
         "named_graphs": named_graphs, "requests_per_mode_and_shape": iterations,
         "first_mode": modes[0], "dataset_head_sha256": hashlib.sha256(head).hexdigest(),
         **({"samples_ns": results} if exact_filter else {}),
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "latencies": {mode: {shape: percentiles(values) for shape, values in shapes.items()}
                       for mode, shapes in results.items()},
     }
@@ -95,12 +113,14 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--named-graphs", type=int, default=128)
     parser.add_argument("--iterations", type=int, default=150)
-    parser.add_argument("--exact-filter", action="store_true", help="measure a single eligible sameTerm filter")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--exact-filter", action="store_true", help="measure a single eligible sameTerm filter")
+    profile.add_argument("--counts", action="store_true", help="measure eligible filter-free COUNT and grouped COUNT")
     parser.add_argument("--reverse", action="store_true", help="start paired reads with the scoped worker")
     args = parser.parse_args()
     if not 0 <= args.named_graphs <= 512 or not 1 <= args.iterations <= 1000:
         parser.error("expected 0..512 unrelated graphs and 1..1000 iterations")
     with tempfile.TemporaryDirectory() as temp:
         print(json.dumps(measure(args.binary.resolve(), Path(temp) / "dataset",
-                                 args.named_graphs, args.iterations, args.exact_filter, args.reverse),
+                                 args.named_graphs, args.iterations, args.exact_filter, args.reverse, args.counts),
                          sort_keys=True))

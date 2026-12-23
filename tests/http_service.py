@@ -808,10 +808,10 @@ def sparql_protocol_update_datasets(binary, directory):
     print("SPARQL protocol update scopes WHERE to local graphs and preserves atomic rollback")
 
 
-def scoped_protocol_opens_selected_sources(binary, directory):
+def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
     """Remove unrelated fixture files to prove which graph payloads a read opens."""
     from triplebit_http import Client, Table
-    db = directory / "scoped-source-isolation"
+    db = directory / ("scoped-source-cache" if reuse else "scoped-source-isolation")
 
     def cli(*args, input=None):
         subprocess.run([binary, *args], input=input, check=True, stdout=subprocess.DEVNULL)
@@ -928,8 +928,41 @@ def scoped_protocol_opens_selected_sources(binary, directory):
     values_named = ("ASK { VALUES ?s { <urn:unrelated> } "
                     "GRAPH <urn:noise> { ?s <urn:p> <urn:o> } }")
     original_values = Table(("s",), (("<urn:ordinary-default>",),) * 3)
+    count = "SELECT (COUNT(*) AS ?n) { ?s <urn:tag> ?tag }"
+    count_var = count.replace("COUNT(*)", "COUNT(?tag)")
+    count_distinct = count.replace("COUNT(*)", "COUNT(DISTINCT ?tag)")
+    count_distinct_star = count.replace("COUNT(*)", "COUNT(DISTINCT *)")
+    count_unbound = count.replace("COUNT(*)", "COUNT(?missing)")
+    count_empty = count.replace("<urn:tag>", "<urn:absent>")
+    grouped_count = ("SELECT ?tag (COUNT(DISTINCT ?s) AS ?n) { ?s <urn:link> ?target . "
+                     "?s <urn:tag> ?tag } GROUP BY ?tag ORDER BY DESC(?n) ?tag LIMIT 2")
+    counts = (count, count_var, count_distinct, count_distinct_star, count_unbound, count_empty, grouped_count)
+    count_fallback = (
+        count.replace("COUNT(*)", "SUM(?tag)"),
+        count.replace("?s <urn:tag> ?tag", "VALUES ?s { <urn:match-1> } ?s <urn:tag> ?tag"),
+        count + " VALUES ?s { <urn:match-1> }",
+        count.replace("?s <urn:tag> ?tag", "?s <urn:tag> ?tag FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
+        count.replace("?s <urn:tag> ?tag", "OPTIONAL { ?s <urn:tag> ?tag }"),
+        count.replace("?s <urn:tag> ?tag", "?s <urn:tag>/<urn:tag> ?tag"),
+        grouped_count.replace("ORDER BY DESC(?n) ?tag", "ORDER BY STR(?tag)"),
+        grouped_count.replace("GROUP BY ?tag", "GROUP BY ?tag HAVING(COUNT(*) > 0)"),
+    )
+    def integer(n):
+        return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    expected_counts = {q: Table(("n",), ((integer(n),),)) for q,n in (
+        (count,3), (count_var,3), (count_distinct,2), (count_distinct_star,3),
+        (count_unbound,0), (count_empty,0))}
+    expected_counts[grouped_count] = Table(("tag","n"), (
+        ("<urn:duplicate>",integer(2)), ("<urn:nonmatch>",integer(1))))
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as reader:
+        ordinary = Client(reader)
+        assert all(ordinary.query(q) == expected_counts[q] for q in counts)
+        for q in count_fallback:
+            assert isinstance(ordinary.query(q), Table)
+        with withhold(unrelated_payload, unrelated_wal):
+            expect_error(lambda: ordinary.query(count), 500, "engine_error")
     with serving(binary, db, True, dataset=True, dataset_disk_reads=True,
-                 dataset_scope_default_reads=True, workers=2) as url:
+                 dataset_scope_default_reads=True, dataset_reuse_default_reads=reuse, workers=2) as url:
         client = Client(url)
         assert client.query(point).rows == (("<urn:ordinary-default>",),)
         assert client.query(named) and client.query(nested) and client.query(from_graph)
@@ -939,7 +972,8 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         assert client.query(query_filter, **selected) == named_table
         assert all(client.query(q) == original_values for q in (inline_values, trailing_values))
         assert client.query(values_named)
-        for query in fallback_filters:
+        assert all(client.query(q) == expected_counts[q] for q in counts)
+        for query in (*fallback_filters, *count_fallback):
             assert isinstance(client.query(query), Table)
         with urlopen(url + "/v1/ready", timeout=5) as ready:
             assert json.load(ready)["status"] == "ready"
@@ -958,25 +992,32 @@ def scoped_protocol_opens_selected_sources(binary, directory):
             assert client.query(filter_ask) is True and client.query(missing).rows == ()
             assert client.query(query_filter, **selected) == named_table
             assert all(client.query(q) == original_values for q in (inline_values, trailing_values))
-            for fallback in (named, nested, from_graph, select, values_named, *fallback_filters):
+            assert all(client.query(q) == expected_counts[q] for q in counts)
+            for fallback in (named, nested, from_graph, select, values_named, *fallback_filters, *count_fallback):
                 expect_error(lambda: client.query(fallback), 500, "engine_error")
         with withhold(default_payload):
             expect_error(lambda: client.query(point), 500, "engine_error")
             expect_error(lambda: client.query(query_filter), 500, "engine_error")
+            expect_error(lambda: client.query(count), 500, "engine_error")
         assert (db / "HEAD").read_bytes() == head
         client.update("INSERT DATA { <urn:fresh-default> <urn:p> <urn:o>; "
                       "<urn:link> <urn:match>; <urn:tag> <urn:duplicate> }")
         assert client.query("ASK { <urn:fresh-default> <urn:p> <urn:o> }")
         assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+        assert client.query(count).rows == ((integer(4),),)
+        assert client.query(grouped_count).rows == (("<urn:duplicate>",integer(3)), ("<urn:nonmatch>",integer(1)))
         assert client.query(named)
     fixed = json.loads(subprocess.check_output(
         [binary, "dataset-list", db, "--json", "--limit", "1"], timeout=5))["version"]
     fixed_options = dict(dataset=True, dataset_disk_reads=True, fixed_catalog_version=fixed,
-                         fixed_catalog_readiness=True, dataset_scope_default_reads=True)
+                         fixed_catalog_readiness=True, dataset_scope_default_reads=True,
+                         dataset_reuse_default_reads=reuse)
     with serving(binary, db, False, **fixed_options) as url:
         client = Client(url)
         assert sorted(client.query(point).rows) == [("<urn:fresh-default>",), ("<urn:ordinary-default>",)]
         assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+        assert client.query(count).rows == ((integer(4),),)
+        assert client.query(grouped_count).rows == (("<urn:duplicate>",integer(3)), ("<urn:nonmatch>",integer(1)))
         assert client.query(named) and client.query(values_named)
         got_values = [("<urn:fresh-default>",)] + [("<urn:ordinary-default>",)] * 3
         assert all(sorted(client.query(q).rows) == got_values for q in (inline_values, trailing_values))
@@ -984,6 +1025,8 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         with withhold(unrelated_payload, unrelated_wal):
             assert client.query(filter_ask)
             assert client.query(query_filter).rows == (("<urn:duplicate>",),) * 3
+            assert client.query(count).rows == ((integer(4),),)
+            assert client.query(grouped_count).rows == (("<urn:duplicate>",integer(3)), ("<urn:nonmatch>",integer(1)))
             assert all(sorted(client.query(q).rows) == got_values for q in (inline_values, trailing_values))
             expect_error(lambda: client.query(named), 500, "engine_error")
             expect_error(lambda: client.query(values_named), 500, "engine_error")
@@ -994,12 +1037,12 @@ def scoped_protocol_opens_selected_sources(binary, directory):
         subprocess.run([binary, "dataset-update", db, "-"], check=True, input=b"""
             INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:p> <urn:o> } }
         """, timeout=10)
-        for query in (point, named, inline_values, trailing_values):
+        for query in (point, named, inline_values, trailing_values, count, grouped_count):
             expect_error(lambda: client.query(query), 409, "stale_dataset")
     print("Scoped default VALUES reads preserve duplicates, UNDEF and named-graph fallback")
     print("Fixed-catalog default-only reads preserve version rejection and whole-catalog readiness")
     print("Opt-in default disk reads skip unrelated graph payloads, preserve fallback and see later commits")
-    print("Opt-in default disk sameTerm reads preserve bags, scope, fallback and current commits")
+    print("Opt-in default disk sameTerm and COUNT preserve bags, scope, fallback and current commits")
 
 
 def scoped_constant_named_reads(binary, directory, reuse=False):
@@ -7557,6 +7600,7 @@ if __name__ == "__main__":
         sparql_protocol_datasets(args.binary.resolve(), Path(temp))
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
+        scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
         scoped_constant_named_reads(args.binary.resolve(), Path(temp))
         scoped_constant_named_reads(args.binary.resolve(), Path(temp), reuse=True)
         managed_dataset(args.binary.resolve(), Path(temp))

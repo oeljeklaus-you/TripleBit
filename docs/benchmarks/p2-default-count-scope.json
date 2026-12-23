@@ -1,0 +1,91 @@
+{
+  "rounds": [
+    {
+      "binary_sha256": "576d63e2aa497bb0e0e17903f2b09a2a2bb4745a34822eb721ac1d38af6216aa",
+      "dataset_head_sha256": "27409ec914712c56682794b0956099cb52202e5a81254fd8fed38d256ec79bf2",
+      "first_mode": "standard",
+      "latencies": {
+        "scoped": {
+          "count_all": {
+            "p50_ms": 5.1879,
+            "p95_ms": 16.4861,
+            "p99_ms": 56.9221
+          },
+          "count_distinct": {
+            "p50_ms": 5.0356,
+            "p95_ms": 22.0358,
+            "p99_ms": 100.2864
+          },
+          "joined_grouped_count": {
+            "p50_ms": 5.4991,
+            "p95_ms": 17.081,
+            "p99_ms": 30.6554
+          }
+        },
+        "standard": {
+          "count_all": {
+            "p50_ms": 8.265,
+            "p95_ms": 25.09,
+            "p99_ms": 199.7451
+          },
+          "count_distinct": {
+            "p50_ms": 8.1358,
+            "p95_ms": 20.1945,
+            "p99_ms": 40.896
+          },
+          "joined_grouped_count": {
+            "p50_ms": 8.3937,
+            "p95_ms": 26.1443,
+            "p99_ms": 57.7067
+          }
+        }
+      },
+      "named_graphs": 128,
+      "requests_per_mode_and_shape": 120
+    },
+    {
+      "binary_sha256": "576d63e2aa497bb0e0e17903f2b09a2a2bb4745a34822eb721ac1d38af6216aa",
+      "dataset_head_sha256": "8dc1a26613c52a10cc0708a3c8761bf35fce42ce7844dea388bfbeb89cb280c7",
+      "first_mode": "scoped",
+      "latencies": {
+        "scoped": {
+          "count_all": {
+            "p50_ms": 6.4952,
+            "p95_ms": 19.3593,
+            "p99_ms": 44.5448
+          },
+          "count_distinct": {
+            "p50_ms": 6.8678,
+            "p95_ms": 20.2551,
+            "p99_ms": 49.6433
+          },
+          "joined_grouped_count": {
+            "p50_ms": 6.3488,
+            "p95_ms": 24.6157,
+            "p99_ms": 40.6274
+          }
+        },
+        "standard": {
+          "count_all": {
+            "p50_ms": 9.06,
+            "p95_ms": 32.112,
+            "p99_ms": 86.6203
+          },
+          "count_distinct": {
+            "p50_ms": 9.7293,
+            "p95_ms": 32.1579,
+            "p99_ms": 169.1585
+          },
+          "joined_grouped_count": {
+            "p50_ms": 10.0223,
+            "p95_ms": 28.006,
+            "p99_ms": 103.4355
+          }
+        }
+      },
+      "named_graphs": 128,
+      "requests_per_mode_and_shape": 120
+    }
+  ],
+  "source_base": "fadfd3b77fc5d0028dd3ea491215b5fedd88ab0f"
+}

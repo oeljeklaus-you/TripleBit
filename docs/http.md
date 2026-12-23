@@ -332,10 +332,14 @@ ordinary triples with inline or trailing `VALUES`; the normal evaluator
 still preserves duplicates and `UNDEF`. Alternatively a conjunction
 without `VALUES` may have one `FILTER(sameTerm(?boundVariable, <iri>))`
 (either argument order), where the variable occurs in a mandatory triple.
+A filter-free conjunction of ordinary triples also admits SELECT with
+COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
+grouping, projections and sort keys; no VALUES in this aggregate slice.
+The original aggregation and slicing semantics remain in the evaluator.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
-property paths, ORDER BY, aggregates, explicit protocol selectors and
-graph-producing queries keep their existing paths.
+property paths, other ORDER BY and aggregate shapes, explicit protocol selectors
+and graph-producing queries keep their existing paths.
 A missing default payload still fails the query; a missing unrelated
 payload does not block an eligible default-only read. Readiness still
 checks the complete catalog. No graph permissions, write behavior, or
