@@ -1,4 +1,4 @@
-"""Strict typed receipt for the explicit subclass-only membership profile."""
+"""Strict typed receipts for explicit bounded type membership profiles."""
 from dataclasses import dataclass
 import json
 import re
@@ -25,6 +25,11 @@ class SubclassMembership:
     pairs: tuple[MembershipPair, ...]
 
 
+@dataclass(frozen=True)
+class DomainRangeMembership(SubclassMembership):
+    profile: str = "domain_range_subclass"
+
+
 def membership_graph(value):
     return valid_export_graph_iri(value) and len(value.encode("utf-8")) <= 2046
 
@@ -41,6 +46,14 @@ def _term(value):
 
 
 def parse_subclass_membership(content, data, schema, version):
+    return _parse_membership(content, data, schema, version, domain_range=False)
+
+
+def parse_domain_range_membership(content, data, schema, version):
+    return _parse_membership(content, data, schema, version, domain_range=True)
+
+
+def _parse_membership(content, data, schema, version, *, domain_range):
     def fields(pairs):
         result = {}
         for k, v in pairs:
@@ -51,7 +64,9 @@ def parse_subclass_membership(content, data, schema, version):
     if len(content) > MEMBERSHIP_MAX_BYTES:
         raise ValueError("membership result exceeds budget")
     raw = json.loads(content, object_pairs_hook=fields)
-    if (type(raw) is not dict or raw.keys() != {"version", "data_graph", "schema_graph", "pairs"}
+    required = {"version", "data_graph", "schema_graph", "pairs"} | ({"profile"} if domain_range else set())
+    if (type(raw) is not dict or raw.keys() != required
+            or (domain_range and raw["profile"] != "domain_range_subclass")
             or not isinstance(raw["version"],str) or not VERSION_TOKEN.fullmatch(raw["version"])
             or raw["version"] != version or raw["data_graph"] != f"<{data}>"
             or raw["schema_graph"] != f"<{schema}>" or type(raw["pairs"]) is not list
@@ -66,4 +81,5 @@ def parse_subclass_membership(content, data, schema, version):
             raise ValueError("duplicate membership pair")
         seen.add(pair)
         result.append(pair)
-    return SubclassMembership(version, data, schema, tuple(result))
+    cls = DomainRangeMembership if domain_range else SubclassMembership
+    return cls(version, data, schema, tuple(result))

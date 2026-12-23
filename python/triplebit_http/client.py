@@ -18,7 +18,7 @@ from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import DatasetVerification, parse_verification_receipt
 from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
 from .graph_info import GraphInfo, parse_graph_info
-from .subclass_membership import (SubclassMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership)
+from .subclass_membership import (SubclassMembership, DomainRangeMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership)
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -751,6 +751,14 @@ class Client:
     def subclass_membership(self, data_graph: str, schema_graph: str, *, version: str,
                             query_id: str | None = None) -> SubclassMembership:
         """Read explicit IRI subclass membership from two named graphs at an exact catalog."""
+        return self._membership_query(data_graph,schema_graph,version,query_id,domain_range=False)
+
+    def domain_range_membership(self, data_graph: str, schema_graph: str, *, version: str,
+                                query_id: str | None = None) -> DomainRangeMembership:
+        """Read direct-property domain/range types and subclass closure at an exact catalog."""
+        return self._membership_query(data_graph,schema_graph,version,query_id,domain_range=True)
+
+    def _membership_query(self, data_graph, schema_graph, version, query_id, *, domain_range):
         if self._token is None:
             raise ValueError("subclass membership requires an operator credential")
         if not membership_graph(data_graph) or not membership_graph(schema_graph) or data_graph == schema_graph:
@@ -759,7 +767,8 @@ class Client:
             raise ValueError("expected an exact catalog version")
         if query_id is not None and (not isinstance(query_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",query_id)):
             raise ValueError("invalid query identifier")
-        url=self.endpoint.removesuffix("/sparql")+"/maintenance/subclass-membership?"+urlencode({
+        route="domain-range-membership" if domain_range else "subclass-membership"
+        url=self.endpoint.removesuffix("/sparql")+"/maintenance/"+route+"?"+urlencode({
             "data":data_graph,"schema":schema_graph,"version":version})
         headers={"Accept":"application/json","Cache-Control":"no-cache"}
         if query_id is not None:
@@ -769,7 +778,8 @@ class Client:
                 response_kind="subclass membership",strict_document=True,expected_status=200)
             if media!="application/json":
                 raise ValueError("expected application/json")
-            return parse_subclass_membership(content,data_graph,schema_graph,version)
+            decode = parse_domain_range_membership if domain_range else parse_subclass_membership
+            return decode(content,data_graph,schema_graph,version)
         except (ValueError,TypeError,KeyError,RecursionError,IncompleteRead):
             raise ServiceError(200,"response_format","invalid subclass membership receipt") from None
 

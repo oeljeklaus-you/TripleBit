@@ -6259,6 +6259,66 @@ def subclass_membership_http(binary, root):
     print("HTTP subclass membership: exact scope/version, typed SDK, auth, timeout and fail-closed receipt")
 
 
+def domain_range_membership_http(binary, root):
+    from triplebit_http import Client, DomainRangeMembership, MembershipPair
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+    from triplebit_http.subclass_membership import parse_domain_range_membership, parse_subclass_membership
+    db=root/"domain-range-http"
+    def cli(*args,data=None): return subprocess.check_output([binary,*args],input=data,timeout=20)
+    cli("dataset-create",db)
+    t="<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+    sub="<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+    domain="<http://www.w3.org/2000/01/rdf-schema#domain>"
+    range_="<http://www.w3.org/2000/01/rdf-schema#range>"
+    cli("dataset-update",db,"-",data=(f"CREATE GRAPH <urn:data>; CREATE GRAPH <urn:schema>; INSERT DATA {{ "
+      f"GRAPH <urn:data> {{ <urn:a> <urn:p> <urn:b>; {t} <urn:Leaf> . <urn:a> <urn:p> \"literal\" }} "
+      f"GRAPH <urn:schema> {{ <urn:p> {domain} <urn:Leaf>; {range_} <urn:Root> . <urn:Leaf> {sub} <urn:Root> }} }}").encode())
+    def version(): return json.loads(cli("dataset-list",db,"--json"))["version"]
+    v=version()
+    tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write")}
+    cfg=root/"domain-range-http-auth.json"
+    cfg.write_text(json.dumps({"version":1,"tokens":[{"role":r,"sha256":hashlib.sha256(t.encode()).hexdigest()} for r,t in tokens.items()]}));cfg.chmod(0o600)
+    opts=dict(dataset=True,auth_policy=AuthPolicy.load(cfg))
+    expected=DomainRangeMembership(v,"urn:data","urn:schema",(
+        MembershipPair("<urn:a>","<urn:Leaf>"),MembershipPair("<urn:a>","<urn:Root>"),MembershipPair("<urn:b>","<urn:Root>")))
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url,token=tokens["operator"])
+        before=(db/"HEAD").read_bytes()
+        assert c.domain_range_membership("urn:data","urn:schema",version=v)==expected
+        old=c.subclass_membership("urn:data","urn:schema",version=v)
+        assert old.pairs==expected.pairs[:2]
+        for role in ("read","write"):
+            other=Client(url,token=tokens[role])
+            expect_error(lambda:other.domain_range_membership("urn:data","urn:schema",version=v),403,"forbidden")
+        assert before==(db/"HEAD").read_bytes()
+        query=urlencode({"data":"urn:data","schema":"urn:schema","version":v})
+        req=Request(url+"/v1/maintenance/domain-range-membership?"+query,headers={"Authorization":"Bearer "+tokens["operator"]})
+        with urlopen(req,timeout=6) as reply:
+            assert reply.headers.get("Cache-Control")=="no-store"
+            raw=json.load(reply)
+        assert raw["profile"]=="domain_range_subclass"
+        for malformed in ({k:val for k,val in raw.items() if k!="profile"},{**raw,"profile":"full_rdfs"}):
+            try: parse_domain_range_membership(json.dumps(malformed).encode(),"urn:data","urn:schema",v)
+            except ValueError: pass
+            else: raise AssertionError("wrong membership profile accepted")
+        try: parse_subclass_membership(json.dumps(raw).encode(),"urn:data","urn:schema",v)
+        except ValueError: pass
+        else: raise AssertionError("broader receipt accepted by subclass-only parser")
+        cli("dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <urn:schema> {{ <urn:p> {domain} _:bad }} }}".encode())
+        expect_error(lambda:c.domain_range_membership("urn:data","urn:schema",version=v),409,"stale_dataset")
+        expect_error(lambda:c.domain_range_membership("urn:data","urn:schema",version=version()),400,"invalid_subclass_schema")
+        assert c.subclass_membership("urn:data","urn:schema",version=version()).pairs==old.pairs
+    class WrongProfile(Endpoint):
+        def _managed_read(self,command,args,started,**kwargs):
+            if command=="dataset-domain-range-membership":
+                return json.dumps({**raw,"profile":"full_rdfs"}).encode()
+            return super()._managed_read(command,args,started,**kwargs)
+    with serving(binary,db,False,WrongProfile,**opts) as url:
+        expect_error(lambda:Client(url,token=tokens["operator"]).domain_range_membership("urn:data","urn:schema",version=v),500,"engine_error")
+    print("HTTP domain/range: explicit broader profile, strict receipt, authorization and subclass isolation")
+
+
 def recorded_receipt_capacity_metrics(binary, root):
     from triplebit_http import Client
     from triplebit_http.auth import AuthPolicy
@@ -9103,6 +9163,7 @@ if __name__ == "__main__":
         storage_capacity_metrics(args.binary.resolve(), Path(temp))
         recorded_receipt_capacity_metrics(args.binary.resolve(), Path(temp))
         subclass_membership_http(args.binary.resolve(), Path(temp))
+        domain_range_membership_http(args.binary.resolve(), Path(temp))
         offline_audit_verification(Path(temp))
         api_named_authorization_audit(args.binary.resolve(), Path(temp))
         api_graph_scoped_export(args.binary.resolve(), Path(temp))

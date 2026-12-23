@@ -1041,6 +1041,21 @@ The SDK validates both selected graphs, the exact version, sizes, distinct
 IRI pairs, and the JSON field set. The endpoint is not an RDFS entailment
 regime for SPARQL.
 
+A separate explicit `GET /v1/maintenance/domain-range-membership` accepts the
+same data, schema and version parameters and resource/authentication limits.
+It also derives IRI types from the selected data's explicit property
+statements and the selected schema's named `rdfs:domain`/`rdfs:range`
+rules, then computes the same subclass closure. It does not infer
+subproperties, axioms or OWL. Its result contains the additional discriminator
+`profile: "domain_range_subclass"`. The existing subclass route remains
+unchanged and rejects broader-profile receipts; the new route rejects a
+subclass-only receipt. Python:
+```python
+membership = client.domain_range_membership("urn:orders", "urn:classes", version=version)
+assert membership.profile == "domain_range_subclass"
+```
+
+
 ## Operator SHACL validation
 
 For an authenticated managed dataset, an operator may perform read-only
