@@ -130,6 +130,8 @@ def run(binary, launcher, root, args):
         enabled = threshold is not None
         assert inventory(binary, db) == start_version and exact_quads(binary, db, points + edits(BATCH, 0)) == start_proof
         common = ("--workers", "4", "--memory-mib", "64", "--timeout-ms", "15000")
+        if mode == "named-reuse":
+            common += ("--dataset-scope-named-reads", "--dataset-reuse-named-reads")
         maintenance = ("--dataset-auto-wal-compact-segments", str(threshold),
                        "--dataset-auto-wal-compact-interval-ms", "1000",
                        "--dataset-auto-wal-compact-timeout-ms", "5000") if enabled else ()
@@ -261,7 +263,10 @@ def run(binary, launcher, root, args):
                 "host_start": before_host, "host_end": after_host, "maintenance_observation": observation}
 
     baseline, candidate = args.baseline_threshold, args.threshold
-    if args.baseline_binary is not None:
+    if args.compare_named_reuse:
+        baseline = candidate
+        variants = ((binary, baseline, "unscoped"), (binary, candidate, "named-reuse"))
+    elif args.baseline_binary is not None:
         baseline = candidate
         variants = ((args.baseline_binary.resolve(), baseline, "baseline-binary"),
                     (binary, candidate, "candidate-binary"))
@@ -286,6 +291,7 @@ def run(binary, launcher, root, args):
                       "items": args.items, "seconds": args.seconds, "readers": args.readers,
                       "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2,
                       "baseline_threshold": baseline, "threshold": candidate,
+                      "compare_named_reuse": args.compare_named_reuse,
                       "baseline_binary_sha256": hashlib.sha256(variants[0][0].read_bytes()).hexdigest()}, sort_keys=True), flush=True)
 
 
@@ -301,7 +307,11 @@ if __name__ == "__main__":
     p.add_argument("--threshold", type=int, default=8, help="candidate automatic-compaction WAL threshold")
     p.add_argument("--baseline-threshold", type=int, help="compare two enabled thresholds instead of off/on")
     p.add_argument("--baseline-binary", type=Path, help="compare an older native binary at the candidate threshold")
+    p.add_argument("--compare-named-reuse", action="store_true",
+                   help="compare unscoped reads vs opt-in scoped named replay reuse at the same WAL threshold")
     a = p.parse_args()
+    if a.compare_named_reuse and (a.baseline_binary is not None or a.baseline_threshold is not None):
+        p.error("named reuse comparison uses the same binary and threshold")
     if a.baseline_binary is not None and a.baseline_threshold is not None:
         p.error("binary comparison uses the same threshold; omit --baseline-threshold")
     if not 2 <= a.threshold <= 4096 or (a.baseline_threshold is not None and
