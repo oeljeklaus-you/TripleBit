@@ -336,6 +336,10 @@ Elementary `=`, `!=`, `<`, `<=`, `>` or `>=` comparisons between
 that variable and a recognized constant RDF term also qualify, including
 numeric, string, language-tagged, boolean, IRI, date and date-time values.
 The normal evaluator handles promotion, types and comparison errors.
+These basic nonaggregate SELECT forms also admit ORDER BY with up to 16
+plain variable sort keys (including ASC/DESC), LIMIT and OFFSET. Sorting
+and slicing are performed by the original evaluator; expression sort keys
+and ordering over the separate OPTIONAL, UNION and path slices are excluded.
 A filter-free conjunction of ordinary triples also admits SELECT with
 COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
 grouping, projections and sort keys; no VALUES in this aggregate slice.
@@ -370,8 +374,8 @@ With a managed, disk-indexed dataset, the independent opt-in
 `SELECT` or `ASK` whose top-level group is a conjunction of one or more
 constant `GRAPH <absolute-iri> { ... }` clauses containing nonempty
 ordinary basic triples, optionally with ordinary default-graph triples.
-For the simple SELECT/ASK slice without aggregation, expressions or
-ordering, inline VALUES in the outer group or graph groups and trailing
+For the simple SELECT/ASK slice without aggregation or projection
+expressions, inline VALUES in the outer group or graph groups and trailing
 VALUES can bind those triples. Each GRAPH clause must still contain a
 basic triple; VALUES-only graph groups, graph-variable bindings and
 COUNT combined with VALUES remain on the existing path.
@@ -382,7 +386,9 @@ selected graphs. Elementary scalar comparisons of the same variable-to-
 constant forms as the default-graph slice also qualify. The original
 evaluator applies RDF identity or value comparison to the original
 bindings. Unbound variables, other filters, nested expressions and COUNT
-with filters retain the existing path.
+with filters retain the existing path. The basic nonaggregate SELECT
+forms accept the same variable-only ORDER BY and paging slice as default
+reads, including ORDER BY of a variable not projected in the result.
 A separate filter-free SELECT/ASK slice admits at most one outer flat
 OPTIONAL branch of ordinary default triples and/or constant GRAPH clauses
 containing only ordinary triples. A mandatory constant GRAPH clause may

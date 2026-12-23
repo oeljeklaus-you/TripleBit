@@ -2279,6 +2279,19 @@ std::optional<NamedReadScope> scoped_extended_read(const triplebit::Query& query
     return result;
 }
 
+// Only plain variable sort keys are admitted. Expressions including EXISTS
+// may inspect graphs that are absent from the selected scope.
+bool can_scope_variable_order(const triplebit::Query& query) {
+    using Query = triplebit::Query;
+    if (query.order.empty()) return true;
+    if (query.form != Query::Form::Select || query.order.size() > 16) return false;
+    return std::all_of(query.order.begin(), query.order.end(), [](const Query::Order& order) {
+        const auto& expression = order.expression;
+        return expression.op == Query::Expression::Op::Term && expression.term.variable &&
+               expression.args.empty() && !expression.pattern;
+    });
+}
+
 // COUNT and variable-only grouping/projection/order do not inspect graphs
 // beyond the mandatory triple bindings. Callers still check all group steps.
 bool can_scope_count_modifiers(const triplebit::Query& query) {
@@ -2348,7 +2361,7 @@ bool can_scope_default_read(const triplebit::Query& query) {
     const bool count = !query.aggregates.empty();
     if (count) {
         if (!can_scope_count_modifiers(query) || !query.group) return false;
-    } else if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return false;
+    } else if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return false;
     if (!query.group) return !query.patterns.empty();
 
     const auto& group = *query.group;
@@ -2404,7 +2417,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     // Require plain variable terms for counts, projections and sort keys:
     // expressions such as EXISTS can access graphs outside the basic group.
     if (query.aggregates.empty()) {
-        if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return {};
+        if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else if (!can_scope_count_modifiers(query)) return {};
     // One elementary scalar filter per group, with its variable bound by
     // ordinary mandatory triples. No nested expression or graph access.

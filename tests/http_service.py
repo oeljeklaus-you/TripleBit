@@ -993,7 +993,9 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
             assert client.query(query_filter, **selected) == named_table
             assert all(client.query(q) == original_values for q in (inline_values, trailing_values))
             assert all(client.query(q) == expected_counts[q] for q in counts)
-            for fallback in (named, nested, from_graph, select, values_named, *fallback_filters, *count_fallback):
+            assert client.query(select).rows == (("<urn:ordinary-default>",),)
+            for fallback in (named, nested, from_graph, select.replace("ORDER BY ?s", "ORDER BY STR(?s)"),
+                             values_named, *fallback_filters, *count_fallback):
                 expect_error(lambda: client.query(fallback), 500, "engine_error")
         with withhold(default_payload):
             expect_error(lambda: client.query(point), 500, "engine_error")
@@ -1147,6 +1149,106 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:qty> 99 } }")
         for q in (cross,mixed,outer,ask): expect_error(lambda:client.query(q),409,"stale_dataset")
     print("Scoped scalar comparisons preserve numeric, date, string and error semantics and version checks")
+
+
+def scoped_ordered_disk_reads(binary, directory, reuse=False):
+    """Plain variable ORDER BY, exact rows and window; retain unsafe expression fallback."""
+    from triplebit_http import Client, Table
+    db = directory / ("ordered-scope-cache" if reuse else "ordered-scope")
+    def cli(*args, data=None):
+        return subprocess.check_output([binary, *args], input=data, timeout=20)
+    def graph(name):
+        before = set(db.glob("graph-*.tb"))
+        cli("dataset-update", db, "-", data=f"CREATE GRAPH <urn:{name}>".encode())
+        payload, = set(db.glob("graph-*.tb")) - before
+        return payload
+    @contextmanager
+    def withhold(*paths):
+        moved = []
+        try:
+            for path in paths:
+                held = path.with_suffix(".held")
+                path.rename(held)
+                moved.append((path, held))
+            yield
+        finally:
+            for path, held in reversed(moved):
+                held.rename(path)
+    cli("dataset-create", db)
+    default_payload, = db.glob("graph-*.tb")
+    target, second, noise = (graph(name) for name in ("target", "second", "noise"))
+    data = """<urn:a> <urn:qty> 2 . <urn:b> <urn:qty> 10 .
+              <urn:c> <urn:qty> 10 . <urn:d> <urn:qty> 20.5 .
+              <urn:e> <urn:qty> "unknown" . <urn:f> <urn:qty> <urn:other> ."""
+    cli("dataset-update", db, "-", data=("INSERT DATA { " + data +
+        " GRAPH <urn:target> { " + data + " } GRAPH <urn:second> { " +
+        "<urn:b> <urn:label> <urn:one>, <urn:two> . <urn:c> <urn:label> <urn:two> . } " +
+        "GRAPH <urn:noise> { <urn:no> <urn:qty> 99 . } }").encode())
+    head = (db / "HEAD").read_bytes()
+    default = "SELECT ?s { ?s <urn:qty> ?v } ORDER BY DESC(?v) ?s LIMIT 3 OFFSET 1"
+    named = "SELECT ?s { GRAPH <urn:target> { ?s <urn:qty> ?v } } ORDER BY DESC(?v) ?s LIMIT 3 OFFSET 1"
+    cross = ("SELECT ?s ?label { GRAPH <urn:target> { ?s <urn:qty> ?v } "
+             "GRAPH <urn:second> { ?s <urn:label> ?label } } ORDER BY ?v ?s ?label")
+    mixed = cross.replace("GRAPH <urn:target> { ?s <urn:qty> ?v }", "?s <urn:qty> ?v .")
+    duplicate = cross.replace("SELECT ?s ?label", "SELECT ?label")
+    distinct = duplicate.replace("SELECT ?label", "SELECT DISTINCT ?label")
+    filtered = named.replace("?s <urn:qty> ?v", "?s <urn:qty> ?v FILTER(?v > 2)")
+    unbound = named.replace("ORDER BY DESC(?v) ?s", "ORDER BY ?missing ?s")
+    values = named.replace("?s <urn:qty> ?v", "VALUES ?s { <urn:b> <urn:b> <urn:c> UNDEF } ?s <urn:qty> ?v")
+    queries = (default, named, cross, mixed, duplicate, distinct, filtered, unbound, values)
+    invalid = named.replace("DESC(?v)", "DESC(EXISTS { GRAPH <urn:noise> { ?a ?b ?c } })")
+    fallbacks = (
+        named.replace("DESC(?v)", "DESC(STR(?v))"),
+        named.replace("GRAPH <urn:target>", "GRAPH ?g"),
+        named.replace("SELECT ?s", "SELECT (STR(?s) AS ?label)"),
+        named.replace("ORDER BY DESC(?v) ?s", "ORDER BY " + "?s " * 17),
+    )
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        expected = {query: client.query(query) for query in queries}
+        assert expected[cross] == Table(("s", "label"), (
+            ("<urn:b>", "<urn:one>"), ("<urn:b>", "<urn:two>"), ("<urn:c>", "<urn:two>")))
+        assert expected[duplicate].rows == (("<urn:one>",), ("<urn:two>",), ("<urn:two>",))
+        assert expected[distinct].rows == (("<urn:one>",), ("<urn:two>",))
+        assert expected[default] == expected[named]
+        assert expected[filtered].rows == (("<urn:b>",), ("<urn:c>",))
+        for query in fallbacks:
+            assert isinstance(client.query(query), Table)
+        expect_error(lambda: client.query(invalid), 400, "invalid_sparql")
+        with withhold(noise):
+            expect_error(lambda: client.query(named), 500, "engine_error")
+    opts = dict(dataset=True, dataset_disk_reads=True, dataset_scope_default_reads=True,
+                dataset_scope_named_reads=True, dataset_reuse_default_reads=reuse,
+                dataset_reuse_named_reads=reuse, workers=1)
+    with serving(binary, db, False, **opts) as url:
+        client = Client(url)
+        with withhold(noise):
+            for query in queries:
+                assert client.query(query) == expected[query], query
+            for query in fallbacks:
+                expect_error(lambda: client.query(query), 500, "engine_error")
+            expect_error(lambda: client.query(invalid), 400, "invalid_sparql")
+            assert not client.dataset_readiness().ready
+        with withhold(default_payload):
+            assert client.query(named) == expected[named]
+            assert client.query(cross) == expected[cross]
+            expect_error(lambda: client.query(default), 500, "engine_error")
+            expect_error(lambda: client.query(mixed), 500, "engine_error")
+        with withhold(target):
+            expect_error(lambda: client.query(named), 500, "engine_error")
+        with withhold(second):
+            expect_error(lambda: client.query(cross), 500, "engine_error")
+        assert (db/"HEAD").read_bytes() == head
+    fixed = json.loads(cli("dataset-list", db, "--json", "--limit", "1"))["version"]
+    with serving(binary, db, False, fixed_catalog_version=fixed, fixed_catalog_readiness=True, **opts) as url:
+        client = Client(url)
+        with withhold(noise):
+            for query in queries:
+                assert client.query(query) == expected[query], query
+        cli("dataset-update", db, "-", data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new> <urn:qty> 100 } }")
+        for query in queries:
+            expect_error(lambda: client.query(query), 409, "stale_dataset")
+    print("Scoped variable ORDER BY preserves exact ordered bags, page slices, distinct, fallback and version fences")
 
 
 def scoped_union_disk_reads(binary, directory, reuse=False):
@@ -8250,6 +8352,8 @@ if __name__ == "__main__":
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp))
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_ordered_disk_reads(args.binary.resolve(), Path(temp))
+        scoped_ordered_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_union_disk_reads(args.binary.resolve(), Path(temp))
         scoped_union_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_path_disk_reads(args.binary.resolve(), Path(temp))

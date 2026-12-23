@@ -1,0 +1,102 @@
+{
+  "base_commit": "c28732de0a3d4a8fb31210fdb0a0bb0ce93011b3",
+  "cpu": 4,
+  "profile": "ordered",
+  "runs": [
+    {
+      "binary_sha256": "f463dcc6a62085b4f76e0f9af9eabd41a18248473aa809e399afbb804344799d",
+      "first_mode": "standard",
+      "head_sha256": "482a04fd2ab3c67be7512774651e2e1383daddb0f9451883d88de8f6e8b454b3",
+      "latency": {
+        "scoped": {
+          "cross_named_order": {
+            "p50_ms": 4.803,
+            "p95_ms": 25.721
+          },
+          "default_named_page": {
+            "p50_ms": 4.306,
+            "p95_ms": 28.595
+          },
+          "default_quantity_page": {
+            "p50_ms": 4.405,
+            "p95_ms": 45.247
+          },
+          "named_quantity_order": {
+            "p50_ms": 4.106,
+            "p95_ms": 19.966
+          }
+        },
+        "standard": {
+          "cross_named_order": {
+            "p50_ms": 8.128,
+            "p95_ms": 55.63
+          },
+          "default_named_page": {
+            "p50_ms": 7.94,
+            "p95_ms": 77.751
+          },
+          "default_quantity_page": {
+            "p50_ms": 8.052,
+            "p95_ms": 50.211
+          },
+          "named_quantity_order": {
+            "p50_ms": 8.412,
+            "p95_ms": 65.748
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "f463dcc6a62085b4f76e0f9af9eabd41a18248473aa809e399afbb804344799d",
+      "first_mode": "scoped",
+      "head_sha256": "186af40b3d3940d5016dde573e0ad4e616221529913fbd221b265c7ae93120e9",
+      "latency": {
+        "scoped": {
+          "cross_named_order": {
+            "p50_ms": 2.986,
+            "p95_ms": 16.71
+          },
+          "default_named_page": {
+            "p50_ms": 3.388,
+            "p95_ms": 17.587
+          },
+          "default_quantity_page": {
+            "p50_ms": 2.74,
+            "p95_ms": 12.526
+          },
+          "named_quantity_order": {
+            "p50_ms": 2.658,
+            "p95_ms": 16.305
+          }
+        },
+        "standard": {
+          "cross_named_order": {
+            "p50_ms": 6.5,
+            "p95_ms": 36.385
+          },
+          "default_named_page": {
+            "p50_ms": 6.112,
+            "p95_ms": 40.395
+          },
+          "default_quantity_page": {
+            "p50_ms": 5.586,
+            "p95_ms": 23.513
+          },
+          "named_quantity_order": {
+            "p50_ms": 5.981,
+            "p95_ms": 25.523
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ],
+  "verified_measured_responses": 1920,
+  "verified_warmup_responses": 320,
+  "warmup_per_shape_and_mode": 20
+}
