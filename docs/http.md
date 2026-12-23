@@ -222,17 +222,21 @@ change the update path or the default managed reader.
 For a writable managed service, `--dataset-bounded-data-writes` is an opt-in
 way to avoid loading the complete graph for small `INSERT DATA` and
 `DELETE DATA` requests. Every operation in a batch must contain only
-ground terms (no blank nodes or variables) and target the same registered
-graph. Graph creation, multiple graphs, `WHERE` and protocol dataset
-selectors use the original path. `--memory-mib` bounds the selected graph
-workspace, not the whole service. An eligible write that exceeds its
-workspace fails rather than retrying with more memory. The whole request
+ground terms (no blank nodes or variables) and target at most eight
+already registered graphs. The configured graph workspace is divided into
+equal shares across all distinct targets (default and named); each share
+must be at least 64 KiB. Graph creation, more targets, insufficient budget
+for the minimum shares, `WHERE` and protocol dataset selectors use the
+original path. Graph workspace is not a whole-service RSS limit. An
+eligible write that exhausts a selected workspace fails rather than
+retrying with more memory. The whole request
 still commits atomically under the existing conflict checks, and HTTP 204
 is sent only after commit. The option requires both `--dataset` and
 `--allow-update`; it neither enables updates nor grants a credential a
 write role. It does not compact the WAL or change the reader: higher write
 throughput can make the journal grow faster. Measure read latency and
-checkpoint cadence for the intended workload separately.
+checkpoint cadence for the intended workload separately. See the
+[paired multi-graph DATA measurements](benchmarks/p2-bounded-multigraph-data.md).
 
 For two local service processes intentionally sharing a managed dataset,
 `--dataset-coordinate-writes` makes participating SPARQL writers take turns

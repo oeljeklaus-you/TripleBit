@@ -6748,7 +6748,10 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
         }
         const bool scoped = !defaults.empty() || !selected_named.empty();
         if (prefer_disk_data && !scoped) {
-            std::optional<std::string_view> target;
+            // A complete DATA batch may write several existing graphs. Each
+            // retained disk view must fit within a share of the original budget.
+            constexpr std::size_t max_targets = 8;
+            std::set<std::string_view> targets;
             const auto constant = [](const Query::Term& term) {
                 return !term.variable && !term.text.starts_with("_:");
             };
@@ -6761,17 +6764,19 @@ Store::UpdateResult DatasetStore::Transaction::apply_sparql_impl(
                 if (!op.data_clause || op.action != detail::UpdateOperation::Action::Modify ||
                     op.where || !op.read_graph.empty()) return false;
                 for (const auto& [name, edits] : op.writes) {
-                    if (target && *target != name) return false;
-                    target = name;
+                    targets.insert(name);
+                    if (targets.size() > max_targets) return false;
+                    const auto entry = state_->head.graphs.find(name);
+                    if (entry == state_->head.graphs.end() || entry->second.base.empty()) return false;
                     if (!std::all_of(edits.insert.begin(), edits.insert.end(), ground) ||
                         !std::all_of(edits.remove.begin(), edits.remove.end(), ground)) return false;
                 }
                 return true;
             };
-            if (std::all_of(operations.begin(), operations.end(), eligible) && target) {
-                const auto entry = state_->head.graphs.find(std::string(*target));
-                if (entry != state_->head.graphs.end() && !entry->second.base.empty())
-                    state_->graph_workspace = prefer_disk_data;
+            if (std::all_of(operations.begin(), operations.end(), eligible) && !targets.empty()) {
+                const auto per_graph = prefer_disk_data / targets.size();
+                if (per_graph >= detail::minimum_disk_budget)
+                    state_->graph_workspace = per_graph;
             }
         }
         std::vector<std::string> protocol_defaults, protocol_named;

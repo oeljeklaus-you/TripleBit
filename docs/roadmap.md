@@ -197,7 +197,7 @@ or grant access to production systems.
    [loopback API credential profile](http.md#local-api-credentials) is a
    first cut, with opt-in credentials in the current Python and Java SDK
    sources. An opt-in [bounded DATA write path](http.md) covers ground
-   batches on one registered graph; default writes and broader SPARQL
+   batches on up to eight registered graphs; default writes and broader SPARQL
    Update requests retain their existing path. [Named local credentials](http.md#named-local-credentials)
    are optional. The [graph-export-only profile](http.md#graph-export-only-credentials)
    can restrict one local credential to one named graph download. A separate

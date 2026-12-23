@@ -6848,11 +6848,21 @@ def bounded_managed_data_writes(binary, directory):
         w.update("INSERT { ?s <urn:confirmed> ?o } WHERE { ?s <urn:x> ?o }")
         w.update("INSERT DATA { GRAPH <urn:new> { <urn:extra> <urn:y> <urn:o> } }")
         w.update("INSERT DATA { GRAPH <urn:new> { <urn:ground> <urn:y> <urn:o> } }")
+        multi = ("INSERT DATA { <urn:multi> <urn:z> <urn:one> "
+                 "GRAPH <urn:new> { <urn:multi> <urn:z> <urn:two> } }")
+        w.update(multi)
+        multi_head = head.read_bytes()
+        w.update(multi)
+        assert head.read_bytes() == multi_head
+        expect_error(lambda: w.update("DELETE DATA { <urn:multi> <urn:z> <urn:one> "
+            "GRAPH <urn:new> { <urn:multi> <urn:z> <urn:two> } }; INSERT DATA {"), 400, "invalid_sparql")
+        assert head.read_bytes() == multi_head
     with serving(binary, dataset, False, dataset=True, dataset_disk_reads=True) as url:
         reader = Client(url)
         assert reader.query('ASK { <urn:key> <urn:x> "start" }') is False
         assert reader.query('ASK { <urn:key> <urn:x> "end"; <urn:confirmed> "end" }') is True
         assert reader.query("ASK { GRAPH <urn:new> { <urn:extra> <urn:y> <urn:o> . <urn:ground> <urn:y> <urn:o> } }") is True
+        assert reader.query("ASK { <urn:multi> <urn:z> <urn:one> . GRAPH <urn:new> { <urn:multi> <urn:z> <urn:two> } }") is True
     print("Opt-in bounded managed DATA checks credentials and reopens exact RDF")
 
 

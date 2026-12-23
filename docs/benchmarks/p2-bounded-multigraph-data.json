@@ -1,0 +1,57 @@
+{
+  "source_base": "eb37a3944fa221d8bd498671c735c4d039f4c46d",
+  "observations": [
+    {
+      "arm": 0,
+      "mode": "baseline",
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "per_graph_items": 65536,
+      "batch_per_graph": 8,
+      "writes": 48,
+      "initial_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_sha256": "4f935b8808c3bea1d50cd1cc5c3f7a4407a1b01fec80258e156046cb3936973d",
+      "p50_ms": 523.7497,
+      "p95_ms": 807.1937,
+      "writes_per_s": 1.848
+    },
+    {
+      "arm": 1,
+      "mode": "candidate",
+      "binary_sha256": "5c2d9d9b4d111134547fff64f8ce52252c7584e4c531831da1ce31173c21acc3",
+      "per_graph_items": 65536,
+      "batch_per_graph": 8,
+      "writes": 48,
+      "initial_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_sha256": "4f935b8808c3bea1d50cd1cc5c3f7a4407a1b01fec80258e156046cb3936973d",
+      "p50_ms": 6.5593,
+      "p95_ms": 10.786,
+      "writes_per_s": 154.665
+    },
+    {
+      "arm": 2,
+      "mode": "candidate",
+      "binary_sha256": "5c2d9d9b4d111134547fff64f8ce52252c7584e4c531831da1ce31173c21acc3",
+      "per_graph_items": 65536,
+      "batch_per_graph": 8,
+      "writes": 48,
+      "initial_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_sha256": "4f935b8808c3bea1d50cd1cc5c3f7a4407a1b01fec80258e156046cb3936973d",
+      "p50_ms": 5.1986,
+      "p95_ms": 8.126,
+      "writes_per_s": 189.736
+    },
+    {
+      "arm": 3,
+      "mode": "baseline",
+      "binary_sha256": "97d005347d6364c47fd5410a355e64f761de4493b8aaaf00408ffb8224a18add",
+      "per_graph_items": 65536,
+      "batch_per_graph": 8,
+      "writes": 48,
+      "initial_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_sha256": "4f935b8808c3bea1d50cd1cc5c3f7a4407a1b01fec80258e156046cb3936973d",
+      "p50_ms": 541.8177,
+      "p95_ms": 887.6096,
+      "writes_per_s": 1.744
+    }
+  ]
+}

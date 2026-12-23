@@ -351,8 +351,8 @@ void bounded_data() {
           "implicit graph creation falls back");
     check(update("INSERT DATA { GRAPH <urn:new> { <urn:h> <urn:value> <urn:o> } }").used_bounded_data,
           "registered named graph uses bounded DATA");
-    check(!update("INSERT DATA { <urn:a> <urn:test> <urn:o> GRAPH <urn:new> { <urn:c> <urn:test> <urn:o> }}")
-               .used_bounded_data, "multiple graphs fall back");
+    check(update("INSERT DATA { <urn:a> <urn:test> <urn:o> GRAPH <urn:new> { <urn:c> <urn:test> <urn:o> }}")
+               .used_bounded_data, "registered default and named graphs share the bounded workspace");
     check(!update("INSERT DATA { _:b <urn:test> <urn:o> }").used_bounded_data, "blanks fall back");
     check(!update("INSERT { ?s <urn:where> ?o } WHERE { ?s <urn:value> ?o }").used_bounded_data, "WHERE falls back");
 
@@ -379,6 +379,68 @@ void bounded_data() {
           "only one conflicting write survived");
     std::cout << "Bounded managed DATA preserves recovery, read isolation and commit conflicts\n";
 }
+void bounded_multi_graph_data() {
+    const FixtureDirectory tmp;
+    const auto path = tmp.path / "bounded-multi";
+    Dataset initial(Store{});
+    initial.add_graph("<urn:other>", Store{});
+    for (unsigned n = 0; n < 8; ++n) initial.add_graph("<urn:extra:" + std::to_string(n) + ">", Store{});
+    DatasetStore::create(path, initial);
+    const auto update = [&](std::string_view text, std::size_t budget = workspace) {
+        std::istringstream stream{std::string(text)};
+        return DatasetStore::update_preferring_disk_data(path, stream, budget);
+    };
+    const std::string seed = "INSERT DATA { <urn:a> <urn:p> <urn:start> GRAPH <urn:other> { <urn:b> <urn:p> <urn:start> } }";
+    const auto first = update(seed);
+    check(first.used_bounded_data && first.changes.inserted == 2, "two graph batch must use bounded path");
+    const auto read = [](const Dataset& db) {
+        return rows(db, "SELECT ?a ?b { <urn:a> <urn:p> ?a . GRAPH <urn:other> { <urn:b> <urn:p> ?b } }");
+    };
+    const Rows before_rows{{"<urn:start>", "<urn:start>"}}, after_rows{{"<urn:end>", "<urn:end>"}};
+    const auto pinned = DatasetStore::open_disk(path, workspace);
+    const auto before = DatasetStore::committed_version(path);
+    const auto noop = update(seed);
+    check(noop.used_bounded_data && noop.changes.inserted == 0 && DatasetStore::committed_version(path) == before,
+          "multi graph duplicate must not publish");
+    check(!update(seed, 65536).used_bounded_data && DatasetStore::committed_version(path) == before,
+          "insufficient minimum shares retain original path");
+    std::string oversized = "INSERT DATA { <urn:oversized> <urn:q> <urn:o> ";
+    for (unsigned n = 0; n < 8; ++n)
+        oversized += "GRAPH <urn:extra:" + std::to_string(n) + "> { <urn:oversized> <urn:q> <urn:o> } ";
+    oversized += "}";
+    check(!update(oversized).used_bounded_data, "more than eight graphs use original path");
+    check(!update("INSERT DATA { <urn:a> <urn:q> <urn:o> GRAPH <urn:missing> { <urn:b> <urn:q> <urn:o> } }").used_bounded_data,
+          "unregistered graph in multi graph batch uses original path");
+    const std::string replace = "DELETE DATA { <urn:a> <urn:p> <urn:start> GRAPH <urn:other> { <urn:b> <urn:p> <urn:start> } }; "
+                                "INSERT DATA { <urn:a> <urn:p> <urn:end> GRAPH <urn:other> { <urn:b> <urn:p> <urn:end> } }";
+    const auto v = DatasetStore::committed_version(path);
+    const auto key0 = std::string(32, '1'), key1 = std::string(32, '2');
+    const auto digest0 = std::string(64, 'a'), digest1 = std::string(64, 'b');
+    std::istringstream first_record(seed);
+    const auto receipt0 = DatasetStore::update_recorded_at(path, first_record, key0, digest0, v, {}, workspace);
+    check(receipt0.changes.inserted == 0 && receipt0.changes.deleted == 0, "seed first paged receipt");
+    const auto start = DatasetStore::committed_version(path);
+    const auto submit = [&] {
+        std::istringstream input(replace);
+        return DatasetStore::update_recorded_at(path, input, key1, digest1, start, {}, workspace);
+    };
+    // The candidate HEAD is staged only for the exact bounded recorded path.
+    crash_at(RecoveryStage::DatasetRecordedHeadStaged, submit);
+    check(DatasetStore::committed_version(path) == start && !DatasetStore::recorded_write(path, key1) &&
+          read(DatasetStore::open(path)) == before_rows, "staged multi graph write and receipt are invisible");
+    crash_at(RecoveryStage::DatasetPublished, submit);
+    const auto committed = DatasetStore::recorded_write(path, key1);
+    check(committed && committed->previous_version == start && committed->changes.inserted == 2 &&
+          committed->changes.deleted == 2 && read(DatasetStore::open_disk(path, workspace)) == after_rows &&
+          read(pinned) == before_rows && DatasetStore::verify(path) == 11,
+          "published multi graph mutation and receipt recover atomically while old reader stays pinned");
+    const auto replay = submit();
+    check(replay.committed_version == committed->committed_version &&
+          DatasetStore::committed_version(path) == committed->committed_version &&
+          DatasetStore::write_receipt_usage(path).used == 2, "same fenced request replays exactly once");
+    std::cout << "Multi-graph bounded DATA and recorded publication recover atomically\n";
+}
+
 void bounded_catalog_interleavings() {
     const FixtureDirectory tmp;
     const std::string target = "<urn:a>", other = "<urn:b>", empty = "<urn:empty>";
@@ -727,6 +789,7 @@ int main(int argc, char** argv) {
         run();
         recorded_checkpoint_recovery();
         bounded_data();
+        bounded_multi_graph_data();
         bounded_catalog_interleavings();
         backup_during_recorded_writes();
         wal_compaction_receipt_after_rebase();

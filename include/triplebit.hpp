@@ -693,7 +693,8 @@ public:
         bool used_bounded_data = false;
     };
     // Commit one SPARQL Update. Prefer the bounded disk view only for DATA
-    // batches without blank nodes, confined to one already registered graph.
+    // batches without blank nodes, confined to at most eight already registered
+    // graphs with sufficient workspace for equal per-graph shares.
     // Other requests use the ordinary transaction; no LOAD resolver is installed.
     static ProtocolWriteResult update_preferring_disk_data(const std::filesystem::path& directory,
                                                           std::istream& request, std::size_t workspace);
