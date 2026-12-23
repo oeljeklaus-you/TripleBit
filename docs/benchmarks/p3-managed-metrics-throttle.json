@@ -1,0 +1,126 @@
+{
+  "rounds": [
+    {
+      "trial": 0,
+      "mode": "baseline",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 18.17,
+        "p95_ms": 33.851,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 11.349,
+        "p95_ms": 37.932,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 19.546,
+        "p95_ms": 48.588,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 400,
+      "concurrent_observed": 100,
+      "serial_throttled": null,
+      "concurrent_throttled": null
+    },
+    {
+      "trial": 0,
+      "mode": "candidate",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 2.017,
+        "p95_ms": 7.216,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 7.717,
+        "p95_ms": 17.861,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 14.979,
+        "p95_ms": 28.59,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 2,
+      "concurrent_observed": 3,
+      "serial_throttled": 398,
+      "concurrent_throttled": 397
+    },
+    {
+      "trial": 1,
+      "mode": "candidate",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 1.484,
+        "p95_ms": 5.853,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 12.816,
+        "p95_ms": 42.481,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 25.877,
+        "p95_ms": 67.789,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 2,
+      "concurrent_observed": 5,
+      "serial_throttled": 398,
+      "concurrent_throttled": 395
+    },
+    {
+      "trial": 1,
+      "mode": "baseline",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 17.92,
+        "p95_ms": 37.172,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 23.742,
+        "p95_ms": 74.709,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 39.657,
+        "p95_ms": 74.47,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 400,
+      "concurrent_observed": 101,
+      "serial_throttled": null,
+      "concurrent_throttled": null
+    }
+  ],
+  "native_sha256": "e81d1181754564799b66ec43f82c7cf3f3f92e4aa3f90595cd548e460bdfa348",
+  "baseline_wheel_sha256": "79bd0c9dcafac00059d39d77f361df2a2fe173ef1f640e68f0cbf7c9a5d69333",
+  "candidate_wheel_sha256": "042983ba3b1810bb858a46fbc96ce681599cce1834a486bfc8490de93aeabada",
+  "affinity": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "catalog_unchanged": true
+}

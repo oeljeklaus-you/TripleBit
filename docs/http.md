@@ -1145,10 +1145,14 @@ for end-to-end p95 in seconds.
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Standalone snapshot physical WAL directory bytes and transaction segment count; legacy zero values on a managed catalog are not its WAL usage |
 | `triplebit_managed_catalog_enabled`, `triplebit_managed_metadata_observed` | Managed-catalog mode and whether this scrape obtained a successful bounded metadata observation |
+| `triplebit_managed_metadata_throttled` | Managed scrape skipped because another scrape requested a probe less than one second earlier |
 | `triplebit_managed_graphs`, `triplebit_managed_named_graphs`, `triplebit_managed_wal_segments` | Counts from one pinned managed-catalog metadata probe, present only if observed |
 
 Managed-catalog scrapes share the same single bounded probe slot as
-`/v1/ready` and selected-graph metadata diagnostics. If the slot is
+`/v1/ready` and selected-graph metadata diagnostics. Only scrape-triggered probes are
+limited to one attempt per second; quicker scrapes omit managed counts and
+set the throttled gauge to one. Explicit readiness and graph diagnostics
+are unaffected. If the slot is
 busy, metadata is missing, or the probe fails or times out, the scrape
 still returns service metrics, sets `triplebit_managed_metadata_observed`
 to zero and omits the three managed counts; it does not report missing

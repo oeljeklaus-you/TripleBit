@@ -126,6 +126,7 @@ GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
 GRAPH_APPEND_ROUTE = "/v1/append-graph"
 GRAPH_APPEND_MAX_REQUEST_BYTES = 64 * 1024
 READINESS_TIMEOUT_SECONDS = 2
+METRICS_METADATA_MIN_INTERVAL_SECONDS = 1.0
 QUERY_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _BAD_PERCENT = re.compile(r"%(?![0-9A-Fa-f]{2})")
 _IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -711,6 +712,8 @@ class Endpoint(HTTPServer):
         self._queries = {}
         self._query_lock = Lock()
         self._readiness_lock = Lock()
+        self._metrics_metadata_lock = Lock()
+        self._metrics_metadata_next = 0.0
         self._verification_lock = Lock()
         self._writers = Lock()
         self._children = {}
@@ -832,6 +835,16 @@ class Endpoint(HTTPServer):
             return 200, {"status": "ready", "check": "metadata", **counts}
         finally:
             self._readiness_lock.release()
+
+    def metrics_metadata(self):
+        # Limit only metrics-triggered probes, not explicit readiness or
+        # selected-graph diagnostics. Never attribute old counts to a new scrape.
+        with self._metrics_metadata_lock:
+            now = time.monotonic()
+            if now < self._metrics_metadata_next:
+                return {"status": "not_ready", "reason": "scrape_throttled"}
+            self._metrics_metadata_next = now + METRICS_METADATA_MIN_INTERVAL_SECONDS
+        return self.readiness()[1]
 
     def graph_health(self, graph, expected):
         name = None if graph == "DEFAULT" else graph
@@ -2231,7 +2244,7 @@ class Handler(BaseHTTPRequestHandler):
             audit = self.server.auth_audit
             # The existing bounded, single-slot metadata probe pins the live
             # catalog. Physical directory scanning is only for standalone WAL.
-            metadata = self.server.readiness()[1] if self.server.dataset else None
+            metadata = self.server.metrics_metadata() if self.server.dataset else None
             body = self.server.metrics.render(self.server.snapshot, explorer.status() if explorer else None,
                                               audit.capacity_status() if audit else None, metadata)
             self.reply(200, "text/plain; version=0.0.4", len(body), no_store=audit is not None)

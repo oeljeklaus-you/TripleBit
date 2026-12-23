@@ -161,6 +161,8 @@ class Metrics:
         if managed_metadata is not None:
             observed = managed_metadata["status"] == "ready"
             metrics.append(("managed_metadata_observed", "gauge", int(observed)))
+            metrics.append(("managed_metadata_throttled", "gauge",
+                            int(managed_metadata.get("reason") == "scrape_throttled")))
             # A busy or failed metadata probe is unknown, never zero WAL.
             if observed:
                 metrics.extend([

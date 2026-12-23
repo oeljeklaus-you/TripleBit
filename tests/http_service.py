@@ -2861,20 +2861,26 @@ def managed_readiness(binary, directory):
             text = response.read().decode("ascii")
         assert str(dataset) not in text
         return {name: int(value) for line in text.splitlines()
-                if line.startswith(("triplebit_managed_catalog_enabled ", "triplebit_managed_metadata_observed ",
+                if line.startswith(("triplebit_managed_catalog_enabled ", "triplebit_managed_metadata_observed ", "triplebit_managed_metadata_throttled ",
                                     "triplebit_managed_graphs ", "triplebit_managed_named_graphs ",
                                     "triplebit_managed_wal_segments "))
                 for name, value in [line.split()]}
 
-    observed = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 1,
+    observed = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 1, "triplebit_managed_metadata_throttled": 0,
                 "triplebit_managed_graphs": 2, "triplebit_managed_named_graphs": 1,
                 "triplebit_managed_wal_segments": 1}
-    unknown = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 0}
+    unknown = {"triplebit_managed_catalog_enabled": 1, "triplebit_managed_metadata_observed": 0,
+               "triplebit_managed_metadata_throttled": 0}
+    throttled = {**unknown, "triplebit_managed_metadata_throttled": 1}
 
     with serving(binary, dataset, False, dataset=True) as url:
         assert get(url, "/v1/live") == {"status": "alive"}
         assert get(url, "/v1/ready") == good
         assert managed_metrics(url) == observed
+        assert managed_metrics(url) == throttled
+        # Explicit readiness is not throttled by metrics.
+        assert get(url, "/v1/ready") == good
+        time.sleep(1.05)
         wal.unlink()
         try:
             assert get(url, "/v1/live") == {"status": "alive"}
@@ -2884,6 +2890,7 @@ def managed_readiness(binary, directory):
         finally:
             wal.write_bytes(original)
         assert get(url, "/v1/ready") == good
+        time.sleep(1.05)
         assert managed_metrics(url) == observed
 
     snapshot = directory / "liveness.tb"
