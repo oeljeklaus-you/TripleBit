@@ -938,7 +938,7 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
                      "?s <urn:tag> ?tag } GROUP BY ?tag ORDER BY DESC(?n) ?tag LIMIT 2")
     counts = (count, count_var, count_distinct, count_distinct_star, count_unbound, count_empty, grouped_count)
     count_fallback = (
-        count.replace("COUNT(*)", "SUM(?tag)"),
+        count.replace("COUNT(*)", "SUM(?tag + 1)"),
         count.replace("?s <urn:tag> ?tag", "VALUES ?s { <urn:match-1> } ?s <urn:tag> ?tag"),
         count + " VALUES ?s { <urn:match-1> }",
         count.replace("?s <urn:tag> ?tag", "?s <urn:tag> ?tag FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
@@ -1156,7 +1156,7 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 || ?v < 99"),
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" VALUES ?s { <urn:b> }",
         outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" HAVING(COUNT(*) > 0)",
-        outer.replace("SELECT ?s","SELECT (SUM(?v) AS ?n)"),
+        outer.replace("SELECT ?s","SELECT (SUM(?v + 1) AS ?n)"),
     )
     def check(client,q):
         got,want=client.query(q),expected[q]
@@ -1191,6 +1191,102 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         for q in (cross,mixed,outer,ask,outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")):
             expect_error(lambda:client.query(q),409,"stale_dataset")
     print("Scoped scalar comparisons preserve numeric, date, string and error semantics and version checks")
+
+
+def scoped_variable_aggregate_reads(binary, directory, reuse=False):
+    """Variable aggregates preserve exact terms, errors, graph scope and catalog fences."""
+    from triplebit_http import Client, Table
+    db=directory/("variable-aggregate-cache" if reuse else "variable-aggregate")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=30)
+    def graph(name):
+        before=set(db.glob('graph-*.tb'))
+        cli('dataset-update',db,'-',data=f'CREATE GRAPH <urn:{name}>'.encode())
+        found,=set(db.glob('graph-*.tb'))-before
+        return found
+    cli('dataset-create',db)
+    default,=db.glob('graph-*.tb')
+    target, second, noise, empty=(graph(name) for name in ('target','second','noise','empty'))
+    data='''<urn:a> <urn:qty> 10; <urn:mixed> 10; <urn:float> 1e16 .
+    <urn:b> <urn:qty> 20; <urn:mixed> 20.5; <urn:float> 1e0 .
+    <urn:c> <urn:qty> 20; <urn:mixed> "bad"; <urn:float> -1e16 .
+    <urn:d> <urn:qty> 30; <urn:mixed> 30; <urn:float> 2e0 .
+    <urn:e> <urn:tie> 1 . <urn:f> <urn:tie> 1.0 .'''
+    cli('dataset-update',db,'-',data=('INSERT DATA { '+data+' GRAPH <urn:target> { '+data+
+       '} GRAPH <urn:second> { <urn:a> <urn:label> <urn:x>, <urn:y> . <urn:b> <urn:label> <urn:y> . <urn:c> <urn:label> <urn:y> . } GRAPH <urn:noise> { <urn:n> <urn:qty> 1000 } }').encode())
+    head=(db/'HEAD').read_bytes()
+    @contextmanager
+    def held(*paths):
+        moved=[]
+        try:
+            for p in paths:
+                h=p.with_suffix('.hold'); p.rename(h); moved.append((p,h))
+            yield
+        finally:
+            for p,h in reversed(moved): h.rename(p)
+    opts=dict(dataset=True,dataset_disk_reads=True,workers=1)
+    variants={
+       'default':'?s <urn:qty> ?v',
+       'named':'GRAPH <urn:target> { ?s <urn:qty> ?v }',
+       'filtered':'GRAPH <urn:target> { ?s <urn:qty> ?v FILTER(?v > 10 && ?v < 30) }',
+       'mixed':'?s <urn:qty> ?v . GRAPH <urn:second> { ?s <urn:label> ?label }',
+       'cross':'GRAPH <urn:target> { ?s <urn:qty> ?v } GRAPH <urn:second> { ?s <urn:label> ?label }',
+       'bad_numeric':'GRAPH <urn:target> { ?s <urn:mixed> ?v }',
+       'float_cancellation':'GRAPH <urn:target> { ?s <urn:float> ?v }',
+       'tie':'GRAPH <urn:target> { ?s <urn:tie> ?v }',
+       'unbound':'GRAPH <urn:target> { ?s <urn:qty> ?other }',
+       'empty':'GRAPH <urn:empty> { ?s <urn:qty> ?v }',
+       'absent':'GRAPH <urn:absent> { ?s <urn:qty> ?v }',
+    }
+    queries={key:f'SELECT (SUM(?v) AS ?sum) (AVG(?v) AS ?avg) (MIN(?v) AS ?min) (MAX(?v) AS ?max) (COUNT(?v) AS ?cnt) {{ {body} }}' for key,body in variants.items()}
+    queries['distinct']='SELECT (SUM(DISTINCT ?v) AS ?n) (AVG(DISTINCT ?v) AS ?a) { '+variants['named']+' }'
+    queries['grouped']='SELECT ?label (SUM(?v) AS ?n) { '+variants['cross']+' } GROUP BY ?label ORDER BY DESC(?n) ?label LIMIT 1'
+    fallback=[
+      'SELECT (SUM(?v + 1) AS ?n) { '+variants['named']+' }',
+      'SELECT (SAMPLE(?v) AS ?n) { '+variants['named']+' }',
+      'SELECT (GROUP_CONCAT(?v) AS ?n) { '+variants['named']+' }',
+      'SELECT (SUM(?v) AS ?n) { '+variants['named']+' FILTER EXISTS { GRAPH <urn:noise> { ?x ?y ?z } } }',
+      'SELECT (SUM(?v) AS ?n) { '+variants['named']+' } HAVING(SUM(?v) > 1)',
+      'SELECT (SUM(?v) AS ?n) { VALUES ?s { <urn:a> } '+variants['named']+' }',
+    ]
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url); expected={key:c.query(q) for key,q in queries.items()}
+        for q in fallback: assert isinstance(c.query(q),Table)
+        with held(noise): expect_error(lambda:c.query(queries['named']),500,'engine_error')
+    def integer(n): return f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>'
+    assert expected['default'].rows[0][0]==integer(80) and expected['default'].rows[0][4]==integer(4)
+    assert expected['cross'].rows[0][0]==integer(60) and expected['cross'].rows[0][4]==integer(4)
+    assert expected['distinct'].rows[0][0]==integer(60)
+    assert expected['grouped'].rows==(('<urn:y>',integer(50)),)
+    def check(c,key):
+        got=c.query(queries[key]); assert got==expected[key],(key,got,expected[key])
+    with serving(binary,db,False,**opts,dataset_scope_default_reads=True,dataset_scope_named_reads=True,
+                 dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse) as url:
+        c=Client(url)
+        with held(noise):
+            for key in queries: check(c,key)
+            for q in fallback: expect_error(lambda:c.query(q),500,'engine_error')
+            assert not c.dataset_readiness().ready
+        with held(default):
+            for key in ('named','filtered','cross','tie','distinct','grouped','empty','absent'):
+                check(c,key)
+            expect_error(lambda:c.query(queries['default']),500,'engine_error')
+        with held(target): expect_error(lambda:c.query(queries['named']),500,'engine_error')
+        with held(second): expect_error(lambda:c.query(queries['cross']),500,'engine_error')
+        assert (db/'HEAD').read_bytes()==head
+        cli('dataset-update',db,'-',data=b'INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:qty> 50 } }')
+        assert c.query(queries['named']).rows[0][0]==integer(130)
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,**opts,dataset_scope_default_reads=True,dataset_scope_named_reads=True,
+                 dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse,
+                 fixed_catalog_version=version,fixed_catalog_readiness=True) as url:
+        c=Client(url)
+        with held(noise):
+            assert c.query(queries['named']).rows[0][0]==integer(130)
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:qty> 100 } }")
+        for key in ('default','named','cross','grouped'):
+            expect_error(lambda:c.query(queries[key]),409,'stale_dataset')
+    print("Variable aggregates preserve exact parity, exclusions and catalog fences",reuse)
 
 
 def scoped_ordered_disk_reads(binary, directory, reuse=False):
@@ -1805,7 +1901,7 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } FILTER EXISTS { <urn:default> <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> FILTER EXISTS { GRAPH <urn:noise> { <urn:noise> <urn:p> <urn:o> } } } }",
         "ASK FROM NAMED <urn:target> { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> } }",
-        "SELECT (SUM(?s) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
+        "SELECT (SUM(?s + 1) AS ?n) { GRAPH <urn:target> { ?s <urn:p> <urn:o> } }",
         "SELECT (COUNT(IF(BOUND(?s), ?s, ?o)) AS ?n) "
         "{ GRAPH <urn:target> { ?s <urn:p> ?o } }",
         "SELECT (COUNT(*) + 1 AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o } }",
@@ -8525,6 +8621,8 @@ if __name__ == "__main__":
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp))
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp))
+        scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_ordered_disk_reads(args.binary.resolve(), Path(temp))
         scoped_ordered_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_union_disk_reads(args.binary.resolve(), Path(temp))

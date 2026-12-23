@@ -1,0 +1,98 @@
+{
+  "source_base": "d0c30f9b0164436d75eacca0911c0ec999878483",
+  "warmups_per_shape_mode": 20,
+  "observations": [
+    {
+      "binary_sha256": "1559f4db47add08e2e9d274027f01d47bef42c1d8e16493bfd136db852a013d1",
+      "first_mode": "standard",
+      "head_sha256": "687dd41f41db057476d1f5a2f05b1a366e0a49172c0a75b7c3ffb1c2be5d5f81",
+      "latency": {
+        "scoped": {
+          "cross_grouped_sum": {
+            "p50_ms": 1.894,
+            "p95_ms": 3.961
+          },
+          "default_filtered_sum": {
+            "p50_ms": 1.842,
+            "p95_ms": 2.933
+          },
+          "named_filtered_avg": {
+            "p50_ms": 1.855,
+            "p95_ms": 3.941
+          },
+          "named_min_max": {
+            "p50_ms": 1.829,
+            "p95_ms": 3.239
+          }
+        },
+        "standard": {
+          "cross_grouped_sum": {
+            "p50_ms": 3.216,
+            "p95_ms": 5.791
+          },
+          "default_filtered_sum": {
+            "p50_ms": 3.105,
+            "p95_ms": 5.83
+          },
+          "named_filtered_avg": {
+            "p50_ms": 2.992,
+            "p95_ms": 5.572
+          },
+          "named_min_max": {
+            "p50_ms": 3.101,
+            "p95_ms": 5.708
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    },
+    {
+      "binary_sha256": "1559f4db47add08e2e9d274027f01d47bef42c1d8e16493bfd136db852a013d1",
+      "first_mode": "scoped",
+      "head_sha256": "664fe0a4bd69624397f3f54c3dd2dda570a98ce8d6cf1eec12023fe327ae6b13",
+      "latency": {
+        "scoped": {
+          "cross_grouped_sum": {
+            "p50_ms": 1.941,
+            "p95_ms": 4.01
+          },
+          "default_filtered_sum": {
+            "p50_ms": 1.827,
+            "p95_ms": 4.13
+          },
+          "named_filtered_avg": {
+            "p50_ms": 1.785,
+            "p95_ms": 3.733
+          },
+          "named_min_max": {
+            "p50_ms": 1.882,
+            "p95_ms": 3.431
+          }
+        },
+        "standard": {
+          "cross_grouped_sum": {
+            "p50_ms": 3.144,
+            "p95_ms": 5.612
+          },
+          "default_filtered_sum": {
+            "p50_ms": 3.079,
+            "p95_ms": 5.813
+          },
+          "named_filtered_avg": {
+            "p50_ms": 3.051,
+            "p95_ms": 5.464
+          },
+          "named_min_max": {
+            "p50_ms": 3.152,
+            "p95_ms": 8.445
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 2048
+    }
+  ]
+}

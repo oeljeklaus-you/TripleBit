@@ -2292,9 +2292,9 @@ bool can_scope_variable_order(const triplebit::Query& query) {
     });
 }
 
-// COUNT and variable-only grouping/projection/order do not inspect graphs
-// beyond the mandatory triple bindings. Callers still check all group steps.
-bool can_scope_count_modifiers(const triplebit::Query& query) {
+// Simple aggregates and variable-only grouping/projection/order do not inspect
+// graphs beyond mandatory triple bindings. Callers still check all group steps.
+bool can_scope_variable_aggregate_modifiers(const triplebit::Query& query) {
     using Query = triplebit::Query;
     if (query.form != Query::Form::Select || query.aggregates.empty() || query.trailing_values ||
         !query.having.empty() || !query.group_expressions.empty()) return false;
@@ -2302,9 +2302,18 @@ bool can_scope_count_modifiers(const triplebit::Query& query) {
         return expression.op == Query::Expression::Op::Term && expression.term.variable &&
                expression.args.empty() && !expression.pattern;
     };
-    for (const auto& aggregate : query.aggregates)
-        if (aggregate.kind != Query::Aggregate::Kind::Count ||
-            (!aggregate.star && !variable_term(aggregate.expression))) return false;
+    for (const auto& aggregate : query.aggregates) {
+        using Kind = Query::Aggregate::Kind;
+        switch (aggregate.kind) {
+            case Kind::Count:
+                if (!aggregate.star && !variable_term(aggregate.expression)) return false;
+                break;
+            case Kind::Sum: case Kind::Avg: case Kind::Min: case Kind::Max:
+                if (aggregate.star || !variable_term(aggregate.expression)) return false;
+                break;
+            default: return false;
+        }
+    }
     for (const auto& expression : query.select_expressions)
         if (!variable_term(expression.expression)) return false;
     for (const auto& order : query.order)
@@ -2402,9 +2411,9 @@ bool can_scope_default_read(const triplebit::Query& query) {
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
         !query.having.empty() || !query.group_expressions.empty())
         return false;
-    const bool count = !query.aggregates.empty();
-    if (count) {
-        if (!can_scope_count_modifiers(query) || !query.group) return false;
+    const bool aggregate = !query.aggregates.empty();
+    if (aggregate) {
+        if (!can_scope_variable_aggregate_modifiers(query) || !query.group) return false;
     } else if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return false;
     if (!query.group) return !query.patterns.empty();
 
@@ -2413,7 +2422,7 @@ bool can_scope_default_read(const triplebit::Query& query) {
     const auto ordinary_triple = [](const Query::Step& step) {
         return step.kind == Query::Step::Kind::Triple && !step.has_path();
     };
-    if (count) {
+    if (aggregate) {
         auto filters = scoped_filter_variables(group);
         if (!filters) return false;
         for (const auto& step : group.steps) {
@@ -2459,19 +2468,19 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         !query.patterns.empty() || !query.group || !query.having.empty() ||
         !query.group_expressions.empty())
         return {};
-    // COUNT over the same mandatory bindings cannot inspect another graph.
-    // Require plain variable terms for counts, projections and sort keys:
+    // These aggregates over mandatory bindings cannot inspect another graph.
+    // Require plain variable terms for aggregate inputs, projections and sort keys:
     // expressions such as EXISTS can access graphs outside the basic group.
     if (query.aggregates.empty()) {
         if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return {};
-    } else if (!can_scope_count_modifiers(query)) return {};
+    } else if (!can_scope_variable_aggregate_modifiers(query)) return {};
     // Every elementary scalar filter leaf must be bound by a mandatory
-    // triple in its own group. Ordinary COUNT over these filtered bindings
+    // triple in its own group. Aggregation over these filtered bindings
     // uses the same evaluator; other aggregate forms were rejected above.
     const auto& outer = *query.group;
     auto outer_filters = scoped_filter_variables(outer);
     if (outer.has_anonymous || !outer_filters || outer.steps.empty()) return {};
-    // VALUES binds terms only. Keep the existing count slice unchanged and
+    // VALUES binds terms only. Keep the aggregate slice unchanged and
     // admit bindings solely in the simple SELECT/ASK slice, without other
     // expressions, variable graph names or hidden graph-access algebra.
     const auto values = [&](const Query::Step& step) {

@@ -343,8 +343,8 @@ plain variable sort keys (including ASC/DESC), LIMIT and OFFSET. Sorting
 and slicing are performed by the original evaluator; expression sort keys
 and ordering over the separate OPTIONAL, UNION and path slices are excluded.
 A conjunction of ordinary triples, with the same bounded scalar filters or no filters, also admits SELECT with
-COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
-grouping, projections and sort keys; no VALUES in this aggregate slice.
+COUNT(*) or COUNT, SUM, AVG, MIN and MAX of a variable (including DISTINCT),
+variable-only grouping, projections and sort keys; no VALUES in this aggregate slice.
 The original aggregation and slicing semantics remain in the evaluator.
 A separate filter-free SELECT/ASK slice allows one flat OPTIONAL branch
 of ordinary default-graph triples alongside mandatory ordinary triples.
@@ -421,11 +421,12 @@ and bag semantics. Missing names yield no matches, an existing empty graph
 remains empty, and a missing or damaged required payload fails the read.
 The default graph is opened only if explicitly required; unrelated
 named payloads are not opened for eligible reads. A SELECT with
-`COUNT(*)` or `COUNT(?variable)` (including DISTINCT) over these same
-basic bindings, including the bounded scalar filter conjunctions above, also qualifies (without VALUES), with optional variable-only GROUP BY
-and variable-only ORDER BY (including a count alias), LIMIT and OFFSET.
-The original aggregation and ordering still run; empty or missing
-graphs produce the original zero-count or empty-group result.
+`COUNT(*)`, or `COUNT(?variable)`, `SUM(?variable)`, `AVG(?variable)`,
+`MIN(?variable)` and `MAX(?variable)` (including DISTINCT) over these same
+basic bindings, including the bounded scalar filter conjunctions above, also qualifies
+(without VALUES), with optional variable-only GROUP BY and variable-only ORDER BY
+(including aggregate aliases), LIMIT and OFFSET. The original aggregation and ordering
+still run, including numeric promotion, errors, and empty or missing graph results.
 
 Each request pins a fresh catalog; fixed-catalog reads check its exact
 whole-catalog version before looking up the graph. Readiness still checks
@@ -433,14 +434,15 @@ all registered payloads. The flag is separate from
 `--dataset-scope-default-reads` and its optional replay cache; it
 does not turn default-graph scoping or caching on. Variable graph names,
 empty graph groups, other property-path shapes, other groups or filters, complex
-expressions, HAVING, non-COUNT aggregates, other ordering, other VALUES forms, dataset
+expressions, HAVING, SAMPLE, GROUP_CONCAT, other aggregate expressions, other ordering, other VALUES forms, dataset
 clauses, explicit protocol selectors, and graph-producing forms keep their
 existing behavior. The option changes
 neither write behavior nor permissions, and cannot be combined with
 graph-scoped credential profiles. It remains off by default. See the
 [paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)
 [paired multi-graph JOIN measurements](benchmarks/p2-multi-named-disk-scope.md),
-and [paired count measurements](benchmarks/p2-named-disk-counts.md).
+and [paired count measurements](benchmarks/p2-named-disk-counts.md) and
+[paired variable aggregate measurements](benchmarks/p2-variable-aggregate-scope.md).
 
 ### Fixed-version managed reads
 
