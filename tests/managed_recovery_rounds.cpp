@@ -409,6 +409,33 @@ void bounded_multi_graph_data() {
         oversized += "GRAPH <urn:extra:" + std::to_string(n) + "> { <urn:oversized> <urn:q> <urn:o> } ";
     oversized += "}";
     check(!update(oversized).used_bounded_data, "more than eight graphs use original path");
+    std::string at_limit = "INSERT DATA { ";
+    for (unsigned n = 0; n < 8; ++n)
+        at_limit += "GRAPH <urn:extra:" + std::to_string(n) + "> { <urn:at-limit> <urn:q> <urn:o> } ";
+    at_limit += "}";
+    const auto eight = update(at_limit);
+    check(eight.used_bounded_data && eight.changes.inserted == 8, "all eight registered targets use bounded shares");
+    const auto after_eight = DatasetStore::committed_version(path);
+    const auto duplicates = update(at_limit);
+    check(duplicates.used_bounded_data && duplicates.changes.inserted == 0 &&
+          DatasetStore::committed_version(path) == after_eight, "eight target replay has no partial effects");
+    check(!update(at_limit, 8 * 65536 - 1).used_bounded_data &&
+          DatasetStore::committed_version(path) == after_eight, "one byte below minimum aggregate shares retains ordinary path");
+    // Both graphs have committed WAL. At exactly the minimum share the
+    // bounded writer may not hold its journal. It must not upgrade to eager
+    // execution or publish a partially applied batch on workspace failure.
+    const auto before_small_budget = DatasetStore::committed_version(path);
+    const std::string shortage = "INSERT DATA { <urn:shortage> <urn:p> <urn:o> GRAPH <urn:other> { <urn:shortage> <urn:p> <urn:o> } }";
+    bool insufficient = false;
+    try { update(shortage, 2 * 65536); }
+    catch (const std::runtime_error& e) {
+        insufficient = std::string_view(e.what()).find("budget") != std::string_view::npos;
+        if (!insufficient) throw;
+    }
+    check(insufficient && DatasetStore::committed_version(path) == before_small_budget &&
+          rows(DatasetStore::open(path), "SELECT ?p { <urn:shortage> ?p <urn:o> }").empty() &&
+          rows(DatasetStore::open(path), "SELECT ?p { GRAPH <urn:other> { <urn:shortage> ?p <urn:o> } }").empty(),
+          "split workspace exhaustion never publishes a partial change");
     check(!update("INSERT DATA { <urn:a> <urn:q> <urn:o> GRAPH <urn:missing> { <urn:b> <urn:q> <urn:o> } }").used_bounded_data,
           "unregistered graph in multi graph batch uses original path");
     const std::string replace = "DELETE DATA { <urn:a> <urn:p> <urn:start> GRAPH <urn:other> { <urn:b> <urn:p> <urn:start> } }; "
