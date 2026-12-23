@@ -1,0 +1,32 @@
+{
+  "quads": 1000016,
+  "baseline_sha256": "dd6448caaa7df7913be9bf30a12550e1b5dd5a7389f270a0db3002e3c893926c",
+  "candidate_sha256": "4bb5514236baf671e3d4ad2a2332cadac6def31b3b368cef2266ac8f7eaef972",
+  "exact_verified_receipt": {
+    "status": "verified",
+    "archive_id": "8128665391986855397-6328394372182249969",
+    "graphs": 3
+  },
+  "corruption_refusals": 24,
+  "term_payload_checksum_refusals": 6,
+  "samples_ns": {
+    "baseline": [
+      4228114645,
+      4566943265,
+      4666111784,
+      4379954737
+    ],
+    "candidate": [
+      3759157224,
+      4060240846,
+      4183234117,
+      4395939037
+    ]
+  },
+  "median_seconds": {
+    "baseline": 4.473449001,
+    "candidate": 4.1217374815
+  },
+  "archive_unchanged": true,
+  "median_reduction_percent": 7.862200271454467
+}

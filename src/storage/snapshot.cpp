@@ -1605,10 +1605,12 @@ void Snapshot::verify_index(const std::filesystem::path& path, const Graph& grap
         return entry;
     };
     Graph::TermPages term_pages;
+    Disk::VerificationTermPayloadPages term_payloads;
     std::pmr::string lexical;
     for (std::uint64_t id = 1; id <= disk.count(Disk::Terms); ++id) {
         check_batch(id - 1);
-        disk.read_term(static_cast<Id>(id), lexical, std::numeric_limits<std::size_t>::max(), &term_pages);
+        disk.read_term(static_cast<Id>(id), lexical, std::numeric_limits<std::size_t>::max(),
+                       &term_pages, &term_payloads);
         if (lexical != graph.term(static_cast<Id>(id))) invalid("disk term differs from snapshot");
     }
     std::optional<std::string_view> previous;
@@ -3193,14 +3195,47 @@ std::pair<std::uint64_t, Id> Graph::Disk::lexical_position(std::string_view term
     return {first, order == 0 ? id : 0};
 }
 
+void Graph::Disk::read_verification_payload(VerificationTermPayloadPages::Page& page, std::uint64_t offset,
+                                             char* out, std::size_t length) const {
+    // term_location has already validated the whole requested range against
+    // the sequential payload. Read-ahead may touch other bytes, but never
+    // uses them as a substitute for validating the next individual term.
+    while (length != 0) {
+        const auto first = offset / page.bytes.size() * page.bytes.size();
+        if (page.first != first) {
+            page.first = std::numeric_limits<std::uint64_t>::max();
+            page.count = static_cast<std::size_t>(std::min<std::uint64_t>(page.bytes.size(), base_end - 4 - first));
+            read(first, page.bytes.data(), page.count);
+            page.first = first;
+        }
+        const auto begin = static_cast<std::size_t>(offset - first);
+        if (begin >= page.count) invalid("disk term payload page index out of range");
+        const auto take = std::min(length, page.count - begin);
+        std::memcpy(out, page.bytes.data() + begin, take);
+        out += take;
+        offset += take;
+        length -= take;
+    }
+}
+
 void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes, TermPages* pages) const {
+    read_term(id, term, max_bytes, pages, nullptr);
+}
+
+void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes, TermPages* pages,
+                            VerificationTermPayloadPages* payloads) const {
     const auto entry = term_location(id, pages);
     const auto length = entry[1] + entry[3];
     if (length > max_bytes) invalid("v4 dictionary check exceeds its memory reserve; use triplebit pack to upgrade");
     if (length > term.max_size()) invalid("disk term is too large");
     term.resize(static_cast<std::size_t>(length));
-    if (entry[1] != 0) read(entry[0], term.data(), static_cast<std::size_t>(entry[1]));
-    read(entry[2], term.data() + entry[1], static_cast<std::size_t>(entry[3]));
+    if (payloads) {
+        if (entry[1] != 0) read_verification_payload(payloads->prefix, entry[0], term.data(), static_cast<std::size_t>(entry[1]));
+        read_verification_payload(payloads->suffix, entry[2], term.data() + entry[1], static_cast<std::size_t>(entry[3]));
+    } else {
+        if (entry[1] != 0) read(entry[0], term.data(), static_cast<std::size_t>(entry[1]));
+        read(entry[2], term.data() + entry[1], static_cast<std::size_t>(entry[3]));
+    }
     Checksum checksum;
     checksum.update(term.data(), term.size());
     if (checksum.value() != entry[4]) invalid("disk term checksum mismatch");

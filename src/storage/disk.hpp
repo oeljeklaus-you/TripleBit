@@ -54,6 +54,20 @@ private:
     std::pair<std::uint64_t, Id> lexical_position(std::string_view term, LexicalProbes* cache) const;
     void read(std::uint64_t offset, void* buffer, std::size_t size) const;
     Record term_location(Id id, TermPages* pages = nullptr) const;
+    // Verification walks the immutable dictionary in ID order. Keep separate
+    // bounded prefix and suffix payload pages; every term CRC is still checked.
+    struct VerificationTermPayloadPages {
+        struct Page {
+            std::uint64_t first = std::numeric_limits<std::uint64_t>::max();
+            std::size_t count = 0;
+            std::array<char, 4096> bytes{};
+        };
+        Page prefix, suffix;
+    };
+    void read_term(Id id, std::pmr::string& term, std::size_t max_bytes, TermPages* pages,
+                   VerificationTermPayloadPages* payloads) const;
+    void read_verification_payload(VerificationTermPayloadPages::Page& page, std::uint64_t offset,
+                                   char* out, std::size_t length) const;
     int fd_;
     std::uint64_t size_;
 };
