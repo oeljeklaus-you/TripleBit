@@ -75,3 +75,21 @@ access control. The CLI regression independently verifies a diamond, cycle,
 direct type, non-IRI rejection, missing/unrelated graph isolation, stale
 catalog, deadline and oversized result; the original Jena experiment remains
 a separate external-oracle recipe.
+
+## Explicit domain/range and subclass profile
+
+`dataset-domain-range-membership` is a separate, opt-in read-only command
+with the same arguments, catalog pin, workspace, deadline and result bounds
+as `dataset-subclass-membership`. It additionally derives an IRI subject's
+type from an explicit property statement and its schema property's
+`rdfs:domain`, and an IRI object's type from `rdfs:range`, then includes the
+same subclass closure. It validates IRI endpoints of all three supported
+schema predicates, never treats literal objects or blank resources as IRI
+entities, and deduplicates multiple proofs and explicit types. Inferred
+property statements, subproperty entailment, vocabulary axioms, OWL and
+inference from unselected graphs are excluded.
+
+The JSON report includes `profile:"domain_range_subclass"` to distinguish
+this broader profile. The existing subclass command and HTTP/SDK endpoint
+remain subclass-only; even a malformed irrelevant domain/range statement
+does not change their behavior.

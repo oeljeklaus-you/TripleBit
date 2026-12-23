@@ -5060,6 +5060,74 @@ def subclass_membership(binary, root):
     print("Subclass membership: exact diamond/cycle, scoped data, version, validation and no partial output")
 
 
+def domain_range_membership(binary, root):
+    from contextlib import contextmanager
+    T="<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+    R="<http://www.w3.org/2000/01/rdf-schema#range>"
+    D="<http://www.w3.org/2000/01/rdf-schema#domain>"
+    S="<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+    P="<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>"
+    data_graph,schema_graph,noise_graph="<urn:data>","<urn:schema>","<urn:noise>"
+    def call(*args,body=None,code=0):
+        r=subprocess.run([binary,args[0],root,*args[1:]],input=body,text=True,capture_output=True,timeout=30)
+        assert r.returncode==code,(args,r.returncode,r.stderr)
+        return r
+    call("dataset-create")
+    default,=root.glob("graph-*.tb")
+    def graph(name):
+        before=set(root.glob("graph-*.tb"))
+        call("dataset-update","-",body=f"CREATE GRAPH {name}")
+        found,=set(root.glob("graph-*.tb"))-before
+        return found
+    data,schema,noise=(graph(g) for g in (data_graph,schema_graph,noise_graph))
+    call("dataset-update","-",body=f"""INSERT DATA {{
+        GRAPH {data_graph} {{
+          <urn:a> <urn:p> <urn:b>; {T} <urn:Child> .
+          <urn:a> <urn:p> "literal" . _:blank <urn:p> <urn:b> .
+          <urn:explicit> {T} <urn:Child> .
+          <urn:no> <urn:q> <urn:no2> .
+        }}
+        GRAPH {schema_graph} {{
+          <urn:p> {D} <urn:Child>, <urn:Parent>; {R} <urn:Range> .
+          <urn:Child> {S} <urn:Parent> .
+          <urn:Range> {S} <urn:Parent> .
+          <urn:q> {P} <urn:p> .
+        }}
+        GRAPH {noise_graph} {{ <urn:q> {D} <urn:Decoy> }}
+        <urn:extra> <urn:p> <urn:b> .
+    }}""")
+    opts=("--graph-memory-mib","2","--timeout-ms","10000")
+    def membership(*args,code=0,subclass=False):
+        return call("dataset-subclass-membership" if subclass else "dataset-domain-range-membership",
+                    data_graph,schema_graph,*opts,*args,code=code)
+    def version():return json.loads(call("dataset-list","--json").stdout)["version"]
+    v=version()
+    expected=[{"entity":f"<urn:{a}>","class":f"<urn:{c}>"} for a,c in
+              (("a","Child"),("a","Parent"),("b","Parent"),("b","Range"),("explicit","Child"),("explicit","Parent"))]
+    receipt={"version":v,"data_graph":data_graph,"schema_graph":schema_graph,
+             "profile":"domain_range_subclass","pairs":expected}
+    assert json.loads(membership("--expect-version",v).stdout)==receipt
+    old=json.loads(membership("--expect-version",v,subclass=True).stdout)
+    assert old=={"version":v,"data_graph":data_graph,"schema_graph":schema_graph,
+                 "pairs":[p for p in expected if p["entity"]!="<urn:b>"]}
+    before=call("dataset-export","nquads").stdout; head=(root/"HEAD").read_bytes()
+    @contextmanager
+    def hidden(path):
+        held=path.with_suffix(".held");path.rename(held)
+        try:yield
+        finally:held.rename(path)
+    with hidden(default),hidden(noise): assert json.loads(membership().stdout)==receipt
+    with hidden(data): assert not membership(code=1).stdout
+    with hidden(schema): assert not membership(code=1).stdout
+    assert (root/"HEAD").read_bytes()==head and call("dataset-export","nquads").stdout==before
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {schema_graph} {{ <urn:p> {D} _:bad }} }}")
+    assert not membership("--expect-version",v,code=4).stdout
+    bad=membership(code=1);assert not bad.stdout and "non-IRI" in bad.stderr
+    # A malformed domain statement is outside, and does not change, the old profile.
+    assert json.loads(membership(subclass=True).stdout)["pairs"]==old["pairs"]
+    print("Domain/range membership: direct properties, subclass closure, strict schema and original profile isolation")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -5122,3 +5190,4 @@ if __name__ == "__main__":
         multi_hop_neighbors(binary, Path(temp) / "multi-hop")
         health_one_graph(binary, Path(temp) / "health-graph")
         subclass_membership(binary, Path(temp) / "subclass-membership")
+        domain_range_membership(binary, Path(temp) / "domain-range-membership")

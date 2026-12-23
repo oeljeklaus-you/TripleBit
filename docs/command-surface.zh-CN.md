@@ -46,6 +46,7 @@
 | `dataset-export` | `triplebit dataset-export data trig --graph-memory-mib 1` | 可选每图工作区的磁盘读取；Turtle 可用 `--graph DEFAULT` 或 `--graph <绝对 IRI>` 显式导出单图，并用 `--expect-version <版本>` 固定目录版本。整个数据集导出时，N-Quads 不表示空图，TriG 保留空图。 可用 `--output <file>` 在数据集目录外完整写入后再原子替换目标。 |
 | `dataset-query` | `triplebit dataset-query data query.rq` | 默认在内存打开托管数据集；可用 `--graph-memory-mib <N>` 启用磁盘索引读取。SELECT 可用 `--format csv` 或 `tsv`；SELECT/ASK 可用 `json` 或 `xml`。 |
 | `dataset-subclass-membership` | `triplebit dataset-subclass-membership data '<urn:data>' '<urn:schema>' --graph-memory-mib 8 --timeout-ms 5000` | 只读两个已注册的命名图，返回直接及子类派生的 IRI 类型关系、实际目录版本；支持 `--expect-version`，严格限制资源，不是通用 RDFS 推理。 |
+| `dataset-domain-range-membership` | `triplebit dataset-domain-range-membership data '<urn:data>' '<urn:schema>' --graph-memory-mib 8 --timeout-ms 5000` | 显式属性域、值域类型推导与子类闭包；同样固定目录版本及资源上限，不推导子属性。 |
 | `dataset-explain` | `triplebit dataset-explain data join.rq` | 在同一已提交代次上生成计划，不执行 SPARQL 查询；计划写 stdout。 |
 | `dataset-profile` | `triplebit dataset-profile data join.rq --timeout-ms 5000` | 执行一次；结果写 stdout，实际执行指标写 stderr；内存模式已执行的单三元组索引扫描另报候选行上界。 |
 | `dataset-update` | `triplebit dataset-update data edit.ru --load-source '<urn:source>' source.nt` | 跨图原子更新，LOAD 使用显式的本地 N-Triples 映射。 可用 `--validate` 对提交做 SHACL 子集校验。 |
