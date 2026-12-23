@@ -6760,15 +6760,17 @@ void managed_default_cache_append() {
         require(tx.apply("", input, action) > 0, "managed append fixture edit");
         tx.commit();
     };
-    static thread_local unsigned extensions, refills;
+    static thread_local unsigned extensions, refills, payloads;
     static thread_local std::stop_source* cancellation;
-    extensions = refills = 0;
+    extensions = refills = payloads = 0;
     cancellation = nullptr;
     struct Reset { ~Reset() { detail::recovery_test_hook = nullptr; } } reset;
     detail::recovery_test_hook = [](Stage stage) {
         if (stage == Stage::ManagedDefaultReplaySuffix) ++extensions;
-        if (stage == Stage::WalReplayPayloadRefill && cancellation && ++refills == 2)
-            cancellation->request_stop();
+        if (stage == Stage::WalReplayPayloadRefill) {
+            ++payloads;
+            if (cancellation && ++refills == 2) cancellation->request_stop();
+        }
     };
     DatasetStore::DefaultReadCache cache;
     const auto all = parse("SELECT * { ?s ?p ?o }");
@@ -6781,6 +6783,22 @@ void managed_default_cache_append() {
     };
     edit("_:local <urn:q> <urn:first> .");
     require(matches() && extensions == 0, "cold managed cache reads physical blank labels");
+    {
+        std::stop_source active;
+        auto [old, version] = DatasetStore::open_cached_default_disk(path, workspace, cache, {}, active.get_token());
+        auto tx = DatasetStore::begin(path);
+        std::istringstream unrelated("INSERT DATA { GRAPH <urn:other> { <urn:s> <urn:p> <urn:o> } }");
+        tx.apply_sparql(unrelated);
+        tx.commit();
+        payloads = 0;
+        auto [unchanged, current] = DatasetStore::open_cached_default_disk(path, workspace, cache, {}, active.get_token());
+        require(current != version && run(unchanged, all) == run(old, all) && payloads == 0 && extensions == 0,
+                "unrelated named publication reuses exact default graph without replay and returns fresh token");
+        require_error<StaleDatasetVersion>([&] {
+            DatasetStore::open_cached_default_disk(path, workspace, cache, version, active.get_token());
+        }, "unrelated publication still rejects stale expected default catalog version");
+    }
+    require(matches() && extensions == 0, "default cache reopens after stale rejection");
     edit("_:local <urn:q> <urn:second> .");
     edit("_:local <urn:q> <urn:first> .", Store::Edit::Delete);
     require(matches() && extensions == 1, "strict multi-segment suffix with local blank labels");

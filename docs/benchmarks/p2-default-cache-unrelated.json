@@ -1,0 +1,86 @@
+{
+  "base": "8426c22b0092794a2d3c72e90f098a70e5a82e6a",
+  "fixture_sha256": "37729d193bd58a503b8e88f25f1918ff4ccecf2c50137cad687895fb16a9c911",
+  "host": "Linux/ext4 shared host CPU4 affinity GCC14.2 O2",
+  "observations": [
+    {
+      "round": 0,
+      "binary": "baseline",
+      "samples_per_kind": 120,
+      "after_p50_ms": 78.478,
+      "after_p95_ms": 144.489,
+      "same_p50_ms": 8.862,
+      "same_p95_ms": 18.938,
+      "worker_cpu_s": 11.15,
+      "quads": 16417,
+      "rdf": "5c0d8ce3bc3426cbae92c7702d96e5244aeab82643a22dfcc536321d84909ec9"
+    },
+    {
+      "round": 0,
+      "binary": "candidate",
+      "samples_per_kind": 120,
+      "after_p50_ms": 10.379,
+      "after_p95_ms": 24.25,
+      "same_p50_ms": 9.166,
+      "same_p95_ms": 26.572,
+      "worker_cpu_s": 2.82,
+      "quads": 16417,
+      "rdf": "5c0d8ce3bc3426cbae92c7702d96e5244aeab82643a22dfcc536321d84909ec9"
+    },
+    {
+      "round": 1,
+      "binary": "baseline",
+      "samples_per_kind": 120,
+      "after_p50_ms": 84.404,
+      "after_p95_ms": 145.857,
+      "same_p50_ms": 9.302,
+      "same_p95_ms": 21.986,
+      "worker_cpu_s": 11.75,
+      "quads": 16417,
+      "rdf": "5c0d8ce3bc3426cbae92c7702d96e5244aeab82643a22dfcc536321d84909ec9"
+    },
+    {
+      "round": 1,
+      "binary": "candidate",
+      "samples_per_kind": 120,
+      "after_p50_ms": 11.121,
+      "after_p95_ms": 27.336,
+      "same_p50_ms": 9.818,
+      "same_p95_ms": 27.151,
+      "worker_cpu_s": 2.96,
+      "quads": 16417,
+      "rdf": "5c0d8ce3bc3426cbae92c7702d96e5244aeab82643a22dfcc536321d84909ec9"
+    },
+    {
+      "summary": {
+        "baseline": {
+          "after_p50_ms": 81.441,
+          "after_p95_ms": 145.173,
+          "same_p50_ms": 9.082,
+          "same_p95_ms": 20.462,
+          "worker_cpu_s": 11.45
+        },
+        "candidate": {
+          "after_p50_ms": 10.75,
+          "after_p95_ms": 25.793,
+          "same_p50_ms": 9.492,
+          "same_p95_ms": 26.8615,
+          "worker_cpu_s": 2.8899999999999997
+        }
+      },
+      "binary_sha256": {
+        "baseline": "55ba255699874eb8a1a09515df330e77fccf541db3b105a32f94e1a863cf7199",
+        "candidate": "a4d0a30a0bca41397616bed3df1ea4e6c5fc988a75874123818e92d8777384b8"
+      },
+      "affinity": [
+        4
+      ],
+      "items": 16384,
+      "depth": 64,
+      "samples": 120,
+      "repeats": 2,
+      "round_offset": 0,
+      "scope": "default"
+    }
+  ]
+}
