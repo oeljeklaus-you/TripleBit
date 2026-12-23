@@ -342,6 +342,28 @@ retry an uncertain write. An explicit replay with identical data and the same ID
 does not commit twice; a changed payload returns `write_request_mismatch`.
 Receipt slots are finite and never silently evicted.
 
+For restore-safe retry, read the original catalog version before your
+first attempt, then persist it with the ID and exact update. Use
+`updateRecordedAt` rather than falling back to an unfenced write:
+
+```java
+String id = java.util.UUID.randomUUID().toString().replace("-", "");
+String originalVersion = client.writeReceiptUsage().version();
+// Persist id, originalVersion and update together before the POST.
+client.updateRecordedAt(update, id, originalVersion);
+```
+
+On an uncertain outcome, inspect the original receipt; if replay is
+appropriate, send the same body, ID and original version again. A retained
+receipt can be replayed even if the catalog has advanced. A verified
+`409/stale_write_catalog` rejects a fresh attempt against a different
+catalog; it does not establish whether that ID committed before a restore.
+Do not refresh the version or use a new ID just because a prior receipt
+is absent. This helper uses the same local-only transport, one POST and
+typed error handling; it does not change the server's persisted fence
+policy or add automatic retries.
+
+
 
 To monitor aggregate receipt capacity without write access, use a named
 `receipt_monitor` credential with the authenticated loopback service:

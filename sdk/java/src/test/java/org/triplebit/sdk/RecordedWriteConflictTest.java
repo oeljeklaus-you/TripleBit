@@ -84,4 +84,60 @@ class RecordedWriteConflictTest {
             origin.stop(0);
         }
     }
+    @Test void fencedWriteSendsOriginalPinOnceAndDoesNotTrustUnprovedStaleError() throws Exception {
+        final String pin = "123-456";
+        var origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var problem = new AtomicReference<>(CONFLICT.replace("conflict", "stale_write_catalog") + PROOF);
+        var status = new AtomicInteger(409);
+        var requests = new AtomicInteger();
+        var valid = new AtomicInteger();
+        origin.createContext("/v1/", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                if (exchange.getRequestMethod().equals("POST")
+                        && exchange.getRequestURI().toString().equals("/v1/recorded-sparql")
+                        && ID.equals(exchange.getRequestHeaders().getFirst("X-TripleBit-Write-ID"))
+                        && pin.equals(exchange.getRequestHeaders().getFirst("X-TripleBit-Write-Expect-Version"))
+                        && ("Bearer " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        && BODY.equals(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))) {
+                    valid.incrementAndGet();
+                }
+                exchange.getResponseHeaders().set("X-TripleBit-API-Version", "1");
+                if (status.get() == 204) {
+                    exchange.sendResponseHeaders(204, -1);
+                } else {
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    byte[] bytes = problem.get().getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(status.get(), bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                }
+            }
+        });
+        origin.start();
+        try {
+            var client = TripleBitClient.withToken(
+                    URI.create("http://127.0.0.1:" + origin.getAddress().getPort()), TOKEN);
+            for (String bad : new String[]{null, "", "x", "1-2\r\n", "1".repeat(21)+"-1"}) {
+                assertThrows(IllegalArgumentException.class, () -> client.updateRecordedAt(BODY, ID, bad));
+            }
+            assertEquals(0, requests.get());
+            var stale = assertThrows(ServiceException.class, () -> client.updateRecordedAt(BODY, ID, pin));
+            assertEquals("stale_write_catalog", stale.code());
+            assertTrue(stale.confirmedPrecommitRefusal());
+            assertFalse(stale.getMessage().contains(TOKEN));
+            problem.set(CONFLICT.replace("conflict", "stale_write_catalog") + "}");
+            assertEquals(ID, assertThrows(WriteOutcomeUnknownException.class,
+                    () -> client.updateRecordedAt(BODY, ID, pin)).requestId());
+            problem.set(CONFLICT + PROOF);
+            assertEquals(ID, assertThrows(RecordedWriteConflictException.class,
+                    () -> client.updateRecordedAt(BODY, ID, pin)).requestId());
+            status.set(204);
+            client.updateRecordedAt(BODY, ID, pin);
+            assertEquals(4, requests.get());
+            assertEquals(4, valid.get());
+        } finally {
+            origin.stop(0);
+        }
+    }
+
 }

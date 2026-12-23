@@ -26,6 +26,7 @@ public final class TripleBitClient {
     private static final int GRAPH_EXPORT_MAX_BYTES = 1024 * 1024;
     private static final int GRAPH_STORE_MAX_BYTES = 16 * 1024 * 1024;
     private static final String GRAPH_EXPECT_VERSION = "X-TripleBit-Expect-Version";
+    private static final String WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version";
     private static final String GRAPH_RESPONSE_VERSION = "X-TripleBit-Dataset-Version";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(35);
     private static final Pattern LOCAL_ORIGIN = Pattern.compile("http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/?");
@@ -257,15 +258,37 @@ public final class TripleBitClient {
      * this method never retries the update.
      */
     public void updateRecorded(String sparql, String requestId) throws IOException, InterruptedException {
+        sendRecordedUpdate(sparql, requestId, null);
+    }
+
+    /**
+     * Submit or replay a recorded update at its original catalog version.
+     * Obtain the version from writeReceiptUsage before the first attempt.
+     * Persist it with the ID and exact body. Never refresh the version or
+     * fall back to updateRecorded because an earlier outcome is uncertain.
+     * A verified stale_write_catalog rejects this attempt; it does not prove
+     * whether the write committed before an earlier catalog was restored.
+     */
+    public void updateRecordedAt(String sparql, String requestId, String expectedVersion)
+            throws IOException, InterruptedException {
+        if (!GraphCatalogCursor.validVersion(expectedVersion)) {
+            throw new IllegalArgumentException("Expected the original dataset catalog version");
+        }
+        sendRecordedUpdate(sparql, requestId, expectedVersion);
+    }
+
+    private void sendRecordedUpdate(String sparql, String requestId, String expectedVersion)
+            throws IOException, InterruptedException {
         validateReceiptTarget(requestId);
         byte[] payload = Objects.requireNonNull(sparql, "sparql").getBytes(StandardCharsets.UTF_8);
         if (payload.length == 0 || payload.length > 1024 * 1024) {
             throw new IllegalArgumentException("Recorded update must contain 1 to 1048576 UTF-8 bytes");
         }
-        var req = request("sparql")
+        var builder = request(expectedVersion == null ? "sparql" : "recorded-sparql")
                 .header("Content-Type", "application/sparql-update")
-                .header("X-TripleBit-Write-ID", requestId)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+                .header("X-TripleBit-Write-ID", requestId);
+        if (expectedVersion != null) builder.header(WRITE_EXPECT_VERSION, expectedVersion);
+        var req = builder.POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
         try {
             receiptBody(req, 204);
         } catch (ServiceException error) {
@@ -274,7 +297,9 @@ public final class TripleBitClient {
             if (status == 409 && "conflict".equals(code) && error.confirmedPrecommitConflict()) {
                 throw new RecordedWriteConflictException(requestId, error.getMessage());
             }
-            if ("http_error".equals(code) || "redirect_refused".equals(code)
+            if ((expectedVersion != null && status == 409 && "stale_write_catalog".equals(code)
+                        && !error.confirmedPrecommitRefusal())
+                    || "http_error".equals(code) || "redirect_refused".equals(code)
                     || "response_format".equals(code) || "response_too_large".equals(code)
                     || (status >= 500 && !(status == 503 && "busy".equals(code))
                         && !(status == 504 && "write_admission_timeout".equals(code))
@@ -719,7 +744,7 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/ready", "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
+            case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
                     "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())

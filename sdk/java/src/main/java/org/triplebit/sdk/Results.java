@@ -31,7 +31,7 @@ final class Results {
             if (error != null && error.path("code").isTextual() && error.path("message").isTextual()) {
                 String code = error.get("code").textValue();
                 boolean confirmedPrecommitRefusal = "not_committed".equals(error.path("write_outcome").textValue()) &&
-                        ((status == 409 && "conflict".equals(code)) ||
+                        ((status == 409 && ("conflict".equals(code) || "stale_write_catalog".equals(code))) ||
                          (status == 507 && "storage_reserve".equals(code)) ||
                          (status == 503 && "storage_probe_unavailable".equals(code)));
                 return new ServiceException(status, code, error.get("message").textValue(), confirmedPrecommitRefusal);

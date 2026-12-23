@@ -176,6 +176,78 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
         assert json.loads(subprocess.check_output([binary, "dataset-write-receipts", dataset]))["used"] == 3
 
 
+def fenced_recorded_writes(binary, work, classpath, sdk, policy, tokens):
+    """Exercise Java fenced recovery against actual commit, lost acknowledgment and restore."""
+    live, old, current, old_restored, current_restored = (
+        work / name for name in ("java-fence", "java-fence-old", "java-fence-current",
+                                 "java-fence-old-restored", "java-fence-current-restored"))
+    def cli(*args):
+        return subprocess.check_output([binary, *args], timeout=25)
+    cli("dataset-create", live)
+    cli("dataset-backup", live, old)
+    original = json.loads(cli("dataset-write-receipts", live))["version"]
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   auth_policy=policy, timeout_ms=5000)
+    def run_fixture(url, mode, proxy=None):
+        args = ["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledFencedWrite.java"),
+                url, mode, original]
+        if proxy is not None:
+            args.append(proxy)
+        subprocess.run(args, env={**os.environ, "TB_SYNTHETIC_READ": tokens["read"],
+                                    "TB_SYNTHETIC_WRITE": tokens["write"]},
+                       check=True, timeout=60)
+    seen = []
+    with serving(binary, live, True, **profile) as url:
+        destination = urlsplit(url)
+        class LosingFencedReply(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                key = self.headers.get("X-TripleBit-Write-ID")
+                pin = self.headers.get("X-TripleBit-Write-Expect-Version")
+                seen.append((self.path, key, pin, body))
+                conn = HTTPConnection(destination.hostname, destination.port, timeout=10)
+                try:
+                    conn.request("POST", self.path, body=body, headers={
+                        "Content-Type": self.headers["Content-Type"],
+                        "X-TripleBit-Write-ID": key,
+                        "X-TripleBit-Write-Expect-Version": pin,
+                        "Authorization": self.headers["Authorization"],
+                    })
+                    with conn.getresponse() as response:
+                        assert response.status == 204 and not response.read()
+                finally:
+                    conn.close()
+                self.connection.shutdown(socket.SHUT_RDWR)
+        with ThreadingHTTPServer(("127.0.0.1", 0), LosingFencedReply) as proxy:
+            thread = Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+            try:
+                run_fixture(url, "lost", f"http://127.0.0.1:{proxy.server_port}")
+            finally:
+                proxy.shutdown()
+                thread.join(timeout=5)
+        assert seen == [("/v1/recorded-sparql", "1"*32, original,
+                         b"INSERT DATA { <urn:fence> <urn:p> <urn:once> }")], seen
+    snapshot = cli("dataset-export", live, "nquads")
+    assert snapshot == b"<urn:fence> <urn:p> <urn:once> .\n", snapshot
+    assert json.loads(cli("dataset-write-receipts", live))["used"] == 1
+    with serving(binary, live, True, **profile) as url:
+        run_fixture(url, "reopened")
+    cli("dataset-backup", live, current)
+    cli("dataset-restore", old, old_restored)
+    cli("dataset-restore", current, current_restored)
+    with serving(binary, current_restored, True, **profile) as url:
+        run_fixture(url, "current-restored")
+    assert cli("dataset-export", current_restored, "nquads") == snapshot
+    with serving(binary, old_restored, True, **profile) as url:
+        run_fixture(url, "old-restored")
+    assert cli("dataset-export", old_restored, "nquads") == b"<urn:fence> <urn:p> <urn:fresh> .\n"
+    assert cli("dataset-export", live, "nquads") == snapshot
+    print("Packaged Java fenced writes preserve exact IDs, pins and bodies across lost acknowledgment and restore")
+
+
 def checkpoint_plan(binary, work, classpath, sdk):
     from triplebit_http.auth import AuthPolicy
 
@@ -740,6 +812,7 @@ def run(binary):
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=60)
         export_bound_graph(binary, work, package_classpath, sdk)
         recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
+        fenced_recorded_writes(binary, work, package_classpath, sdk, policy, tokens)
         ranked_evidence(binary, work, package_classpath, sdk)
         receipt_usage(binary, work, package_classpath, sdk)
         checkpoint_plan(binary, work, package_classpath, sdk)
