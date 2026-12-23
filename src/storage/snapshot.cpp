@@ -6359,13 +6359,24 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
     const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
     bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
     std::stop_token stop) {
+    return compact_wal_with_receipt(directory, minimum_segments, graph_workspace, yield_to_writes,
+                                    expected_version, graph, stop, {});
+}
+
+std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with_receipt(
+    const std::filesystem::path& directory, std::size_t minimum_segments, std::size_t graph_workspace,
+    bool yield_to_writes, std::optional<std::string_view> expected_version, std::optional<std::string_view> graph,
+    std::stop_token stop, std::chrono::milliseconds publication_retry) {
+    if (publication_retry.count() < 0 || publication_retry.count() > 1000 ||
+        (publication_retry.count() && !yield_to_writes))
+        throw std::invalid_argument("publication retry requires yielding WAL compaction and a 0..1000ms budget");
     if (minimum_segments < 2) throw std::invalid_argument("WAL-only compaction requires at least two segments");
     if (expected_version && expected_version->empty())
         throw std::invalid_argument("expected a nonempty WAL catalog version");
     const auto name = graph ? std::optional<std::string>(detail::graph_name(*graph)) : std::nullopt;
     WalCompactionReceipt receipt;
     const auto count = compact_wal_impl(directory, graph_workspace, yield_to_writes, expected_version,
-        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop);
+        name ? std::optional<std::string_view>(*name) : std::nullopt, minimum_segments, &receipt, stop, publication_retry);
     if (!count) return std::nullopt;
     receipt.compacted_graphs = *count;
     return receipt;
@@ -6373,7 +6384,8 @@ std::optional<DatasetStore::WalCompactionReceipt> DatasetStore::compact_wal_with
 
 std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem::path& directory,
     std::size_t graph_workspace, bool yield_to_writes, std::optional<std::string_view> expected_version,
-    std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt, std::stop_token stop) {
+    std::optional<std::string_view> selected_graph, std::size_t minimum_segments, WalCompactionReceipt* receipt, std::stop_token stop,
+    std::chrono::milliseconds publication_retry) {
     detail::check_read_stop(stop);
     if (graph_workspace < detail::minimum_disk_budget) {
         throw std::invalid_argument("dataset WAL compaction graph workspace must be at least 65536 bytes");
@@ -6415,17 +6427,33 @@ std::optional<std::size_t> DatasetStore::compact_wal_impl(const std::filesystem:
     // the admission gate while holding the publication lock. Ordinary
     // compaction still waits and retains its existing rebase rules.
     using Wait = detail::SnapshotWriterLock::Wait;
-    const detail::SnapshotWriterLock lock(path, LOCK_EX, {}, stop, yield_to_writes ? Wait::Try : Wait::Block);
+    std::optional<detail::SnapshotWriterLock> publication;
+    std::optional<detail::DatasetWriteAdmission> admission;
+    const auto retry_until = std::chrono::steady_clock::now() + publication_retry;
+    for (;;) {
+        detail::check_read_stop(stop);
+        publication.emplace(path, LOCK_EX, detail::AdmissionDeadline{}, stop,
+                            yield_to_writes ? Wait::Try : Wait::Block);
+        if (publication->locked()) {
+            if (!yield_to_writes || staged.empty()) break;
+            admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
+            if (admission->locked()) break;
+        }
+        // Never retain either gate during backoff; the staging reader pin
+        // remains held so vacuum cannot remove captured components.
+        admission.reset();
+        publication.reset();
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= retry_until) return std::nullopt;
+        std::this_thread::sleep_until(std::min(retry_until, now + std::chrono::milliseconds(2)));
+        detail::check_read_stop(stop);
+        if (std::chrono::steady_clock::now() >= retry_until) return std::nullopt;
+    }
     detail::check_read_stop(stop);
-    if (!lock.locked()) return std::nullopt;
+    const auto& lock = *publication;
     if (staged.empty()) {
         check(detail::read_pinned_dataset(root, pin, stop).id);
         return 0;
-    }
-    std::optional<detail::DatasetWriteAdmission> admission;
-    if (yield_to_writes) {
-        admission.emplace(root, detail::DatasetWriteAdmission::Mode::TryExclusive);
-        if (!admission->locked()) return std::nullopt;
     }
     auto current = detail::read_pinned_dataset(root, pin, stop);
     check(current.id);

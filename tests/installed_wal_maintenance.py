@@ -165,10 +165,11 @@ def wait_metric(port, result, count=1):
 
 
 @contextmanager
-def server(binary, db, automatic):
+def server(binary, db, automatic, retry=None):
     flags={"dataset_auto_wal_compact_segments":4,
            "dataset_auto_wal_compact_interval_ms":1000,
            "dataset_auto_wal_compact_timeout_ms":5000} if automatic else {}
+    if retry is not None: flags["dataset_auto_wal_publication_retry_ms"]=retry
     with Endpoint(binary,db,updates=True,dataset=True,dataset_disk_reads=True,
                   dataset_coordinate_writes=True,dataset_bounded_data_writes=True,**flags) as endpoint:
         thread=threading.Thread(target=endpoint.serve_forever,kwargs={"poll_interval":.02})
@@ -177,9 +178,64 @@ def server(binary, db, automatic):
         finally:endpoint.shutdown();thread.join()
 
 
+def publication_retry(binary, root):
+    db=root/"publication-retry"
+    cli(binary,"dataset-create",db)
+    for i in range(4):
+        cli(binary,"dataset-update",db,"-",data=f"INSERT DATA {{ <urn:retry:{i}> <urn:p> <urn:o> }}".encode())
+    expected=rdf(binary,db)
+    command=[binary,"dataset-checkpoint",db,"--wal-only","--yield-to-writes","--timeout-ms","3000"]
+    def files():
+        return {p.name:p.read_bytes() for p in db.iterdir() if p.is_file()}
+    with (db/"WRITERS").open("a+b") as gate:
+        fcntl.flock(gate,fcntl.LOCK_EX)
+        before=files()
+        refused=subprocess.run(command,capture_output=True,timeout=5)
+        assert refused.returncode==75 and files()==before
+        refused=subprocess.run([*command,"--publication-retry-ms","60"],capture_output=True,timeout=5)
+        assert refused.returncode==75 and files()==before
+        timed=subprocess.run([binary,"dataset-checkpoint",db,"--wal-only","--yield-to-writes",
+                              "--timeout-ms","50","--publication-retry-ms","1000"],capture_output=True,timeout=5)
+        assert timed.returncode!=0 and timed.returncode!=75 and files()==before
+        # Busy gate stays held until the controller has entered its one pass.
+        # The normal 1s interval cannot explain publication without deferral.
+        with server(binary,db,True,retry=1000) as port:
+            until=time.monotonic()+10
+            while not metrics(port)[WAL+"_active"]:
+                assert time.monotonic()<until
+                time.sleep(.01)
+            time.sleep(.1)
+            assert files()==before
+            # The directory lock occasionally collides with a nonblocking try,
+            # but must remain obtainable while writer admission stays busy.
+            fd=os.open(db,os.O_RDONLY)
+            try:
+                until=time.monotonic()+.5
+                while True:
+                    try: fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                    except BlockingIOError:
+                        assert time.monotonic()<until
+                        time.sleep(.005)
+                fcntl.flock(fd,fcntl.LOCK_UN)
+            finally:os.close(fd)
+            fcntl.flock(gate,fcntl.LOCK_UN)
+            m=wait_metric(port,"compacted")
+            assert m[WAL+'_runs_total{result="deferred"}']==0
+            assert m[WAL+"_graphs_compacted_total"]==1
+        assert rdf(binary,db)==expected
+        assert cli(binary,"dataset-verify",db)==b"verified\t1 graphs\n"
+    for bad in (0,1001,True):
+        try:validate_wal_maintenance(4,None,None,dataset=True,updates=True,coordinated=True,
+                                     graph_scoped=False,publication_retry_ms=bad)
+        except ValueError:pass
+        else:raise AssertionError(bad)
+    print("Bounded publication retry preserves staging, yields both gates, times out before mutation, and compacts on a released writer gate.")
+
+
 def run(binary, root):
     assert Path(wheel_module).is_relative_to(sys.prefix)
     deterministic_metrics(root)
+    publication_retry(binary,root)
     db=root/"live"
     cli(binary,"dataset-create",db)
     cli(binary,"dataset-update",db,"-",data=f"CREATE GRAPH <{HOT}>; CREATE GRAPH <{COLD}>".encode())

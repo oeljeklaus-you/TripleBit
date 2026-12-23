@@ -1,0 +1,426 @@
+{
+  "raw_jsonl_sha256": "3441b171bb94a9b67ca4bc59296098f2096a01d0bcab46b6b2d22272be7ee4c3",
+  "workload": "131088 triples; 400 offered writes at 20/s, 160 offered reads; two scheduled WAL compactions per arm; 1000ms candidate publication retry",
+  "arms": [
+    {
+      "arm": 0,
+      "mode": "baseline",
+      "binary_sha256": "de390787bb0a22c885b153dc78a83e08083b01fdb3704ffa427c52c2edbd8934",
+      "items_per_graph": 65536,
+      "writes_offered": 400,
+      "write_interval_s": 0.05,
+      "read_rate_per_client": 4,
+      "reads_offered": 160,
+      "initial_rdf_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_rdf_sha256": "dee6a36fff0b0eb162bf6636ab81559fc7578ff2ec05cc972b9adbf3231b338f",
+      "write_stats": {
+        "ok": 227,
+        "missed": 173,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 71.729,
+          "p95_ms": 249.964,
+          "p99_ms": 544.355
+        },
+        "service": {
+          "p50_ms": 51.759,
+          "p95_ms": 225.128,
+          "p99_ms": 504.633
+        }
+      },
+      "read_stats": {
+        "ok": 154,
+        "missed": 6,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 78.712,
+          "p95_ms": 439.89,
+          "p99_ms": 779.609
+        },
+        "service": {
+          "p50_ms": 76.137,
+          "p95_ms": 434.11,
+          "p99_ms": 586.533
+        }
+      },
+      "maintenance": [
+        {
+          "offset_ns": 6488150325,
+          "elapsed_ns": 115492762,
+          "result": null,
+          "deferred": true,
+          "publication_retry_ms": 0,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 103256064,
+            "triplebit_child_peak_rss_bytes": 24768512,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 234
+          },
+          "files_after": {
+            "logical": 30635086,
+            "allocated": 31633408
+          }
+        },
+        {
+          "offset_ns": 13307317382,
+          "elapsed_ns": 336448616,
+          "result": null,
+          "deferred": true,
+          "publication_retry_ms": 0,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 103256064,
+            "triplebit_child_peak_rss_bytes": 24899584,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 382
+          },
+          "files_after": {
+            "logical": 31188425,
+            "allocated": 32813056
+          }
+        }
+      ],
+      "final_metrics": {
+        "triplebit_process_peak_rss_bytes": 103256064,
+        "triplebit_child_peak_rss_bytes": 24899584,
+        "triplebit_managed_metadata_observed": 1,
+        "triplebit_managed_wal_segments": 454
+      },
+      "final_catalog_bytes": {
+        "logical": 31447525,
+        "allocated": 33361920
+      },
+      "receipt_usage": {
+        "version": "6818339345216062757-6305827751326607418",
+        "used": 227,
+        "limit": 1024,
+        "remaining": 797
+      }
+    },
+    {
+      "arm": 1,
+      "mode": "candidate",
+      "binary_sha256": "b48cbdf05e102d8e136a1b1c0a3556945dfceed516a6f54f5514e6f3abaf679e",
+      "items_per_graph": 65536,
+      "writes_offered": 400,
+      "write_interval_s": 0.05,
+      "read_rate_per_client": 4,
+      "reads_offered": 160,
+      "initial_rdf_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_rdf_sha256": "f85d5d34f6c7509f9c905067c8142ad1b7d788d2cdcf136371d1fe1d96af0eb6",
+      "write_stats": {
+        "ok": 314,
+        "missed": 86,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 43.329,
+          "p95_ms": 182.668,
+          "p99_ms": 323.182
+        },
+        "service": {
+          "p50_ms": 36.835,
+          "p95_ms": 142.932,
+          "p99_ms": 288.222
+        }
+      },
+      "read_stats": {
+        "ok": 158,
+        "missed": 2,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 38.42,
+          "p95_ms": 290.618,
+          "p99_ms": 528.498
+        },
+        "service": {
+          "p50_ms": 36.568,
+          "p95_ms": 263.504,
+          "p99_ms": 523.765
+        }
+      },
+      "maintenance": [
+        {
+          "offset_ns": 6487926483,
+          "elapsed_ns": 87752364,
+          "result": {
+            "status": "compacted",
+            "captured_version": "15355231054534442252-1032599200245521421",
+            "previous_version": "7230717756865923766-7460060569743404389",
+            "committed_version": "13445085741353650365-15905848919555611778",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 4
+          },
+          "deferred": false,
+          "publication_retry_ms": 1000,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 104103936,
+            "triplebit_child_peak_rss_bytes": 24907776,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 222
+          },
+          "files_after": {
+            "logical": 30588553,
+            "allocated": 31559680
+          }
+        },
+        {
+          "offset_ns": 13264782010,
+          "elapsed_ns": 321152115,
+          "result": {
+            "status": "compacted",
+            "captured_version": "11259711711974837420-4268912628896539817",
+            "previous_version": "12290283707233672971-244536512681255542",
+            "committed_version": "1645175365595424045-8504815380010858377",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 6
+          },
+          "deferred": false,
+          "publication_retry_ms": 1000,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 104103936,
+            "triplebit_child_peak_rss_bytes": 24907776,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 150
+          },
+          "files_after": {
+            "logical": 31149540,
+            "allocated": 32776192
+          }
+        }
+      ],
+      "final_metrics": {
+        "triplebit_process_peak_rss_bytes": 104103936,
+        "triplebit_child_peak_rss_bytes": 24907776,
+        "triplebit_managed_metadata_observed": 1,
+        "triplebit_managed_wal_segments": 252
+      },
+      "final_catalog_bytes": {
+        "logical": 32069727,
+        "allocated": 34734080
+      },
+      "receipt_usage": {
+        "version": "1350657953351970027-16883804103099477398",
+        "used": 314,
+        "limit": 1024,
+        "remaining": 710
+      }
+    },
+    {
+      "arm": 2,
+      "mode": "candidate",
+      "binary_sha256": "b48cbdf05e102d8e136a1b1c0a3556945dfceed516a6f54f5514e6f3abaf679e",
+      "items_per_graph": 65536,
+      "writes_offered": 400,
+      "write_interval_s": 0.05,
+      "read_rate_per_client": 4,
+      "reads_offered": 160,
+      "initial_rdf_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_rdf_sha256": "f85d5d34f6c7509f9c905067c8142ad1b7d788d2cdcf136371d1fe1d96af0eb6",
+      "write_stats": {
+        "ok": 352,
+        "missed": 48,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 36.795,
+          "p95_ms": 132.408,
+          "p99_ms": 223.445
+        },
+        "service": {
+          "p50_ms": 32.297,
+          "p95_ms": 114.206,
+          "p99_ms": 204.002
+        }
+      },
+      "read_stats": {
+        "ok": 160,
+        "missed": 0,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 35.158,
+          "p95_ms": 152.603,
+          "p99_ms": 268.994
+        },
+        "service": {
+          "p50_ms": 34.51,
+          "p95_ms": 150.614,
+          "p99_ms": 266.568
+        }
+      },
+      "maintenance": [
+        {
+          "offset_ns": 6503619409,
+          "elapsed_ns": 210638380,
+          "result": {
+            "status": "compacted",
+            "captured_version": "3040735062512816105-2029956814038852186",
+            "previous_version": "3334084010867531982-3186619758504040723",
+            "committed_version": "4624673039102374551-11205494009895985988",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 4
+          },
+          "deferred": false,
+          "publication_retry_ms": 1000,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 106655744,
+            "triplebit_child_peak_rss_bytes": 24776704,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 204
+          },
+          "files_after": {
+            "logical": 30518039,
+            "allocated": 31412224
+          }
+        },
+        {
+          "offset_ns": 13151529117,
+          "elapsed_ns": 284895004,
+          "result": {
+            "status": "compacted",
+            "captured_version": "1989783866095091791-17017142173666163447",
+            "previous_version": "5581369395008547655-16934447523769970006",
+            "committed_version": "221085483679704026-6085937464586418247",
+            "compacted_graphs": 2,
+            "preserved_tail_segments": 6
+          },
+          "deferred": false,
+          "publication_retry_ms": 1000,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 106655744,
+            "triplebit_child_peak_rss_bytes": 24907776,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 244
+          },
+          "files_after": {
+            "logical": 31420037,
+            "allocated": 33349632
+          }
+        }
+      ],
+      "final_metrics": {
+        "triplebit_process_peak_rss_bytes": 106655744,
+        "triplebit_child_peak_rss_bytes": 24907776,
+        "triplebit_managed_metadata_observed": 1,
+        "triplebit_managed_wal_segments": 254
+      },
+      "final_catalog_bytes": {
+        "logical": 32349113,
+        "allocated": 35332096
+      },
+      "receipt_usage": {
+        "version": "12824693488659158454-13548055944323261493",
+        "used": 352,
+        "limit": 1024,
+        "remaining": 672
+      }
+    },
+    {
+      "arm": 3,
+      "mode": "baseline",
+      "binary_sha256": "de390787bb0a22c885b153dc78a83e08083b01fdb3704ffa427c52c2edbd8934",
+      "items_per_graph": 65536,
+      "writes_offered": 400,
+      "write_interval_s": 0.05,
+      "read_rate_per_client": 4,
+      "reads_offered": 160,
+      "initial_rdf_sha256": "404967be346f7a9e1ade329bc12222848de6fef2f0d0a227841849f71bab44d8",
+      "final_rdf_sha256": "f85d5d34f6c7509f9c905067c8142ad1b7d788d2cdcf136371d1fe1d96af0eb6",
+      "write_stats": {
+        "ok": 263,
+        "missed": 137,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 50.056,
+          "p95_ms": 244.573,
+          "p99_ms": 737.264
+        },
+        "service": {
+          "p50_ms": 43.185,
+          "p95_ms": 214.218,
+          "p99_ms": 717.866
+        }
+      },
+      "read_stats": {
+        "ok": 152,
+        "missed": 8,
+        "busy": 0,
+        "conflict": 0,
+        "transport_loss": 0,
+        "latency": {
+          "p50_ms": 48.83,
+          "p95_ms": 462.641,
+          "p99_ms": 1071.99
+        },
+        "service": {
+          "p50_ms": 48.596,
+          "p95_ms": 331.364,
+          "p99_ms": 1071.844
+        }
+      },
+      "maintenance": [
+        {
+          "offset_ns": 6510870884,
+          "elapsed_ns": 76110804,
+          "result": null,
+          "deferred": true,
+          "publication_retry_ms": 0,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 106655744,
+            "triplebit_child_peak_rss_bytes": 24846336,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 248
+          },
+          "files_after": {
+            "logical": 30695998,
+            "allocated": 31768576
+          }
+        },
+        {
+          "offset_ns": 13169009147,
+          "elapsed_ns": 550193360,
+          "result": null,
+          "deferred": true,
+          "publication_retry_ms": 0,
+          "metrics_before": {
+            "triplebit_process_peak_rss_bytes": 106655744,
+            "triplebit_child_peak_rss_bytes": 24977408,
+            "triplebit_managed_metadata_observed": 1,
+            "triplebit_managed_wal_segments": 454
+          },
+          "files_after": {
+            "logical": 31466874,
+            "allocated": 33406976
+          }
+        }
+      ],
+      "final_metrics": {
+        "triplebit_process_peak_rss_bytes": 106655744,
+        "triplebit_child_peak_rss_bytes": 24977408,
+        "triplebit_managed_metadata_observed": 1,
+        "triplebit_managed_wal_segments": 526
+      },
+      "final_catalog_bytes": {
+        "logical": 31711765,
+        "allocated": 33927168
+      },
+      "receipt_usage": {
+        "version": "17242433616091470814-16522726506793273349",
+        "used": 263,
+        "limit": 1024,
+        "remaining": 761
+      }
+    }
+  ]
+}

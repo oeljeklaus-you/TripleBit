@@ -1478,7 +1478,13 @@ segments; maintenance delay is 1,000–3,600,000 ms (5,000 default), and
 (30,000 default). One controller thread per enabled service waits an interval
 between completed passes, invokes the existing version-safe native WAL-only
 compaction with the configured memory budget, and yields to admitted writers.
-A busy catalog is deferred; failure or timeout is recorded and the next
+By default a busy publication lock or writer-admission gate defers immediately.
+Optional `--dataset-auto-wal-publication-retry-ms 1..1000` keeps the staged WAL
+and tries both gates again within that budget (native `--publication-retry-ms`,
+requires `--yield-to-writes --timeout-ms`). It releases both locks before
+backoff, remains subject to the overall deadline and rechecks the captured
+chain before publication; a prolonged writer can still defer a pass.
+Failure or timeout is recorded and the next
 pass uses the normal interval, never a catch-up burst. A timeout can have an
 unknown publication outcome; the idempotent next pass checks the current
 catalog, not an obsolete plan. Shutdown stops scheduling and joins the

@@ -605,7 +605,8 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
-                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None):
+                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None,
+                 dataset_auto_wal_publication_retry_ms=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -691,7 +692,7 @@ class Endpoint(HTTPServer):
             dataset_auto_wal_compact_timeout_ms, dataset=dataset, updates=updates,
             coordinated=dataset_coordinate_writes,
             graph_scoped=bool(auth_policy is not None and auth_policy.graph_scoped),
-            resident=bool(memory_explorer))
+            resident=bool(memory_explorer), publication_retry_ms=dataset_auto_wal_publication_retry_ms)
         self.wal_maintenance = None
         self.memory_explorer = None
         if bool(memory_explorer) != bool(memory_predicate) or (memory_explorer and not dataset):
@@ -2757,6 +2758,8 @@ def main():
                         help="delay between maintenance passes (default 5000)")
     parser.add_argument("--dataset-auto-wal-compact-timeout-ms", type=int, metavar="MS",
                         help="native per-pass time budget (default 30000)")
+    parser.add_argument("--dataset-auto-wal-publication-retry-ms", type=int, metavar="MS",
+                        help="optional bounded nonblocking WAL publication retries (1..1000 ms)")
     parser.add_argument("--evidence-index", action="append", nargs=3, default=[],
                         metavar=("GRAPH", "TEXT_INDEX", "VECTOR_INDEX"),
                         help="register a graph (or - for default) for read-only evidence lookup")
@@ -2833,7 +2836,8 @@ def main():
                                      dataset=args.dataset, updates=args.allow_update,
                                      coordinated=args.dataset_coordinate_writes,
                                      graph_scoped=bool(policy is not None and policy.graph_scoped),
-                                     resident=bool(args.memory_explorer))
+                                     resident=bool(args.memory_explorer),
+                                     publication_retry_ms=args.dataset_auto_wal_publication_retry_ms)
             if policy is not None and policy.graph_append_only and args.auth_audit_log is None:
                 parser.error("graph append credentials require --auth-audit-log")
             if args.require_receipt_headroom is not None or args.expect_startup_version is not None:
@@ -2862,6 +2866,7 @@ def main():
                                 dataset_auto_wal_compact_segments=args.dataset_auto_wal_compact_segments,
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
                                 dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
+                                dataset_auto_wal_publication_retry_ms=args.dataset_auto_wal_publication_retry_ms,
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,

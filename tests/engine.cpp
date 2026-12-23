@@ -3752,6 +3752,50 @@ void managed_wal_only_compaction() {
     require(pinned_read.ask(both) && DatasetStore::open_disk(yielding, budget).ask(both),
             "old pinned views and reopened data retain acknowledged writes");
 
+    // A publication retry must retain the staged net WAL, release both
+    // gates while waiting for the admitted writer, and revalidate/rebase on
+    // its actual committed catalog (unless an exact version was required).
+    write_one("<urn:retry:first> <urn:p> <urn:o> .");
+    for (const bool fenced : {false, true}) {
+        write_one(fenced ? "<urn:retry:fenced> <urn:p> <urn:o> ." :
+                           "<urn:retry:open> <urn:p> <urn:o> .");
+        const auto pin = DatasetStore::committed_version(yielding);
+        std::future<std::string> appended;
+        const auto concurrent = [&] {
+            auto tx = DatasetStore::begin_graph_edits_at(yielding, pin, budget);
+            std::istringstream request(fenced ? "<urn:retry:stale> <urn:p> <urn:o> ." :
+                                               "<urn:retry:tail> <urn:p> <urn:o> .");
+            tx.apply("", request, Store::Edit::Insert);
+            appended = std::async(std::launch::async, [&, tx=std::move(tx)]() mutable {
+                // Keep the shared writer reservation through the retry loop.
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                const auto receipt = tx.commit_with_receipt();
+                require(receipt.changes.inserted == 1, "publication retry admits the waiting writer");
+                return receipt.committed_version;
+            });
+        };
+        const auto compact = [&] {
+            return DatasetStore::compact_wal_with_receipt(yielding, 2, budget, true,
+                fenced ? std::optional<std::string_view>(pin) : std::nullopt, std::nullopt,
+                std::stop_token{}, std::chrono::milliseconds(1000));
+        };
+        if (fenced) {
+            require_error<triplebit::StaleDatasetVersion>([&] { (void)while_staged(concurrent, compact); },
+                "retry must not silently refresh an exact version");
+            require(DatasetStore::committed_version(yielding) == appended.get(),
+                    "fenced retry must retain the writer catalog");
+        } else {
+            const auto result = while_staged(concurrent, compact);
+            const auto writer = appended.get();
+            require(result && result->captured_version == pin && result->previous_version == writer &&
+                    result->preserved_tail_segments == 1 && result->compacted_graphs == 1,
+                    "retry must publish from original stage and retain the appended tail");
+        }
+    }
+    require(DatasetStore::verify(yielding) == 1 &&
+            DatasetStore::open_disk(yielding, budget).ask(parse("ASK { <urn:retry:tail> <urn:p> <urn:o> . "
+                "<urn:retry:stale> <urn:p> <urn:o> }")), "publication retry preserves both acknowledged writers");
+
     const auto large = temp.path / "large";
     DatasetStore::create(large, Dataset(Store{}));
     for (unsigned pass : {0U, 1U}) {

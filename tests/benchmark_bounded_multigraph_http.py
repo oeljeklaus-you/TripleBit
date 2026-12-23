@@ -129,13 +129,18 @@ def run(a):
                         if due>perf_counter_ns():sleep((due-perf_counter_ns())/NS)
                         before=metric_sample(port,tokens["operator"])
                         tick=perf_counter_ns()
-                        p=subprocess.run([str(binary),"dataset-checkpoint",str(db),"--wal-only","--yield-to-writes",
-                                          "--memory-mib","64","--with-receipt"],capture_output=True,timeout=120)
+                        command=[str(binary),"dataset-checkpoint",str(db),"--wal-only","--yield-to-writes",
+                                 "--memory-mib","64","--with-receipt"]
+                        if a.publication_retry_ms:
+                            command.extend(("--timeout-ms","15000"))
+                            if label=="candidate":
+                                command.extend(("--publication-retry-ms",str(a.publication_retry_ms)))
+                        p=subprocess.run(command,capture_output=True,timeout=120)
                         assert p.returncode in (0,75),(p.returncode,p.stderr)
                         elapsed=perf_counter_ns()-tick
                         report=json.loads(p.stdout) if p.returncode==0 else None
                         events.append({"offset_ns":tick-start,"elapsed_ns":elapsed,"result":report,
-                                       "deferred":p.returncode==75,"metrics_before":before,"files_after":catalog_bytes(db)})
+                                       "deferred":p.returncode==75,"publication_retry_ms":a.publication_retry_ms if label=="candidate" else 0,"metrics_before":before,"files_after":catalog_bytes(db)})
                     return events
                 with ThreadPoolExecutor(max_workers=4) as e:
                     w=e.submit(writer);r1=e.submit(reader,0);r2=e.submit(reader,1);m=e.submit(maintenance)
@@ -190,7 +195,8 @@ if __name__=="__main__":
     p.add_argument("--writes",type=int,default=24);p.add_argument("--write-interval",type=float,default=2)
     p.add_argument("--read-rate",type=int,default=2)
     p.add_argument("--candidate-only",action="store_true",help="separate candidate-only offered-load stress, not paired evidence")
+    p.add_argument("--publication-retry-ms",type=int,default=0,help="compare yielding default vs candidate bounded publication retry")
     a=p.parse_args()
-    if a.items<1 or a.batch<1 or not 3<=a.writes<=512 or a.write_interval<(.05 if a.candidate_only else .5) or not 1<=a.read_rate<=10:
+    if a.items<1 or a.batch<1 or not 3<=a.writes<=512 or a.write_interval<(.05 if a.candidate_only or a.publication_retry_ms else .5) or not 0<=a.publication_retry_ms<=1000 or not 1<=a.read_rate<=10:
         p.error("invalid bounded fixture workload")
     run(a)
