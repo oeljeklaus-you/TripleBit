@@ -9,6 +9,7 @@ const id='a'.repeat(32), fencedId='b'.repeat(32), lostId='c'.repeat(32);
 const payload='INSERT DATA { <urn:node:recorded> <urn:p> "Ω" . }';
 const fencedPayload='INSERT DATA { <urn:node:fenced> <urn:p> <urn:o> . }';
 const lostPayload='INSERT DATA { <urn:node:lost> <urn:p> <urn:o> . }';
+const reserveId='d'.repeat(32), reservePayload='INSERT DATA { <urn:node:reserve> <urn:p> <urn:o> . }';
 const unknown=(requestId,cause)=>error=>error instanceof RecordedWriteOutcomeUnknown&&
   error.requestId===requestId&&error.writeOutcome==='unknown'&&(!cause||error.causeCode===cause)&&
   !error.message.includes(token)&&!error.message.includes(payload);
@@ -60,6 +61,11 @@ if(mode==='wire') {
       await problem(409,code,'not_committed',rejected(id,409,code));
       await problem(409,code,undefined,unknown(id,'unconfirmed_rejection'));
     }
+    for(const [status,code] of [[507,'storage_reserve'],[503,'storage_probe_unavailable']]) {
+      await problem(status,code,'not_committed',rejected(id,status,code));
+      await problem(status,code,undefined,unknown(id,'server_error'));
+      await problem(status,code,'unknown',unknown(id,'server_error'));
+    }
     await problem(503,'audit_unavailable',undefined,unknown(id,'server_error'));
     await problem(500,'engine_error','unknown',unknown(id,'server_error'));
     await problem(409,'conflict','unknown',unknown(id,'unconfirmed_rejection'));
@@ -106,6 +112,17 @@ if(mode==='wire') {
     const receipt=await receipts.writeReceipt(lostId);assert.equal(receipt.inserted,1n);assert.equal(receipt.previousVersion,version);
     await writer.updateRecordedAt(lostPayload,{requestId:lostId,expectedVersion:version});
     assert.deepEqual(await receipts.writeReceipt(lostId),receipt);
+  } else if(mode==='reserve') {
+    const prior=await receipts.writeReceipt(id);
+    await writer.updateRecorded(payload,{requestId:id});
+    assert.deepEqual(await receipts.writeReceipt(id),prior);
+    await assert.rejects(writer.updateRecordedAt(reservePayload,{requestId:reserveId,expectedVersion:version}),
+      rejected(reserveId,507,'storage_reserve'));
+    assert.equal(await receipts.writeReceipt(reserveId),null);
+  } else if(mode==='resume') {
+    await writer.updateRecordedAt(reservePayload,{requestId:reserveId,expectedVersion:version});
+    const receipt=await receipts.writeReceipt(reserveId);
+    assert.equal(receipt.previousVersion,version);assert.equal(receipt.inserted,1n);
   } else throw Error('unexpected mode');
   console.log('Node recorded writer '+mode);
 }

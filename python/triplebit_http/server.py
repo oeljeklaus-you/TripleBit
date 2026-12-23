@@ -588,7 +588,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
-                 dataset_verify_address_space_mib=None):
+                 dataset_verify_address_space_mib=None, recorded_min_free_bytes=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
@@ -654,6 +654,21 @@ class Endpoint(HTTPServer):
         if dataset_write_receipts and (not dataset_coordinate_writes or fixed_catalog_version is not None):
             raise ValueError("write receipts require coordinated managed updates")
         self.dataset_write_receipts = dataset_write_receipts
+        if recorded_min_free_bytes is not None:
+            if not dataset_write_receipts or type(recorded_min_free_bytes) is not int or not 1 <= recorded_min_free_bytes <= 2**63 - 1:
+                raise ValueError("recorded storage reserve requires write receipts and 1..9223372036854775807 bytes")
+            # Fail startup if an older native worker cannot enforce the
+            # requested protection. No frame is sent and no data is written.
+            try:
+                probe = subprocess.run(
+                    [self.binary, "dataset-protocol-worker", str(self.snapshot), "--coordinate-writes",
+                     "--write-receipts", "--recorded-min-free-bytes", str(recorded_min_free_bytes),
+                     "--memory-mib", "1"], input=b"", capture_output=True, timeout=READINESS_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("native recorded storage reserve is unavailable") from None
+            if probe.returncode != 0 or probe.stdout:
+                raise ValueError("native recorded storage reserve is unavailable")
+        self.recorded_min_free_bytes = recorded_min_free_bytes
         maintenance = validate_wal_maintenance(
             dataset_auto_wal_compact_segments, dataset_auto_wal_compact_interval_ms,
             dataset_auto_wal_compact_timeout_ms, dataset=dataset, updates=updates,
@@ -1275,6 +1290,8 @@ class Endpoint(HTTPServer):
                     args.append("--coordinate-writes")
                 if self.dataset_write_receipts:
                     args.append("--write-receipts")
+                if self.recorded_min_free_bytes is not None:
+                    args.extend(("--recorded-min-free-bytes", str(self.recorded_min_free_bytes)))
                 if self.fixed_catalog_version is not None:
                     args.extend(("--expect-version", self.fixed_catalog_version))
                 if self.dataset_scope_default_reads:
@@ -1298,6 +1315,17 @@ class Endpoint(HTTPServer):
             child.stdin.write(body)
             child.stdin.flush()
             header = child.stdout.readline(192)
+            if header in (b"ERR STORAGE_RESERVE 0\n", b"ERR STORAGE_PROBE_UNAVAILABLE 0\n"):
+                # Only a native, pre-application recorded-write refusal
+                # proves this attempt did not commit. Unexpected frames
+                # are a protocol failure, never a safe retry.
+                if not update or receipt_opcode not in (b"R", b"T") or self.recorded_min_free_bytes is None:
+                    raise ValueError("unexpected engine reserve response")
+                if header == b"ERR STORAGE_RESERVE 0\n":
+                    raise Problem(507, "storage_reserve", "recorded write refused before application: storage reserve reached",
+                                  write_outcome="not_committed")
+                raise Problem(503, "storage_probe_unavailable", "recorded write refused before application: capacity unavailable",
+                              write_outcome="not_committed")
             if header == b"ERR STORAGE_FULL 0\n":
                 # The worker reports ENOSPC by its native error code, not a
                 # localized exception message. The error may occur around
@@ -2585,6 +2613,8 @@ def main():
     parser.add_argument("--allow-update", action="store_true")
     parser.add_argument("--dataset-write-receipts", action="store_true",
                         help="enable recorded SPARQL updates with --dataset-coordinate-writes")
+    parser.add_argument("--recorded-min-free-bytes", type=int, metavar="N",
+                        help="refuse fresh recorded writes below N service-available bytes; exact receipt replay still works")
     parser.add_argument("--require-receipt-headroom", type=int, metavar="N",
                         help="refuse to start a recorded-write service unless N receipt slots are free")
     parser.add_argument("--expect-startup-version", metavar="TOKEN",
@@ -2660,6 +2690,9 @@ def main():
         parser.error("--dataset-coordinate-writes requires --dataset and --allow-update")
     if args.dataset_write_receipts and (not args.dataset_coordinate_writes or args.fixed_catalog_version is not None):
         parser.error("--dataset-write-receipts requires coordinated managed updates")
+    if args.recorded_min_free_bytes is not None:
+        if not args.dataset_write_receipts or not 1 <= args.recorded_min_free_bytes <= 2**63 - 1:
+            parser.error("--recorded-min-free-bytes requires --dataset-write-receipts and 1..9223372036854775807 bytes")
     if args.require_receipt_headroom is not None:
         if not args.dataset_write_receipts:
             parser.error("--require-receipt-headroom requires --dataset-write-receipts")
@@ -2736,10 +2769,11 @@ def main():
                                 dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
                                 request_header_timeout_ms=args.request_header_timeout_ms,
-                                dataset_verify_address_space_mib=args.dataset_verify_address_space_mib)
+                                dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
+                                recorded_min_free_bytes=args.recorded_min_free_bytes)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
-                    and args.dataset_verify_address_space_mib is None):
+                    and args.dataset_verify_address_space_mib is None and args.recorded_min_free_bytes is None):
                 raise
             parser.error(str(error))
         with endpoint as server:

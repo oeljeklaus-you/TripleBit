@@ -492,6 +492,20 @@ the catalog normally. Runtime receipt limits still apply. The ordinary launcher
 without the headroom flag can replay old IDs, but it also accepts
 new IDs while space remains. To look up an old ID without starting a writer,
 run `triplebit dataset-write-receipt data/restored-dataset <request-id>`.
+
+For a runtime free-space admission guard on **recorded** SPARQL updates,
+add e.g. `--recorded-min-free-bytes 1073741824` to the recorded-write
+launcher. This samples service-account capacity at the managed dataset
+path only for new IDs after replay and version/fence checks. The guard
+does not reserve blocks and cannot prevent subsequent ENOSPC. Below
+the threshold an exact existing ID remains replayable; fresh requests
+are refused before application with 507 `storage_reserve` and
+`write_outcome: not_committed`; a failed capacity probe returns 503
+`storage_probe_unavailable` with the same proof for this attempt.
+Unrecorded routes and maintenance are outside this guard. Monitor
+filesystem availability independently; resume only after freeing space
+or explicitly lowering the threshold.
+
 For a new or upgraded deployment that explicitly opts into strict receipt
 admission, inspect `dataset-write-receipt-policy data`, then enable it using
 the current version reported by that command:

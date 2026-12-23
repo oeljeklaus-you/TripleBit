@@ -6,22 +6,23 @@ import java.io.IOException;
 public class ServiceException extends IOException {
     private final int status;
     private final String code;
-    private final boolean confirmedPrecommitConflict;
+    private final boolean confirmedPrecommitRefusal;
 
     ServiceException(int status, String code, String message) {
         this(status, code, message, false);
     }
 
-    ServiceException(int status, String code, String message, boolean confirmedPrecommitConflict) {
+    ServiceException(int status, String code, String message, boolean confirmedPrecommitRefusal) {
         super(message);
         this.status = status;
         this.code = code;
-        this.confirmedPrecommitConflict = confirmedPrecommitConflict;
+        this.confirmedPrecommitRefusal = confirmedPrecommitRefusal;
     }
 
     public int status() { return status; }
 
     public String code() { return code; }
 
-    boolean confirmedPrecommitConflict() { return confirmedPrecommitConflict; }
+    boolean confirmedPrecommitRefusal() { return confirmedPrecommitRefusal; }
+    boolean confirmedPrecommitConflict() { return status == 409 && "conflict".equals(code) && confirmedPrecommitRefusal; }
 }

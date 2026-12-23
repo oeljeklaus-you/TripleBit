@@ -165,6 +165,15 @@ def recorded_writes(binary, work, classpath, sdk, policy, tokens):
         assert counts == Counter({ch * 32: 1 for ch in "abcd"}), counts
     with serving(binary, dataset, True, **profile) as reopened:
         run_fixture(reopened, "reopened")
+    before = (dataset / "HEAD").read_bytes()
+    info = os.statvfs(dataset)
+    assert info.f_bavail * info.f_frsize < 2**63 - 1
+    with serving(binary, dataset, True, **profile, recorded_min_free_bytes=2**63-1) as guarded:
+        run_fixture(guarded, "reserve")
+        assert (dataset / "HEAD").read_bytes() == before
+    with serving(binary, dataset, True, **profile, recorded_min_free_bytes=1) as resumed:
+        run_fixture(resumed, "reserve-resume")
+        assert json.loads(subprocess.check_output([binary, "dataset-write-receipts", dataset]))["used"] == 3
 
 
 def checkpoint_plan(binary, work, classpath, sdk):

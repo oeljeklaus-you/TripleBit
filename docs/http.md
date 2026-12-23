@@ -1425,6 +1425,20 @@ require full-dataset write capability.
   catalog. The default is 1,024; 4,096 is an explicit operator choice.
   Existing receipts still work. There is no automatic expiry or eviction.
   This prototype is not sized for sustained recorded writes.
+- An optional `--recorded-min-free-bytes N` (positive bytes, requires
+  `--dataset-write-receipts`) refuses **fresh recorded** updates below
+  the service-account available bytes on the managed database filesystem.
+  It runs natively after the authoritative replay lookup and original
+  version/fence checks, before SPARQL application. An exact replay of
+  an already committed ID still returns 204 even below the reserve.
+  HTTP 507 `storage_reserve` or HTTP 503 `storage_probe_unavailable`
+  include `"write_outcome":"not_committed"` for that attempt only.
+  They are distinct from errors during publication. The service can
+  start below the reserve to allow recovery and read-only work; an
+  older native worker which cannot enforce the option is rejected at startup.
+  The option does not protect unrecorded updates, Graph Store writes,
+  maintenance, or other filesystem locations. A capacity check is
+  not a reservation; actual ENOSPC can still occur during execution.
 - HTTP 507 `storage_full` means the native worker encountered the
   operating-system ENOSPC error. Unlike `write_receipt_capacity`, it does
   not prove that a write failed before publication. A write response

@@ -136,6 +136,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/lubm_scale.py"
                          "$<TARGET_FILE:triplebit>" "$<TARGET_FILE:lubm_scale>" --smoke)
         set_tests_properties(lubm_scale_correctness PROPERTIES TIMEOUT 120)
+        add_test(NAME recorded_storage_reserve
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/recorded_storage_reserve.py"
+                         "$<TARGET_FILE:triplebit>")
+        set_tests_properties(recorded_storage_reserve PROPERTIES TIMEOUT 60)
         add_test(NAME command_surface
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/command_surface.py"
                          "$<TARGET_FILE:triplebit>")

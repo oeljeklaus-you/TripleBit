@@ -34,6 +34,7 @@
 #include <thread>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
@@ -109,6 +110,21 @@ public:
 private:
     int fd_;
 };
+
+void check_recorded_storage_reserve(const std::filesystem::path& root, std::uint64_t minimum) {
+    if (minimum == 0) return;
+    const int fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) throw RecordedStorageProbeUnavailable();
+    Descriptor directory(fd, "open storage capacity directory");
+    struct statvfs info {};
+    if (::fstatvfs(directory.get(), &info) != 0 || info.f_frsize == 0 ||
+        info.f_bavail > info.f_blocks)
+        throw RecordedStorageProbeUnavailable();
+    // Compare whole available blocks against ceil(minimum / fragment size)
+    // without multiplying potentially overflowing filesystem counters.
+    const auto required = minimum / info.f_frsize + (minimum % info.f_frsize != 0);
+    if (info.f_bavail < required) throw RecordedStorageReserve();
+}
 
 std::filesystem::path parent_of(const std::filesystem::path& path) {
     return path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
@@ -4601,10 +4617,18 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_at(
                                 prefer_disk_data);
 }
 
+DatasetStore::RecordedWrite DatasetStore::update_recorded_with_reserve(
+    const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
+    std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
+    std::size_t prefer_disk_data, std::uint64_t minimum_available_bytes) {
+    return update_recorded_impl(directory, request, request_id, digest, expected_version, admission_timeout,
+                                prefer_disk_data, minimum_available_bytes);
+}
+
 DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
     std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
-    std::size_t prefer_disk_data) {
+    std::size_t prefer_disk_data, std::uint64_t minimum_available_bytes) {
     if (prefer_disk_data && prefer_disk_data < detail::minimum_disk_budget)
         throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     const auto deadline = detail::write_admission_deadline(admission_timeout);
@@ -4638,6 +4662,10 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     if (tx.state_->head.require_fenced_receipts && expected_version.empty())
         throw std::invalid_argument("recorded writes require the original catalog version");
     tx.state_->recorded_fence_checked = !expected_version.empty();
+    if (minimum_available_bytes) {
+        detail::check_recorded_storage_reserve(tx.state_->root, minimum_available_bytes);
+        detail::check_write_admission(deadline);
+    }
     tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
     return tx.commit_recorded(request_id, digest);
 }

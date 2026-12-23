@@ -278,7 +278,8 @@ public final class TripleBitClient {
                     || "response_format".equals(code) || "response_too_large".equals(code)
                     || (status >= 500 && !(status == 503 && "busy".equals(code))
                         && !(status == 504 && "write_admission_timeout".equals(code))
-                        && !(status == 507 && "write_receipt_capacity".equals(code)))) {
+                        && !(status == 507 && "write_receipt_capacity".equals(code))
+                        && !error.confirmedPrecommitRefusal())) {
                 throw new WriteOutcomeUnknownException(requestId, error);
             }
             throw error;
@@ -799,7 +800,7 @@ public final class TripleBitClient {
         if (token == null) return error;
         // Keep the status and public error code, but never retain untrusted exception causes.
         return new ServiceException(error.status(), error.code().replace(token, "[redacted]"),
-                error.getMessage().replace(token, "[redacted]"), error.confirmedPrecommitConflict());
+                error.getMessage().replace(token, "[redacted]"), error.confirmedPrecommitRefusal());
     }
 
     private static String scopedQuery(ReadDataset dataset) {

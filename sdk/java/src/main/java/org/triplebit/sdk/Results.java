@@ -1,5 +1,6 @@
 package org.triplebit.sdk;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,6 +19,7 @@ import java.util.regex.Pattern;
 final class Results {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final ObjectMapper ERROR_JSON = JSON.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     private static final Pattern IRI_SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:");
 
@@ -25,12 +27,14 @@ final class Results {
 
     static ServiceException httpError(int status, byte[] body) {
         try {
-            JsonNode error = JSON.readTree(body);
+            JsonNode error = ERROR_JSON.readTree(body);
             if (error != null && error.path("code").isTextual() && error.path("message").isTextual()) {
                 String code = error.get("code").textValue();
-                boolean confirmedPrecommitConflict = status == 409 && "conflict".equals(code)
-                        && "not_committed".equals(error.path("write_outcome").textValue());
-                return new ServiceException(status, code, error.get("message").textValue(), confirmedPrecommitConflict);
+                boolean confirmedPrecommitRefusal = "not_committed".equals(error.path("write_outcome").textValue()) &&
+                        ((status == 409 && "conflict".equals(code)) ||
+                         (status == 507 && "storage_reserve".equals(code)) ||
+                         (status == 503 && "storage_probe_unavailable".equals(code)));
+                return new ServiceException(status, code, error.get("message").textValue(), confirmedPrecommitRefusal);
             }
         } catch (IOException ignored) {
             // A proxy may supply an HTML or empty error page.

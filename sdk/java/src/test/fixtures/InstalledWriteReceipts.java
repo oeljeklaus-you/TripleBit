@@ -34,6 +34,19 @@ class InstalledWriteReceipts {
             check(direct.select("SELECT ?s ?o { ?s <urn:java-receipt> ?o }").rows().size() == 2);
             return;
         }
+        if (args[1].equals("reserve")) {
+            var prior = direct.writeReceipt(DROP).orElseThrow();
+            direct.updateRecorded(DROP_DATA, DROP);
+            check(prior.equals(direct.writeReceipt(DROP).orElseThrow()));
+            error(507, "storage_reserve", () -> direct.updateRecorded(DROP_DATA, TYPED));
+            check(direct.writeReceipt(TYPED).isEmpty());
+            return;
+        }
+        if (args[1].equals("reserve-resume")) {
+            direct.updateRecorded(DROP_DATA, TYPED);
+            check(direct.writeReceipt(TYPED).orElseThrow().inserted().equals(BigInteger.ONE));
+            return;
+        }
         var proxy = TripleBitClient.withToken(URI.create(args[1]), Duration.ofSeconds(10), write);
         var read = TripleBitClient.withToken(URI.create(args[0]), System.getenv("TB_SYNTHETIC_READ"));
         error(403, "forbidden", () -> read.writeReceipt(DROP));

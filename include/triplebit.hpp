@@ -537,6 +537,15 @@ struct StaleDatasetVersion : std::runtime_error {
         : std::runtime_error(message) {}
 };
 
+// An optional fresh recorded-write admission check refused before applying
+// RDF changes. This says nothing about prior or later attempts with that ID.
+struct RecordedStorageReserve : std::runtime_error {
+    RecordedStorageReserve() : std::runtime_error("recorded write storage reserve reached") {}
+};
+struct RecordedStorageProbeUnavailable : std::runtime_error {
+    RecordedStorageProbeUnavailable() : std::runtime_error("recorded write storage capacity unavailable") {}
+};
+
 class DatasetStore {
 public:
     class Transaction;
@@ -572,6 +581,14 @@ public:
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,
         std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data);
+    // Explicit opt-in: check free capacity only for a fresh coordinated
+    // recorded write after receipt replay and fence checks. Zero disables
+    // the check. An empty expected_version has unfenced semantics.
+    static RecordedWrite update_recorded_with_reserve(
+        const std::filesystem::path& directory, std::istream& request,
+        std::string_view request_id, std::string_view digest, std::string_view expected_version,
+        std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data,
+        std::uint64_t minimum_available_bytes);
     struct WriteReceiptUsage {
         std::string version;
         std::size_t used;
@@ -1301,7 +1318,8 @@ private:
     static RecordedWrite update_recorded_impl(
         const std::filesystem::path& directory, std::istream& request,
         std::string_view request_id, std::string_view digest, std::string_view expected_version,
-        std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data);
+        std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data,
+        std::uint64_t minimum_available_bytes = 0);
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

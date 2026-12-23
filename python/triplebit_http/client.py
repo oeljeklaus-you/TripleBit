@@ -920,7 +920,14 @@ class Client:
                             body = exc.read(8193)
                             if len(body) > 8192:
                                 raise ValueError("local API error exceeds 8192 bytes")
-                            error = json.loads(body.decode("utf-8"))
+                            def unique_error_fields(pairs):
+                                result = {}
+                                for key, value in pairs:
+                                    if key in result:
+                                        raise ValueError("ambiguous error response")
+                                    result[key] = value
+                                return result
+                            error = json.loads(body.decode("utf-8"), object_pairs_hook=unique_error_fields)
                             code, message = error["code"], error["message"]
                             if not isinstance(code, str) or not isinstance(message, str):
                                 raise ValueError("invalid error fields")
@@ -932,7 +939,9 @@ class Client:
                             code = code.replace(self._token, "[redacted]")
                             message = message.replace(self._token, "[redacted]")
                         outcome = ("not_committed" if local_receipt and response_kind == "recorded write"
-                                   and (exc.code, code) in ((409, "conflict"), (409, "stale_write_catalog"), (409, "fenced_receipts_required"))
+                                   and (exc.code, code) in ((409, "conflict"), (409, "stale_write_catalog"),
+                                                           (409, "fenced_receipts_required"), (507, "storage_reserve"),
+                                                           (503, "storage_probe_unavailable"))
                                    and error.get("write_outcome") == "not_committed" else None)
                         raise ServiceError(exc.code, code, message, write_outcome=outcome) from None
                     try:
@@ -1056,7 +1065,10 @@ class Client:
         except ServiceError as error:
             if (error.status, error.code, error.write_outcome) == (409, "conflict", "not_committed"):
                 raise RecordedWriteConflict(request_id, str(error)) from error
-            if ((error.status >= 500 and (error.status, error.code) not in (
+            reserve_refusal = (error.write_outcome == "not_committed" and
+                               (error.status, error.code) in ((507, "storage_reserve"),
+                                                              (503, "storage_probe_unavailable")))
+            if ((error.status >= 500 and not reserve_refusal and (error.status, error.code) not in (
                     (503, "busy"), (504, "write_admission_timeout"), (507, "write_receipt_capacity")))
                     or error.code in ("redirect_refused", "response_format", "version_mismatch",
                                       "unexpected_status", "response_too_large")):

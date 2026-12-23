@@ -1423,7 +1423,9 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
         const explicitlyNotCommitted=problem.write_outcome==='not_committed';
         if((RECORDED_REJECTIONS.has(status+':'+problem.code)&&
             (problem.write_outcome==null||explicitlyNotCommitted))||
-            (status===409&&RECORDED_PROOF_REJECTIONS.has(problem.code)&&explicitlyNotCommitted)) {
+            (status===409&&RECORDED_PROOF_REJECTIONS.has(problem.code)&&explicitlyNotCommitted)||
+            (explicitlyNotCommitted&&((status===507&&problem.code==='storage_reserve')||
+                                      (status===503&&problem.code==='storage_probe_unavailable')))) {
           return finish(new RecordedWriteRejected(id,problem.code,status));
         }
         return refuse(status>=500?'server_error':'unconfirmed_rejection');

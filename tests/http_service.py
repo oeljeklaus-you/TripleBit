@@ -7199,6 +7199,121 @@ def write_receipt_rotation_preflight(binary, directory):
     print("Receipt rotation preflight verifies pinned live pages and restored inline receipts, without mutation")
 
 
+def recorded_storage_reserve_http(binary, directory):
+    from triplebit_http import Client, ServiceError, WriteOutcomeUnknown
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    base = directory / "storage-reserve-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    token = secrets.token_urlsafe(32)
+    config = directory / "storage-reserve-auth.json"
+    config.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": "write", "sha256": hashlib.sha256(token.encode()).hexdigest()}]}))
+    config.chmod(0o600)
+    profile = dict(dataset=True, dataset_coordinate_writes=True, dataset_write_receipts=True,
+                   dataset_bounded_data_writes=True, auth_policy=AuthPolicy.load(config), timeout_ms=5000)
+    key_a, key_b = "a"*32, "b"*32
+    payload_a = "INSERT DATA { <urn:a> <urn:p> <urn:b> }"
+    payload_b = "INSERT DATA { <urn:c> <urn:p> <urn:d> }"
+
+    def usage():
+        return json.loads(subprocess.check_output([binary,"dataset-write-receipts",base]))
+
+    def files():
+        return {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+
+    old = usage()["version"]
+    with serving(binary, base, True, **profile) as url:
+        client = Client(url, token=token)
+        client.update_recorded_at(payload_a, request_id=key_a, expected_version=old)
+        saved = client.write_receipt(key_a)
+    before = files()
+    current = usage()["version"]
+    high = (1 << 63)-1
+    info = os.statvfs(base)
+    assert info.f_bavail * info.f_frsize < high
+    with serving(binary, base, True, **profile, recorded_min_free_bytes=high) as url:
+        client = Client(url, token=token)
+        client.update_recorded_at(payload_a, request_id=key_a, expected_version=old)
+        assert client.write_receipt(key_a) == saved
+        expect_error(lambda: client.update_recorded_at(payload_b, request_id=key_a, expected_version=old),
+                     409, "write_request_mismatch")
+        expect_error(lambda: client.update_recorded_at(payload_b, request_id=key_b, expected_version=old),
+                     409, "stale_write_catalog")
+        for attempt in (lambda: client.update_recorded(payload_b, request_id=key_b),
+                        lambda: client.update_recorded_at(payload_b, request_id=key_b, expected_version=current)):
+            try:
+                attempt()
+            except ServiceError as error:
+                assert (error.status, error.code, error.write_outcome) == (507, "storage_reserve", "not_committed")
+            else:
+                raise AssertionError("reserve did not refuse fresh recorded write")
+        assert client.write_receipt(key_b) is None and client.query("ASK { <urn:a> <urn:p> <urn:b> }") is True
+        assert files() == before
+        # Proof-sensitive SDK classification for both dedicated refusals.
+        for status, code in ((507, "storage_reserve"), (503, "storage_probe_unavailable")):
+            for outcome in (None, "unknown", "not_committed"):
+                with patch.object(client, "_request", side_effect=ServiceError(status, code, "proof",
+                                                                               write_outcome=outcome)) as sent:
+                    try:
+                        client.update_recorded(payload_b, request_id=key_b)
+                    except (ServiceError, WriteOutcomeUnknown) as error:
+                        if outcome == "not_committed":
+                            assert not isinstance(error, WriteOutcomeUnknown)
+                            assert error.write_outcome == outcome and error.code == code
+                        else:
+                            assert isinstance(error, WriteOutcomeUnknown) and error.request_id == key_b
+                    else:
+                        raise AssertionError("unexpected success")
+                    sent.assert_called_once()
+            from urllib.error import HTTPError
+            from io import BytesIO
+            from email.message import Message
+            headers = Message()
+            headers["X-TripleBit-API-Version"] = "1"
+            headers["Content-Type"] = "application/json"
+            for payload in (f'{{"code":"{code}","message":"refused"}}',
+                            f'{{"code":"{code}","message":"ambiguous","write_outcome":"unknown","write_outcome":"not_committed"}}'):
+                fake = HTTPError(url + "/v1/sparql", status, "fixture", headers, BytesIO(payload.encode()))
+                with patch.object(client._auth_opener, "open", side_effect=fake) as sender:
+                    try:
+                        client.update_recorded(payload_b, request_id=key_b)
+                    except WriteOutcomeUnknown as error:
+                        assert error.request_id == key_b
+                    else:
+                        raise AssertionError("ambiguous reserve response became safe rejection")
+                    sender.assert_called_once()
+    with serving(binary, base, True, **profile, recorded_min_free_bytes=1) as url:
+        client = Client(url, token=token)
+        client.update_recorded_at(payload_b, request_id=key_b, expected_version=current)
+        assert client.write_receipt(key_b).inserted == 1 and client.write_receipt(key_a) == saved
+    assert usage()["used"] == 2
+    rdf = subprocess.check_output([binary, "dataset-export", base, "nquads"])
+    assert sorted(rdf.splitlines()) == [b"<urn:a> <urn:p> <urn:b> .", b"<urn:c> <urn:p> <urn:d> ."]
+    for value in (0, -1, True, 2**63):
+        try:
+            Endpoint(binary, base, updates=True, **profile, recorded_min_free_bytes=value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted invalid reserve")
+    try:
+        Endpoint(binary, base, updates=True, dataset=True, recorded_min_free_bytes=1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted reserve without recorded writes")
+    command = [sys.executable, "-m", "triplebit_http.server", base, "--binary", binary,
+               "--dataset", "--allow-update", "--port", "0"]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    for flags in (["--recorded-min-free-bytes", "1"],
+                  ["--dataset-coordinate-writes", "--dataset-write-receipts", "--recorded-min-free-bytes", "0"]):
+        result = subprocess.run([*command, *flags], env=env, capture_output=True, timeout=10)
+        assert result.returncode == 2 and b"--recorded-min-free-bytes" in result.stderr
+    print("HTTP recorded reserve preserves replay and fences, reports only proven pre-execution refusal, frees no shared disk")
+
+
 def recorded_write_python_sdk(binary, directory):
     from triplebit_http import Client, RecordedWriteConflict, ServiceError, WriteOutcomeUnknown, WriteReceipt
     from triplebit_http.server import engine_problem
@@ -7402,6 +7517,7 @@ if __name__ == "__main__":
         write_receipt_usage_cli(args.binary.resolve(), Path(temp))
         write_receipt_rotation_preflight(args.binary.resolve(), Path(temp))
         recorded_write_python_sdk(args.binary.resolve(), Path(temp))
+        recorded_storage_reserve_http(args.binary.resolve(), Path(temp))
         managed_read_deadline(args.binary.resolve(), Path(temp))
         managed_exploration(args.binary.resolve(), Path(temp))
         managed_evidence(args.binary.resolve(), Path(temp))

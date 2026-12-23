@@ -73,11 +73,22 @@ def check_recorded_writer(binary):
         with serving(binary, db, True, **options) as url:
             node("recover", url, before["version"])
             assert usage() == committed
+        before = usage()
+        high = 2**63 - 1
+        info = os.statvfs(db)
+        assert info.f_bavail * info.f_frsize < high
+        with serving(binary, db, True, **options, recorded_min_free_bytes=high) as url:
+            node("reserve", url, before["version"])
+            assert usage() == before
+        with serving(binary, db, True, **options, recorded_min_free_bytes=1) as url:
+            node("resume", url, before["version"])
+            assert usage()["used"] == before["used"] + 1
         data = subprocess.check_output([binary, "dataset-export", db, "nquads"], timeout=15)
         assert sorted(data.decode().splitlines()) == sorted([
             '<urn:node:recorded> <urn:p> "Ω" .',
             '<urn:node:fenced> <urn:p> <urn:o> .',
             '<urn:node:lost> <urn:p> <urn:o> .',
+            '<urn:node:reserve> <urn:p> <urn:o> .',
         ]), data
         assert not visits, visits
         print("Node recorded writer: real commit, mismatch/stale/authorization rejection, lost acknowledgment recovered, exact RDF and receipts; no proxy requests")

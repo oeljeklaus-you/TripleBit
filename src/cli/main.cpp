@@ -2245,8 +2245,11 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                      bool bounded_data_writes = false,
                      std::optional<std::string_view> expected_version = {},
                      bool scope_default_reads = false, bool coordinate_writes = false, bool write_receipts = false,
-                     bool reuse_default_reads = false, bool scope_named_reads = false, bool reuse_named_reads = false) {
+                     bool reuse_default_reads = false, bool scope_named_reads = false, bool reuse_named_reads = false,
+                     std::uint64_t recorded_min_free_bytes = 0) {
     if (!options.memory) throw std::invalid_argument("protocol worker requires a memory budget");
+    if (recorded_min_free_bytes && !write_receipts)
+        throw std::invalid_argument("recorded storage reserve requires write receipts");
     if (write_receipts && (!managed || !coordinate_writes || expected_version))
         throw std::invalid_argument("write receipts require coordinated managed updates");
     if (expected_version && (!managed || bounded_data_writes || coordinate_writes || !options.graph_workspace))
@@ -2325,6 +2328,10 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     result.media = "application/json";
                     output = std::move(json).str();
                 });
+            } else if (recorded && recorded_min_free_bytes) {
+                triplebit::DatasetStore::update_recorded_with_reserve(
+                    path, request, key, digest, fenced ? std::string_view(version) : std::string_view{},
+                    options.timeout, bounded_data_writes ? options.memory : 0, recorded_min_free_bytes);
             } else if (fenced) {
                 triplebit::DatasetStore::update_recorded_at(path, request, key, digest, version, options.timeout,
                                                            bounded_data_writes ? options.memory : 0);
@@ -2449,6 +2456,12 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
 #endif
             std::cout << "OK " << result.media << ' ' << result.workspace << ' ' << result.spill << ' '
                       << rss << ' ' << output.size() << '\n' << output;
+        } catch (const triplebit::RecordedStorageReserve&) {
+            default_read_cache.reset();
+            std::cout << "ERR STORAGE_RESERVE 0\n";
+        } catch (const triplebit::RecordedStorageProbeUnavailable&) {
+            default_read_cache.reset();
+            std::cout << "ERR STORAGE_PROBE_UNAVAILABLE 0\n";
         } catch (const std::system_error& error) {
             default_read_cache.reset();
             if (error.code() == std::errc::no_space_on_device) {
@@ -2530,6 +2543,18 @@ int main(int argc, char** argv) {
             const bool write_receipts = managed && argc > first &&
                 std::string_view(argv[first]) == "--write-receipts";
             if (write_receipts) ++first;
+            std::uint64_t recorded_min_free_bytes = 0;
+            if (managed && argc > first && std::string_view(argv[first]) == "--recorded-min-free-bytes") {
+                if (!write_receipts || argc <= first + 1)
+                    throw std::invalid_argument("recorded storage reserve requires write receipts and positive bytes");
+                const std::string_view value = argv[first + 1];
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, recorded_min_free_bytes);
+                if (parsed.ec != std::errc{} || parsed.ptr != end || recorded_min_free_bytes == 0 ||
+                    recorded_min_free_bytes > std::numeric_limits<std::int64_t>::max())
+                    throw std::invalid_argument("--recorded-min-free-bytes requires 1..9223372036854775807");
+                first += 2;
+            }
             std::optional<std::string_view> expected;
             if (managed && argc > first && std::string_view(argv[first]) == "--expect-version") {
                 if (argc <= first + 1 || !*argv[first + 1] ||
@@ -2553,7 +2578,7 @@ int main(int argc, char** argv) {
             if (reuse_named_reads) ++first;
             protocol_worker(argv[2], query_options(argc, argv, first, true, false, false,
                                                    MaintenanceDetail::None, managed),
-                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads, scope_named_reads, reuse_named_reads);
+                            managed, bounded_data_writes, expected, scope_default_reads, coordinate_writes, write_receipts, reuse_default_reads, scope_named_reads, reuse_named_reads, recorded_min_free_bytes);
         } else if (command == "build" && argc >= 4) {
             const auto memory = query_options(argc, argv, 4, false).memory;
             with_input(argv[2], [&](std::istream& input) {

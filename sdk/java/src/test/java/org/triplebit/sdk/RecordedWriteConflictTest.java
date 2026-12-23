@@ -64,8 +64,22 @@ class RecordedWriteConflictTest {
             status.set(500);
             assertEquals(ID,
                     assertThrows(WriteOutcomeUnknownException.class, () -> client.updateRecorded(BODY, ID)).requestId());
-            assertEquals(5, requests.get());
-            assertEquals(5, validRequests.get());
+            for (var pair : java.util.Map.of(507,"storage_reserve", 503,"storage_probe_unavailable").entrySet()) {
+                status.set(pair.getKey());
+                String prefix = CONFLICT.replace("conflict", pair.getValue());
+                problem.set(prefix + PROOF);
+                var refusal = assertThrows(ServiceException.class, () -> client.updateRecorded(BODY, ID));
+                assertEquals(pair.getValue(), refusal.code());
+                assertTrue(refusal.confirmedPrecommitRefusal());
+                problem.set(prefix + "}");
+                assertEquals(ID, assertThrows(WriteOutcomeUnknownException.class,
+                        () -> client.updateRecorded(BODY, ID)).requestId());
+                problem.set(prefix + ",\"write_outcome\":\"unknown\"" + PROOF);
+                assertEquals(ID, assertThrows(WriteOutcomeUnknownException.class,
+                        () -> client.updateRecorded(BODY, ID)).requestId());
+            }
+            assertEquals(11, requests.get());
+            assertEquals(11, validRequests.get());
         } finally {
             origin.stop(0);
         }
