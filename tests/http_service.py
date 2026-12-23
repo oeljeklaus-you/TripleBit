@@ -1294,6 +1294,82 @@ def scoped_bound_comparison_reads(binary, directory, reuse=False):
     print("Two-bound-variable comparisons preserve exact typed outcomes and graph scope",reuse)
 
 
+def scoped_construct_reads(binary, directory, reuse=False):
+    from triplebit_http import Client
+    db=directory/("scoped-construct-cache" if reuse else "scoped-construct")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=20)
+    cli("dataset-create",db)
+    default,=db.glob("graph-*.tb")
+    def graph(name):
+        seen=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <urn:{name}>".encode())
+        payload,=set(db.glob("graph-*.tb"))-seen
+        return payload
+    target,other,noise=(graph(g) for g in ("target","other","noise"))
+    cli("dataset-update",db,"-",data=b"""INSERT DATA {
+        <urn:a> <urn:ordered> 10; <urn:delivered> 5 .
+        <urn:b> <urn:ordered> 8; <urn:delivered> 8 .
+        GRAPH <urn:target> { <urn:a> <urn:ordered> 10 . _:shared <urn:kind> <urn:thing> . }
+        GRAPH <urn:other> { <urn:a> <urn:delivered> 5 . _:shared <urn:label> <urn:labelled> . }
+        GRAPH <urn:noise> { <urn:noise> <urn:ordered> 99 }
+    }""")
+    before=(db/"HEAD").read_bytes()
+    template="CONSTRUCT { ?s <urn:remaining> ?q }"
+    simple=template+" WHERE { ?s <urn:ordered> ?q }"
+    target_only=template+" WHERE { GRAPH <urn:target> { ?s <urn:ordered> ?q } }"
+    cross=template+" WHERE { GRAPH <urn:target> { ?s <urn:ordered> ?q } GRAPH <urn:other> { ?s <urn:delivered> ?d } FILTER(?d < ?q) }"
+    mixed=template+" WHERE { ?s <urn:ordered> ?q . GRAPH <urn:other> { ?s <urn:delivered> ?d } FILTER(?d < ?q) }"
+    values= simple.replace("WHERE {","WHERE { VALUES ?s { <urn:a> <urn:a> UNDEF }",1)
+    shared="CONSTRUCT { ?label <urn:kind> <urn:thing> } WHERE { GRAPH <urn:target> { ?x <urn:kind> <urn:thing> } GRAPH <urn:other> { ?x <urn:label> ?label } }"
+    absent=target_only.replace("urn:target","urn:missing")
+    blanks="CONSTRUCT { _:out <urn:value> ?q } WHERE { VALUES ?s { <urn:a> <urn:a> } ?s <urn:ordered> ?q }"
+    # Every generated blank must remain distinct even for equal input solutions.
+    def normalized(q,result):
+        assert isinstance(result,str)
+        lines=result.splitlines()
+        if q==blanks:
+            subjects=[line.split(" ",1)[0] for line in lines]
+            assert len(subjects)==2 and len(set(subjects))==2 and all(v.startswith("_:") for v in subjects)
+            return sorted(line.split(" ",1)[1] for line in lines)
+        return sorted(lines)
+    queries=(simple,target_only,cross,mixed,values,shared,absent,blanks)
+    # Preserve full read for expressions, graph variables, and DESCRIBE.
+    fallback=(template+" WHERE { ?s <urn:ordered> ?q FILTER EXISTS { GRAPH <urn:noise> { ?n ?p ?v } } }",
+              template+" WHERE { GRAPH ?g { ?s <urn:ordered> ?q } }",
+              simple+" ORDER BY ?s", "DESCRIBE <urn:a>")
+    @contextmanager
+    def hidden(path):
+        hold=path.with_suffix(".held");path.rename(hold)
+        try:yield
+        finally:hold.rename(path)
+    opts=dict(dataset=True,dataset_disk_reads=True)
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url);expected={q:normalized(q,c.query(q)) for q in queries}
+        for q in fallback: assert isinstance(c.query(q),str)
+    assert expected[target_only]==expected[cross]==expected[mixed]
+    assert len(expected[target_only])==1 and len(expected[simple])==2 and expected[absent]==[]
+    assert expected[shared]==["<urn:labelled> <urn:kind> <urn:thing> ."]
+    opts.update(dataset_scope_default_reads=True,dataset_scope_named_reads=True,
+                dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse)
+    def check(c,q): assert normalized(q,c.query(q))==expected[q],q
+    with serving(binary,db,False,**opts) as url:
+        c=Client(url)
+        with hidden(noise):
+            for q in queries: check(c,q)
+            for q in fallback: expect_error(lambda:c.query(q),500,"engine_error")
+        with hidden(default):
+            for q in (target_only,cross,shared,absent): check(c,q)
+            expect_error(lambda:c.query(simple),500,"engine_error")
+        with hidden(target): expect_error(lambda:c.query(cross),500,"engine_error")
+        with hidden(other): expect_error(lambda:c.query(cross),500,"engine_error")
+        # A subsequent commit is visible even with the optional replay cache.
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:ordered> 3 } }")
+        assert len(normalized(target_only,c.query(target_only)))==2
+    assert (db/"HEAD").read_bytes()!=before
+    print("Scoped CONSTRUCT: exact graph sets, template blanks, joined source blank identity and missing graph isolation",reuse)
+
+
 def scoped_variable_aggregate_reads(binary, directory, reuse=False):
     """Variable aggregates preserve exact terms, errors, graph scope and catalog fences."""
     from triplebit_http import Client, Table
@@ -9227,6 +9303,8 @@ if __name__ == "__main__":
         scoped_comparison_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_bound_comparison_reads(args.binary.resolve(), Path(temp))
         scoped_bound_comparison_reads(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_construct_reads(args.binary.resolve(), Path(temp))
+        scoped_construct_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp))
         scoped_variable_aggregate_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_ordered_disk_reads(args.binary.resolve(), Path(temp))

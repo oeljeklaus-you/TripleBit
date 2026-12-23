@@ -366,7 +366,12 @@ The normal UNION evaluator preserves duplicate and unbound solutions.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
 other property-path shapes, other ORDER BY and aggregate shapes, explicit protocol selectors
-and graph-producing queries keep their existing paths.
+and graph-producing queries outside the following CONSTRUCT slice keep their existing paths.
+A basic CONSTRUCT over ordinary mandatory triples uses the same graph-local
+scalar FILTER and inline/trailing VALUES eligibility; no ordering, grouping,
+aggregate, OPTIONAL, UNION, property path, graph variable or dataset selector
+is admitted. The existing template evaluator deduplicates output and preserves
+per-solution blank nodes. Fixed-catalog mode still admits SELECT and ASK only.
 A missing default payload still fails the query; a missing unrelated
 payload does not block an eligible default-only read. Readiness still
 checks the complete catalog. No graph permissions, write behavior, or
@@ -440,8 +445,12 @@ all registered payloads. The flag is separate from
 does not turn default-graph scoping or caching on. Variable graph names,
 empty graph groups, other property-path shapes, other groups or filters, complex
 expressions, HAVING, SAMPLE, GROUP_CONCAT, other aggregate expressions, other ordering, other VALUES forms, dataset
-clauses, explicit protocol selectors, and graph-producing forms keep their
-existing behavior. The option changes
+clauses, explicit protocol selectors, and other graph-producing forms keep their
+existing behavior. The basic CONSTRUCT slice additionally supports the same
+mandatory ordinary triples across constant named graphs (and the default
+graph, when referenced), bounded FILTERs and inline/trailing VALUES. It keeps
+the original template evaluator and shared source blank-node identity; the
+same no-ordering/no-grouping eligibility and fixed-catalog restrictions apply. The option changes
 neither write behavior nor permissions, and cannot be combined with
 graph-scoped credential profiles. It remains off by default. See the
 [paired constant-graph measurements](benchmarks/p2-named-disk-scope.md)

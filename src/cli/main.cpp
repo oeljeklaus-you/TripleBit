@@ -2535,9 +2535,11 @@ bool can_scope_default_read(const triplebit::Query& query) {
     using Form = Query::Form;
     // Expressions outside a basic group can access named graphs via EXISTS.
     // A selector-specific request takes its own path before this check.
-    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
+    if ((query.form != Form::Select && query.form != Form::Ask && query.form != Form::Construct) || query.has_dataset_clause() ||
         !query.having.empty() || !query.group_expressions.empty())
         return false;
+    if (query.form == Form::Construct && (!query.aggregates.empty() || !query.order.empty() ||
+                                         !query.group_by.empty() || !query.select_expressions.empty())) return false;
     const bool aggregate = !query.aggregates.empty();
     if (aggregate) {
         if (!can_scope_variable_aggregate_modifiers(query) || !query.group) return false;
@@ -2574,13 +2576,15 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     // Admit only a conjunction of plain default triples and constant GRAPH
     // clauses containing basic triple groups. Evaluate the original query:
     // no algebra rewrite, no changed multiplicities or graph identities.
-    if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
+    if ((query.form != Form::Select && query.form != Form::Ask && query.form != Form::Construct) || query.has_dataset_clause() ||
         !query.patterns.empty() || !query.group || !query.having.empty() ||
         !query.group_expressions.empty())
         return {};
     // These aggregates over mandatory bindings cannot inspect another graph.
     // Require plain variable terms for aggregate inputs, projections and sort keys:
     // expressions such as EXISTS can access graphs outside the basic group.
+    if (query.form == Form::Construct && (!query.aggregates.empty() || !query.order.empty() ||
+                                         !query.group_by.empty() || !query.select_expressions.empty())) return {};
     if (query.aggregates.empty()) {
         if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else if (!can_scope_variable_aggregate_modifiers(query)) return {};
