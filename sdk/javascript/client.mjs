@@ -121,6 +121,8 @@ const localJson = {
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   receiptUsage: ['Expected write receipt usage JSON', null, null],
   receiptLookup: ['Expected recorded write receipt JSON', null, null],
+  activeQueries: ['Expected active query list JSON', null, null],
+  queryCancel: ['Expected bodyless query cancellation response', null, null],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
@@ -168,15 +170,19 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const pinnedGraph = graphDocument && graphVersion !== undefined;
       const receiptUsage = jsonService && jsonKind === 'receiptUsage';
       const receiptLookup = jsonService && jsonKind === 'receiptLookup';
+      const activeQueries = jsonService && jsonKind === 'activeQueries';
+      const cancelQuery = jsonService && jsonKind === 'queryCancel';
+      const cancelled = cancelQuery && res.statusCode === 204;
+      const unknownQuery = cancelQuery && res.statusCode === 404;
       const missingReceipt = receiptLookup && res.statusCode === 404;
-      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup) || pinnedGraph) && res.statusCode === 409;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery) || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const health = jsonService && jsonKind === 'health';
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
-      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem) {
+      if (res.statusCode !== 200 && !cancelled && !unknownQuery && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
@@ -188,11 +194,15 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           return rejectResponse('response_format', 'Missing or mismatched graph dataset version');
         }
       }
+      if(cancelled && (res.headers['transfer-encoding'] || res.headers['content-encoding'] ||
+          (res.headers['content-length'] !== undefined && res.headers['content-length'] !== '0'))) {
+        return rejectResponse('response_format',formatMessage);
+      }
       const responseMedia = graphProblem ? JSON_MEDIA : media;
-      if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
+      if (!cancelled && res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const bound = cancelled ? 0 : unknownQuery ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
       const boundMessage = receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
@@ -210,9 +220,13 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       });
       res.on('end', () => {
         try {
+          if (cancelled) {
+            if (received !== 0 || !res.complete) throw new Error('nonempty or incomplete cancel response');
+            return resolve();
+          }
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
+          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
           if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
             reject(shaclProblems.get(res.statusCode).has(code)
@@ -223,6 +237,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
+          } else if (unknownQuery) {
+            reject(isRecord(decoded) && decoded.code === 'unknown_query'
+              ? new TripleBitReadError('unknown_query','Query no longer active',404)
+              : new TripleBitReadError('http_status','Unexpected HTTP status 404',404));
           } else if (missingReceipt) {
             if (isRecord(decoded) && decoded.code === 'receipt_not_observed') resolve({status:404,data:decoded});
             else reject(new TripleBitReadError('http_status', 'Unexpected HTTP status 404', 404));
@@ -461,6 +479,26 @@ function decodeWriteReceipt(reply, id) {
   if (!u64(result.inserted) || !u64(result.deleted)) throw invalid();
   return Object.freeze({requestId:id, previousVersion:result.previous_version,
     committedVersion:result.committed_version, inserted:result.inserted, deleted:result.deleted});
+}
+
+const queryIdentifier = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(value);
+
+function decodeActiveQueries(result) {
+  const invalid = () => new TripleBitReadError('response_format','Invalid active query list',200);
+  if (!isRecord(result) || Object.keys(result).length !== 1 ||
+      !own(result,'queries') || !Array.isArray(result.queries)) throw invalid();
+  let previous = '';
+  const queries = result.queries.map(q => {
+    if (!isRecord(q) || Object.keys(q).length !== 3 ||
+        !['id','state','elapsed_ms'].every(k => own(q,k)) ||
+        !queryIdentifier(q.id) || q.id <= previous ||
+        !['queued','running','cancelling'].includes(q.state) ||
+        typeof q.elapsed_ms !== 'bigint' || q.elapsed_ms < 0n ||
+        q.elapsed_ms > 18446744073709551615n) throw invalid();
+    previous=q.id;
+    return Object.freeze({id:q.id,state:q.state,elapsedMs:q.elapsed_ms});
+  });
+  return Object.freeze(queries);
 }
 
 function decodeWalInventory(result, catalog) {
@@ -858,6 +896,20 @@ export class TripleBitOperator {
       throw new TypeError('Expected a 43-character base64url operator token');
     }
     this.#token = token;
+  }
+
+  async listQueries() {
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    const result=await requestRead({...this.#address,path:'/v1/queries',
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'activeQueries'});
+    return decodeActiveQueries(result);
+  }
+
+  async cancelQuery(id) {
+    if (!queryIdentifier(id)) throw new TypeError('Expected 1–64 ASCII query identifier characters');
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    await requestRead({...this.#address,path:'/v1/queries/'+id,
+      media:JSON_MEDIA,headers,method:'DELETE',jsonKind:'queryCancel'});
   }
 
   async walInventory(options = {}) {

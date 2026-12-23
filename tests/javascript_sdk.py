@@ -589,3 +589,5 @@ if __name__ == "__main__":
     check_graph_creation(binary)
     from javascript_recorded_writer import check_recorded_writer
     check_recorded_writer(binary)
+    from javascript_query_control import check_query_control
+    check_query_control(binary)

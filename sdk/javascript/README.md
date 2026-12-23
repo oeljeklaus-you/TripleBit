@@ -452,3 +452,21 @@ inspect its receipt before deciding what to do. Never refresh an
 original fence or fall back to an unfenced request merely because the
 first outcome is unknown. The source SDK does not add permissions or
 change the server's receipt policy.
+
+## Inspect and cancel active reads
+
+An operator credential can list admitted SPARQL reads and request
+cancellation of one active identifier. This does not authorize updates.
+
+```js
+const active = await operator.listQueries();
+// Show active IDs to the operator; cancel only the selected current read.
+console.log(active);
+await operator.cancelQuery(selectedQueryId);
+```
+
+The list is an immutable snapshot of IDs, states and exact unsigned
+elapsed milliseconds (`bigint`), never query text. Cancellation is a
+single bodyless DELETE request. If a read finishes before cancellation,
+the service returns `unknown_query` (404); never assume the listed read
+is still active. Use unique request IDs and do not recycle them.

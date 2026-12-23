@@ -241,9 +241,17 @@ export class TripleBitReader {
   retrieve(options: RankedOptions): Promise<EvidenceResult<RankedHit>>;
 }
 
+export interface ActiveQuery {
+  readonly id: string;
+  readonly state: 'queued' | 'running' | 'cancelling';
+  readonly elapsedMs: bigint;
+}
+
 export class TripleBitOperator {
   #private;
   constructor(options: OperatorOptions);
+  listQueries(): Promise<readonly ActiveQuery[]>;
+  cancelQuery(id: string): Promise<void>;
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;

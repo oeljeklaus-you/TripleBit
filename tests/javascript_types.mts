@@ -246,3 +246,13 @@ const outcomeUnknown: 'unknown' = uncertain.writeOutcome;
 const outcomeRejected: 'not_committed' = notCommitted.writeOutcome;
 void outcomeUnknown;
 void outcomeRejected;
+
+import type {ActiveQuery} from '../sdk/javascript/client.mjs';
+const liveQueries: readonly ActiveQuery[] = await new TripleBitOperator({token:'synthetic'}).listQueries();
+for(const q of liveQueries) {
+  const elapsed: bigint = q.elapsedMs;
+  void elapsed;
+}
+await new TripleBitOperator({token:'synthetic'}).cancelQuery('read-1');
+// @ts-expect-error Query identifiers are strings.
+await new TripleBitOperator({token:'synthetic'}).cancelQuery(1);
