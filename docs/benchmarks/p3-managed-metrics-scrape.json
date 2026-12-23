@@ -1,0 +1,118 @@
+{
+  "rounds": [
+    {
+      "trial": 0,
+      "mode": "baseline",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 1.574,
+        "p95_ms": 4.964,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 6.935,
+        "p95_ms": 15.597,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 13.916,
+        "p95_ms": 30.318,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": null,
+      "concurrent_observed": null
+    },
+    {
+      "trial": 0,
+      "mode": "candidate",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 17.841,
+        "p95_ms": 31.595,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 13.461,
+        "p95_ms": 44.435,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 23.627,
+        "p95_ms": 54.437,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 400,
+      "concurrent_observed": 101
+    },
+    {
+      "trial": 1,
+      "mode": "candidate",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 18.332,
+        "p95_ms": 36.21,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 13.518,
+        "p95_ms": 43.861,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 23.772,
+        "p95_ms": 53.348,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": 400,
+      "concurrent_observed": 100
+    },
+    {
+      "trial": 1,
+      "mode": "baseline",
+      "named_graphs": 64,
+      "wal_segments": 65,
+      "serial": {
+        "p50_ms": 2.508,
+        "p95_ms": 9.114,
+        "p99_ms": null
+      },
+      "concurrent": {
+        "p50_ms": 9.1,
+        "p95_ms": 19.644,
+        "p99_ms": null
+      },
+      "query": {
+        "p50_ms": 16.192,
+        "p95_ms": 28.512,
+        "p99_ms": null
+      },
+      "serial_samples": 400,
+      "concurrent_samples": 400,
+      "query_samples": 100,
+      "serial_observed": null,
+      "concurrent_observed": null
+    }
+  ],
+  "native_sha256": "e81d1181754564799b66ec43f82c7cf3f3f92e4aa3f90595cd548e460bdfa348",
+  "baseline_wheel_sha256": "091eeaf73fbb9d61cc022bbfcd638b3e970ca582fd5c39aab727424d65deeba4",
+  "candidate_wheel_sha256": "79bd0c9dcafac00059d39d77f361df2a2fe173ef1f640e68f0cbf7c9a5d69333",
+  "affinity": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "catalog_unchanged": true
+}
