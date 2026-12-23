@@ -429,6 +429,30 @@ public final class TripleBitClient {
         return graphHealth("DEFAULT", null);
     }
 
+    /** Probe managed dataset metadata, without replay or mutation. */
+    public DatasetReadiness datasetReadiness() throws IOException, InterruptedException {
+        validateQueryControlOrigin();
+        var req = request("ready").header("Accept", "application/json").header("Cache-Control", "no-cache").GET().build();
+        HttpResponse<byte[]> response;
+        try {
+            response = localReadTransport().send(req, info -> new CatalogBody(info.statusCode(), "Dataset readiness response", 8192));
+        } catch (IOException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ServiceException service) throw protectedError(service);
+            }
+            throw new IOException("Dataset readiness request failed");
+        }
+        int status = response.statusCode();
+        try {
+            if (status != 200 && status != 503) throw localReadError(response);
+            if (!response.headers().allValues("X-TripleBit-API-Version").equals(List.of("1")) ||
+                    !"application/json".equalsIgnoreCase(response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0].trim())) {
+                throw new ServiceException(status, "response_format", "Invalid dataset readiness media or API version");
+            }
+            return Results.datasetReadiness(status, response.body());
+        } catch (ServiceException error) { throw protectedError(error); }
+    }
+
     /**
      * Probe a single graph's metadata, without replay or maintenance. Use DEFAULT
      * or a raw named graph IRI and optionally pin a reviewed version. A valid
@@ -650,7 +674,7 @@ public final class TripleBitClient {
     private static boolean isApiPath(String path) {
         if (path == null) return false;
         return switch (path) {
-            case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
+            case "/v1/ready", "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
                     "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())

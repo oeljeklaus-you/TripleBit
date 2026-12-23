@@ -132,6 +132,7 @@ const localJson = {
   queryCancel: ['Expected bodyless query cancellation response', null, null],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
+  datasetReady: ['Expected dataset readiness JSON', null, null],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
   shacl: ['Expected SHACL validation JSON', 'stale_dataset', 'The graph catalog changed; refresh SHACL validation'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
@@ -182,11 +183,11 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const cancelled = cancelQuery && res.statusCode === 204;
       const unknownQuery = cancelQuery && res.statusCode === 404;
       const missingReceipt = receiptLookup && res.statusCode === 404;
-      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery) || pinnedGraph) && res.statusCode === 409;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup && !activeQueries && !cancelQuery && jsonKind !== 'datasetReady') || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
-      const health = jsonService && jsonKind === 'health';
+      const health = jsonService && (jsonKind === 'health' || jsonKind === 'datasetReady');
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
@@ -211,7 +212,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         return rejectResponse('response_format', formatMessage);
       }
       const bound = cancelled ? 0 : unknownQuery || namedQueryProblem ? 4096 : receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const boundMessage = namedQueryProblem ? 'Query problem exceeds 4 KiB' : receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Metadata readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -234,7 +235,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           }
           const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const strictJson = namedQueryProblem || (['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
+          const strictJson = namedQueryProblem || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
           const decoded = raw ? text : strictJson ? parseOperatorJson(text) : JSON.parse(text);
           if (namedQueryProblem) {
             const codes = {400:['query_id'],409:['query_cancelled','duplicate_query'],503:['busy'],504:['timeout']};
@@ -498,6 +499,26 @@ function decodeWriteReceipt(reply, id) {
 }
 
 const queryIdentifier = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(value);
+
+function decodeDatasetReadiness({status, data}) {
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid dataset readiness response', status);
+  if (!isRecord(data) || data.check !== 'metadata') throw invalid();
+  if (status === 503 && data.status === 'not_ready') {
+    if (Object.keys(data).length !== 3 || !['stale_dataset', 'metadata_unavailable', 'probe_busy',
+        'probe_timeout', 'probe_failed'].includes(data.reason)) throw invalid();
+    return Object.freeze({ready: false, reason: data.reason});
+  }
+  const keys = ['status', 'check', 'graphs', 'named_graphs', 'wal_segments'];
+  const pinned = own(data, 'version');
+  const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
+  if (status !== 200 || data.status !== 'ready' ||
+      Object.keys(data).length !== keys.length + Number(pinned) ||
+      !keys.every(k => own(data, k)) || (pinned && !catalogVersion(data.version)) ||
+      ![data.graphs, data.named_graphs, data.wal_segments].every(u64) ||
+      data.graphs !== data.named_graphs + 1n) throw invalid();
+  return Object.freeze({ready: true, graphs: data.graphs, namedGraphs: data.named_graphs,
+    walSegments: data.wal_segments, version: pinned ? data.version : null});
+}
 
 function decodeActiveQueries(result) {
   const invalid = () => new TripleBitReadError('response_format','Invalid active query list',200);
@@ -912,6 +933,12 @@ export class TripleBitOperator {
       throw new TypeError('Expected a 43-character base64url operator token');
     }
     this.#token = token;
+  }
+
+  async datasetReadiness() {
+    const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
+    return decodeDatasetReadiness(await requestRead({...this.#address,path:'/v1/ready',
+      media:JSON_MEDIA,headers,method:'GET',jsonKind:'datasetReady'}));
   }
 
   async listQueries() {

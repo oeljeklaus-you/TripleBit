@@ -181,7 +181,10 @@ await operator.checkpointPlan({mode: 'execute'});
 // @ts-expect-error General reader does not expose checkpoint preview.
 await db.checkpointPlan();
 
-import type {GraphReadiness} from '../sdk/javascript/client.mjs';
+import type {GraphReadiness, DatasetReadiness} from '../sdk/javascript/client.mjs';
+const datasetReady: DatasetReadiness = await operator.datasetReadiness();
+if (datasetReady.ready) { const exact: bigint = datasetReady.graphs; void exact; }
+else { const reason: string = datasetReady.reason; void reason; }
 const health: GraphReadiness = await operator.graphHealth({graph: 'urn:hot', version: walPage.version});
 if (health.ready) {
   const count: bigint = health.walSegments;

@@ -14,6 +14,17 @@ class InstalledGraphHealth {
         String version = args[1], stale = args[2], graph = args[3], state = args[4];
         var operator = TripleBitClient.withToken(base, System.getenv("TB_SYNTHETIC_OPERATOR"));
         var reader = TripleBitClient.withToken(base, System.getenv("TB_SYNTHETIC_READ"));
+        var dataset = operator.datasetReadiness();
+        if (state.equals("fixed")) {
+            check(dataset.equals(new org.triplebit.sdk.DatasetReadiness(true,null,BigInteger.TWO,BigInteger.ONE,BigInteger.TWO,version)));
+            System.out.println("Installed Java fixed-catalog dataset readiness exact version");
+            return;
+        }
+        check(dataset.equals(state.equals("healthy") ?
+            new org.triplebit.sdk.DatasetReadiness(true,null,BigInteger.TWO,BigInteger.ONE,BigInteger.TWO,null) :
+            new org.triplebit.sdk.DatasetReadiness(false,"metadata_unavailable",null,null,null,null)));
+        try {reader.datasetReadiness();throw new AssertionError("read role accessed readiness");}
+        catch(ServiceException ex){check(ex.status()==403);}
         var named = operator.graphHealth(graph, version);
         var def = operator.graphHealth("DEFAULT", version);
         check(named.equals(state.equals("selected_missing")

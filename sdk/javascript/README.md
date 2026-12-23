@@ -488,3 +488,9 @@ An identified read distinguishes `duplicate_query` and `query_cancelled`
 (409), `busy` (503) and `timeout` (504). It is not a durable receipt,
 and an active-ID collision is not a replay of a prior result. Always generate
 a new ID, even after completion.
+
+`await operator.datasetReadiness()` returns a read-only metadata probe of the
+whole managed dataset, with exact bigint counts and optional fixed catalog
+version on success. Structured not-ready results include a known reason;
+invalid responses and authorization failures remain errors. This does not
+perform full consistency verification or make any writes.

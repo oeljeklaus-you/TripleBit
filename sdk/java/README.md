@@ -433,3 +433,9 @@ An operator may cancel that ID while the read is active. Identified reads
 distinguish `duplicate_query`, `query_cancelled`, `busy` and `timeout`.
 IDs are 1–64 ASCII letters, digits, underscores or hyphens. Always generate
 a new ID; the active query ID is not a durable write receipt or replay key.
+
+`operator.datasetReadiness()` probes whole-dataset metadata using the local
+HTTP endpoint. A healthy result contains exact `BigInteger` graph and WAL
+counts, plus an optional fixed-catalog version. A structured not-ready
+result includes a reason; authentication and malformed responses are errors.
+This is not a full graph consistency check or a maintenance operation.

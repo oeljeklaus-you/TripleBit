@@ -82,6 +82,10 @@ export interface GraphHealthOptions {
   version?: string;
 }
 
+export type DatasetReadiness =
+  | Readonly<{ready: true; graphs: bigint; namedGraphs: bigint; walSegments: bigint; version: string | null}>
+  | Readonly<{ready: false; reason: 'stale_dataset' | 'metadata_unavailable' | 'probe_busy' | 'probe_timeout' | 'probe_failed'}>;
+
 export type GraphReadiness =
   | {graph: string | null; ready: true; version: string; walSegments: bigint}
   | {graph: string | null; ready: false; reason: 'metadata_unavailable' | 'probe_timeout' | 'probe_busy' | 'probe_failed'};
@@ -256,6 +260,7 @@ export class TripleBitOperator {
   cancelQuery(id: string): Promise<void>;
   walInventory(options?: GraphCatalogOptions): Promise<GraphWalPage>;
   checkpointPlan(options?: CheckpointPlanOptions): Promise<CheckpointPlan>;
+  datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;
 }

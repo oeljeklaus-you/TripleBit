@@ -246,6 +246,12 @@ def graph_health(binary, work, classpath, sdk):
             finally:
                 if held is not None:
                     held.rename(hidden)
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True, fixed_catalog_version=pin,
+                 fixed_catalog_readiness=True, auth_policy=AuthPolicy.load(config)) as url:
+        subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledGraphHealth.java"),
+                        url, pin, stale, iri, "fixed"],
+                       env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                            "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
     assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 

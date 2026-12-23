@@ -261,6 +261,28 @@ final class Results {
         return new ShaclReport(conforms, version, dataGraph, shapesGraph, findings);
     }
 
+    static DatasetReadiness datasetReadiness(int status, byte[] body) throws ServiceException {
+        var invalid = new ServiceException(status, "response_format", "Invalid dataset readiness response");
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) { throw invalid; }
+        if (root == null || !root.isObject() || !"metadata".equals(root.path("check").textValue())) throw invalid;
+        if (status == 503) {
+            String reason = root.path("reason").textValue();
+            if (root.size() != 3 || !"not_ready".equals(root.path("status").textValue()) || reason == null ||
+                    !Set.of("stale_dataset", "metadata_unavailable", "probe_busy", "probe_timeout", "probe_failed").contains(reason)) throw invalid;
+            return new DatasetReadiness(false, reason, null, null, null, null);
+        }
+        boolean pinned = root.has("version");
+        String version = root.path("version").textValue();
+        JsonNode graphs = root.path("graphs"), named = root.path("named_graphs"), segments = root.path("wal_segments");
+        if (status != 200 || root.size() != (pinned ? 6 : 5) || !"ready".equals(root.path("status").textValue()) ||
+                pinned && !GraphCatalogCursor.validVersion(version) || !u64(graphs) || !u64(named) || !u64(segments) ||
+                !graphs.bigIntegerValue().equals(named.bigIntegerValue().add(BigInteger.ONE))) throw invalid;
+        return new DatasetReadiness(true, null, graphs.bigIntegerValue(), named.bigIntegerValue(), segments.bigIntegerValue(), version);
+    }
+
     static GraphReadiness graphReadiness(int status, byte[] body, String graph, String expectedVersion)
             throws ServiceException {
         var invalid = new ServiceException(status, "response_format", "Invalid graph readiness response");

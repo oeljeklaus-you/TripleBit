@@ -467,6 +467,12 @@ def check_graph_health(binary, python_root):
                 finally:
                     if held is not None:
                         held.rename(hidden)
+        with serving(db, binary, env, "--auth-config", config, "--dataset-disk-reads",
+                     "--fixed-catalog-version", pin, "--fixed-catalog-readiness") as address:
+            subprocess.run(["node", str(ROOT / "tests/javascript_graph_health.mjs"),
+                            str(urlsplit(address).port), pin, stale, iri, "fixed"],
+                           env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 
