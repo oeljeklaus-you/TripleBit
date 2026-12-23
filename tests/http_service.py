@@ -1045,6 +1045,110 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
     print("Opt-in default disk sameTerm and COUNT preserve bags, scope, fallback and current commits")
 
 
+def scoped_comparison_disk_reads(binary, directory, reuse=False):
+    """Scalar value comparisons preserve numeric promotion, dates and type-error rows."""
+    from collections import Counter
+    from triplebit_http import Client, Table
+    db=directory/("comparison-scope-cache" if reuse else "comparison-scope")
+    def cli(*args,data=None):
+        return subprocess.check_output([binary,*args],input=data,timeout=20)
+    def graph(name):
+        before=set(db.glob("graph-*.tb"))
+        cli("dataset-update",db,"-",data=f"CREATE GRAPH <{name}>".encode())
+        payload,=set(db.glob("graph-*.tb"))-before
+        return payload
+    @contextmanager
+    def withhold(*paths):
+        moved=[]
+        try:
+            for path in paths:
+                held=path.with_suffix(".held")
+                path.rename(held); moved.append((path,held))
+            yield
+        finally:
+            for path,held in reversed(moved): held.rename(path)
+    cli("dataset-create",db)
+    default_payload,=db.glob("graph-*.tb")
+    target, second, noise=(graph("urn:"+g) for g in ("target","second","noise"))
+    graph("urn:empty")
+    data=("""
+       <urn:a> <urn:qty> 10; <urn:state> "ready"; <urn:due> "2026-12-31"^^<http://www.w3.org/2001/XMLSchema#date> .
+       <urn:b> <urn:qty> 20.5; <urn:state> "waiting"; <urn:due> "2027-01-02"^^<http://www.w3.org/2001/XMLSchema#date> .
+       <urn:c> <urn:qty> 30; <urn:state> "ready"; <urn:due> "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date> .
+       <urn:d> <urn:qty> "40" .
+       <urn:e> <urn:qty> <urn:forty> .
+    """)
+    cli("dataset-update",db,"-",data=("INSERT DATA { "+data+" GRAPH <urn:target> { "+data+
+        " } GRAPH <urn:second> { <urn:b> <urn:label> <urn:one>, <urn:two> . <urn:c> <urn:label> <urn:two> . } "+
+        " GRAPH <urn:noise> { <urn:noise> <urn:qty> 99 . } }").encode())
+    head=(db/"HEAD").read_bytes()
+    patterns={
+        "?s <urn:qty> ?v FILTER(?v > 10)": ("b","c"),
+        "?s <urn:qty> ?v FILTER(10.0 = ?v)": ("a",),
+        "?s <urn:qty> ?v FILTER(?v <= 20.5)": ("a","b"),
+        "?s <urn:qty> ?v FILTER(20.5 >= ?v)": ("a","b"),
+        "?s <urn:qty> ?v FILTER(?v < 20.5)": ("a",),
+        '?s <urn:state> ?v FILTER(?v != "waiting")': ("a","c"),
+        '?s <urn:due> ?v FILTER(?v < "2027-01-01"^^<http://www.w3.org/2001/XMLSchema#date>)': ("a",),
+    }
+    expected={}
+    for body, terms in patterns.items():
+        for q in (f"SELECT ?s {{ {body} }}", f"SELECT ?s {{ GRAPH <urn:target> {{ {body} }} }}"):
+            expected[q]=Table(("s",),tuple(("<urn:"+x+">",) for x in terms))
+    default="SELECT ?s { ?s <urn:qty> ?v FILTER(?v > 10) }"
+    outer="SELECT ?s { GRAPH <urn:target> { ?s <urn:qty> ?v } FILTER(?v > 10) }"
+    cross=("SELECT ?v { GRAPH <urn:target> { ?s <urn:qty> ?qty } "
+           "GRAPH <urn:second> { ?s <urn:label> ?v } FILTER(?qty > 10) }")
+    mixed=("SELECT ?v { ?s <urn:qty> ?qty . GRAPH <urn:second> { ?s <urn:label> ?v } FILTER(?qty > 10) }")
+    expected[outer]=expected[default]
+    expected[cross]=expected[mixed]=Table(("v",),(("<urn:one>",),("<urn:two>",),("<urn:two>",)))
+    for g in ("empty","absent"):
+        expected[outer.replace("urn:target","urn:"+g)]=Table(("s",),())
+    ask=outer.replace("SELECT ?s","ASK")
+    fallback=(
+        outer.replace("GRAPH <urn:target>","GRAPH ?g"),
+        outer.replace("FILTER(?v > 10)","FILTER(?missing > 10)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > ?s)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v + 1 > 10)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?v < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER(?v > 10) FILTER(?v < 99)"),
+        outer.replace("FILTER(?v > 10)","FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
+        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)"),
+    )
+    def check(client,q):
+        got,want=client.query(q),expected[q]
+        assert isinstance(got,Table) and got.columns==want.columns and Counter(got.rows)==Counter(want.rows),(q,got,want)
+    with serving(binary,db,False,dataset=True,dataset_disk_reads=True) as url:
+        client=Client(url)
+        for q in expected: check(client,q)
+        for q in fallback: assert isinstance(client.query(q),Table)
+        assert client.query(ask) is True
+        with withhold(noise): expect_error(lambda:client.query(cross),500,"engine_error")
+    options=dict(dataset=True,dataset_disk_reads=True,dataset_scope_default_reads=True,
+                 dataset_scope_named_reads=True,dataset_reuse_default_reads=reuse,dataset_reuse_named_reads=reuse,workers=1)
+    with serving(binary,db,False,**options) as url:
+        client=Client(url)
+        with withhold(noise):
+            for q in expected: check(client,q)
+            for q in fallback: expect_error(lambda:client.query(q),500,"engine_error")
+            assert client.query(ask) is True and not client.dataset_readiness().ready
+        with withhold(default_payload):
+            check(client,cross); check(client,outer)
+            expect_error(lambda:client.query(mixed),500,"engine_error")
+        with withhold(target): expect_error(lambda:client.query(outer),500,"engine_error")
+        with withhold(second): expect_error(lambda:client.query(cross),500,"engine_error")
+        assert (db/"HEAD").read_bytes()==head
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:target> { <urn:new> <urn:qty> 50 } }")
+        assert Counter(client.query(outer).rows)==Counter((("<urn:b>",),("<urn:c>",),("<urn:new>",)))
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**options) as url:
+        client=Client(url)
+        with withhold(noise): check(client,mixed)
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:qty> 99 } }")
+        for q in (cross,mixed,outer,ask): expect_error(lambda:client.query(q),409,"stale_dataset")
+    print("Scoped scalar comparisons preserve numeric, date, string and error semantics and version checks")
+
+
 def scoped_union_disk_reads(binary, directory, reuse=False):
     """Flat UNION preserves result bags, unbound cells and all required graph checks."""
     from collections import Counter
@@ -3091,7 +3195,10 @@ def managed_shacl_http(binary, directory):
     assert passed["conforms"] and not passed["results"]
     with serving(binary, base, False, dataset=True) as url:
         assert request(url, role=None)[:2] == (404, "no-store")
-    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=350)
+    # Normal successful validation launches a bounded native child. Allow
+    # ordinary process startup on slow/shared CI hosts; the deliberately
+    # blocked-reader deadline is tested separately at the original 350 ms.
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=3000)
     with serving(binary, base, False, **opts) as url:
         assert request(url, role=None)[:2] == (401, "no-store")
         for role in ("read", "write", "receipt_monitor"):
@@ -3144,6 +3251,8 @@ def managed_shacl_http(binary, directory):
         assert request(url, target(pin=stale))[:2] == (409, "no-store")
         assert request(url, target("urn:missing"))[:2] == (404, "no-store")
         assert request(url, target(rules="urn:invalid"))[:2] == (400, "no-store")
+    with serving(binary, base, False, **{**opts, "timeout_ms": 350}) as url:
+        client = Client(url, token=tokens["operator"])
         with (base / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
             started = time.monotonic()
@@ -3151,6 +3260,9 @@ def managed_shacl_http(binary, directory):
             assert timed[:2] == (504, "no-store") and "results" not in timed[2], timed
             assert time.monotonic() - started < 2
             expect_error(lambda: client.validate_shacl("DEFAULT", shapes), 504, "timeout")
+    # A fresh ordinary-budget request must succeed after the reader lock
+    # is released, with the original catalog and report unchanged.
+    with serving(binary, base, False, **opts) as url:
         assert request(url) == (200, "no-store", failed)
     scoped = directory / "shacl-scoped.json"
     scoped.write_text(json.dumps({"version": 3, "tokens": [{
@@ -7995,6 +8107,8 @@ if __name__ == "__main__":
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_comparison_disk_reads(args.binary.resolve(), Path(temp))
+        scoped_comparison_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_union_disk_reads(args.binary.resolve(), Path(temp))
         scoped_union_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_path_disk_reads(args.binary.resolve(), Path(temp))

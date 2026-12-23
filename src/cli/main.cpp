@@ -2299,12 +2299,47 @@ bool can_scope_count_modifiers(const triplebit::Query& query) {
     return true;
 }
 
+// An elementary RDF comparison between a mandatory bound variable and
+// one recognized constant cannot access other graphs. Keep the evaluator
+// responsible for value equality, type errors, ordering and promotion.
+std::optional<std::string_view> scoped_scalar_filter_variable(const triplebit::Query::Expression& filter) {
+    using Query = triplebit::Query;
+    using Op = Query::Expression::Op;
+    using RdfKind = triplebit::detail::RdfKind;
+    const auto scalar = [](const Query::Expression& argument) {
+        return argument.op == Op::Term && argument.args.empty() && !argument.pattern;
+    };
+    if (filter.pattern || filter.args.size() != 2 || !scalar(filter.args[0]) || !scalar(filter.args[1]))
+        return {};
+    const auto& first = filter.args[0].term;
+    const auto& second = filter.args[1].term;
+    if (first.variable == second.variable) return {};
+    const auto& variable = first.variable ? first.text : second.text;
+    const auto& constant = first.variable ? second.text : first.text;
+    switch (filter.op) {
+        case Op::SameTerm:
+            if (triplebit::detail::rdf_value(constant).kind != RdfKind::Iri) return {};
+            break;
+        case Op::Equal: case Op::NotEqual: case Op::Less: case Op::LessEqual:
+        case Op::Greater: case Op::GreaterEqual:
+            switch (triplebit::detail::rdf_value(constant).kind) {
+                case RdfKind::Iri: case RdfKind::String: case RdfKind::Language:
+                case RdfKind::Boolean: case RdfKind::Integer: case RdfKind::Decimal:
+                case RdfKind::Float: case RdfKind::Double: case RdfKind::Date: case RdfKind::DateTime:
+                    break;
+                default: return {};
+            }
+            break;
+        default: return {};
+    }
+    return std::string_view(variable);
+}
+
 bool can_scope_default_read(const triplebit::Query& query) {
     if (const auto scope = scoped_extended_read(query))
         return scope->include_default && scope->named.empty();
     using Query = triplebit::Query;
     using Form = Query::Form;
-    using Op = Query::Expression::Op;
     // Expressions outside a basic group can access named graphs via EXISTS.
     // A selector-specific request takes its own path before this check.
     if ((query.form != Form::Select && query.form != Form::Ask) || query.has_dataset_clause() ||
@@ -2336,28 +2371,16 @@ bool can_scope_default_read(const triplebit::Query& query) {
         return has_triple;
     }
     if (group.filters.size() != 1 || query.trailing_values) return false;
-    const auto& filter = group.filters.front();
-    const auto scalar_term = [](const Query::Expression& argument) {
-        return argument.op == Op::Term && argument.args.empty() && !argument.pattern;
-    };
-    if (filter.op != Op::SameTerm || filter.pattern || filter.args.size() != 2 ||
-        !scalar_term(filter.args[0]) || !scalar_term(filter.args[1]))
-        return false;
-    const auto& first = filter.args[0].term;
-    const auto& second = filter.args[1].term;
-    if (first.variable == second.variable) return false;
-    const auto& variable = first.variable ? first.text : second.text;
-    const auto& constant = first.variable ? second.text : first.text;
-    if (triplebit::detail::rdf_value(constant).kind != triplebit::detail::RdfKind::Iri)
-        return false;
+    const auto variable = scoped_scalar_filter_variable(group.filters.front());
+    if (!variable) return false;
 
-    // All steps are mandatory, ordinary triples of the default graph. The
-    // original RDF identity filter is still evaluated by the normal query path.
+    // All steps are mandatory, ordinary triples of the default graph.
+    // The comparison remains in the ordinary RDF query evaluator.
     bool bound = false;
     for (const auto& step : group.steps) {
         if (!ordinary_triple(step)) return false;
         const auto& triple = step.pattern;
-        const auto mentions = [&](const Query::Term& term) { return term.variable && term.text == variable; };
+        const auto mentions = [&](const Query::Term& term) { return term.variable && term.text == *variable; };
         bound = bound || mentions(triple.subject) || mentions(triple.predicate) || mentions(triple.object);
     }
     return bound;
@@ -2383,24 +2406,12 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     if (query.aggregates.empty()) {
         if (!query.order.empty() || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else if (!can_scope_count_modifiers(query)) return {};
-    // The simple slice can also evaluate one scalar RDF identity filter
-    // per group. No nested expression/tree or graph access is admitted.
+    // One elementary scalar filter per group, with its variable bound by
+    // ordinary mandatory triples. No nested expression or graph access.
     const auto filter_variable = [&](const auto& group) -> std::optional<std::string_view> {
         if (group.filters.empty()) return std::string_view{};
         if (!query.aggregates.empty() || group.filters.size() != 1) return {};
-        const auto& filter = group.filters.front();
-        const auto scalar = [](const Query::Expression& argument) {
-            return argument.op == Query::Expression::Op::Term && argument.args.empty() && !argument.pattern;
-        };
-        if (filter.op != Query::Expression::Op::SameTerm || filter.pattern || filter.args.size() != 2 ||
-            !scalar(filter.args[0]) || !scalar(filter.args[1])) return {};
-        const auto& first = filter.args[0].term;
-        const auto& second = filter.args[1].term;
-        if (first.variable == second.variable) return {};
-        const auto& variable = first.variable ? first.text : second.text;
-        const auto& constant = first.variable ? second.text : first.text;
-        if (triplebit::detail::rdf_value(constant).kind != triplebit::detail::RdfKind::Iri) return {};
-        return std::string_view(variable);
+        return scoped_scalar_filter_variable(group.filters.front());
     };
     const auto mentions = [](const Query::Step& step, std::string_view variable) {
         if (step.kind != Query::Step::Kind::Triple || step.has_path()) return false;

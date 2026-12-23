@@ -1,0 +1,99 @@
+{
+  "baseline_commit": "fe1fa29be2df7ed6f670f98df8e77254ea6533da",
+  "host": "shared Linux x86-64, CPU 4 affinity; rebuilt after environment restart",
+  "timed_results": 1920,
+  "arms": [
+    {
+      "binary_sha256": "9461de93eadec2ac4a73299629ca09db241646f2449cf052d888306a5e351e30",
+      "first_mode": "standard",
+      "head_sha256": "0bb2015cec3f4eb32d743a0b1721158265a1d54be862d56d14c7729d416c3b8b",
+      "latency": {
+        "scoped": {
+          "cross_named_numeric": {
+            "p50_ms": 4.49,
+            "p95_ms": 12.551
+          },
+          "default_named_numeric": {
+            "p50_ms": 5.314,
+            "p95_ms": 11.462
+          },
+          "default_numeric": {
+            "p50_ms": 4.515,
+            "p95_ms": 9.703
+          },
+          "named_date": {
+            "p50_ms": 4.756,
+            "p95_ms": 9.657
+          }
+        },
+        "standard": {
+          "cross_named_numeric": {
+            "p50_ms": 9.063,
+            "p95_ms": 21.136
+          },
+          "default_named_numeric": {
+            "p50_ms": 9.043,
+            "p95_ms": 29.975
+          },
+          "default_numeric": {
+            "p50_ms": 8.448,
+            "p95_ms": 21.23
+          },
+          "named_date": {
+            "p50_ms": 8.895,
+            "p95_ms": 19.423
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "9461de93eadec2ac4a73299629ca09db241646f2449cf052d888306a5e351e30",
+      "first_mode": "scoped",
+      "head_sha256": "8efab7a1148b0ec8cc1a6bc3ce142228e8600412a10c88d329bb80e0c5ac373d",
+      "latency": {
+        "scoped": {
+          "cross_named_numeric": {
+            "p50_ms": 4.752,
+            "p95_ms": 15.188
+          },
+          "default_named_numeric": {
+            "p50_ms": 5.21,
+            "p95_ms": 21.776
+          },
+          "default_numeric": {
+            "p50_ms": 4.906,
+            "p95_ms": 17.76
+          },
+          "named_date": {
+            "p50_ms": 4.81,
+            "p95_ms": 15.96
+          }
+        },
+        "standard": {
+          "cross_named_numeric": {
+            "p50_ms": 9.743,
+            "p95_ms": 29.687
+          },
+          "default_named_numeric": {
+            "p50_ms": 9.63,
+            "p95_ms": 24.773
+          },
+          "default_numeric": {
+            "p50_ms": 10.025,
+            "p95_ms": 25.565
+          },
+          "named_date": {
+            "p50_ms": 9.654,
+            "p95_ms": 25.693
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ]
+}

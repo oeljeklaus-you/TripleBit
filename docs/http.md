@@ -332,6 +332,10 @@ ordinary triples with inline or trailing `VALUES`; the normal evaluator
 still preserves duplicates and `UNDEF`. Alternatively a conjunction
 without `VALUES` may have one `FILTER(sameTerm(?boundVariable, <iri>))`
 (either argument order), where the variable occurs in a mandatory triple.
+Elementary `=`, `!=`, `<`, `<=`, `>` or `>=` comparisons between
+that variable and a recognized constant RDF term also qualify, including
+numeric, string, language-tagged, boolean, IRI, date and date-time values.
+The normal evaluator handles promotion, types and comparison errors.
 A filter-free conjunction of ordinary triples also admits SELECT with
 COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
 grouping, projections and sort keys; no VALUES in this aggregate slice.
@@ -344,6 +348,10 @@ A separate filter-free SELECT/ASK conjunction may use ordinary triple and
 property-path steps (including closures, inverse and zero-length paths).
 It requires at least one path and excludes OPTIONAL, VALUES, aggregates and
 other expressions; the original path evaluator and work limits remain.
+A single flat UNION of 2–16 nonempty ordinary triple branches can also
+qualify; no filters, nested groups, OPTIONAL, paths, VALUES, aggregates,
+DISTINCT, LIMIT, OFFSET or other modifiers are admitted in this slice.
+The normal UNION evaluator preserves duplicate and unbound solutions.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
 other property-path shapes, other ORDER BY and aggregate shapes, explicit protocol selectors
@@ -370,9 +378,11 @@ COUNT combined with VALUES remain on the existing path.
 The same simple slice also permits one scalar
 `FILTER(sameTerm(?boundVariable, <urn:example>))` per group (either operand
 order), including a variable bound by a mandatory triple in one of the
-selected graphs. The original evaluator still applies RDF identity to
-the original bindings. Unbound variables, other filters, nested
-expressions and COUNT with filters retain the existing path.
+selected graphs. Elementary scalar comparisons of the same variable-to-
+constant forms as the default-graph slice also qualify. The original
+evaluator applies RDF identity or value comparison to the original
+bindings. Unbound variables, other filters, nested expressions and COUNT
+with filters retain the existing path.
 A separate filter-free SELECT/ASK slice admits at most one outer flat
 OPTIONAL branch of ordinary default triples and/or constant GRAPH clauses
 containing only ordinary triples. A mandatory constant GRAPH clause may
@@ -388,6 +398,11 @@ constant GRAPH clauses and/or the default graph also qualifies; no OPTIONAL,
 VALUES, filters, aggregates, or arbitrary expressions enter this path slice.
 Each path stays within its active graph, and every selected graph is opened
 under the same catalog pin; the original evaluator performs path traversal.
+A single flat UNION of 2–16 nonempty branches may occur inside a constant
+GRAPH or at the outer level across ordinary default triples and/or
+constant GRAPH basic groups. Every referenced graph is selected, even
+when a different branch could satisfy ASK. It has the same exclusions as
+the default-graph UNION slice and preserves full RDF result bags.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes
