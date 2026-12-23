@@ -2424,37 +2424,19 @@ bool can_scope_default_read(const triplebit::Query& query) {
     const auto ordinary_triple = [](const Query::Step& step) {
         return step.kind == Query::Step::Kind::Triple && !step.has_path();
     };
-    if (aggregate && !group.filters.empty()) {
-        if (query.trailing_values) return false;
-        auto filters = scoped_filter_variables(group);
-        if (!filters) return false;
-        for (const auto& step : group.steps) {
-            if (!ordinary_triple(step)) return false;
-            filters->observe(step.pattern);
-        }
-        return filters->all_bound();
-    }
-    // Inline and trailing VALUES only bind RDF terms. Require an ordinary
-    // triple so this remains a graph read; no nested algebra or expressions.
-    if (group.filters.empty()) {
-        bool has_triple = false;
-        for (const auto& step : group.steps) {
-            if (ordinary_triple(step)) has_triple = true;
-            else if (step.kind != Query::Step::Kind::Values || !step.values) return false;
-        }
-        return has_triple;
-    }
-    if (query.trailing_values) return false;
+    // Inline and trailing VALUES bind only RDF terms, including UNDEF;
+    // keep the original evaluator, mandatory triple bindings, and filter
+    // leaf restrictions. Combining these graph-local forms is safe.
     auto filters = scoped_filter_variables(group);
     if (!filters) return false;
-
-    // All steps are mandatory, ordinary triples of the default graph.
-    // The original comparison/boolean evaluator is unchanged.
+    bool has_triple = false;
     for (const auto& step : group.steps) {
-        if (!ordinary_triple(step)) return false;
-        filters->observe(step.pattern);
+        if (ordinary_triple(step)) {
+            has_triple = true;
+            filters->observe(step.pattern);
+        } else if (step.kind != Query::Step::Kind::Values || !step.values) return false;
     }
-    return filters->all_bound();
+    return has_triple && filters->all_bound();
 }
 
 std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
@@ -2483,14 +2465,10 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
     const auto& outer = *query.group;
     auto outer_filters = scoped_filter_variables(outer);
     if (outer.has_anonymous || !outer_filters || outer.steps.empty()) return {};
-    // Inline/trailing VALUES bind only terms; filter-free variable
-    // aggregates can use them too, without rewriting the algebra.
-    bool has_values = static_cast<bool>(query.trailing_values);
-    bool has_filters = !outer.filters.empty();
-    const auto values = [&](const Query::Step& step) {
-        const bool allowed = step.kind == Query::Step::Kind::Values && step.values;
-        has_values = has_values || allowed;
-        return allowed;
+    // Inline/trailing VALUES bind only RDF terms. Local bounded filters
+    // still require mandatory triple bindings in their own groups.
+    const auto values = [](const Query::Step& step) {
+        return step.kind == Query::Step::Kind::Values && step.values;
     };
     NamedReadScope result;
     for (const auto& step : outer.steps) {
@@ -2507,7 +2485,6 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         const auto& group = *step.group;
         auto inner_filters = scoped_filter_variables(group);
         if (group.has_anonymous || !inner_filters || group.steps.empty()) return {};
-        has_filters = has_filters || !group.filters.empty();
         bool has_triple = false;
         for (const auto& child : group.steps) {
             if (child.kind == Query::Step::Kind::Triple && !child.has_path()) {
@@ -2522,8 +2499,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
             result.named.push_back(name);
         }
     }
-    if (result.named.empty() || !outer_filters->all_bound() ||
-        (!query.aggregates.empty() && has_values && has_filters)) return {};
+    if (result.named.empty() || !outer_filters->all_bound()) return {};
     return result;
 }
 

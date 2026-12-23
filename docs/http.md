@@ -348,9 +348,8 @@ and slicing are performed by the original evaluator; expression sort keys
 and ordering over the separate OPTIONAL, UNION and path slices are excluded.
 A conjunction of ordinary triples, with the same bounded scalar filters or no filters, also admits SELECT with
 COUNT(*) or COUNT, SUM, AVG, MIN and MAX of a variable (including DISTINCT),
-variable-only grouping, projections and sort keys. Filter-free aggregates may
-include inline or trailing VALUES; combining VALUES with aggregate filters still
-uses the original path.
+variable-only grouping, projections and sort keys. Inline and trailing VALUES can be combined with the same bounded filters
+when every filter leaf has a mandatory triple binding.
 The original aggregation and slicing semantics remain in the evaluator.
 A separate filter-free SELECT/ASK slice allows one flat OPTIONAL branch
 of ordinary default-graph triples alongside mandatory ordinary triples.
@@ -382,11 +381,10 @@ With a managed, disk-indexed dataset, the independent opt-in
 `SELECT` or `ASK` whose top-level group is a conjunction of one or more
 constant `GRAPH <absolute-iri> { ... }` clauses containing nonempty
 ordinary basic triples, optionally with ordinary default-graph triples.
-For the simple SELECT/ASK slice and filter-free variable aggregates, inline
+For the simple SELECT/ASK slice and supported variable aggregates, inline
 VALUES in the outer group or graph groups and trailing VALUES can bind those
 triples. Each GRAPH clause must still contain a basic triple; VALUES-only graph
-groups, graph-variable bindings and aggregates combining VALUES with filters
-remain on the existing path.
+groups and graph-variable bindings remain on the existing path.
 The same simple slice also permits up to eight scalar predicate leaves per
 group, as separate FILTERs or bounded boolean trees of binary `&&` and
 `||` or unary `!`, including
@@ -430,8 +428,8 @@ The default graph is opened only if explicitly required; unrelated
 named payloads are not opened for eligible reads. A SELECT with
 `COUNT(*)`, or `COUNT(?variable)`, `SUM(?variable)`, `AVG(?variable)`,
 `MIN(?variable)` and `MAX(?variable)` (including DISTINCT) over these same
-basic bindings also qualifies with either bounded scalar boolean filters or
-filter-free inline/trailing VALUES, with optional variable-only GROUP BY and variable-only ORDER BY
+basic bindings also qualifies with bounded scalar boolean filters and
+inline/trailing VALUES (separately or in combination), with optional variable-only GROUP BY and variable-only ORDER BY
 (including aggregate aliases), LIMIT and OFFSET. The original aggregation and ordering
 still run, including numeric promotion, errors, and empty or missing graph results.
 
