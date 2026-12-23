@@ -32,6 +32,7 @@ public final class TripleBitClient {
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final String RECEIPTS = "write-receipts/";
     private static final Pattern WRITE_ID = Pattern.compile("[0-9a-f]{32}");
+    private static final Pattern QUERY_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final int RECEIPT_RESPONSE_LIMIT = 8192;
     private final URI base;
     private final Duration timeout;
@@ -331,6 +332,36 @@ public final class TripleBitClient {
         return response.body();
     }
 
+    /** Snapshot of active SPARQL reads, without query text or data. */
+    public List<ActiveQuery> listQueries() throws IOException, InterruptedException {
+        validateQueryControlOrigin();
+        var req = request("queries").header("Accept", "application/json")
+                .header("Cache-Control", "no-cache").GET().build();
+        return decode(send(req, info -> new CatalogBody(info.statusCode(), "Active query list",
+                info.statusCode() == 200 ? 1024 * 1024 : 8192), "application/json", localReadTransport(), true),
+                Results::activeQueries);
+    }
+
+    /** Request cancellation of a single active read; a completed ID returns 404. */
+    public void cancelQuery(String id) throws IOException, InterruptedException {
+        if (id == null || !QUERY_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("Expected 1–64 ASCII query identifier characters");
+        }
+        validateQueryControlOrigin();
+        var req = request("queries/" + id).header("Accept", "application/json")
+                .header("Cache-Control", "no-cache").DELETE().build();
+        byte[] body = send(req, info -> new CatalogBody(info.statusCode(), "Query cancellation", 8192),
+                null, localReadTransport(), true);
+        if (body.length != 0) throw new ServiceException(204, "response_format", "Expected bodyless query cancellation");
+    }
+
+    private void validateQueryControlOrigin() {
+        if (!LOCAL_ORIGIN.matcher(base.resolve("/").toString()).matches()
+                || base.getPort() > 65535 || !"/v1/".equals(base.getRawPath())) {
+            throw new IllegalArgumentException("Query control requires http://127.0.0.1 with an explicit port");
+        }
+    }
+
     /** Return the estimated plan from a managed dataset. */
     public String explain(String sparql) throws IOException, InterruptedException {
         return new String(post("explain", QUERY, sparql, "text/plain"), StandardCharsets.UTF_8);
@@ -587,9 +618,10 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate" -> true;
-            default -> path.startsWith("/v1/" + RECEIPTS)
-                    && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches();
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate" -> true;
+            default -> (path.startsWith("/v1/" + RECEIPTS)
+                    && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
+                    || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());
         };
     }
 

@@ -407,3 +407,15 @@ An operator may validate a named or default data graph against a distinct named
 shapes graph using the supported SHACL subset. A complete nonconforming report
 is a normal result. Stale versions, authorization errors and invalid reports
 raise errors; nothing is written. Findings are typed and immutable.
+
+## Inspect and cancel active reads
+
+The operator role can use `listQueries()` to get an immutable list of
+admitted SPARQL reads (ID, state and exact elapsed milliseconds as
+`BigInteger`), without query text. `cancelQuery(id)` sends one
+bodyless DELETE for the selected active identifier. Neither grants
+write permissions. Both are restricted to the numeric loopback API.
+
+A read can finish after it is listed; a subsequent cancellation then
+returns 404 `unknown_query`. Use distinct query identifiers and never
+reuse an old identifier for a newer query.

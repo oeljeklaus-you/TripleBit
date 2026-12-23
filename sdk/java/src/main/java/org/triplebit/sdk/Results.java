@@ -97,6 +97,32 @@ final class Results {
         return new WriteReceiptUsage(root.get("version").textValue(), count, capacity, available);
     }
 
+    static List<ActiveQuery> activeQueries(byte[] body) throws ServiceException {
+        JsonNode root;
+        try {
+            root = JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body);
+        } catch (IOException cause) {
+            throw invalid("Invalid active query list JSON");
+        }
+        if (root == null || !root.isObject() || root.size() != 1 || !root.path("queries").isArray()) {
+            throw invalid("Invalid active query list");
+        }
+        var result = new ArrayList<ActiveQuery>();
+        String previous = "";
+        for (var row : root.path("queries")) {
+            String id = row.path("id").textValue(), state = row.path("state").textValue();
+            JsonNode elapsed = row.path("elapsed_ms");
+            if (!row.isObject() || row.size() != 3 || id == null || !id.matches("[A-Za-z0-9_-]{1,64}")
+                    || id.compareTo(previous) <= 0 || state == null
+                    || !Set.of("queued", "running", "cancelling").contains(state) || !u64(elapsed)) {
+                throw invalid("Invalid active query row");
+            }
+            result.add(new ActiveQuery(id, state, elapsed.bigIntegerValue()));
+            previous = id;
+        }
+        return List.copyOf(result);
+    }
+
     private static boolean u64(JsonNode value) {
         return value.isIntegralNumber() && value.bigIntegerValue().signum() >= 0
                 && value.bigIntegerValue().bitLength() <= 64;

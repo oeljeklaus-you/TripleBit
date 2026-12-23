@@ -631,6 +631,53 @@ def generated_graph_writes(binary, work, classpath, sdk):
     print("Packaged Java graph creation verified independent graphs, empty graph, exact content, atomically rejected collision, lost ack one commit, role/scope and reopen")
 
 
+def query_control(binary, work, classpath, sdk):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    from unittest.mock import patch
+    from triplebit_http import Client
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import CancellableRead
+    from http_service import expect_error
+
+    db = work / "java-query-control.tb"
+    rows = "".join(f"<s{i}> <p> <o> .\n" for i in range(2000))
+    subprocess.run([binary, "build", "-", db], input=rows.encode(), check=True)
+    original = db.read_bytes()
+    tokens = {role: secrets.token_urlsafe(32) for role in ("read", "operator")}
+    cfg = work / "java-query-control-auth.json"
+    cfg.write_text(json.dumps({"version": 1, "tokens": [
+        {"role": role, "sha256": hashlib.sha256(token.encode()).hexdigest()} for role, token in tokens.items()]}))
+    cfg.chmod(0o600)
+    attached = Event()
+    initial = CancellableRead.attach
+    def observe(control, child):
+        initial(control, child)
+        attached.set()
+    with patch.object(CancellableRead, "attach", observe):
+        with serving(binary, db, False, workers=1, queue_size=1, timeout_ms=15000,
+                     auth_policy=AuthPolicy.load(cfg)) as url:
+            reader = Client(url, token=tokens["read"])
+            operator = Client(url, token=tokens["operator"])
+            with ThreadPoolExecutor(max_workers=2) as calls:
+                slow = "SELECT (COUNT(*) AS ?n) { ?s <p> ?x . ?t <p> ?y . ?u <p> ?z }"
+                running = calls.submit(reader.query, slow, query_id="long")
+                assert attached.wait(5)
+                pending = calls.submit(reader.query, "ASK {}", query_id="pending")
+                deadline = time.monotonic() + 5
+                while len(operator.list_queries()) != 2:
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
+                subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledQueryControl.java"), url],
+                               env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"], "TB_SYNTHETIC_READ": tokens["read"]},
+                               check=True, timeout=15)
+                for future in (running, pending):
+                    expect_error(lambda: future.result(timeout=5), 409, "query_cancelled")
+            assert not operator.list_queries()
+            assert reader.query("ASK {}")
+    assert db.read_bytes() == original
+
+
 def run(binary):
     from triplebit_http.auth import AuthPolicy
 
@@ -678,6 +725,7 @@ def run(binary):
         shacl_report(binary, work, package_classpath, sdk)
         verify_receipt_recovery_point(binary, work)
         generated_graph_writes(binary, work, package_classpath, sdk)
+        query_control(binary, work, package_classpath, sdk)
 
 
 if __name__ == "__main__":
