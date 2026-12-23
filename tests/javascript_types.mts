@@ -330,3 +330,10 @@ await operator.subclassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema'
 await db.subclassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
 // @ts-expect-error Results are immutable.
 membership.pairs.push({entity:'<urn:e>',classIri:'<urn:C>'});
+
+import type {DomainRangeMembership} from '../sdk/javascript/client.mjs';
+const domainRange: DomainRangeMembership = await operator.domainRangeMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+const domainProfile: 'domain_range_subclass' = domainRange.profile;
+void domainProfile;
+// @ts-expect-error Anonymous reader has no domain/range operator method.
+await db.domainRangeMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});

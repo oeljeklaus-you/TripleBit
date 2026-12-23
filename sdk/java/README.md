@@ -536,3 +536,9 @@ The immutable result identifies both selected named graphs and their version.
 This is explicit subclass-only IRI type membership, not general inference;
 the same bounded read-only HTTP profile also rejects stale versions and
 invalid schemas and supports a caller-supplied query ID for cancellation.
+
+For explicit property domain/range-derived types plus subclass closure, use
+`operator.domainRangeMembership("urn:orders", "urn:classes", reviewedVersion)`.
+This separate method returns `DomainRangeMembership` with profile
+`domain_range_subclass`; the subclass-only method still rejects that broader
+receipt.

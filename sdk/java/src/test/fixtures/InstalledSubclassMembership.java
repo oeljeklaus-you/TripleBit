@@ -17,11 +17,17 @@ class InstalledSubclassMembership {
         var r=c.subclassMembership("urn:data","urn:schema",version,"java-membership");
         check(r.version().equals(version)&&r.pairs().equals(List.of(new SubclassMembership.Pair("<urn:x>","<urn:Leaf>"),
                 new SubclassMembership.Pair("<urn:x>","<urn:Root>"))));
+        var dr=c.domainRangeMembership("urn:data","urn:schema",version,"java-domain-range");
+        check(dr.version().equals(version)&&dr.profile().equals("domain_range_subclass")&&dr.pairs().equals(List.of(
+                new SubclassMembership.Pair("<urn:x>","<urn:Leaf>"),new SubclassMembership.Pair("<urn:x>","<urn:Root>"),
+                new SubclassMembership.Pair("<urn:y>","<urn:Root>"))));
+        failure(()->c.domainRangeMembership("urn:data","urn:schema",stale),409,"stale_dataset");
         failure(()->c.subclassMembership("urn:data","urn:schema",stale),409,"stale_dataset");
         failure(()->c.subclassMembership("urn:data","urn:absent",version),404,"graph_not_found");
         for(String role:new String[]{"READ","WRITE"}) {
             var other=TripleBitClient.withToken(uri,System.getenv("TB_SYNTHETIC_"+role));
             failure(()->other.subclassMembership("urn:data","urn:schema",version),403,"forbidden");
+            failure(()->other.domainRangeMembership("urn:data","urn:schema",version),403,"forbidden");
         }
         System.out.println("Installed Java subclass membership: real pinned data and authorization");
     }

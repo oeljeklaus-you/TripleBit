@@ -322,12 +322,14 @@ final class Results {
         return new GraphInfo(actual.textValue(), version, triples.bigIntegerValue(), segments.bigIntegerValue());
     }
 
-    static SubclassMembership subclassMembership(byte[] body,String data,String schema,String version) throws ServiceException {
+    static SubclassMembership subclassMembership(byte[] body,String data,String schema,String version,boolean domainRange) throws ServiceException {
         var invalid=invalid("Invalid subclass membership receipt");
         JsonNode root;
         try { root=JSON.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(body); }
         catch(IOException cause) { throw invalid; }
-        if(root==null || !root.isObject() || root.size()!=4 || !version.equals(root.path("version").textValue()) ||
+        if(root==null || !root.isObject() || root.size()!=(domainRange?5:4) ||
+                (domainRange && !"domain_range_subclass".equals(root.path("profile").textValue())) ||
+                !version.equals(root.path("version").textValue()) ||
                 !("<"+data+">").equals(root.path("data_graph").textValue()) ||
                 !("<"+schema+">").equals(root.path("schema_graph").textValue()) ||
                 !root.path("pairs").isArray() || root.path("pairs").size()>10000) throw invalid;

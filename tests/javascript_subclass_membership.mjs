@@ -9,13 +9,17 @@ const code=(value,status)=>e=>e instanceof TripleBitReadError&&e.code===value&&e
 const actual=await c.subclassMembership({...options,queryId:'node-membership'});
 assert.deepEqual(actual,{...options,pairs:[{entity:'<urn:x>',classIri:'<urn:Leaf>'},{entity:'<urn:x>',classIri:'<urn:Root>'}]});
 assert(Object.isFrozen(actual)&&Object.isFrozen(actual.pairs)&&Object.isFrozen(actual.pairs[0]));
+const domain=await c.domainRangeMembership({...options,queryId:'node-domain-range'});
+assert.deepEqual(domain,{...options,profile:'domain_range_subclass',pairs:[...actual.pairs,{entity:'<urn:y>',classIri:'<urn:Root>'}]});
+await assert.rejects(c.domainRangeMembership({...options,version:stale}),code('stale_dataset',409));
+
 await assert.rejects(c.subclassMembership({...options,version:stale}),code('stale_dataset',409));
 await assert.rejects(c.subclassMembership({...options,schemaGraph:'urn:absent'}),code('graph_not_found',404));
 for(const role of ['READ','WRITE']) await assert.rejects(new TripleBitOperator({port:Number(port),token:process.env['TB_SYNTHETIC_'+role]}).subclassMembership(options),code('forbidden',403));
 const good='{"version":"1-2","data_graph":"<urn:data>","schema_graph":"<urn:schema>","pairs":[{"entity":"<urn:x>","class":"<urn:A>"}]}';
 let body=good,status=200,calls=0;
 const fixture=createServer((req,res)=>{
- calls++;assert.equal(req.url,'/v1/maintenance/subclass-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2');
+ calls++;assert(['/v1/maintenance/subclass-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/domain-range-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2'].includes(req.url));
  assert.equal(req.headers.authorization,'Bearer '+token);assert.equal(req.headers['x-triplebit-query-id'],'fixture-A');
  res.writeHead(status,{'Content-Type':'application/json','X-TripleBit-API-Version':'1',Location:'/redirect'});res.end(body);
 });
@@ -28,6 +32,12 @@ try {
  for(const bad of [{...p,schemaGraph:p.dataGraph},{...p,version:'bad'},{...p,queryId:'bad/id'},{...p,dataGraph:'relative'}])
    await assert.rejects(f.subclassMembership(bad),TypeError);
  assert.equal(calls,1);
+ await assert.rejects(f.domainRangeMembership(p),code('response_format',200));
+ const broader=good.slice(0,-1)+',"profile":"domain_range_subclass"}';body=broader;
+ assert.equal((await f.domainRangeMembership(p)).profile,'domain_range_subclass');
+ await assert.rejects(get(),code('response_format',200));
+ body=broader.replace('domain_range_subclass','full_rdfs');
+ await assert.rejects(f.domainRangeMembership(p),code('response_format',200));
  for(const bad of [good.replace('<urn:x>','_:x'),good.replace('1-2','1-3'),good.replace('"pairs":','"pairs":[],"pairs":'),
    good.replace('}]}','},{"entity":"<urn:x>","class":"<urn:A>"}]}'),good+'{}']) {
     body=bad;await assert.rejects(get(),code('response_format',200));

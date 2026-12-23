@@ -18,8 +18,8 @@ def exercise_membership(binary, run_fixture):
         cli("dataset-create",db)
         stale=json.loads(cli("dataset-list",db,"--json"))["version"]
         cli("dataset-update",db,"-",data=b"""CREATE GRAPH <urn:data>; CREATE GRAPH <urn:schema>;
-            INSERT DATA { GRAPH <urn:data> { <urn:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Leaf> }
-            GRAPH <urn:schema> { <urn:Leaf> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Root> } }""")
+            INSERT DATA { GRAPH <urn:data> { <urn:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Leaf>; <urn:p> <urn:y> }
+            GRAPH <urn:schema> { <urn:Leaf> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Root> . <urn:p> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:Leaf>; <http://www.w3.org/2000/01/rdf-schema#range> <urn:Root> } }""")
         pin=json.loads(cli("dataset-list",db,"--json"))["version"]
         tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write")}
         cfg=root/"auth.json"

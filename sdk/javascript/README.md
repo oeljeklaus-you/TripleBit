@@ -575,3 +575,8 @@ for (const pair of membership.pairs) console.log(pair.entity, pair.classIri);
 The operator result and its pairs are frozen. A caller can supply a queryId
 for cancellation. Both named graphs and the exact version are required;
 the bounded subclass-only profile is not general SPARQL entailment.
+
+Use `operator.domainRangeMembership({dataGraph:'urn:orders', schemaGraph:'urn:classes', version:page.version})`
+for the explicit domain/range-plus-subclass profile. The frozen result contains
+`profile: 'domain_range_subclass'`; the subclass-only method will not accept
+that broader receipt.

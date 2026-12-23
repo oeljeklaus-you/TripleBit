@@ -20,7 +20,8 @@ class SubclassMembershipTest {
         server.createContext("/",x->{
             try(x) {
                 calls.incrementAndGet();
-                assertEquals("/v1/maintenance/subclass-membership?data=urn%3Ad&schema=urn%3As&version=1-2",x.getRequestURI().toString());
+                assertTrue(List.of("/v1/maintenance/subclass-membership?data=urn%3Ad&schema=urn%3As&version=1-2",
+                    "/v1/maintenance/domain-range-membership?data=urn%3Ad&schema=urn%3As&version=1-2").contains(x.getRequestURI().toString()));
                 assertEquals("Bearer "+token,x.getRequestHeaders().getFirst("Authorization"));
                 assertEquals("membership-A",x.getRequestHeaders().getFirst("X-TripleBit-Query-ID"));
                 x.getResponseHeaders().set("Content-Type","application/json");
@@ -43,6 +44,15 @@ class SubclassMembershipTest {
             assertThrows(IllegalArgumentException.class,()->c.subclassMembership("urn:d","urn:s","1-2","bad/id"));
             assertThrows(IllegalArgumentException.class,()->new TripleBitClient(uri).subclassMembership("urn:d","urn:s","1-2"));
             assertEquals(1,calls.get());
+            assertEquals("response_format",assertThrows(ServiceException.class,()->c.domainRangeMembership("urn:d","urn:s","1-2","membership-A")).code());
+            var broader=good.substring(0,good.length()-1)+",\"profile\":\"domain_range_subclass\"}";
+            body.set(broader);
+            var domain=c.domainRangeMembership("urn:d","urn:s","1-2","membership-A");
+            assertEquals("domain_range_subclass",domain.profile());assertEquals(actual.pairs(),domain.pairs());
+            assertEquals("response_format",assertThrows(ServiceException.class,()->c.subclassMembership("urn:d","urn:s","1-2","membership-A")).code());
+            body.set(broader.replace("domain_range_subclass","full_rdfs"));
+            assertEquals("response_format",assertThrows(ServiceException.class,()->c.domainRangeMembership("urn:d","urn:s","1-2","membership-A")).code());
+
             for(String bad:new String[]{good.replace("\"1-2\"","\"1-3\""),good.replace("<urn:s>","<urn:other>"),
                 good.replace("<urn:x>","_:x"),good.replace("\"pairs\":","\"pairs\":[],\"pairs\":"),
                 good.replace("}]}","},{\"entity\":\"<urn:x>\",\"class\":\"<urn:A>\"}]}"),good+"{}"}) {
