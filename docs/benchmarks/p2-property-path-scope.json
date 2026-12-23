@@ -1,0 +1,97 @@
+{
+  "rounds": [
+    {
+      "binary_sha256": "65921613ee4391f819d036350023a75026d69572cbeca8bca708c07ab8739e19",
+      "first_mode": "standard",
+      "head_sha256": "93ecf1cebf97222db089cf87d5d24b7e7e093486ca4fe32b3952334939a8ac7c",
+      "latency": {
+        "scoped": {
+          "cross_named_closure": {
+            "p50_ms": 5.98,
+            "p95_ms": 12.236
+          },
+          "default_named_closure": {
+            "p50_ms": 5.773,
+            "p95_ms": 19.325
+          },
+          "default_sequence": {
+            "p50_ms": 5.841,
+            "p95_ms": 16.556
+          },
+          "named_closure": {
+            "p50_ms": 5.918,
+            "p95_ms": 18.432
+          }
+        },
+        "standard": {
+          "cross_named_closure": {
+            "p50_ms": 9.701,
+            "p95_ms": 45.703
+          },
+          "default_named_closure": {
+            "p50_ms": 10.431,
+            "p95_ms": 23.231
+          },
+          "default_sequence": {
+            "p50_ms": 10.023,
+            "p95_ms": 24.927
+          },
+          "named_closure": {
+            "p50_ms": 10.251,
+            "p95_ms": 33.674
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "65921613ee4391f819d036350023a75026d69572cbeca8bca708c07ab8739e19",
+      "first_mode": "scoped",
+      "head_sha256": "4864339ae04446c640d78a540337fd35db7544149acbfde3403d71f7f793683a",
+      "latency": {
+        "scoped": {
+          "cross_named_closure": {
+            "p50_ms": 7.24,
+            "p95_ms": 16.785
+          },
+          "default_named_closure": {
+            "p50_ms": 8.142,
+            "p95_ms": 29.454
+          },
+          "default_sequence": {
+            "p50_ms": 7.983,
+            "p95_ms": 20.57
+          },
+          "named_closure": {
+            "p50_ms": 7.793,
+            "p95_ms": 27.84
+          }
+        },
+        "standard": {
+          "cross_named_closure": {
+            "p50_ms": 11.95,
+            "p95_ms": 38.486
+          },
+          "default_named_closure": {
+            "p50_ms": 13.274,
+            "p95_ms": 33.409
+          },
+          "default_sequence": {
+            "p50_ms": 13.285,
+            "p95_ms": 32.258
+          },
+          "named_closure": {
+            "p50_ms": 12.246,
+            "p95_ms": 34.01
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ],
+  "source_base": "3af43271a4977ca2ebeed8371780cb72b82ef060"
+}

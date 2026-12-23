@@ -1045,6 +1045,125 @@ def scoped_protocol_opens_selected_sources(binary, directory, reuse=False):
     print("Opt-in default disk sameTerm and COUNT preserve bags, scope, fallback and current commits")
 
 
+def scoped_path_disk_reads(binary, directory, reuse=False):
+    """Property paths are graph-local even when joining across graphs."""
+    from collections import Counter
+    from triplebit_http import Client, Table
+    db = directory / ("path-scope-cache" if reuse else "path-scope")
+    def cli(*args, data=None):
+        return subprocess.check_output([binary, *args], input=data, timeout=20)
+    def graph(name):
+        before = set(db.glob("graph-*.tb"))
+        cli("dataset-update", db, "-", data=f"CREATE GRAPH <{name}>".encode())
+        payload, = set(db.glob("graph-*.tb")) - before
+        return payload
+    @contextmanager
+    def withhold(*paths):
+        moved = []
+        try:
+            for path in paths:
+                held = path.with_suffix(".held")
+                path.rename(held)
+                moved.append((path, held))
+            yield
+        finally:
+            for path, held in reversed(moved):
+                held.rename(path)
+
+    cli("dataset-create", db)
+    default_payload, = db.glob("graph-*.tb")
+    target = graph("urn:target")
+    second = graph("urn:second")
+    noise = graph("urn:noise")
+    graph("urn:empty")
+    cli("dataset-update", db, "-", data=b"""
+      INSERT DATA {
+        <urn:a> <urn:next> <urn:b>; <urn:alt> <urn:d> .
+        <urn:b> <urn:next> <urn:c> . <urn:c> <urn:next> <urn:a> .
+        GRAPH <urn:target> {
+          <urn:a> <urn:next> <urn:b>; <urn:alt> <urn:d> .
+          <urn:b> <urn:next> <urn:c> . <urn:c> <urn:next> <urn:a> .
+        }
+        GRAPH <urn:second> { <urn:c> <urn:label> <urn:one>, <urn:two> . }
+        GRAPH <urn:noise> { <urn:c> <urn:next> <urn:unrelated> . }
+      }""")
+    head = (db / "HEAD").read_bytes()
+    paths = (
+        ("<urn:a> <urn:next>/<urn:next> ?v", ("<urn:c>",)),
+        ("<urn:c> ^<urn:next> ?v", ("<urn:b>",)),
+        ("<urn:a> (<urn:next>|<urn:alt>) ?v", ("<urn:b>","<urn:d>")),
+        ("<urn:a> !(<urn:next>) ?v", ("<urn:d>",)),
+        ("<urn:a> <urn:next>+ ?v", ("<urn:a>","<urn:b>","<urn:c>")),
+        ("<urn:a> <urn:next>* ?v", ("<urn:a>","<urn:b>","<urn:c>")),
+        ("<urn:d> <urn:next>* ?v", ("<urn:d>",)),
+    )
+    expected = {}
+    for pattern, values in paths:
+        for query in (f"SELECT ?v {{ {pattern} }}",
+                      f"SELECT ?v {{ GRAPH <urn:target> {{ {pattern} }} }}"):
+            expected[query] = Table(("v",), tuple((v,) for v in values))
+    plus = "SELECT ?s ?v { GRAPH <urn:target> { ?s <urn:next>+ ?v } }"
+    expected[plus] = Table(("s","v"), tuple((s,v) for s in ("<urn:a>","<urn:b>","<urn:c>")
+                                          for v in ("<urn:a>","<urn:b>","<urn:c>")))
+    cross = ("SELECT ?v { GRAPH <urn:target> { <urn:a> <urn:next>/<urn:next> ?s } "
+             "GRAPH <urn:second> { ?s <urn:label> ?v } }")
+    mixed = ("SELECT ?v { <urn:a> <urn:next>/<urn:next> ?s . GRAPH <urn:second> { ?s <urn:label> ?v } }")
+    for q in (cross,mixed): expected[q] = Table(("v",), (("<urn:one>",),("<urn:two>",)))
+    for name in ("absent","empty"):
+        expected[f"SELECT ?v {{ GRAPH <urn:{name}> {{ <urn:a> <urn:next>+ ?v }} }}"] = Table(("v",),())
+    ask = "ASK { GRAPH <urn:target> { <urn:a> <urn:next>+ <urn:c> } }"
+    fallback = (
+        "SELECT ?v { GRAPH ?g { <urn:a> <urn:next>+ ?v } }",
+        "SELECT ?v { GRAPH <urn:target> { <urn:a> <urn:next>+ ?v FILTER(BOUND(?v)) } }",
+        "SELECT ?v { GRAPH <urn:target> { <urn:a> <urn:next>+ ?v OPTIONAL { ?v <urn:alt> ?w } } }",
+        "SELECT ?v { GRAPH <urn:target> { VALUES ?v { <urn:a> } <urn:a> <urn:next>+ ?v } }",
+        "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { <urn:a> <urn:next>+ ?v } }",
+        "SELECT ?v { GRAPH <urn:target> { <urn:a> <urn:next>+ ?v } } ORDER BY ?v",
+    )
+    def check(client, query):
+        got = client.query(query)
+        want = expected[query]
+        assert got.columns == want.columns and Counter(got.rows) == Counter(want.rows), (query,got)
+    with serving(binary, db, False, dataset=True, dataset_disk_reads=True) as url:
+        client = Client(url)
+        for query in expected: check(client, query)
+        for query in fallback: assert isinstance(client.query(query), Table)
+        assert client.query(ask) is True
+        with withhold(noise):
+            expect_error(lambda: client.query(cross), 500, "engine_error")
+    options = dict(dataset=True,dataset_disk_reads=True,dataset_scope_default_reads=True,
+                   dataset_scope_named_reads=True,dataset_reuse_default_reads=reuse,
+                   dataset_reuse_named_reads=reuse,workers=1)
+    with serving(binary, db, False, **options) as url:
+        client = Client(url)
+        with withhold(noise):
+            for query in expected: check(client, query)
+            assert client.query(ask) is True
+            for query in fallback: expect_error(lambda: client.query(query), 500, "engine_error")
+            assert not client.dataset_readiness().ready
+        with withhold(default_payload):
+            check(client,cross)
+            expect_error(lambda: client.query(mixed),500,"engine_error")
+        with withhold(second):
+            expect_error(lambda: client.query(cross),500,"engine_error")
+        with withhold(target):
+            expect_error(lambda: client.query(ask),500,"engine_error")
+        assert (db/"HEAD").read_bytes() == head
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:target> { <urn:c> <urn:next> <urn:new> } }")
+        closure="SELECT ?v { GRAPH <urn:target> { <urn:a> <urn:next>+ ?v } }"
+        assert Counter(client.query(closure).rows) == Counter((("<urn:a>",),("<urn:b>",),("<urn:c>",),("<urn:new>",)))
+    version=json.loads(cli("dataset-list",db,"--json","--limit","1"))["version"]
+    with serving(binary,db,False,fixed_catalog_version=version,fixed_catalog_readiness=True,**options) as url:
+        client=Client(url)
+        with withhold(noise):
+            check(client,cross)
+            assert not client.dataset_readiness().ready
+        cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:next> <urn:o> } }")
+        for query in (cross,mixed,closure,ask):
+            expect_error(lambda:client.query(query),409,"stale_dataset")
+    print("Scoped property paths preserve cycle and zero-length semantics, graph joins, fallback and exact catalog pins")
+
+
 def scoped_optional_disk_reads(binary, directory, reuse=False):
     """Constant-graph left joins preserve unbound rows and required payload checks."""
     from collections import Counter
@@ -1314,7 +1433,7 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         count + " HAVING (COUNT(*) > 1)",
         count + " ORDER BY STR(?n)",
         count + " GROUP BY STR(?o)",
-        "ASK { GRAPH <urn:target> { <urn:a> <urn:p>/<urn:p> ?x } }",
+        "ASK { GRAPH <urn:target> { <urn:a> <urn:p>/<urn:p> ?x FILTER(BOUND(?x)) } }",
         "ASK { GRAPH <urn:target> { <urn:a> <urn:p> <urn:o> OPTIONAL { ?s <urn:p> ?o OPTIONAL { ?s <urn:q> ?x } } } }",
         "ASK { VALUES ?g { <urn:target> } GRAPH ?g { <urn:a> <urn:p> <urn:o> } }",
         "ASK { GRAPH <urn:target> { VALUES ?s { <urn:a> } } }",
@@ -7743,6 +7862,8 @@ if __name__ == "__main__":
         sparql_protocol_update_datasets(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp))
         scoped_protocol_opens_selected_sources(args.binary.resolve(), Path(temp), reuse=True)
+        scoped_path_disk_reads(args.binary.resolve(), Path(temp))
+        scoped_path_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp))
         scoped_optional_disk_reads(args.binary.resolve(), Path(temp), reuse=True)
         scoped_constant_named_reads(args.binary.resolve(), Path(temp))

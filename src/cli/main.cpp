@@ -2131,10 +2131,10 @@ struct NamedReadScope {
     std::vector<std::string_view> named;
 };
 
-// Admit flat OPTIONAL branches only. The ordinary evaluator still computes
-// every left join, unbound cell and duplicate. Collect all constant graph
-// names, including the optional side, before opening a pinned catalog.
-std::optional<NamedReadScope> scoped_optional_read(const triplebit::Query& query) {
+// Admit flat OPTIONAL branches or ordinary property-path conjunctions.
+// The evaluator still owns left joins and path semantics. Collect all
+// required constant graph names before opening a pinned catalog.
+std::optional<NamedReadScope> scoped_extended_read(const triplebit::Query& query) {
     using Query = triplebit::Query;
     using Kind = Query::Step::Kind;
     if ((query.form != Query::Form::Select && query.form != Query::Form::Ask) ||
@@ -2142,17 +2142,25 @@ std::optional<NamedReadScope> scoped_optional_read(const triplebit::Query& query
         !query.order.empty() || !query.aggregates.empty() || !query.group_by.empty() ||
         !query.having.empty() || !query.select_expressions.empty() ||
         !query.group_expressions.empty() || query.trailing_values) return {};
-    const auto optional_step = [](const Query::Step& step) { return step.kind == Kind::Optional; };
-    // Don't allocate scope vectors or revalidate ordinary GRAPH clauses on
-    // the already accepted non-OPTIONAL hot path.
-    if (std::none_of(query.group->steps.begin(), query.group->steps.end(), [&](const auto& step) {
-        return optional_step(step) || (step.kind == Kind::Graph && step.group &&
-            std::any_of(step.group->steps.begin(), step.group->steps.end(), optional_step));
-    })) return {};
+    bool has_optional = false, has_path = false;
+    const auto detect = [&](const Query::Step& step) {
+        has_optional = has_optional || step.kind == Kind::Optional;
+        has_path = has_path || (step.kind == Kind::Triple && step.has_path());
+    };
+    // Don't allocate scope vectors or revalidate normal GRAPH clauses on
+    // the already accepted basic triple path.
+    for (const auto& step : query.group->steps) {
+        detect(step);
+        if (step.kind == Kind::Graph && step.group)
+            for (const auto& child : step.group->steps) detect(child);
+    }
+    // The two slices are independent: do not mix paths and OPTIONAL,
+    // especially inside an optional branch.
+    if (has_optional == has_path) return {};
     NamedReadScope result;
     bool saw_optional = false;
-    const auto triple = [](const Query::Step& step) {
-        return step.kind == Kind::Triple && !step.has_path();
+    const auto triple = [&](const Query::Step& step) {
+        return step.kind == Kind::Triple && (has_path || !step.has_path());
     };
     const auto clean = [](const Query::Group& group) {
         return !group.has_anonymous && group.filters.empty() && !group.steps.empty();
@@ -2199,7 +2207,7 @@ std::optional<NamedReadScope> scoped_optional_read(const triplebit::Query& query
             }
         } else return {};
     }
-    if (!mandatory || !saw_optional) return {};
+    if (!mandatory || (!saw_optional && !has_path)) return {};
     return result;
 }
 
@@ -2224,8 +2232,8 @@ bool can_scope_count_modifiers(const triplebit::Query& query) {
 }
 
 bool can_scope_default_read(const triplebit::Query& query) {
-    if (const auto optional = scoped_optional_read(query))
-        return optional->include_default && optional->named.empty();
+    if (const auto scope = scoped_extended_read(query))
+        return scope->include_default && scope->named.empty();
     using Query = triplebit::Query;
     using Form = Query::Form;
     using Op = Query::Expression::Op;
@@ -2288,8 +2296,8 @@ bool can_scope_default_read(const triplebit::Query& query) {
 }
 
 std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
-    if (auto optional = scoped_optional_read(query)) {
-        if (!optional->named.empty()) return optional;
+    if (auto scope = scoped_extended_read(query)) {
+        if (!scope->named.empty()) return scope;
         return {};
     }
     using Query = triplebit::Query;

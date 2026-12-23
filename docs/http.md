@@ -340,9 +340,13 @@ A separate filter-free SELECT/ASK slice allows one flat OPTIONAL branch
 of ordinary default-graph triples alongside mandatory ordinary triples.
 It does not combine OPTIONAL with VALUES, aggregates, nested groups or
 expressions; the original left join preserves multiplicity and unbound cells.
+A separate filter-free SELECT/ASK conjunction may use ordinary triple and
+property-path steps (including closures, inverse and zero-length paths).
+It requires at least one path and excludes OPTIONAL, VALUES, aggregates and
+other expressions; the original path evaluator and work limits remain.
 Each read acquires a new pin on one committed catalog, so later commits
 remain visible. Graph clauses, other expressions (including EXISTS),
-property paths, other ORDER BY and aggregate shapes, explicit protocol selectors
+other property-path shapes, other ORDER BY and aggregate shapes, explicit protocol selectors
 and graph-producing queries keep their existing paths.
 A missing default payload still fails the query; a missing unrelated
 payload does not block an eligible default-only read. Readiness still
@@ -379,6 +383,11 @@ side are selected too; a missing registered payload remains an error, not
 an unbound solution. No VALUES, filters, aggregates, nested OPTIONALs
 or graph variables enter this slice. The original left-join evaluator
 produces the same bags and unbound cells.
+A filter-free conjunction of ordinary triple and property-path steps over
+constant GRAPH clauses and/or the default graph also qualifies; no OPTIONAL,
+VALUES, filters, aggregates, or arbitrary expressions enter this path slice.
+Each path stays within its active graph, and every selected graph is opened
+under the same catalog pin; the original evaluator performs path traversal.
 Up to 16 distinct constant named graphs are admitted. Repeated graph
 names share one view. The original SPARQL query is still evaluated with
 its original named graph identity, cross-graph joins, shared blank nodes
@@ -397,7 +406,7 @@ whole-catalog version before looking up the graph. Readiness still checks
 all registered payloads. The flag is separate from
 `--dataset-scope-default-reads` and its optional replay cache; it
 does not turn default-graph scoping or caching on. Variable graph names,
-empty graph groups, property paths, other groups or filters, complex
+empty graph groups, other property-path shapes, other groups or filters, complex
 expressions, HAVING, non-COUNT aggregates, other ordering, other VALUES forms, dataset
 clauses, explicit protocol selectors, and graph-producing forms keep their
 existing behavior. The option changes
