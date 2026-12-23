@@ -120,6 +120,7 @@ const localJson = {
   evidence: ['Expected evidence JSON', 'stale_evidence', 'Rebuild evidence indexes for the committed dataset'],
   catalog: ['Expected graph catalog JSON', 'stale_dataset', 'The graph catalog changed; restart from the first page'],
   receiptUsage: ['Expected write receipt usage JSON', null, null],
+  receiptLookup: ['Expected recorded write receipt JSON', null, null],
   wal: ['Expected WAL inventory JSON', 'stale_dataset', 'The graph catalog changed; restart WAL inventory'],
   checkpoint: ['Expected checkpoint plan JSON', 'stale_dataset', 'The graph catalog changed; refresh checkpoint preview'],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
@@ -166,14 +167,16 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       };
       const pinnedGraph = graphDocument && graphVersion !== undefined;
       const receiptUsage = jsonService && jsonKind === 'receiptUsage';
-      const staleCandidate = ((jsonService && !receiptUsage) || pinnedGraph) && res.statusCode === 409;
+      const receiptLookup = jsonService && jsonKind === 'receiptLookup';
+      const missingReceipt = receiptLookup && res.statusCode === 404;
+      const staleCandidate = ((jsonService && !receiptUsage && !receiptLookup) || pinnedGraph) && res.statusCode === 409;
       const missingCandidate = graphDocument && res.statusCode === 404;
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const health = jsonService && jsonKind === 'health';
       const shacl = jsonService && jsonKind === 'shacl';
       const shaclProblem = shacl && shaclProblems.has(res.statusCode);
       const notReadyCandidate = health && res.statusCode === 503;
-      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !notReadyCandidate && !shaclProblem) {
+      if (res.statusCode !== 200 && !staleCandidate && !missingCandidate && !missingReceipt && !notReadyCandidate && !shaclProblem) {
         return rejectResponse('http_status', `Unexpected HTTP status ${res.statusCode}`);
       }
       if (res.headers['x-triplebit-api-version'] !== '1') {
@@ -189,8 +192,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       if (res.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== responseMedia) {
         return rejectResponse('response_format', formatMessage);
       }
-      const bound = receiptUsage ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
-      const boundMessage = receiptUsage ? 'Write receipt usage exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
+      const bound = receiptUsage || receiptLookup ? 4096 : graphProblem || health || shaclProblem ? 8192 : shacl ? 8 * REPLY_LIMIT : REPLY_LIMIT;
+      const boundMessage = receiptUsage || receiptLookup ? 'Write receipt response exceeds 4 KiB' : health ? 'Graph readiness exceeds 8 KiB' : graphProblem ? 'Graph Store error exceeds 8 KiB'
         : shacl ? (shaclProblem ? 'SHACL error exceeds 8 KiB' : 'SHACL report exceeds 8 MiB') : 'Response exceeds 1 MiB';
       if (Number(res.headers['content-length']) > bound) {
         return rejectResponse('response_too_large', boundMessage);
@@ -209,7 +212,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
         try {
           const raw = media === TSV || (graphDocument && !graphProblem);
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
+          const decoded = raw ? text : ['wal', 'checkpoint', 'health', 'shacl', 'receiptUsage', 'receiptLookup'].includes(jsonKind) && !staleCandidate && !shaclProblem ? parseOperatorJson(text) : JSON.parse(text);
           if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
             reject(shaclProblems.get(res.statusCode).has(code)
@@ -220,12 +223,15 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
             reject(isRecord(decoded) && decoded.code === code
               ? new TripleBitReadError(code, message, 409)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 409', 409));
+          } else if (missingReceipt) {
+            if (isRecord(decoded) && decoded.code === 'receipt_not_observed') resolve({status:404,data:decoded});
+            else reject(new TripleBitReadError('http_status', 'Unexpected HTTP status 404', 404));
           } else if (missingCandidate) {
             reject(isRecord(decoded) && decoded.code === 'graph_not_found'
               ? new TripleBitReadError('graph_not_found', 'Named graph does not exist', 404)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status 404', 404));
           } else {
-            resolve(health ? {status: res.statusCode, data: decoded} : decoded);
+            resolve(health || receiptLookup ? {status: res.statusCode, data: decoded} : decoded);
           }
         } catch {
           reject(media === RESULTS ? invalidResponse() : new TripleBitReadError('response_format',
@@ -440,6 +446,21 @@ function decodeReceiptUsage(result) {
   if (![used, limit, remaining].every(u64) || limit === 0n ||
       remaining !== (limit > used ? limit - used : 0n)) throw invalid();
   return Object.freeze({version, used, limit, remaining});
+}
+
+function decodeWriteReceipt(reply, id) {
+  if (reply.status === 404) return null;
+  const result=reply.data;
+  const invalid = () => new TripleBitReadError('response_format', 'Invalid recorded write receipt', 200);
+  if (!isRecord(result) || Object.keys(result).length !== 6 ||
+      !['status','request_id','previous_version','committed_version','inserted','deleted'].every(k => own(result,k)) ||
+      result.status !== 'committed' || result.request_id !== id ||
+      !catalogVersion(result.previous_version) || !catalogVersion(result.committed_version) ||
+      result.previous_version === result.committed_version) throw invalid();
+  const u64 = n => typeof n === 'bigint' && n >= 0n && n <= 18446744073709551615n;
+  if (!u64(result.inserted) || !u64(result.deleted)) throw invalid();
+  return Object.freeze({requestId:id, previousVersion:result.previous_version,
+    committedVersion:result.committed_version, inserted:result.inserted, deleted:result.deleted});
 }
 
 function decodeWalInventory(result, catalog) {
@@ -891,6 +912,32 @@ export class TripleBitReceiptMonitor {
     const result = await requestRead({...this.#address, path: '/v1/write-receipts',
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'receiptUsage'});
     return decodeReceiptUsage(result);
+  }
+}
+
+// Broad write authorization is required by the service for individual
+// receipt lookup, but this client only reads. A quota-only monitor token
+// intentionally cannot inspect records.
+export class TripleBitReceiptReader {
+  #address;
+  #token;
+
+  constructor({port = 7878, timeoutMs = 10000, token} = {}) {
+    this.#address = localAddress(port, timeoutMs);
+    if (typeof token !== 'string' || token.length !== 43 || /[^A-Za-z0-9_-]/.test(token)) {
+      throw new TypeError('Expected a 43-character base64url write token');
+    }
+    this.#token = token;
+  }
+
+  async writeReceipt(requestId) {
+    if (typeof requestId !== 'string' || !/^[0-9a-f]{32}$/u.test(requestId)) {
+      throw new TypeError('Expected a lowercase 32-hex write request ID');
+    }
+    const headers = {'Accept': JSON_MEDIA, 'Cache-Control': 'no-cache', Authorization: 'Bearer ' + this.#token};
+    const result = await requestRead({...this.#address, path: '/v1/write-receipts/' + requestId,
+      media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'receiptLookup'});
+    return decodeWriteReceipt(result, requestId);
   }
 }
 

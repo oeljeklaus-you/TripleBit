@@ -266,6 +266,22 @@ export class TripleBitReceiptMonitor {
   writeReceiptUsage(): Promise<WriteReceiptUsage>;
 }
 
+export interface ReceiptReaderOptions extends LocalConnection {
+  token: string;
+}
+export interface WriteReceipt {
+  readonly requestId: string;
+  readonly previousVersion: string;
+  readonly committedVersion: string;
+  readonly inserted: bigint;
+  readonly deleted: bigint;
+}
+export class TripleBitReceiptReader {
+  #private;
+  constructor(options: ReceiptReaderOptions);
+  writeReceipt(requestId: string): Promise<WriteReceipt | null>;
+}
+
 export class TripleBitGraphReader {
   #private;
   constructor(options: GraphReaderOptions);

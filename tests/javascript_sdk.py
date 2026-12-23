@@ -527,11 +527,12 @@ def check_receipt_usage(binary, python_root):
             {"role": role, "principal_id": role + "-fixture", "sha256": hashlib.sha256(token.encode("ascii")).hexdigest()}
             for role, token in tokens.items()]}), encoding="ascii")
         config.chmod(0o600)
+        previous = json.loads(subprocess.check_output([binary, "dataset-write-receipts", db]))["version"]
         def fixture(address, used, state):
             usage = json.loads(subprocess.check_output([binary, "dataset-write-receipts", db]))
             assert usage["used"] == used
             subprocess.run(["node", str(ROOT / "tests/javascript_receipt_usage.mjs"),
-                            str(urlsplit(address).port), usage["version"], str(used), state],
+                            str(urlsplit(address).port), usage["version"], str(used), state, previous],
                            env={**os.environ, "TB_SYNTHETIC_MONITOR": tokens["receipt_monitor"],
                                 "TB_SYNTHETIC_READ": tokens["read"],
                                 "TB_SYNTHETIC_WRITE": tokens["write"]}, check=True, timeout=45)

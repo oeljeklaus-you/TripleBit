@@ -218,3 +218,16 @@ await receiptMonitor.update('INSERT DATA {}');
 // @ts-expect-error Capacity counters must not be coerced to JS number.
 const receiptCount: number = receiptUsage.used;
 void receiptCount;
+
+import {TripleBitReceiptReader} from '../sdk/javascript/client.mjs';
+import type {WriteReceipt} from '../sdk/javascript/client.mjs';
+const receiptReader = new TripleBitReceiptReader({token: 'synthetic'});
+const recordedReceipt: WriteReceipt | null = await receiptReader.writeReceipt('a'.repeat(32));
+if (recordedReceipt !== null) {
+  const recordedCount: bigint = recordedReceipt.inserted;
+  void recordedCount;
+  // @ts-expect-error A receipt's counters are immutable.
+  recordedReceipt.deleted = 1n;
+}
+// @ts-expect-error Receipt reader cannot submit writes.
+await receiptReader.update('INSERT DATA {}');

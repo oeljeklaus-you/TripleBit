@@ -394,3 +394,23 @@ Remaining capacity is zero if restored usage exceeds the current limit.
 A refused or disabled endpoint raises an error, never an empty-quota
 result. Reads are loopback-only, bodyless, bounded to 4 KiB and use
 the service's existing authorization.
+
+## Inspect a single recorded write receipt
+
+The separate `TripleBitReceiptReader` reads a particular committed receipt
+using an existing broad write credential; it has no mutation methods.
+The quota-only monitor credential cannot inspect an individual receipt.
+
+```js
+import {TripleBitReceiptReader} from './sdk/javascript/client.mjs';
+const receipts = new TripleBitReceiptReader({port: 7878, token: process.env.TB_WRITE_TOKEN});
+const receipt = await receipts.writeReceipt(requestId);
+if (receipt !== null) console.log(receipt.committedVersion, receipt.inserted);
+```
+
+The ID is exactly 32 lowercase hex characters. A successful response
+returns immutable versions and exact unsigned `bigint` change counters.
+Only a verified API v1 **receipt_not_observed** 404 returns `null`: this
+does not prove that an earlier outcome was uncommitted. Auth errors,
+unavailable endpoints, invalid responses and transport failures raise an
+error. The client never submits or retries a mutation.
