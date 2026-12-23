@@ -801,6 +801,42 @@ min_wal_segments=64)` and returns a typed, immutable plan. The Java
 SDK exposes the same preview through
 `client.checkpointPlan(CheckpointPlan.Mode.WAL, 64, null, null)`.
 
+## Opt-in operator full verification
+
+On Linux, the authenticated unrestricted managed catalog can opt into full
+integrity checks with `--dataset-verify-address-space-mib N` (32–4096 MiB).
+It is disabled by default, and unavailable in graph-scoped or fixed-catalog
+profiles. The operator must supply the exact reviewed catalog version:
+
+```text
+GET /v1/maintenance/verify?version=123-456
+GET /v1/maintenance/verify?version=123-456&graph=DEFAULT
+GET /v1/maintenance/verify?version=123-456&graph=urn%3Aorders
+```
+
+Omitting `graph` checks the whole dataset, including recorded receipts.
+A selected graph checks snapshot/index/WAL integrity only for that graph.
+Success (HTTP 200) reports the exact checked version and scope, with either
+a graph count or the selected raw graph IRI (null for DEFAULT). It does
+not certify a later catalog, a backup, or storage power-loss durability.
+This is stronger than metadata readiness and does not repair or write data.
+
+One verification may be active per service. It shares the ordinary engine
+admission and deadline; an explicitly supplied `X-TripleBit-Query-ID` can
+be cancelled using the operator query route. The native child has a
+process-wide virtual address-space maximum; it is not a total service
+RSS limit. Budget exhaustion, corruption or other verification failure,
+stale version, cancellation, busy service and timeout are errors, not
+partial success. The service does not reveal native file paths or stderr.
+Responses are bounded to 8 KiB and marked no-store.
+
+The Python client accepts the same exact version and scope:
+
+```python
+proof = operator.verify_dataset(version=reviewed_version, graph="urn:orders",
+                                query_id="verify-orders-1")
+```
+
 ## Operator selected-graph health
 
 Authenticated managed services expose a bodyless

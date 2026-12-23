@@ -15,6 +15,7 @@ from .evidence import EvidenceResult, decode_evidence
 from .neighborhood import NeighborhoodResult, VERSION_TOKEN, decode_neighborhood, resource
 from .shortest_path import ShortestPathResult, decode_shortest_path
 from .shacl import ShaclReport, SHACL_REPORT_MAX_BYTES, decode_shacl_report
+from .verification import DatasetVerification, parse_verification_receipt
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -546,6 +547,40 @@ class Client:
                                         direction=direction, max_hops=max_hops, max_edges=max_edges)
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as cause:
             raise ServiceError(200, "response_format", "invalid shortest path response") from cause
+
+    def verify_dataset(self, *, version: str, graph: str | None = None,
+                       query_id: str | None = None) -> DatasetVerification:
+        """Verify a pinned catalog via the opt-in Linux operator endpoint.
+
+        Omit graph for a whole dataset, or use DEFAULT/the raw named IRI.
+        A timeout, cancellation, resource refusal or integrity failure raises
+        an error; no partial success is returned.
+        """
+        if self._token is None:
+            raise ValueError("dataset verification requires an operator credential")
+        if not isinstance(version, str) or not _CATALOG_VERSION.fullmatch(version):
+            raise ValueError("expected an exact catalog version")
+        if graph is not None and graph != "DEFAULT" and not valid_export_graph_iri(graph):
+            raise ValueError("expected DEFAULT or a named graph IRI")
+        if query_id is not None and (not isinstance(query_id, str)
+                                     or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", query_id)):
+            raise ValueError("invalid query identifier")
+        params = {"version": version}
+        if graph is not None:
+            params["graph"] = graph
+        url = self.endpoint.removesuffix("/sparql") + "/maintenance/verify?" + urlencode(params)
+        headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+        if query_id is not None:
+            headers["X-TripleBit-Query-ID"] = query_id
+        try:
+            media, content = self._request(Request(url, method="GET", headers=headers),
+                maximum=8192, response_kind="verification", strict_document=True, expected_status=200)
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            result = parse_verification_receipt(content, graph, version)
+            return DatasetVerification(version, result["scope"], result.get("graph"), result.get("graphs"))
+        except (ValueError, TypeError, KeyError, RecursionError, IncompleteRead):
+            raise ServiceError(200, "response_format", "invalid verification receipt") from None
 
     def graph_health(self, graph: str = "DEFAULT", *, version: str | None = None) -> GraphReadiness:
         """Probe one graph with an operator credential; pin an optional version.

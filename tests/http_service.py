@@ -2274,6 +2274,156 @@ def managed_wal_inventory_http(binary, directory):
     print("Operator WAL inventory preserves graph sizes, versioned paging and access boundaries")
 
 
+def managed_verification_http(binary, directory):
+    from triplebit_http import Client, DatasetVerification
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint, Problem, decode_verification_receipt
+
+    base = directory / "verification-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    iri = "https://example.test/verify%2F+&name#北京"
+    graph = f"<{iri}>"
+    data = f"CREATE GRAPH {graph}; INSERT DATA {{ GRAPH {graph} {{ " + "".join(
+        f"<urn:verify:s:{i}> <urn:verify:p> <urn:verify:o:{i}> .\n" for i in range(65536)
+    ) + "} }"
+    subprocess.run([binary, "dataset-update", base, "-"], input=data.encode(), check=True)
+    subprocess.run([binary, "dataset-update", base, "-"],
+                   input=f"INSERT DATA {{ GRAPH {graph} {{ <urn:wal> <urn:p> <urn:o> }} }}".encode(), check=True)
+    wal, = base.glob("*.txn")
+    version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor")}
+    config = directory / "verification-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(token.encode()).hexdigest()}
+        for role, token in tokens.items()]}))
+    config.chmod(0o600)
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config))
+    route = "/v1/maintenance/verify"
+    whole = route + "?" + urlencode({"version": version})
+    target = route + "?" + urlencode({"graph": iri, "version": version})
+    default = route + "?" + urlencode({"graph": "DEFAULT", "version": version})
+
+    def request(url, path=target, role="operator", method="GET", body=None, ident=None):
+        c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=12)
+        try:
+            headers = {} if role is None else {"Authorization": "Bearer " + tokens[role]}
+            if ident is not None:
+                headers["X-TripleBit-Query-ID"] = ident
+            c.request(method, path, body, headers)
+            r = c.getresponse()
+            return r.status, r.getheader("Cache-Control"), json.loads(r.read())
+        finally:
+            c.close()
+
+    with serving(binary, base, False, **opts) as url:
+        assert request(url)[0] == 404
+    if not sys.platform.startswith("linux"):
+        try:
+            Endpoint(binary, base, dataset_verify_address_space_mib=256, **opts)
+        except ValueError as error:
+            assert "requires Linux" in str(error)
+        else:
+            raise AssertionError("non-Linux verification enabled")
+        return
+    for invalid_options in ({"dataset": True}, {"dataset": False, "auth_policy": opts["auth_policy"]},
+                            {"dataset": True, "dataset_disk_reads": True, "fixed_catalog_version": version,
+                             "auth_policy": opts["auth_policy"]}):
+        try:
+            Endpoint(binary, base, dataset_verify_address_space_mib=256, **invalid_options)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("verification enabled outside authenticated unrestricted managed catalog")
+    for budget in (0, True, 31, 4097):
+        try:
+            Endpoint(binary, base, dataset_verify_address_space_mib=budget, **opts)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid verification budget")
+
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    expected_whole = {"status": "verified", "scope": "dataset", "version": version, "graphs": 2}
+    expected_graph = {"status": "verified", "scope": "single_graph", "version": version, "graph": iri}
+    with serving(binary, base, False, dataset_verify_address_space_mib=256, **opts) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[0] == 400
+        assert request(url, ident="bad/id")[0] == 400
+        assert request(url, ident="")[0] == 400
+        for query in ("", "graph=DEFAULT", "version=bad", "version="+version+"&version="+version,
+                      "version="+version+"&graph=relative", "version="+version+"&unknown=1"):
+            assert request(url, route + "?" + query)[0] == 400, query
+        assert request(url, whole) == (200, "no-store", expected_whole)
+        assert request(url, target) == (200, "no-store", expected_graph)
+        assert request(url, default) == (200, "no-store", {**expected_graph, "graph": None})
+        assert request(url, route + "?" + urlencode({"version": stale}))[2]["code"] == "stale_dataset"
+        assert request(url, route + "?" + urlencode({"version": version, "graph": "urn:missing"}))[2]["code"] == "graph_not_found"
+        raw = wal.read_bytes()
+        wal.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        try:
+            for path in (whole, target):
+                status, cache, problem = request(url, path)
+                assert (status, cache, problem["code"]) == (500, "no-store", "verification_failed")
+                assert str(base) not in json.dumps(problem)
+            assert request(url, default)[0] == 200
+            assert request(url, route + "?" + urlencode({"version": stale, "graph": iri}))[0] == 409
+        finally:
+            wal.write_bytes(raw)
+        # Hold the real reader gate, observe the active operator query, reject
+        # a second verification, then cancel the exact identified first read.
+        client = Client(url, token=tokens["operator"])
+        assert client.verify_dataset(version=version) == DatasetVerification(version, "dataset", graphs=2)
+        assert client.verify_dataset(version=version, graph=iri) == DatasetVerification(version, "single_graph", iri)
+        assert client.verify_dataset(version=version, graph="DEFAULT") == DatasetVerification(version, "single_graph")
+        expect_error(lambda: Client(url, token=tokens["read"]).verify_dataset(version=version), 403, "forbidden")
+        expect_error(lambda: client.verify_dataset(version=stale), 409, "stale_dataset")
+        for bad in ({"version": "bad"}, {"version": version, "graph": "relative"},
+                    {"version": version, "query_id": "invalid/id"}):
+            with patch.object(client, "_request", side_effect=AssertionError("invalid argument reached transport")):
+                try:
+                    client.verify_dataset(**bad)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("invalid verification argument accepted")
+        with patch.object(client, "_request", return_value=("application/json", json.dumps({**expected_whole,"graphs":True}))):
+            expect_error(lambda: client.verify_dataset(version=version), 200, "response_format")
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with ThreadPoolExecutor(max_workers=1) as work:
+                pending = work.submit(client.verify_dataset, version=version, graph=iri, query_id="verify-active")
+                deadline = time.monotonic() + 5
+                while not any(q.id == "verify-active" and q.state == "running" for q in client.list_queries()):
+                    assert time.monotonic() < deadline
+                    time.sleep(0.01)
+                assert request(url, default)[0] == 503
+                client.cancel("verify-active")
+                expect_error(lambda: pending.result(timeout=5), 409, "query_cancelled")
+        assert request(url, target) == (200, "no-store", expected_graph)
+    with serving(binary, base, False, dataset_verify_address_space_mib=64, **opts) as url:
+        status, cache, problem = request(url, whole)
+        assert (status, cache, problem["code"]) == (422, "no-store", "memory_budget"), (status,problem)
+    with serving(binary, base, False, dataset_verify_address_space_mib=256, timeout_ms=100, **opts) as url:
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            status, cache, problem = request(url, target)
+            assert (status, cache, problem["code"]) == (504, "no-store", "timeout")
+    assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+    for malformed in (json.dumps({**expected_graph, "version": stale}), json.dumps(expected_whole),
+                      '{"status":"verified","status":"verified","scope":"single_graph","version":"'+version+'","graph":null}'):
+        try:
+            decode_verification_receipt(malformed, iri, version)
+        except Problem as error:
+            assert error.status == 500 and error.code == "engine_error"
+        else:
+            raise AssertionError("malformed verification receipt accepted")
+    print("Opt-in operator verification enforces process memory, deadline, scope, exact version and cancellable admission without writes")
+
+
 def managed_graph_health_http(binary, directory):
     from triplebit_http import Client, GraphReadiness
     from triplebit_http.auth import AuthPolicy
@@ -7084,6 +7234,7 @@ if __name__ == "__main__":
         managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
         managed_wal_inventory_http(args.binary.resolve(), Path(temp))
         managed_graph_health_http(args.binary.resolve(), Path(temp))
+        managed_verification_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()

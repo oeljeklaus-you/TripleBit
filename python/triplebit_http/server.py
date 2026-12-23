@@ -22,6 +22,7 @@ from uuid import uuid4
 from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
+from .verification import parse_verification_receipt
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
@@ -191,6 +192,7 @@ GRAPH_CATALOG_ROUTE = "/v1/graphs"
 CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
+VERIFY_ROUTE = "/v1/maintenance/verify"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
                       "/v1/shortest-path": "dataset-shortest-path"}
@@ -257,6 +259,36 @@ def graph_health_args(query):
     if version is not None and not _VERSION.fullmatch(version):
         invalid()
     return graph, version
+
+
+def verification_args(query):
+    def invalid():
+        raise Problem(400, "verification_parameters", "expected an exact catalog version and optional graph")
+
+    try:
+        if len(query) > 8192 or _BAD_PERCENT.search(query):
+            invalid()
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True,
+                          errors="strict", max_num_fields=2)
+    except ValueError:
+        invalid()
+    options = dict(pairs)
+    if (len(options) != len(pairs) or options.keys() - {"graph", "version"}
+            or "version" not in options or not all(options.values())):
+        invalid()
+    version, graph = options["version"], options.get("graph")
+    if not _VERSION.fullmatch(version) or (graph is not None and graph != "DEFAULT" and not valid_export_graph_iri(graph)):
+        invalid()
+    args = [] if graph is None else ["--graph", "DEFAULT" if graph == "DEFAULT" else "<" + graph + ">"]
+    args.extend(("--expect-version", version))
+    return args, graph, version
+
+
+def decode_verification_receipt(output, graph, version):
+    try:
+        return parse_verification_receipt(output, graph, version)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise Problem(500, "engine_error", "invalid verification receipt") from None
 
 
 def shacl_validate_args(query):
@@ -554,12 +586,22 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_segments=None,
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
-                 request_header_timeout_ms=10000, dataset_reuse_named_reads=False):
+                 request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
+                 dataset_verify_address_space_mib=None):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
         self.updates = updates
         self.auth_policy = auth_policy
         self.fixed_catalog_version = fixed_catalog_version
+        if dataset_verify_address_space_mib is not None:
+            if not sys.platform.startswith("linux"):
+                raise ValueError("bounded dataset verification requires Linux")
+            if (type(dataset_verify_address_space_mib) is not int
+                    or not 32 <= dataset_verify_address_space_mib <= 4096):
+                raise ValueError("dataset verification address-space limit must be in 32..4096 MiB")
+            if not dataset or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None:
+                raise ValueError("bounded dataset verification requires an authenticated unrestricted managed catalog")
+        self.dataset_verify_address_space_mib = dataset_verify_address_space_mib
         if dataset_direct_graph_store and not dataset:
             raise ValueError("direct Graph Store requires a managed dataset")
         self.dataset_direct_graph_store = dataset_direct_graph_store
@@ -669,6 +711,7 @@ class Endpoint(HTTPServer):
         self._queries = {}
         self._query_lock = Lock()
         self._readiness_lock = Lock()
+        self._verification_lock = Lock()
         self._writers = Lock()
         self._children = {}
         self._child_lock = Lock()
@@ -1006,6 +1049,7 @@ class Endpoint(HTTPServer):
         catalog = command == "dataset-list"
         checkpoint_plan = command == "dataset-checkpoint"
         validation = command == "dataset-validate"
+        verification = command == "dataset-verify"
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
@@ -1013,10 +1057,11 @@ class Endpoint(HTTPServer):
                      "dataset-list": "graph catalog", "dataset-export": "graph export",
                      "dataset-checkpoint": "checkpoint preview",
                      "dataset-validate": "SHACL validation",
+                     "dataset-verify": "dataset verification",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
-        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else SHACL_REPORT_MAX_BYTES if validation else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else 8192 if verification else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -1069,6 +1114,8 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
+                                if verification:
+                                    raise Problem(413, "result_too_large", "verification receipt exceeds 8 KiB")
                                 size = 16 if graph_store else 8 if validation else 1
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
@@ -1106,10 +1153,22 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; refresh the checkpoint preview")
                         if code == 4 and validation:
                             raise Problem(409, "stale_dataset", "dataset changed; refresh SHACL validation")
+                        if code == 4 and verification:
+                            raise Problem(409, "stale_dataset", "dataset changed; select the current verification version")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
                         error = errors.read(1024).strip()
+                        if verification:
+                            if code == 1 and error == b"triplebit: unknown scoped graph":
+                                raise Problem(404, "graph_not_found", "named graph does not exist")
+                            if code == 1 and error == b"triplebit: dataset verification timed out":
+                                raise Problem(504, "timeout", "dataset verification exceeded its time budget")
+                            if code == 1 and error in (
+                                    b"triplebit: dataset verification allocation failed under address-space limit",
+                                    b"triplebit: verification address-space limit is below current process mappings"):
+                                raise Problem(422, "memory_budget", "dataset verification exceeded its process memory boundary")
+                            raise Problem(500, "verification_failed", "dataset verification did not complete")
                         if code == 1 and validation:
                             if error == b"triplebit: SHACL data or shapes graph does not exist":
                                 raise Problem(404, "graph_not_found", "SHACL data or shapes graph does not exist")
@@ -1437,7 +1496,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1462,7 +1521,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2015,6 +2074,50 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def verification_get(self, parsed):
+        started, status, admitted, verifying = time.monotonic(), 500, False, False
+        try:
+            self.check_origin()
+            if not self.server.dataset or self.server.auth_policy is None or self.server.dataset_verify_address_space_mib is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403, "forbidden", "an operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400, "verification_parameters", "expected a bodyless verification GET")
+            args, graph, version = verification_args(parsed.query)
+            identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
+            if len(identifiers) > 1:
+                raise Problem(400, "query_id", "expected a single query identifier")
+            query_id = identifiers[0] if identifiers else uuid4().hex
+            if not QUERY_ID.fullmatch(query_id):
+                raise Problem(400, "query_id", "expected a valid query identifier")
+            verifying = self.server._verification_lock.acquire(blocking=False)
+            if not verifying:
+                raise Problem(503, "busy", "another verification is active")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            args.extend(("--address-space-mib", str(self.server.dataset_verify_address_space_mib),
+                         "--timeout-ms", str(self.server.timeout_ms)))
+            output = self.server._managed_read("dataset-verify", args, started, query_id=query_id)
+            result = decode_verification_receipt(output, graph, version)
+            body = json.dumps(result, separators=(",", ":")).encode("utf-8")
+            status = 200
+            self.reply(status, "application/json", len(body), no_store=True)
+            self.wfile.write(body)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            if verifying:
+                self.server._verification_lock.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def exact_receipt_usage_request(self):
         return (self.path == WRITE_RECEIPT_USAGE_ROUTE
                 and self.requestline.split()[1] == WRITE_RECEIPT_USAGE_ROUTE
@@ -2068,6 +2171,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
+            return
+        if parsed.path == VERIFY_ROUTE:
+            self.verification_get(parsed)
             return
         if parsed.path in (CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE):
             self.maintenance_get(parsed)
@@ -2480,6 +2586,8 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--queue-size", type=int, default=16)
     parser.add_argument("--dataset", action="store_true", help="open a managed dataset catalog")
+    parser.add_argument("--dataset-verify-address-space-mib", type=int, metavar="N",
+                        help="opt in to one bounded Linux operator verification at a time (32..4096 MiB)")
     parser.add_argument("--dataset-direct-graph-store", action="store_true",
                         help="opt in to canonical numeric-loopback direct named graph URLs")
     parser.add_argument("--dataset-disk-reads", action="store_true",
@@ -2609,9 +2717,11 @@ def main():
                                 dataset_auto_wal_compact_interval_ms=args.dataset_auto_wal_compact_interval_ms,
                                 dataset_auto_wal_compact_timeout_ms=args.dataset_auto_wal_compact_timeout_ms,
                                 dataset_direct_graph_store=args.dataset_direct_graph_store,
-                                request_header_timeout_ms=args.request_header_timeout_ms)
+                                request_header_timeout_ms=args.request_header_timeout_ms,
+                                dataset_verify_address_space_mib=args.dataset_verify_address_space_mib)
         except ValueError as error:
-            if args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None:
+            if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
+                    and args.dataset_verify_address_space_mib is None):
                 raise
             parser.error(str(error))
         with endpoint as server:
