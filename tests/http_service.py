@@ -2275,7 +2275,7 @@ def managed_wal_inventory_http(binary, directory):
 
 
 def managed_verification_http(binary, directory):
-    from triplebit_http import Client, DatasetVerification
+    from triplebit_http import Client, DatasetVerification, ServiceError
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.server import Endpoint, Problem, decode_verification_receipt
 
@@ -2304,7 +2304,7 @@ def managed_verification_http(binary, directory):
     target = route + "?" + urlencode({"graph": iri, "version": version})
     default = route + "?" + urlencode({"graph": "DEFAULT", "version": version})
 
-    def request(url, path=target, role="operator", method="GET", body=None, ident=None):
+    def request_once(url, path=target, role="operator", method="GET", body=None, ident=None):
         c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=12)
         try:
             headers = {} if role is None else {"Authorization": "Bearer " + tokens[role]}
@@ -2315,6 +2315,21 @@ def managed_verification_http(binary, directory):
             return r.status, r.getheader("Cache-Control"), json.loads(r.read())
         finally:
             c.close()
+
+    def request(*args, allow_busy=False, **kwargs):
+        # A completed response can reach the client before the handler
+        # releases its verifier/admission slots. Retry only explicit
+        # pre-execution busy refusals; the deliberate concurrent probe below
+        # must observe the original response without retrying.
+        def attempt():
+            result = request_once(*args, **kwargs)
+            if not allow_busy and result[0] == 503 and result[2].get("code") == "busy":
+                raise ServiceError(503, "busy", "verification admission busy")
+            return result
+        return with_busy_retry(attempt)[0]
+
+    def verify(client, **kwargs):
+        return with_busy_retry(lambda: client.verify_dataset(**kwargs))[0]
 
     with serving(binary, base, False, **opts) as url:
         assert request(url)[0] == 404
@@ -2376,11 +2391,11 @@ def managed_verification_http(binary, directory):
         # Hold the real reader gate, observe the active operator query, reject
         # a second verification, then cancel the exact identified first read.
         client = Client(url, token=tokens["operator"])
-        assert client.verify_dataset(version=version) == DatasetVerification(version, "dataset", graphs=2)
-        assert client.verify_dataset(version=version, graph=iri) == DatasetVerification(version, "single_graph", iri)
-        assert client.verify_dataset(version=version, graph="DEFAULT") == DatasetVerification(version, "single_graph")
+        assert verify(client, version=version) == DatasetVerification(version, "dataset", graphs=2)
+        assert verify(client, version=version, graph=iri) == DatasetVerification(version, "single_graph", iri)
+        assert verify(client, version=version, graph="DEFAULT") == DatasetVerification(version, "single_graph")
         expect_error(lambda: Client(url, token=tokens["read"]).verify_dataset(version=version), 403, "forbidden")
-        expect_error(lambda: client.verify_dataset(version=stale), 409, "stale_dataset")
+        expect_error(lambda: verify(client, version=stale), 409, "stale_dataset")
         for bad in ({"version": "bad"}, {"version": version, "graph": "relative"},
                     {"version": version, "query_id": "invalid/id"}):
             with patch.object(client, "_request", side_effect=AssertionError("invalid argument reached transport")):
@@ -2395,12 +2410,13 @@ def managed_verification_http(binary, directory):
         with (base / "READERS").open("rb") as pin:
             fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with ThreadPoolExecutor(max_workers=1) as work:
-                pending = work.submit(client.verify_dataset, version=version, graph=iri, query_id="verify-active")
+                pending = work.submit(verify, client, version=version, graph=iri, query_id="verify-active")
                 deadline = time.monotonic() + 5
                 while not any(q.id == "verify-active" and q.state == "running" for q in client.list_queries()):
                     assert time.monotonic() < deadline
                     time.sleep(0.01)
-                assert request(url, default)[0] == 503
+                busy = request(url, default, allow_busy=True)
+                assert (busy[0], busy[2]["code"]) == (503, "busy")
                 client.cancel("verify-active")
                 expect_error(lambda: pending.result(timeout=5), 409, "query_cancelled")
         assert request(url, target) == (200, "no-store", expected_graph)
