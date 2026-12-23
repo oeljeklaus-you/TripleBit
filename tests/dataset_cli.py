@@ -572,6 +572,11 @@ def verify_address_space(binary, root):
         refused = call("dataset-verify", "--address-space-mib", "256", check=False)
         assert refused.returncode == 1 and not refused.stdout and "supported only on Linux" in refused.stderr
         assert call("dataset-verify", "--with-version").stdout == small
+        archive = root.with_name(root.name + "-backup")
+        call("dataset-backup", archive)
+        refused = subprocess.run([binary, "dataset-backup-verify", archive, "--address-space-mib", "256"],
+                                 text=True, capture_output=True, timeout=10)
+        assert refused.returncode == 1 and not refused.stdout and "supported only on Linux" in refused.stderr
         return
 
     # The selected graph contains enough unique terms that eager verification
@@ -647,6 +652,47 @@ def verify_address_space(binary, root):
     assert snapshot() == original
     assert json.loads(call("dataset-verify", "--with-version", "--address-space-mib", "256").stdout) == current
     print("Full Linux verification enforces an opt-in process address-space maximum, preserves receipts and refuses oversized input without writes")
+
+    # Archive verification uses the same process cap, including count/receipt
+    # report output. This archive intentionally includes the complete named
+    # graph but keeps a separate empty default graph.
+    archive = root.with_name(root.name + "-backup")
+    archive_id = json.loads(call("dataset-backup", archive, "--with-archive-id").stdout)["archive_id"]
+    def backup_verify(*flags, code=0, **kwargs):
+        p = subprocess.run([binary, "dataset-backup-verify", archive, *flags],
+                           text=True, capture_output=True, timeout=30, **kwargs)
+        assert p.returncode == code, (flags,p.returncode,p.stderr)
+        if code:
+            assert not p.stdout, p
+        return p
+    archive_before = {p.name: p.read_bytes() for p in archive.iterdir() if p.is_file()}
+    whole = ("--expect-archive-id", archive_id, "--with-graph-counts", "--with-receipt-usage")
+    scoped_backup = ("--graph", graph, "--expect-archive-id", archive_id, "--with-triple-count")
+    options = ("--address-space-mib", "256", "--timeout-ms", "10000")
+    assert json.loads(backup_verify(*whole, *options).stdout) == json.loads(backup_verify(*whole).stdout)
+    assert json.loads(backup_verify(*scoped_backup, *options).stdout) == json.loads(backup_verify(*scoped_backup).stdout)
+    assert backup_verify("--address-space-mib", "256").stdout == "verified\t2 graphs\n"
+    assert json.loads(backup_verify("--graph", "DEFAULT", "--address-space-mib", "40").stdout)["graph"] is None
+    for scope in (whole, scoped_backup, ()):
+        missing = backup_verify(*scope, "--address-space-mib", "40", code=1)
+        assert "allocation failed under address-space limit" in missing.stderr, missing
+    failure = backup_verify(*whole, "--address-space-mib", "256", code=1, preexec_fn=lower_limit)
+    assert "allocation failed under address-space limit" in failure.stderr, failure
+    backup_verify("--expect-archive-id", "0-0", "--address-space-mib", "256", code=4)
+    backup_verify("--address-space-mib", "256", "--address-space-mib", "256", code=1)
+    backup_verify("--address-space-mib", "0", code=1)
+    largest = max(archive.glob("graph-*.tb"), key=lambda p: p.stat().st_size)
+    data = archive_before[largest.name]
+    largest.write_bytes(data[:-8])
+    try:
+        backup_verify(*whole, *options, code=1)
+        backup_verify(*scoped_backup, *options, code=1)
+    finally:
+        largest.write_bytes(data)
+    assert {p.name: p.read_bytes() for p in archive.iterdir() if p.is_file()} == archive_before
+    assert snapshot() == original
+    assert json.loads(backup_verify(*whole, *options).stdout) == json.loads(backup_verify(*whole).stdout)
+    print("Full backup verification shares the Linux cap, preserves scoped counts and archive receipts, rejects damage and oversized input without partial success")
 
 
 def analyze_one_graph(binary, root):

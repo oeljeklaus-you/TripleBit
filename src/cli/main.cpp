@@ -85,8 +85,8 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-backup <dataset-dir> <new-backup-dir>"
            " [--with-version | --with-archive-id | --expect-version <token> [--with-archive-id]] [--progress] [--timeout-ms <N>]\n"
         << "  triplebit dataset-backup-list <backup-dir> [--limit <1..100>] [--offset <N> --expect-archive-id <id>]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]] [--timeout-ms <N>]\n"
-        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]] [--timeout-ms <N>]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> [--with-archive-id | [--expect-archive-id <id>] [--with-graph-counts] [--with-receipt-usage] [--require-receipt-headroom <N>] [--restore-receipt-limit 1024|4096]] [--timeout-ms <N>] [--address-space-mib N (Linux)]\n"
+        << "  triplebit dataset-backup-verify <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id> [--with-triple-count]] [--timeout-ms <N>] [--address-space-mib N (Linux)]\n"
         << "  triplebit dataset-backup-export <backup-dir> --graph DEFAULT|'<iri>' [--expect-archive-id <id>] [--output <file>]\n"
         << "  triplebit dataset-backup-compare-counts <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> [--graph DEFAULT|'<iri>'] [--graph-memory-mib <N>]\n"
         << "  triplebit dataset-backup-compare-graph <backup-dir> <dataset-dir> --expect-archive-id <id> --expect-version <token> --graph DEFAULT|'<iri>' [--graph-memory-mib <N>] [--sample-limit <1..20>]\n"
@@ -1199,6 +1199,39 @@ void limit_verification_address_space(std::size_t mib) {
     throw std::invalid_argument("--address-space-mib is supported only on Linux");
 #endif
 }
+
+// Resource flags follow the existing scope and receipt grammar, in either
+// order. Keep the untouched prefix for exact duplicate/unknown option checks.
+struct VerificationLimits {
+    int argument_count;
+    std::chrono::milliseconds timeout{};
+    std::size_t address_mib = 0;
+
+    VerificationLimits(int argc, char* argv[]) : argument_count(argc) {
+        while (argument_count >= 5) {
+            const std::string_view flag(argv[argument_count - 2]);
+            if (flag == "--timeout-ms" && !timeout.count()) {
+                timeout = copy_timeout(argv[argument_count - 1]);
+            } else if (flag == "--address-space-mib" && !address_mib) {
+                address_mib = number_option(argv[argument_count - 1],
+                    std::numeric_limits<std::size_t>::max() / (1024 * 1024),
+                    "expected a positive --address-space-mib value");
+            } else break;
+            argument_count -= 2;
+        }
+    }
+
+    template<class Action>
+    void verify(Action action, const char* timeout_error, const char* allocation_error) const {
+        try {
+            if (address_mib) limit_verification_address_space(address_mib);
+            with_deadline(timeout, action, timeout_error);
+        } catch (const std::bad_alloc&) {
+            if (!address_mib) throw;
+            throw std::runtime_error(allocation_error);
+        }
+    }
+};
 
 triplebit::DatasetStore::DatasetCopyObserver copy_progress(bool enabled, const char* operation) {
     if (!enabled) return {};
@@ -2905,31 +2938,11 @@ int main(int argc, char** argv) {
             json_write_receipt_usage(std::cout, triplebit::DatasetStore::write_receipt_usage(argv[2]));
             std::cout << '\n';
         } else if (command == "dataset-verify" && argc >= 3) {
-            std::chrono::milliseconds timeout{};
-            std::size_t address_mib = 0;
-            int limit = argc;
-            // The two optional resource flags may follow the scope in either
-            // order. Remove suffix pairs only; existing scope parsing remains
-            // strict, and repeated or incomplete flags are rejected.
-            while (limit >= 5) {
-                const std::string_view flag(argv[limit - 2]);
-                if (flag == "--timeout-ms" && !timeout.count()) {
-                    timeout = copy_timeout(argv[limit - 1]);
-                } else if (flag == "--address-space-mib" && !address_mib) {
-                    address_mib = number_option(argv[limit - 1],
-                        std::numeric_limits<std::size_t>::max() / (1024 * 1024),
-                        "expected a positive --address-space-mib value");
-                } else break;
-                limit -= 2;
-            }
+            const VerificationLimits limits(argc, argv);
+            const auto limit = limits.argument_count;
             const auto verify = [&](auto action) {
-                try {
-                    if (address_mib) limit_verification_address_space(address_mib);
-                    with_deadline(timeout, action, "dataset verification timed out");
-                } catch (const std::bad_alloc&) {
-                    if (!address_mib) throw;
-                    throw std::runtime_error("dataset verification allocation failed under address-space limit");
-                }
+                limits.verify(action, "dataset verification timed out",
+                    "dataset verification allocation failed under address-space limit");
             };
             if (limit == 3) {
                 triplebit::DatasetStore::VerificationResult receipt{};
@@ -3240,17 +3253,12 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-backup-list" && argc >= 3) {
             print_graph_page(argc, argv, true);
         } else if (command == "dataset-backup-verify" && argc >= 3) {
-            std::chrono::milliseconds timeout{};
+            const VerificationLimits limits(argc, argv);
+            const auto limit = limits.argument_count;
             const auto verify = [&](auto action) {
-                with_deadline(timeout, action, "backup verification timed out");
+                limits.verify(action, "backup verification timed out",
+                    "backup verification allocation failed under address-space limit");
             };
-            // A trailing budget belongs to either verification scope, without changing the existing
-            // graph argument grammar or the plain-text output when no other option is given.
-            int limit = argc;
-            if (argc >= 5 && std::string_view(argv[argc - 2]) == "--timeout-ms") {
-                timeout = copy_timeout(argv[argc - 1]);
-                limit -= 2;
-            }
             if (limit == 3) {
                 std::size_t count = 0;
                 verify([&](std::stop_token stop) {
@@ -3273,6 +3281,7 @@ int main(int argc, char** argv) {
                     }
                 });
                 std::ostringstream result;
+                result.exceptions(std::ios::badbit | std::ios::failbit);
                 result << "{\"status\":\"verified\",\"scope\":\"single_graph\",\"archive_id\":";
                 json_string(result, id);
                 result << ",\"graph\":";
@@ -3320,28 +3329,32 @@ int main(int argc, char** argv) {
                 if (minimum && remaining < *minimum)
                     throw std::runtime_error("insufficient write receipt headroom after restore: " +
                         std::to_string(remaining) + " available, " + std::to_string(*minimum) + " required");
-                std::cout << "{\"status\":\"verified\",\"archive_id\":";
-                json_string(std::cout, check.archive.archive_id);
-                std::cout << ",\"graphs\":" << check.archive.graphs;
+                std::ostringstream buffered;
+                if (limits.address_mib) buffered.exceptions(std::ios::badbit | std::ios::failbit);
+                std::ostream& output = limits.address_mib ? static_cast<std::ostream&>(buffered) : std::cout;
+                output << "{\"status\":\"verified\",\"archive_id\":";
+                json_string(output, check.archive.archive_id);
+                output << ",\"graphs\":" << check.archive.graphs;
                 if (usage || minimum) {
-                    std::cout << ",\"receipt_usage_after_restore\":{\"used\":" << check.used
+                    output << ",\"receipt_usage_after_restore\":{\"used\":" << check.used
                               << ",\"limit\":" << check.restore_limit
                               << ",\"remaining\":" << remaining << '}';
                 }
-                if (minimum) std::cout << ",\"required_receipt_headroom\":" << *minimum;
+                if (minimum) output << ",\"required_receipt_headroom\":" << *minimum;
                 if (with_graph_counts) {
-                    std::cout << ",\"graph_counts\":[";
+                    output << ",\"graph_counts\":[";
                     bool first = true;
                     for (const auto& graph : graph_counts) {
-                        if (!first) std::cout << ',';
+                        if (!first) output << ',';
                         first = false;
-                        std::cout << "{\"graph\":";
-                        json_graph_name(std::cout, graph.name);
-                        std::cout << ",\"triples\":" << graph.triples << '}';
+                        output << "{\"graph\":";
+                        json_graph_name(output, graph.name);
+                        output << ",\"triples\":" << graph.triples << '}';
                     }
-                    std::cout << ']';
+                    output << ']';
                 }
-                std::cout << "}\n";
+                output << "}\n";
+                if (limits.address_mib) std::cout << buffered.str();
             }
         } else if (command == "dataset-restore" && argc >= 4) {
             std::optional<std::string_view> expected;

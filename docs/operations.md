@@ -1164,7 +1164,15 @@ Place `--timeout-ms N` at the end of `dataset-backup-verify` to bound whole-arch
 or selected-graph verification. It covers catalog, snapshot and index checks.
 A timeout exits 1 without emitting a successful verification result; it never
 writes to the archive. Like copy deadlines, it is cooperative, not a hard
-wall-clock limit.
+wall-clock limit. On Linux, add the same optional process-wide
+`--address-space-mib N` limit described for live verification. It applies
+to whole-archive and graph-scoped checks, including receipt usage and count
+reports, and can follow or precede the timeout option. It refuses oversized
+or unsupported checks rather than returning a partial success.
+
+```sh
+bin/triplebit dataset-backup-verify backup-001 --expect-archive-id "$archive_id" --address-space-mib 512 --timeout-ms 30000
+```
 
 For full managed checkpoints, `dataset-checkpoint ... --timeout-ms N` lets
 the caller cancel before the catalog is published. This covers admission
