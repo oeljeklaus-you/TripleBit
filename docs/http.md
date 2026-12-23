@@ -1375,7 +1375,9 @@ for end-to-end p95 in seconds.
 | `triplebit_rejected_connections_total` | Connections or parsed requests rejected because service admission was full |
 | `triplebit_request_header_timeouts_total` | Connections whose absolute request-line/header deadline expired before application dispatch |
 | `triplebit_errors_total` | SPARQL requests returning HTTP 4xx or 5xx |
-| `triplebit_process_peak_rss_bytes`, `triplebit_child_peak_rss_bytes` | High-water RSS of the service and the largest observed engine child, including live workers after responses |
+| `triplebit_process_peak_rss_bytes` | Service process high-water RSS; Linux uses the current executable image's `/proc/self/status` VmHWM when available (no inherited pre-exec parent peak), otherwise platform getrusage. |
+| `triplebit_process_peak_rss_procfs_observed` | 1 when service RSS came from Linux VmHWM; 0 when platform getrusage fallback is used. |
+| `triplebit_child_peak_rss_bytes` | Largest reported native worker/completed-child RSS, including live workers after responses; platform getrusage can include inherited pre-exec peak on Linux. Not total host or simultaneous child RSS. |
 | `triplebit_query_workspace_peak_bytes` | Largest tracked algebra workspace of completed queries |
 | `triplebit_query_spill_bytes_total` | Bytes written by instrumented external query operators on successful execution |
 | `triplebit_wal_bytes`, `triplebit_wal_segments` | Standalone snapshot physical WAL directory bytes and transaction segment count; legacy zero values on a managed catalog are not its WAL usage |

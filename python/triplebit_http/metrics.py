@@ -7,6 +7,27 @@ import resource
 import sys
 import time
 
+def process_peak_rss_bytes():
+    """Return a self-process high water mark and whether Linux procfs supplied it."""
+    if sys.platform.startswith("linux"):
+        # getrusage(RUSAGE_SELF).ru_maxrss may retain the parent's pre-exec
+        # high water mark when the service is launched from a large process.
+        # VmHWM measures the current Linux process image since exec().
+        try:
+            with open("/proc/self/status", encoding="ascii", errors="replace") as status:
+                for line in status:
+                    if line.startswith("VmHWM:"):
+                        fields = line.split()
+                        if len(fields) == 3 and fields[2] == "kB" and fields[1].isascii() and fields[1].isdigit():
+                            value = int(fields[1])
+                            if value > 0:
+                                return value * 1024, True
+                        break
+        except OSError:
+            pass
+    scale = 1 if sys.platform == "darwin" else 1024
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale, False
+
 
 class _Histogram:
     bounds = (0.001, 0.005, 0.025, 0.1, 0.5, 1, 5, 30)
@@ -173,13 +194,15 @@ class Metrics:
 
     def _format(self, wal_bytes, wal_segments, memory, audit, managed_metadata, storage, receipt_capacity=False):
         scale = 1 if sys.platform == "darwin" else 1024
+        self_peak, self_peak_procfs = process_peak_rss_bytes()
         metrics = [
             ("rejected_connections_total", "counter", self.rejected_connections),
             ("request_header_timeouts_total", "counter", self.header_timeouts),
             ("requests_total", "counter", self.requests),
             ("errors_total", "counter", self.errors),
             ("uptime_seconds", "gauge", time.monotonic() - self.started),
-            ("process_peak_rss_bytes", "gauge", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale),
+            ("process_peak_rss_bytes", "gauge", self_peak),
+            ("process_peak_rss_procfs_observed", "gauge", int(self_peak_procfs)),
             ("child_peak_rss_bytes", "gauge", max(self.child_peak, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * scale)),
             ("query_workspace_peak_bytes", "gauge", self.workspace_peak),
             ("query_spill_bytes_total", "counter", self.spill),

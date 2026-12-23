@@ -39,8 +39,12 @@ Final reported process peak RSS was 591,704,064 bytes (~564.3 MiB);
 child peak RSS 25,686,016 bytes (~24.5 MiB). These are service-reported
 gauges, not host-wide peak or a claim of 64 MiB total process memory.
 Final catalog size 240,555,458 logical bytes / 253,448,192 allocated bytes.
-The read/write workload used bounded graph operations; the service's
-startup/runtime/export overhead is included in reported gauges.
+The benchmark used bounded graph operations. A follow-up Linux fork/exec
+experiment showed that the legacy getrusage service gauge can retain
+the benchmark launcher's pre-exec RSS high water mark (the driver itself
+retains the full synthetic seed). Thus the 564.3 MiB gauge is an upper
+observation from the old reporting path, not established service-image RSS.
+The original recorded value remains unchanged.
 
 This extends scale evidence beyond the prior 131,088-quad fixed-arrival
 samples. It is a single candidate run, not a controlled cross-scale or

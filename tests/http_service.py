@@ -8166,6 +8166,50 @@ def graph_store_multipart(binary, directory):
     print("Multipart Graph Store atomically merges bounded documents and preserves graph and blank-node scope")
 
 
+def process_peak_rss_test():
+    from triplebit_http import __file__ as module_file
+    from triplebit_http.metrics import process_peak_rss_bytes
+    from types import SimpleNamespace
+    with patch("triplebit_http.metrics.sys.platform","linux"), patch(
+            "builtins.open",return_value=StringIO("Name: test\nVmHWM:\t 1234 kB\nVmRSS: 1000 kB\n")):
+        assert process_peak_rss_bytes()==(1234*1024,True)
+    for bad in ("VmHWM: invalid kB","VmHWM: 3 MB","VmHWM: 0 kB","VmRSS: 1000 kB"):
+        with patch("triplebit_http.metrics.sys.platform","linux"), patch(
+                "builtins.open",return_value=StringIO(bad)), patch(
+                "triplebit_http.metrics.resource.getrusage",return_value=SimpleNamespace(ru_maxrss=456)):
+            assert process_peak_rss_bytes()==(456*1024,False)
+    with patch("triplebit_http.metrics.sys.platform","linux"), patch(
+            "builtins.open",side_effect=OSError("procfs not available")), patch(
+            "triplebit_http.metrics.resource.getrusage",return_value=SimpleNamespace(ru_maxrss=456)):
+        assert process_peak_rss_bytes()==(456*1024,False)
+    with patch("triplebit_http.metrics.sys.platform","darwin"), patch(
+            "builtins.open",side_effect=AssertionError("Do not read procfs on macOS")), patch(
+            "triplebit_http.metrics.resource.getrusage",return_value=SimpleNamespace(ru_maxrss=456)):
+        assert process_peak_rss_bytes()==(456,False)
+    if sys.platform.startswith("linux") and Path("/proc/self/status").is_file():
+        # The child exec must not report the artificially large parent RSS.
+        child = r"""
+from triplebit_http.metrics import process_peak_rss_bytes
+import resource
+def hwm():
+    with open("/proc/self/status") as status:
+        return next(int(line.split()[1])*1024 for line in status if line.startswith("VmHWM:"))
+before=hwm()
+value,observed=process_peak_rss_bytes()
+after=hwm()
+assert observed and before<=value<=after, (before,value,after)
+print(value,resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024)
+"""
+        parent = bytearray(96*1024*1024)
+        for i in range(0,len(parent),4096):parent[i]=1
+        child_env={**os.environ,"PYTHONPATH":str(Path(module_file).resolve().parents[1])}
+        result=subprocess.check_output([sys.executable,"-c",child],env=child_env,start_new_session=True,timeout=30)
+        observed,legacy=map(int,result.split())
+        assert observed<96*1024*1024,(observed,legacy)
+        print("Exec-local Linux peak RSS and legacy high water bytes:",observed,legacy)
+    print("Self RSS peak procfs and platform fallback behavior passed")
+
+
 def metrics_test(binary, directory):
     from triplebit_http import Client
     db = directory / "metrics.tb"
@@ -8197,6 +8241,9 @@ def metrics_test(binary, directory):
             assert values[f'triplebit_protocol_worker_wal_overlap_duration_seconds_count'
                           f'{{operation="{operation}",maintenance_overlap="true"}}'] == 0
         assert values["triplebit_process_peak_rss_bytes"] > 0 and values["triplebit_child_peak_rss_bytes"] > 0
+        assert values["triplebit_process_peak_rss_procfs_observed"] in (0,1)
+        if sys.platform.startswith("linux") and Path("/proc/self/status").is_file():
+            assert values["triplebit_process_peak_rss_procfs_observed"] == 1
         subprocess.run([binary, "checkpoint", db], check=True)
         assert metrics()["triplebit_wal_segments"] == 0
     print("Service latency, request/error, workspace/RSS, spill and WAL metrics passed")
@@ -9506,6 +9553,7 @@ if __name__ == "__main__":
         graph_append_python_sdk(args.binary.resolve(), Path(temp))
         response_connection_close(args.binary.resolve(), Path(temp))
         bounded_managed_data_writes(args.binary.resolve(), Path(temp))
+        process_peak_rss_test()
         metrics_test(args.binary.resolve(), Path(temp))
         protocol_worker_stage_metrics(args.binary.resolve(), Path(temp))
         concurrent_clients(args.binary.resolve(), Path(temp))

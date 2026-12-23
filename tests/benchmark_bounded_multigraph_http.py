@@ -30,9 +30,12 @@ def metric_sample(port, token):
             if line and not line.startswith("#") and "{" not in line:
                 key,val=line.rsplit(" ",1)
                 if key in ("triplebit_managed_metadata_observed","triplebit_managed_wal_segments",
-                           "triplebit_process_peak_rss_bytes","triplebit_child_peak_rss_bytes"):
+                           "triplebit_process_peak_rss_bytes","triplebit_process_peak_rss_procfs_observed",
+                           "triplebit_child_peak_rss_bytes"):
                     gauges[key]=int(float(val))
         assert gauges.get("triplebit_managed_metadata_observed") in (0,1)
+        if "triplebit_process_peak_rss_procfs_observed" in gauges:
+            assert gauges["triplebit_process_peak_rss_procfs_observed"] in (0,1)
         assert ("triplebit_managed_wal_segments" in gauges)==bool(gauges["triplebit_managed_metadata_observed"])
         return gauges
     finally: conn.close()
