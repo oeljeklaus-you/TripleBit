@@ -1055,6 +1055,21 @@ membership = client.domain_range_membership("urn:orders", "urn:classes", version
 assert membership.profile == "domain_range_subclass"
 ```
 
+A third explicit `GET /v1/maintenance/subproperty-membership` uses the same
+operator-only, version-pinned read boundary and limits. In addition to direct
+domain/range rules, it derives types from transitive named
+`rdfs:subPropertyOf` paths in the selected schema graph, then applies subclass
+closure. Cyclic property hierarchies deduplicate. Non-IRI edges in any of the
+four selected schema predicates are rejected; the older routes do not interpret
+subproperty edges. It does not materialize data, generate property statements,
+or enable general RDFS/OWL entailment. The separate profile discriminator is
+`subproperty_domain_range_subclass`, never interchangeable with the other two.
+Python:
+```python
+membership = client.subproperty_membership("urn:orders", "urn:classes", version=version)
+assert membership.profile == "subproperty_domain_range_subclass"
+```
+
 
 ## Operator SHACL validation
 

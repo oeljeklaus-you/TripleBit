@@ -30,6 +30,11 @@ class DomainRangeMembership(SubclassMembership):
     profile: str = "domain_range_subclass"
 
 
+@dataclass(frozen=True)
+class SubpropertyMembership(SubclassMembership):
+    profile: str = "subproperty_domain_range_subclass"
+
+
 def membership_graph(value):
     return valid_export_graph_iri(value) and len(value.encode("utf-8")) <= 2046
 
@@ -46,14 +51,18 @@ def _term(value):
 
 
 def parse_subclass_membership(content, data, schema, version):
-    return _parse_membership(content, data, schema, version, domain_range=False)
+    return _parse_membership(content, data, schema, version, profile=None)
 
 
 def parse_domain_range_membership(content, data, schema, version):
-    return _parse_membership(content, data, schema, version, domain_range=True)
+    return _parse_membership(content, data, schema, version, profile="domain_range_subclass")
 
 
-def _parse_membership(content, data, schema, version, *, domain_range):
+def parse_subproperty_membership(content, data, schema, version):
+    return _parse_membership(content, data, schema, version, profile="subproperty_domain_range_subclass")
+
+
+def _parse_membership(content, data, schema, version, *, profile):
     def fields(pairs):
         result = {}
         for k, v in pairs:
@@ -64,9 +73,9 @@ def _parse_membership(content, data, schema, version, *, domain_range):
     if len(content) > MEMBERSHIP_MAX_BYTES:
         raise ValueError("membership result exceeds budget")
     raw = json.loads(content, object_pairs_hook=fields)
-    required = {"version", "data_graph", "schema_graph", "pairs"} | ({"profile"} if domain_range else set())
+    required = {"version", "data_graph", "schema_graph", "pairs"} | ({"profile"} if profile is not None else set())
     if (type(raw) is not dict or raw.keys() != required
-            or (domain_range and raw["profile"] != "domain_range_subclass")
+            or (profile is not None and raw["profile"] != profile)
             or not isinstance(raw["version"],str) or not VERSION_TOKEN.fullmatch(raw["version"])
             or raw["version"] != version or raw["data_graph"] != f"<{data}>"
             or raw["schema_graph"] != f"<{schema}>" or type(raw["pairs"]) is not list
@@ -81,5 +90,6 @@ def _parse_membership(content, data, schema, version, *, domain_range):
             raise ValueError("duplicate membership pair")
         seen.add(pair)
         result.append(pair)
-    cls = DomainRangeMembership if domain_range else SubclassMembership
+    cls = {None: SubclassMembership, "domain_range_subclass": DomainRangeMembership,
+           "subproperty_domain_range_subclass": SubpropertyMembership}[profile]
     return cls(version, data, schema, tuple(result))
