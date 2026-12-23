@@ -342,7 +342,7 @@ These basic nonaggregate SELECT forms also admit ORDER BY with up to 16
 plain variable sort keys (including ASC/DESC), LIMIT and OFFSET. Sorting
 and slicing are performed by the original evaluator; expression sort keys
 and ordering over the separate OPTIONAL, UNION and path slices are excluded.
-A filter-free conjunction of ordinary triples also admits SELECT with
+A conjunction of ordinary triples, with the same bounded scalar filters or no filters, also admits SELECT with
 COUNT(*) or COUNT of a variable (including DISTINCT), variable-only
 grouping, projections and sort keys; no VALUES in this aggregate slice.
 The original aggregation and slicing semantics remain in the evaluator.
@@ -390,8 +390,8 @@ selected graphs. Elementary scalar comparisons of the same variable-to-
 constant forms as the default-graph slice also qualify. The original
 evaluator applies RDF identity or value comparison to the original
 bindings, including boolean error and value comparison semantics.
-Unbound variables, OR, other filters, nested non-conjunction expressions
-and COUNT with filters retain the existing path. The basic nonaggregate SELECT
+Unbound variables, OR, other filters and nested non-conjunction expressions
+retain the existing path. The basic nonaggregate SELECT
 forms accept the same variable-only ORDER BY and paging slice as default
 reads, including ORDER BY of a variable not projected in the result.
 A separate filter-free SELECT/ASK slice admits at most one outer flat
@@ -422,7 +422,7 @@ remains empty, and a missing or damaged required payload fails the read.
 The default graph is opened only if explicitly required; unrelated
 named payloads are not opened for eligible reads. A SELECT with
 `COUNT(*)` or `COUNT(?variable)` (including DISTINCT) over these same
-basic bindings also qualifies, with optional variable-only GROUP BY
+basic bindings, including the bounded scalar filter conjunctions above, also qualifies (without VALUES), with optional variable-only GROUP BY
 and variable-only ORDER BY (including a count alias), LIMIT and OFFSET.
 The original aggregation and ordering still run; empty or missing
 graphs produce the original zero-count or empty-group result.

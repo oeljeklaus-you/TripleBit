@@ -1120,6 +1120,24 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         expected[q.replace("FILTER(?qty > 10)", "FILTER(?qty > 10 && ?v != <urn:one>)")]=Table(("v",),(("<urn:two>",),)*2)
     expected[outer.replace("FILTER(?v > 10)","FILTER(?v > 10 && ?v < 99)")]=subjects("b","c")
 
+    def count(n):
+        return Table(("n",), ((f'"{n}"^^<http://www.w3.org/2001/XMLSchema#integer>',),))
+    # COUNT operates over the filtered solution multiset, with exact
+    # numeric errors, DISTINCT, unbound count arguments and grouping.
+    for q,n in (
+        (default.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)"),2),
+        (default.replace("SELECT ?s","SELECT (COUNT(?missing) AS ?n)"),0),
+        (outer.replace("SELECT ?s","SELECT (COUNT(DISTINCT ?s) AS ?n)"),2),
+        (outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 && ?v < 30"),1),
+        (cross.replace("SELECT ?v","SELECT (COUNT(*) AS ?n)"),3),
+        (cross.replace("SELECT ?v","SELECT (COUNT(DISTINCT ?v) AS ?n)"),2),
+        (mixed.replace("SELECT ?v","SELECT (COUNT(*) AS ?n)").replace("FILTER(?qty > 10)","FILTER(?qty > 10 && ?v != <urn:one>)"),2),
+        (outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("urn:target","urn:empty"),0),
+        (outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("urn:target","urn:absent"),0),
+    ):
+        expected[q]=count(n)
+    grouped=cross.replace("SELECT ?v","SELECT ?v (COUNT(DISTINCT ?s) AS ?n)")+" GROUP BY ?v ORDER BY DESC(?n) ?v LIMIT 1"
+    expected[grouped]=Table(("v","n"),(("<urn:two>",count(2).rows[0][0]),))
     for g in ("empty","absent"):
         expected[outer.replace("urn:target","urn:"+g)]=Table(("s",),())
     ask=outer.replace("SELECT ?s","ASK")
@@ -1135,7 +1153,10 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         outer.replace("FILTER(?v > 10)"," ".join(f"FILTER(?v > {n})" for n in range(9))),
         'SELECT ?s { ?s <urn:qty> ?qty . GRAPH <urn:target> { ?s <urn:state> ?state FILTER(?qty > 10 && ?state = "ready") } }',
         outer.replace("FILTER(?v > 10)","FILTER EXISTS { GRAPH <urn:noise> { ?a ?b ?c } }"),
-        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)"),
+        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)").replace("?v > 10","?v > 10 || ?v < 99"),
+        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" VALUES ?s { <urn:b> }",
+        outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")+" HAVING(COUNT(*) > 0)",
+        outer.replace("SELECT ?s","SELECT (SUM(?v) AS ?n)"),
     )
     def check(client,q):
         got,want=client.query(q),expected[q]
@@ -1167,7 +1188,8 @@ def scoped_comparison_disk_reads(binary, directory, reuse=False):
         client=Client(url)
         with withhold(noise): check(client,mixed)
         cli("dataset-update",db,"-",data=b"INSERT DATA { GRAPH <urn:noise> { <urn:new-noise> <urn:qty> 99 } }")
-        for q in (cross,mixed,outer,ask): expect_error(lambda:client.query(q),409,"stale_dataset")
+        for q in (cross,mixed,outer,ask,outer.replace("SELECT ?s","SELECT (COUNT(*) AS ?n)")):
+            expect_error(lambda:client.query(q),409,"stale_dataset")
     print("Scoped scalar comparisons preserve numeric, date, string and error semantics and version checks")
 
 
@@ -1800,7 +1822,7 @@ def scoped_constant_named_reads(binary, directory, reuse=False):
         "ASK { GRAPH <urn:target> { ?s <urn:p> ?o } FILTER(sameTerm(?missing, <urn:a>)) }",
         'ASK { GRAPH <urn:target> { ?s <urn:p> ?o FILTER(sameTerm(?o, "literal")) } }',
         "ASK { GRAPH <urn:target> { ?s <urn:p> ?o } FILTER(sameTerm(?s, <urn:a>) && BOUND(?o)) }",
-        "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o FILTER(sameTerm(?s, <urn:a>)) } }",
+        "SELECT (COUNT(*) AS ?n) { GRAPH <urn:target> { ?s <urn:p> ?o FILTER(sameTerm(?s, <urn:a>) && BOUND(?o)) } }",
     )
     options = dict(dataset=True, dataset_disk_reads=True, workers=1)
     with serving(binary, db, False, **options) as url:
@@ -4679,13 +4701,18 @@ def single_graph_optional_parser_is_bounded(binary, directory):
     def put(url, body, media="text/turtle"):
         req = Request(url + route, method="PUT", data=body, headers={"Content-Type": media})
         try:
-            response = urlopen(req, timeout=10)
+            response = urlopen(req, timeout=65)
         except HTTPError as error:
             response = error
         with response:
             return response.status, response.read()
 
-    with serving(binary, dataset, True, dataset=True) as url:
+    # This is a structural cap regression, not a parsing-speed test. On a
+    # shared runner the 131,073 duplicate Turtle statements can require more
+    # than ten seconds even on the preceding engine. Give the normal parser
+    # enough fixture time to reach the cap; the injected timeout below still
+    # verifies deadline rejection before publication.
+    with serving(binary, dataset, True, dataset=True, timeout_ms=60000) as url:
         valid = b'<urn:new> <urn:p> <urn:o> .'
         if find_spec("rdflib") is None:
             assert put(url, valid)[0] == 415

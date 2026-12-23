@@ -1,0 +1,102 @@
+{
+  "base_commit": "0115958118718a4ddcdf228caf317a19067abe17",
+  "cpu": 4,
+  "profile": "filtered-counts",
+  "runs": [
+    {
+      "binary_sha256": "4bf11f0cbc20794ab950b3b71a2e2027f9b8d414187b688c156329c7a49a0e77",
+      "first_mode": "standard",
+      "head_sha256": "ea29b2ef73d3a67ec05dda1e4d59d2633651bc891691ed9985234d8cec74e621",
+      "latency": {
+        "scoped": {
+          "cross_named_distinct_count": {
+            "p50_ms": 4.153,
+            "p95_ms": 15.752
+          },
+          "default_range_count": {
+            "p50_ms": 3.677,
+            "p95_ms": 19.874
+          },
+          "mixed_grouped_count": {
+            "p50_ms": 4.565,
+            "p95_ms": 20.068
+          },
+          "named_date_count": {
+            "p50_ms": 3.961,
+            "p95_ms": 13.686
+          }
+        },
+        "standard": {
+          "cross_named_distinct_count": {
+            "p50_ms": 9.163,
+            "p95_ms": 29.812
+          },
+          "default_range_count": {
+            "p50_ms": 8.366,
+            "p95_ms": 29.248
+          },
+          "mixed_grouped_count": {
+            "p50_ms": 8.927,
+            "p95_ms": 25.672
+          },
+          "named_date_count": {
+            "p50_ms": 8.741,
+            "p95_ms": 25.382
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    },
+    {
+      "binary_sha256": "4bf11f0cbc20794ab950b3b71a2e2027f9b8d414187b688c156329c7a49a0e77",
+      "first_mode": "scoped",
+      "head_sha256": "8541eca56b0cdeb9590b9154e2a941b8adec916ef8c32ff0696b62812cdcfb7c",
+      "latency": {
+        "scoped": {
+          "cross_named_distinct_count": {
+            "p50_ms": 4.838,
+            "p95_ms": 14.168
+          },
+          "default_range_count": {
+            "p50_ms": 4.927,
+            "p95_ms": 16.044
+          },
+          "mixed_grouped_count": {
+            "p50_ms": 5.897,
+            "p95_ms": 15.307
+          },
+          "named_date_count": {
+            "p50_ms": 5.16,
+            "p95_ms": 25.883
+          }
+        },
+        "standard": {
+          "cross_named_distinct_count": {
+            "p50_ms": 9.274,
+            "p95_ms": 18.446
+          },
+          "default_range_count": {
+            "p50_ms": 9.106,
+            "p95_ms": 23.127
+          },
+          "mixed_grouped_count": {
+            "p50_ms": 9.676,
+            "p95_ms": 23.212
+          },
+          "named_date_count": {
+            "p50_ms": 9.712,
+            "p95_ms": 22.777
+          }
+        }
+      },
+      "named_graphs": 130,
+      "samples_per_shape_and_mode": 120,
+      "unrelated_triples": 131072
+    }
+  ],
+  "verified_measured_responses": 1920,
+  "verified_warmup_responses": 320,
+  "warmup_per_shape_and_mode": 20
+}

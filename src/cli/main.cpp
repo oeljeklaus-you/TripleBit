@@ -2414,8 +2414,13 @@ bool can_scope_default_read(const triplebit::Query& query) {
         return step.kind == Query::Step::Kind::Triple && !step.has_path();
     };
     if (count) {
-        return group.filters.empty() &&
-            std::all_of(group.steps.begin(), group.steps.end(), ordinary_triple);
+        auto filters = scoped_filter_variables(group);
+        if (!filters) return false;
+        for (const auto& step : group.steps) {
+            if (!ordinary_triple(step)) return false;
+            filters->observe(step.pattern);
+        }
+        return filters->all_bound();
     }
     // Inline and trailing VALUES only bind RDF terms. Require an ordinary
     // triple so this remains a graph read; no nested algebra or expressions.
@@ -2461,13 +2466,10 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         if (!can_scope_variable_order(query) || !query.group_by.empty() || !query.select_expressions.empty()) return {};
     } else if (!can_scope_count_modifiers(query)) return {};
     // Every elementary scalar filter leaf must be bound by a mandatory
-    // triple in its own group. No graph-access expressions or aggregates.
-    const auto filter_variables = [&](const Query::Group& group) -> std::optional<ScopedFilterVariables> {
-        if (!query.aggregates.empty() && !group.filters.empty()) return {};
-        return scoped_filter_variables(group);
-    };
+    // triple in its own group. Ordinary COUNT over these filtered bindings
+    // uses the same evaluator; other aggregate forms were rejected above.
     const auto& outer = *query.group;
-    auto outer_filters = filter_variables(outer);
+    auto outer_filters = scoped_filter_variables(outer);
     if (outer.has_anonymous || !outer_filters || outer.steps.empty()) return {};
     // VALUES binds terms only. Keep the existing count slice unchanged and
     // admit bindings solely in the simple SELECT/ASK slice, without other
@@ -2488,7 +2490,7 @@ std::optional<NamedReadScope> scoped_named_read(const triplebit::Query& query) {
         if (name.size() < 3 || name.front() != '<' || name.back() != '>' ||
             triplebit::detail::iri_scheme(name.substr(1, name.size() - 2)).empty()) return {};
         const auto& group = *step.group;
-        auto inner_filters = filter_variables(group);
+        auto inner_filters = scoped_filter_variables(group);
         if (group.has_anonymous || !inner_filters || group.steps.empty()) return {};
         bool has_triple = false;
         for (const auto& child : group.steps) {
