@@ -23,6 +23,7 @@ from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import parse_verification_receipt
+from .graph_info import parse_graph_info
 from .auth_audit import AuditUnavailable, AuthorizationAudit
 from .metrics import Metrics
 from .wal_maintenance import WalMaintenance, validate_wal_maintenance
@@ -193,6 +194,7 @@ GRAPH_CATALOG_ROUTE = "/v1/graphs"
 CHECKPOINT_PLAN_ROUTE = "/v1/maintenance/checkpoint"
 WAL_INVENTORY_ROUTE = "/v1/maintenance/wal"
 GRAPH_HEALTH_ROUTE = "/v1/maintenance/health"
+GRAPH_INFO_ROUTE = "/v1/maintenance/info"
 VERIFY_ROUTE = "/v1/maintenance/verify"
 SHACL_VALIDATE_ROUTE = "/v1/maintenance/validate"
 EXPLORATION_ROUTES = {"/v1/neighbors": "dataset-neighbors", "/v1/neighborhood": "dataset-neighbors",
@@ -260,6 +262,19 @@ def graph_health_args(query):
     if version is not None and not _VERSION.fullmatch(version):
         invalid()
     return graph, version
+
+
+def graph_info_args(query):
+    # Both fields required. Do not silently refresh a version or count the
+    # entire dataset when the caller omitted the graph selector.
+    try:
+        graph, version = graph_health_args(query)
+    except Problem:
+        raise Problem(400, "graph_info_parameters", "expected a graph and exact catalog version") from None
+    if version is None:
+        raise Problem(400, "graph_info_parameters", "expected a graph and exact catalog version")
+    return ["--graph", "DEFAULT" if graph == "DEFAULT" else "<" + graph + ">",
+            "--expect-version", version], graph, version
 
 
 def verification_args(query):
@@ -1078,6 +1093,7 @@ class Endpoint(HTTPServer):
         checkpoint_plan = command == "dataset-checkpoint"
         validation = command == "dataset-validate"
         verification = command == "dataset-verify"
+        graph_info = command == "dataset-info"
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
@@ -1086,10 +1102,11 @@ class Endpoint(HTTPServer):
                      "dataset-checkpoint": "checkpoint preview",
                      "dataset-validate": "SHACL validation",
                      "dataset-verify": "dataset verification",
+                     "dataset-info": "graph info",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
-        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else 8192 if verification else SHACL_REPORT_MAX_BYTES if validation else
+        maximum = (GRAPH_STORE_MAX_BYTES if graph_store else 8192 if verification or graph_info else SHACL_REPORT_MAX_BYTES if validation else
                    GRAPH_QUERY_MAX_RESULT_BYTES + 64 if bound_query else GRAPH_EXPORT_MAX_BYTES if export
                    else EVIDENCE_MAX_RESULT_BYTES if evidence else EXPLORATION_MAX_BYTES)
 
@@ -1142,8 +1159,8 @@ class Endpoint(HTTPServer):
                             if not chunk:
                                 break
                             if len(output) + len(chunk) > maximum:
-                                if verification:
-                                    raise Problem(413, "result_too_large", "verification receipt exceeds 8 KiB")
+                                if verification or graph_info:
+                                    raise Problem(413, "result_too_large", f"{operation} response exceeds 8 KiB")
                                 size = 16 if graph_store else 8 if validation else 1
                                 raise Problem(413, "result_too_large", f"{operation} result exceeds {size} MiB")
                             output.extend(chunk)
@@ -1183,6 +1200,8 @@ class Endpoint(HTTPServer):
                             raise Problem(409, "stale_dataset", "dataset changed; refresh SHACL validation")
                         if code == 4 and verification:
                             raise Problem(409, "stale_dataset", "dataset changed; select the current verification version")
+                        if code == 4 and graph_info:
+                            raise Problem(409, "stale_dataset", "dataset changed; select the current graph info version")
                         if code == 4 and body is None:
                             raise Problem(409, "stale_dataset", "dataset changed; restart exploration")
                         errors.seek(0)
@@ -1197,6 +1216,8 @@ class Endpoint(HTTPServer):
                                     b"triplebit: verification address-space limit is below current process mappings"):
                                 raise Problem(422, "memory_budget", "dataset verification exceeded its process memory boundary")
                             raise Problem(500, "verification_failed", "dataset verification did not complete")
+                        if code == 1 and graph_info and error == b"triplebit: dataset info timed out":
+                            raise Problem(504, "timeout", "graph info exceeded its time budget")
                         if code == 1 and validation:
                             if error == b"triplebit: SHACL data or shapes graph does not exist":
                                 raise Problem(404, "graph_not_found", "SHACL data or shapes graph does not exist")
@@ -1537,7 +1558,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1562,7 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2115,6 +2136,53 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def graph_info_get(self, parsed):
+        started, status, admitted, inspecting = time.monotonic(), 500, False, False
+        try:
+            self.check_origin()
+            if not self.server.dataset or self.server.auth_policy is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            if self.role != "operator":
+                raise Problem(403, "forbidden", "an operator credential is required")
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get_all("Transfer-Encoding") or self.headers.get_all("Expect")):
+                self.close_connection = True
+                raise Problem(400, "graph_info_parameters", "expected a bodyless graph info GET")
+            args, graph, version = graph_info_args(parsed.query)
+            identifiers = self.headers.get_all("X-TripleBit-Query-ID") or []
+            if len(identifiers) > 1:
+                raise Problem(400, "query_id", "expected a single query identifier")
+            query_id = identifiers[0] if identifiers else uuid4().hex
+            if not QUERY_ID.fullmatch(query_id):
+                raise Problem(400, "query_id", "expected a valid query identifier")
+            inspecting = self.server._verification_lock.acquire(blocking=False)
+            if not inspecting:
+                raise Problem(503, "busy", "another integrity or graph info inspection is active")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            args.extend(("--graph-memory-mib", str(self.server.memory_mib),
+                         "--timeout-ms", str(self.server.timeout_ms)))
+            output = self.server._managed_read("dataset-info", args, started, query_id=query_id)
+            try:
+                result = parse_graph_info(output, graph, version)
+            except (ValueError, TypeError, KeyError, RecursionError):
+                raise Problem(500, "engine_error", "invalid graph info receipt") from None
+            body = json.dumps(result, separators=(",", ":")).encode("utf-8")
+            status = 200
+            self.reply(status, "application/json", len(body), no_store=True)
+            self.wfile.write(body)
+        except Problem as err:
+            status = err.status
+            self.problem(err, no_store=True)
+        finally:
+            if admitted:
+                self.server.admission.release()
+            if inspecting:
+                self.server._verification_lock.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def verification_get(self, parsed):
         started, status, admitted, verifying = time.monotonic(), 500, False, False
         try:
@@ -2212,6 +2280,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
+            return
+        if parsed.path == GRAPH_INFO_ROUTE:
+            self.graph_info_get(parsed)
             return
         if parsed.path == VERIFY_ROUTE:
             self.verification_get(parsed)

@@ -968,6 +968,37 @@ SDK uses `operator.graph_health("urn:catalog", version=reviewed_version)`
 and returns an immutable `GraphReadiness` result; authorization and stale
 version errors are not interpreted as not-ready graph data.
 
+## Operator selected-graph counts
+
+An authenticated managed service exposes a bodyless
+`GET /v1/maintenance/info?graph=urn%3Aorders&version=123-456` to the
+operator role. Use `graph=DEFAULT` for the default graph. Both the raw
+graph IRI and exact reviewed catalog version are required; the service
+never substitutes a newer token or counts the whole catalog on omission.
+
+The HTTP 200 JSON response has `scope: "single_graph"`, the exact
+`version`, `graph` (null for DEFAULT), and unsigned 64-bit
+`triples` and `wal_segments` counts. It replays only the selected graph's
+committed WAL under the configured per-graph workspace and request
+deadline. This is not a whole-dataset integrity verification or a
+process-wide RSS limit. Missing graphs return 404; stale catalog
+versions return 409 before graph loading. A workspace refusal, deadline
+expiration or corrupt component is an error, never a partial count.
+
+This read shares the service's single full-inspection slot with
+verification and ordinary read admission. Supply an optional
+`X-TripleBit-Query-ID` to observe and cancel the request with the existing
+operator query controls. Responses are bounded to 8 KiB and marked
+no-store. Native file paths and diagnostics are not returned. Anonymous,
+graph-scoped and fixed-catalog services cannot use this route. No data,
+statistics or configuration are changed.
+
+```python
+info = operator.graph_info("urn:orders", version=reviewed_version,
+                           query_id="count-orders-1")
+print(info.triples, info.wal_segments)
+```
+
 ## Operator SHACL validation
 
 For an authenticated managed dataset, an operator may perform read-only

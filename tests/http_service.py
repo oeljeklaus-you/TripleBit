@@ -3261,6 +3261,127 @@ def managed_graph_health_http(binary, directory):
     print("Operator selected-graph health is versioned, independent, bounded and read-only")
 
 
+def managed_graph_info_http(binary, directory):
+    from triplebit_http import Client, GraphInfo, ServiceError
+    from triplebit_http.auth import AuthPolicy
+    from triplebit_http.server import Endpoint
+
+    base = directory / "graph-info-http"
+    subprocess.run([binary, "dataset-create", base], check=True)
+    stale = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    iri = "https://example.test/info%2F+&name#北京"
+    subprocess.run([binary, "dataset-update", base, "-"], input=f"CREATE GRAPH <{iri}>; CREATE GRAPH <urn:empty>".encode(), check=True)
+    subprocess.run([binary, "dataset-update", base, "-"], input=(
+        f"INSERT DATA {{ GRAPH <{iri}> {{ <urn:a> <urn:p> <urn:o> . <urn:b> <urn:p> <urn:o> }} }}").encode(), check=True)
+    named_wal, = base.glob("delta-*.txn")
+    subprocess.run([binary, "dataset-update", base, "-"], input=(
+        f"DELETE DATA {{ GRAPH <{iri}> {{ <urn:b> <urn:p> <urn:o> }} }}; "
+        f"INSERT DATA {{ GRAPH <{iri}> {{ <urn:c> <urn:p> <urn:o> }} }}").encode(), check=True)
+    subprocess.run([binary, "dataset-update", base, "-"], input=b"INSERT DATA { <urn:def> <urn:p> <urn:o> }", check=True)
+    version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
+    before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
+    tokens = {role: secrets.token_urlsafe(32) for role in ("operator", "read", "write", "receipt_monitor", "scoped")}
+    config = directory / "graph-info-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": role, "principal_id": role, "sha256": hashlib.sha256(tokens[role].encode()).hexdigest()}
+        for role in ("operator", "read", "write", "receipt_monitor")]}))
+    config.chmod(0o600)
+    opts = dict(dataset=True, auth_policy=AuthPolicy.load(config))
+    route = "/v1/maintenance/info"
+    def path(graph, pin=version):
+        return route + "?" + urlencode({"graph": graph, "version": pin})
+
+    def request(url, target=None, role="operator", method="GET", body=None, ident=None, allow_busy=False):
+        def call():
+            c = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=12)
+            try:
+                headers = {} if role is None else {"Authorization": "Bearer " + tokens[role]}
+                if ident is not None:
+                    headers["X-TripleBit-Query-ID"] = ident
+                c.request(method, target if target is not None else path(iri), body, headers)
+                r = c.getresponse()
+                response = r.status, r.getheader("Cache-Control"), json.loads(r.read())
+                if not allow_busy and response[0] == 503 and response[2].get("code") == "busy":
+                    raise ServiceError(503, "busy", "graph info admission busy")
+                return response
+            finally:
+                c.close()
+        return with_busy_retry(call)[0]
+
+    def info(client, graph=iri, pin=version, **kw):
+        return with_busy_retry(lambda: client.graph_info(graph, version=pin, **kw))[0]
+
+    expected = {"scope": "single_graph", "version": version, "graph": iri, "triples": 2, "wal_segments": 2}
+    with serving(binary, base, False, dataset=True) as url:
+        assert request(url, role=None)[0] == 404
+    with serving(binary, base, False, **opts) as url:
+        assert request(url, role=None)[0] == 401
+        for role in ("read", "write", "receipt_monitor"):
+            assert request(url, role=role)[0] == 403
+        assert request(url, method="POST")[0] == 404
+        assert request(url, body=b"x")[0] == 400
+        assert request(url, ident="bad/id")[0] == 400
+        for query in ("", "graph=DEFAULT", "version="+version, "graph=DEFAULT&version=bad",
+                      "graph=DEFAULT&graph=DEFAULT&version="+version, "graph=urn%3Abad%ZZ&version="+version):
+            assert request(url, route+"?"+query)[0] == 400, query
+        assert request(url) == (200, "no-store", expected)
+        assert request(url, path("DEFAULT")) == (200, "no-store", {**expected, "graph": None, "triples": 1, "wal_segments": 1})
+        assert request(url, path("urn:empty")) == (200, "no-store", {**expected, "graph": "urn:empty", "triples": 0, "wal_segments": 0})
+        assert request(url, path("urn:missing"))[2]["code"] == "graph_not_found"
+        assert request(url, path(iri, stale))[2]["code"] == "stale_dataset"
+        client = Client(url, token=tokens["operator"])
+        assert info(client) == GraphInfo(iri, version, 2, 2)
+        assert info(client, "DEFAULT") == GraphInfo(None, version, 1, 1)
+        assert info(client, "urn:empty") == GraphInfo("urn:empty", version, 0, 0)
+        expect_error(lambda: Client(url, token=tokens["read"]).graph_info(iri, version=version), 403, "forbidden")
+        for malformed in ({**expected, "triples": True}, {**expected, "wal_segments": -1},
+                          {**expected, "version": stale}, {**expected, "graph": None},
+                          {**expected, "triples": 2**64}, {**expected, "extra": 1}):
+            with patch.object(client, "_request", return_value=("application/json", json.dumps(malformed))):
+                expect_error(lambda: client.graph_info(iri, version=version), 200, "response_format")
+        with patch.object(client, "_request", return_value=("application/json", json.dumps(expected)[:-1]+',"triples":2}')):
+            expect_error(lambda: client.graph_info(iri, version=version), 200, "response_format")
+        raw = named_wal.read_bytes()
+        named_wal.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        try:
+            status, cache, problem = request(url)
+            assert (status, cache, problem["code"]) == (500, "no-store", "engine_error")
+            assert str(base) not in json.dumps(problem)
+            assert info(client, "DEFAULT") == GraphInfo(None, version, 1, 1)
+            assert request(url, path(iri, stale))[0] == 409
+        finally:
+            named_wal.write_bytes(raw)
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with ThreadPoolExecutor(max_workers=1) as work:
+                pending = work.submit(info, client, query_id="graph-info-active")
+                deadline = time.monotonic() + 5
+                while not any(q.id == "graph-info-active" and q.state == "running" for q in client.list_queries()):
+                    assert time.monotonic() < deadline
+                    time.sleep(0.01)
+                busy = request(url, path("DEFAULT"), allow_busy=True)
+                assert (busy[0], busy[2]["code"]) == (503, "busy")
+                client.cancel("graph-info-active")
+                expect_error(lambda: pending.result(timeout=5), 409, "query_cancelled")
+        assert info(client) == GraphInfo(iri, version, 2, 2)
+    with serving(binary, base, False, timeout_ms=150, **opts) as url:
+        with (base / "READERS").open("rb") as pin:
+            fcntl.flock(pin, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            status, cache, error = request(url)
+            assert (status, cache, error["code"]) == (504, "no-store", "timeout")
+    scoped = directory / "graph-info-scoped.json"
+    scoped.write_text(json.dumps({"version": 3, "tokens": [{
+        "role": "read", "principal_id": "scoped", "graph_iri": iri,
+        "sha256": hashlib.sha256(tokens["scoped"].encode()).hexdigest()}]}))
+    scoped.chmod(0o600)
+    with serving(binary, base, False, dataset=True, auth_policy=AuthPolicy.load(scoped)) as url:
+        assert request(url, role="scoped")[0] == 403
+    with serving(binary, base, False, **opts, dataset_disk_reads=True, fixed_catalog_version=version) as url:
+        assert request(url)[0] == 404
+    assert {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()} == before
+    print("Operator graph info counts post-WAL data with exact scope, version, bounded admission and no writes")
+
+
 def managed_shacl_http(binary, directory):
     from triplebit_http import Client, ShaclReport, ShaclViolation
     from triplebit_http.auth import AuthPolicy
@@ -8406,6 +8527,7 @@ if __name__ == "__main__":
         managed_checkpoint_plan_http(args.binary.resolve(), Path(temp))
         managed_wal_inventory_http(args.binary.resolve(), Path(temp))
         managed_graph_health_http(args.binary.resolve(), Path(temp))
+        managed_graph_info_http(args.binary.resolve(), Path(temp))
         managed_verification_http(args.binary.resolve(), Path(temp))
         managed_shacl_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
