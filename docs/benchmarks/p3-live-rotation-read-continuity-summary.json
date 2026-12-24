@@ -1,0 +1,78 @@
+{
+  "scope": "synthetic 1M-quad live readers through one planned writer drain and rotation",
+  "quads": 1000016,
+  "prefill_confirmed": 3072,
+  "active_limit": 4096,
+  "configured_warning": 640,
+  "archived": 3456,
+  "confirmed_total": 3827,
+  "final_active": 371,
+  "initial_rdf_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+  "frozen_rdf_sha256": "8a0fdabd0c41140b92dee539cf7d1be0803faa3d051806e41fef17e3497dcf6f",
+  "final_rdf_sha256": "b8f6dd33330e75dfe1aabdd60f37a1559055f32fa88bd4c3742cc411894b962b",
+  "phases_ns": {
+    "pause_begin_ns": 60431648459621,
+    "warning_observed_ns": 60431655310394,
+    "resume_request_ns": 60471678833827,
+    "first_confirmed_ns": 60471689865082
+  },
+  "timings": {
+    "evidence_s": 7.436022693,
+    "backup_s": 7.339838691,
+    "verify_backup_s": 4.185219346,
+    "stage_s": 4.112933809,
+    "verify_candidate_s": 4.124394387,
+    "rotation_s": 4.850289631
+  },
+  "pause_to_first_confirmed_s": 40.041405461,
+  "warning_to_first_confirmed_s": 40.034554688,
+  "paused_reads_exact_epoch": 639,
+  "read_stats": {
+    "pre": {
+      "offered": 308,
+      "statuses": {
+        "ok": 308
+      },
+      "confirmed_samples": 308,
+      "due_latency_ms": {
+        "p50": 6.427,
+        "p95": 13.748,
+        "p99": 19.614
+      }
+    },
+    "pause": {
+      "offered": 640,
+      "statuses": {
+        "ok": 639,
+        "missed": 1
+      },
+      "confirmed_samples": 639,
+      "due_latency_ms": {
+        "p50": 5.759,
+        "p95": 35.853,
+        "p99": 97.447
+      }
+    },
+    "post": {
+      "offered": 308,
+      "statuses": {
+        "ok": 308
+      },
+      "confirmed_samples": 308,
+      "due_latency_ms": {
+        "p50": 9.283,
+        "p95": 56.317,
+        "p99": 127.553
+      }
+    }
+  },
+  "all_receipts_reopened": 3827,
+  "native_sha256": "a9171caead995ddb460801a7a59808b4d1bf002453c8b913fc8fa37ba4853c73",
+  "raw_sha256": "b408a751109f2e46c41d0f9c10fd8af09251c658e39691581b8b2f8854602ced",
+  "source_commit": "536ea9a90566bbb6b35a94515c07684a6f4eadb9",
+  "write_statuses": {
+    "ok": 755,
+    "missed": 15
+  },
+  "maintenance_compacted": 59
+}
