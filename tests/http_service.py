@@ -6999,8 +6999,9 @@ def recorded_receipt_capacity_metrics(binary, root):
     command=[sys.executable,"-m","triplebit_http.server",str(db),"--binary",str(binary),
              "--dataset","--allow-update","--dataset-coordinate-writes","--dataset-write-receipts",
              "--auth-config",str(config),"--recorded-receipt-warning-slots","0"]
-    invalid=subprocess.run(command,capture_output=True,timeout=10)
-    assert invalid.returncode==2 and b"receipt-warning-slots" in invalid.stderr
+    invalid=subprocess.run(command,capture_output=True,timeout=10,
+                           env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert invalid.returncode==2 and b"receipt-warning-slots" in invalid.stderr, invalid.stderr
     print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics, advisory warning")
 
 
