@@ -36,12 +36,12 @@ std::string epoch_value(unsigned n,bool reuse=false){
     return n%4==2?"<urn:v:0>":"<urn:v:1>";
 }
 std::string edit(unsigned i,unsigned n,bool reuse=false){return "<urn:e:"+std::to_string(i)+"> <urn:pred> "+epoch_value(n,reuse)+" .\n";}
-std::string batch_text(unsigned n,bool reuse=false){std::string text;for(unsigned i=0;i<batch;++i)text+=edit(i,n,reuse);return text;}
-void setup(const fs::path& root,unsigned points){
+std::string batch_text(unsigned n,bool reuse=false,unsigned group=0){std::string text;for(unsigned i=0;i<batch;++i)text+=edit(i+group*batch,n,reuse);return text;}
+void setup(const fs::path& root,unsigned points,unsigned groups=1){
     check(!fs::exists(root),"seed must not exist");
     auto nt=root;nt+=".nt";
     check(!fs::exists(nt),"seed input must not exist");
-    { std::ofstream out(nt);check(bool(out),"seed input open");for(unsigned i=0;i<points;++i)out<<point(i);out<<batch_text(0);check(bool(out),"seed input write");}
+    { std::ofstream out(nt);check(bool(out),"seed input open");for(unsigned i=0;i<points;++i)out<<point(i);for(unsigned g=0;g<groups;++g)out<<batch_text(0,false,g);check(bool(out),"seed input write");}
     { std::ifstream in(nt);auto store=Store::build(in);DatasetStore::create(root,Dataset(std::move(store))); }
     fs::remove(nt);
     DatasetStore::checkpoint(root,workspace);
@@ -79,12 +79,13 @@ struct Hooks{
     explicit Hooks(Sample& s){active=&s;managed_write_probe=phase;recovery_test_hook=recovery;}
     ~Hooks(){recovery_test_hook=nullptr;managed_write_probe=nullptr;active=nullptr;}
 };
-void run(const fs::path& source,const fs::path& root,unsigned points,unsigned writes,unsigned interval,bool reuse=false){
+void run(const fs::path& source,const fs::path& root,unsigned points,unsigned writes,unsigned interval,bool reuse=false,unsigned groups=1){
     check(!fs::exists(root),"fresh target required");fs::copy(source,root,fs::copy_options::recursive);
     std::vector<DatasetStore::RecordedWrite> receipts;
     for(unsigned i=0;i<writes;++i){
         const auto version=DatasetStore::committed_version(root);
-        std::istringstream input("DELETE DATA { "+batch_text(i,reuse)+" }; INSERT DATA { "+batch_text(i+1,reuse)+" }");
+        const auto group=i%groups, epoch=i/groups;
+        std::istringstream input("DELETE DATA { "+batch_text(epoch,reuse,group)+" }; INSERT DATA { "+batch_text(epoch+1,reuse,group)+" }");
         Sample s;DatasetStore::RecordedWrite result;
         {
             Hooks h(s);s.start=Clock::now();
@@ -121,7 +122,8 @@ void run(const fs::path& source,const fs::path& root,unsigned points,unsigned wr
         check(r&&r->digest==receipts[i].digest&&r->previous_version==receipts[i].previous_version&&r->committed_version==receipts[i].committed_version&&r->changes.deleted==batch&&r->changes.inserted==batch,"exact receipt mismatch");
     }
     auto data=DatasetStore::open_disk(root,workspace);
-    std::vector<bool> seen(points,false),edits(batch,false);
+    const auto pool=groups*batch;
+    std::vector<bool> seen(points,false),edits(pool,false);
     unsigned count=0;
     std::istringstream q("SELECT ?s ?p ?o { ?s ?p ?o }");
     data.select(parse_query(q),[&](const Store::Row& r){
@@ -135,15 +137,15 @@ void run(const fs::path& source,const fs::path& root,unsigned points,unsigned wr
         auto& bits=static_row?seen:edits;
         check(n<bits.size()&&!bits[n],"unexpected/duplicate subject");bits[n]=true;
         check(r[0]==(static_row?"<urn:p:":"<urn:e:")+std::to_string(n)+">","noncanonical subject");
-        check(r[2]==(static_row?"<urn:v:"+std::to_string(n)+">":epoch_value(writes,reuse)),"wrong RDF value");
+        check(r[2]==(static_row?"<urn:v:"+std::to_string(n)+">":epoch_value(writes/groups+((n/batch)<writes%groups?1:0),reuse)),"wrong RDF value");
     });
-    check(count==points+batch&&std::all_of(seen.begin(),seen.end(),[](bool x){return x;})&&std::all_of(edits.begin(),edits.end(),[](bool x){return x;}),"exact final RDF");
+    check(count==points+pool&&std::all_of(seen.begin(),seen.end(),[](bool x){return x;})&&std::all_of(edits.begin(),edits.end(),[](bool x){return x;}),"exact final RDF");
     std::cerr<<"verified "<<writes<<" receipts, "<<count<<" RDF triples\n";
 }
 int main(int argc,char** argv)try {
-    check(argc>=2,"setup SEED POINTS | run|run-reuse SEED COPY POINTS WRITES CHECKPOINT_INTERVAL");
+    check(argc>=2,"setup|setup-rotating SEED POINTS | run|run-reuse|run-rotating|run-rotating-reuse SEED COPY POINTS WRITES CHECKPOINT_INTERVAL");
     const std::string mode(argv[1]);
-    if(mode=="setup"){check(argc==4,"setup args");const auto n=std::stoul(argv[3]);check(n>=1024&&n<=1000000,"points bound");setup(argv[2],n);}
-    else if(mode=="run"||mode=="run-reuse"){check(argc==7,"run args");const auto n=std::stoul(argv[4]),w=std::stoul(argv[5]),i=std::stoul(argv[6]);check(n>=1024&&n<=1000000&&w>=1&&w<=512&&i>=1&&i<=64,"bounds");run(argv[2],argv[3],n,w,i,mode=="run-reuse");}
+    if(mode=="setup"||mode=="setup-rotating"){check(argc==4,"setup args");const auto n=std::stoul(argv[3]);check(n>=1024&&n<=1000000,"points bound");setup(argv[2],n,mode=="setup-rotating"?4:1);}
+    else if(mode=="run"||mode=="run-reuse"||mode=="run-rotating"||mode=="run-rotating-reuse"){check(argc==7,"run args");const auto n=std::stoul(argv[4]),w=std::stoul(argv[5]),i=std::stoul(argv[6]);check(n>=1024&&n<=1000000&&w>=1&&w<=512&&i>=1&&i<=64,"bounds");run(argv[2],argv[3],n,w,i,mode.ends_with("reuse"),mode.starts_with("run-rotating")?4:1);}
     else check(false,"unknown mode");
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
