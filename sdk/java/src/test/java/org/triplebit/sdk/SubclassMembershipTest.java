@@ -22,7 +22,8 @@ class SubclassMembershipTest {
                 calls.incrementAndGet();
                 assertTrue(List.of("/v1/maintenance/subclass-membership?data=urn%3Ad&schema=urn%3As&version=1-2",
                     "/v1/maintenance/domain-range-membership?data=urn%3Ad&schema=urn%3As&version=1-2",
-                    "/v1/maintenance/subproperty-membership?data=urn%3Ad&schema=urn%3As&version=1-2").contains(x.getRequestURI().toString()));
+                    "/v1/maintenance/subproperty-membership?data=urn%3Ad&schema=urn%3As&version=1-2",
+                    "/v1/maintenance/equivalent-class-membership?data=urn%3Ad&schema=urn%3As&version=1-2").contains(x.getRequestURI().toString()));
                 assertEquals("Bearer "+token,x.getRequestHeaders().getFirst("Authorization"));
                 assertEquals("membership-A",x.getRequestHeaders().getFirst("X-TripleBit-Query-ID"));
                 x.getResponseHeaders().set("Content-Type","application/json");
@@ -57,6 +58,14 @@ class SubclassMembershipTest {
             assertEquals("subproperty_domain_range_subclass",inherited.profile());
             assertEquals(actual.pairs(),inherited.pairs());
             assertThrows(UnsupportedOperationException.class,()->inherited.pairs().clear());
+            assertEquals("response_format",assertThrows(ServiceException.class,()->c.equivalentClassMembership("urn:d","urn:s","1-2","membership-A")).code());
+            body.set(broader.replace("domain_range_subclass","equivalent_class_subclass"));
+            var equivalent=c.equivalentClassMembership("urn:d","urn:s","1-2","membership-A");
+            assertEquals("equivalent_class_subclass",equivalent.profile());
+            assertEquals(actual.pairs(),equivalent.pairs());
+            assertThrows(UnsupportedOperationException.class,()->equivalent.pairs().clear());
+            assertEquals("response_format",assertThrows(ServiceException.class,()->c.subpropertyMembership("urn:d","urn:s","1-2","membership-A")).code());
+            assertThrows(IllegalArgumentException.class,()->c.equivalentClassMembership("urn:d","urn:d","1-2","membership-A"));
             assertEquals("response_format",assertThrows(ServiceException.class,()->c.domainRangeMembership("urn:d","urn:s","1-2","membership-A")).code());
             assertEquals("response_format",assertThrows(ServiceException.class,()->c.subclassMembership("urn:d","urn:s","1-2","membership-A")).code());
             body.set(good);

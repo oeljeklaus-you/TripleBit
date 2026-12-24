@@ -19,7 +19,7 @@ def exercise_membership(binary, run_fixture):
         stale=json.loads(cli("dataset-list",db,"--json"))["version"]
         cli("dataset-update",db,"-",data=b"""CREATE GRAPH <urn:data>; CREATE GRAPH <urn:schema>;
             INSERT DATA { GRAPH <urn:data> { <urn:x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Leaf>; <urn:p> <urn:y> . <urn:z> <urn:q> <urn:z2> }
-            GRAPH <urn:schema> { <urn:Leaf> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Root> . <urn:p> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:Leaf>; <http://www.w3.org/2000/01/rdf-schema#range> <urn:Root> . <urn:q> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:p> } }""")
+            GRAPH <urn:schema> { <urn:Leaf> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:Root> . <urn:p> <http://www.w3.org/2000/01/rdf-schema#domain> <urn:Leaf>; <http://www.w3.org/2000/01/rdf-schema#range> <urn:Root> . <urn:q> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:p> . <urn:Alias> <http://www.w3.org/2002/07/owl#equivalentClass> <urn:Leaf> . <urn:Root> <http://www.w3.org/2002/07/owl#equivalentClass> <urn:Top> } }""")
         pin=json.loads(cli("dataset-list",db,"--json"))["version"]
         tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write")}
         cfg=root/"auth.json"

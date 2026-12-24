@@ -27,6 +27,13 @@ class InstalledSubclassMembership {
         expected.add(new SubclassMembership.Pair("<urn:z>","<urn:Root>"));
         expected.add(new SubclassMembership.Pair("<urn:z2>","<urn:Root>"));
         check(inherited.version().equals(version)&&inherited.profile().equals("subproperty_domain_range_subclass")&&inherited.pairs().equals(expected));
+        var equivalent=c.equivalentClassMembership("urn:data","urn:schema",version,"java-equivalent");
+        check(equivalent.version().equals(version)&&equivalent.profile().equals("equivalent_class_subclass")&&
+                equivalent.pairs().equals(List.of(new SubclassMembership.Pair("<urn:x>","<urn:Alias>"),
+                    new SubclassMembership.Pair("<urn:x>","<urn:Leaf>"),new SubclassMembership.Pair("<urn:x>","<urn:Root>"),
+                    new SubclassMembership.Pair("<urn:x>","<urn:Top>"))));
+        failure(()->c.equivalentClassMembership("urn:data","urn:schema",stale),409,"stale_dataset");
+        failure(()->c.equivalentClassMembership("urn:data","urn:absent",version),404,"graph_not_found");
         failure(()->c.subpropertyMembership("urn:data","urn:schema",stale),409,"stale_dataset");
         failure(()->c.subpropertyMembership("urn:data","urn:absent",version),404,"graph_not_found");
         failure(()->c.domainRangeMembership("urn:data","urn:schema",stale),409,"stale_dataset");
@@ -36,6 +43,7 @@ class InstalledSubclassMembership {
             var other=TripleBitClient.withToken(uri,System.getenv("TB_SYNTHETIC_"+role));
             failure(()->other.subclassMembership("urn:data","urn:schema",version),403,"forbidden");
             failure(()->other.subpropertyMembership("urn:data","urn:schema",version),403,"forbidden");
+            failure(()->other.equivalentClassMembership("urn:data","urn:schema",version),403,"forbidden");
             failure(()->other.domainRangeMembership("urn:data","urn:schema",version),403,"forbidden");
         }
         System.out.println("Installed Java subclass membership: real pinned data and authorization");

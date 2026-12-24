@@ -15,6 +15,13 @@ const inherited=await c.subpropertyMembership({...options,queryId:'node-subprope
 assert.deepEqual(inherited,{...options,profile:'subproperty_domain_range_subclass',pairs:[...domain.pairs,
   {entity:'<urn:z>',classIri:'<urn:Leaf>'},{entity:'<urn:z>',classIri:'<urn:Root>'},{entity:'<urn:z2>',classIri:'<urn:Root>'}]});
 assert(Object.isFrozen(inherited)&&Object.isFrozen(inherited.pairs)&&Object.isFrozen(inherited.pairs[0]));
+const equivalent=await c.equivalentClassMembership({...options,queryId:'node-equivalent'});
+assert.deepEqual(equivalent,{...options,profile:'equivalent_class_subclass',pairs:['Alias','Leaf','Root','Top'].map(cls=>({entity:'<urn:x>',classIri:'<urn:'+cls+'>'}))});
+assert(Object.isFrozen(equivalent)&&Object.isFrozen(equivalent.pairs)&&Object.isFrozen(equivalent.pairs[0]));
+await assert.rejects(c.equivalentClassMembership({...options,version:stale}),code('stale_dataset',409));
+await assert.rejects(c.equivalentClassMembership({...options,schemaGraph:'urn:absent'}),code('graph_not_found',404));
+for(const role of ['READ','WRITE']) await assert.rejects(new TripleBitOperator({port:Number(port),token:process.env['TB_SYNTHETIC_'+role]}).equivalentClassMembership(options),code('forbidden',403));
+
 await assert.rejects(c.subpropertyMembership({...options,version:stale}),code('stale_dataset',409));
 await assert.rejects(c.subpropertyMembership({...options,schemaGraph:'urn:absent'}),code('graph_not_found',404));
 for(const role of ['READ','WRITE']) await assert.rejects(new TripleBitOperator({port:Number(port),token:process.env['TB_SYNTHETIC_'+role]}).subpropertyMembership(options),code('forbidden',403));
@@ -26,7 +33,7 @@ for(const role of ['READ','WRITE']) await assert.rejects(new TripleBitOperator({
 const good='{"version":"1-2","data_graph":"<urn:data>","schema_graph":"<urn:schema>","pairs":[{"entity":"<urn:x>","class":"<urn:A>"}]}';
 let body=good,status=200,calls=0;
 const fixture=createServer((req,res)=>{
- calls++;assert(['/v1/maintenance/subclass-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/domain-range-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/subproperty-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2'].includes(req.url));
+ calls++;assert(['/v1/maintenance/subclass-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/domain-range-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/subproperty-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2','/v1/maintenance/equivalent-class-membership?data=urn%3Adata&schema=urn%3Aschema&version=1-2'].includes(req.url));
  assert.equal(req.headers.authorization,'Bearer '+token);assert.equal(req.headers['x-triplebit-query-id'],'fixture-A');
  res.writeHead(status,{'Content-Type':'application/json','X-TripleBit-API-Version':'1',Location:'/redirect'});res.end(body);
 });
@@ -46,6 +53,12 @@ try {
  await assert.rejects(f.subpropertyMembership(p),code('response_format',200));
  body=broader.replace('domain_range_subclass','subproperty_domain_range_subclass');
  assert.equal((await f.subpropertyMembership(p)).profile,'subproperty_domain_range_subclass');
+ await assert.rejects(f.equivalentClassMembership(p),code('response_format',200));
+ body=broader.replace('domain_range_subclass','equivalent_class_subclass');
+ assert.equal((await f.equivalentClassMembership(p)).profile,'equivalent_class_subclass');
+ await assert.rejects(f.subpropertyMembership(p),code('response_format',200));
+ await assert.rejects(f.equivalentClassMembership({...p,version:'bad'}),TypeError);
+
  await assert.rejects(f.domainRangeMembership(p),code('response_format',200));
  await assert.rejects(get(),code('response_format',200));
  body=good;await assert.rejects(f.subpropertyMembership(p),code('response_format',200));

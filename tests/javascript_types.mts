@@ -356,3 +356,10 @@ const archivedReceipts: bigint = segmentStatus.archivedReceipts;
 void archivedReceipts;
 // @ts-expect-error Ordinary readers do not expose the operator status.
 await db.receiptSegmentStatus({version:'1-2'});
+
+import type {EquivalentClassMembership} from '../sdk/javascript/client.mjs';
+const equivalent: EquivalentClassMembership = await operator.equivalentClassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+const equivalentProfile: 'equivalent_class_subclass' = equivalent.profile;
+void equivalentProfile;
+// @ts-expect-error The ordinary reader has no equivalent-class operator method.
+await db.equivalentClassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});

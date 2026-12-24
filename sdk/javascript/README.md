@@ -618,3 +618,6 @@ Use `operator.subpropertyMembership({dataGraph:'urn:orders', schemaGraph:'urn:cl
 for the explicit subproperty-inherited domain/range and subclass closure.
 The immutable typed result has profile `subproperty_domain_range_subclass`;
 it does not enable general RDFS/OWL inference or materialization.
+
+
+Use `operator.equivalentClassMembership({dataGraph:"urn:orders", schemaGraph:"urn:classes", version:page.version})` for the separate frozen `EquivalentClassMembership` receipt (`equivalent_class_subclass`). Explicit named-IRI types, equivalentClass and subClassOf only; no general OWL inference or stored changes.

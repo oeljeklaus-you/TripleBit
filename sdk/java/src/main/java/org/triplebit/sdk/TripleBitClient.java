@@ -701,6 +701,17 @@ public final class TripleBitClient {
         return new SubpropertyMembership(result.version(),result.dataGraph(),result.schemaGraph(),result.pairs());
     }
 
+    public EquivalentClassMembership equivalentClassMembership(String data,String schema,String version)
+            throws IOException, InterruptedException {
+        return equivalentClassMembership(data,schema,version,null);
+    }
+
+    public EquivalentClassMembership equivalentClassMembership(String data,String schema,String version,String queryId)
+            throws IOException, InterruptedException {
+        var result=membership(data,schema,version,queryId,"equivalent-class-membership","equivalent_class_subclass");
+        return new EquivalentClassMembership(result.version(),result.dataGraph(),result.schemaGraph(),result.pairs());
+    }
+
     private SubclassMembership membership(String data,String schema,String version,String queryId,String operation,String profile)
             throws IOException, InterruptedException {
         if (token == null) throw new IllegalArgumentException("Subclass membership requires an operator credential");
@@ -983,7 +994,7 @@ public final class TripleBitClient {
         if (path == null) return false;
         return switch (path) {
             case "/v1/ready", "/v1/sparql", "/v1/recorded-sparql", "/v1/data", "/v1/export-graph", "/v1/explain", "/v1/graphs", "/v1/neighborhood",
-                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership" -> true;
+                    "/v1/write-receipts", "/v1/queries", "/v1/maintenance/checkpoint", "/v1/maintenance/wal", "/v1/maintenance/health", "/v1/maintenance/validate", "/v1/maintenance/verify", "/v1/maintenance/receipt-preflight", "/v1/maintenance/receipt-segment-status", "/v1/maintenance/active-receipts", "/v1/maintenance/info", "/v1/maintenance/subclass-membership", "/v1/maintenance/domain-range-membership", "/v1/maintenance/subproperty-membership", "/v1/maintenance/equivalent-class-membership" -> true;
             default -> (path.startsWith("/v1/" + RECEIPTS)
                     && WRITE_ID.matcher(path.substring(4 + RECEIPTS.length())).matches())
                     || (path.startsWith("/v1/queries/") && QUERY_ID.matcher(path.substring("/v1/queries/".length())).matches());

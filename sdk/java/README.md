@@ -582,3 +582,6 @@ The immutable `SubpropertyMembership` receipt has the distinct profile
 `subproperty_domain_range_subclass`. It adds transitive subproperty
 domain/range inheritance to subclass closure, without materialization or
 full RDFS/OWL entailment.
+
+
+`operator.equivalentClassMembership("urn:orders", "urn:classes", reviewedVersion)` returns an immutable `EquivalentClassMembership` with profile `equivalent_class_subclass`. Explicit named-IRI types, symmetric equivalentClass and directed subClassOf only; no general OWL inference or stored changes.

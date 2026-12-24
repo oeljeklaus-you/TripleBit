@@ -1183,6 +1183,10 @@ export class TripleBitOperator {
     return this.#membership(options,"subproperty-membership","subproperty_domain_range_subclass");
   }
 
+  async equivalentClassMembership(options) {
+    return this.#membership(options,"equivalent-class-membership","equivalent_class_subclass");
+  }
+
   async #membership(options,route,profile) {
     const requested=membershipParameters(options);
     const headers={'Accept':JSON_MEDIA,'Cache-Control':'no-cache',Authorization:'Bearer '+this.#token};
