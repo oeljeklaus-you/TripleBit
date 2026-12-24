@@ -6,7 +6,7 @@
 
 TripleBit 是单机 C++20 数据库。用 RDF 存关系、用 SPARQL 查询，也能探索路径和检索带来源、版本的证据。压缩存储、写前日志（WAL）和快照仍是权威数据。内存优先针对反复访问的图查询，不把 TripleBit 改成易失缓存或 KV 库，也不要求整库装进内存。
 
-**五分钟业务示例：** [供应链出运溯源](examples/supply-chain/README.md)，使用合成数据从延误集装箱追溯订单、工厂和发货凭证，验证错误写入整体回滚及备份恢复。示例基于当前源码，不代表已发布版本的新功能。
+**五分钟业务示例：** [供应链出运溯源](examples/supply-chain/README.md)，使用合成数据从延误集装箱追溯订单、工厂和发货凭证，验证错误写入整体回滚及备份恢复。完整示例基于当前源码；另提供已实测的 v0.13.0 Linux 免编译只读查询步骤。
 
 - **数据库核心：** 嵌入式 C++、CLI、RDF 命名图、已记录范围的 SPARQL Query/Update、WAL 恢复，以及经过校验的备份与恢复。可信本机 HTTP 工作台、Python/Java SDK、部分 SHACL 和持久化全文/向量/混合检索各有[已验收范围与限制](docs/capability-evidence.md)。
 - **v0.6.0 本机单图权限：** [下载](docs/http.md#graph-export-only-credentials)、[ASK／SELECT 查询](docs/http.md#graph-query-only-credentials)和[追加无空白节点的 N-Triples](docs/http.md#graph-append-only-credentials)分别使用独立凭据，均需主动开启。不支持共享服务或集群。

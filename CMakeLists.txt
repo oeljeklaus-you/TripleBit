@@ -152,6 +152,10 @@ if(BUILD_TESTING)
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"
                          "$<TARGET_FILE:triplebit>")
         set_tests_properties(supply_chain_demo PROPERTIES TIMEOUT 120)
+        add_test(NAME supply_chain_query_only
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"
+                         "$<TARGET_FILE:triplebit>" --query-only)
+        set_tests_properties(supply_chain_query_only PROPERTIES TIMEOUT 120)
         add_test(NAME disk_term_pages
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/disk_term_pages.py"
                          "$<TARGET_FILE:triplebit>")

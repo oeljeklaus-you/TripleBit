@@ -7,8 +7,7 @@ import subprocess
 import tempfile
 
 PREFIX = "PREFIX ex: <urn:demo:> PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
-SEED = PREFIX + """
-INSERT DATA {
+DATA_GRAPHS = """
   GRAPH ex:orders {
     ex:line1 ex:order ex:PO-1001 ; ex:factory ex:Factory-A ; ex:orderedQty 100 .
     ex:line2 ex:order ex:PO-1002 ; ex:factory ex:Factory-B ; ex:orderedQty 80 .
@@ -22,6 +21,8 @@ INSERT DATA {
     ex:Container-7 ex:status ex:Delayed .
     ex:Container-8 ex:status ex:Departed .
   }
+"""
+RULES_GRAPH = """
   GRAPH ex:rules {
     ex:batchShape sh:targetSubjectsOf ex:loadedQty ;
       sh:property ex:quantityRule, ex:sourceRule .
@@ -30,7 +31,6 @@ INSERT DATA {
     ex:sourceRule sh:path ex:source ; sh:minCount 1 ; sh:nodeKind sh:IRI ;
       sh:message "Shipment evidence is required"@en, "必须提供发货凭证"@zh .
   }
-}
 """
 DETAIL = PREFIX + """
 SELECT ?po ?factory ?batch ?qty ?source WHERE {
@@ -60,7 +60,7 @@ INSERT DATA { GRAPH ex:shipping { ex:Container-7 ex:status ex:Departed } }
 """
 
 
-def demonstrate(binary, folder):
+def demonstrate(binary, folder, query_only=False):
     db, backup, restored = (folder / name for name in ("demo-db", "demo-backup", "demo-restored"))
 
     def run(*args, data=None, code=0, output="stdout"):
@@ -81,9 +81,12 @@ def demonstrate(binary, folder):
         return json.loads(run("dataset-list", db, "--json"))["version"]
 
     run("dataset-create", db)
-    run("dataset-update", db, "-", data=SEED)
+    seed = PREFIX + "INSERT DATA {\n" + DATA_GRAPHS + ("" if query_only else RULES_GRAPH) + "}\n"
+    run("dataset-update", db, "-", data=seed)
+    seed_version = version()
     validation = ("dataset-validate", db, "<urn:demo:shipping>", "<urn:demo:rules>")
-    assert json.loads(run(*validation))["conforms"]
+    if not query_only:
+        assert json.loads(run(*validation))["conforms"]
     expected = [
         {"po": "urn:demo:PO-1001", "factory": "urn:demo:Factory-A", "batch": "urn:demo:batch1",
          "qty": "60", "source": "urn:demo:CI-001"},
@@ -97,6 +100,12 @@ def demonstrate(binary, folder):
     print("Delayed-container impact: 140 loaded pieces, 2 customer orders")
     for row in detail:
         print("  " + " | ".join(row[k].removeprefix("urn:demo:") for k in ("po", "factory", "batch", "qty", "source")))
+
+    if query_only:
+        assert version() == seed_version
+        run("dataset-verify", db)
+        print("Read-only trace verified: catalog version unchanged after seed")
+        return
 
     # The evidence deletion and unrelated order annotation are one atomic
     # guarded CLI transaction; neither may become visible after rejection.
@@ -135,11 +144,13 @@ def main():
     if not __debug__:
         raise RuntimeError("Run without Python -O so the exact validation checks remain active")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path, help="Path to a current source-built TripleBit binary")
+    parser.add_argument("binary", type=Path, help="Path to a TripleBit binary")
+    parser.add_argument("--query-only", action="store_true",
+                        help="Seed synthetic data and run only the read-only trace queries (v0.13.0 compatible)")
     args = parser.parse_args()
     binary = args.binary.resolve()
     with tempfile.TemporaryDirectory(prefix="triplebit-supply-chain-") as work:
-        demonstrate(binary, Path(work))
+        demonstrate(binary, Path(work), query_only=args.query_only)
 
 
 if __name__ == "__main__":

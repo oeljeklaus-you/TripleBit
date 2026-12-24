@@ -18,6 +18,32 @@ For a CMake build, pass its `triplebit` binary instead. The script constructs
 a fresh disposable dataset and automatically removes only its own temporary
 directory.
 
+## No compiler: published v0.13.0 query-only walkthrough
+
+If you have compatible Linux x86-64 (glibc 2.39 or later) and Python 3,
+try the pinned published CLI without building. From the repository root:
+
+```sh
+work=$(mktemp -d)
+archive=TripleBit-0.13.0-linux-x86_64.tar.gz
+curl -fL "https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/$archive" -o "$work/$archive"
+(cd "$work" && printf '%s  %s\n' 'cbc7023e883431e90c926d22ff35f2a31b850005882d5991cf5b975547aa20b1' "$archive" | sha256sum -c -)
+tar -xzf "$work/$archive" -C "$work"
+python3 examples/supply-chain/demo.py "$work/bin/triplebit" --query-only
+```
+
+The checksum matches the published v0.13.0
+[SHA256SUMS](https://github.com/oeljeklaus-you/TripleBit/releases/download/v0.13.0/SHA256SUMS).
+The verified archive manifest identifies source revision
+`81879f045b1be8be6e19e3afdcdc39c49adda829`. It was actually run with the
+same synthetic data: the trace gives 140 loaded pieces across two orders,
+the catalog is unchanged by the queries after seeding, and the dataset
+verifies. Only the disposable seed is written; this mode creates no
+SHACL rules, makes no business-state corrections and does not exercise
+the newer dual-language guard or backup demo. Source-built current main
+is required for the full demonstration. You can remove the downloaded
+temporary directory when finished.
+
 ## What it proves
 
 1. The two named graphs model customer order lines and actual shipment
@@ -65,5 +91,7 @@ from external systems or inferred.
 - 删除发货凭证时，SHACL 返回中英文提示，连同本次事务其他图修改整体回滚。
 - 正常修正柜状态后重新查询；独立备份、校验和恢复全部通过。
 
+标准 Linux x86-64 环境也可按上面的 v0.13.0 固定版本步骤下载并核验，无需编译。
+`--query-only` 模式仅写入合成初始图后执行只读关联查询，已用真实发布二进制验证 140 件、2 单及版本不变。
 命令如上，程序会创建并清理自己的临时目录。这里展示的是业务关联查询和
 数据完整性，不是性能测试、真实客户部署或对现有 ERP 的改动。

@@ -14,7 +14,8 @@ replace RDF with a key-value model, or require the whole graph to fit in RAM.
 **Try a concrete use case:** [shipment traceability in five minutes](examples/supply-chain/README.md)
 links delayed containers to affected order lines and their evidence, rejects
 invalid writes, and verifies a backup/restore with synthetic data. It runs
-against current source, not the older published release.
+against current source; the same example has a verified, no-compiler
+query-only walkthrough for the published v0.13.0 Linux CLI.
 
 - **Core database:** Embedded C++ and CLI, RDF named graphs, documented
   SPARQL Query/Update coverage, WAL recovery, and verified backup/restore.
