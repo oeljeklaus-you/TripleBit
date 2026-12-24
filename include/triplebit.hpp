@@ -483,6 +483,8 @@ struct ShaclResult {
     std::string inverse_predicate{};
     // Ordering rules identify the other RDF value in each failing pair.
     std::string comparison_value{};
+    // Explicit shape messages, as canonical RDF string/language literal terms.
+    std::vector<std::string> messages{};
 };
 
 using CardinalityViolation = ShaclResult;

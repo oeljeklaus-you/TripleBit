@@ -206,6 +206,11 @@ if (validation.results[0]?.count !== undefined) {
   const count: bigint = validation.results[0].count;
   void count;
 }
+const messages: readonly string[] | undefined = validation.results[0]?.messages;
+if (messages) {
+  // @ts-expect-error Explicit messages must remain immutable.
+  messages.push('unsupported');
+}
 // @ts-expect-error Immutable report.
 validation.conforms = false;
 // @ts-expect-error Operator-only.

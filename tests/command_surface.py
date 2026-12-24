@@ -1429,8 +1429,10 @@ def checked(binary, root):
           GRAPH <urn:forms> {
             <urn:rule> sh:path <urn:email> ; sh:targetNode <urn:valid>, <urn:missing> ; sh:minCount 1 ;
               sh:name "Email"@en, "电子邮箱"@zh ; sh:description "One contact detail" ;
-              sh:order 1.5 ; sh:defaultValue "example" .
+              sh:order 1.5 ; sh:defaultValue "example" ; sh:message "Required"@en, "必填"@zh, "Missing email" .
           }
+          GRAPH <urn:bad-message> { <urn:rule> sh:path <urn:email> ; sh:message <urn:invalid> . }
+          GRAPH <urn:bad-message-disabled> { <urn:rule> sh:path <urn:email> ; sh:deactivated true ; sh:message 1 . }
           GRAPH <urn:bad-name> { <urn:rule> sh:path <urn:email> ; sh:name <urn:invalid> . }
           GRAPH <urn:bad-order> { <urn:rule> sh:path <urn:email> ; sh:order 1, 2 . }
           GRAPH <urn:bad-default> { <urn:rule> sh:path <urn:email> ; sh:defaultValue "a", "b" . }
@@ -1439,11 +1441,14 @@ def checked(binary, root):
         }""")
     form_validation = ("dataset-validate", "form-quality", "DEFAULT", "<urn:forms>")
     form_expected = {"conforms": False, "results": [{"shape": "<urn:rule>", "focus": "<urn:missing>",
-                     "path": "<urn:email>", "constraint": "minCount", "count": 0, "bound": 1}]}
+                     "path": "<urn:email>", "constraint": "minCount", "count": 0, "bound": 1,
+                     "messages": ['"Missing email"', '"Required"@en', '"必填"@zh']}]}
     form_head = (root / "form-quality" / "HEAD").read_bytes()
     for reader in ((), ("--graph-memory-mib", "1")):
         assert json.loads(run(*form_validation, *reader, code=3)) == form_expected
-        for bad, msg in (("<urn:bad-name>", "require string or language-tagged"),
+        for bad, msg in (("<urn:bad-message>", "sh:message requires a string"),
+                         ("<urn:bad-message-disabled>", "sh:message requires a string"),
+                         ("<urn:bad-name>", "require string or language-tagged"),
                          ("<urn:bad-order>", "requires one finite integer or decimal"),
                          ("<urn:bad-default>", "requires one IRI or literal"),
                          ("<urn:bad-node>", "metadata requires a property shape"),
@@ -1459,6 +1464,14 @@ def checked(binary, root):
     run(*guarded_form, data='INSERT DATA { <urn:missing> <urn:email> "actual" }')
     assert json.loads(run(*form_validation)) == {"conforms": True, "results": []}
     assert run("dataset-query", "form-quality", "-", data='ASK { <urn:missing> <urn:email> "example" }') == "false\n"
+
+    # Repeated result messages must consume the same bounded report budget.
+    huge_messages = ", ".join('"' + "x" * 900 + f'"@en-x-m{i}' for i in range(8))
+    targets = ", ".join(f"<urn:message-focus:{i}>" for i in range(600))
+    run("dataset-update", "form-quality", "-", data=prefix + "INSERT DATA { GRAPH <urn:message-budget> { "
+        f"<urn:rule> sh:path <urn:email> ; sh:minCount 1 ; sh:targetNode {targets} ; sh:message {huge_messages} . " + "} }")
+    run("dataset-validate", "form-quality", "DEFAULT", "<urn:message-budget>", "--graph-memory-mib", "1",
+        code=1, error="SHACL validation report exceeds the supported budget")
 
     run("dataset-create", "typed-quality")
     typing = prefix + ("PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "

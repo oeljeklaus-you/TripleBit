@@ -26,6 +26,8 @@ class InstalledShacl {
         var expected = new ShaclViolation("<urn:property>", "<urn:focus>", "<urn:required>", "minCount",
                 null, BigInteger.ZERO, BigInteger.ONE, null, null, null, null, null);
         require(client.validateShacl("DEFAULT", rules, version).equals(new ShaclReport(false, version, null, rules, List.of(expected))));
+        var annotated = client.validateShacl("DEFAULT", "urn:messages", version).results().get(0);
+        require(annotated.messages().equals(List.of("\"Required\"@en", "\"必填\"@zh")));
         require(client.validateShacl(named, rules).equals(new ShaclReport(true, version, named, rules, List.of())));
         error(() -> client.validateShacl("DEFAULT", rules, stale), 409, "stale_dataset");
         error(() -> client.validateShacl("urn:missing", rules), 404, "graph_not_found");

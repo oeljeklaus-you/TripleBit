@@ -298,7 +298,7 @@ final class Results {
                         Set.of("value", "expected");
                 default -> throw invalid("Unknown SHACL constraint");
             };
-            var allowed = new HashSet<>(Set.of("shape", "focus", "path", "constraint", "inverse_predicate"));
+            var allowed = new HashSet<>(Set.of("shape", "focus", "path", "constraint", "inverse_predicate", "messages"));
             allowed.addAll(required);
             for (var fields = row.fieldNames(); fields.hasNext();) {
                 if (!allowed.contains(fields.next())) throw invalid("Unexpected SHACL finding field");
@@ -312,6 +312,17 @@ final class Results {
             }
             if (row.has("inverse_predicate") && !row.get("inverse_predicate").isTextual())
                 throw invalid("Invalid SHACL inverse predicate");
+            var messages = new ArrayList<String>();
+            if (row.has("messages")) {
+                var values = row.get("messages");
+                if (!values.isArray() || values.isEmpty()) throw invalid("Invalid SHACL finding messages");
+                var seen = new HashSet<String>();
+                for (JsonNode message : values) {
+                    if (!message.isTextual() || message.textValue().isEmpty() || !seen.add(message.textValue()))
+                        throw invalid("Invalid SHACL finding message");
+                    messages.add(message.textValue());
+                }
+            }
             findings.add(new ShaclViolation(row.get("shape").textValue(), row.get("focus").textValue(),
                     row.get("path").textValue(), kind, row.path("inverse_predicate").textValue(),
                     row.has("count") ? row.get("count").bigIntegerValue() : null,
@@ -319,7 +330,7 @@ final class Results {
                     row.path("value").textValue(),
                     row.path("length").isIntegralNumber() ? row.get("length").bigIntegerValue() : null,
                     row.path("language").textValue(), row.path("expected").textValue(),
-                    row.path("comparison_value").textValue()));
+                    row.path("comparison_value").textValue(), messages));
         }
         return new ShaclReport(conforms, version, dataGraph, shapesGraph, findings);
     }

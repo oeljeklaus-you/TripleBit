@@ -1,20 +1,24 @@
 """Check the explicit SHACL 1.0 deactivation slice against Apache Jena."""
 import argparse
 import json
+import re
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from shacl_w3c_fixtures import compare_jena
+from shacl_w3c_fixtures import project_jena_report, TERM, SH, XSD
 from shacl_w3c_paths import run
 
 PREFIX = "PREFIX sh: <http://www.w3.org/ns/shacl#>\n"
 RULES = """
 <urn:disabled-parent> a sh:NodeShape ; sh:targetNode <urn:missing> ;
-  sh:deactivated true ; sh:class <urn:MissingClass> ; sh:property <urn:active-child> .
+  sh:deactivated true ; sh:class <urn:MissingClass> ; sh:property <urn:active-child> ; sh:message "Disabled parent" .
 <urn:active-child> sh:path <urn:must> ; sh:targetNode <urn:independent> ;
   sh:deactivated false ; sh:minCount 1 ; sh:name "Required"@en, "必填"@zh ;
-  sh:description "A value must really exist" ; sh:order 1.5 ; sh:defaultValue <urn:present> .
-<urn:closed-rule> sh:targetNode <urn:closed> ; sh:closed true ; sh:property <urn:disabled-child> .
+  sh:description "A value must really exist" ; sh:order 1.5 ; sh:defaultValue <urn:present> ;
+  sh:message "Required"@en, "必填"@zh .
+<urn:closed-rule> sh:targetNode <urn:closed> ; sh:closed true ; sh:property <urn:disabled-child> ;
+  sh:message "Unexpected property" .
 <urn:disabled-child> sh:path <urn:allowed> ; sh:targetNode <urn:missing> ;
   sh:deactivated true ; sh:minCount 2 .
 """
@@ -42,7 +46,20 @@ def main():
             fixture = root / (name + ".ttl")
             fixture.write_text(data)
             want = (not expected, sorted(expected))
-            compare_jena(jena_home, shapes, fixture, want)
+            reference = subprocess.run(["java", "--class-path", str(jena_home / "lib" / "*"),
+                Path(__file__).with_name("ShaclReference.java"), shapes, fixture],
+                text=True, capture_output=True, timeout=45)
+            assert reference.returncode == 0, reference.stderr
+            assert project_jena_report(reference.stdout) == want
+            fields = {}
+            pred = re.compile(rf'^({TERM})\s+<{re.escape(SH)}(sourceShape|resultMessage)>\s+({TERM})\s+\.', re.M)
+            for subject, predicate, term in pred.findall(reference.stdout):
+                fields.setdefault(subject, {}).setdefault(predicate, []).append(term.removesuffix(f'^^<{XSD}string>'))
+            messages = {r["sourceShape"][0]: sorted(r.get("resultMessage", []))
+                        for r in fields.values() if "sourceShape" in r}
+            expected_messages = {"<urn:active-child>": ['"Required"@en', '"必填"@zh'],
+                                 "<urn:closed-rule>": ['"Unexpected property"']}
+            assert messages == {shape: expected_messages[shape] for shape, *_ in expected}
             db = root / name
             run(binary, "dataset-create", db)
             run(binary, "dataset-update", db, "-", stdin=PREFIX + "INSERT DATA { " + data +
@@ -53,7 +70,8 @@ def main():
                 rows = sorted((r["shape"], r["focus"], r["path"], r["constraint"], r.get("value"))
                               for r in got["results"])
                 assert (got["conforms"], rows) == want, (name, reader, got)
-            print(f"{name}: eager and disk reader agree with the reference")
+                assert {r["shape"]: r["messages"] for r in got["results"]} == messages, (name, reader, got)
+            print(f"{name}: eager and disk readers agree with Jena on findings and explicit messages")
 
 
 if __name__ == "__main__":

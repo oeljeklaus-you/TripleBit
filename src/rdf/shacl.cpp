@@ -115,7 +115,7 @@ struct Shape {
     bool form_metadata = false, form_order = false, form_default = false;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
-    TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths;
+    TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths, messages;
     std::vector<NumericBound> numeric_bounds;
     std::optional<std::uint64_t> minimum, maximum, min_length, max_length;
 
@@ -423,6 +423,12 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
             shape.unique_language = boolean_parameter(object, "sh:uniqueLang");
+        } else if (value_types && key == "message>") {
+            const auto text = detail::rdf_value(object);
+            if (text.kind != detail::RdfKind::String && text.kind != detail::RdfKind::Language)
+                shape_error("sh:message requires a string or language-tagged literal");
+            const auto canonical = detail::canonical_term(object);
+            shape.messages.emplace(canonical ? *canonical : object);
         } else if (value_types && (key == "name>" || key == "description>")) {
             const auto text = detail::rdf_value(object);
             if (text.kind != detail::RdfKind::String && text.kind != detail::RdfKind::Language)
@@ -747,6 +753,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         auto* pattern = shape.pattern.empty() ? nullptr : schema.patterns.at(id).get();
         // One count per full, lower-case tag, scoped to this focus and property.
         std::map<std::string, std::uint64_t, std::less<>> language_counts;
+        std::size_t message_bytes = 0;
+        for (const auto& message : shape.messages) message_bytes += sizeof(std::string) + message.size();
         const auto append = [&](Kind kind, std::uint64_t count, std::uint64_t bound,
                                 std::string_view value = {}, std::string_view expected = {},
                                 std::optional<std::uint64_t> length = {},
@@ -756,14 +764,15 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             const auto path = result_path.value_or(shape.path);
             // Check lengths before allocating copies of potentially large RDF values.
             const auto inverse = result_path ? std::string_view{} : std::string_view(shape.inverse_predicate);
-            const std::size_t fixed = id.size() + node.size() + path.size() + inverse.size() + sizeof(ShaclResult);
+            const std::size_t fixed = id.size() + node.size() + path.size() + inverse.size() + sizeof(ShaclResult) + message_bytes;
             if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
                 expected.size() > report_budget - report_bytes - fixed - value.size() ||
                 comparison.size() > report_budget - report_bytes - fixed - value.size() - expected.size())
                 throw std::length_error("SHACL validation report exceeds the supported budget");
             report_bytes += fixed + value.size() + expected.size() + comparison.size();
             violations.push_back({id, node, std::string(path), count, bound, kind, std::string(value),
-                                  std::string(expected), length, std::string(inverse), std::string(comparison)});
+                                  std::string(expected), length, std::string(inverse), std::string(comparison),
+                                  {shape.messages.begin(), shape.messages.end()}});
         };
         // Only retain matches to compiled terms, never arbitrary data values.
         // The views refer to immutable strings in the compiled rules.

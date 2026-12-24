@@ -406,6 +406,10 @@ def shacl_report(binary, work, classpath, sdk):
           GRAPH <urn:invalid> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
           }}
+          GRAPH <urn:messages> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
+                sh:message "Required"@en, "必填"@zh .
+          }}
         }}""".encode(), check=True, timeout=15)
     pin = version()
     before = {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()}

@@ -50,6 +50,41 @@ eager and disk readers (0, 1 and 2 violations respectively). Run with
 The CLI regression also checks malformed and conflicting flags, guard
 rollback across graphs, and refusal to change protected shape flags.
 
+### Explicit validation messages
+
+The managed SHACL 1.0 profile accepts `sh:message` on node and property
+shapes. A message is an RDF string or language-tagged literal. If the
+shape produces findings, its explicit distinct messages are copied to
+**each** finding in the optional `messages` JSON array, ordered by canonical
+RDF lexical form. Node messages are not inherited by child property shapes;
+no messages are generated automatically. Language tags and literal escaping
+remain RDF terms, not translated or interpolated templates. A shape without
+explicit messages preserves the existing wire fields. The Python SDK returns
+an immutable tuple (empty for an old report); Java returns an immutable list,
+and the Node SDK exposes an optional frozen array. All three reject malformed
+message fields. The pre-existing Java constructor remains available.
+
+Messages do not alter conformance, severity, shape selection, or atomic
+checked-commit behavior. Malformed messages fail shape compilation, even
+on deactivated shapes. Each copied message and its string allocation counts
+against the existing 4 MiB validation report budget before copying. The legacy
+cardinality-only API retains its original constraint scope. This follows
+[SHACL 1.0 declaring messages](https://www.w3.org/TR/shacl/#message) within
+TripleBit's documented subset; it is not SHACL 1.2 or a general form API.
+
+The native `ShaclResult` gains a `messages` vector, so C++ consumers must
+rebuild against the new header/library together. The independent Apache
+Jena 5.4.0 comparison in `tests/shacl_deactivation_reference.py` verifies
+conformance, exact result identities and explicit message sets for both
+readers, including a disabled parent, an independently targeted property,
+and a closed node. CLI tests also exercise guarded rollback and the
+replicated-message report budget. The local regression passed the complete native engine,
+71-command CLI, installed minimal Python wheel HTTP/SDK suite (optional RDF
+parser excluded), Node SDK and strict TypeScript fixture, 65 JUnit tests
+including three real service endpoints, and packaged Java SHACL fixture.
+The full HTTP suite passed on a serial rerun after an unrelated 350 ms graph
+export timeout; no timeout or product policy was relaxed.
+
 ### Non-validating property form metadata
 
 Four [SHACL 1.0 non-validating characteristics](https://www.w3.org/TR/shacl/#nonValidatingPropertyShapeCharacteristics)

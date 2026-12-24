@@ -16,6 +16,9 @@ if (state === 'timeout') {
   const expected = {conforms:false,version,dataGraph:null,shapesGraph:rules,results:[
     {shape:'<urn:property>',focus:'<urn:focus>',path:'<urn:required>',constraint:'minCount',count:0n,bound:1n}]};
   assert.deepEqual(await operator.validateShacl(options), expected);
+  const withMessages = await operator.validateShacl({...options, shapesGraph:'urn:messages'});
+  assert.deepEqual(withMessages.results[0].messages, ['"Required"@en','"必填"@zh']);
+  assert.ok(Object.isFrozen(withMessages.results[0].messages));
   assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:rules}),
     {conforms:true,version,dataGraph:iri,shapesGraph:rules,results:[]});
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
@@ -50,6 +53,10 @@ if (state === 'timeout') {
       correct.replace('"count":0','"count":-1'),correct.replace('"count":0','"count":true'),
       correct.replace('"count":0','"count":0.0'),correct.replace('"count":0','"count":0,"c\\u006funt":0'),
       correct.replace('"count":0','"unexpected":0'),correct.replace('minCount','unknown'),
+      correct.replace('"count":0','"count":0,"messages":[]'),
+      correct.replace('"count":0','"count":0,"messages":"x"'),
+      correct.replace('"count":0','"count":0,"messages":[1]'),
+      correct.replace('"count":0','"count":0,"messages":["x","x"]'),
       correct.replace('"version":"1-2"','"version":"2-3"'),
       correct.replace('"data_graph":null','"data_graph":"urn:other"'),
       correct.replace('"shapes_graph":"urn:rules"','"shapes_graph":"urn:other"')]) {
