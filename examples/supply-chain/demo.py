@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Synthetic, disposable shipment traceability demo for a local TripleBit CLI."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+PREFIX = "PREFIX ex: <urn:demo:> PREFIX sh: <http://www.w3.org/ns/shacl#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
+SEED = PREFIX + """
+INSERT DATA {
+  GRAPH ex:orders {
+    ex:line1 ex:order ex:PO-1001 ; ex:factory ex:Factory-A ; ex:orderedQty 100 .
+    ex:line2 ex:order ex:PO-1002 ; ex:factory ex:Factory-B ; ex:orderedQty 80 .
+    ex:line3 ex:order ex:PO-1003 ; ex:factory ex:Factory-A ; ex:orderedQty 50 .
+  }
+  GRAPH ex:shipping {
+    ex:batch1 ex:line ex:line1 ; ex:container ex:Container-7 ; ex:loadedQty 60 ; ex:source ex:CI-001 .
+    ex:batch2 ex:line ex:line2 ; ex:container ex:Container-7 ; ex:loadedQty 80 ; ex:source ex:CI-002 .
+    ex:batch3 ex:line ex:line1 ; ex:container ex:Container-8 ; ex:loadedQty 40 ; ex:source ex:CI-003 .
+    ex:batch4 ex:line ex:line3 ; ex:container ex:Container-8 ; ex:loadedQty 50 ; ex:source ex:CI-004 .
+    ex:Container-7 ex:status ex:Delayed .
+    ex:Container-8 ex:status ex:Departed .
+  }
+  GRAPH ex:rules {
+    ex:batchShape sh:targetSubjectsOf ex:loadedQty ;
+      sh:property ex:quantityRule, ex:sourceRule .
+    ex:quantityRule sh:path ex:loadedQty ; sh:minCount 1 ; sh:maxCount 1 ;
+      sh:datatype xsd:integer ; sh:minInclusive 1 .
+    ex:sourceRule sh:path ex:source ; sh:minCount 1 ; sh:nodeKind sh:IRI ;
+      sh:message "Shipment evidence is required"@en, "必须提供发货凭证"@zh .
+  }
+}
+"""
+DETAIL = PREFIX + """
+SELECT ?po ?factory ?batch ?qty ?source WHERE {
+  GRAPH ex:orders { ?line ex:order ?po ; ex:factory ?factory }
+  GRAPH ex:shipping {
+    ?batch ex:line ?line ; ex:container ?container ; ex:loadedQty ?qty ; ex:source ?source .
+    ?container ex:status ex:Delayed .
+  }
+} ORDER BY ?po ?batch
+"""
+TOTAL = PREFIX + """
+SELECT (SUM(?qty) AS ?affected) (COUNT(DISTINCT ?po) AS ?orders) WHERE {
+  GRAPH ex:orders { ?line ex:order ?po }
+  GRAPH ex:shipping {
+    ?batch ex:line ?line ; ex:container ?container ; ex:loadedQty ?qty .
+    ?container ex:status ex:Delayed .
+  }
+}
+"""
+BAD = PREFIX + """
+DELETE DATA { GRAPH ex:shipping { ex:batch1 ex:source ex:CI-001 } };
+INSERT DATA { GRAPH ex:orders { ex:line1 ex:note "must not publish" } }
+"""
+REPAIR = PREFIX + """
+DELETE DATA { GRAPH ex:shipping { ex:Container-7 ex:status ex:Delayed } };
+INSERT DATA { GRAPH ex:shipping { ex:Container-7 ex:status ex:Departed } }
+"""
+
+
+def demonstrate(binary, folder):
+    db, backup, restored = (folder / name for name in ("demo-db", "demo-backup", "demo-restored"))
+
+    def run(*args, data=None, code=0, output="stdout"):
+        result = subprocess.run([str(binary), *map(str, args)], input=data, text=True,
+                                encoding="utf-8", capture_output=True, timeout=60)
+        if result.returncode != code:
+            raise RuntimeError(f"{args[0]} returned {result.returncode}, expected {code}: {result.stderr}")
+        return getattr(result, output)
+
+    def query(sql, dataset=db):
+        return json.loads(run("dataset-query", dataset, "-", "--format", "json",
+                              "--graph-memory-mib", "1", data=sql))["results"]["bindings"]
+
+    def values(rows):
+        return [{k: v["value"] for k, v in row.items()} for row in rows]
+
+    def version():
+        return json.loads(run("dataset-list", db, "--json"))["version"]
+
+    run("dataset-create", db)
+    run("dataset-update", db, "-", data=SEED)
+    validation = ("dataset-validate", db, "<urn:demo:shipping>", "<urn:demo:rules>")
+    assert json.loads(run(*validation))["conforms"]
+    expected = [
+        {"po": "urn:demo:PO-1001", "factory": "urn:demo:Factory-A", "batch": "urn:demo:batch1",
+         "qty": "60", "source": "urn:demo:CI-001"},
+        {"po": "urn:demo:PO-1002", "factory": "urn:demo:Factory-B", "batch": "urn:demo:batch2",
+         "qty": "80", "source": "urn:demo:CI-002"},
+    ]
+    detail = values(query(DETAIL))
+    assert detail == expected, detail
+    total = values(query(TOTAL))
+    assert total == [{"affected": "140", "orders": "2"}], total
+    print("Delayed-container impact: 140 loaded pieces, 2 customer orders")
+    for row in detail:
+        print("  " + " | ".join(row[k].removeprefix("urn:demo:") for k in ("po", "factory", "batch", "qty", "source")))
+
+    # The evidence deletion and unrelated order annotation are one atomic
+    # guarded CLI transaction; neither may become visible after rejection.
+    initial_version = version()
+    initial_rdf = run("dataset-export", db, "nquads")
+    guard = ("dataset-update", db, "-", "--validate", "<urn:demo:shipping>", "<urn:demo:rules>")
+    rejected = json.loads(run(*guard, data=BAD, code=3, output="stderr"))
+    assert rejected["conforms"] is False and len(rejected["results"]) == 1, rejected
+    violation = rejected["results"][0]
+    assert violation["shape"] == "<urn:demo:sourceRule>" and violation["focus"] == "<urn:demo:batch1>", violation
+    assert violation["constraint"] == "minCount" and violation["count"] == 0 and violation["bound"] == 1
+    assert violation["messages"] == ['"Shipment evidence is required"@en', '"必须提供发货凭证"@zh']
+    assert version() == initial_version
+    assert sorted(run("dataset-export", db, "nquads").splitlines()) == sorted(initial_rdf.splitlines())
+    print("Rejected evidence deletion (both graphs unchanged): " + " / ".join(violation["messages"]))
+
+    # A separate valid business-state update can publish normally.
+    run(*guard, data=REPAIR)
+    assert version() != initial_version and json.loads(run(*validation))["conforms"]
+    assert query(DETAIL) == []
+    print("Status corrected: no delayed-container rows remain")
+
+    # Storage checks and a separate-target restore; no use of live data.
+    run("dataset-verify", db)
+    run("dataset-backup", db, backup)
+    run("dataset-backup-verify", backup)
+    run("dataset-restore", backup, restored)
+    run("dataset-verify", restored)
+    assert sorted(run("dataset-export", restored, "nquads").splitlines()) == sorted(
+        run("dataset-export", db, "nquads").splitlines())
+    assert query(DETAIL, restored) == []
+    print("Backup and separate restore verified: exact RDF and query results")
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Run without Python -O so the exact validation checks remain active")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path, help="Path to a current source-built TripleBit binary")
+    args = parser.parse_args()
+    binary = args.binary.resolve()
+    with tempfile.TemporaryDirectory(prefix="triplebit-supply-chain-") as work:
+        demonstrate(binary, Path(work))
+
+
+if __name__ == "__main__":
+    main()
