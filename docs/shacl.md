@@ -352,6 +352,29 @@ targets can still select blank data nodes. The general read-only validator
 and opt-in write guard share this behavior. The legacy C++ cardinality
 wrapper still accepts only IRI targets.
 
+### Explicit class/shape dual declarations
+
+An IRI with both a direct `rdf:type rdfs:Class` declaration and an
+explicit `rdf:type sh:NodeShape` or `sh:PropertyShape` declaration in the
+selected shapes graph acts as an implicit class target. Its target instances
+and their subclasses are discovered in the selected data graph using the
+existing bounded class-target closure. Explicit targets are unioned without
+duplicate checks; deactivation still skips the corresponding shape.
+For example, an explicitly declared Order class/shape can require each
+order (including a subtype) to have a reference without a separate
+`sh:targetClass` declaration.
+
+This is a bounded direct-declaration subset of SHACL 1.0 implicit class
+targets, not general RDFS inference over the shapes graph. Untyped
+class/rule combinations, blank implicit class identifiers and unsupported RDF
+types or shapes-graph subclass statements are rejected rather than silently
+ignored. The legacy cardinality-only API still rejects this extension. No
+report format or SDK signature changes are required; the existing managed
+guard validates the staged graph and cannot change the protected shapes graph.
+The independent `tests/shacl_implicit_class_reference.py` compares exact
+findings against Jena 5.4.0 for direct and subclass targets, overlapping
+explicit targets, a directly targeted property shape and deactivation.
+
 ### Relationship targets
 
 Use `sh:targetSubjectsOf` to validate the sources of a predicate and

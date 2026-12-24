@@ -1420,6 +1420,51 @@ def checked(binary, root):
     assert run("dataset-query", "deactivated-quality", "-", data="ASK { <urn:independent> <urn:must> <urn:present> }") == "true\n"
     assert run("dataset-query", "deactivated-quality", "-", data="ASK { GRAPH <urn:archive> { ?s ?p ?o } }") == "false\n"
 
+    # Direct RDFS class declarations on explicit shapes are implicit class
+    # targets, unioned with explicit selectors. Guard validates staged data.
+    run("dataset-create", "implicit-class-quality")
+    run("dataset-update", "implicit-class-quality", "-", data=prefix + """
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        INSERT DATA {
+          <urn:SpecialOrder> rdfs:subClassOf <urn:Order> .
+          <urn:direct> a <urn:Order> ; <urn:reference> <urn:value> .
+          <urn:child> a <urn:SpecialOrder> ; <urn:reference> <urn:value> .
+          <urn:batch> a <urn:Batch> ; <urn:quantity> 2 .
+          <urn:disabled> a <urn:Disabled> .
+          GRAPH <urn:archive> { <urn:archived> a <urn:Order> . }
+          GRAPH <urn:rules> {
+            <urn:Order> a rdfs:Class, sh:NodeShape ;
+              sh:targetNode <urn:direct> ; sh:property <urn:required> .
+            <urn:required> sh:path <urn:reference> ; sh:minCount 1 .
+            <urn:Batch> a sh:PropertyShape, rdfs:Class ;
+              sh:path <urn:quantity> ; sh:minCount 1 .
+            <urn:Disabled> a sh:NodeShape, rdfs:Class ; sh:deactivated true ;
+              sh:property <urn:required> .
+          }
+          GRAPH <urn:bad-untyped> { <urn:Order> a rdfs:Class ; sh:property <urn:required> .
+            <urn:required> sh:path <urn:reference> ; sh:minCount 1 . }
+          GRAPH <urn:bad-blank> { [] a rdfs:Class, sh:NodeShape . }
+        }""")
+    implicit_validation = ("dataset-validate", "implicit-class-quality", "DEFAULT", "<urn:rules>")
+    implicit_guard = ("dataset-update", "implicit-class-quality", "-", "--validate", "DEFAULT", "<urn:rules>")
+    for reader in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(run(*implicit_validation, *reader)) == {"conforms": True, "results": []}
+        for bad, message in (("<urn:bad-untyped>", "require explicit NodeShape or PropertyShape"),
+                             ("<urn:bad-blank>", "implicit class target must be an IRI")):
+            run("dataset-validate", "implicit-class-quality", "DEFAULT", bad, *reader, code=1, error=message)
+    implicit_head = (root / "implicit-class-quality" / "HEAD").read_bytes()
+    implicit_before = run("dataset-export", "implicit-class-quality", "nquads")
+    failure = subprocess.run([binary, *implicit_guard],
+        input="DELETE DATA { <urn:child> <urn:reference> <urn:value> }; INSERT DATA { GRAPH <urn:archive> { <urn:staged> <urn:p> <urn:o> } }",
+        text=True, capture_output=True, cwd=root, timeout=30)
+    assert failure.returncode == 3 and json.loads(failure.stderr) == {"conforms": False, "results": [
+        {"shape": "<urn:required>", "focus": "<urn:child>", "path": "<urn:reference>",
+         "constraint": "minCount", "count": 0, "bound": 1}]}
+    assert (root / "implicit-class-quality" / "HEAD").read_bytes() == implicit_head
+    assert run("dataset-export", "implicit-class-quality", "nquads") == implicit_before
+    run(*implicit_guard, data="INSERT DATA { <urn:new> a <urn:Order> ; <urn:reference> <urn:value> }")
+    assert json.loads(run(*implicit_validation))["conforms"]
+
     # Known form metadata is non-validating. In particular a default is
     # not an actual value and cannot discharge a required cardinality.
     run("dataset-create", "form-quality")

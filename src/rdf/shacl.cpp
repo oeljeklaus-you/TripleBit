@@ -18,6 +18,7 @@ constexpr std::string_view rdf_type = "<http://www.w3.org/1999/02/22-rdf-syntax-
 constexpr std::string_view rdf_first = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>";
 constexpr std::string_view rdf_rest = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>";
 constexpr std::string_view rdf_nil = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
+constexpr std::string_view rdfs_class = "<http://www.w3.org/2000/01/rdf-schema#Class>";
 constexpr std::string_view rdfs_subclass = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
 constexpr std::string_view rdf_lang_string = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
 constexpr std::string_view xsd_string = "http://www.w3.org/2001/XMLSchema#string";
@@ -112,7 +113,7 @@ struct Shape {
     std::vector<PathStep> flat_steps;
     std::string pattern, pattern_flags, ignored_properties, severity;
     std::optional<bool> unique_language, closed, deactivated;
-    bool form_metadata = false, form_order = false, form_default = false;
+    bool form_metadata = false, form_order = false, form_default = false, implicit_class = false;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths, messages;
@@ -340,6 +341,13 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         }
         auto& shape = result.rules[std::string(subject)];
         if (p == rdf_type) {
+            // A directly declared RDFS class can also be an explicit SHACL
+            // node/property shape; its IRI acts as an implicit class target.
+            if (value_types && object == rdfs_class) {
+                if (!iri(subject)) shape_error("an implicit class target must be an IRI");
+                shape.implicit_class = true;
+                return;
+            }
             const auto kind = object == "<http://www.w3.org/ns/shacl#NodeShape>" ? ShapeKind::Node :
                 object == "<http://www.w3.org/ns/shacl#PropertyShape>" ? ShapeKind::Property : ShapeKind::Unknown;
             if (kind == ShapeKind::Unknown || (shape.kind != ShapeKind::Unknown && shape.kind != kind))
@@ -515,6 +523,11 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
     };
     for (auto& [id, shape] : result.rules) {
         shacl_stop(stop);
+        if (shape.implicit_class) {
+            if (shape.kind == ShapeKind::Unknown)
+                shape_error("implicit class targets require explicit NodeShape or PropertyShape type");
+            shape.target_classes.emplace(id);
+        }
         if (shape.orders_values() && shape.path.empty())
             shape_error("sh:lessThan and sh:lessThanOrEquals require a property shape");
         if (shape.path.empty() || iri(shape.path)) continue;

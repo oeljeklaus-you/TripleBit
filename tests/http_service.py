@@ -4256,9 +4256,10 @@ def managed_shacl_http(binary, directory):
     shapes = "urn:rules"
     subprocess.run([binary, "dataset-update", base, "-"], input=f"""
         PREFIX sh: <http://www.w3.org/ns/shacl#>
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
         INSERT DATA {{
-          <urn:focus> <urn:other> <urn:value> .
-          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> }}
+          <urn:focus> <urn:other> <urn:value> ; a <urn:Order> .
+          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> }}
           GRAPH <{shapes}> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
           }}
@@ -4275,6 +4276,10 @@ def managed_shacl_http(binary, directory):
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
                 sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
+          }}
+          GRAPH <urn:implicit> {{
+            <urn:Order> a rdfs:Class, sh:NodeShape ; sh:property <urn:property> .
+            <urn:property> sh:path <urn:required> ; sh:minCount 1 .
           }}
           GRAPH <urn:invalid-disabled> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true, false .
@@ -4337,6 +4342,11 @@ def managed_shacl_http(binary, directory):
         client = Client(url, token=tokens["operator"])
         expected = ShaclViolation("<urn:property>", "<urn:focus>", "<urn:required>", "minCount", count=0, bound=1)
         assert client.validate_shacl("DEFAULT", shapes, version=version) == ShaclReport(False, version, None, shapes, (expected,))
+        assert request(url, target(rules="urn:implicit")) == (200, "no-store", {**failed, "shapes_graph": "urn:implicit"})
+        assert client.validate_shacl("DEFAULT", "urn:implicit", version=version) == ShaclReport(
+            False, version, None, "urn:implicit", (expected,))
+        assert client.validate_shacl(good, "urn:implicit", version=version) == ShaclReport(
+            True, version, good, "urn:implicit", ())
         messages = ('"Required"@en', '"必填"@zh')
         assert request(url, target(rules="urn:messages")) == (200, "no-store", {
             **failed, "shapes_graph": "urn:messages", "results": [dict(failed["results"][0], messages=list(messages), severity="<http://www.w3.org/ns/shacl#Warning>")]})
