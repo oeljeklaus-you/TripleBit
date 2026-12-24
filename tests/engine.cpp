@@ -6707,6 +6707,22 @@ void disk_write_term_cache_preserves_exact_edits() {
     require(disk.size() == 203 && run(disk, all) == run(DatasetStore::open_graph(dataset, ""), all),
             "managed blank identity and complete RDF agree with eager reopen");
     require(DatasetStore::verify(dataset) == 1, "managed cached write verifies after reopen");
+    const auto proof = temp.path / "wal-only-proof.tb";
+    build("<urn:a> <urn:p> <urn:b> .\n<urn:b> <urn:p> <urn:a> .").save(proof);
+    std::istringstream new_terms("<urn:new> <urn:p> <urn:a> .\n<urn:a> <urn:new> <urn:b> .\n<urn:b> <urn:p> <urn:new> .\n<urn:b> <urn:p> <urn:new> .");
+    require(Store::edit_snapshot(proof, new_terms, Store::Edit::Insert, workspace) == 3,
+            "WAL-only predicate and object insert once each");
+    const auto prior = Store::open_disk(proof, workspace);
+    std::istringstream missing("<urn:new> <urn:p> <urn:b> .\n<urn:a> <urn:p> <urn:new> .\n<urn:b> <urn:new> <urn:a> .");
+    require(Store::edit_snapshot(proof, missing, Store::Edit::Delete, workspace) == 0,
+            "WAL-only subject/object/predicate misses are exact no-op deletes across committed WAL");
+    std::istringstream change("<urn:new> <urn:p> <urn:a> .\n<urn:a> <urn:new> <urn:b> .");
+    require(Store::edit_snapshot(proof, change, Store::Edit::Delete, workspace) == 2,
+            "overlay presence still determines real deletions");
+    Store::checkpoint(proof, workspace);
+    const auto checkpointed = Store::open_disk(proof, workspace);
+    require(prior.size() == 5 && checkpointed.size() == 3 && Store::verify(proof) == 3 &&
+            run(checkpointed, all) == run(Store::open(proof), all), "WAL-only proof preserves pinned view and checkpointed RDF");
     std::cout << "Disk write batch term cache preserves positive IDs, misses, canonical terms and managed blanks\n";
 }
 
