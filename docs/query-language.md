@@ -956,3 +956,31 @@ builds its RDF graph in memory.
 If temporary storage cannot hold the copy, the importer fails before
 opening a destination transaction. After freeing scratch space, review
 the error and confirm again using the same input ID and target version.
+
+### Explicit named equivalent-class membership
+
+The local command
+
+```sh
+triplebit dataset-equivalent-class-membership data '<urn:data>' '<urn:schema>' \
+  --graph-memory-mib 8 --timeout-ms 5000 --expect-version VERSION
+```
+
+returns versioned JSON with the independent
+`equivalent_class_subclass` profile. It starts with explicit IRI
+`rdf:type` statements in the selected data graph and follows the directed
+`rdfs:subClassOf` relation and both directions of explicit
+`owl:equivalentClass` in the selected schema graph, interleaved to
+closure. It includes direct memberships, deduplicates cycles and sorts
+distinct entity/class pairs. It does not classify superclass instances
+as their subclasses, infer from arbitrary properties, expand anonymous
+class expressions, apply `owl:sameAs`, consult other graphs or modify
+stored RDF. Non-IRI endpoints of either supported schema relation are
+rejected rather than silently ignored.
+
+This is a scoped read-only named-class profile, not an OWL reasoner or
+an extension of the other three membership profiles. Two registered
+distinct named graphs are opened at one catalog version; workspace
+(1–64 MiB per graph) and deadline (1–30000 ms) are required, and output
+is limited to 10,000 distinct pairs and 1 MiB. No partial JSON is returned
+on a stale catalog, schema error, cancellation or result limit.

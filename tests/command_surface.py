@@ -1719,7 +1719,7 @@ def checked(binary, root):
     assert (root / "append-surface" / "HEAD").read_bytes() == append_head
     assert run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface") == a
 
-    # Exercise all three advertised membership commands on the same pinned data.
+    # Exercise all four advertised membership commands on the same pinned data.
     run("dataset-create", "membership")
     run("dataset-update", "membership", "-", data="""PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
         PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -1744,6 +1744,17 @@ def checked(binary, root):
     inherited = {**direct, "profile": "subproperty_domain_range_subclass",
                  "pairs": direct["pairs"] + [{"entity": "<urn:y>", "class": "<urn:Inherited>"}]}
     assert json.loads(run("dataset-subproperty-membership", *args)) == inherited
+    # Reverse equivalence edge, then directed subclass; no domain/range
+    # membership from the explicit property when using this profile.
+    run("dataset-update", "membership", "-", data="""PREFIX owl: <http://www.w3.org/2002/07/owl#>
+        INSERT DATA { GRAPH <urn:rules> { <urn:Alias> owl:equivalentClass <urn:Leaf> .
+                                          <urn:Root> owl:equivalentClass <urn:Top> . } }""")
+    newest = json.loads(run("dataset-list", "membership", "--json"))["version"]
+    equal_args = (*args[:-1], newest)
+    equal = {**ordinary, "version": newest, "profile": "equivalent_class_subclass",
+             "pairs": [{"entity":"<urn:x>","class":f"<urn:{cls}>"} for cls in ("Alias","Leaf","Root","Top")]}
+    assert json.loads(run("dataset-equivalent-class-membership", *equal_args)) == equal
+    run("dataset-equivalent-class-membership", *args, code=4, error="dataset version changed")
 
     run("no-such-command", code=2, error="Usage:")
     run("dataset-export", "data", "csv", code=1, error="triplebit:")

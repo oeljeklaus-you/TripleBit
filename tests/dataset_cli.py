@@ -5150,6 +5150,99 @@ def domain_range_membership(binary, root):
     print("Domain/range and subproperty membership: transitive cycles, deduplication, strict schema and original profile isolation")
 
 
+def equivalent_class_membership(binary, root):
+    """A scoped explicit named-class closure, not a general OWL reasoner."""
+    data,schema,noise="<urn:data>","<urn:schema>","<urn:noise>"
+    T="<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"
+    S="<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+    E="<http://www.w3.org/2002/07/owl#equivalentClass>"
+    def call(*args,body=None,code=0):
+        r=subprocess.run([binary,args[0],root,*args[1:]],input=body,text=True,capture_output=True,timeout=30)
+        assert r.returncode==code,(args,r.returncode,r.stderr)
+        assert code==0 or not r.stdout,r.stdout
+        return r
+    call("dataset-create")
+    default,=root.glob("graph-*.tb")
+    paths={}
+    for graph in (data,schema,noise):
+        before=set(root.glob("graph-*.tb"))
+        call("dataset-update","-",body=f"CREATE GRAPH {graph}")
+        paths[graph],=set(root.glob("graph-*.tb"))-before
+    # Equivalence works both directions, along a chain and through directed
+    # subclass edges. A subclass edge never classifies its superclass as
+    # the child. The noise graph and unsupported OWL sameAs have no effect.
+    edges=[("Alias","Leaf",E),("Alias","OtherAlias",E),("OtherAlias","Leaf",E),
+           ("Leaf","Parent",S),("Top","Parent",E),("Top","Highest",S),
+           ("Highest","Top",E),("Child","Leaf",S),("Lone","Lone",E)]
+    explicit=[("a","Leaf"),("b","Top"),("c","Child"),("d","Lone"),("z","Unmapped")]
+    data_text=" ".join(f"<urn:{a}> {T} <urn:{c}> ." for a,c in explicit)
+    schema_text=" ".join(f"<urn:{a}> {r} <urn:{b}> ." for a,b,r in edges)
+    call("dataset-update","-",body=f"""INSERT DATA {{
+        GRAPH {data} {{ {data_text} _:b {T} <urn:Leaf> . <urn:bad> {T} "literal" .
+                         <urn:a> <http://www.w3.org/2002/07/owl#sameAs> <urn:decoy> . }}
+        GRAPH {schema} {{ {schema_text} }}
+        GRAPH {noise} {{ <urn:Leaf> {E} <urn:Decoy> . <urn:no> {T} <urn:Leaf> . }}
+        <urn:extra> {T} <urn:Leaf> .
+    }}""")
+    def version(): return json.loads(call("dataset-list","--json").stdout)["version"]
+    v=version()
+    opts=("--graph-memory-mib","4","--timeout-ms","10000")
+    def membership(*args,code=0):
+        return call("dataset-equivalent-class-membership",data,schema,*opts,*args,code=code)
+    adj={}
+    for a,b,r in edges:
+        adj.setdefault(a,set()).add(b)
+        if r==E: adj.setdefault(b,set()).add(a)
+    expected=set()
+    for entity,cls in explicit:
+        pending=[cls];seen=set()
+        while pending:
+            c=pending.pop()
+            if c in seen: continue
+            seen.add(c);pending.extend(adj.get(c,()))
+        expected.update((entity,c) for c in seen)
+    receipt={"version":v,"data_graph":data,"schema_graph":schema,
+             "profile":"equivalent_class_subclass",
+             "pairs":[{"entity":f"<urn:{a}>","class":f"<urn:{c}>"} for a,c in sorted(expected)]}
+    actual=json.loads(membership("--expect-version",v).stdout)
+    assert actual==receipt,(actual,receipt)
+    head=(root/"HEAD").read_bytes();before=call("dataset-export","nquads").stdout
+    # Missing data outside the two named scopes does not affect this profile.
+    from contextlib import contextmanager
+    @contextmanager
+    def hidden(path):
+        held=path.with_suffix(".held");path.rename(held)
+        try:yield
+        finally:held.rename(path)
+    with hidden(default), hidden(paths[noise]):
+        assert json.loads(membership("--expect-version",v).stdout)==receipt
+    with hidden(paths[data]):
+        membership(code=1)
+    with hidden(paths[schema]):
+        membership(code=1)
+    assert (root/"HEAD").read_bytes()==head and call("dataset-export","nquads").stdout==before
+    # Anonymous class expressions are not silently interpreted or traversed.
+    call("dataset-update","-",body=f"INSERT DATA {{ GRAPH {schema} {{ <urn:Leaf> {E} _:expression }} }}")
+    membership("--expect-version",v,code=4)
+    assert "non-IRI" in membership(code=1).stderr
+    # Earlier explicit subclass profile is isolated from the OWL relation.
+    previous=call("dataset-subclass-membership",data,schema,*opts)
+    subset={}
+    for a,b,r in edges:
+        if r==S: subset.setdefault(a,set()).add(b)
+    old_expected=set()
+    for entity,cls in explicit:
+        pending=[cls];seen=set()
+        while pending:
+            c=pending.pop()
+            if c in seen: continue
+            seen.add(c);pending.extend(subset.get(c,()))
+        old_expected.update((entity,c) for c in seen)
+    assert json.loads(previous.stdout)["pairs"]==[
+        {"entity":f"<urn:{a}>","class":f"<urn:{c}>"} for a,c in sorted(old_expected)]
+    print("Explicit equivalent-class membership: independent closure, direction, cycles, exact graph scope and strict schema")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary = Path(sys.argv[1]).resolve()
@@ -5213,3 +5306,4 @@ if __name__ == "__main__":
         health_one_graph(binary, Path(temp) / "health-graph")
         subclass_membership(binary, Path(temp) / "subclass-membership")
         domain_range_membership(binary, Path(temp) / "domain-range-membership")
+        equivalent_class_membership(binary, Path(temp) / "equivalent-class-membership")
