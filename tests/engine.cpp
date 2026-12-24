@@ -6534,6 +6534,24 @@ void indexed_disk_posting_degree() {
     joined(Store::open_disk(bulk, budget), changed);
     require(Store::verify(bulk) == 6, "checkpointed posting indexes fully verify");
     check_clean(bulk, changed, true);
+    // Exercise many distinct bound endpoints and a numeric comparison,
+    // beyond the small forward/inverse posting fixtures above.
+    std::ostringstream large;
+    for (unsigned i = 0; i < 4200; ++i) {
+        large << "<urn:item:" << i << "> <urn:category> <urn:group:" << i % 8 << "> .\n";
+        large << "<urn:item:" << i << "> <urn:value> \"" << i % 997
+              << "\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n";
+    }
+    const auto large_eager = build(large.str());
+    const auto large_path = temp.path / "prefix.tb";
+    large_eager.save(large_path);
+    const auto large_disk = Store::open_disk(large_path, 8 * 1024 * 1024);
+    const auto q = parse("SELECT ?other ?value WHERE { <urn:item:42> <urn:category> ?cat ; <urn:value> ?middle . "
+                         "?other <urn:category> ?cat ; <urn:value> ?value . "
+                         "FILTER (?other != <urn:item:42> && ?value > (?middle - 100) && ?value < (?middle + 100)) }");
+    const auto large_expected = run(large_eager, q);
+    const auto large_actual = run(large_disk, q);
+    require(!large_expected.empty() && large_actual == large_expected, "large fixed-predicate numeric join preserves exact bags");
     std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";
 }
 
