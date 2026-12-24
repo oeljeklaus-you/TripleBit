@@ -3693,7 +3693,21 @@ void add_recorded_write(const std::filesystem::path& root, DatasetHead& head, st
     }
 
     auto target = lower_receipt_page(head, id);
-    if (target == head.receipt_pages.end()) --target;
+    if (target == head.receipt_pages.end()) {
+        // A new greatest ID cannot belong to an existing full trailing
+        // page. Keep that immutable page instead of rewriting it into
+        // two half-full pages. Still verify its bytes/range before staging
+        // the new page; a missing or corrupt tail must fail closed just
+        // as it would on the ordinary split path.
+        if (head.receipt_pages.back().count == receipt_page::capacity) {
+            verify_receipt_page(root, head, head.receipt_pages.back());
+            auto appended = stage_receipt_page(root, head, {{std::string(id), write}});
+            head.receipt_pages.push_back(std::move(appended));
+            ++head.paged_count;
+            return;
+        }
+        --target;
+    }
     const auto offset = target - head.receipt_pages.begin();
     auto rows = load_receipt_page(root, head, *target);
     rows.insert(std::lower_bound(rows.begin(), rows.end(), id,

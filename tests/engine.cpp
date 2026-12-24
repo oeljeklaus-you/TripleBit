@@ -2283,7 +2283,7 @@ void managed_paged_receipt_roundtrip() {
     }
     DatasetStore::vacuum(root);
     require(pages(root).size() == 1, "vacuum removes obsolete single-page versions");
-    versions.emplace(65, submit_noop(root, 65).committed_version);
+    versions.emplace(33, submit_noop(root, 33).committed_version);
     require(pages(root).size() == 3, "a full page splits into two new immutable pages");
     DatasetStore::vacuum(root);
     const auto split = pages(root);
@@ -2307,20 +2307,76 @@ void managed_paged_receipt_roundtrip() {
     require(read(restored / "HEAD").starts_with("TBDSET04"), "restore still emits compatible inline receipts");
     const auto migrated = submit_noop(restored, 66);
     require(read(restored / "HEAD").starts_with("TBDSET05"), "next recorded write migrates inline receipts");
-    require(DatasetStore::recorded_write(restored, key(65))->committed_version == versions.at(65) &&
+    require(DatasetStore::recorded_write(restored, key(33))->committed_version == versions.at(33) &&
             migrated.previous_version != migrated.committed_version &&
             DatasetStore::write_receipt_usage(restored).used == versions.size() + 1,
             "restore and migration preserve prior IDs and append exactly once");
 
-    std::filesystem::remove(shared.front());  // right page (65 lives here)
-    require_error([&] { (void)DatasetStore::recorded_write(root, key(65)); },
+    std::filesystem::remove(shared.front());  // right page (33 lives here)
+    require_error([&] { (void)DatasetStore::recorded_write(root, key(33)); },
                   "missing referenced receipt page is not a receipt miss");
     require_error([&] { (void)DatasetStore::verify(root); }, "verify detects lost receipt page");
     require_error([&] { (void)DatasetStore::vacuum(root); }, "vacuum fails closed on lost receipt page");
     const auto broken_backup = temp.path / "broken";
     require_error([&] { (void)DatasetStore::backup(root, broken_backup); }, "backup rejects incomplete receipt catalog");
     require(!std::filesystem::exists(broken_backup), "incomplete archive not exposed");
-    std::cout << "Managed receipt pages split, share untouched pages, and survive backup/migration; missing pages fail closed\n";
+    // The boundary append path must preserve a complete old page without
+    // rewriting it. Interior insert/split and its corruption checks above
+    // remain exercised independently.
+    const auto append_root = temp.path / "append";
+    DatasetStore::create(append_root, Dataset(Store{}));
+    std::map<unsigned, DatasetStore::RecordedWrite> appended;
+    for (unsigned i = 1; i <= 32; ++i) appended.emplace(i, submit_noop(append_root, i));
+    DatasetStore::vacuum(append_root);
+    const auto first_page = pages(append_root);
+    require(first_page.size() == 1, "append fixture full page");
+    appended.emplace(33, submit_noop(append_root, 33));
+    const auto two = pages(append_root);
+    require(two.size() == 2 && two.contains(*first_page.begin()), "greatest ID preserves full immutable tail");
+    for (unsigned i = 34; i <= 64; ++i) appended.emplace(i, submit_noop(append_root, i));
+    DatasetStore::vacuum(append_root);
+    const auto full = pages(append_root);
+    require(full.size() == 2 && full.contains(*first_page.begin()), "two packed trailing pages");
+    std::filesystem::path tail;
+    for (const auto& path : full) if (!first_page.contains(path)) tail = path;
+    const auto saved_head = read(append_root / "HEAD");
+    const auto tail_bytes = read(tail);
+    std::filesystem::remove(tail);
+    require_error([&] { (void)submit_noop(append_root, 65); }, "missing full tail refuses boundary append");
+    require(read(append_root / "HEAD") == saved_head && !DatasetStore::recorded_write(append_root, key(65)),
+            "failed boundary append does not change catalog or observe ID");
+    { std::ofstream out(tail, std::ios::binary); out.write(tail_bytes.data(), tail_bytes.size()); }
+    const auto tail_submit = [&] {
+        std::istringstream update("INSERT DATA { <urn:tail> <urn:p> <urn:published> }");
+        return DatasetStore::update_recorded(append_root, update, key(65), digest,
+                                             std::chrono::milliseconds(5000), 1024 * 1024);
+    };
+    using triplebit::detail::RecoveryStage;
+    crash_at(RecoveryStage::DatasetRecordedHeadStaged, [&] { tail_submit(); });
+    require(read(append_root / "HEAD") == saved_head &&
+            !DatasetStore::recorded_write(append_root, key(65)) &&
+            !DatasetStore::open(append_root).ask(parse("ASK { <urn:tail> <urn:p> <urn:published> }")),
+            "crash before full-tail append publication leaves no receipt or RDF");
+    require(DatasetStore::vacuum(append_root) == 3 && pages(append_root) == full,
+            "vacuum reclaims only unpublished tail page, WAL and HEAD temp");
+    crash_at(RecoveryStage::DatasetPublished, [&] { tail_submit(); });
+    const auto observed = DatasetStore::recorded_write(append_root, key(65));
+    require(observed && observed->changes.inserted == 1 &&
+        DatasetStore::open(append_root).ask(parse("ASK { <urn:tail> <urn:p> <urn:published> }")),
+        "full-tail append graph and receipt survive publication crash");
+    const auto replayed = tail_submit();
+    require(replayed.committed_version == observed->committed_version &&
+        replayed.changes.inserted == 1, "full-tail append recovery replays original receipt");
+    appended.emplace(65, replayed);
+    require(pages(append_root).size() == 3, "boundary append resumes after tail repair");
+    for (const auto& [n, expected] : appended) {
+        const auto found = DatasetStore::recorded_write(append_root, key(n));
+        require(found && found->digest == expected.digest && found->previous_version == expected.previous_version &&
+            found->committed_version == expected.committed_version && found->changes.inserted == expected.changes.inserted &&
+            found->changes.deleted == expected.changes.deleted, "packed append preserves all exact receipts");
+    }
+    require(DatasetStore::write_receipt_usage(append_root).used == 65, "packed append exact count");
+    std::cout << "Managed receipt pages split, share untouched pages, append full tails, and survive backup/migration; missing pages fail closed\n";
 }
 
 void managed_dataset_transactions() {
