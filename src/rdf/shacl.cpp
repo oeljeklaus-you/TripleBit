@@ -30,6 +30,7 @@ constexpr std::size_t list_steps_budget = 16384;
 constexpr std::size_t flat_path_predicate_limit = 4;
 constexpr std::size_t term_budget = 1024;
 constexpr std::size_t checks_budget = 4096;
+constexpr std::size_t property_nesting_limit = 4;
 constexpr std::size_t closure_budget = 4096;
 constexpr std::size_t type_budget = 200000;
 constexpr std::size_t relationship_budget = 200000;
@@ -627,20 +628,45 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
             if (shape.unique_language) shape_error("sh:uniqueLang requires a property shape");
             if (shape.kind == ShapeKind::Property || shape.minimum || shape.maximum)
                 shape_error("a property shape requires sh:path");
-            TermSet* allowed = nullptr;
-            if (shape.closed.value_or(false))
-                allowed = &result.closed_paths.try_emplace(id).first->second;
-            for (const auto& child : shape.children) {
-                const auto property = result.rules.find(child);
-                if (property == result.rules.end() || property->second.path.empty())
-                    shape_error("sh:property refers to a missing or non-property shape");
-                // Only a direct predicate path authorises an outgoing edge.
-                if (allowed && iri(property->second.path))
-                    allowed->insert(property->second.path);
-            }
-        } else if (shape.kind == ShapeKind::Node || !shape.children.empty()) {
-            shape_error("node shapes cannot have sh:path; nested property shapes are not supported");
+        } else if (shape.kind == ShapeKind::Node || (!value_types && !shape.children.empty())) {
+            shape_error("node shapes cannot have sh:path; legacy nested property shapes are not supported");
         }
+        TermSet* allowed = nullptr;
+        if (shape.closed.value_or(false))
+            allowed = &result.closed_paths.try_emplace(id).first->second;
+        for (const auto& child : shape.children) {
+            const auto property = result.rules.find(child);
+            if (property == result.rules.end() || property->second.path.empty())
+                shape_error("sh:property refers to a missing or non-property shape");
+            // Only a direct predicate path authorises an outgoing edge.
+            if (allowed && iri(property->second.path))
+                allowed->insert(property->second.path);
+        }
+    }
+    if (value_types) {
+        // A bounded DAG is supported, never recursive SHACL. Validate all
+        // declared links before evaluation, even disabled/unreachable shapes.
+        std::map<std::string_view, std::size_t> heights;
+        std::set<std::string_view> active;
+        const auto height = [&](const auto& self, const std::string& id, std::size_t depth) -> std::size_t {
+            shacl_stop(stop);
+            if (depth > property_nesting_limit)
+                shape_error("SHACL property nesting exceeds the supported depth");
+            if (active.contains(id)) shape_error("recursive SHACL property shapes are not supported");
+            if (const auto known = heights.find(id); known != heights.end()) {
+                if (known->second > property_nesting_limit - depth)
+                    shape_error("SHACL property nesting exceeds the supported depth");
+                return known->second;
+            }
+            active.emplace(id);
+            std::size_t longest = 0;
+            for (const auto& child : result.rules.at(id).children)
+                longest = std::max(longest, self(self, result.rules.find(child)->first, depth + 1) + 1);
+            active.erase(id);
+            heights.emplace(id, longest);
+            return longest;
+        };
+        for (const auto& [id, shape] : result.rules) height(height, id, 0);
     }
     if (consumed.size() != cells.size())
         shape_error("RDF list cells must belong to a sh:in or sh:languageIn rule, sh:ignoredProperties, or a supported forward path");
@@ -712,16 +738,19 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     };
     // All explicit target selectors form a union. A property shape shared
     // by multiple node shapes still checks each focus once.
-    std::set<std::pair<std::string, std::string>> work;
+    using FocusCheck = std::pair<std::string, std::string>;
+    std::set<FocusCheck> work;
+    std::vector<const FocusCheck*> pending;
     const auto enqueue = [&](const std::string& id, std::string_view node) {
         shacl_stop(stop);
         // A disabled property shape remains a declared path of a closed
         // parent, but contributes no validation work through that parent.
         if (schema.rules.at(id).deactivated.value_or(false)) return;
         if (node.size() > term_budget) throw std::length_error("SHACL focus term exceeds the supported budget");
-        work.emplace(id, node);
+        const auto [entry, fresh] = work.emplace(id, node);
         if (work.size() > checks_budget)
             throw std::length_error("SHACL property checks exceed the supported budget");
+        if (fresh) pending.push_back(&*entry);
     };
     for (const auto& [id, shape] : schema.rules) {
         shacl_stop(stop);
@@ -730,7 +759,8 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         if (shape.deactivated.value_or(false)) continue;
         const auto add_focus = [&](std::string_view node) {
             if (!shape.path.empty() || shape.constrains_values()) enqueue(id, node);
-            for (const auto& child : shape.children) enqueue(child, node);
+            if (shape.path.empty())
+                for (const auto& child : shape.children) enqueue(child, node);
         };
         for (const auto& node : shape.targets) add_focus(node);
         for (const auto& target_class : shape.target_classes) {
@@ -759,11 +789,16 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     }
 
     std::vector<ShaclResult> violations;
-    for (const auto& [id, node] : work) {
+    // Initial checks retain the original lexical order. Nested property
+    // checks may add new focus/shape pairs; set entries remain stable.
+    std::sort(pending.begin(), pending.end(), [](const auto* a, const auto* b) { return *a < *b; });
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto& [id, node] = *pending[i];
         detail::observe_recovery_stage(detail::RecoveryStage::ShaclFocusCheck);
         shacl_stop(stop);
         const auto& shape = schema.rules.at(id);
-        if (!shape.minimum && !shape.maximum && !shape.constrains_values()) continue;
+        if (!shape.minimum && !shape.maximum && !shape.constrains_values() &&
+            (shape.path.empty() || shape.children.empty())) continue;
         const auto* allowlist = shape.in_list.empty() ? nullptr : &schema.allowlists.at(shape.in_list);
         const auto* ranges = shape.language_list.empty() ? nullptr : &schema.language_ranges.at(shape.language_list);
         const bool unique_language = shape.unique_language.value_or(false);
@@ -830,6 +865,11 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
         };
         const auto check_value = [&](std::string_view value) {
             shacl_stop(stop);
+            // On a property shape sh:property validates each value node.
+            // Charge duplicate witnesses too, before deduplicating work.
+            if (!shape.path.empty()) {
+                for (const auto& child : shape.children) { step(); enqueue(child, value); }
+            }
             if (pair_rules) retain_pair_term(value_terms, value);
             for (const auto& bound : shape.numeric_bounds) {
                 step();

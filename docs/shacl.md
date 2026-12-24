@@ -132,6 +132,41 @@ legacy cardinality-only API is unchanged. The reference regression adds these
 annotations to the three deactivation cases; Apache Jena 5.4.0 and both
 TripleBit readers still report exactly 0, 1 and 2 violations.
 
+### Bounded nested property shapes
+
+The managed validator accepts acyclic `sh:property` links from property
+shapes to other property shapes, up to four links along any shape path
+(including any leading node-to-property link). For example an order may
+have a shipment, whose container must have a bill of lading. A nested
+property shape checks each value node of its parent as its focus, rather
+than the original order. The parent's own cardinality and other
+constraints are still checked. An empty parent value set contributes no
+nested foci; use the parent's `sh:minCount` if the parent path is required.
+
+The shape graph is compiled and validated before evaluating any data, even
+for disabled or unreachable rules. Missing/non-property children, cycles
+and paths deeper than the supported bound fail explicitly. An inactive
+parent contributes no nested foci, while independently targeted children
+may still be active. Each distinct (shape, focus) check is queued once;
+duplicate witnesses consume the shared work budget, and the existing
+4,096-check and report limits remain enforced. Results contain the actual
+nested property shape and value-node focus and preserve explicit severity
+and messages. Existing protected-graph and staged-transaction behavior
+is unchanged. No recursive SHACL, arbitrary logical shape composition or
+extension of the compatibility cardinality-only C++ API is implied.
+
+The independent `tests/shacl_nested_property_reference.py` compares
+conformance and exact result identities against Apache Jena 5.4.0 in
+both readers for node-rooted property chains, including missing and
+conforming children, empty parent paths and deactivation. It separately
+documents a reference discrepancy: for a directly targeted property
+shape with a child property, Jena 5.4.0 reports the original focus rather
+than the actual value nodes. TripleBit follows the
+[SHACL 1.0 property constraint definition](https://www.w3.org/TR/shacl/#PropertyConstraintComponent):
+the child is checked on each value node, not on the original focus.
+The direct-target regression asserts the expected value-node result
+and also records the distinct Jena result; it is not counted as agreement.
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

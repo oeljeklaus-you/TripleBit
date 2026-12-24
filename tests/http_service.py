@@ -4259,7 +4259,8 @@ def managed_shacl_http(binary, directory):
         PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
         INSERT DATA {{
           <urn:focus> <urn:other> <urn:value> ; a <urn:Order> .
-          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> }}
+          <urn:outerFocus> <urn:child> <urn:focus> .
+          GRAPH <{good}> {{ <urn:focus> <urn:required> <urn:value> ; a <urn:Order> . <urn:outerFocus> <urn:child> <urn:focus> }}
           GRAPH <{shapes}> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 .
           }}
@@ -4279,6 +4280,11 @@ def managed_shacl_http(binary, directory):
           }}
           GRAPH <urn:implicit> {{
             <urn:Order> a rdfs:Class, sh:NodeShape ; sh:property <urn:property> .
+            <urn:property> sh:path <urn:required> ; sh:minCount 1 .
+          }}
+          GRAPH <urn:nested> {{
+            <urn:rootShape> sh:targetNode <urn:outerFocus> ; sh:property <urn:parentShape> .
+            <urn:parentShape> sh:path <urn:child> ; sh:property <urn:property> .
             <urn:property> sh:path <urn:required> ; sh:minCount 1 .
           }}
           GRAPH <urn:invalid-disabled> {{
@@ -4347,6 +4353,11 @@ def managed_shacl_http(binary, directory):
             False, version, None, "urn:implicit", (expected,))
         assert client.validate_shacl(good, "urn:implicit", version=version) == ShaclReport(
             True, version, good, "urn:implicit", ())
+        assert request(url, target(rules="urn:nested")) == (200, "no-store", {**failed, "shapes_graph": "urn:nested"})
+        assert client.validate_shacl("DEFAULT", "urn:nested", version=version) == ShaclReport(
+            False, version, None, "urn:nested", (expected,))
+        assert client.validate_shacl(good, "urn:nested", version=version) == ShaclReport(
+            True, version, good, "urn:nested", ())
         messages = ('"Required"@en', '"必填"@zh')
         assert request(url, target(rules="urn:messages")) == (200, "no-store", {
             **failed, "shapes_graph": "urn:messages", "results": [dict(failed["results"][0], messages=list(messages), severity="<http://www.w3.org/ns/shacl#Warning>")]})

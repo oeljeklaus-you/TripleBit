@@ -1465,6 +1465,68 @@ def checked(binary, root):
     run(*implicit_guard, data="INSERT DATA { <urn:new> a <urn:Order> ; <urn:reference> <urn:value> }")
     assert json.loads(run(*implicit_validation))["conforms"]
 
+    # Nested property shapes validate their parent's value nodes, not the
+    # original focus. Empty parent paths do not activate child rules.
+    run("dataset-create", "nested-quality")
+    run("dataset-update", "nested-quality", "-", data=prefix + """
+        INSERT DATA {
+          <urn:po> <urn:hasShipment> <urn:batch> .
+          <urn:batch> <urn:hasContainer> <urn:container1> .
+          <urn:container1> <urn:bill> <urn:BOL> .
+          <urn:ignored> <urn:hasShipment> <urn:ignoredBatch> .
+          GRAPH <urn:rules> {
+            <urn:order> sh:targetNode <urn:po> ; sh:property <urn:shipment> .
+            <urn:shipment> sh:path <urn:hasShipment> ; sh:property <urn:container> .
+            <urn:container> sh:path <urn:hasContainer> ; sh:property <urn:bl> ; sh:minCount 1 .
+            <urn:bl> sh:path <urn:bill> ; sh:minCount 1 ; sh:severity sh:Warning .
+            <urn:disabled> sh:targetNode <urn:ignored> ; sh:path <urn:hasShipment> ;
+              sh:deactivated true ; sh:property <urn:container> .
+            <urn:no-values> sh:targetNode <urn:absent> ; sh:path <urn:hasShipment> ; sh:property <urn:container> .
+          }
+          GRAPH <urn:cycle> {
+            <urn:a> sh:path <urn:p> ; sh:property <urn:b> ; sh:deactivated true .
+            <urn:b> sh:path <urn:p> ; sh:property <urn:a> .
+          }
+          GRAPH <urn:bad-child> { <urn:a> sh:path <urn:p> ; sh:property <urn:unknown> . }
+          GRAPH <urn:too-deep> {
+            <urn:a> sh:path <urn:p> ; sh:property <urn:b> .
+            <urn:b> sh:path <urn:p> ; sh:property <urn:c> .
+            <urn:c> sh:path <urn:p> ; sh:property <urn:d> .
+            <urn:d> sh:path <urn:p> ; sh:property <urn:e> .
+            <urn:e> sh:path <urn:p> ; sh:property <urn:f> .
+            <urn:f> sh:path <urn:p> ; sh:minCount 1 .
+          }
+          GRAPH <urn:literal> {
+            <urn:outer> sh:targetNode <urn:po> ; sh:path <urn:hasShipment> ; sh:property <urn:inner> .
+            <urn:inner> sh:path <urn:missing> ; sh:minCount 1 .
+          }
+        }""")
+    nested_validate = ("dataset-validate", "nested-quality", "DEFAULT", "<urn:rules>")
+    nested_guard = ("dataset-update", "nested-quality", "-", "--validate", "DEFAULT", "<urn:rules>")
+    for reader in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(run(*nested_validate, *reader)) == {"conforms": True, "results": []}
+        for bad, msg in (("<urn:cycle>", "recursive SHACL property shapes"),
+                         ("<urn:bad-child>", "missing or non-property shape"),
+                         ("<urn:too-deep>", "exceeds the supported depth")):
+            run("dataset-validate", "nested-quality", "DEFAULT", bad, *reader, code=1, error=msg)
+    nested_before = run("dataset-export", "nested-quality", "nquads")
+    nested_head = (root / "nested-quality" / "HEAD").read_bytes()
+    rejection = subprocess.run([binary, *nested_guard],
+        input="DELETE DATA { <urn:container1> <urn:bill> <urn:BOL> }; INSERT DATA { GRAPH <urn:archive> { <urn:staged> <urn:p> <urn:o> } }",
+        text=True, capture_output=True, cwd=root, timeout=30)
+    assert rejection.returncode == 3 and json.loads(rejection.stderr) == {"conforms": False, "results": [
+        {"shape": "<urn:bl>", "focus": "<urn:container1>", "path": "<urn:bill>", "constraint": "minCount",
+         "count": 0, "bound": 1, "severity": "<http://www.w3.org/ns/shacl#Warning>"}]}
+    assert (root / "nested-quality" / "HEAD").read_bytes() == nested_head
+    assert run("dataset-export", "nested-quality", "nquads") == nested_before
+    run(*nested_guard, data="DELETE DATA { <urn:container1> <urn:bill> <urn:BOL> }; INSERT DATA { <urn:container1> <urn:bill> <urn:corrected> }")
+    assert json.loads(run(*nested_validate))["conforms"]
+    # Literal value nodes are legitimate nested foci; forward paths from
+    # them are empty, not silently skipped as invalid RDF subjects.
+    run("dataset-update", "nested-quality", "-", data='INSERT DATA { <urn:po> <urn:hasShipment> "literal batch" }')
+    literal = json.loads(run("dataset-validate", "nested-quality", "DEFAULT", "<urn:literal>", code=3))
+    assert {r["focus"] for r in literal["results"]} == {'"literal batch"', "<urn:batch>"}
+
     # Known form metadata is non-validating. In particular a default is
     # not an actual value and cannot discharge a required cardinality.
     run("dataset-create", "form-quality")
