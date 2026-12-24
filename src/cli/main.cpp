@@ -5,6 +5,7 @@
 #include "../sparql/iri_reference.hpp"
 #include "../storage/dataset_backup.hpp"
 #include "export_file.hpp"
+#include "worker_deadline.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2718,6 +2719,12 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
         throw std::invalid_argument("named graph read scoping requires managed disk reads");
     if (reuse_named_reads && !scope_named_reads)
         throw std::invalid_argument("named graph read reuse requires managed scoped named disk reads");
+    std::optional<triplebit::detail::WorkerDeadline> worker_timer;
+    if (options.timeout.count()) worker_timer.emplace();
+    const auto worker_deadline = [&](auto&& action) {
+        if (worker_timer) worker_timer->run(options.timeout, std::forward<decltype(action)>(action));
+        else action(std::stop_token{});
+    };
     triplebit::DatasetStore::DefaultReadCache default_read_cache;
     std::optional<triplebit::DiskReader> reader;
     if (!managed) reader.emplace(path, options.memory);
@@ -2768,7 +2775,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
             if (expected_version && header[0] != 'Q')
                 throw std::invalid_argument("fixed catalog queries cannot update or use protocol dataset selectors");
             if (header[0] == 'K') {
-                with_deadline(options.timeout, [&](std::stop_token stop) {
+                worker_deadline([&](std::stop_token stop) {
                     const auto receipt = triplebit::DatasetStore::recorded_write(path, request.str(), stop);
                     if (!receipt) throw std::runtime_error("write receipt not observed");
                     std::ostringstream json;
@@ -2778,7 +2785,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                 });
             } else if (header[0] == 'S') {
                 if (size != 0) throw std::invalid_argument("receipt usage frame must be empty");
-                with_deadline(options.timeout, [&](std::stop_token stop) {
+                worker_deadline([&](std::stop_token stop) {
                     std::ostringstream json;
                     json_write_receipt_usage(json, triplebit::DatasetStore::write_receipt_usage(path, stop));
                     result.media = "application/json";
@@ -2849,7 +2856,7 @@ void protocol_worker(const char* path, const QueryOptions& options, bool managed
                     throw std::invalid_argument("fixed catalog requires SELECT or ASK");
                 std::optional<triplebit::Dataset> dataset;
                 if (!managed) dataset.emplace(reader->view());
-                with_deadline(options.timeout, [&](std::stop_token stop) {
+                worker_deadline([&](std::stop_token stop) {
                     if (selection) {
                         dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
                             path, selection->defaults, selection->named, options.graph_workspace, stop));

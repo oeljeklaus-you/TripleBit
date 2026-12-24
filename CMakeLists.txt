@@ -62,6 +62,12 @@ if(TRIPLEBIT_INSTALL_MEMORY_EXPLORER OR (BUILD_TESTING AND Python3_Interpreter_F
 endif()
 
 if(BUILD_TESTING)
+    add_executable(triplebit_worker_deadline_test tests/worker_deadline.cpp)
+    target_include_directories(triplebit_worker_deadline_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(triplebit_worker_deadline_test PRIVATE cxx_std_20)
+    target_link_libraries(triplebit_worker_deadline_test PRIVATE Threads::Threads)
+    add_test(NAME worker_deadline COMMAND triplebit_worker_deadline_test)
+    set_tests_properties(worker_deadline PROPERTIES TIMEOUT 30)
     add_executable(triplebit_receipt_policy_test tests/receipt_policy.cpp)
     target_link_libraries(triplebit_receipt_policy_test PRIVATE triplebit_core)
     if(Python3_Interpreter_FOUND)
