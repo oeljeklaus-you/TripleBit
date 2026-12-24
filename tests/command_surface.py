@@ -1429,8 +1429,10 @@ def checked(binary, root):
           GRAPH <urn:forms> {
             <urn:rule> sh:path <urn:email> ; sh:targetNode <urn:valid>, <urn:missing> ; sh:minCount 1 ;
               sh:name "Email"@en, "电子邮箱"@zh ; sh:description "One contact detail" ;
-              sh:order 1.5 ; sh:defaultValue "example" ; sh:message "Required"@en, "必填"@zh, "Missing email" .
+              sh:order 1.5 ; sh:defaultValue "example" ; sh:message "Required"@en, "必填"@zh, "Missing email" ; sh:severity sh:Warning .
           }
+          GRAPH <urn:bad-severity> { <urn:rule> sh:path <urn:email> ; sh:severity "warning" . }
+          GRAPH <urn:bad-severity-disabled> { <urn:rule> sh:path <urn:email> ; sh:deactivated true ; sh:severity sh:Warning, sh:Info . }
           GRAPH <urn:bad-message> { <urn:rule> sh:path <urn:email> ; sh:message <urn:invalid> . }
           GRAPH <urn:bad-message-disabled> { <urn:rule> sh:path <urn:email> ; sh:deactivated true ; sh:message 1 . }
           GRAPH <urn:bad-name> { <urn:rule> sh:path <urn:email> ; sh:name <urn:invalid> . }
@@ -1442,11 +1444,14 @@ def checked(binary, root):
     form_validation = ("dataset-validate", "form-quality", "DEFAULT", "<urn:forms>")
     form_expected = {"conforms": False, "results": [{"shape": "<urn:rule>", "focus": "<urn:missing>",
                      "path": "<urn:email>", "constraint": "minCount", "count": 0, "bound": 1,
-                     "messages": ['"Missing email"', '"Required"@en', '"必填"@zh']}]}
+                     "messages": ['"Missing email"', '"Required"@en', '"必填"@zh'],
+                     "severity": "<http://www.w3.org/ns/shacl#Warning>"}]}
     form_head = (root / "form-quality" / "HEAD").read_bytes()
     for reader in ((), ("--graph-memory-mib", "1")):
         assert json.loads(run(*form_validation, *reader, code=3)) == form_expected
-        for bad, msg in (("<urn:bad-message>", "sh:message requires a string"),
+        for bad, msg in (("<urn:bad-severity>", "sh:severity requires one IRI"),
+                         ("<urn:bad-severity-disabled>", "sh:severity requires one IRI"),
+                         ("<urn:bad-message>", "sh:message requires a string"),
                          ("<urn:bad-message-disabled>", "sh:message requires a string"),
                          ("<urn:bad-name>", "require string or language-tagged"),
                          ("<urn:bad-order>", "requires one finite integer or decimal"),

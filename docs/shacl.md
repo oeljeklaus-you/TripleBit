@@ -50,6 +50,36 @@ eager and disk readers (0, 1 and 2 violations respectively). Run with
 The CLI regression also checks malformed and conflicting flags, guard
 rollback across graphs, and refusal to change protected shape flags.
 
+### Explicit validation severity
+
+The managed SHACL 1.0 profile accepts one `sh:severity` IRI per node or
+property shape. Its explicit result severity is returned in the optional
+`severity` JSON field, as an RDF IRI term, on its own findings. Standard
+`sh:Info`, `sh:Warning` and `sh:Violation` and custom IRIs are supported.
+Invalid values or conflicting severities are rejected during shape compilation,
+including on deactivated shapes. An absent field means the SHACL 1.0 default
+`sh:Violation` and retains backward-compatible report bytes/fields. A parent's
+severity is not inherited by a child property shape.
+
+These are **classification labels, not a policy to permit invalid writes**:
+all findings still make this SHACL 1.0 report nonconforming, and the explicit
+commit guard blocks the entire staged transaction regardless of severity.
+The newer draft configurable conformance threshold is not implemented.
+Severity bytes count against the report budget before copies. Python/Java/Node
+accept only the optional IRI field and retain the existing report forms and Java
+constructors. Native consumers rebuild header and library together; the
+legacy cardinality-only validator retains its original subset.
+See [SHACL 1.0 severity](https://www.w3.org/TR/shacl/#severity).
+
+Verified locally with the full native engine, 71-command CLI, Apache Jena
+5.4.0 (both readers, exact messages and explicit severities), synthetic
+supply-chain example, installed minimal Python HTTP/SDK suite, Node SDK and
+strict TypeScript, 65 JUnit tests against three real endpoints, and packaged
+Java SHACL fixture. Node's ordinary 350 ms stale-response check timed out
+once; ordinary scope/error checks now use a separate 3-second fixture while
+the blocked reader still uses the original 350 ms test. Node and Java SHACL
+fixtures passed the rerun. No product timeout or write policy was changed.
+
 ### Explicit validation messages
 
 The managed SHACL 1.0 profile accepts `sh:message` on node and property

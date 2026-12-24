@@ -19,6 +19,7 @@ if (state === 'timeout') {
   const withMessages = await operator.validateShacl({...options, shapesGraph:'urn:messages'});
   assert.deepEqual(withMessages.results[0].messages, ['"Required"@en','"必填"@zh']);
   assert.ok(Object.isFrozen(withMessages.results[0].messages));
+  assert.equal(withMessages.results[0].severity, "<http://www.w3.org/ns/shacl#Warning>");
   assert.deepEqual(await operator.validateShacl({dataGraph:iri,shapesGraph:rules}),
     {conforms:true,version,dataGraph:iri,shapesGraph:rules,results:[]});
   await assert.rejects(operator.validateShacl({...options,version:stale}),errorCode('stale_dataset',409));
@@ -54,6 +55,8 @@ if (state === 'timeout') {
       correct.replace('"count":0','"count":0.0'),correct.replace('"count":0','"count":0,"c\\u006funt":0'),
       correct.replace('"count":0','"unexpected":0'),correct.replace('minCount','unknown'),
       correct.replace('"count":0','"count":0,"messages":[]'),
+      correct.replace('"count":0','"count":0,"severity":null'),
+      correct.replace('"count":0','"count":0,"severity":"warning"'),
       correct.replace('"count":0','"count":0,"messages":"x"'),
       correct.replace('"count":0','"count":0,"messages":[1]'),
       correct.replace('"count":0','"count":0,"messages":["x","x"]'),

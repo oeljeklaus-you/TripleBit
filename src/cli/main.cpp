@@ -989,6 +989,10 @@ void print_shacl_report(std::ostream& out, const std::vector<triplebit::ShaclRes
             out << ",\"inverse_predicate\":";
             json_string(out, result.inverse_predicate);
         }
+        if (!result.severity.empty()) {
+            out << ",\"severity\":";
+            json_string(out, result.severity);
+        }
         if (!result.messages.empty()) {
             out << ",\"messages\":[";
             bool first_message = true;

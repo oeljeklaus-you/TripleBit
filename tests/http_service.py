@@ -4274,7 +4274,7 @@ def managed_shacl_http(binary, directory):
           }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
-                sh:message "Required"@en, "必填"@zh .
+                sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
           }}
           GRAPH <urn:invalid-disabled> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true, false .
@@ -4339,10 +4339,10 @@ def managed_shacl_http(binary, directory):
         assert client.validate_shacl("DEFAULT", shapes, version=version) == ShaclReport(False, version, None, shapes, (expected,))
         messages = ('"Required"@en', '"必填"@zh')
         assert request(url, target(rules="urn:messages")) == (200, "no-store", {
-            **failed, "shapes_graph": "urn:messages", "results": [dict(failed["results"][0], messages=list(messages))]})
+            **failed, "shapes_graph": "urn:messages", "results": [dict(failed["results"][0], messages=list(messages), severity="<http://www.w3.org/ns/shacl#Warning>")]})
         from dataclasses import replace
         assert client.validate_shacl("DEFAULT", "urn:messages", version=version) == ShaclReport(
-            False, version, None, "urn:messages", (replace(expected, messages=messages),))
+            False, version, None, "urn:messages", (replace(expected, messages=messages, severity="<http://www.w3.org/ns/shacl#Warning>"),))
         assert client.validate_shacl(good, shapes) == ShaclReport(True, version, good, shapes, ())
         expect_error(lambda: client.validate_shacl("DEFAULT", shapes, version=stale), 409, "stale_dataset")
         expect_error(lambda: client.validate_shacl("urn:missing", shapes), 404, "graph_not_found")
@@ -4355,6 +4355,8 @@ def managed_shacl_http(binary, directory):
             {**failed, "results": [dict(failed["results"][0], bound=-1)]},
             {**failed, "results": [dict(failed["results"][0], unexpected="x")]},
             {**failed, "results": [dict(failed["results"][0], messages=[])]},
+            {**failed, "results": [dict(failed["results"][0], severity=None)]},
+            {**failed, "results": [dict(failed["results"][0], severity="not-an-iri")]},
             {**failed, "results": [dict(failed["results"][0], messages="x")]},
             {**failed, "results": [dict(failed["results"][0], messages=[1])]},
             {**failed, "results": [dict(failed["results"][0], messages=["x", "x"])]},

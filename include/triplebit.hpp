@@ -485,6 +485,8 @@ struct ShaclResult {
     std::string comparison_value{};
     // Explicit shape messages, as canonical RDF string/language literal terms.
     std::vector<std::string> messages{};
+    // Explicit severity IRI; empty implies the SHACL 1.0 default sh:Violation.
+    std::string severity{};
 };
 
 using CardinalityViolation = ShaclResult;

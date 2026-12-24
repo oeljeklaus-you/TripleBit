@@ -408,7 +408,7 @@ def shacl_report(binary, work, classpath, sdk):
           }}
           GRAPH <urn:messages> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
-                sh:message "Required"@en, "必填"@zh .
+                sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
           }}
         }}""".encode(), check=True, timeout=15)
     pin = version()
@@ -423,11 +423,16 @@ def shacl_report(binary, work, classpath, sdk):
         subprocess.run(["java", "-cp", classpath, str(sdk / "src/test/fixtures/InstalledShacl.java"),
                         url, pin, stale, iri, state], env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
                         "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
-    with serving(binary, db, False, dataset=True, auth_policy=AuthPolicy.load(config), timeout_ms=350) as url:
+    # Ordinary native-child admission and the intentionally blocked reader
+    # are separate cases, matching the Python HTTP and Node SDK tests.
+    options = dict(dataset=True, auth_policy=AuthPolicy.load(config))
+    with serving(binary, db, False, **options, timeout_ms=3000) as url:
         fixture(url, "normal")
+    with serving(binary, db, False, **options, timeout_ms=350) as url:
         with (db / "READERS").open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             fixture(url, "timeout")
+    with serving(binary, db, False, **options, timeout_ms=3000) as url:
         fixture(url, "normal")
     assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 

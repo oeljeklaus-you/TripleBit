@@ -130,6 +130,7 @@ export type ShaclViolation = Readonly<{
   expected?: string;
   comparisonValue?: string;
   messages?: readonly string[];
+  severity?: string;
 }>;
 
 export interface ShaclReport {

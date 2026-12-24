@@ -24,6 +24,7 @@ class ShaclViolation:
     expected: str | None = None
     comparison_value: str | None = None
     messages: tuple[str, ...] = ()
+    severity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
                 or (row["path"] is not None and not isinstance(row["path"], str))):
             raise ValueError("invalid SHACL finding")
         kind = row["constraint"]
-        optional = {"inverse_predicate", "messages"}
+        optional = {"inverse_predicate", "messages", "severity"}
         if kind in {"minCount", "maxCount"}:
             required = {"count", "bound"}
         elif kind in {"minLength", "maxLength"}:
@@ -93,6 +94,9 @@ def decode_shacl_report(content, *, data_graph, shapes_graph, version):
             if key in {"count", "bound", "length"}:
                 if not (unsigned(value) or (key == "length" and value is None)):
                     raise ValueError("invalid SHACL finding count")
+            elif key == "severity":
+                if not isinstance(value, str) or not re.fullmatch(r"<[^<>\s]+>", value):
+                    raise ValueError("invalid SHACL finding severity")
             elif key == "messages":
                 if (not isinstance(value, list) or not value
                         or not all(isinstance(message, str) and message for message in value)

@@ -110,7 +110,7 @@ struct Shape {
     ForwardPath forward_path = ForwardPath::None;
     std::vector<std::string> forward_predicates;
     std::vector<PathStep> flat_steps;
-    std::string pattern, pattern_flags, ignored_properties;
+    std::string pattern, pattern_flags, ignored_properties, severity;
     std::optional<bool> unique_language, closed, deactivated;
     bool form_metadata = false, form_order = false, form_default = false;
     unsigned allowed_node_kinds = 0;
@@ -423,6 +423,10 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
             shape.unique_language = boolean_parameter(object, "sh:uniqueLang");
+        } else if (value_types && key == "severity>") {
+            if (!shape.severity.empty() || !iri(object))
+                shape_error("sh:severity requires one IRI");
+            shape.severity = object;
         } else if (value_types && key == "message>") {
             const auto text = detail::rdf_value(object);
             if (text.kind != detail::RdfKind::String && text.kind != detail::RdfKind::Language)
@@ -764,7 +768,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             const auto path = result_path.value_or(shape.path);
             // Check lengths before allocating copies of potentially large RDF values.
             const auto inverse = result_path ? std::string_view{} : std::string_view(shape.inverse_predicate);
-            const std::size_t fixed = id.size() + node.size() + path.size() + inverse.size() + sizeof(ShaclResult) + message_bytes;
+            const std::size_t fixed = id.size() + node.size() + path.size() + inverse.size() + sizeof(ShaclResult) + message_bytes + shape.severity.size();
             if (fixed > report_budget - report_bytes || value.size() > report_budget - report_bytes - fixed ||
                 expected.size() > report_budget - report_bytes - fixed - value.size() ||
                 comparison.size() > report_budget - report_bytes - fixed - value.size() - expected.size())
@@ -772,7 +776,7 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
             report_bytes += fixed + value.size() + expected.size() + comparison.size();
             violations.push_back({id, node, std::string(path), count, bound, kind, std::string(value),
                                   std::string(expected), length, std::string(inverse), std::string(comparison),
-                                  {shape.messages.begin(), shape.messages.end()}});
+                                  {shape.messages.begin(), shape.messages.end()}, shape.severity});
         };
         // Only retain matches to compiled terms, never arbitrary data values.
         // The views refer to immutable strings in the compiled rules.

@@ -29,6 +29,9 @@ class ShaclReportTest {
         assertEquals(List.of(), result.results().get(0).messages());
         ShaclViolation annotated = read(REPORT.replace("\"count\":0", "\"count\":0,\"messages\":[\"Required\",\"必填\"]"), null, "1-2").results().get(0);
         assertEquals(List.of("Required", "必填"), annotated.messages());
+        assertNull(annotated.severity());
+        var severity = read(REPORT.replace("\"count\":0", "\"count\":0,\"severity\":\"<urn:custom:severity>\""), null, "1-2");
+        assertEquals("<urn:custom:severity>", severity.results().get(0).severity());
         assertThrows(UnsupportedOperationException.class, () -> annotated.messages().clear());
         assertEquals(new ShaclReport(true, "1-2", "urn:data", "urn:rules", List.of()),
                 read("{\"conforms\":true,\"version\":\"1-2\",\"data_graph\":\"urn:data\",\"shapes_graph\":\"urn:rules\",\"results\":[]}",
@@ -42,6 +45,8 @@ class ShaclReportTest {
                 REPORT.replace("\"count\":0", "\"count\":0,\"count\":0"),
                 REPORT.replace("\"count\":0", "\"unexpected\":0"),
                 REPORT.replace("\"count\":0", "\"count\":0,\"messages\":[]"),
+                REPORT.replace("\"count\":0", "\"count\":0,\"severity\":null"),
+                REPORT.replace("\"count\":0", "\"count\":0,\"severity\":\"warning\""),
                 REPORT.replace("\"count\":0", "\"count\":0,\"messages\":\"x\""),
                 REPORT.replace("\"count\":0", "\"count\":0,\"messages\":[1]"),
                 REPORT.replace("\"count\":0", "\"count\":0,\"messages\":[\"x\",\"x\"]"),

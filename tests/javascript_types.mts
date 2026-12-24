@@ -206,6 +206,8 @@ if (validation.results[0]?.count !== undefined) {
   const count: bigint = validation.results[0].count;
   void count;
 }
+const severity: string | undefined = validation.results[0]?.severity;
+void severity;
 const messages: readonly string[] | undefined = validation.results[0]?.messages;
 if (messages) {
   // @ts-expect-error Explicit messages must remain immutable.

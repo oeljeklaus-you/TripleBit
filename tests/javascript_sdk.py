@@ -500,7 +500,7 @@ def check_shacl(binary, python_root):
               }}
               GRAPH <urn:messages> {{
                 <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ;
-                    sh:message "Required"@en, "必填"@zh .
+                    sh:message "Required"@en, "必填"@zh ; sh:severity sh:Warning .
               }}
             }}""".encode(), check=True)
         pin = version()
@@ -516,11 +516,16 @@ def check_shacl(binary, python_root):
                             str(urlsplit(address).port), pin, stale, iri, state],
                            env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
                                 "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
-        with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "350") as address:
+        # Normal validation may launch several bounded native subprocesses.
+        # Match the Python HTTP test: ordinary scope/error cases get a normal
+        # budget; the deliberately blocked reader still gets 350 ms.
+        with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "3000") as address:
             fixture(address, "normal")
+        with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "350") as address:
             with (db / "READERS").open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 fixture(address, "timeout")
+        with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "3000") as address:
             fixture(address, "normal")
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 

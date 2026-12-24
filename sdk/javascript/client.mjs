@@ -859,13 +859,14 @@ function decodeShaclReport(data, requested) {
         if (!valueExpected.includes(row.constraint)) throw invalid();
         required = ['value','expected'];
     }
-    const allowed = [...common,...required,'inverse_predicate','messages'];
+    const allowed = [...common,...required,'inverse_predicate','messages','severity'];
     if (!required.every(k => own(row,k)) || Object.keys(row).some(k => !allowed.includes(k))) throw invalid();
     for (const k of [...required, ...(own(row,'inverse_predicate') ? ['inverse_predicate'] : [])]) {
       if (['count','bound','length'].includes(k)) {
         if (!u64(row[k]) && !(k === 'length' && row[k] === null)) throw invalid();
       } else if (typeof row[k] !== 'string') throw invalid();
     }
+    if (own(row, 'severity') && (typeof row.severity !== 'string' || !/^<[^<>\s]+>$/u.test(row.severity))) throw invalid();
     if (own(row, 'messages') && (!Array.isArray(row.messages) || !row.messages.length ||
         !row.messages.every(v => typeof v === 'string' && v.length) || new Set(row.messages).size !== row.messages.length)) throw invalid();
     return Object.freeze(Object.fromEntries(Object.entries(row).map(([k,v]) =>

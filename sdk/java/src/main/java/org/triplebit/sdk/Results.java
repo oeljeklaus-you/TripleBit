@@ -298,7 +298,7 @@ final class Results {
                         Set.of("value", "expected");
                 default -> throw invalid("Unknown SHACL constraint");
             };
-            var allowed = new HashSet<>(Set.of("shape", "focus", "path", "constraint", "inverse_predicate", "messages"));
+            var allowed = new HashSet<>(Set.of("shape", "focus", "path", "constraint", "inverse_predicate", "messages", "severity"));
             allowed.addAll(required);
             for (var fields = row.fieldNames(); fields.hasNext();) {
                 if (!allowed.contains(fields.next())) throw invalid("Unexpected SHACL finding field");
@@ -312,6 +312,9 @@ final class Results {
             }
             if (row.has("inverse_predicate") && !row.get("inverse_predicate").isTextual())
                 throw invalid("Invalid SHACL inverse predicate");
+            if (row.has("severity") && (!row.get("severity").isTextual() ||
+                    !row.get("severity").textValue().matches("<[^<>\\s]+>")))
+                throw invalid("Invalid SHACL finding severity");
             var messages = new ArrayList<String>();
             if (row.has("messages")) {
                 var values = row.get("messages");
@@ -330,7 +333,7 @@ final class Results {
                     row.path("value").textValue(),
                     row.path("length").isIntegralNumber() ? row.get("length").bigIntegerValue() : null,
                     row.path("language").textValue(), row.path("expected").textValue(),
-                    row.path("comparison_value").textValue(), messages));
+                    row.path("comparison_value").textValue(), messages, row.path("severity").textValue()));
         }
         return new ShaclReport(conforms, version, dataGraph, shapesGraph, findings);
     }
