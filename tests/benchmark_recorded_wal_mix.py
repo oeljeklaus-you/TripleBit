@@ -14,6 +14,7 @@ from pathlib import Path
 import platform
 import secrets
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event
@@ -67,23 +68,42 @@ def run(binary, launcher, root, args):
         assert view["next_offset"] is None
         return view["version"]
 
+    # Large fixture proof is outside the offered-load window. Permit more
+    # time for full export/verification, never replace it with sampling.
+    def offline_native(binary, *command):
+        if args.items <= 65536:
+            return native(binary, *command)
+        return subprocess.run([binary, *command], check=True,
+                              stdout=subprocess.PIPE, timeout=300).stdout
+
     def prove(binary, dataset, rows):
-        if not noise:
+        if not noise and args.items <= 65536:
             return exact_quads(binary, dataset, rows)
-        observed = sorted(native(binary, "dataset-export", dataset, "nquads").decode().splitlines())
+        observed = sorted(offline_native(binary, "dataset-export", dataset, "nquads").decode().splitlines())
         expected = sorted([f"{t} {HOT} ." for t in rows] +
                           [f"{t} {g} ." for g, triples in noise.items() for t in triples])
         assert observed == expected, "reopened RDF differs, including unrelated graphs"
         return {"quads": len(observed), "sorted_rdf_sha256": digest_quads(observed)}
 
     native(binary, "dataset-create", seed)
-    native(binary, "dataset-update", seed, "-", data=(
-        f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(BATCH, 0))).encode("ascii"))
+    # Keep the untimed seed update bounded for larger fixtures. Preserve
+    # the original one-update setup at the historical 65,536-point limit.
+    if args.items <= 65536:
+        native(binary, "dataset-update", seed, "-", data=(
+            f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", points + edits(BATCH, 0))).encode("ascii"))
+    else:
+        native(binary, "dataset-update", seed, "-", data=(
+            f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", edits(BATCH, 0))).encode("ascii"))
+        for offset in range(0, len(points), 65536):
+            native(binary, "dataset-update", seed, "-", data=graph_update("INSERT", points[offset:offset + 65536]).encode("ascii"))
+            native(binary, "dataset-checkpoint", seed, "--memory-mib", "64")
     for name, triples in noise.items():
         native(binary, "dataset-update", seed, "-", data=(
             f"CREATE GRAPH {name}; INSERT DATA {{ GRAPH {name} {{ " +
             " .\n".join(triples) + " . } }").encode("ascii"))
     native(binary, "dataset-checkpoint", seed, "--memory-mib", "64")
+    if args.items > 65536:
+        offline_native(binary, "dataset-vacuum", seed)
     if args.receipt_limit != 1024:
         native(binary, "dataset-write-receipt-limit", seed, str(args.receipt_limit))
     start_version = roster(binary, seed)
@@ -267,7 +287,7 @@ def run(binary, launcher, root, args):
 
         proven = prove(binary, db, points + edits(BATCH, last) + [ledger_entry(k) for k in range(1, last + 1)])
         version = roster(binary, db)
-        assert json.loads(native(binary, "dataset-verify", db, "--expect-version", version)) == {
+        assert json.loads(offline_native(binary, "dataset-verify", db, "--expect-version", version)) == {
             "graphs": 3 + len(noise), "scope": "dataset", "status": "verified", "version": version}
         with service(launcher, binary, db, auth, True, extra_flags=common) as (_, port):
             assert query(port, 0) == last and usage(port) == last
@@ -393,7 +413,7 @@ if __name__ == "__main__":
     if not 2 <= a.threshold <= 4096 or (a.baseline_threshold is not None and
             (not 2 <= a.baseline_threshold <= 4096 or a.baseline_threshold == a.threshold)):
         p.error("thresholds must be distinct in 2..4096 (or omit baseline to compare off/on)")
-    if not (64 <= a.items <= 65536 and 5 <= a.seconds <= 60 and 1 <= a.readers <= 4 and
+    if not (64 <= a.items <= 1000000 and 5 <= a.seconds <= 60 and 1 <= a.readers <= 4 and
             1 <= a.read_rate <= 20 and 1 <= a.write_rate <= 20 and
             a.seconds * a.write_rate <= a.receipt_limit):
         p.error("bounded synthetic fixture only")
