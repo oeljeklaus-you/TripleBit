@@ -1,0 +1,122 @@
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -2762,6 +2762,37 @@
+     graph.overlay_estimates_->change(triple[0], triple[1], triple[2], inserted);
+ }
+ 
++
++// Private diagnostic build only, not part of the production engine.
++struct ReplayDiag {
++    using Clock=std::chrono::steady_clock;
++    std::uint64_t total=0, replay=0, apply=0, normalize=0, lookup=0, local=0, base=0,
++                  intern=0, overlay=0, triples=0, hits=0, misses=0, local_hits=0, base_probes=0;
++};
++thread_local ReplayDiag* replay_diag=nullptr;
++struct ReplayTimer {
++    std::uint64_t* out;
++    ReplayDiag::Clock::time_point start;
++    explicit ReplayTimer(std::uint64_t* dst):out(dst),start(dst?ReplayDiag::Clock::now():ReplayDiag::Clock::time_point{}){}
++    ~ReplayTimer(){if(out)*out+=std::chrono::duration_cast<std::chrono::nanoseconds>(ReplayDiag::Clock::now()-start).count();}
++};
++struct ReplayScope {
++    ReplayDiag value;
++    ReplayDiag* prior=replay_diag;
++    std::size_t depth;
++    bool enabled;
++    ReplayScope(std::size_t n,bool on):depth(n),enabled(on){if(enabled)replay_diag=&value;}
++    ~ReplayScope(){
++        replay_diag=prior;if(!enabled)return;
++        const auto& d=value;
++        std::fprintf(stderr,"REPLAY_DIAG %zu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
++        depth,(unsigned long long)d.total,(unsigned long long)d.replay,(unsigned long long)d.apply,
++        (unsigned long long)d.normalize,(unsigned long long)d.lookup,(unsigned long long)d.local,
++        (unsigned long long)d.base,(unsigned long long)d.intern,(unsigned long long)d.overlay,
++        (unsigned long long)d.triples,(unsigned long long)d.hits,(unsigned long long)d.misses,
++        (unsigned long long)d.local_hits,(unsigned long long)d.base_probes);
++    }
++};
+ Graph Snapshot::open_disk_writer(const std::filesystem::path& path, std::size_t budget, const Journal& journal,
+                                  bool managed) {
+     if (!journal.identity) throw std::runtime_error("disk writes require an indexed v5 snapshot; use triplebit pack");
+@@ -2769,6 +2800,8 @@
+     // Managed writers may retain two colliding canonical terms in the same
+     // replay-local set; their stream parser, reservation and durability
+     // protocol are unchanged. Standalone writers retain direct placement.
++    ReplayScope diagnostic(journal.segments.size(),managed);
++    ReplayTimer whole(replay_diag ? &replay_diag->total : nullptr);
+     auto graph = open_disk(path, budget, journal, {}, false, managed);
+     reserve_disk_write(graph, journal);
+     return graph;
+@@ -2960,6 +2993,8 @@
+ 
+ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::size_t skip,
+                                   std::stop_token stop, PinnedWal* pins, bool buffered_wal, bool paired_writer_cache) {
++    auto* diag=replay_diag;
++    ReplayTimer replay_time(diag ? &diag->replay : nullptr);
+     // A reused graph has already charged its verified prefix.
+     if (skip > journal.segments.size()) invalid("invalid disk replay range");
+     auto remaining = graph.memory_budget_ - minimum_disk_budget;
+@@ -2997,32 +3032,49 @@
+             probes.emplace();
+         }
+         const auto apply = [&](const LexicalTriple& lexical) {
++            ReplayTimer apply_time(diag ? &diag->apply : nullptr);
++            if(diag)++diag->triples;
+             // Each token was bounded before allocation. Keep its workspace
+             // reserved while inserting persistent dictionary and overlay records.
+             const auto lexical_workspace = 4 * (lexical[0].size() + lexical[1].size() + lexical[2].size());
+             charge(lexical_workspace);
+             Triple triple{};
+             for (std::size_t i = 0; i < triple.size(); ++i) {
+-                const auto canonical = canonical_term(lexical[i]);
++                const auto canonical = [&] {
++                    ReplayTimer time(diag ? &diag->normalize : nullptr);
++                    return canonical_term(lexical[i]);
++                }();
+                 if (canonical && !canonical_batch) invalid("legacy WAL term aliases require triplebit pack before disk queries");
+                 const auto& term = canonical ? *canonical : lexical[i];
+                 auto* slot = resolved ? resolved->slot(term, (buffered_wal || paired_writer_cache) && canonical_batch) : nullptr;
+                 if (slot && slot->matches(term)) {
++                    if(diag)++diag->hits;
+                     triple[i] = slot->id;
+                     continue;
+                 }
+                 auto lookup = [&] {
++                    ReplayTimer time(diag ? &diag->lookup : nullptr);
++                    if(diag)++diag->misses;
+                     if (!probes) return graph.lookup(term);
+                     // WAL is replayed in physical ID space using canonical
+                     // lexical spellings, before exposing dataset blank labels.
+-                    if (const auto local = graph.wal_terms_.find(term))
++                    const auto local = [&] {
++                        ReplayTimer time(diag ? &diag->local : nullptr);
++                        return graph.wal_terms_.find(term);
++                    }();
++                    if (local) {
++                        if(diag)++diag->local_hits;
+                         return static_cast<Id>(graph.disk_->count(Graph::Disk::Terms) + local);
++                    }
++                    ReplayTimer base_time(diag ? &diag->base : nullptr);
++                    if(diag)++diag->base_probes;
+                     return graph.disk_->lexical_position(term, &*probes).second;
+                 };
+                 auto id = lookup();
+                 if (id == 0) {
+                     if (edit == Store::Edit::Delete) invalid("unknown WAL deletion term");
+                     charge(graph.wal_terms_.append_workspace());
++                    ReplayTimer time(diag ? &diag->intern : nullptr);
+                     id = add_disk_term(graph, term);
+                 }
+                 if (slot) {
+@@ -3032,7 +3084,10 @@
+                 }
+                 triple[i] = id;
+             }
+-            apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
++            {
++                ReplayTimer time(diag ? &diag->overlay : nullptr);
++                apply_overlay(graph, triple, edit == Store::Edit::Insert, charge);
++            }
+             remaining += lexical_workspace;
+         };
+         const auto budget = [&] {
