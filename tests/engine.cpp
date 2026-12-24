@@ -8593,6 +8593,117 @@ void guarded_recorded_dataset_commit_is_atomic() {
     std::cout << "Guarded recorded SHACL writes reject atomically, fence races and recover receipts\n";
 }
 
+void recorded_ground_append_is_atomic() {
+    using namespace triplebit;
+    using Stage = detail::RecoveryStage;
+    const TempDirectory temp;
+    const auto db = temp.path / "managed";
+    Dataset initial(build("<urn:d> <urn:p> <urn:d> ."));
+    initial.add_graph("<urn:bound>", build("<urn:old> <urn:p> <urn:o> ."));
+    initial.add_graph("<urn:other>", build("<urn:other> <urn:p> <urn:o> ."));
+    DatasetStore::create(db, initial);
+    DatasetStore::enable_fenced_receipts(db, DatasetStore::committed_version(db));
+    const auto version = DatasetStore::committed_version(db);
+    const auto before = read(db / "HEAD");
+    const std::string id(32, 'a'), bad(32, 'b'), stale(32, 'c'), race(32, 'd'), noop(32, 'e');
+    const std::string batch = "<urn:new> <urn:p> <urn:o> .\n<urn:new> <urn:p> <urn:o> .\n";
+    const auto added = parse("ASK { GRAPH <urn:bound> { <urn:new> <urn:p> <urn:o> } }");
+    const auto unrelated = parse("ASK { GRAPH <urn:other> { <urn:new> <urn:p> <urn:o> } }");
+    const auto submit = [&](std::string_view rdf, std::string_view key, std::string_view expected,
+                            std::string_view graph = "<urn:bound>", std::uint64_t reserve = 0) {
+        return DatasetStore::append_ground_recorded_at(db, rdf, graph, key, expected,
+                                                        1024 * 1024, {}, reserve);
+    };
+    for (const auto* rdf : {"_:a <urn:p> <urn:o> .", "<urn:s> <urn:p> _:b .",
+                            "INSERT DATA { <urn:x> <urn:p> <urn:o> }",
+                            "<urn:x> <urn:p> <urn:o> <urn:other> .", ""}) {
+        require_error<std::invalid_argument>([&] { submit(rdf, bad, version); },
+                                              "invalid ground append rejected before publication");
+    }
+    for (const auto* graph : {"", "<relative>", "<urn:missing>"})
+        require_error<std::invalid_argument>([&] { submit(batch, bad, version, graph); },
+                                              "append must target a registered absolute named graph");
+    require_error<std::invalid_argument>([&] { submit(batch, bad, ""); }, "fence mandatory");
+    require_error<std::invalid_argument>([&] { submit(std::string(65537, 'x'), bad, version); },
+                                        "raw request cap");
+    require_error<RecordedStorageReserve>([&] {
+        submit(batch, bad, version, "<urn:bound>", std::numeric_limits<std::uint64_t>::max());
+    }, "fresh append observes free-space reserve");
+    require(read(db / "HEAD") == before && !DatasetStore::recorded_write(db, bad),
+            "invalid request/reserve never changes head or records a receipt");
+    const auto backup_before = temp.path / "before-backup";
+    DatasetStore::backup(db, backup_before);
+    crash_at(Stage::DatasetBeforePublish, [&] { submit(batch, id, version); });
+    require(read(db / "HEAD") == before && !DatasetStore::recorded_write(db, id) &&
+            !DatasetStore::open(db).ask(added), "pre-publication loss leaves graph and receipt untouched");
+    crash_at(Stage::DatasetPublished, [&] { submit(batch, id, version); });
+    const auto saved = DatasetStore::recorded_write(db, id);
+    require(saved && saved->previous_version == version &&
+            saved->committed_version == DatasetStore::committed_version(db) &&
+            saved->changes.inserted == 1 && saved->changes.deleted == 0 &&
+            DatasetStore::open(db).ask(added) && !DatasetStore::open(db).ask(unrelated),
+            "post-publication recovery gives exact count and one bound-graph update");
+    const auto after = read(db / "HEAD");
+    require(submit(batch, id, version, "<urn:bound>", std::numeric_limits<std::uint64_t>::max()).digest == saved->digest &&
+            read(db / "HEAD") == after, "same exact request replays even at old version/low free space");
+    require_error<std::invalid_argument>([&] { submit(batch, id, saved->committed_version); },
+                                        "receipt binds exact original version");
+    require_error<std::invalid_argument>([&] { submit(batch, id, version, "<urn:other>"); },
+                                        "receipt binds exact graph");
+    require_error<std::invalid_argument>([&] { submit(batch + " ", id, version); },
+                                        "receipt binds exact raw body even when RDF is equal");
+    require_error<StaleDatasetVersion>([&] { submit(batch, stale, version); },
+                                        "fresh ID at a stale version refused");
+    require(!DatasetStore::recorded_write(db, stale) && read(db / "HEAD") == after,
+            "stale/different input does not modify graph or receipt");
+    std::istringstream ordinary("INSERT DATA { <urn:ordinary> <urn:p> <urn:o> }");
+    require_error<std::invalid_argument>([&] {
+        DatasetStore::update_recorded_at(db, ordinary, id, std::string(64, '1'), version);
+    }, "ordinary digest cannot replay a bound append");
+
+    // Force a competing uncoordinated writer after WAL staging, not only
+    // before admission: even a disjoint graph change invalidates the fence.
+    static const std::filesystem::path* root;
+    root = &db;
+    detail::recovery_test_hook = [](Stage stage) {
+        if (stage != Stage::DatasetGraphEditsStaged) return;
+        auto tx = DatasetStore::begin(*root);
+        std::istringstream update("INSERT DATA { GRAPH <urn:other> { <urn:race> <urn:p> <urn:o> } }");
+        tx.apply_sparql(update);
+        tx.commit();
+    };
+    bool raced = false;
+    try { submit("<urn:rejected> <urn:p> <urn:o> .", race, saved->committed_version); }
+    catch (const StaleDatasetVersion&) { raced = true; }
+    detail::recovery_test_hook = nullptr;
+    require(raced && !DatasetStore::recorded_write(db, race) &&
+            !DatasetStore::open(db).ask(parse("ASK { GRAPH <urn:bound> { <urn:rejected> <urn:p> <urn:o> } }")) &&
+            DatasetStore::open(db).ask(parse("ASK { GRAPH <urn:other> { <urn:race> <urn:p> <urn:o> } }")),
+            "disjoint concurrent commit rejects the original append fence");
+    const auto reviewed = DatasetStore::committed_version(db);
+    const auto zero = submit(batch, noop, reviewed);
+    require(zero.changes.inserted == 0 && zero.changes.deleted == 0 &&
+            zero.previous_version == reviewed && zero.committed_version != reviewed,
+            "duplicate ground batch still records an exact zero-change receipt");
+    DatasetStore::checkpoint(db);
+    DatasetStore::vacuum(db);
+    const auto backup = temp.path / "after-backup", restored = temp.path / "restored";
+    DatasetStore::backup(db, backup);
+    DatasetStore::restore(backup, restored);
+    const auto restored_receipt = DatasetStore::append_ground_recorded_at(restored, batch, "<urn:bound>", id, version);
+    require(restored_receipt.digest == saved->digest && restored_receipt.committed_version == saved->committed_version &&
+            DatasetStore::open(restored).ask(added) && !DatasetStore::open(restored).ask(unrelated) &&
+            DatasetStore::verify(restored) == 3, "append receipt and exact scope survive checkpoint/vacuum/restore");
+    const auto older = temp.path / "older";
+    DatasetStore::restore(backup_before, older);
+    require_error<StaleDatasetVersion>([&] {
+        DatasetStore::append_ground_recorded_at(older, batch, "<urn:bound>", id, version);
+    }, "old backup cannot admit missing receipt at original catalog version");
+    require(!DatasetStore::recorded_write(older, id) && !DatasetStore::open(older).ask(added),
+            "restore with missing receipt remains unchanged");
+    std::cout << "Recorded bounded ground append fences scope and recovers exact durable receipt\n";
+}
+
 void shacl_language_constraints_validate_and_rollback() {
     using namespace triplebit;
     using Kind = ShaclResult::Kind;
@@ -9120,6 +9231,7 @@ int main(int argc, char** argv) {
         standalone_disk_reader_replays_only_verified_suffix();
         checked_dataset_commit_is_atomic();
         guarded_recorded_dataset_commit_is_atomic();
+        recorded_ground_append_is_atomic();
         shacl_language_constraints_validate_and_rollback();
         shacl_pattern_limits_and_rollback();
         shacl_closed_shapes_and_edge_limits();

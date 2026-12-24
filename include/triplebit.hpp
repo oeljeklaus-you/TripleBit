@@ -603,6 +603,16 @@ public:
         std::string_view data_graph, std::string_view shapes_graph,
         std::chrono::milliseconds admission_timeout = {},
         std::uint64_t minimum_available_bytes = 0);
+    // Append a bounded, ground N-Triples batch to one registered named graph,
+    // fenced to the original catalog and atomically recorded. The trusted
+    // local API derives its digest from the exact body, graph and version;
+    // retries cannot create, replace or delete graphs or introduce blanks.
+    static RecordedWrite append_ground_recorded_at(
+        const std::filesystem::path& directory, std::string_view request,
+        std::string_view graph, std::string_view request_id, std::string_view expected_version,
+        std::size_t graph_workspace = 64 * 1024 * 1024,
+        std::chrono::milliseconds admission_timeout = {},
+        std::uint64_t minimum_available_bytes = 0);
     // Explicit opt-in: check free capacity only for a fresh coordinated
     // recorded write after receipt replay and fence checks. Zero disables
     // the check. An empty expected_version has unfenced semantics.
@@ -1409,7 +1419,8 @@ private:
         std::string_view request_id, std::string_view digest, std::string_view expected_version,
         std::chrono::milliseconds admission_timeout, std::size_t prefer_disk_data,
         std::uint64_t minimum_available_bytes = 0,
-        std::optional<std::pair<std::string_view, std::string_view>> validation = {});
+        std::optional<std::pair<std::string_view, std::string_view>> validation = {},
+        std::string_view append_graph = {});
     static Transaction begin_with_mode(const std::filesystem::path& directory, bool graph_edits,
                                        std::size_t graph_workspace = 0,
                                        std::optional<std::string_view> expected_version = {},

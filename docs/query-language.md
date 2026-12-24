@@ -787,6 +787,43 @@ catalog publication stage, verify the committed data before treating a
 failed invocation as a rollback. This tool does not add a network listener
 or an HTTP write credential.
 
+### Native fenced recorded append
+
+The local C++ API `DatasetStore::append_ground_recorded_at(directory, body,
+graph, request_id, expected_version, graph_workspace)` is a separate,
+bounded append operation. The graph is an existing absolute IRI in angle
+brackets, request ID is 32 lowercase hex characters in the dataset-wide
+receipt namespace, and the expected version is the original reviewed
+catalog. The body is 1–65,536 bytes of ground N-Triples; normalized input
+is capped at 256 KiB and the chosen graph opens with a bounded disk
+workspace. Raw request, graph name and original version are
+length-prefixed and hashed with an operation-specific digest. RDF is
+never interpolated into an executable SPARQL update.
+
+The append and its durable receipt publish together. Retry with the exact
+original arguments to recover the same change count: different text,
+scope or version cannot reuse that receipt. A new ID at a stale catalog
+or a missing graph is rejected; an unrelated concurrent catalog change
+also invalidates a new append. A zero-change append still records a
+receipt, unlike the older `--with-receipt` command's ephemeral response.
+An optional free-space reserve rejects fresh writes, not receipt replay.
+Retain the exact original request; absence of a receipt is not proof of
+rollback while an invocation is in flight. Restoring an older archive
+creates a new catalog version, so it cannot admit an old request whose
+receipt is missing.
+
+Native regression covers malformed/blank/out-of-scope inputs, reserve
+refusal, crashes immediately before and after publication, exact replay,
+disjoint-writer publication races, no-op receipts, checkpoint/vacuum
+and separate-target backup restore. The engine suite, 71 public CLI
+checks, guarded HTTP/SDK and installed HTTP regression passed locally
+on the final source; optional multipart RDF parsing was unavailable.
+
+This API is for trusted local callers, not an authorization mechanism.
+The existing CLI and graph-append-only HTTP route are unchanged; a
+future transport must bind a credential's graph and principal identity
+to its retry namespace, not expose dataset-wide receipt lookup.
+
 ## Query a managed dataset
 
 Create a catalog with `triplebit dataset-create data`. The destination must

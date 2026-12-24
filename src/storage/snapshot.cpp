@@ -4793,11 +4793,56 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_validated_at(
                                 std::pair{data_graph, shapes_graph});
 }
 
+DatasetStore::RecordedWrite DatasetStore::append_ground_recorded_at(
+    const std::filesystem::path& directory, std::string_view request, std::string_view graph,
+    std::string_view request_id, std::string_view expected_version, std::size_t graph_workspace,
+    std::chrono::milliseconds admission_timeout, std::uint64_t minimum_available_bytes) {
+    constexpr std::size_t request_limit = 64 * 1024, canonical_limit = 256 * 1024;
+    if (request.empty() || request.size() > request_limit || graph_workspace < detail::minimum_disk_budget)
+        throw std::invalid_argument("recorded ground append requires 1..65536 bytes and bounded graph workspace");
+    if (expected_version.empty() || expected_version.size() > 41)
+        throw std::invalid_argument("recorded ground append requires the original catalog version");
+    if (graph.empty() || graph.size() > 2050 || detail::rdf_value(graph).kind != detail::RdfKind::Iri)
+        throw std::invalid_argument("recorded ground append requires a named graph IRI");
+    const auto name = detail::graph_name(graph);
+    if (name.empty() || detail::iri_scheme(std::string_view(name).substr(1, name.size() - 2)).empty())
+        throw std::invalid_argument("recorded ground append requires an absolute named graph IRI");
+    if (!detail::fixed_lower_hex(request_id, 32)) throw std::invalid_argument("invalid write request ID");
+    // Never interpolate graph or request into SPARQL. Parse the complete RDF
+    // batch, reject blanks and bound normalized bytes before opening a writer.
+    std::string canonical;
+    try {
+        std::istringstream input{std::string(request)};
+        const auto batch = Store::build(input);
+        Query triples;
+        triples.projection = {"s", "p", "o"};
+        triples.patterns.push_back({{true, "s"}, {true, "p"}, {true, "o"}});
+        batch.select(triples, [&](const Store::Row& row) {
+            if (row[0].starts_with("_:") || row[2].starts_with("_:"))
+                throw std::invalid_argument("blank nodes are not allowed in recorded ground append");
+            const auto length = row[0].size() + row[1].size() + row[2].size() + 5;
+            if (length > canonical_limit - canonical.size())
+                throw std::length_error("normalized recorded ground append exceeds its workspace");
+            canonical.append(row[0]).append(" ").append(row[1]).append(" ").append(row[2]).append(" .\n");
+        });
+    } catch (const std::exception&) {
+        throw std::invalid_argument("expected bounded ground N-Triples without blank nodes");
+    }
+    std::string envelope("TripleBit:ground-append-recorded:v1");
+    for (const auto field : {expected_version, graph, request})
+        index_file::append_term(envelope, field);
+    const auto fingerprint = index_file::sha256(envelope);
+    std::istringstream input{std::move(canonical)};
+    return update_recorded_impl(directory, input, request_id, fingerprint, expected_version,
+                                admission_timeout, graph_workspace, minimum_available_bytes, {}, name);
+}
+
 DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     const std::filesystem::path& directory, std::istream& request, std::string_view request_id,
     std::string_view digest, std::string_view expected_version, std::chrono::milliseconds admission_timeout,
     std::size_t prefer_disk_data, std::uint64_t minimum_available_bytes,
-    std::optional<std::pair<std::string_view, std::string_view>> validation) {
+    std::optional<std::pair<std::string_view, std::string_view>> validation,
+    std::string_view append_graph) {
     if (prefer_disk_data && prefer_disk_data < detail::minimum_disk_budget)
         throw std::invalid_argument("disk data write workspace must be at least 65536 bytes");
     const auto deadline = detail::write_admission_deadline(admission_timeout);
@@ -4819,7 +4864,7 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
         detail::check_write_admission(deadline);
         if (const auto saved = verify(prior)) return *saved;
     }
-    auto tx = begin_with_mode(directory, false, 0, {}, deadline, true);
+    auto tx = begin_with_mode(directory, false, append_graph.empty() ? 0 : prefer_disk_data, {}, deadline, true);
     // The pinned transaction view keeps receipt pages safe from vacuum.
     // A participant may have recorded the request while this writer queued.
     const auto prior = detail::lookup_receipt(tx.state_->root, tx.state_->head, request_id);
@@ -4841,14 +4886,21 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     // path still checks capacity against the current catalog under HEAD.
     if (tx.state_->head.receipt_count() >= tx.state_->head.receipt_limit)
         throw std::length_error("managed write receipt capacity reached");
-    tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
+    if (append_graph.empty()) tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
+    else {
+        // apply() checks the named graph in the exact pinned catalog, and
+        // never creates it. A fresh receipt cannot cross a catalog change.
+        tx.apply(append_graph, request, Store::Edit::Insert);
+    }
     if (validation) {
         const auto [data, shapes] = *validation;
         tx.validate_staged(data, shapes);
         detail::observe_recovery_stage(detail::RecoveryStage::DatasetValidated);
-        // A normal guarded transaction must not merge changes across a
-        // catalog revision. Atomic graph + receipt publication uses the
-        // existing exact-catalog locked path; no receipt on rejection.
+    }
+    if (validation || !append_graph.empty()) {
+        // A guarded or bound append must not merge changes across a catalog
+        // revision. Preserve the typed stale result on a publication race.
+        // Atomic graph + receipt publication uses the exact-catalog path.
         tx.state_->require_expected_version = true;
         RecordedWrite result{std::string(digest), {}, {}, {}};
         tx.commit_impl(true, nullptr, request_id, &result);
