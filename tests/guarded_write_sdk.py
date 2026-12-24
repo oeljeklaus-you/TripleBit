@@ -1,0 +1,188 @@
+"""Python guarded recorded write SDK, strict outcome and real native endpoint."""
+import argparse
+from dataclasses import FrozenInstanceError
+from email.message import Message
+from io import BytesIO
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+
+from http_service import serving
+
+
+def check(binary, directory):
+    from triplebit_http import Client, GuardedWriteRejection, ServiceError, WriteOutcomeUnknown, WriteReceipt
+    from triplebit_http.auth import AuthPolicy
+
+    secret = secrets.token_urlsafe(32)
+    client = Client("http://127.0.0.1:1234", token=secret)
+    ident, version = "a" * 32, "1-2"
+    opts = dict(request_id=ident, expected_version=version, data_graph="DEFAULT", shapes_graph="urn:rules")
+    body = "INSERT DATA { <urn:s> <urn:p> <urn:o> }"
+
+    def submit(**overrides):
+        return client.update_recorded_validated_at(body, **{**opts, **overrides})
+    def unknown(callback, cause=None):
+        try:
+            callback()
+        except WriteOutcomeUnknown as exc:
+            assert exc.request_id == ident and secret not in str(exc)
+            if cause is not None:
+                assert exc.cause_code == cause, exc.cause_code
+        else:
+            raise AssertionError("expected unknown guarded write outcome")
+
+    committed = {"status": "committed", "request_id": ident, "previous_version": version,
+                 "committed_version": "3-4", "inserted": 2**64 - 1, "deleted": 0}
+    with patch.object(client, "_request", return_value=("application/json", json.dumps(committed))) as send:
+        receipt = submit()
+        assert receipt == WriteReceipt(ident, version, "3-4", 2**64 - 1, 0)
+        request = send.call_args.args[0]
+        assert urlsplit(request.full_url).path == "/v1/guarded-recorded-sparql"
+        assert parse_qs(urlsplit(request.full_url).query) == {"data": ["DEFAULT"], "shapes": ["urn:rules"]}
+        assert request.get_method() == "POST" and request.data == body.encode()
+        assert request.get_header("X-triplebit-write-id") == ident
+        assert request.get_header("X-triplebit-write-expect-version") == version
+        assert send.call_count == 1
+    violation = {"shape": "<urn:r>", "focus": "<urn:s>", "path": "<urn:p>", "constraint": "minCount",
+                 "count": 0, "bound": 1, "messages": ['"必须提供"@zh']}
+    rejected = {"status": "rejected", "request_id": ident, "version": version, "data_graph": None,
+                "shapes_graph": "urn:rules", "shacl_conforms": False, "results": [violation]}
+    with patch.object(client, "_request", return_value=("application/json", json.dumps(rejected))) as send:
+        result = submit()
+        assert isinstance(result, GuardedWriteRejection) and result.version == version
+        assert result.report.results[0].messages == ('"必须提供"@zh',)
+        assert result.report.conforms is False and send.call_count == 1
+        try:
+            result.request_id = "other"
+        except FrozenInstanceError:
+            pass
+        else:
+            raise AssertionError("guarded rejection must be immutable")
+    malformed = (
+        {**committed, "inserted": True}, {**committed, "inserted": 2**64},
+        {**committed, "previous_version": "1-1"}, {**committed, "committed_version": version},
+        {**committed, "request_id": "b"*32}, {**committed, "extra": True},
+        {**rejected, "data_graph": "urn:wrong"}, {**rejected, "version": "1-1"},
+        {**rejected, "shacl_conforms": True}, {**rejected, "results": []}, {**rejected, "inserted": 1},
+    )
+    for response in [json.dumps(x) for x in malformed] + [b'{"status":"committed",' + json.dumps(committed).encode()[1:], "bad"]:
+        with patch.object(client, "_request", return_value=("application/json", response)) as send:
+            unknown(submit, "response_format")
+            assert send.call_count == 1
+
+    for changes in ({"request_id": "A"*32}, {"expected_version": "latest"}, {"data_graph": "bad"},
+                    {"shapes_graph": "DEFAULT"}, {"data_graph": "urn:rules"}):
+        with patch.object(client, "_request") as send:
+            try:
+                submit(**changes)
+            except ValueError:
+                send.assert_not_called()
+            else:
+                raise AssertionError(changes)
+    client.endpoint = "http://127.0.0.1:4321/v1/sparql"
+    with patch.object(client, "_request") as send:
+        try:
+            submit()
+        except ValueError:
+            send.assert_not_called()
+        else:
+            raise AssertionError("mutable endpoint must not move write credential")
+    client.endpoint = "http://127.0.0.1:1234/v1/sparql"
+
+    def http_error(status, error_code, outcome=None):
+        headers = Message()
+        headers["Content-Type"] = "application/json"
+        headers["X-TripleBit-API-Version"] = "1"
+        doc = {"code": error_code, "message": "secret " + secret}
+        if outcome is not None:
+            doc["write_outcome"] = outcome
+        return HTTPError(client.endpoint, status, "error", headers, BytesIO(json.dumps(doc).encode()))
+    for status, code, outcome in ((504, "guarded_write_timeout", "unknown"), (500, "guarded_write_unknown", "unknown"),
+                                  (503, "busy", "unknown"), (409, "stale_write_catalog", None),
+                                  (504, "write_admission_timeout", "bogus")):
+        with patch.object(client._auth_opener, "open", side_effect=http_error(status, code, outcome)) as send:
+            unknown(submit)
+            assert send.call_count == 1
+    for status, code, outcome in ((409, "stale_write_catalog", "not_committed"), (503, "busy", None),
+                                  (403, "forbidden", None)):
+        with patch.object(client._auth_opener, "open", side_effect=http_error(status, code, outcome)) as send:
+            try:
+                submit()
+            except ServiceError as exc:
+                assert not isinstance(exc, WriteOutcomeUnknown)
+                assert (exc.status, exc.code, exc.write_outcome) == (status, code, "not_committed")
+                assert secret not in str(exc) and send.call_count == 1
+            else:
+                raise AssertionError("expected typed prepublication refusal")
+    if not sys.platform.startswith("linux"):
+        return
+
+    db = directory / "guarded-sdk-db"
+    def cli(*args, input=None):
+        p = subprocess.run([binary, *args], text=True, input=input, capture_output=True, timeout=30)
+        assert p.returncode == 0, p.stderr
+        return p.stdout
+    cli("dataset-create", db)
+    cli("dataset-update", db, "-", input="""INSERT DATA {
+        <urn:s> <urn:p> <urn:old> .
+        GRAPH <urn:rules> {
+          <urn:r> <http://www.w3.org/ns/shacl#targetNode> <urn:s> ;
+            <http://www.w3.org/ns/shacl#path> <urn:p> ; <http://www.w3.org/ns/shacl#minCount> 1 .
+        }
+    }""")
+    version = json.loads(cli("dataset-list", db, "--json"))["version"]
+    opts["expected_version"] = version
+    config = directory / "guarded-sdk-auth.json"
+    config.write_text(json.dumps({"version": 2, "tokens": [
+        {"role": "write", "principal_id": "writer", "sha256": hashlib.sha256(secret.encode()).hexdigest()}]}))
+    config.chmod(0o600)
+    service = dict(dataset=True, auth_policy=AuthPolicy.load(config), dataset_coordinate_writes=True,
+                   dataset_write_receipts=True, dataset_guarded_write_address_space_mib=256)
+    with serving(binary, db, True, **service) as url:
+        writer = Client(url, token=secret)
+        violation = writer.update_recorded_validated_at("DELETE DATA { <urn:s> <urn:p> <urn:old> }", **opts)
+        assert isinstance(violation, GuardedWriteRejection) and writer.write_receipt(ident) is None
+        receipt = writer.update_recorded_validated_at(body, **opts)
+        assert isinstance(receipt, WriteReceipt) and receipt.inserted == 1
+        assert writer.write_receipt(ident) == receipt and writer.update_recorded_validated_at(body, **opts) == receipt
+        try:
+            writer.update_recorded_validated_at(body, **{**opts, "request_id": "b"*32})
+        except ServiceError as exc:
+            assert (exc.status, exc.code, exc.write_outcome) == (409, "stale_write_catalog", "not_committed")
+        else:
+            raise AssertionError("fresh old-version attempt accepted")
+    with serving(binary, db, True, timeout_ms=750, **service) as url:
+        writer = Client(url, token=secret)
+        with (db / "READERS").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                try:
+                    writer.update_recorded_validated_at(body, **{**opts, "request_id": "c"*32,
+                        "expected_version": receipt.committed_version})
+                except WriteOutcomeUnknown as exc:
+                    assert exc.request_id == "c"*32 and exc.cause_code == "guarded_write_timeout"
+                else:
+                    raise AssertionError("locked guarded write did not return unknown")
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+        assert writer.write_receipt("c"*32) is None
+    print("Python guarded write SDK: exact receipt and bilingual rejection, pre-dispatch checks, unknown outcomes, real loopback replay")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--python-root", type=Path, default=Path(__file__).resolve().parents[1] / "python")
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.python_root.resolve()))
+    with tempfile.TemporaryDirectory(prefix="triplebit-guarded-sdk-") as work:
+        check(args.binary.resolve(), Path(work))

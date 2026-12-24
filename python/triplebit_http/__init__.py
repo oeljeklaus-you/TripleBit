@@ -1,6 +1,6 @@
 """TripleBit v1 HTTP client. Requires Python 3.10 or newer."""
 from .client import (ActiveQuery, ActiveReceiptPage, CheckpointCandidate, CheckpointPlan, Client, DatasetReadiness,
-                     GraphAppendOutcomeUnknown, GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphReadiness, GraphWalEntry, GraphWalPage, RecordedWriteConflict, ServiceError, Table,
+                     GraphAppendOutcomeUnknown, GraphCatalogCursor, GraphCatalogPage, GraphCreationOutcomeUnknown, GraphReadiness, GraphWalEntry, GraphWalPage, GuardedWriteRejection, RecordedWriteConflict, ServiceError, Table,
                      WriteOutcomeUnknown, WriteReceipt, WriteReceiptUsage)
 from .evidence import EvidenceEdge, EvidenceHit, EvidencePath, EvidenceResult, EvidenceSource
 
@@ -17,7 +17,7 @@ from .receipt_segment_status import ReceiptSegmentStatus
 __version__ = "0.13.0"
 __all__ = [
     "ActiveQuery", "ActiveReceiptPage", "CheckpointCandidate", "CheckpointPlan", "Client", "DatasetReadiness", "DatasetVerification", "ReceiptPreflight", "ReceiptSegmentStatus", "EvidenceEdge", "EvidenceHit", "EvidencePath",
-    "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "MembershipPair", "SubclassMembership", "DomainRangeMembership", "SubpropertyMembership", "EquivalentClassMembership", "GraphReadiness", "GraphWalEntry", "GraphWalPage",
+    "EvidenceResult", "EvidenceSource", "GraphAppendOutcomeUnknown", "GraphCatalogCursor", "GraphCatalogPage", "GraphCreationOutcomeUnknown", "GraphInfo", "MembershipPair", "SubclassMembership", "DomainRangeMembership", "SubpropertyMembership", "EquivalentClassMembership", "GraphReadiness", "GraphWalEntry", "GraphWalPage", "GuardedWriteRejection",
     "NeighborhoodEdge", "NeighborhoodResult", "RecordedWriteConflict", "ServiceError", "ShaclReport", "ShaclViolation", "ShortestPathEdge", "ShortestPathResult", "Table",
     "UpdatePreview", "UpdatePreviewRejection", "WriteOutcomeUnknown", "WriteReceipt", "WriteReceiptUsage",
 ]

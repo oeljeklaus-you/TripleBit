@@ -10022,6 +10022,8 @@ if __name__ == "__main__":
         update_preview_http(args.binary.resolve(), Path(temp))
         from guarded_write_http import check as guarded_write_http
         guarded_write_http(args.binary.resolve(), Path(temp))
+        from guarded_write_sdk import check as guarded_write_sdk
+        guarded_write_sdk(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

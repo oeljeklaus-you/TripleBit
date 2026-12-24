@@ -1070,7 +1070,34 @@ lock wait and the child process. The server never automatically retries.
   is not proof that no write occurred. Do not refresh the original
   version or invent a new ID merely to retry an uncertain operation.
 
-All guarded responses are non-cacheable. The published native receipt
+The Python SDK provides a typed result for this write route:
+
+```python
+from triplebit_http import Client, GuardedWriteRejection, WriteOutcomeUnknown
+
+writer = Client("http://127.0.0.1:8080", token=write_token)
+# Persist these exact parameters and the request ID before submitting.
+try:
+    result = writer.update_recorded_validated_at(
+        update_text, request_id=request_id, expected_version=reviewed_version,
+        data_graph="DEFAULT", shapes_graph="urn:rules")
+    if isinstance(result, GuardedWriteRejection):
+        print(result.report.results)  # no commit receipt
+    else:
+        print(result.committed_version, result.inserted, result.deleted)
+except WriteOutcomeUnknown:
+    # Inspect the durable receipt; None does not rule out an in-flight write.
+    recovered = writer.write_receipt(request_id)
+    print(recovered)
+```
+
+The SDK validates the original local numeric-loopback authority, scope,
+ID, version and request size before dispatch. It verifies the exact receipt
+or staged rejection, rejects duplicate JSON fields and never automatically
+resubmits. A typed known refusal raises `ServiceError`; an unverified
+result raises `WriteOutcomeUnknown` with the original ID.
+
+All guarded POST responses are non-cacheable. The published native receipt
 uses the existing format, including recovery after lost output and
 backup/restore. The guarded writer is an explicit opt-in local HTTP
 operation, not default SHACL enforcement on other writes. It provides

@@ -53,6 +53,15 @@ _CATALOG_MAX_OFFSET = 10**19 - 1
 _CATALOG_VERSION = re.compile(r"[0-9]{1,20}-[0-9]{1,20}")
 _WRITE_ID = re.compile(r"[0-9a-f]{32}")
 _WRITE_RECEIPT_MAX_BYTES = 4096
+_GUARDED_WRITE_REJECTIONS = frozenset({
+    (400, "write_request_id"), (400, "write_catalog_version"), (400, "guarded_write_target"),
+    (400, "guarded_write_parameters"), (400, "shacl_parameters"), (400, "encoding"),
+    (400, "invalid_sparql"), (400, "truncated"), (401, "unauthenticated"),
+    (403, "forbidden"), (403, "host"), (403, "origin"), (403, "read_only"),
+    (404, "not_found"), (411, "length_required"), (413, "request_too_large"),
+    (415, "content_type"), (503, "busy"), (503, "audit_unavailable"),
+    (504, "timeout"), (504, "write_admission_timeout"),
+})
 _CATALOG_IRI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -222,6 +231,21 @@ class WriteReceipt:
     committed_version: str
     inserted: int
     deleted: int
+
+
+@dataclass(frozen=True)
+class GuardedWriteRejection:
+    """The guarded attempt was rejected by SHACL; no successful receipt."""
+    request_id: str
+    report: ShaclReport
+
+    @property
+    def status(self) -> str:
+        return "rejected"
+
+    @property
+    def version(self) -> str:
+        return self.report.version
 
 
 @dataclass(frozen=True)
@@ -1228,6 +1252,10 @@ class Client:
                                                            (409, "fenced_receipts_required"), (507, "storage_reserve"),
                                                            (503, "storage_probe_unavailable"))
                                    and error.get("write_outcome") == "not_committed" else None)
+                        if local_receipt and response_kind == "guarded recorded write":
+                            outcome = error.get("write_outcome")
+                            if outcome not in (None, "not_committed", "unknown"):
+                                raise ServiceError(exc.code, "response_format", "invalid guarded write error") from None
                         raise ServiceError(exc.code, code, message, write_outcome=outcome) from None
                     try:
                         error = json.load(exc)
@@ -1330,6 +1358,82 @@ class Client:
         if not isinstance(expected_version, str) or not _CATALOG_VERSION.fullmatch(expected_version):
             raise ValueError("expected the original dataset catalog version")
         self._send_recorded_update(sparql, request_id=request_id, expected_version=expected_version)
+
+    def update_recorded_validated_at(self, sparql: str, *, request_id: str, expected_version: str,
+                                     data_graph: str, shapes_graph: str) -> WriteReceipt | GuardedWriteRejection:
+        """Submit one guarded recorded write to the opt-in local Linux service.
+
+        Preserve the exact original update, version, scope and request ID.
+        A SHACL rejection returns a structured finding, not a commit receipt.
+        Lost or unverified outcomes raise WriteOutcomeUnknown. The SDK never
+        retries the write; use the original ID to inspect its stored receipt.
+        """
+        if self._token is None:
+            raise ValueError("guarded recorded write requires a write credential")
+        _validate_write_id(request_id)
+        if not isinstance(expected_version, str) or not _CATALOG_VERSION.fullmatch(expected_version):
+            raise ValueError("expected the original dataset catalog version")
+        if ((data_graph != "DEFAULT" and not valid_export_graph_iri(data_graph))
+                or not valid_export_graph_iri(shapes_graph) or data_graph == shapes_graph):
+            raise ValueError("expected distinct data and named shapes graphs")
+        if not isinstance(sparql, str) or not sparql.strip():
+            raise ValueError("expected a nonempty SPARQL update")
+        body = sparql.encode("utf-8")
+        if len(body) > 1024 * 1024:
+            raise ValueError("guarded update request exceeds 1 MiB")
+        origin = self._receipt_origin()
+        if origin != self._auth_origin:
+            raise ValueError("guarded write requires the original authenticated local API")
+        params = urlencode({"data": data_graph, "shapes": shapes_graph})
+        request = Request(origin + "/v1/guarded-recorded-sparql?" + params, data=body, method="POST",
+                          headers={"Accept": "application/json", "Content-Type": "application/sparql-update; charset=utf-8",
+                                   "X-TripleBit-Write-ID": request_id, _WRITE_EXPECT_VERSION: expected_version})
+        try:
+            media, content = self._request(request, maximum=SHACL_REPORT_MAX_BYTES, local_receipt=True,
+                response_kind="guarded recorded write", expected_status=200, strict_document=True)
+        except ServiceError as error:
+            if ((error.status, error.code) in _GUARDED_WRITE_REJECTIONS and error.write_outcome in (None, "not_committed")
+                    or (error.status, error.code, error.write_outcome) == (409, "stale_write_catalog", "not_committed")):
+                raise ServiceError(error.status, error.code, "guarded write rejected by the service",
+                                   write_outcome="not_committed") from None
+            cause = error.code if error.code in ("guarded_write_timeout", "guarded_write_unknown", "redirect_refused",
+                "response_format", "version_mismatch", "unexpected_status", "response_too_large") else "unconfirmed_rejection"
+            raise WriteOutcomeUnknown(request_id, error.status, cause) from None
+        except (OSError, HTTPException, UnicodeError) as error:
+            raise WriteOutcomeUnknown(request_id) from error
+        try:
+            def unique(pairs):
+                obj = {}
+                for key, value in pairs:
+                    if key in obj:
+                        raise ValueError("duplicate guarded result field")
+                    obj[key] = value
+                return obj
+            if media != "application/json":
+                raise ValueError("expected application/json")
+            doc = json.loads(content, object_pairs_hook=unique)
+            if not isinstance(doc, dict) or doc.get("request_id") != request_id:
+                raise ValueError("unexpected guarded request ID")
+            if doc.get("status") == "rejected":
+                data = None if data_graph == "DEFAULT" else data_graph
+                if (set(doc) != {"status", "request_id", "version", "data_graph", "shapes_graph",
+                                "shacl_conforms", "results"} or doc["version"] != expected_version
+                        or doc["data_graph"] != data or doc["shapes_graph"] != shapes_graph
+                        or doc["shacl_conforms"] is not False):
+                    raise ValueError("unexpected guarded rejection")
+                report = decode_shacl_report(json.dumps({"version": expected_version, "conforms": False,
+                    "data_graph": data, "shapes_graph": shapes_graph, "results": doc["results"]}),
+                    version=expected_version, data_graph=data, shapes_graph=shapes_graph)
+                return GuardedWriteRejection(request_id, report)
+            if (set(doc) != {"status", "request_id", "previous_version", "committed_version", "inserted", "deleted"}
+                    or doc["status"] != "committed" or doc["previous_version"] != expected_version
+                    or not isinstance(doc["committed_version"], str) or not _CATALOG_VERSION.fullmatch(doc["committed_version"])
+                    or doc["committed_version"] == expected_version
+                    or not all(type(doc[k]) is int and 0 <= doc[k] < 2**64 for k in ("inserted", "deleted"))):
+                raise ValueError("unexpected guarded write receipt")
+            return WriteReceipt(request_id, expected_version, doc["committed_version"], doc["inserted"], doc["deleted"])
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as error:
+            raise WriteOutcomeUnknown(request_id, 200, "response_format") from None
 
     def _send_recorded_update(self, sparql: str, *, request_id: str, expected_version: str | None = None) -> None:
         _validate_write_id(request_id)
