@@ -168,6 +168,11 @@ if(BUILD_TESTING)
                              "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/guarded_write_process.py"
                              "$<TARGET_FILE:triplebit>")
             set_tests_properties(guarded_write_process PROPERTIES TIMEOUT 60)
+            add_test(NAME recorded_append_http
+                     COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/python"
+                             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/recorded_append_http.py"
+                             "$<TARGET_FILE:triplebit>")
+            set_tests_properties(recorded_append_http PROPERTIES TIMEOUT 90)
         endif()
         add_test(NAME supply_chain_demo
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"

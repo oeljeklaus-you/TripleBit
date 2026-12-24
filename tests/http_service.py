@@ -10024,6 +10024,9 @@ if __name__ == "__main__":
         guarded_write_http(args.binary.resolve(), Path(temp))
         from guarded_write_sdk import check as guarded_write_sdk
         guarded_write_sdk(args.binary.resolve(), Path(temp))
+        if sys.platform.startswith("linux"):
+            from recorded_append_http import exercise as recorded_append_http
+            recorded_append_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

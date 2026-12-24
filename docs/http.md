@@ -729,6 +729,68 @@ use `new TripleBitBoundGraphWriter({token: appendToken}).appendBoundGraph(rdf)`;
 the insertion count is a `bigint` and unknown acknowledgments raise
 `GraphAppendOutcomeUnknown`. The local server still validates ground RDF and chooses the graph.
 
+
+#### Optional recorded-only graph append (Linux)
+
+Use the same owner-only version-5 graph-append credential file and
+authorization audit, and explicitly enable a bounded native child:
+
+~~~sh
+triplebit-serve data --dataset --allow-update --auth-config append.json \
+  --auth-audit-log append-decisions.jsonl --dataset-recorded-append-address-space-mib 128
+~~~
+
+This opt-in mode **replaces** the legacy unrecorded append route with
+`POST /v1/recorded-append-graph`; no fallback to ordinary writes or
+dataset-wide receipt lookup is available. In the existing configuration
+without this flag, the older route remains unchanged. Use one
+`Content-Type: application/n-triples` and fixed `Content-Length`, no
+content/transfer encoding, with the following two headers:
+
+- `X-TripleBit-Write-ID`: 32 lowercase hexadecimal characters, chosen by
+  the client, unique per request in its credential's scope.
+- `X-TripleBit-Write-Expect-Version`: the original catalog version
+  provided by a trusted local operator. Persist it and the exact raw
+  body alongside the ID before the first attempt. The credential
+  cannot query the catalog to refresh the token.
+
+The graph and principal are chosen exclusively by the authenticated
+configuration. The internal receipt ID uses an operation-separated,
+length-prefixed hash of principal, configured graph and caller ID.
+Only the caller ID is returned. A token rotation with the same
+principal and graph preserves the retry scope. A principal or graph
+reassignment is not a retry of the original operation. The bounded
+native append accepts 1–65,536 bytes of ground N-Triples and publishes
+the RDF and receipt together. A successful JSON receipt has
+`status: "committed"`, the caller's `request_id`, `previous_version`,
+`committed_version`, `inserted` and `deleted: 0`. A duplicate ground
+batch under a new ID can record zero insertions; replay of the same ID,
+body, version and scope recovers the original receipt without writing.
+The receipt does not guarantee that an operator has not later changed
+the graph.
+
+Typed fresh-attempt refusals include invalid RDF (400), stale catalog
+or ID conflict (409), missing configured graph (404), unavailable
+storage probe (503), and reserve or receipt capacity (507). These
+outcomes describe **this attempt**, not whether an earlier response
+was lost. A deadline, lost or unrecognizable acknowledgement is
+`recorded_append_outcome_unknown` (503 or 504); retry only the exact
+original request and do not fall back to an unfenced write.
+`--recorded-append-min-free-bytes N` optionally rejects fresh appends
+when capacity is below the reserve, without blocking a saved receipt
+replay. Authorization audit is required before dispatch. The mode is
+restricted to local Linux, version-5 graph scopes, with bounded
+process address space (32–4096 MiB). It is not a remote service or
+additional credential roles.
+
+The focused source test and fresh isolated wheel test cover distinct
+credentials using the same caller ID, repeated headers, exact graph
+contents, rejected input, lost socket response, real locked-reader
+deadline, service restart with storage reserve, audit unavailability
+and original-request replay. Full installed HTTP/SDK and clean
+operator workflow also passed locally (optional multipart RDF parser
+unavailable); the installed workflow runs this test again on Linux.
+
 ### Optional authorization decision audit
 
 Run the local service with both `--auth-config` and

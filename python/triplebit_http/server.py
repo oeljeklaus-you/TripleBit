@@ -24,6 +24,7 @@ from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import decode_update_preview
 from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteStorageRefused, GuardedWriteUnknown, run_guarded_write
+from .recorded_append import RecordedAppendDeadline, RecordedAppendRefused, RecordedAppendUnknown, run_recorded_append
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
@@ -132,6 +133,7 @@ GRAPH_QUERY_ROUTE = "/v1/query-graph"
 GRAPH_QUERY_MAX_REQUEST_BYTES = 64 * 1024
 GRAPH_QUERY_MAX_RESULT_BYTES = 1024 * 1024
 GRAPH_APPEND_ROUTE = "/v1/append-graph"
+RECORDED_APPEND_ROUTE = "/v1/recorded-append-graph"
 GRAPH_APPEND_MAX_REQUEST_BYTES = 64 * 1024
 READINESS_TIMEOUT_SECONDS = 2
 METRICS_METADATA_MIN_INTERVAL_SECONDS = 1.0
@@ -686,7 +688,8 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
                  dataset_verify_address_space_mib=None, dataset_update_preview_address_space_mib=None, dataset_guarded_write_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
-                 recorded_cold_warning_segments=None,
+                 recorded_cold_warning_segments=None, dataset_recorded_append_address_space_mib=None,
+                 recorded_append_min_free_bytes=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
@@ -736,6 +739,31 @@ class Endpoint(HTTPServer):
                     for line in help_result.stdout.splitlines()):
                 raise ValueError("native bounded guarded recorded write support is unavailable")
         self.dataset_guarded_write_address_space_mib = dataset_guarded_write_address_space_mib
+        if dataset_recorded_append_address_space_mib is not None:
+            if not sys.platform.startswith("linux"):
+                raise ValueError("bounded recorded graph append requires Linux")
+            if (type(dataset_recorded_append_address_space_mib) is not int
+                    or not 32 <= dataset_recorded_append_address_space_mib <= 4096
+                    or not (dataset and updates) or auth_policy is None or not auth_policy.graph_append_only
+                    or auth_audit is None or fixed_catalog_version is not None
+                    or dataset_coordinate_writes or dataset_write_receipts):
+                raise ValueError("recorded graph append requires audited version-5 graph-scoped writes and 32..4096 MiB")
+            try:
+                native_help = subprocess.run([self.binary, "--help"], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=READINESS_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("native recorded graph append support is unavailable") from None
+            if native_help.returncode or not any(line.startswith(b"  triplebit dataset-append-graph ")
+                    and b"--request-id" in line and b"--address-space-mib" in line
+                    and (recorded_append_min_free_bytes is None or b"--recorded-min-free-bytes" in line)
+                    for line in native_help.stdout.splitlines()):
+                raise ValueError("native recorded graph append support is unavailable")
+        if recorded_append_min_free_bytes is not None and (
+                dataset_recorded_append_address_space_mib is None or type(recorded_append_min_free_bytes) is not int
+                or not 1 <= recorded_append_min_free_bytes <= 2**63 - 1):
+            raise ValueError("recorded append storage reserve requires opt-in recorded graph append")
+        self.dataset_recorded_append_address_space_mib = dataset_recorded_append_address_space_mib
+        self.recorded_append_min_free_bytes = recorded_append_min_free_bytes
         if dataset_direct_graph_store and not dataset:
             raise ValueError("direct Graph Store requires a managed dataset")
         self.dataset_direct_graph_store = dataset_direct_graph_store
@@ -1151,6 +1179,46 @@ class Endpoint(HTTPServer):
         # launching native code; leave its slot reserved until then.
         job.add_done_callback(lambda _: self.admission.release())
         return job
+
+    def submit_recorded_append(self, principal, graph, body, client_id, version, deadline):
+        if deadline <= time.monotonic():
+            raise Problem(504, "write_admission_timeout", "append did not start before its deadline",
+                          write_outcome="not_committed")
+        pool = self._write_engine if self._write_engine is not None else self._engines
+        job = pool.submit(self._run_recorded_append, principal, graph, body, client_id, version, deadline)
+        job.add_done_callback(lambda _: self.admission.release())
+        return job
+
+    @staticmethod
+    def recorded_append_unknown(status=503):
+        return Problem(status, "recorded_append_outcome_unknown",
+                       "recorded append outcome unknown; retry only the original request",
+                       write_outcome="unknown")
+
+    def _run_recorded_append(self, principal, graph, body, client_id, version, deadline):
+        if deadline <= time.monotonic():
+            raise Problem(504, "write_admission_timeout", "append did not start before its deadline",
+                          write_outcome="not_committed")
+        try:
+            return run_recorded_append(self.binary, self.snapshot, body, deadline,
+                principal=principal, graph=graph, client_id=client_id, version=version,
+                memory_mib=self.memory_mib, address_space_mib=self.dataset_recorded_append_address_space_mib,
+                minimum_available_bytes=self.recorded_append_min_free_bytes)
+        except RecordedAppendRefused as error:
+            status, code, message = {
+                "invalid_batch": (400, "invalid_ground_batch", "expected ground N-Triples without blank nodes"),
+                "stale": (409, "stale_write_catalog", "fresh attempt refused at original catalog version"),
+                "reserve": (507, "storage_reserve", "recorded append refused before application: storage reserve reached"),
+                "probe": (503, "storage_probe_unavailable", "recorded append refused before application: capacity unavailable"),
+                "conflict": (409, "write_request_conflict", "request ID already bound to another append"),
+                "graph": (404, "graph_unavailable", "configured graph is unavailable"),
+                "capacity": (507, "receipt_capacity", "recorded append receipt capacity reached"),
+            }[error.reason]
+            raise Problem(status, code, message, write_outcome="not_committed") from None
+        except RecordedAppendDeadline:
+            raise self.recorded_append_unknown(504) from None
+        except (RecordedAppendUnknown, ValueError):
+            raise self.recorded_append_unknown() from None
 
     @staticmethod
     def append_unknown():
@@ -1733,8 +1801,12 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
+        recorded_append_enabled = self.server.dataset_recorded_append_address_space_mib is not None
+        write_paths = ("/v1/sparql", FENCED_WRITE_ROUTE, GUARDED_WRITE_ROUTE)
+        if recorded_append_enabled:
+            write_paths += (RECORDED_APPEND_ROUTE,)
         if self.headers.get_all(WRITE_REQUEST_HEADER) and (
-                self.command != "POST" or self.path.partition("?")[0] not in ("/v1/sparql", FENCED_WRITE_ROUTE, GUARDED_WRITE_ROUTE)):
+                self.command != "POST" or self.path.partition("?")[0] not in write_paths):
             self.close_connection = True
             self.problem(Problem(400, "write_request_id", "write ID requires a direct SPARQL update"), no_store=True)
             return False
@@ -1766,7 +1838,8 @@ class Handler(BaseHTTPRequestHandler):
                 if policy.graph_export_only:
                     route, method, action, operation = GRAPH_EXPORT_ROUTE, "GET", "read", "export"
                 elif policy.graph_append_only:
-                    route, method, action, operation = GRAPH_APPEND_ROUTE, "POST", "write", "append"
+                    route = RECORDED_APPEND_ROUTE if recorded_append_enabled else GRAPH_APPEND_ROUTE
+                    method, action, operation = "POST", "write", "append"
                 else:
                     route, method, action, operation = GRAPH_QUERY_ROUTE, "POST", "read", "query"
                 lengths = self.headers.get_all("Content-Length") or []
@@ -1818,7 +1891,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (GUARDED_WRITE_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (GUARDED_WRITE_ROUTE, RECORDED_APPEND_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2737,6 +2810,56 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.admission.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def serve_recorded_append(self):
+        started, status, admitted, dispatched = time.monotonic(), 500, False, False
+        deadline = started + self.server.timeout_ms / 1000
+        try:
+            ids = self.headers.get_all(WRITE_REQUEST_HEADER) or []
+            versions = self.headers.get_all(WRITE_EXPECT_VERSION) or []
+            if len(ids) != 1 or not WRITE_REQUEST_ID.fullmatch(ids[0]):
+                raise Problem(400, "write_request_id", "expected one lowercase 32-hex write ID")
+            if len(versions) != 1 or not _VERSION.fullmatch(versions[0]):
+                raise Problem(400, "write_catalog_version", "expected one original catalog version")
+            content = self.headers.get_all("Content-Type") or []
+            if (len(content) != 1 or content[0].strip().lower() != "application/n-triples"
+                    or self.headers.get_all("Content-Encoding")):
+                raise Problem(415, "content_type", "expected unencoded application/n-triples")
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body(limit=GRAPH_APPEND_MAX_REQUEST_BYTES, deadline=deadline, operation="recorded graph append")
+            if not body:
+                raise Problem(400, "invalid_ground_batch", "expected a nonempty ground batch")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            job = self.server.submit_recorded_append(self.principal_id, self.append_graph_iri, body,
+                                                     ids[0], versions[0], deadline)
+            admitted = False
+            dispatched = True
+            try:
+                doc = job.result(timeout=max(0, deadline - time.monotonic()))
+            except TimeoutError:
+                raise self.server.recorded_append_unknown(504) from None
+            result = json.dumps(doc, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+            status = 200
+            self.reply(status, "application/json", len(result), no_store=True)
+            self.wfile.write(result)
+        except Problem as err:
+            if not dispatched and err.write_outcome is None:
+                err.write_outcome = "not_committed"
+            status = err.status
+            self.close_connection = True
+            self.problem(err, no_store=True)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            if admitted:
+                self.server.admission.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def serve_graph_query(self):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -3015,7 +3138,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.append_graph_iri is not None:
-            self.serve_graph_append()
+            if self.server.dataset_recorded_append_address_space_mib is not None:
+                self.serve_recorded_append()
+            else:
+                self.serve_graph_append()
             return
         if self.query_graph_iri is not None:
             self.serve_graph_query()
@@ -3211,6 +3337,10 @@ def main():
                         help="opt in to one bounded Linux operator update preview at a time (32..4096 MiB)")
     parser.add_argument("--dataset-guarded-write-address-space-mib", type=int, metavar="N",
                         help="opt in to authenticated bounded Linux guarded recorded writes (32..4096 MiB)")
+    parser.add_argument("--dataset-recorded-append-address-space-mib", type=int, metavar="N",
+                        help="opt in to recorded-only version-5 graph append on Linux (32..4096 MiB)")
+    parser.add_argument("--recorded-append-min-free-bytes", type=int, metavar="N",
+                        help="fresh recorded graph append free-space reserve (bytes)")
     parser.add_argument("--dataset-direct-graph-store", action="store_true",
                         help="opt in to canonical numeric-loopback direct named graph URLs")
     parser.add_argument("--dataset-disk-reads", action="store_true",
@@ -3369,6 +3499,8 @@ def main():
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
                                 dataset_update_preview_address_space_mib=args.dataset_update_preview_address_space_mib,
                                 dataset_guarded_write_address_space_mib=args.dataset_guarded_write_address_space_mib,
+                                dataset_recorded_append_address_space_mib=args.dataset_recorded_append_address_space_mib,
+                                recorded_append_min_free_bytes=args.recorded_append_min_free_bytes,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments)
@@ -3376,6 +3508,8 @@ def main():
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
                     and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
                     and args.dataset_guarded_write_address_space_mib is None
+                    and args.dataset_recorded_append_address_space_mib is None
+                    and args.recorded_append_min_free_bytes is None
                     and args.recorded_min_free_bytes is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise

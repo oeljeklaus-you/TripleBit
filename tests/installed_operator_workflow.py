@@ -627,6 +627,10 @@ if __name__ == "__main__":
         binary, launcher = args.binary.resolve(), args.launcher.absolute()
         if not args.receipt_restore_only:
             workflow(binary, launcher, root)
+            if sys.platform.startswith("linux"):
+                subprocess.run([sys.executable, "-I",
+                    str(Path(__file__).resolve().with_name("recorded_append_http.py")), str(binary)],
+                    check=True, timeout=90)
         receipt_restore(binary, launcher, root)
     digest = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
     print(f"Clean operator workflow passed: {platform.system()} {platform.machine()} source={args.source} wheel SHA256={digest}")
