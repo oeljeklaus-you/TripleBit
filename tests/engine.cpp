@@ -2104,6 +2104,55 @@ void managed_durable_write_receipt() {
     std::cout << "Managed durable write receipts co-publish with graph data and survive copy/reopen\n";
 }
 
+void managed_recorded_small_and_spilled_payloads() {
+    using triplebit::Dataset;
+    using triplebit::DatasetStore;
+    const TempDirectory temp;
+    const auto root = temp.path / "recorded-payload";
+    DatasetStore::create(root, Dataset(build("<urn:old> <urn:p> <urn:o> .")));
+    constexpr std::size_t budget = 1024 * 1024;
+    auto submit = [&](const std::string& update, char key) {
+        std::istringstream body(update);
+        return DatasetStore::update_recorded(root, body, std::string(32, key),
+            std::string(64, key), std::chrono::milliseconds(5000), budget);
+    };
+    const std::string small = "DELETE DATA { <urn:old> <urn:p> <urn:o> }; "
+                              "INSERT DATA { <urn:small> <urn:p> <urn:o> }";
+    auto first = submit(small, 'a');
+    require(first.changes.deleted == 1 && first.changes.inserted == 1 &&
+            submit(small, 'a').committed_version == first.committed_version,
+            "inline multi-batch WAL records exact changes and idempotent receipt");
+    const auto pinned = DatasetStore::open_graph(root, "", budget);
+    std::ostringstream larger, expected;
+    larger << "DELETE DATA { <urn:small> <urn:p> <urn:o> }; INSERT DATA { ";
+    for (unsigned i = 0; i < 128; ++i) {
+        larger << "<urn:large:" << i << "> <urn:p> <urn:value> . ";
+        if (i != 7) expected << "<urn:large:" << i << "> <urn:p> <urn:value> .\n";
+    }
+    larger << "}; DELETE DATA { <urn:large:7> <urn:p> <urn:value> }; "
+              "INSERT DATA { <urn:final> <urn:p> <urn:value> }";
+    expected << "<urn:final> <urn:p> <urn:value> .";
+    auto second = submit(larger.str(), 'b');
+    const auto query = parse("SELECT * { ?s ?p ?o }");
+    require(second.changes.deleted == 2 && second.changes.inserted == 129 &&
+            run(DatasetStore::open_graph(root, "", budget), query) == run(build(expected.str()), query) &&
+            pinned.size() == 1 && pinned.ask(parse("ASK { <urn:small> <urn:p> <urn:o> }")),
+            "spilling preserves earlier and later batch offsets and pinned read view");
+    auto saved = DatasetStore::recorded_write(root, std::string(32, 'b'));
+    require(saved && saved->committed_version == second.committed_version &&
+            saved->changes.inserted == 129 && saved->changes.deleted == 2 &&
+            submit(larger.str(), 'b').committed_version == second.committed_version,
+            "spilled recorded receipt survives reopen and retry");
+    const auto head = read(root / "HEAD");
+    require_error([&] { submit(larger.str() + "; INSERT DATA { <urn:unfinished>", 'c'); },
+                  "malformed transaction cannot publish spilled payload");
+    require(read(root / "HEAD") == head && !DatasetStore::recorded_write(root, std::string(32, 'c')) &&
+            run(DatasetStore::open_graph(root, "", budget), query) == run(build(expected.str()), query) &&
+            DatasetStore::verify(root) == 1,
+            "failed payload did not advance HEAD or change durable RDF");
+    std::cout << "Managed recorded payloads preserve multi-batch offsets across inline spill and retries\n";
+}
+
 void bounded_recorded_wal_staging() {
     using triplebit::Dataset;
     using triplebit::DatasetStore;
@@ -8435,6 +8484,7 @@ int main(int argc, char** argv) {
         managed_version_guarded_sparql_update();
         managed_graph_edit_commit_receipt();
         managed_durable_write_receipt();
+        managed_recorded_small_and_spilled_payloads();
         bounded_recorded_wal_staging();
         managed_paged_receipt_roundtrip();
         managed_dataset_sparql_updates();
