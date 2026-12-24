@@ -1,0 +1,111 @@
+--- a/src/cli/main.cpp
++++ b/src/cli/main.cpp
+@@ -2840,12 +2840,19 @@
+                     triplebit::Store::sparql_update(path, request, options.memory);
+                 }
+             } else {
++                const auto total_start = std::chrono::steady_clock::now();
++                std::uint64_t open_ns = 0, query_ns = 0, parse_ns = 0, preopen_ns = 0;
++                const auto nanos = [](auto from, auto to) {
++                    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(to-from).count());
++                };
+                 std::optional<ProtocolDataset> selection;
+                 if (header[0] == 'D') {
+                     if (!managed) throw std::invalid_argument("protocol dataset selection requires managed reads");
+                     selection.emplace(request);
+                 }
++                const auto parse_start = std::chrono::steady_clock::now();
+                 auto query = triplebit::parse_query(request);
++                parse_ns = nanos(parse_start, std::chrono::steady_clock::now());
+                 const auto named_scope = scope_named_reads && !selection ? scoped_named_read(query) : std::nullopt;
+                 const bool named_reuse = reuse_named_reads && named_scope && !named_scope->include_default &&
+                     named_scope->named.size() == 1;
+@@ -2857,6 +2864,8 @@
+                 std::optional<triplebit::Dataset> dataset;
+                 if (!managed) dataset.emplace(reader->view());
+                 worker_deadline([&](std::stop_token stop) {
++                    const auto open_start = std::chrono::steady_clock::now();
++                    preopen_ns = nanos(total_start,open_start);
+                     if (selection) {
+                         dataset.emplace(triplebit::DatasetStore::open_protocol_sources(
+                             path, selection->defaults, selection->named, options.graph_workspace, stop));
+@@ -2904,11 +2913,17 @@
+                         else
+                             dataset.emplace(triplebit::DatasetStore::open_eager(path, {}, stop));
+                     }
++                    const auto query_start = std::chrono::steady_clock::now();
++                    open_ns = nanos(open_start,query_start);
+                     result = protocol_query(*dataset, query, options.threads, stop, [&](std::string_view part) {
+                         if (part.size() > 16 * 1024 * 1024 - output.size()) throw std::length_error("HTTP result exceeds 16 MiB");
+                         output.append(part);
+                     });
++                    query_ns = nanos(query_start,std::chrono::steady_clock::now());
+                 });
++                const auto total_ns = nanos(total_start,std::chrono::steady_clock::now());
++                std::cerr << "POINT_PHASE " << total_ns << ' ' << parse_ns << ' ' << preopen_ns
++                          << ' ' << open_ns << ' ' << query_ns << '\n';
+             }
+             struct rusage usage{};
+             if (::getrusage(RUSAGE_SELF, &usage) != 0) throw std::runtime_error("cannot read engine RSS");
+--- a/src/storage/snapshot.cpp
++++ b/src/storage/snapshot.cpp
+@@ -3091,7 +3091,19 @@
+ 
+ Graph::Disk::~Disk() { ::close(fd_); }
+ 
++namespace {
++struct PointProbe {
++    const char* label;
++    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++    ~PointProbe() {
++        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now()-start).count();
++        std::fprintf(stderr,"POINT_DETAIL %s %lld\n",label,static_cast<long long>(ns));
++    }
++};
++}
+ void Graph::Disk::read(std::uint64_t offset, void* buffer, std::size_t size) const {
++    PointProbe probe{"read"};
+     if (offset > size_ || size > size_ - offset) invalid("disk read outside snapshot");
+     auto* bytes = static_cast<char*>(buffer);
+     while (size != 0) {
+@@ -3106,6 +3118,7 @@
+ }
+ 
+ Graph::Disk::Record Graph::Disk::record(Table table, std::uint64_t index) const {
++    PointProbe probe{"record"};
+     if (index >= count(table)) invalid("disk index record out of range");
+     const auto stride = record_size(table);
+     std::array<unsigned char, Record{}.size() * 8 + 4> bytes{};
+@@ -3117,6 +3130,7 @@
+ 
+ std::uint64_t Graph::Disk::lower(Table table, std::uint64_t first, std::uint64_t last,
+                                  std::size_t field, std::uint64_t value) const {
++    PointProbe probe{"lower"};
+     if (first > last || last > count(table)) invalid("invalid disk index range");
+     while (first < last) {
+         const auto middle = first + (last - first) / 2;
+@@ -3187,6 +3201,7 @@
+ }
+ 
+ Id Graph::Disk::lookup(std::string_view term) const {
++    PointProbe probe{"lookup"};
+     return lexical_position(term).second;
+ }
+ 
+@@ -3274,6 +3289,7 @@
+ 
+ void Graph::Disk::read_term(Id id, std::pmr::string& term, std::size_t max_bytes, TermPages* pages,
+                             VerificationTermPayloadPages* payloads) const {
++    PointProbe probe{"term"};
+     const auto entry = term_location(id, pages);
+     const auto length = entry[1] + entry[3];
+     if (length > max_bytes) invalid("v4 dictionary check exceeds its memory reserve; use triplebit pack to upgrade");
+@@ -3292,6 +3308,7 @@
+ }
+ 
+ void Graph::Disk::load_block(std::uint64_t index, bool reversed, Block& block) const {
++    PointProbe probe{"block"};
+     const auto entry = record(Chunks, index);
+     const auto [min, max, position, bytes, crc, rows] = entry;
+     if (min == 0 || min > max || max > count(Terms) || rows == 0 || rows > block_rows ||
