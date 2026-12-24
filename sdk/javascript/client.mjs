@@ -1707,6 +1707,32 @@ const RECORDED_REJECTIONS = new Set([
   '409:write_request_mismatch',
 ]);
 const RECORDED_PROOF_REJECTIONS = new Set(['conflict','stale_write_catalog','fenced_receipts_required']);
+const GUARDED_WRITE_REJECTIONS = new Set([
+  '400:write_request_id','400:write_catalog_version','400:guarded_write_target',
+  '400:guarded_write_parameters','400:shacl_parameters','400:encoding',
+  '400:invalid_sparql','400:truncated','401:unauthenticated',
+  '403:forbidden','403:host','403:origin','403:read_only','404:not_found',
+  '411:length_required','413:request_too_large','415:content_type',
+  '503:busy','503:audit_unavailable','504:timeout','504:write_admission_timeout',
+]);
+
+function decodeGuardedWrite(bytes,id,guarded) {
+  const data=parseOperatorJson(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));
+  if(!isRecord(data)||data.request_id!==id) throw new Error('Invalid guarded write result');
+  if(data.status==='rejected') {
+    const fields=['status','request_id','version','data_graph','shapes_graph','shacl_conforms','results'];
+    if(Object.keys(data).length!==fields.length||!fields.every(k=>own(data,k))||
+      data.version!==guarded.version||data.data_graph!==guarded.dataGraph||
+      data.shapes_graph!==guarded.shapesGraph||data.shacl_conforms!==false) throw new Error('Invalid guarded rejection');
+    const report=decodeShaclReport({conforms:false,version:data.version,data_graph:data.data_graph,
+      shapes_graph:data.shapes_graph,results:data.results},guarded);
+    return Object.freeze({status:'rejected',requestId:id,version:data.version,shaclConforms:false,report});
+  }
+  const receipt=decodeWriteReceipt({status:200,data},id);
+  if(receipt.previousVersion!==guarded.version) throw new Error('Unexpected guarded receipt version');
+  return Object.freeze({status:'committed',...receipt});
+}
+
 
 export class RecordedWriteOutcomeUnknown extends TripleBitWriteError {
   constructor(requestId, status = null, causeCode = 'transport_error') {
@@ -1727,16 +1753,16 @@ export class RecordedWriteRejected extends TripleBitWriteError {
   }
 }
 
-function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, body) {
+function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, body, guarded) {
   return new Promise((resolve,reject) => {
     const agent = new Agent({keepAlive:false,proxyEnv:{}});
     const signal = AbortSignal.timeout(timeoutMs);
     let status=null, settled=false;
-    const finish=error=>{
+    const finish=(error,result)=>{
       if(settled) return;
       settled=true;
       agent.destroy();
-      if(error) reject(error); else resolve();
+      if(error) reject(error); else resolve(result);
     };
     const unknown=cause=>new RecordedWriteOutcomeUnknown(id,status,cause);
     const connectionError=()=>unknown(signal.aborted?'timeout':'transport_error');
@@ -1744,7 +1770,9 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
       'Connection':'close','X-TripleBit-Write-ID':id};
     if(token!==undefined) headers.Authorization='Bearer '+token;
     if(expectedVersion!==undefined) headers['X-TripleBit-Write-Expect-Version']=expectedVersion;
-    const path=expectedVersion===undefined?'/v1/sparql':'/v1/recorded-sparql';
+    if(guarded) headers.Accept=JSON_MEDIA;
+    const path=guarded?'/v1/guarded-recorded-sparql?'+guarded.params:
+      expectedVersion===undefined?'/v1/sparql':'/v1/recorded-sparql';
     const req=request({hostname:'127.0.0.1',port,path,method:'POST',agent,signal,headers},res=>{
       status=res.statusCode??null;
       const fields=res.headersDistinct;
@@ -1757,17 +1785,17 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
       if(fields['transfer-encoding']||fields['content-encoding']||fields.location) return refuse('response_format');
       const length=one('content-length');
       let expected;
-      if(status===204) {
+      if(!guarded&&status===204) {
         // The service emits a bodyless HTTP 204 without Content-Length.
         if(fields['content-length']&&length!=='0') return refuse('response_format');
         expected=0;
-      } else if(status<400) return refuse('unexpected_status');
-      else {
+      } else if(guarded&&status===200||status>=400) {
         const media=one('content-type');
-        if(!length||!/^[0-9]{1,10}$/u.test(length)||Number(length)>4096||
+        const maximum=guarded&&status===200?8*1024*1024:4096;
+        if(!length||!/^[0-9]{1,10}$/u.test(length)||Number(length)>maximum||
             media?.split(';',1)[0].trim().toLowerCase()!==JSON_MEDIA) return refuse('response_format');
         expected=Number(length);
-      }
+      } else return refuse('unexpected_status');
       let received=0;const parts=[];
       res.on('data',chunk=>{
         received+=chunk.length;
@@ -1776,10 +1804,21 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
       res.on('end',()=>{
         if(settled) return;
         if(!res.complete||received!==expected) return refuse('response_format');
-        if(status===204) return finish();
+        if(!guarded&&status===204) return finish();
+        if(guarded&&status===200) {
+          try{return finish(null,decodeGuardedWrite(Buffer.concat(parts),id,guarded));}
+          catch{return refuse('response_format');}
+        }
         let problem;
         try{problem=decodeCreationProblem(Buffer.concat(parts));}catch{return refuse('response_format');}
         const explicitlyNotCommitted=problem.write_outcome==='not_committed';
+        if(guarded) {
+          if((GUARDED_WRITE_REJECTIONS.has(status+':'+problem.code)&&
+              (problem.write_outcome==null||explicitlyNotCommitted))||
+              (status===409&&problem.code==='stale_write_catalog'&&explicitlyNotCommitted))
+            return finish(new RecordedWriteRejected(id,problem.code,status));
+          return refuse(['guarded_write_timeout','guarded_write_unknown'].includes(problem.code)?problem.code:'unconfirmed_rejection');
+        }
         if((RECORDED_REJECTIONS.has(status+':'+problem.code)&&
             (problem.write_outcome==null||explicitlyNotCommitted))||
             (status===409&&RECORDED_PROOF_REJECTIONS.has(problem.code)&&explicitlyNotCommitted)||
@@ -1818,6 +1857,23 @@ export class TripleBitRecordedWriter {
 
   async updateRecordedAt(sparql,options) {
     return this.#submit(sparql,options,true);
+  }
+
+  async updateRecordedValidatedAt(sparql,options) {
+    const keys=['requestId','expectedVersion','dataGraph','shapesGraph'];
+    if(!isRecord(options)||Reflect.ownKeys(options).some(k=>!keys.includes(k))||!keys.every(k=>own(options,k)))
+      throw new TypeError('Expected exact guarded recorded-write options');
+    if(this.#token===undefined) throw new TypeError('Guarded recorded write requires a write credential');
+    const {requestId:id,expectedVersion:version,dataGraph,shapesGraph}=options;
+    if(typeof id!=='string'||!/^[0-9a-f]{32}$/u.test(id)) throw new TypeError('Expected a lowercase 32-hex write request ID');
+    if(!catalogVersion(version)) throw new TypeError('Expected the original dataset catalog version');
+    if((dataGraph!=='DEFAULT'&&!checkpointIri(dataGraph))||!checkpointIri(shapesGraph)||dataGraph===shapesGraph)
+      throw new TypeError('Expected distinct data and named shapes graphs');
+    if(!wireString(sparql)||!sparql.trim()||Buffer.byteLength(sparql,'utf8')>GRAPH_CREATE_LIMIT)
+      throw new TypeError('Expected a nonempty update of at most 1 MiB');
+    const guarded={version,dataGraph:dataGraph==='DEFAULT'?null:dataGraph,shapesGraph,
+      params:new URLSearchParams({data:dataGraph,shapes:shapesGraph})};
+    return requestRecordedWrite(this.#address,this.#token,id,version,Buffer.from(sparql,'utf8'),guarded);
   }
 
   #submit(sparql,options,fenced) {

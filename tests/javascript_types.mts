@@ -389,3 +389,20 @@ await operator.previewUpdate('INSERT DATA {}', {});
 await operator.previewUpdate('INSERT DATA {}', {version:walPage.version,dataGraph:'DEFAULT'});
 // @ts-expect-error not a write or ordinary read client capability
 await db.previewUpdate('INSERT DATA {}', {version:walPage.version});
+
+import type {GuardedWriteResult} from '../sdk/javascript/client.mjs';
+const guarded: GuardedWriteResult = await recordedWriter.updateRecordedValidatedAt('INSERT DATA {}',
+  {requestId:'a'.repeat(32),expectedVersion:'1-2',dataGraph:'DEFAULT',shapesGraph:'urn:rules'});
+if(guarded.status==='committed') {
+  const inserted:bigint=guarded.inserted;
+  void inserted;
+  // @ts-expect-error a committed result is not a rejection
+  guarded.report;
+} else {
+  const report: import('../sdk/javascript/client.mjs').ShaclReport=guarded.report;
+  void report;
+  // @ts-expect-error rejected guard has no successful counts
+  guarded.inserted;
+}
+// @ts-expect-error guarded write requires scopes
+await recordedWriter.updateRecordedValidatedAt('INSERT DATA {}',{requestId:'a'.repeat(32),expectedVersion:'1-2'});

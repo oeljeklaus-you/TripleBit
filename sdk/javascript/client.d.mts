@@ -422,6 +422,15 @@ export interface RecordedWriteOptions {
 export interface FencedRecordedWriteOptions extends RecordedWriteOptions {
   expectedVersion: string;
 }
+export interface GuardedRecordedWriteOptions extends FencedRecordedWriteOptions {
+  dataGraph: string;
+  shapesGraph: string;
+}
+export type GuardedWriteReceipt = Readonly<WriteReceipt & {status: 'committed'}>;
+export type GuardedWriteRejection = Readonly<{
+  status: 'rejected'; requestId: string; version: string; shaclConforms: false; report: ShaclReport;
+}>;
+export type GuardedWriteResult = GuardedWriteReceipt | GuardedWriteRejection;
 export class RecordedWriteOutcomeUnknown extends TripleBitWriteError {
   constructor(requestId: string, status?: number | null, causeCode?: string);
   readonly requestId: string;
@@ -440,4 +449,5 @@ export class TripleBitRecordedWriter {
   constructor(options?: GraphWriterOptions);
   updateRecorded(sparql: string, options: RecordedWriteOptions): Promise<void>;
   updateRecordedAt(sparql: string, options: FencedRecordedWriteOptions): Promise<void>;
+  updateRecordedValidatedAt(sparql: string, options: GuardedRecordedWriteOptions): Promise<GuardedWriteResult>;
 }

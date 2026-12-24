@@ -1097,6 +1097,10 @@ or staged rejection, rejects duplicate JSON fields and never automatically
 resubmits. A typed known refusal raises `ServiceError`; an unverified
 result raises `WriteOutcomeUnknown` with the original ID.
 
+Node.js and TypeScript clients can use the equivalent
+[`updateRecordedValidatedAt`](../sdk/javascript/README.md#guarded-recorded-writes-linux)
+method with a discriminated immutable result and exact bigint counters.
+
 All guarded POST responses are non-cacheable. The published native receipt
 uses the existing format, including recovery after lost output and
 backup/restore. The guarded writer is an explicit opt-in local HTTP

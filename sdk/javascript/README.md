@@ -500,6 +500,33 @@ original fence or fall back to an unfenced request merely because the
 first outcome is unknown. The source SDK does not add permissions or
 change the server's receipt policy.
 
+## Guarded recorded writes (Linux)
+
+With the service's explicit
+[`--dataset-guarded-write-address-space-mib`](../../docs/http.md#opt-in-guarded-recorded-updates-linux)
+option and a write credential, a recorded writer can publish a
+version-pinned staged update validated against the selected SHACL rules:
+
+```js
+const guarded = await writer.updateRecordedValidatedAt(updateBody, {
+  requestId, expectedVersion, dataGraph: 'DEFAULT', shapesGraph: 'urn:rules'
+});
+if (guarded.status === 'rejected') {
+  console.log(guarded.report.results); // no successful receipt
+} else {
+  console.log(guarded.committedVersion, guarded.inserted, guarded.deleted);
+}
+```
+
+Both results are immutable and counters remain exact `bigint` values.
+Retain the original request, ID, version and both graph selectors before
+dispatch. A `RecordedWriteRejected` concerns this attempt only, and a
+`RecordedWriteOutcomeUnknown` requires inspecting the original receipt.
+The SDK neither retries the operation nor refreshes its fence.
+An unavailable or malformed response is never treated as a successful
+commit. This method does not grant write permission to an operator
+preview token.
+
 ## Inspect and cancel active reads
 
 An operator credential can list admitted SPARQL reads and request

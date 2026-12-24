@@ -620,6 +620,8 @@ if __name__ == "__main__":
     check_bound_append(binary)
     from javascript_recorded_writer import check_recorded_writer
     check_recorded_writer(binary)
+    from javascript_guarded_writer import check_guarded_writer
+    check_guarded_writer(binary)
     from javascript_query_control import check_query_control
     check_query_control(binary)
     from operator_verification_sdk import exercise
