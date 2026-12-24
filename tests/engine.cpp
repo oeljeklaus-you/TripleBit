@@ -15,6 +15,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <latch>
+#include <list>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -4230,6 +4231,44 @@ void managed_replay_cache_colliding_terms() {
         return;
     }
     throw std::runtime_error("could not construct three replay terms in one cache bucket");
+}
+
+void indexed_managed_writer_lru_matches_reference() {
+    using triplebit::Id;
+    using triplebit::detail::ReplayTermCache;
+    ReplayTermCache cache;
+    std::list<std::pair<std::string, Id>> model;
+    std::vector<std::string> keys;
+    for (unsigned i=0; i<512; ++i) keys.push_back("<urn:replay:cache:model:"+std::to_string(i)+">");
+    std::mt19937 random(1024);
+    for (unsigned i=0; i<100000; ++i) {
+        const auto k = random()%keys.size();
+        const auto& key = keys[k];
+        const auto id = static_cast<Id>(k+1);
+        auto pos = std::find_if(model.begin(), model.end(), [&](const auto& entry) { return entry.first == key; });
+        auto* slot = cache.managed_writer_slot(key);
+        const bool hit = pos != model.end();
+        require(slot && slot->matches(key) == hit, "indexed cache exact LRU hit/miss matches model");
+        if (hit) {
+            require(slot->id == id, "indexed cache exact lexical ID");
+            model.erase(pos);
+        } else {
+            std::copy(key.begin(),key.end(),slot->key.begin());
+            slot->length = key.size();
+            slot->id = id;
+            if (model.size() == 32) model.pop_back();
+        }
+        model.emplace_front(key,id);
+    }
+    auto* legacy = cache.slot("legacy", false);
+    require(legacy && !legacy->matches("legacy"), "legacy transition starts a new cache");
+    std::copy_n("legacy",6,legacy->key.begin());
+    legacy->length=6;
+    legacy->id=1;
+    auto* fresh=cache.managed_writer_slot("legacy");
+    require(fresh && !fresh->matches("legacy"), "managed transition invalidates the legacy entry and index");
+    require(!cache.managed_writer_slot(std::string(97,'x')), "indexed long term fallback");
+    std::cout << "Indexed writer cache matches 100000 exact LRU reference operations and mode transitions\n";
 }
 
 void managed_disk_replay_reuses_exact_term_ids() {
@@ -8972,6 +9011,7 @@ int main(int argc, char** argv) {
         managed_checkpoint_allows_concurrent_commits();
         managed_checkpoint_rebound_tail_recovers();
         managed_replay_cache_colliding_terms();
+        indexed_managed_writer_lru_matches_reference();
         managed_disk_replay_reuses_exact_term_ids();
         managed_wal_only_compaction();
         managed_dataset_vacuum();

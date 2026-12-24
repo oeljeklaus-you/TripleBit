@@ -1,0 +1,12 @@
+{"mode":"hot-novel","arm":"baseline-a","requests":1048576,"hits":1015791,"checksum":579583993,"wall_ns":119124888,"cpu_seconds":0.117372,"cache_bytes":4112}
+{"mode":"hot-novel","arm":"candidate-a","requests":1048576,"hits":1015791,"checksum":579583993,"wall_ns":64836742,"cpu_seconds":0.06484,"cache_bytes":3984}
+{"mode":"hot-novel","arm":"candidate-b","requests":1048576,"hits":1015791,"checksum":579583993,"wall_ns":34615766,"cpu_seconds":0.034623,"cache_bytes":3984}
+{"mode":"hot-novel","arm":"baseline-b","requests":1048576,"hits":1015791,"checksum":579583993,"wall_ns":77085832,"cpu_seconds":0.077078,"cache_bytes":4112}
+{"mode":"rotating","arm":"baseline-a","requests":1048576,"hits":677204,"checksum":59767936,"wall_ns":112634615,"cpu_seconds":0.112636,"cache_bytes":4112}
+{"mode":"rotating","arm":"candidate-a","requests":1048576,"hits":677204,"checksum":59767936,"wall_ns":27891967,"cpu_seconds":0.027899,"cache_bytes":3984}
+{"mode":"rotating","arm":"candidate-b","requests":1048576,"hits":677204,"checksum":59767936,"wall_ns":29133046,"cpu_seconds":0.029138,"cache_bytes":3984}
+{"mode":"rotating","arm":"baseline-b","requests":1048576,"hits":677204,"checksum":59767936,"wall_ns":154390652,"cpu_seconds":0.154393,"cache_bytes":4112}
+{"mode":"uniform-cold","arm":"baseline-a","requests":1048576,"hits":65788,"checksum":268790668,"wall_ns":160690805,"cpu_seconds":0.160692,"cache_bytes":4112}
+{"mode":"uniform-cold","arm":"candidate-a","requests":1048576,"hits":65788,"checksum":268790668,"wall_ns":58287152,"cpu_seconds":0.058292,"cache_bytes":3984}
+{"mode":"uniform-cold","arm":"candidate-b","requests":1048576,"hits":65788,"checksum":268790668,"wall_ns":50831639,"cpu_seconds":0.050839,"cache_bytes":3984}
+{"mode":"uniform-cold","arm":"baseline-b","requests":1048576,"hits":65788,"checksum":268790668,"wall_ns":118044963,"cpu_seconds":0.11804,"cache_bytes":4112}

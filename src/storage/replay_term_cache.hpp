@@ -5,7 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <limits>
+#include <stdexcept>
 #include <string_view>
 
 namespace triplebit::detail {
@@ -25,6 +25,10 @@ public:
     };
 
     Entry* slot(std::string_view term, bool paired) {
+        if (managed_) {
+            reset_slots();
+            managed_ = false;
+        }
         if (term.size() > slots_.front().key.size()) return nullptr;
         const auto hash = std::hash<std::string_view>{}(term);
         if (!paired) return &slots_[hash % slots_.size()];
@@ -53,34 +57,77 @@ public:
     // Hashes are hints only: a hit still requires the complete lexical key.
     Entry* managed_writer_slot(std::string_view term) {
         if (term.size() > slots_.front().key.size()) return nullptr;
+        if (!managed_) {
+            reset_slots();
+            managed_ = true;
+        }
         const auto hash = std::hash<std::string_view>{}(term);
-        if (clock_ == std::numeric_limits<std::uint64_t>::max()) {
-            ages_.fill(0);
-            clock_ = 0;
-        }
-        const auto age = ++clock_;
-        std::size_t victim = 0;
-        for (std::size_t i = 0; i < slots_.size(); ++i) {
-            if (hashes_[i] == hash && slots_[i].matches(term)) {
-                ages_[i] = age;
-                return &slots_[i];
+        auto& head = buckets_[hash % buckets_.size()];
+        // One compact, bounded chain per hash bucket. A hash is only a
+        // hint; never return an ID without comparing the full lexical key.
+        for (auto node = head; node; node = hash_next_[node-1]) {
+            const auto index = node-1;
+            if (hashes_[index] == hash && slots_[index].matches(term)) {
+                if (node != newest_) {
+                    detach(node);
+                    push_newest(node);
+                }
+                return &slots_[index];
             }
-            if (!slots_[i].id || (slots_[victim].id && ages_[i] < ages_[victim]))
-                victim = i;
         }
-        // A miss is filled only by the checked replay lookup below. No
-        // negative entries and no state retained after this replay.
-        hashes_[victim] = hash;
-        ages_[victim] = age;
-        return &slots_[victim];
+        // Exact LRU order is represented by links. No scan for a victim,
+        // timestamp increment or counter wrap. Index 0 is the null link;
+        // slots are referred to by their one-based integer index.
+        std::uint8_t node;
+        if (free_) node = free_--;
+        else {
+            node = oldest_;
+            auto* link = &buckets_[hashes_[node-1] % buckets_.size()];
+            while (*link && *link != node) link = &hash_next_[*link-1];
+            // The chain and list are built exclusively by this cache.
+            // A victim always has exactly one chain entry.
+            if (*link != node) throw std::logic_error("invalid managed replay cache chain");
+            *link = hash_next_[node-1];
+            detach(node);
+        }
+        const auto index = node-1;
+        slots_[index].id = 0;
+        hashes_[index] = hash;
+        hash_next_[index] = head;
+        head = node;
+        push_newest(node);
+        return &slots_[index];
     }
 
 private:
+    void reset_slots() {
+        for (auto& slot : slots_) slot.id = 0;
+        recent_ = 0;
+        buckets_.fill(0);
+        free_ = static_cast<std::uint8_t>(slots_.size());
+        newest_ = oldest_ = 0;
+    }
+    void detach(std::uint8_t node) {
+        const auto index = node-1;
+        const auto newer = newer_[index], older = older_[index];
+        if (newer) older_[newer-1] = older;
+        else newest_ = older;
+        if (older) newer_[older-1] = newer;
+        else oldest_ = newer;
+    }
+    void push_newest(std::uint8_t node) {
+        newer_[node-1] = 0;
+        older_[node-1] = newest_;
+        if (newest_) newer_[newest_-1] = node;
+        else oldest_ = node;
+        newest_ = node;
+    }
     std::array<Entry, 32> slots_{};
     std::uint16_t recent_ = 0;
     std::array<std::size_t, 32> hashes_{};
-    std::array<std::uint64_t, 32> ages_{};
-    std::uint64_t clock_ = 0;
+    std::array<std::uint8_t, 32> buckets_{}, hash_next_{}, newer_{}, older_{};
+    std::uint8_t free_ = 32, newest_ = 0, oldest_ = 0;
+    bool managed_ = false;
 };
 
 } // namespace triplebit::detail
