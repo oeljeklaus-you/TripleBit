@@ -1,0 +1,272 @@
+{
+  "triples": 46422,
+  "snapshot_sha256": "e8dc3675d228cc3a3376f5f8439ea06c078e6f13112c13ac5e198a90e4d46c26",
+  "samples_per_shape": 8,
+  "scope": "CLI profile against identical immutable disk snapshot, independently computed result bags",
+  "trials": [
+    {
+      "mode": "base",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "different_domains",
+      "rows": 4,
+      "p50_ms": 306.134156,
+      "p95_ms": 353.265629,
+      "response_ns": [
+        281098694,
+        282608761,
+        284582820,
+        288642008,
+        306134156,
+        315874789,
+        321038020,
+        353265629
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=338574766\ntiming_phase=other elapsed_ns=29678769\ntiming_phase=planning elapsed_ns=7073\ntiming_phase=scan elapsed_ns=274181687\ntiming_phase=union elapsed_ns=26775249\ntiming_phase=minus elapsed_ns=7478624\ntiming_phase=values elapsed_ns=14901\ntiming_phase=project elapsed_ns=115457\ntiming_phase=output elapsed_ns=323006\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=36 algebra_scan_rows=158381 algebra_scan_chunks=174 algebra_disk_reads=174 algebra_disk_hits=0 decoded_bytes=872706\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=158367 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=616\n"
+    },
+    {
+      "mode": "base",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "disjoint_branch",
+      "rows": 8,
+      "p50_ms": 621.178372,
+      "p95_ms": 667.743317,
+      "response_ns": [
+        600943858,
+        601706655,
+        608523560,
+        617933905,
+        621178372,
+        643717039,
+        653509501,
+        667743317
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=8 offset_rows=0 output_rows=8\nquery_elapsed_ns=613559698\ntiming_phase=other elapsed_ns=53442901\ntiming_phase=planning elapsed_ns=7184\ntiming_phase=scan elapsed_ns=483443860\ntiming_phase=union elapsed_ns=57163125\ntiming_phase=minus elapsed_ns=19390928\ntiming_phase=values elapsed_ns=15529\ntiming_phase=project elapsed_ns=5882\ntiming_phase=output elapsed_ns=90289\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=42 algebra_scan_rows=344063 algebra_scan_chunks=350 algebra_disk_reads=350 algebra_disk_hits=0 decoded_bytes=1893322\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=28 union_rows=344049 minus_excluded=6 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=616\n"
+    },
+    {
+      "mode": "base",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "two_triple_branch",
+      "rows": 4,
+      "p50_ms": 1818.51447,
+      "p95_ms": 1899.077584,
+      "response_ns": [
+        1710248346,
+        1724540042,
+        1728075901,
+        1803804893,
+        1818514470,
+        1871402866,
+        1879376345,
+        1899077584
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=basic-graph-pattern\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=1722752433\ntiming_phase=other elapsed_ns=25453685\ntiming_phase=planning elapsed_ns=9418\ntiming_phase=scan elapsed_ns=68400437\ntiming_phase=join elapsed_ns=1586962099\ntiming_phase=union elapsed_ns=34242209\ntiming_phase=minus elapsed_ns=7598552\ntiming_phase=values elapsed_ns=18095\ntiming_phase=project elapsed_ns=2745\ntiming_phase=output elapsed_ns=65193\nbgp_subplans=14 bgp_rows=114673\nalgebra_scan_opens=114709 algebra_scan_rows=273054 algebra_scan_chunks=114847 algebra_disk_reads=398 algebra_disk_hits=114449 decoded_bytes=28832742\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=158367 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=792\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "different_domains",
+      "rows": 4,
+      "p50_ms": 5.838113,
+      "p95_ms": 7.733129,
+      "response_ns": [
+        4884345,
+        5158898,
+        5314792,
+        5613392,
+        5838113,
+        6386542,
+        6582549,
+        7733129
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=1853768\ntiming_phase=other elapsed_ns=6795\ntiming_phase=planning elapsed_ns=4399\ntiming_phase=scan elapsed_ns=1760279\ntiming_phase=union elapsed_ns=6322\ntiming_phase=minus elapsed_ns=1880\ntiming_phase=values elapsed_ns=62701\ntiming_phase=project elapsed_ns=731\ntiming_phase=output elapsed_ns=10661\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=36 algebra_scan_rows=24 algebra_scan_chunks=24 algebra_disk_reads=24 algebra_disk_hits=0 decoded_bytes=4690\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=10 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=528\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "disjoint_branch",
+      "rows": 8,
+      "p50_ms": 5.139768,
+      "p95_ms": 6.947164,
+      "response_ns": [
+        4522815,
+        4702513,
+        4794916,
+        4829471,
+        5139768,
+        5248977,
+        6485295,
+        6947164
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=8 offset_rows=0 output_rows=8\nquery_elapsed_ns=1693497\ntiming_phase=other elapsed_ns=9062\ntiming_phase=planning elapsed_ns=5591\ntiming_phase=scan elapsed_ns=1648036\ntiming_phase=union elapsed_ns=8142\ntiming_phase=minus elapsed_ns=2357\ntiming_phase=values elapsed_ns=7123\ntiming_phase=project elapsed_ns=1363\ntiming_phase=output elapsed_ns=11823\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=28 algebra_scan_rows=20 algebra_scan_chunks=20 algebra_disk_reads=20 algebra_disk_hits=0 decoded_bytes=3754\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=28 union_rows=6 minus_excluded=6 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=528\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "case": "two_triple_branch",
+      "rows": 4,
+      "p50_ms": 6.040985,
+      "p95_ms": 7.406646,
+      "response_ns": [
+        5503055,
+        5814149,
+        5816603,
+        5922055,
+        6040985,
+        6225515,
+        6817636,
+        7406646
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=basic-graph-pattern\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=2699234\ntiming_phase=other elapsed_ns=7637\ntiming_phase=planning elapsed_ns=3767\ntiming_phase=scan elapsed_ns=1198400\ntiming_phase=join elapsed_ns=1455872\ntiming_phase=union elapsed_ns=10580\ntiming_phase=minus elapsed_ns=2009\ntiming_phase=values elapsed_ns=8335\ntiming_phase=project elapsed_ns=763\ntiming_phase=output elapsed_ns=11871\nbgp_subplans=14 bgp_rows=6\nalgebra_scan_opens=34 algebra_scan_rows=30 algebra_scan_chunks=30 algebra_disk_reads=30 algebra_disk_hits=0 decoded_bytes=5950\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=10 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=704\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "different_domains",
+      "rows": 4,
+      "p50_ms": 6.024453,
+      "p95_ms": 7.806826,
+      "response_ns": [
+        4796429,
+        5174799,
+        5188043,
+        5398659,
+        6024453,
+        6094364,
+        6627053,
+        7806826
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=1966690\ntiming_phase=other elapsed_ns=8516\ntiming_phase=planning elapsed_ns=11131\ntiming_phase=scan elapsed_ns=1855491\ntiming_phase=union elapsed_ns=7329\ntiming_phase=minus elapsed_ns=2099\ntiming_phase=values elapsed_ns=8265\ntiming_phase=project elapsed_ns=1033\ntiming_phase=output elapsed_ns=72826\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=36 algebra_scan_rows=24 algebra_scan_chunks=24 algebra_disk_reads=24 algebra_disk_hits=0 decoded_bytes=4690\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=10 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=528\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "disjoint_branch",
+      "rows": 8,
+      "p50_ms": 5.036845,
+      "p95_ms": 5.46889,
+      "response_ns": [
+        4407169,
+        4519769,
+        4566998,
+        4758468,
+        5036845,
+        5274046,
+        5294975,
+        5468890
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=8 offset_rows=0 output_rows=8\nquery_elapsed_ns=1576197\ntiming_phase=other elapsed_ns=7104\ntiming_phase=planning elapsed_ns=4438\ntiming_phase=scan elapsed_ns=1536030\ntiming_phase=union elapsed_ns=6283\ntiming_phase=minus elapsed_ns=2082\ntiming_phase=values elapsed_ns=6685\ntiming_phase=project elapsed_ns=1202\ntiming_phase=output elapsed_ns=12373\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=28 algebra_scan_rows=20 algebra_scan_chunks=20 algebra_disk_reads=20 algebra_disk_hits=0 decoded_bytes=3754\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=28 union_rows=6 minus_excluded=6 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=528\n"
+    },
+    {
+      "mode": "candidate",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "two_triple_branch",
+      "rows": 4,
+      "p50_ms": 6.216814,
+      "p95_ms": 9.599203,
+      "response_ns": [
+        5483916,
+        5647356,
+        5702960,
+        6137304,
+        6216814,
+        6242683,
+        6390128,
+        9599203
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=basic-graph-pattern\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=2564792\ntiming_phase=other elapsed_ns=9137\ntiming_phase=planning elapsed_ns=5530\ntiming_phase=scan elapsed_ns=1188912\ntiming_phase=join elapsed_ns=1331698\ntiming_phase=union elapsed_ns=9546\ntiming_phase=minus elapsed_ns=2205\ntiming_phase=values elapsed_ns=6974\ntiming_phase=project elapsed_ns=762\ntiming_phase=output elapsed_ns=10028\nbgp_subplans=14 bgp_rows=6\nalgebra_scan_opens=34 algebra_scan_rows=30 algebra_scan_chunks=30 algebra_disk_reads=30 algebra_disk_hits=0 decoded_bytes=5950\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=10 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=704\n"
+    },
+    {
+      "mode": "base",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "different_domains",
+      "rows": 4,
+      "p50_ms": 286.648703,
+      "p95_ms": 325.5936,
+      "response_ns": [
+        273835954,
+        280353666,
+        280486216,
+        284419927,
+        286648703,
+        292963663,
+        303005947,
+        325593600
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=298138971\ntiming_phase=other elapsed_ns=23773831\ntiming_phase=planning elapsed_ns=6072\ntiming_phase=scan elapsed_ns=240870845\ntiming_phase=union elapsed_ns=26482501\ntiming_phase=minus elapsed_ns=6939358\ntiming_phase=values elapsed_ns=13676\ntiming_phase=project elapsed_ns=3134\ntiming_phase=output elapsed_ns=49554\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=36 algebra_scan_rows=158381 algebra_scan_chunks=174 algebra_disk_reads=174 algebra_disk_hits=0 decoded_bytes=872706\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=158367 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=616\n"
+    },
+    {
+      "mode": "base",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "disjoint_branch",
+      "rows": 8,
+      "p50_ms": 623.614795,
+      "p95_ms": 714.048189,
+      "response_ns": [
+        581190195,
+        611400087,
+        615474884,
+        616303804,
+        623614795,
+        625158323,
+        648123413,
+        714048189
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=indexed-scan\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=8 offset_rows=0 output_rows=8\nquery_elapsed_ns=619431250\ntiming_phase=other elapsed_ns=56629855\ntiming_phase=planning elapsed_ns=7494\ntiming_phase=scan elapsed_ns=486229995\ntiming_phase=union elapsed_ns=56856183\ntiming_phase=minus elapsed_ns=19537174\ntiming_phase=values elapsed_ns=14437\ntiming_phase=project elapsed_ns=5689\ntiming_phase=output elapsed_ns=150423\nbgp_subplans=0 bgp_rows=0\nalgebra_scan_opens=42 algebra_scan_rows=344063 algebra_scan_chunks=350 algebra_disk_reads=350 algebra_disk_hits=0 decoded_bytes=1893322\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=28 union_rows=344049 minus_excluded=6 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=616\n"
+    },
+    {
+      "mode": "base",
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "case": "two_triple_branch",
+      "rows": 4,
+      "p50_ms": 1691.202164,
+      "p95_ms": 1827.991004,
+      "response_ns": [
+        1634451380,
+        1653786294,
+        1668004897,
+        1680683015,
+        1691202164,
+        1729466621,
+        1796991226,
+        1827991004
+      ],
+      "profile": "strategy=algebra planned_workers=1\noperator=values\noperator=indexed-scan\noperator=minus\noperator=union\noperator=basic-graph-pattern\noperator=indexed-scan\nactual_workers=1 actual_strategy=algebra solutions=4 offset_rows=0 output_rows=4\nquery_elapsed_ns=1724696030\ntiming_phase=other elapsed_ns=23311957\ntiming_phase=planning elapsed_ns=6562\ntiming_phase=scan elapsed_ns=68240148\ntiming_phase=join elapsed_ns=1591419489\ntiming_phase=union elapsed_ns=34789633\ntiming_phase=minus elapsed_ns=6845697\ntiming_phase=values elapsed_ns=16049\ntiming_phase=project elapsed_ns=2946\ntiming_phase=output elapsed_ns=63549\nbgp_subplans=14 bgp_rows=114673\nalgebra_scan_opens=114709 algebra_scan_rows=273054 algebra_scan_chunks=114847 algebra_disk_reads=398 algebra_disk_hits=114449 decoded_bytes=28832742\nfilter_index_bindings=0 filter_evaluations=0 filter_passes=0 exists_checks=0 exists_matches=0 optional_matches=0 optional_fallbacks=0 path_rows=0 union_branches=22 union_rows=158367 minus_excluded=10 values_rows=14 bind_rows=0 bind_errors=0\naggregate_input_rows=0 aggregate_groups=0 count_batches=0 numeric_batches=0 term_batches=0 integer_expression_rows=0 group_peak_rows=0 group_spill_runs=0 group_spill_bytes=0 group_merge_passes=0 aggregate_distinct_peak_rows=0 aggregate_distinct_spill_runs=0 aggregate_distinct_spill_bytes=0 aggregate_distinct_merge_passes=0 aggregate_replay_peak_rows=0 aggregate_replay_spill_runs=0 aggregate_replay_spill_bytes=0 aggregate_replay_merge_passes=0 having_passes=0 having_rejections=0 distinct_input_rows=0 distinct_unique_rows=0 construct_candidates=0 construct_peak_triples=0 construct_spill_runs=0 construct_spill_bytes=0 construct_merge_passes=0 sort_input_rows=0 sort_peak_rows=0 sort_spill_runs=0 sort_spill_bytes=0 sort_merge_passes=0 peak_workspace_bytes=792\n"
+    }
+  ]
+}

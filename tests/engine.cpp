@@ -812,6 +812,23 @@ void minus_and_values() {
                                       [](const auto&) {});
     require(indexed.algebra.scans.opens == 3 && indexed.algebra.scans.rows == 3 &&
             indexed.algebra.minus_excluded == 1, "plain MINUS groups probe the disk with shared bindings");
+    // A UNION branch may share a different subset of the left binding.
+    // The disjoint branch must not exclude either row. Duplicate left
+    // rows keep their multiplicity, and a matching branch short-circuits.
+    check("SELECT ?s { VALUES (?s ?o) { (<urn:a> <urn:x>) (<urn:b> <urn:y>) (<urn:b> <urn:y>) } "
+          "MINUS { { ?s <urn:q> ?o } UNION { ?other <urn:q> ?value } } }", {{"<urn:b>"}, {"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { { ?s <urn:q> ?value } UNION { ?other <urn:q> ?o } } }", {});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { { ?other <urn:q> ?o } UNION { ?s <urn:missing> ?v } } }",
+          {{"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { { ?s <urn:q> ?o } UNION { ?s <urn:q> ?value FILTER(?s = <urn:a>) } } }",
+          {{"<urn:b>"}});
+    check("SELECT ?s { ?s <urn:p> ?o MINUS { {} UNION { ?other <urn:q> ?value } } }",
+          {{"<urn:a>"}, {"<urn:b>"}});
+    const auto union_minus = disk.profile(parse("SELECT ?s { ?s <urn:p> ?o "
+        "MINUS { { ?s <urn:q> ?o } UNION { ?other <urn:q> ?value } } }"), [](const auto&) {});
+    require(union_minus.algebra.scans.opens == 3 && union_minus.algebra.scans.rows == 3 &&
+        union_minus.algebra.minus_excluded == 1 && union_minus.algebra.union_branches == 3 &&
+        union_minus.algebra.union_rows == 1, "MINUS UNION probes only branch-specific shared bindings");
     std::istringstream update(
         "INSERT { ?s <urn:new> ?o } WHERE { VALUES (?s ?o) { (<urn:a> <urn:x>) (<urn:b> <urn:y>) } "
         "MINUS { VALUES ?s { <urn:a> } } }");

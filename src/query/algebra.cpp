@@ -1309,6 +1309,32 @@ private:
             }
             return !seed.empty() && group(source, right, seed, [](const Binding&) { return true; });
         }
+        // MINUS against an independent UNION of nonempty plain BGPs needs
+        // only one compatible right mapping with a nonempty shared domain.
+        // Probe each branch with *its own* shared variables: a variable in
+        // another branch is not necessarily present in this branch. This
+        // cannot be applied to OPTIONAL, VALUES, anonymous projections,
+        // filters or correlated groups, whose domains may differ.
+        if (source.graph.on_disk() && !source.correlation && !right.has_anonymous &&
+            right.filters.empty() && right.steps.size() == 1 &&
+            right.steps.front().kind == Query::Step::Kind::Union) {
+            const auto& branches = right.steps.front().branches;
+            if (std::all_of(branches.begin(), branches.end(), [](const auto& branch) {
+                    return !branch->has_anonymous && branch->filters.empty() &&
+                           !branch->steps.empty() && plain_triples(*branch);
+                })) {
+                auto work = clock_.measure(Phase::Union);
+                for (const auto& branch : branches) {
+                    check();
+                    if (profile_) ++profile_->algebra.union_branches;
+                    if (excluded(source, *branch, left)) {
+                        if (profile_) ++profile_->algebra.union_rows;
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
         // A variable in a UNION, OPTIONAL or VALUES schema may be unbound.
         return group(source, right, seed, [&](const Binding& candidate) {
             auto work = clock_.measure(Phase::Minus);
