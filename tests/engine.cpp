@@ -6222,6 +6222,31 @@ void fork_spilled_wal_dictionary() {
             "divergent dictionaries can reuse a local ID without leaking terms");
     original.read(a, value);
     require(value == "left" && fork.find("40") == original.find("40"), "both copies retain the common prefix");
+    // Pin the medium representation exactly at the 224-term boundary.
+    for (int i = 101; i < 224; ++i)
+        require(original.append("term-" + std::to_string(i)) == static_cast<triplebit::Id>(i + 1),
+                "packed dictionary append preserves ID order");
+    const auto pinned = original;
+    require(pinned.size() == 224 && pinned.find("term-223") == 224 && pinned.find("right") == 0,
+            "packed boundary and divergent dictionary are exact");
+    auto reader = std::async(std::launch::async, [&] {
+        std::pmr::string term;
+        for (int trial = 0; trial < 10; ++trial)
+            for (int i = 101; i < 224; ++i) {
+                const auto name = "term-" + std::to_string(i);
+                if (pinned.find(name) != static_cast<triplebit::Id>(i + 1)) return false;
+                pinned.read(i + 1, term);
+                if (std::string_view(term) != name) return false;
+            }
+        return true;
+    });
+    for (int i = 224; i < 720; ++i)
+        require(original.append("term-" + std::to_string(i)) == static_cast<triplebit::Id>(i + 1),
+                "file-backed dictionary retains IDs through growth");
+    require(reader.get() && pinned.size() == 224 && pinned.find("term-224") == 0 &&
+            fork.size() == 101 && fork.find("right") == 101 && original.find("term-719") == 720 &&
+            original.less(225, 226) && !original.less(226, 225),
+            "pinned packed readers, spilled IDs and lexical order stay exact");
 }
 
 void spilled_wal_term_index() {
