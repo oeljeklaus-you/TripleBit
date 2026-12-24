@@ -4154,6 +4154,36 @@ void managed_replay_cache_colliding_terms() {
                 "long replay terms must use the checked fallback");
         ReplayTermCache another;
         require(lookup(another, a, true) == 0, "replay caches are never shared across views");
+        // The managed writer's global LRU keeps a recurrent base vocabulary
+        // even when every term collides in the earlier two-way placement.
+        ReplayTermCache writer;
+        std::vector<std::string> hot;
+        for (unsigned i = 0; hot.size() < 24 && i < 4096; ++i) {
+            auto term = "<urn:managed:writer:hot:" + std::to_string(i) + ">";
+            if (std::hash<std::string_view>{}(term) % 16 == 0) hot.push_back(std::move(term));
+        }
+        require(hot.size() == 24, "construct a colliding writer hot set");
+        const auto remember_writer = [&](const std::string& term, Id id) {
+            auto* slot = writer.managed_writer_slot(term);
+            require(slot && !slot->matches(term), "expected writer cache miss");
+            std::copy(term.begin(), term.end(), slot->key.begin());
+            slot->length = term.size();
+            slot->id = id;
+        };
+        for (std::size_t i = 0; i < hot.size(); ++i)
+            remember_writer(hot[i], static_cast<Id>(i+1));
+        for (unsigned round = 0; round < 256; ++round) {
+            remember_writer("<urn:managed:writer:novel:" + std::to_string(round) + ">", round+100);
+            for (std::size_t i = 0; i < hot.size(); ++i) {
+                auto* slot = writer.managed_writer_slot(hot[i]);
+                require(slot && slot->matches(hot[i]) && slot->id == i+1,
+                        "the exact colliding hot vocabulary survives a stream of new terms");
+            }
+        }
+        require(!writer.managed_writer_slot(std::string(97, 'x')), "long managed writer terms use checked lookup");
+        ReplayTermCache writer_fresh;
+        require(!writer_fresh.managed_writer_slot(hot.front())->matches(hot.front()),
+                "managed writer LRU never survives its replay");
         std::cout << "Managed WAL replay preserves two colliding terms, bounded eviction and fallback\n";
         return;
     }

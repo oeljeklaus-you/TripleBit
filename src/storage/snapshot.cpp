@@ -3006,7 +3006,8 @@ void Snapshot::replay_disk_suffix(Graph& graph, const Journal& journal, std::siz
                 const auto canonical = canonical_term(lexical[i]);
                 if (canonical && !canonical_batch) invalid("legacy WAL term aliases require triplebit pack before disk queries");
                 const auto& term = canonical ? *canonical : lexical[i];
-                auto* slot = resolved ? resolved->slot(term, (buffered_wal || paired_writer_cache) && canonical_batch) : nullptr;
+                auto* slot = !resolved ? nullptr : (paired_writer_cache && canonical_batch ?
+                    resolved->managed_writer_slot(term) : resolved->slot(term, buffered_wal && canonical_batch));
                 if (slot && slot->matches(term)) {
                     triple[i] = slot->id;
                     continue;
