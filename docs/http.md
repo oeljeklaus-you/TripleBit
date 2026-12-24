@@ -1013,6 +1013,69 @@ recorded write nor a retry. It does not report a commit receipt. Java clients ca
 [typed preview result](../sdk/java/README.md#version-pinned-update-preview). Node.js clients can use
 [the immutable discriminated result](../sdk/javascript/README.md#version-pinned-update-preview).
 
+## Opt-in guarded recorded updates (Linux)
+
+A separate publishing route is explicitly enabled with
+`--dataset-guarded-write-address-space-mib N` (32–4096 MiB). It requires
+a writable managed dataset, `--dataset-coordinate-writes`,
+`--dataset-write-receipts`, and an unrestricted local authentication
+configuration with a **write** credential. The operator preview route
+does not give its operator permission to publish. The guarded route is
+disabled by default, unavailable for graph-scoped or fixed-version read
+takeover, and refuses startup with a service base or
+`--recorded-min-free-bytes` rather than bypassing the configured protection.
+Use a current native CLI that advertises the guarded process limit.
+
+After reviewing the same update against the original catalog and the
+same two graph selectors, retain its exact UTF-8 bytes, version,
+selectors and a unique lowercase 32-hex request ID. Submit:
+
+```text
+POST /v1/guarded-recorded-sparql?data=DEFAULT&shapes=urn%3Arules
+Authorization: Bearer <write-token>
+Content-Type: application/sparql-update
+X-TripleBit-Write-ID: <original-request-id>
+X-TripleBit-Write-Expect-Version: <original-catalog-version>
+Content-Length: <exact body byte count>
+```
+
+Only these two graph parameters, one ID and one version header are
+accepted; the request body is a direct nonempty SPARQL update up to 1 MiB,
+with no LOAD mapping, protocol USING selectors, form encoding or `Expect`.
+The original catalog and rule scope are checked before atomic publication
+with a durable receipt. The Linux process cap applies to the isolated
+eager guarded child, not overall service RSS; a single guarded attempt
+shares the inspection slot with bounded previews and verification.
+It also uses the ordinary writer admission, service writer lock and
+native coordinated writer. The request deadline covers body admission,
+lock wait and the child process. The server never automatically retries.
+
+* HTTP 200 `status: "committed"` contains the normal receipt
+  (`request_id`, `previous_version`, `committed_version`, `inserted`,
+  `deleted`). Repeating the identical original request retrieves this
+  same durable result, not a second update.
+* HTTP 200 `status: "rejected"` contains the original request ID,
+  `version`, raw `data_graph` (null means DEFAULT), `shapes_graph`,
+  `shacl_conforms: false` and structured SHACL findings; it is not a
+  successful commit or receipt.
+* HTTP 409 `stale_write_catalog` rejects the fresh attempt at its
+  original version. `write_outcome: "not_committed"` applies only to
+  that attempt, never a missing receipt on a restored history.
+* HTTP 504 `guarded_write_timeout` or 500 `guarded_write_unknown`
+  after possible dispatch reports `write_outcome: "unknown"`. A killed
+  process, allocation failure, changed request digest or invalid/oversized
+  output is not interpreted as a safe retry. Native diagnostics are not
+  echoed. Inspect the original ID through
+  `GET /v1/write-receipts/<request-id>`; no observed receipt by itself
+  is not proof that no write occurred. Do not refresh the original
+  version or invent a new ID merely to retry an uncertain operation.
+
+All guarded responses are non-cacheable. The published native receipt
+uses the existing format, including recovery after lost output and
+backup/restore. The guarded writer is an explicit opt-in local HTTP
+operation, not default SHACL enforcement on other writes. It provides
+no broader authorization, distributed transaction or production SLA.
+
 ## Opt-in operator full verification
 
 On Linux, the authenticated unrestricted managed catalog can opt into full

@@ -23,6 +23,7 @@ from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import decode_update_preview
+from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteUnknown, run_guarded_write
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
@@ -117,6 +118,7 @@ def engine_problem(message, *, managed_update=False):
 WRITE_RECEIPT_USAGE_ROUTE = "/v1/write-receipts"
 WRITE_RECEIPT_ROUTE = WRITE_RECEIPT_USAGE_ROUTE + "/"
 FENCED_WRITE_ROUTE = "/v1/recorded-sparql"
+GUARDED_WRITE_ROUTE = "/v1/guarded-recorded-sparql"
 WRITE_EXPECT_VERSION = "X-TripleBit-Write-Expect-Version"
 WRITE_REQUEST_HEADER = "X-TripleBit-Write-ID"
 WRITE_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
@@ -683,7 +685,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_interval_ms=None,
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
-                 dataset_verify_address_space_mib=None, dataset_update_preview_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
+                 dataset_verify_address_space_mib=None, dataset_update_preview_address_space_mib=None, dataset_guarded_write_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
                  recorded_cold_warning_segments=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
@@ -709,6 +711,30 @@ class Endpoint(HTTPServer):
             if not dataset or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None:
                 raise ValueError("bounded update preview requires an authenticated unrestricted managed catalog")
         self.dataset_update_preview_address_space_mib = dataset_update_preview_address_space_mib
+        if dataset_guarded_write_address_space_mib is not None:
+            if not sys.platform.startswith("linux"):
+                raise ValueError("bounded guarded recorded writes require Linux")
+            if (type(dataset_guarded_write_address_space_mib) is not int
+                    or not 32 <= dataset_guarded_write_address_space_mib <= 4096):
+                raise ValueError("guarded write address-space limit must be in 32..4096 MiB")
+            if (not (dataset and updates and dataset_coordinate_writes and dataset_write_receipts)
+                    or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None
+                    or not any(credential.role == "write" for _, credential in auth_policy.credentials)):
+                raise ValueError("guarded recorded writes require authenticated unrestricted coordinated managed writes and receipts")
+            if recorded_min_free_bytes is not None or service_base is not None:
+                raise ValueError("guarded recorded writes do not support a service base or configured recorded storage reserve")
+            # Older CLI packages have only the publishing-unaware preview
+            # limit. Fail startup before enabling this write route.
+            try:
+                help_result = subprocess.run([self.binary, "--help"], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=READINESS_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                raise ValueError("native bounded guarded recorded write support is unavailable") from None
+            if help_result.returncode or not any(line.startswith(b"  triplebit dataset-update ")
+                    and b"--request-id" in line and b"dry-run or guarded ID" in line
+                    for line in help_result.stdout.splitlines()):
+                raise ValueError("native bounded guarded recorded write support is unavailable")
+        self.dataset_guarded_write_address_space_mib = dataset_guarded_write_address_space_mib
         if dataset_direct_graph_store and not dataset:
             raise ValueError("direct Graph Store requires a managed dataset")
         self.dataset_direct_graph_store = dataset_direct_graph_store
@@ -1707,7 +1733,7 @@ class Handler(BaseHTTPRequestHandler):
             self.problem(Problem(404, "not_found", "unknown endpoint"), no_store=True)
             return False
         if self.headers.get_all(WRITE_REQUEST_HEADER) and (
-                self.command != "POST" or self.path.partition("?")[0] not in ("/v1/sparql", FENCED_WRITE_ROUTE)):
+                self.command != "POST" or self.path.partition("?")[0] not in ("/v1/sparql", FENCED_WRITE_ROUTE, GUARDED_WRITE_ROUTE)):
             self.close_connection = True
             self.problem(Problem(400, "write_request_id", "write ID requires a direct SPARQL update"), no_store=True)
             return False
@@ -1791,7 +1817,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (GUARDED_WRITE_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, UPDATE_PREVIEW_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2826,6 +2852,95 @@ class Handler(BaseHTTPRequestHandler):
                 self.server._verification_lock.release()
             self.server.metrics.record(time.monotonic() - started, status)
 
+    def guarded_write_request(self, parsed):
+        started, status = time.monotonic(), 500
+        deadline = started + self.server.timeout_ms / 1000
+        admitted = writer = inspecting = locked = False
+        try:
+            self.check_origin()
+            if self.server.dataset_guarded_write_address_space_mib is None:
+                raise Problem(404, "not_found", "unknown endpoint")
+            # The exact local origin-form route admits only two selectors.
+            if (self.path != self.requestline.split()[1] or parsed.fragment
+                    or not self.path.startswith(GUARDED_WRITE_ROUTE + "?")
+                    or self.headers.get_all("Expect")):
+                raise Problem(400, "guarded_write_target", "use the exact guarded recorded SPARQL endpoint")
+            ids = self.headers.get_all(WRITE_REQUEST_HEADER) or []
+            versions = self.headers.get_all(WRITE_EXPECT_VERSION) or []
+            if len(ids) != 1 or not WRITE_REQUEST_ID.fullmatch(ids[0]):
+                raise Problem(400, "write_request_id", "expected one lowercase 32-hex write ID")
+            if len(versions) != 1 or not _VERSION.fullmatch(versions[0]):
+                raise Problem(400, "write_catalog_version", "expected one original catalog version")
+            _, data, shapes, query_version = shacl_validate_args(parsed.query)
+            if query_version is not None:
+                raise Problem(400, "guarded_write_parameters", "supply the original version only in the write header")
+            if (len(self.headers.get_all("Content-Type") or []) != 1
+                    or self.headers.get_content_type() != "application/sparql-update"):
+                raise Problem(415, "content_type", "expected application/sparql-update")
+            if self.headers.get_content_charset() not in (None, "utf-8", "utf8"):
+                raise Problem(400, "encoding", "expected UTF-8")
+            self.require_write()
+            # A single eager guarded write shares the inspection cap with
+            # previews and verification. Existing writer admission and the
+            # service writer lock still coordinate it with ordinary writes.
+            inspecting = self.server._verification_lock.acquire(blocking=False)
+            if not inspecting:
+                raise Problem(503, "busy", "another bounded inspection or guarded write is active")
+            writer = self.server.admit_writer()
+            admitted = self.server.admission.acquire(blocking=False)
+            if not admitted:
+                self.server.metrics.reject_connection()
+                raise Problem(503, "busy", "service queue is full")
+            body = self.read_body(deadline=deadline, operation="guarded write")
+            if not body:
+                raise Problem(400, "invalid_sparql", "expected a nonempty guarded update")
+            try:
+                body.decode("utf-8")
+            except UnicodeDecodeError:
+                raise Problem(400, "encoding", "expected UTF-8") from None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not self.server._writers.acquire(timeout=remaining):
+                raise Problem(504, "write_admission_timeout", "write did not start before its admission deadline",
+                              write_outcome="not_committed")
+            locked = True
+            try:
+                doc = run_guarded_write(self.server.binary, self.server.snapshot, body, deadline,
+                    request_id=ids[0], version=versions[0], data_graph=data, shapes_graph=shapes,
+                    address_space_mib=self.server.dataset_guarded_write_address_space_mib)
+            except GuardedWriteStale:
+                raise Problem(409, "stale_write_catalog", "fresh attempt refused at the original catalog version; inspect receipt",
+                              write_outcome="not_committed") from None
+            except GuardedWriteDeadline:
+                raise Problem(504, "guarded_write_timeout", "guarded write outcome unknown; inspect receipt",
+                              write_outcome="unknown") from None
+            except (GuardedWriteUnknown, ValueError):
+                raise Problem(500, "guarded_write_unknown", "guarded write outcome unknown; inspect receipt",
+                              write_outcome="unknown") from None
+            try:
+                payload = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                if len(payload) > SHACL_REPORT_MAX_BYTES:
+                    raise ValueError("guarded response exceeds configured limit")
+            except (ValueError, TypeError, MemoryError, RecursionError):
+                raise Problem(500, "guarded_write_unknown", "guarded write outcome unknown; inspect receipt",
+                              write_outcome="unknown") from None
+            status = 200
+            self.reply(status, "application/json", len(payload), no_store=True)
+            self.wfile.write(payload)
+        except Problem as err:
+            status = err.status
+            self.close_connection = True
+            self.problem(err, no_store=True)
+        finally:
+            if locked:
+                self.server._writers.release()
+            if admitted:
+                self.server.admission.release()
+            if writer:
+                self.server.release_writer()
+            if inspecting:
+                self.server._verification_lock.release()
+            self.server.metrics.record(time.monotonic() - started, status)
+
     def explain_request(self, parsed):
         started, status, admitted = time.monotonic(), 500, False
         try:
@@ -2905,6 +3020,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == UPDATE_PREVIEW_ROUTE:
             self.update_preview_request(parsed)
+            return
+        if parsed.path == GUARDED_WRITE_ROUTE:
+            self.guarded_write_request(parsed)
             return
         if self.graph_store_path(parsed.path):
             self.graph_request("post")
@@ -3082,6 +3200,8 @@ def main():
                         help="opt in to one bounded Linux operator verification at a time (32..4096 MiB)")
     parser.add_argument("--dataset-update-preview-address-space-mib", type=int, metavar="N",
                         help="opt in to one bounded Linux operator update preview at a time (32..4096 MiB)")
+    parser.add_argument("--dataset-guarded-write-address-space-mib", type=int, metavar="N",
+                        help="opt in to authenticated bounded Linux guarded recorded writes (32..4096 MiB)")
     parser.add_argument("--dataset-direct-graph-store", action="store_true",
                         help="opt in to canonical numeric-loopback direct named graph URLs")
     parser.add_argument("--dataset-disk-reads", action="store_true",
@@ -3239,12 +3359,14 @@ def main():
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
                                 dataset_update_preview_address_space_mib=args.dataset_update_preview_address_space_mib,
+                                dataset_guarded_write_address_space_mib=args.dataset_guarded_write_address_space_mib,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
                                 recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
                                 recorded_cold_warning_segments=args.recorded_cold_warning_segments)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
                     and args.dataset_verify_address_space_mib is None and args.dataset_update_preview_address_space_mib is None
+                    and args.dataset_guarded_write_address_space_mib is None
                     and args.recorded_min_free_bytes is None
                     and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise

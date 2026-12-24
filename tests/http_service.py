@@ -10020,6 +10020,8 @@ if __name__ == "__main__":
         managed_shacl_http(args.binary.resolve(), Path(temp))
         from update_preview_http import check as update_preview_http
         update_preview_http(args.binary.resolve(), Path(temp))
+        from guarded_write_http import check as guarded_write_http
+        guarded_write_http(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))
