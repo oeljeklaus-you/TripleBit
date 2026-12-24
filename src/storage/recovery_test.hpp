@@ -54,6 +54,7 @@ enum class RecoveryStage {
     ShaclShapeRow,
     ShaclFocusCheck,
     DatasetReceiptLookupComplete,
+    DiskScanDegreeReuse,
 };
 
 // An in-process test may stop its child at a precise publication boundary.

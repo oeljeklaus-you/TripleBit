@@ -89,6 +89,8 @@ private:
     std::vector<PredicateStats> statistics_;
     std::optional<DatasetBlanks> visible_blanks_;
     void translate_blanks(const BlankEncoder& encode);
+    std::uint64_t checked_disk_degree(bool incoming, Id endpoint, Id predicate,
+                                      DegreeCache* degrees, bool cursor_probe = false) const;
 
     static constexpr std::size_t block_rows = 1024;
     struct Block {
@@ -210,7 +212,7 @@ public:
     // Reset before reading. Zero denotes an unbound position. The order
     // preference applies when neither endpoint is bound.
     void reset(const Graph& graph, Triple terms, bool prefer_object = false,
-               QueryProfile::Scan* stats = nullptr);
+               QueryProfile::Scan* stats = nullptr, DegreeCache* degrees = nullptr);
     struct Batch {
         static constexpr std::size_t capacity = 64;
         std::array<std::array<Id, capacity>, 3> columns;
@@ -234,6 +236,9 @@ private:
 
     const Graph* graph_ = nullptr;
     QueryProfile::Scan* stats_ = nullptr;
+    // Borrowed only from the join that owns this cursor. Exact base degrees
+    // share the same immutable view and query lifetime as planner probes.
+    DegreeCache* degrees_ = nullptr;
     Triple filter{};
     Buckets::const_iterator bucket, bucket_end;
     const Posting* subjects = nullptr;

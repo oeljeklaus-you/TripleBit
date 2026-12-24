@@ -579,6 +579,27 @@ std::uint64_t Graph::disk_base_predicate_rows(Id predicate) const {
     return disk_->bucket(predicate)[1];
 }
 
+std::uint64_t Graph::checked_disk_degree(bool incoming, Id endpoint, Id predicate,
+                                         DegreeCache* degrees, bool cursor_probe) const {
+    if (!degrees) return disk_->degree(incoming, endpoint, predicate);
+    if (degrees->owner != this) {
+        *degrees = DegreeCache{};
+        degrees->owner = this;
+    }
+    auto& entries = degrees->direction[incoming ? 1 : 0];
+    // Mix both exact ID keys before selecting a slot, not the result.
+    const auto hash = (std::uint64_t{endpoint} * 0x9e3779b1ULL) ^
+        (std::uint64_t{predicate} * 0x85ebca77ULL);
+    auto& entry = entries[(hash ^ (hash >> 16)) % entries.size()];
+    if (entry.endpoint == endpoint && entry.predicate == predicate) {
+        if (cursor_probe) observe_recovery_stage(RecoveryStage::DiskScanDegreeReuse);
+        return entry.rows;
+    }
+    const auto rows = disk_->degree(incoming, endpoint, predicate);
+    entry = {endpoint, predicate, rows};
+    return rows;
+}
+
 std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
                               std::optional<std::uint64_t> base_predicate_rows) const {
     return estimate(subject, predicate, object, base_predicate_rows, nullptr);
@@ -589,20 +610,7 @@ std::uint64_t Graph::estimate(Id subject, Id predicate, Id object,
                               DegreeCache* degrees) const {
     if (disk_) {
         const auto degree = [&](bool incoming, Id endpoint) {
-            if (!degrees) return disk_->degree(incoming, endpoint, predicate);
-            if (degrees->owner != this) {
-                *degrees = DegreeCache{};
-                degrees->owner = this;
-            }
-            auto& entries = degrees->direction[incoming ? 1 : 0];
-            // Mix both exact ID keys before selecting a slot, not the result.
-            const auto hash = (std::uint64_t{endpoint} * 0x9e3779b1ULL) ^
-                (std::uint64_t{predicate} * 0x85ebca77ULL);
-            auto& entry = entries[(hash ^ (hash >> 16)) % entries.size()];
-            if (entry.endpoint == endpoint && entry.predicate == predicate) return entry.rows;
-            const auto rows = disk_->degree(incoming, endpoint, predicate);
-            entry = {endpoint, predicate, rows};
-            return rows;
+            return checked_disk_degree(incoming, endpoint, predicate, degrees);
         };
         const auto conservative = [&](std::uint64_t base) {
             if (base >= triple_count_ || disk_insertions_ >= triple_count_ - base) return triple_count_;

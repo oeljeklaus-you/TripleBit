@@ -6498,6 +6498,23 @@ void indexed_disk_posting_degree() {
     };
     check_clean(ordinary, expected, false);
     check_clean(bulk, expected, false);
+    static thread_local unsigned shared_degree_hits;
+    const auto joined = [&](const Store& disk, const Store& eager) {
+        const auto old_hook = triplebit::detail::recovery_test_hook;
+        shared_degree_hits = 0;
+        triplebit::detail::recovery_test_hook = [](triplebit::detail::RecoveryStage stage) {
+            if (stage == triplebit::detail::RecoveryStage::DiskScanDegreeReuse) ++shared_degree_hits;
+        };
+        for (const auto text : {"SELECT ?s ?o { ?s <urn:p> ?o . ?s <urn:r> <urn:x> } ORDER BY ?s ?o",
+                               "SELECT ?s ?o { ?s <urn:q> ?o . <urn:a> <urn:p> ?o } ORDER BY ?s ?o",
+                               "SELECT ?s ?o { ?s <urn:p> ?o . ?s <urn:q> ?v } ORDER BY ?s ?o"}) {
+            const auto q = parse(text);
+            require(run(disk, q) == run(eager, q), "shared degree probes retain exact RDF bags and absent pairs");
+        }
+        triplebit::detail::recovery_test_hook = old_hook;
+        require(shared_degree_hits > 0, "a fixed-predicate join reuses checked planner degrees in its scan");
+    };
+    joined(Store::open_disk(bulk, budget), expected);
     std::istringstream remove("<urn:a> <urn:p> <urn:x> .");
     std::istringstream insert("<urn:a> <urn:q> <urn:y> .");
     auto edit = Store::begin_disk(bulk, budget);
@@ -6511,7 +6528,10 @@ void indexed_disk_posting_degree() {
         const auto query = parse(text);
         require(run(pinned, query) == run(changed, query), "posting exact probe preserves overlay results");
     }
+    joined(pinned, changed);
     Store::checkpoint(bulk, budget);
+    joined(pinned, changed);
+    joined(Store::open_disk(bulk, budget), changed);
     require(Store::verify(bulk) == 6, "checkpointed posting indexes fully verify");
     check_clean(bulk, changed, true);
     std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";

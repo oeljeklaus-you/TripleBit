@@ -424,7 +424,8 @@ private:
         if (index == patterns_.size()) return false;
         frame.pattern = index;
         frame.stats = stats_ ? &(*stats_)[index] : nullptr;
-        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_);
+        if (!groups) frame.cursor.reset(storage_, values, false, frame.stats ? &frame.stats->probe : probe_,
+                                        degrees_ ? &*degrees_ : nullptr);
         else if (frame.stats) ++frame.stats->group_opens;
         frame.next_row = 0;
         chosen_[index] = true;

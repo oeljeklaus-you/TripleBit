@@ -76,7 +76,7 @@ std::uint64_t Graph::ScanChunk::count_matches(const Match& equal, QueryProfile::
 }
 
 void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
-                          QueryProfile::Scan* stats) {
+                          QueryProfile::Scan* stats, DegreeCache* degrees) {
     auto previous_block = std::move(disk_block_);
     const auto same_graph = graph_ == &graph;
     const auto previous_index = same_graph ? cached_block_ : std::nullopt;
@@ -89,6 +89,7 @@ void Graph::Cursor::reset(const Graph& graph, Triple terms, bool prefer_object,
     if (previous_predicate != 0) cached_bucket_record_ = previous_bucket;
     graph_ = &graph;
     stats_ = stats;
+    degrees_ = degrees;
     if (stats_) ++stats_->opens;
     filter = terms;
     object_order = prefer_object;
@@ -281,8 +282,8 @@ bool Graph::Cursor::next_disk_bucket() {
         if (selected[0] == 0 || selected[0] > disk.count(Disk::Terms) || selected[1] == 0 ||
             selected[1] > disk.triples) throw std::runtime_error("invalid disk predicate bucket");
         predicate = static_cast<Id>(selected[0]);
-        const auto sd = s == 0 ? 0 : disk.degree(false, s, predicate);
-        const auto od = o == 0 ? 0 : disk.degree(true, o, predicate);
+        const auto sd = s == 0 ? 0 : graph_->checked_disk_degree(false, s, predicate, degrees_, true);
+        const auto od = o == 0 ? 0 : graph_->checked_disk_degree(true, o, predicate, degrees_, true);
         if ((s != 0 && sd == 0) || (o != 0 && od == 0)) continue;
         reversed = s == 0 && o == 0 ? object_order : o != 0 && (s == 0 || od < sd);
         break;
