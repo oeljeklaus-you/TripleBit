@@ -1373,6 +1373,53 @@ def checked(binary, root):
     assert run("dataset-query", "quality-tx", "-", data="ASK { <urn:alice> <urn:email> <urn:later> }") == "true\n"
     assert json.loads(run("dataset-validate", "quality-tx", "DEFAULT", "<urn:rules>"))["conforms"]
 
+    # Deactivation skips evaluation, not schema validation. A disabled
+    # parent's own target does not activate children; an active property
+    # still evaluates independently targeted nodes. Closed parents retain
+    # the declared path even if its property constraints are disabled.
+    run("dataset-create", "deactivated-quality")
+    run("dataset-update", "deactivated-quality", "-", data=prefix + """
+        INSERT DATA {
+          <urn:closed> <urn:allowed> <urn:value> .
+          <urn:independent> <urn:must> <urn:present> .
+          GRAPH <urn:rules> {
+            <urn:disabled-parent> a sh:NodeShape ; sh:targetNode <urn:missing> ;
+              sh:deactivated true ; sh:class <urn:MissingClass> ; sh:property <urn:active-child> .
+            <urn:active-child> sh:path <urn:must> ; sh:targetNode <urn:independent> ;
+              sh:deactivated false ; sh:minCount 1 .
+            <urn:closed-rule> sh:targetNode <urn:closed> ; sh:closed true ; sh:property <urn:disabled-child> .
+            <urn:disabled-child> sh:path <urn:allowed> ; sh:targetNode <urn:missing> ;
+              sh:deactivated true ; sh:minCount 2 .
+          }
+          GRAPH <urn:bad-type> { <urn:rule> sh:targetNode <urn:closed>; sh:deactivated "true" . }
+          GRAPH <urn:bad-duplicate> { <urn:rule> sh:targetNode <urn:closed>; sh:deactivated true, false . }
+          GRAPH <urn:bad-schema> { <urn:rule> sh:targetNode <urn:closed>; sh:deactivated true; sh:minCount 1 . }
+        }""")
+    disabled = ("dataset-validate", "deactivated-quality", "DEFAULT", "<urn:rules>")
+    guard = ("dataset-update", "deactivated-quality", "-", "--validate", "DEFAULT", "<urn:rules>")
+    for reader in ((), ("--graph-memory-mib", "1")):
+        assert json.loads(run(*disabled, *reader)) == {"conforms": True, "results": []}
+        for bad, message in (("<urn:bad-type>", "requires an xsd:boolean"),
+                             ("<urn:bad-duplicate>", "must be a single value"),
+                             ("<urn:bad-schema>", "property shape requires sh:path")):
+            run("dataset-validate", "deactivated-quality", "DEFAULT", bad, *reader, code=1, error=message)
+    # A guarded write can remove a value required only by a disabled rule,
+    # but cannot disable the active rule and cannot bypass its constraint.
+    run(*guard, data="DELETE DATA { <urn:closed> <urn:allowed> <urn:value> }")
+    head = (root / "deactivated-quality" / "HEAD").read_bytes()
+    failed = subprocess.run([binary, *guard], input="DELETE DATA { <urn:independent> <urn:must> <urn:present> }; "
+                             "INSERT DATA { GRAPH <urn:archive> { <urn:staged> <urn:p> <urn:o> } }",
+                             text=True, capture_output=True, cwd=root, timeout=30)
+    assert failed.returncode == 3 and json.loads(failed.stderr) == {"conforms": False, "results": [
+        {"shape": "<urn:active-child>", "focus": "<urn:independent>", "path": "<urn:must>",
+         "constraint": "minCount", "count": 0, "bound": 1}]}
+    run(*guard, data=prefix + "DELETE DATA { GRAPH <urn:rules> { <urn:active-child> sh:deactivated false } }; "
+        "INSERT DATA { GRAPH <urn:rules> { <urn:active-child> sh:deactivated true } }", code=1,
+        error="cannot change the shapes graph")
+    assert (root / "deactivated-quality" / "HEAD").read_bytes() == head
+    assert run("dataset-query", "deactivated-quality", "-", data="ASK { <urn:independent> <urn:must> <urn:present> }") == "true\n"
+    assert run("dataset-query", "deactivated-quality", "-", data="ASK { GRAPH <urn:archive> { ?s ?p ?o } }") == "false\n"
+
     run("dataset-create", "typed-quality")
     typing = prefix + ("PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
                        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "

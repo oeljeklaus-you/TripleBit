@@ -23,6 +23,33 @@ Bounds are non-negative base-10 `xsd:integer` values representable as
 are also supported. At most 4,096 shape triples, 4,096 distinct
 (focus, property shape) checks and 1,024 bytes per shape term are allowed.
 
+### Deactivating a shape
+
+The managed value/cardinality validator accepts one `sh:deactivated`
+[xsd:boolean](https://www.w3.org/TR/shacl/#deactivated) per shape.
+`true` skips that shape's target discovery and constraint checks, including
+when it is reached through an active parent's `sh:property`. Absent or
+`false` leaves it active. A child of a disabled parent can still be checked
+via its own targets or another active parent. A closed parent still permits
+the direct predicates declared by its property shapes, even if those shapes
+are deactivated. This is the SHACL 1.0 explicit shape flag, not conditional
+or per-constraint deactivation.
+
+All shapes must still compile within the supported subset; malformed,
+duplicate or unsupported constraints are not accepted just because a shape
+is disabled. The graph and version remain pinned. The final-state commit
+guard honors the pre-existing flag but does not allow an update to change
+its protected shapes graph. The compatibility C++ cardinality-only API
+retains its original strict scope.
+
+The three synthetic conformance, independent-target and closed-parent cases
+in `tests/shacl_deactivation_reference.py` agree on conformance and all
+reported shape/focus/path/constraint tuples with Apache Jena 5.4.0, in both
+eager and disk readers (0, 1 and 2 violations respectively). Run with
+`python3 tests/shacl_deactivation_reference.py /path/to/triplebit /path/to/apache-jena-5.4.0`.
+The CLI regression also checks malformed and conflicting flags, guard
+rollback across graphs, and refusal to change protected shape flags.
+
 ### Single inverse paths
 
 A property shape may use an incoming predicate with the

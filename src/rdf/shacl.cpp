@@ -111,7 +111,7 @@ struct Shape {
     std::vector<std::string> forward_predicates;
     std::vector<PathStep> flat_steps;
     std::string pattern, pattern_flags, ignored_properties;
-    std::optional<bool> unique_language, closed;
+    std::optional<bool> unique_language, closed, deactivated;
     unsigned allowed_node_kinds = 0;
     std::set<std::string> targets, target_classes, target_subjects_of, target_objects_of, children, classes;
     TermSet required_values, equal_paths, disjoint_paths, strict_order_paths, inclusive_order_paths;
@@ -422,6 +422,9 @@ CompiledShapes compile_shapes(const Store& source, bool value_types, std::stop_t
         } else if (value_types && key == "uniqueLang>") {
             if (shape.unique_language) shape_error("sh:uniqueLang must be a single value");
             shape.unique_language = boolean_parameter(object, "sh:uniqueLang");
+        } else if (value_types && key == "deactivated>") {
+            if (shape.deactivated) shape_error("sh:deactivated must be a single value");
+            shape.deactivated = boolean_parameter(object, "sh:deactivated");
         } else if (value_types && key == "closed>") {
             if (shape.closed) shape_error("sh:closed must be a single value");
             shape.closed = boolean_parameter(object, "sh:closed");
@@ -671,6 +674,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     std::set<std::pair<std::string, std::string>> work;
     const auto enqueue = [&](const std::string& id, std::string_view node) {
         shacl_stop(stop);
+        // A disabled property shape remains a declared path of a closed
+        // parent, but contributes no validation work through that parent.
+        if (schema.rules.at(id).deactivated.value_or(false)) return;
         if (node.size() > term_budget) throw std::length_error("SHACL focus term exceeds the supported budget");
         work.emplace(id, node);
         if (work.size() > checks_budget)
@@ -678,6 +684,9 @@ std::vector<ShaclResult> validate(const Dataset& dataset, std::string_view data_
     };
     for (const auto& [id, shape] : schema.rules) {
         shacl_stop(stop);
+        // Compilation still checks every shape. Only evaluation is skipped;
+        // an active child with its own targets can still be evaluated.
+        if (shape.deactivated.value_or(false)) continue;
         const auto add_focus = [&](std::string_view node) {
             if (!shape.path.empty() || shape.constrains_values()) enqueue(id, node);
             for (const auto& child : shape.children) enqueue(child, node);

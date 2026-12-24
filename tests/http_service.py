@@ -4265,6 +4265,12 @@ def managed_shacl_http(binary, directory):
           GRAPH <urn:invalid> {{
             <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:hasValue [ ] .
           }}
+          GRAPH <urn:disabled> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true .
+          }}
+          GRAPH <urn:invalid-disabled> {{
+            <urn:property> sh:targetNode <urn:focus> ; sh:path <urn:required> ; sh:minCount 1 ; sh:deactivated true, false .
+          }}
         }}""".encode(), check=True)
     version = json.loads(subprocess.check_output([binary, "dataset-list", base, "--json"]))["version"]
     before = {p.name: p.read_bytes() for p in base.iterdir() if p.is_file()}
@@ -4314,6 +4320,9 @@ def managed_shacl_http(binary, directory):
                       "data=DEFAULT&shapes=urn:rules&data=DEFAULT", "data=DEFAULT&shapes=urn%ZZ"):
             assert request(url, route + "?" + query)[:2] == (400, "no-store"), query
         assert request(url) == (200, "no-store", failed)
+        assert request(url, target(rules="urn:disabled")) == (200, "no-store", {
+            **failed, "shapes_graph": "urn:disabled", "conforms": True, "results": []})
+        assert request(url, target(rules="urn:invalid-disabled"))[:2] == (400, "no-store")
         assert request(url, target(good)) == (200, "no-store", passed)
         assert request(url, target(good, pin=None)) == (200, "no-store", passed)
         client = Client(url, token=tokens["operator"])
