@@ -6552,6 +6552,28 @@ void indexed_disk_posting_degree() {
     const auto large_expected = run(large_eager, q);
     const auto large_actual = run(large_disk, q);
     require(!large_expected.empty() && large_actual == large_expected, "large fixed-predicate numeric join preserves exact bags");
+    // The final join pattern may be absent in the base or changed by WAL.
+    // Compare untouched, pinned old view, overlay and checkpoint results.
+    std::istringstream drop_value("<urn:item:42> <urn:value> \"42\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+                                  "<urn:item:50> <urn:value> \"50\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n");
+    std::istringstream add_value("<urn:item:42> <urn:value> \"43\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+                                 "<urn:item:50> <urn:value> \"999\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n");
+    auto large_edit = Store::begin_disk(large_path, 8 * 1024 * 1024);
+    large_edit.apply(drop_value, Store::Edit::Delete);
+    large_edit.apply(add_value, Store::Edit::Insert);
+    large_edit.commit();
+    const auto large_changed = Store::open(large_path);
+    const auto current_disk = Store::open_disk(large_path, 8 * 1024 * 1024);
+    const auto changed_expected = run(large_changed, q);
+    require(changed_expected != large_expected, "numeric join edit changes the expected RDF bag");
+    require(run(current_disk, q) == changed_expected && run(large_disk, q) == large_expected,
+            "fixed-predicate join preserves WAL and pinned old view");
+    const auto absent = parse("SELECT ?s ?v WHERE { <urn:item:42> <urn:category> ?c . "
+                              "?s <urn:category> ?c . ?s <urn:value> ?v . ?s <urn:value> 999 }");
+    require(run(current_disk, absent) == run(large_changed, absent), "final fixed predicate probe verifies exact absence");
+    Store::checkpoint(large_path, 8 * 1024 * 1024);
+    require(run(Store::open_disk(large_path, 8 * 1024 * 1024), q) == changed_expected &&
+            run(large_disk, q) == large_expected, "fixed-predicate join survives checkpoint and old pinned view");
     std::cout << "Disk exact posting degree preserves both directions, absent pairs, WAL and checkpoint indexes\n";
 }
 
