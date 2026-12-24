@@ -6769,10 +6769,10 @@ def subclass_membership_http(binary, root):
 
 
 def domain_range_membership_http(binary, root):
-    from triplebit_http import Client, DomainRangeMembership, SubpropertyMembership, MembershipPair
+    from triplebit_http import Client, DomainRangeMembership, SubpropertyMembership, EquivalentClassMembership, MembershipPair
     from triplebit_http.auth import AuthPolicy
     from triplebit_http.server import Endpoint
-    from triplebit_http.subclass_membership import parse_domain_range_membership, parse_subclass_membership, parse_subproperty_membership
+    from triplebit_http.subclass_membership import parse_domain_range_membership, parse_subclass_membership, parse_subproperty_membership, parse_equivalent_class_membership
     db=root/"domain-range-http"
     def cli(*args,data=None): return subprocess.check_output([binary,*args],input=data,timeout=20)
     cli("dataset-create",db)
@@ -6781,9 +6781,10 @@ def domain_range_membership_http(binary, root):
     domain="<http://www.w3.org/2000/01/rdf-schema#domain>"
     subprop="<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>"
     range_="<http://www.w3.org/2000/01/rdf-schema#range>"
+    equiv="<http://www.w3.org/2002/07/owl#equivalentClass>"
     cli("dataset-update",db,"-",data=(f"CREATE GRAPH <urn:data>; CREATE GRAPH <urn:schema>; INSERT DATA {{ "
       f"GRAPH <urn:data> {{ <urn:a> <urn:p> <urn:b>; {t} <urn:Leaf> . <urn:a> <urn:p> \"literal\" . <urn:c> <urn:q> <urn:d> }} "
-      f"GRAPH <urn:schema> {{ <urn:p> {domain} <urn:Leaf>; {range_} <urn:Root> . <urn:Leaf> {sub} <urn:Root> . <urn:q> {subprop} <urn:middle> . <urn:middle> {subprop} <urn:p> }} }}").encode())
+      f"GRAPH <urn:schema> {{ <urn:p> {domain} <urn:Leaf>; {range_} <urn:Root> . <urn:Leaf> {sub} <urn:Root> . <urn:q> {subprop} <urn:middle> . <urn:middle> {subprop} <urn:p> . <urn:Alias> {equiv} <urn:Leaf> . <urn:Root> {equiv} <urn:Top> }} }}").encode())
     def version(): return json.loads(cli("dataset-list",db,"--json"))["version"]
     v=version()
     tokens={role:secrets.token_urlsafe(32) for role in ("operator","read","write")}
@@ -6794,12 +6795,14 @@ def domain_range_membership_http(binary, root):
         MembershipPair("<urn:a>","<urn:Leaf>"),MembershipPair("<urn:a>","<urn:Root>"),MembershipPair("<urn:b>","<urn:Root>")))
     inherited=SubpropertyMembership(v,"urn:data","urn:schema",expected.pairs+(
         MembershipPair("<urn:c>","<urn:Leaf>"),MembershipPair("<urn:c>","<urn:Root>"),MembershipPair("<urn:d>","<urn:Root>")))
+    equivalent=EquivalentClassMembership(v,"urn:data","urn:schema",
+        tuple(MembershipPair("<urn:a>",f"<urn:{cls}>") for cls in ("Alias","Leaf","Root","Top")))
     query=urlencode({"data":"urn:data","schema":"urn:schema","version":v})
-    def inherited_request(url, role=None, body=None, params=query, status=200):
+    def inherited_request(url, role=None, body=None, params=query, status=200, route="subproperty-membership"):
         conn=HTTPConnection("127.0.0.1",urlsplit(url).port,timeout=6)
         try:
             headers={} if role is None else {"Authorization":"Bearer "+tokens[role]}
-            conn.request("GET","/v1/maintenance/subproperty-membership?"+params,body=body,headers=headers)
+            conn.request("GET","/v1/maintenance/"+route+"?"+params,body=body,headers=headers)
             reply=conn.getresponse(); content=reply.read()
             assert reply.status==status,(reply.status,content)
             assert reply.getheader("Cache-Control")=="no-store"
@@ -6807,14 +6810,20 @@ def domain_range_membership_http(binary, root):
         finally: conn.close()
     with serving(binary,db,False,dataset=True) as url:
         assert inherited_request(url,status=404)["code"]=="not_found"
+        assert inherited_request(url,status=404,route="equivalent-class-membership")["code"]=="not_found"
     with serving(binary,db,False,**opts) as url:
         c=Client(url,token=tokens["operator"])
         assert inherited_request(url,status=401)["code"]=="unauthenticated"
+        assert inherited_request(url,status=401,route="equivalent-class-membership")["code"]=="unauthenticated"
+        assert inherited_request(url,role="operator",body=b"x",status=400,route="equivalent-class-membership")["code"]=="membership_parameters"
+        assert inherited_request(url,role="operator",params=query+"&version="+v,status=400,route="equivalent-class-membership")["code"]=="membership_parameters"
         assert inherited_request(url,role="operator",body=b"x",status=400)["code"]=="membership_parameters"
         assert inherited_request(url,role="operator",params=query+"&version="+v,status=400)["code"]=="membership_parameters"
         before=(db/"HEAD").read_bytes()
         assert c.domain_range_membership("urn:data","urn:schema",version=v)==expected
         assert c.subproperty_membership("urn:data","urn:schema",version=v)==inherited
+        assert c.equivalent_class_membership("urn:data","urn:schema",version=v,query_id="equiv-pin")==equivalent
+        expect_error(lambda:c.equivalent_class_membership("urn:data","urn:missing",version=v),404,"graph_not_found")
         expect_error(lambda:c.subproperty_membership("urn:data","urn:missing",version=v),404,"graph_not_found")
         old=c.subclass_membership("urn:data","urn:schema",version=v)
         assert old.pairs==expected.pairs[:2]
@@ -6822,6 +6831,7 @@ def domain_range_membership_http(binary, root):
             other=Client(url,token=tokens[role])
             expect_error(lambda:other.domain_range_membership("urn:data","urn:schema",version=v),403,"forbidden")
             expect_error(lambda:other.subproperty_membership("urn:data","urn:schema",version=v),403,"forbidden")
+            expect_error(lambda:other.equivalent_class_membership("urn:data","urn:schema",version=v),403,"forbidden")
         assert before==(db/"HEAD").read_bytes()
         req=Request(url+"/v1/maintenance/domain-range-membership?"+query,headers={"Authorization":"Bearer "+tokens["operator"]})
         with urlopen(req,timeout=6) as reply:
@@ -6832,6 +6842,16 @@ def domain_range_membership_http(binary, root):
             assert reply.headers.get("Cache-Control")=="no-store"
             inherited_raw=json.load(reply)
         assert inherited_raw["profile"]=="subproperty_domain_range_subclass"
+        equivalent_raw=inherited_request(url,role="operator",route="equivalent-class-membership")
+        assert equivalent_raw["profile"]=="equivalent_class_subclass"
+        assert parse_equivalent_class_membership(json.dumps(equivalent_raw).encode(),"urn:data","urn:schema",v)==equivalent
+        for parser,payload in ((parse_equivalent_class_membership,inherited_raw),
+                               (parse_subproperty_membership,equivalent_raw),
+                               (parse_equivalent_class_membership,{**equivalent_raw,"version":"1-2"}),
+                               (parse_equivalent_class_membership,{**equivalent_raw,"pairs":equivalent_raw["pairs"]*2})):
+            try: parser(json.dumps(payload).encode(),"urn:data","urn:schema",v)
+            except ValueError: pass
+            else: raise AssertionError("wrong equivalent-class receipt accepted")
         assert parse_subproperty_membership(json.dumps(inherited_raw).encode(),"urn:data","urn:schema",v)==inherited
         for parser,payload in ((parse_subproperty_membership,raw),(parse_domain_range_membership,inherited_raw),(parse_subclass_membership,inherited_raw),
                                (parse_subproperty_membership,{k:val for k,val in inherited_raw.items() if k!="profile"})):
@@ -6853,8 +6873,16 @@ def domain_range_membership_http(binary, root):
         expect_error(lambda:c.domain_range_membership("urn:data","urn:schema",version=v),409,"stale_dataset")
         expect_error(lambda:c.domain_range_membership("urn:data","urn:schema",version=version()),400,"invalid_subclass_schema")
         assert c.subclass_membership("urn:data","urn:schema",version=version()).pairs==old.pairs
+        assert c.equivalent_class_membership("urn:data","urn:schema",version=version()).pairs==equivalent.pairs
+        previous=version()
+        cli("dataset-update",db,"-",data=f"INSERT DATA {{ GRAPH <urn:schema> {{ <urn:Leaf> {equiv} _:expression }} }}".encode())
+        expect_error(lambda:c.equivalent_class_membership("urn:data","urn:schema",version=previous),409,"stale_dataset")
+        expect_error(lambda:c.equivalent_class_membership("urn:data","urn:schema",version=version()),400,"invalid_subclass_schema")
+        assert c.subclass_membership("urn:data","urn:schema",version=version()).pairs==old.pairs
     class WrongProfile(Endpoint):
         def _managed_read(self,command,args,started,**kwargs):
+            if command=="dataset-equivalent-class-membership":
+                return json.dumps(inherited_raw).encode()
             if command=="dataset-subproperty-membership":
                 return json.dumps(raw).encode()
             if command=="dataset-domain-range-membership":
@@ -6863,6 +6891,7 @@ def domain_range_membership_http(binary, root):
     with serving(binary,db,False,WrongProfile,**opts) as url:
         expect_error(lambda:Client(url,token=tokens["operator"]).domain_range_membership("urn:data","urn:schema",version=v),500,"engine_error")
         expect_error(lambda:Client(url,token=tokens["operator"]).subproperty_membership("urn:data","urn:schema",version=v),500,"engine_error")
+        expect_error(lambda:Client(url,token=tokens["operator"]).equivalent_class_membership("urn:data","urn:schema",version=v),500,"engine_error")
     print("HTTP subproperty and domain/range: explicit broader profile, strict receipt, authorization and subclass isolation")
 
 

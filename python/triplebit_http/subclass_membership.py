@@ -35,6 +35,11 @@ class SubpropertyMembership(SubclassMembership):
     profile: str = "subproperty_domain_range_subclass"
 
 
+@dataclass(frozen=True)
+class EquivalentClassMembership(SubclassMembership):
+    profile: str = "equivalent_class_subclass"
+
+
 def membership_graph(value):
     return valid_export_graph_iri(value) and len(value.encode("utf-8")) <= 2046
 
@@ -60,6 +65,10 @@ def parse_domain_range_membership(content, data, schema, version):
 
 def parse_subproperty_membership(content, data, schema, version):
     return _parse_membership(content, data, schema, version, profile="subproperty_domain_range_subclass")
+
+
+def parse_equivalent_class_membership(content, data, schema, version):
+    return _parse_membership(content, data, schema, version, profile="equivalent_class_subclass")
 
 
 def _parse_membership(content, data, schema, version, *, profile):
@@ -91,5 +100,6 @@ def _parse_membership(content, data, schema, version, *, profile):
         seen.add(pair)
         result.append(pair)
     cls = {None: SubclassMembership, "domain_range_subclass": DomainRangeMembership,
-           "subproperty_domain_range_subclass": SubpropertyMembership}[profile]
+           "subproperty_domain_range_subclass": SubpropertyMembership,
+           "equivalent_class_subclass": EquivalentClassMembership}[profile]
     return cls(version, data, schema, tuple(result))

@@ -20,7 +20,7 @@ from .receipt_preflight import ReceiptPreflight, parse_receipt_preflight
 from .receipt_segment_status import ReceiptSegmentStatus, parse_receipt_segment_status
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
 from .graph_info import GraphInfo, parse_graph_info
-from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership)
+from .subclass_membership import (SubclassMembership, DomainRangeMembership, SubpropertyMembership, EquivalentClassMembership, MEMBERSHIP_MAX_BYTES, membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership)
 
 _AUTH_ORIGIN = re.compile(r"(http://127[.]0[.]0[.]1:([1-9][0-9]{0,4}))/?")
 _CATALOG_MAX_BYTES = 1024 * 1024
@@ -798,6 +798,11 @@ class Client:
                                query_id: str | None = None) -> SubpropertyMembership:
         """Read inherited domain/range types and subclass closure at an exact catalog."""
         return self._membership_query(data_graph,schema_graph,version,query_id,route="subproperty-membership",decode=parse_subproperty_membership)
+
+    def equivalent_class_membership(self, data_graph: str, schema_graph: str, *, version: str,
+                                   query_id: str | None = None) -> EquivalentClassMembership:
+        """Read explicit named-class equivalence and subclass closure at an exact catalog."""
+        return self._membership_query(data_graph,schema_graph,version,query_id,route="equivalent-class-membership",decode=parse_equivalent_class_membership)
 
     def _membership_query(self, data_graph, schema_graph, version, query_id, *, route, decode):
         if self._token is None:

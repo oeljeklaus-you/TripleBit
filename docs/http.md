@@ -1113,6 +1113,21 @@ membership = client.subproperty_membership("urn:orders", "urn:classes", version=
 assert membership.profile == "subproperty_domain_range_subclass"
 ```
 
+The independent `GET /v1/maintenance/equivalent-class-membership`
+uses the same operator-only access, two named graph/version parameters,
+cancellation, no-store and result/resource limits. It derives explicit
+IRI type membership through directed subclass and bidirectional
+named-class OWL equivalence edges. It rejects non-IRI endpoints on
+either relation. It does not apply domain/range or subproperty rules,
+`owl:sameAs`, anonymous class expressions, materialization or general
+OWL entailment.
+
+```python
+membership = client.equivalent_class_membership("urn:orders", "urn:classes", version=version)
+assert membership.profile == "equivalent_class_subclass"
+```
+
+
 
 ## Operator SHACL validation
 

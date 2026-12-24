@@ -24,7 +24,7 @@ from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
-from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership
+from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
 from .receipt_preflight import parse_receipt_preflight
 from .receipt_segment_status import parse_receipt_segment_status
 from .active_receipts import ACTIVE_RECEIPT_PAGE_MAX_BYTES, parse_active_receipts
@@ -202,6 +202,7 @@ GRAPH_INFO_ROUTE = "/v1/maintenance/info"
 SUBCLASS_MEMBERSHIP_ROUTE = "/v1/maintenance/subclass-membership"
 DOMAIN_RANGE_MEMBERSHIP_ROUTE = "/v1/maintenance/domain-range-membership"
 SUBPROPERTY_MEMBERSHIP_ROUTE = "/v1/maintenance/subproperty-membership"
+EQUIVALENT_CLASS_MEMBERSHIP_ROUTE = "/v1/maintenance/equivalent-class-membership"
 VERIFY_ROUTE = "/v1/maintenance/verify"
 RECEIPT_PREFLIGHT_ROUTE = "/v1/maintenance/receipt-preflight"
 RECEIPT_SEGMENT_STATUS_ROUTE = "/v1/maintenance/receipt-segment-status"
@@ -1188,7 +1189,7 @@ class Endpoint(HTTPServer):
         receipt_segment_status = command == "dataset-write-receipt-segment-status"
         active_receipts = command == "dataset-write-receipt-list"
         graph_info = command == "dataset-info"
-        subclass_membership = command in ("dataset-subclass-membership", "dataset-domain-range-membership", "dataset-subproperty-membership")
+        subclass_membership = command in ("dataset-subclass-membership", "dataset-domain-range-membership", "dataset-subproperty-membership", "dataset-equivalent-class-membership")
         wal_inventory = catalog and "--with-wal-bytes" in args
         export = command == "dataset-export"
         bound_query = command == "dataset-bound-graph-query"
@@ -1204,6 +1205,7 @@ class Endpoint(HTTPServer):
                      "dataset-subclass-membership": "subclass membership",
                      "dataset-domain-range-membership": "domain/range membership",
                      "dataset-subproperty-membership": "subproperty membership",
+                     "dataset-equivalent-class-membership": "equivalent class membership",
                      "dataset-bound-graph-query": "graph query"}.get(command, "graph exploration")
         if wal_inventory:
             operation = "WAL inventory"
@@ -1344,7 +1346,8 @@ class Endpoint(HTTPServer):
                                 raise Problem(404,"graph_not_found","both selected graphs must exist")
                             if error in (b"triplebit: subclass schema contains a non-IRI edge",
                                          b"triplebit: domain/range/subclass schema contains a non-IRI edge",
-                                         b"triplebit: domain/range/subclass/subproperty schema contains a non-IRI edge"):
+                                         b"triplebit: domain/range/subclass/subproperty schema contains a non-IRI edge",
+                                         b"triplebit: equivalent-class/subclass schema contains a non-IRI edge"):
                                 raise Problem(400,"invalid_subclass_schema","selected type schema contains a non-IRI edge")
                             if error == b"triplebit: subclass membership timed out":
                                 raise Problem(504,"timeout","subclass membership exceeded its time budget")
@@ -1697,7 +1700,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in WORKBENCH_ROUTES:
                 self.audit_authorization("authenticate", "deny", "route_disabled")
                 raise Problem(404, "not_found", "unknown endpoint")
-            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)
+            if (path in ("/v1/ready", "/v1/metrics", "/v1/queries", CHECKPOINT_PLAN_ROUTE, WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)
                     or path.startswith("/v1/queries/")):
                 if self.role != "operator":
                     self.audit_authorization("operator", "deny", "operator_required")
@@ -1722,7 +1725,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.metrics.record(0, err.status)
             self.problem(err, no_store=(self.role == "receipt_monitor" or self.path.partition("?")[0] == WRITE_RECEIPT_USAGE_ROUTE
                                         or self.path.startswith(WRITE_RECEIPT_ROUTE)
-                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
+                                        or self.path.partition("?")[0] in (WAL_INVENTORY_ROUTE, GRAPH_HEALTH_ROUTE, GRAPH_INFO_ROUTE, SUBCLASS_MEMBERSHIP_ROUTE, DOMAIN_RANGE_MEMBERSHIP_ROUTE, SUBPROPERTY_MEMBERSHIP_ROUTE, EQUIVALENT_CLASS_MEMBERSHIP_ROUTE, SHACL_VALIDATE_ROUTE, VERIFY_ROUTE, RECEIPT_PREFLIGHT_ROUTE, ACTIVE_RECEIPT_ROUTE, RECEIPT_SEGMENT_STATUS_ROUTE)))
             return False
 
     def fixed_query_route(self):
@@ -2327,6 +2330,7 @@ class Handler(BaseHTTPRequestHandler):
             SUBCLASS_MEMBERSHIP_ROUTE: ("dataset-subclass-membership", parse_subclass_membership),
             DOMAIN_RANGE_MEMBERSHIP_ROUTE: ("dataset-domain-range-membership", parse_domain_range_membership),
             SUBPROPERTY_MEMBERSHIP_ROUTE: ("dataset-subproperty-membership", parse_subproperty_membership),
+            EQUIVALENT_CLASS_MEMBERSHIP_ROUTE: ("dataset-equivalent-class-membership", parse_equivalent_class_membership),
         }[parsed.path]
         started, status, admitted, inspecting = time.monotonic(), 500, False, False
         try:
@@ -2525,7 +2529,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == WRITE_RECEIPT_USAGE_ROUTE or parsed.path.startswith(WRITE_RECEIPT_ROUTE):
             self.write_receipt_get(parsed)
             return
-        if parsed.path in (SUBCLASS_MEMBERSHIP_ROUTE,DOMAIN_RANGE_MEMBERSHIP_ROUTE,SUBPROPERTY_MEMBERSHIP_ROUTE):
+        if parsed.path in (SUBCLASS_MEMBERSHIP_ROUTE,DOMAIN_RANGE_MEMBERSHIP_ROUTE,SUBPROPERTY_MEMBERSHIP_ROUTE,EQUIVALENT_CLASS_MEMBERSHIP_ROUTE):
             self.subclass_membership_get(parsed)
             return
         if parsed.path == GRAPH_INFO_ROUTE:
