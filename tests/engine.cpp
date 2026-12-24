@@ -5786,6 +5786,14 @@ void bounded_disk_range_guards() {
             range_decodes > 64 && range_probes >= range_decodes,
             "range guard cache collisions preserve exact result bags");
 
+    const auto wide_workspace = Store::open_disk(wide_path, 8 * 1024 * 1024);
+    range_probes = range_decodes = 0;
+    triplebit::detail::recovery_test_hook = count_range;
+    const auto large_result = run(wide_workspace, query);
+    triplebit::detail::recovery_test_hook = previous_hook;
+    require(large_result == wide_result && range_probes >= range_decodes && range_decodes > 0,
+            "range filter result bags are independent of available query workspace");
+
     // A direct xsd:integer lexical path must have the same rejection/
     // fallback boundaries as the RDF evaluator. Derived datatypes keep
     // their own facets; invalid lexical forms are never used to prune.

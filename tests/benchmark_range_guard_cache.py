@@ -101,7 +101,7 @@ if __name__ == "__main__":
     p.add_argument("--fixture", choices=("both", "repeated-16", "distributed-997"), default="both")
     p.add_argument("--case", choices=tuple(CASES), default="numeric_join")
     a = p.parse_args()
-    if not (1024 <= a.items <= 65536 and 1 <= a.samples <= 100):
+    if not (1024 <= a.items <= 222222 and 1 <= a.samples <= 100):
         p.error("bounded synthetic fixture only")
     baseline, candidate, jena = (v.resolve() for v in (a.baseline, a.candidate, a.jena_bin))
     if "5.4.0" not in run(jena / "riot", "--version"):
