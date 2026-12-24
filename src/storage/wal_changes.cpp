@@ -19,22 +19,59 @@ struct WalChanges::Tree {
         std::array<Entry, 31> entries{};
     };
 
-    ScratchIndexFile file;
+    // After the 64 inline nodes have charged 8 KiB, a packed medium
+    // overlay can live in the same retained allowance; only the large
+    // case needs an anonymous scratch file. The temporary promotion
+    // overlap fits in the existing 64 KiB disk scratch reserve.
+    struct Flat {
+        struct Entry { Triple key{}; bool value = false; };
+        static constexpr std::size_t capacity = 480;
+        std::array<Entry, capacity> entries{};
+        std::size_t lower(const Triple& key, std::size_t count) const {
+            return std::lower_bound(entries.begin(), entries.begin() + count, key,
+                [](const Entry& entry, const Triple& needle) { return entry.key < needle; }) - entries.begin();
+        }
+    };
+    std::unique_ptr<ScratchIndexFile> file;
+    std::unique_ptr<Flat> flat;
     std::uint64_t root = 1, pages = 0;
     std::size_t count = 0;
 
-    Tree() { append(Page{}); }
+    explicit Tree(bool spilled = false) {
+        if (spilled) {
+            file = std::make_unique<ScratchIndexFile>();
+            append(Page{});
+        } else flat = std::make_unique<Flat>();
+    }
     Tree(const Tree& other) : root(other.root), pages(other.pages), count(other.count) {
-        file.copy_from(other.file, pages * sizeof(Page));
+        if (other.flat) flat = std::make_unique<Flat>(*other.flat);
+        else {
+            file = std::make_unique<ScratchIndexFile>();
+            file->copy_from(*other.file, pages * sizeof(Page));
+        }
+    }
+    std::optional<bool> set_flat(const Triple& key, bool inserted) {
+        const auto at = flat->lower(key, count);
+        if (at < count && flat->entries[at].key == key) {
+            const bool previous = flat->entries[at].value;
+            flat->entries[at].value = inserted;
+            return previous;
+        }
+        if (count >= Flat::capacity) throw std::logic_error("flat WAL overlay must spill first");
+        std::move_backward(flat->entries.begin() + at, flat->entries.begin() + count,
+                           flat->entries.begin() + count + 1);
+        flat->entries[at] = {key, inserted};
+        ++count;
+        return std::nullopt;
     }
 
     Page read(std::uint64_t id) const {
         Page page;
-        file.read((id - 1) * sizeof(Page), &page, sizeof(page));
+        file->read((id - 1) * sizeof(Page), &page, sizeof(page));
         return page;
     }
     void write(std::uint64_t id, const Page& page) {
-        file.write((id - 1) * sizeof(Page), &page, sizeof(page));
+        file->write((id - 1) * sizeof(Page), &page, sizeof(page));
     }
     std::uint64_t append(const Page& page) {
         if (pages >= static_cast<std::uint64_t>(std::numeric_limits<off_t>::max()) / sizeof(Page))
@@ -137,6 +174,11 @@ std::optional<bool> WalChanges::find(const Triple& key) const {
         if (it == small_.end()) return {};
         return it->second;
     }
+    if (tree_->flat) {
+        const auto i = tree_->flat->lower(key, tree_->count);
+        if (i == tree_->count || tree_->flat->entries[i].key != key) return {};
+        return tree_->flat->entries[i].value;
+    }
     Tree::Page page;
     tree_->leaf_for(key, page);
     const auto i = Tree::lower(page, key);
@@ -157,11 +199,30 @@ std::optional<bool> WalChanges::set(const Triple& key, bool inserted) {
             return std::nullopt;
         }
     }
+    static_assert(sizeof(Tree::Flat) + sizeof(Tree) + 128 <= inline_limit * inline_entry_workspace);
     if (!tree_) {
-        auto spilled = std::make_shared<Tree>();
-        for (const auto& [triple, present] : small_) spilled->set(triple, present);
-        tree_ = std::move(spilled);
+        auto compact = std::make_shared<Tree>();
+        for (const auto& [triple, present] : small_)
+            compact->flat->entries[compact->count++] = {triple, present};
+        tree_ = std::move(compact);
         small_.clear();
+    }
+    if (tree_->flat) {
+        const auto at = tree_->flat->lower(key, tree_->count);
+        const bool exists = at < tree_->count && tree_->flat->entries[at].key == key;
+        if (exists && tree_->flat->entries[at].value == inserted) return inserted;
+        if (exists || tree_->count < Tree::Flat::capacity) {
+            if (tree_.use_count() > 1) tree_ = std::make_shared<Tree>(*tree_);
+            return tree_->set_flat(key, inserted);
+        }
+        // Construct the full scratch tree separately. A pinned reader keeps
+        // its immutable packed representation, even on a spill or error.
+        auto spilled = std::make_shared<Tree>(true);
+        for (std::size_t i = 0; i < tree_->count; ++i) {
+            const auto& entry = tree_->flat->entries[i];
+            spilled->set(entry.key, entry.value);
+        }
+        tree_ = std::move(spilled);
     } else if (tree_.use_count() > 1) {
         tree_ = std::make_shared<Tree>(*tree_);
     }
@@ -176,6 +237,11 @@ WalChanges::Cursor WalChanges::lower_bound(const Triple& key) const {
         result.end_ = small_.end();
     } else {
         result.tree_ = tree_.get();
+        if (tree_->flat) {
+            result.slot_ = tree_->flat->lower(key, tree_->count);
+            result.count_ = tree_->count;
+            return result;
+        }
         Tree::Page page;
         result.leaf_ = tree_->leaf_for(key, page);
         result.next_leaf_ = page.link;
@@ -194,6 +260,13 @@ bool WalChanges::Cursor::next(Triple& key, bool& inserted) {
         return true;
     }
     if (!tree_) return false;
+    if (tree_->flat) {
+        if (slot_ == count_) return false;
+        const auto& entry = tree_->flat->entries[slot_++];
+        key = entry.key;
+        inserted = entry.value;
+        return true;
+    }
     if (slot_ == count_) {
         if (!next_leaf_) return false;
         leaf_ = next_leaf_;
@@ -204,7 +277,7 @@ bool WalChanges::Cursor::next(Triple& key, bool& inserted) {
     }
     Tree::Entry entry;
     const auto offset = (leaf_ - 1) * sizeof(Tree::Page) + offsetof(Tree::Page, entries) + slot_ * sizeof(entry);
-    tree_->file.read(offset, &entry, sizeof(entry));
+    tree_->file->read(offset, &entry, sizeof(entry));
     ++slot_;
     key = entry.key;
     inserted = entry.value != 0;

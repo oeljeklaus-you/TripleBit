@@ -84,6 +84,8 @@ def run(binary, launcher, root, args):
             f"CREATE GRAPH {name}; INSERT DATA {{ GRAPH {name} {{ " +
             " .\n".join(triples) + " . } }").encode("ascii"))
     native(binary, "dataset-checkpoint", seed, "--memory-mib", "64")
+    if args.receipt_limit != 1024:
+        native(binary, "dataset-write-receipt-limit", seed, str(args.receipt_limit))
     start_version = roster(binary, seed)
     start_proof = prove(binary, seed, points + edits(BATCH, 0))
     auth = root / "auth.json"
@@ -235,7 +237,8 @@ def run(binary, launcher, root, args):
                         latency.append(done - scheduled)
                         service_times.append(done - now)
                         dispatch.append(now - scheduled)
-                except BaseException:
+                except BaseException as exc:
+                    print(f"{mode} {kind} client {index}: {exc!r}", file=sys.stderr, flush=True)
                     stop.set()
                     raise
                 assert offered == attempted + missed
@@ -332,6 +335,7 @@ def run(binary, launcher, root, args):
     print(json.dumps({"type": "final", "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                       "items": args.items, "compound_unrelated": len(noise), "noise_size": args.noise_size if noise else 0, "seconds": args.seconds, "readers": args.readers,
                       "read_rate": args.read_rate, "write_rate": args.write_rate, "trials": 2,
+                      "receipt_limit": args.receipt_limit,
                       "baseline_threshold": baseline, "threshold": candidate,
                       "compare_named_reuse": args.compare_named_reuse,
                       "compare_named_scope": args.compare_named_scope,
@@ -348,6 +352,7 @@ if __name__ == "__main__":
     p.add_argument("--readers", type=int, default=2)
     p.add_argument("--read-rate", type=int, default=6)
     p.add_argument("--write-rate", type=int, default=2)
+    p.add_argument("--receipt-limit", type=int, choices=(1024,4096), default=1024)
     p.add_argument("--threshold", type=int, default=8, help="candidate automatic-compaction WAL threshold")
     p.add_argument("--baseline-threshold", type=int, help="compare two enabled thresholds instead of off/on")
     p.add_argument("--baseline-binary", type=Path, help="compare an older native binary at the candidate threshold")
@@ -377,7 +382,8 @@ if __name__ == "__main__":
             (not 2 <= a.baseline_threshold <= 4096 or a.baseline_threshold == a.threshold)):
         p.error("thresholds must be distinct in 2..4096 (or omit baseline to compare off/on)")
     if not (64 <= a.items <= 65536 and 5 <= a.seconds <= 60 and 1 <= a.readers <= 4 and
-            1 <= a.read_rate <= 20 and 1 <= a.write_rate <= 4):
+            1 <= a.read_rate <= 20 and 1 <= a.write_rate <= 20 and
+            a.seconds * a.write_rate <= a.receipt_limit):
         p.error("bounded synthetic fixture only")
     with TemporaryDirectory(prefix="triplebit-recorded-wal-mix-") as tmp:
         run(a.binary.resolve(), a.launcher.absolute(), Path(tmp), a)

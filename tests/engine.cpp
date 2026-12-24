@@ -6114,9 +6114,30 @@ void spilled_wal_changes_exact_tags() {
         require(!scan.next(key, tag), "no duplicate spilled WAL tags");
         require(!source.find({99999, 99999, 99999}), "missing spilled WAL key remains absent");
     };
-    for (unsigned i = 0; i < 2048; ++i) {
+    for (unsigned i = 0; i < 300; ++i) {
         const auto v = (i * 137U) % 2048;
         put({v+1, v%7+1, v%31+1}, i%2 == 0);
+    }
+    verify(changes, expected);
+    const auto medium = changes;
+    const auto medium_expected = expected;
+    // A pinned medium overlay must stay exact through both a tag change
+    // (copy-on-write) and promotion of its mutable sibling to the disk tree.
+    const auto first = *expected.begin();
+    put(first.first, !first.second);
+    for (unsigned i = 300; i < 2048; ++i) {
+        const auto v = (i * 137U) % 2048;
+        put({v+1, v%7+1, v%31+1}, i%2 == 0);
+    }
+    verify(medium, medium_expected);
+    {
+        const Key from{1000, 0, 0};
+        auto cursor = medium.lower_bound(from);
+        Key key{};
+        bool tag = false;
+        for (auto it = medium_expected.lower_bound(from); it != medium_expected.end(); ++it)
+            require(cursor.next(key, tag) && key == it->first && tag == it->second, "packed WAL lower bound range");
+        require(!cursor.next(key, tag), "packed WAL range ends exactly");
     }
     verify(changes, expected);
     const auto pinned = changes;
