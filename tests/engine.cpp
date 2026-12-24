@@ -6258,6 +6258,42 @@ void fork_spilled_wal_dictionary() {
             fork.size() == 101 && fork.find("right") == 101 && original.find("term-719") == 720 &&
             original.less(225, 226) && !original.less(226, 225),
             "pinned packed readers, spilled IDs and lexical order stay exact");
+
+    // Deliberately collide in the same slot of both early growth tables.
+    // Prefer the last slot to exercise wraparound; the hash implementation
+    // is unspecified, so use a bounded search and a pigeonhole fallback.
+    // Check all old IDs, misses, and forks at each exact 75% boundary.
+    triplebit::detail::WalDictionary clustered;
+    std::array<std::vector<std::string>, 512> buckets;
+    for (unsigned i = 0; i < 32768 && buckets.back().size() < 16; ++i) {
+        auto key = "collision-" + std::to_string(i);
+        auto& bucket = buckets[std::hash<std::string_view>{}(key) % buckets.size()];
+        if (bucket.size() < 16) bucket.push_back(std::move(key));
+    }
+    auto chosen = std::find_if(buckets.rbegin(), buckets.rend(), [](const auto& bucket) { return bucket.size() == 16; });
+    require(chosen != buckets.rend(), "bounded search finds colliding term hashes");
+    auto spellings = std::move(*chosen);
+    for (unsigned i = 16; i < 800; ++i) spellings.push_back("growing-" + std::to_string(i));
+    const auto exact = [&](const auto& table, std::size_t count) {
+        require(table.size() == count, "dictionary growth retains count");
+        std::pmr::string text;
+        for (std::size_t i = 0; i < count; ++i) {
+            require(table.find(spellings[i]) == i + 1, "rehash retains exact hash lookup and ID");
+            table.read(static_cast<triplebit::Id>(i + 1), text);
+            require(std::string_view(text) == spellings[i], "rehash retains term bytes");
+        }
+        require(table.find("absent-collision-test") == 0, "rehash retains missing term semantics");
+    };
+    for (std::size_t i = 0; i < spellings.size(); ++i) {
+        if (i == 96 || i == 192 || i == 384 || i == 768) {
+            const auto before_growth = clustered;
+            require(clustered.append(spellings[i]) == i + 1, "grow at exact hash capacity boundary");
+            exact(before_growth, i);
+            require(before_growth.find(spellings[i]) == 0, "grown table does not mutate pinned prefix");
+            exact(clustered, i + 1);
+        } else require(clustered.append(spellings[i]) == i + 1, "append stable clustered term ID");
+    }
+    exact(clustered, spellings.size());
 }
 
 void spilled_wal_term_index() {
