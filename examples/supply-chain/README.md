@@ -2,7 +2,7 @@
 
 A five-minute local example using **synthetic** orders, shipment batches,
 container states and invoice references. It needs Python 3.9+ and a **current
-main-branch CLI** (the explicit SHACL messages are newer than v0.13.0).
+main-branch CLI** (the explicit SHACL messages and update previews are newer than v0.13.0).
 No server, credentials, network, external packages or business data is used.
 
 ## Run
@@ -70,11 +70,16 @@ temporary directory when finished.
 2. A separately stored SHACL rule requires an evidence IRI per batch.
    Deleting the source and staging an unrelated order annotation in one
    guarded CLI transaction produces explicit English and Chinese errors.
-   The rejected transaction must leave the catalogue version and every RDF
-   statement unchanged.
-3. After recording a valid change of container status, no delayed batch
-   matches the query. A separate-target verified backup and restore must
-   reproduce all RDF terms and query results.
+   Both the dry run and guarded commit must reject it with the same report,
+   leaving the catalog version, file bytes and every RDF statement unchanged.
+3. A version-pinned guarded dry run shows the proposed container status
+   correction (one deletion and one insertion) without publishing it. An
+   independent order annotation changes the catalog; attempting either the
+   preview or the guarded commit with the old token must fail, preserving the
+   new catalog byte for byte. Re-review the new version, then apply the same
+   request with that version and rule scope. The exact RDF diff is checked.
+4. No delayed batch matches after correction. A separate-target verified
+   backup and restore must reproduce all RDF terms and query results.
 
 Expected output:
 
@@ -83,6 +88,8 @@ Delayed-container impact: 140 loaded pieces, 2 customer orders
   PO-1001 | Factory-A | batch1 | 60 | CI-001
   PO-1002 | Factory-B | batch2 | 80 | CI-002
 Rejected evidence deletion (both graphs unchanged): "Shipment evidence is required"@en / "必须提供发货凭证"@zh
+Reviewed repair: would delete 1 and insert 1 triple; nothing committed
+Stale review refused after an unrelated commit; no repair published
 Status corrected: no delayed-container rows remain
 Backup and separate restore verified: exact RDF and query results
 ```
@@ -91,18 +98,24 @@ The [demo source](demo.py) holds every synthetic triple, query and mutation,
 with exact result, rollback and restore checks. It is a reproducible
 functional example, not a performance benchmark, a real-company pilot or a
 replacement for an ERP system. The guard is explicitly enabled on those CLI
-transactions only. Neither CI references nor container status are fetched
+transactions only. This example uses the CLI on a tiny synthetic catalog;
+the [bounded Linux HTTP operator preview](../../docs/http.md#opt-in-operator-update-preview-linux)
+is a separate read-only endpoint, not a guarded HTTP commit. Neither CI references nor container status are fetched
 from external systems or inferred.
 
 ## 中文
 
 这是一个五分钟可运行的**完全合成**供应链图数据库示例，需要 Python 3.9+
-与当前 main 源码构建的 CLI（包含 v0.13.0 发布后的 SHACL 双语提示能力）。
+与当前 main 源码构建的 CLI（包含 v0.13.0 发布后的 SHACL 双语提示与更新预览能力）。
 不需要启动服务，也不会读取、上传或修改真实业务数据。
 
 - 从订单图、出运图跨图查询受延误影响的批次、订单、工厂和发货凭证。
   合计 140 件、2 张客户订单；同一订单在其他柜中的 40 件不重复计入。
-- 删除发货凭证时，SHACL 返回中英文提示，连同本次事务其他图修改整体回滚。
+- 删除发货凭证时，预览及受保护的提交返回相同的 SHACL 中英文提示，
+  连同本次事务其他图修改整体回滚，目录版本与全部文件不变。
+- 先按目录版本预览柜状态修正，再模拟另一位操作员提交订单备注。
+  旧版本的预览与提交均被拒绝；重新审核新版本并提交相同操作，
+  检查实际 RDF 差异，仅改变柜状态。
 - 正常修正柜状态后重新查询；独立备份、校验和恢复全部通过。
 
 符合 Ubuntu 24.04 构建版[运行时依赖](../../docs/operations.md#linux-release-operations)的
