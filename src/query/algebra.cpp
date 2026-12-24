@@ -1434,9 +1434,24 @@ private:
         }
         if (step.kind == Query::Step::Kind::Union) {
             auto work = clock_.measure(Phase::Union);
-            Binding seed(memory_);
             for (const auto& branch : step.branches) {
                 if (profile_) ++profile_->algebra.union_branches;
+                Binding seed(memory_);
+                // Every variable in an unfiltered plain BGP is bound in
+                // each of its solutions. Probe only the branch's shared
+                // bindings rather than enumerating incompatible rows.
+                // Branch-local filters and other algebra must still be
+                // evaluated independently; never seed them with outer vars.
+                if (!row.empty() && source.graph.on_disk() && !source.correlation &&
+                    !branch->has_anonymous && branch->filters.empty() && plain_triples(*branch)) {
+                    for (const auto& triple : branch->steps) {
+                        for (const auto* term : {&triple.pattern.subject, &triple.pattern.predicate, &triple.pattern.object}) {
+                            if (term->variable) {
+                                if (auto value = bound(row, term->text)) seed.try_emplace(term->text, *value);
+                            }
+                        }
+                    }
+                }
                 // Each branch applies its filters before joining outer bindings.
                 if (group(source, *branch, seed, [&](const Binding& right) {
                     auto match = clock_.measure(Phase::Union);

@@ -715,6 +715,19 @@ void union_and_offset() {
     require(early.algebra.union_branches == 1 && early.algebra.union_rows == 1 && early.output_rows == 1,
             "UNION streams and stops before later branches once LIMIT is satisfied");
     const auto larger_disk = Store::open_disk(path, 256 * 1024);
+    const auto branch_domains = parse("SELECT ?s ?o ?value { VALUES (?s ?o) { "
+        "(<urn:a> <urn:z>) (<urn:a> <urn:z>) (<urn:b> <urn:w>) } "
+        "{ ?s <urn:p> ?value } UNION { ?some <urn:q> ?o . ?some <urn:tag> ?value } }");
+    const Rows branch_expected{{"<urn:a>", "<urn:z>", "<urn:ok>"},
+        {"<urn:a>", "<urn:z>", "<urn:ok>"}, {"<urn:a>", "<urn:z>", "<urn:x>"},
+        {"<urn:a>", "<urn:z>", "<urn:x>"}, {"<urn:b>", "<urn:w>", "<urn:ok>"},
+        {"<urn:b>", "<urn:w>", "<urn:y>"}};
+    require(run(eager, branch_domains) == branch_expected && run(larger_disk, branch_domains) == branch_expected,
+        "disk UNION probes only variables shared by each branch, preserving bags");
+    const auto seeded = larger_disk.profile(parse("SELECT ?s { VALUES ?s { <urn:a> <urn:c> } "
+        "{ ?s <urn:p> ?x } UNION { ?s <urn:q> ?x } }"), [](const auto&) {});
+    require(seeded.algebra.scans.rows == 3 && seeded.algebra.union_branches == 4 &&
+        seeded.algebra.union_rows == 3, "disk UNION skips incompatible index rows");
     for (const auto& store : {eager, larger_disk}) {
         require(!store.ask(parse("ASK { <urn:a> <urn:tag> ?outer "
                                  "{ FILTER(BOUND(?outer)) } UNION { <urn:missing> <urn:p> ?x } }")),
