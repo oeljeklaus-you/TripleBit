@@ -1419,6 +1419,20 @@ void paths_and_named_graphs() {
     require(!dataset.ask(parse("ASK { GRAPH <urn:g1> { <urn:a> <urn:p> ?x } "
                                "GRAPH <urn:g3> { <urn:a> <urn:p> ?x . ?x <urn:q> <urn:b> } }")),
             "disk BGP keeps blank nodes isolated across graphs");
+    require(dataset.ask(parse("ASK { GRAPH <urn:g3> { <urn:a> <urn:p> ?x } "
+                              "GRAPH <urn:g3> { ?x <urn:q> <urn:b> . ?x <urn:r> ?x } }")),
+            "seeded GRAPH probes a blank from the same graph");
+    require(!dataset.ask(parse("ASK { GRAPH <urn:g3> { <urn:a> <urn:p> ?x } "
+                               "GRAPH <urn:g3> { FILTER(BOUND(?x)) } }")),
+            "GRAPH branch FILTER retains independent local domain");
+    rows.clear();
+    dataset.select(parse("SELECT ?g ?v { VALUES (?g ?s) { (<urn:g3> <urn:a>) (<urn:g3> <urn:a>) } "
+                         "GRAPH ?g { ?s <urn:p> ?x . ?x <urn:q> ?v } }"),
+                   [&](const auto& row) { rows.emplace_back(row.begin(), row.end()); });
+    require(rows == Rows{{"<urn:g3>", "<urn:b>"}, {"<urn:g3>", "<urn:b>"}},
+            "named GRAPH indexed shared inputs retain duplicate rows and graph binding");
+    require(!dataset.ask(parse("ASK { VALUES ?s { <urn:c> } GRAPH <urn:g3> { ?s <urn:p> ?x } }")),
+            "named GRAPH rejects incompatible seeded IRI");
     const auto scoped_path = parse(
         "SELECT ?g { GRAPH ?g { <urn:a> (<urn:p>/<urn:r>* / <urn:q>) <urn:b> } }");
     rows.clear();

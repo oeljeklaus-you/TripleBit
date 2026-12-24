@@ -1422,6 +1422,20 @@ private:
                 const auto& named = named_[j];
                 if (wanted && named.name != *wanted) continue;
                 Binding seed(memory_);
+                // A plain unfiltered named-graph BGP binds each of its
+                // variables. Restrict probes to shared outer terms; retain
+                // the independent evaluation for other graph algebra.
+                // The active graph's scope still protects local blank IDs.
+                if (!row.empty() && named.graph->on_disk() && !source.correlation &&
+                    !step.group->has_anonymous && step.group->filters.empty() && plain_triples(*step.group)) {
+                    for (const auto& triple : step.group->steps) {
+                        for (const auto* term : {&triple.pattern.subject, &triple.pattern.predicate, &triple.pattern.object}) {
+                            if (term->variable) {
+                                if (auto value = bound(row, term->text)) seed.try_emplace(term->text, *value);
+                            }
+                        }
+                    }
+                }
                 // GRAPH evaluates its group in isolation, then binds the graph name.
                 const auto scope = named.graph->has_dataset_blanks() ? std::string{} : named_blank_scope(j);
                 if (group({*named.graph, scope, source.correlation}, *step.group, seed, [&](const Binding& right) {
