@@ -78,7 +78,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run [--address-space-mib N (Linux)]]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id>]]\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id>]] [--address-space-mib N (Linux, dry-run or guarded ID)]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -585,7 +585,7 @@ struct ManagedWriteOptions {
     LocalSources documents;
     std::chrono::milliseconds timeout{};
     std::size_t graph_workspace = 0;
-    std::size_t preview_address_mib = 0;
+    std::size_t address_space_mib = 0;
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
     std::optional<std::string_view> request_id;
@@ -622,8 +622,8 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         } else if (!transaction && option == "--dry-run" && !options.dry_run) {
             options.dry_run = true;
             ++i;
-        } else if (!transaction && option == "--address-space-mib" && i + 1 < argc && !options.preview_address_mib) {
-            options.preview_address_mib = number_option(argv[i + 1],
+        } else if (!transaction && option == "--address-space-mib" && i + 1 < argc && !options.address_space_mib) {
+            options.address_space_mib = number_option(argv[i + 1],
                 std::numeric_limits<std::size_t>::max() / (1024 * 1024),
                 "expected a positive --address-space-mib value");
             i += 2;
@@ -648,8 +648,8 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         throw std::invalid_argument("--with-receipt requires --expect-version and BEGIN GRAPH EDITS");
     if (options.dry_run && !options.expected_version)
         throw std::invalid_argument("--dry-run requires --expect-version");
-    if (options.preview_address_mib && !options.dry_run)
-        throw std::invalid_argument("--address-space-mib requires --dry-run");
+    if (options.address_space_mib && !options.dry_run && !options.request_id)
+        throw std::invalid_argument("--address-space-mib requires --dry-run or a guarded --request-id write");
     if (options.request_id && (!options.expected_version || !options.validation || options.dry_run || !options.documents.empty()))
         throw std::invalid_argument("--request-id requires --expect-version and --validate; no --dry-run or --load-source");
 
@@ -3520,10 +3520,11 @@ int main(int argc, char** argv) {
             dataset_export(argc, argv);
         } else if (command == "dataset-update" && argc >= 4) {
             const auto options = managed_write_options(argc, argv, false);
-            // The eager staged transaction is not a disk query workspace.
-            // Bound the entire Linux preview process before opening input or catalog.
+            // Eager validation is not a disk query workspace. A recorded
+            // write may lose its reply after publication, so resource
+            // failure is never a general assertion of non-commit.
             try {
-                if (options.preview_address_mib) limit_verification_address_space(options.preview_address_mib);
+                if (options.address_space_mib) limit_verification_address_space(options.address_space_mib);
                 with_input(argv[3], [&](std::istream& request) {
                     if (options.request_id) {
                         // Read at most one byte past the API cap; an oversized
@@ -3582,7 +3583,9 @@ int main(int argc, char** argv) {
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
             } catch (const std::bad_alloc&) {
-                if (!options.preview_address_mib) throw;
+                if (!options.address_space_mib) throw;
+                if (options.request_id)
+                    throw std::runtime_error("guarded recorded write allocation failed under address-space limit; check the write receipt");
                 throw std::runtime_error("dataset update preview allocation failed under address-space limit");
             }
         } else if (command == "dataset-transaction" && argc >= 4) {

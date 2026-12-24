@@ -426,8 +426,9 @@ eager preview process before it opens the input or catalog. This is a
 virtual address-space ceiling, not an RSS guarantee or graph workspace;
 it cannot raise an inherited lower limit. An allocation refusal exits
 with an error, never a successful preview. The option is rejected for
-actual writes, transactions, or non-Linux builds rather than silently
-ignored. No local CLI time deadline is implied.
+ordinary writes, transactions, or non-Linux builds rather than silently
+ignored. Only the explicitly guarded recorded write below also accepts
+this limit. No local CLI time deadline is implied.
 
 For a local guarded write with a durable receipt, use both the exact
 reviewed catalog and the two SHACL graph selectors:
@@ -449,8 +450,15 @@ A changed request with that ID is refused. A new ID against the old
 version fails with exit 4. A SHACL rejection exits 3 with a report on
 stderr and no success receipt. If a command is interrupted or output is
 lost, inspect its receipt; `not_observed` is not proof that an in-flight
-write failed. This eager local operation has no HTTP write semantics
-or address-space guarantee.
+write failed. This eager local operation has no HTTP write semantics.
+On Linux, append `--address-space-mib N` to the guarded request to
+limit the entire process, including eager validation and publication,
+without raising inherited limits. This does not guarantee completion or
+RSS, and an allocation or output failure around publication is not
+proof of non-commit. Inspect the durable receipt and retain the original
+request parameters. A retry with a larger limit and the same ID still
+uses the original catalog fence; if already committed it only retrieves
+the existing receipt.
 
 A request may update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads

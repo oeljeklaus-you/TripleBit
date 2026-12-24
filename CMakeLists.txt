@@ -153,6 +153,10 @@ if(BUILD_TESTING)
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/update_preview_limit.py"
                              "$<TARGET_FILE:triplebit>")
             set_tests_properties(update_preview_limit PROPERTIES TIMEOUT 240)
+            add_test(NAME guarded_recorded_limit
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/guarded_recorded_limit.py"
+                             "$<TARGET_FILE:triplebit>")
+            set_tests_properties(guarded_recorded_limit PROPERTIES TIMEOUT 240)
         endif()
         add_test(NAME supply_chain_demo
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/examples/supply-chain/demo.py"

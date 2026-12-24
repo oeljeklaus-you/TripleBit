@@ -1534,6 +1534,13 @@ def checked(binary, root):
     assert json.loads(run(*missing)) == receipt
     published = recorded_fingerprint()
     assert json.loads(run(*recorded, data=preview_request)) == receipt
+    if sys.platform.startswith("linux"):
+        assert json.loads(run(*recorded, "--address-space-mib", "128", data=preview_request)) == receipt
+        assert not run(*recorded, "--address-space-mib", "1", data=preview_request, code=1,
+                       error="address-space limit is below current process mappings")
+    else:
+        assert not run(*recorded, "--address-space-mib", "128", data=preview_request, code=1,
+                       error="supported only on Linux")
     assert not run(*recorded, data=preview_request + "\n", code=1, error="different digest")
     assert not run(*recorded[:-1], "2" * 32, data=preview_request, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt", "implicit-class-quality", "2" * 32))["status"] == "not_observed"
