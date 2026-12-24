@@ -402,6 +402,27 @@ a nonconforming report is a normal result, not an error. Reports and findings
 are immutable, counts are exact bigint values, and stale versions, invalid
 reports, or failed checks reject the request. No writes are performed.
 
+### Version-pinned update preview
+
+With the opt-in Linux operator preview endpoint:
+
+```js
+const result = await operator.previewUpdate(updateText, {
+  version: reviewedVersion, dataGraph: 'DEFAULT', shapesGraph: 'urn:rules',
+});
+if (result.status === 'rejected') {
+  console.log(result.report.results);
+} else {
+  console.log(result.stagedInserted, result.stagedDeleted);
+}
+```
+
+Both results are immutable and version-pinned; counts use exact bigint
+values. Omit both graph selectors for an unchecked preview
+(`shaclConforms: null`). A rejected result has no successful staging
+counts. Authorization, stale version, memory and timeout failures reject
+the promise. The preview does not publish, create a receipt, or retry.
+
 ## Monitor recorded-write receipt capacity
 
 Use a dedicated receipt-monitor credential with the opt-in managed

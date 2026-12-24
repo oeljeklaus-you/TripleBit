@@ -527,6 +527,20 @@ def check_shacl(binary, python_root):
                 fixture(address, "timeout")
         with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "3000") as address:
             fixture(address, "normal")
+        if sys.platform.startswith("linux"):
+            def preview_fixture(address, state):
+                subprocess.run(["node", str(ROOT / "tests/javascript_update_preview.mjs"),
+                                str(urlsplit(address).port), pin, stale, iri, state],
+                               env={**os.environ, "TB_SYNTHETIC_OPERATOR": tokens["operator"],
+                                    "TB_SYNTHETIC_READ": tokens["read"]}, check=True, timeout=45)
+            with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "3000",
+                         "--dataset-update-preview-address-space-mib", "128") as address:
+                preview_fixture(address, "normal")
+            with serving(db, binary, env, "--auth-config", config, "--timeout-ms", "350",
+                         "--dataset-update-preview-address-space-mib", "128") as address:
+                with (db / "READERS").open("rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    preview_fixture(address, "timeout")
         assert {p.name: p.read_bytes() for p in db.iterdir() if p.is_file()} == before
 
 

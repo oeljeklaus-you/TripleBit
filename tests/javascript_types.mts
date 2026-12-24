@@ -370,3 +370,22 @@ const equivalentProfile: 'equivalent_class_subclass' = equivalent.profile;
 void equivalentProfile;
 // @ts-expect-error The ordinary reader has no equivalent-class operator method.
 await db.equivalentClassMembership({dataGraph:'urn:data',schemaGraph:'urn:schema',version:'1-2'});
+
+import type {UpdatePreviewResult} from '../sdk/javascript/client.mjs';
+const staged: UpdatePreviewResult = await operator.previewUpdate('INSERT DATA {}', {version:walPage.version});
+if (staged.status === 'preview') {
+  const inserted: bigint = staged.stagedInserted;
+  // @ts-expect-error immutable graph names
+  staged.registeredGraphs.push('urn:other');
+} else {
+  const findings: readonly import('../sdk/javascript/client.mjs').ShaclViolation[] = staged.report.results;
+  // @ts-expect-error a rejected preview has no success counts
+  staged.stagedInserted;
+}
+await operator.previewUpdate('INSERT DATA {}', {version:walPage.version,dataGraph:'DEFAULT',shapesGraph:'urn:rules'});
+// @ts-expect-error original catalog version is mandatory
+await operator.previewUpdate('INSERT DATA {}', {});
+// @ts-expect-error data and shapes must be paired
+await operator.previewUpdate('INSERT DATA {}', {version:walPage.version,dataGraph:'DEFAULT'});
+// @ts-expect-error not a write or ordinary read client capability
+await db.previewUpdate('INSERT DATA {}', {version:walPage.version});

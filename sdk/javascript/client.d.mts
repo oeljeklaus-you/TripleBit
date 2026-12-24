@@ -141,6 +141,19 @@ export interface ShaclReport {
   readonly results: readonly ShaclViolation[];
 }
 
+export type UpdatePreviewOptions = {version: string} & (
+  | {dataGraph?: never; shapesGraph?: never}
+  | {dataGraph: string; shapesGraph: string}
+);
+export type UpdatePreview = Readonly<{
+  status: 'preview'; version: string; stagedInserted: bigint; stagedDeleted: bigint;
+  registeredGraphs: readonly string[]; removedGraphs: readonly string[]; shaclConforms: true | null;
+}>;
+export type UpdatePreviewRejection = Readonly<{
+  status: 'rejected'; version: string; shaclConforms: false; report: ShaclReport;
+}>;
+export type UpdatePreviewResult = UpdatePreview | UpdatePreviewRejection;
+
 export interface OperatorOptions extends LocalConnection {
   token: string;
 }
@@ -293,6 +306,7 @@ export class TripleBitOperator {
   datasetReadiness(): Promise<DatasetReadiness>;
   graphHealth(options?: GraphHealthOptions): Promise<GraphReadiness>;
   validateShacl(options: ShaclOptions): Promise<ShaclReport>;
+  previewUpdate(sparql: string, options: UpdatePreviewOptions): Promise<UpdatePreviewResult>;
 }
 
 /** Dedicated local monitor for committed recorded-write receipt capacity. */

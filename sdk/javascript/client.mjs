@@ -141,6 +141,7 @@ const localJson = {
   subclassMembership: ['Expected subclass membership JSON', null, null],
   health: ['Expected graph readiness JSON', 'stale_dataset', 'The graph catalog changed; refresh graph readiness'],
   shacl: ['Expected SHACL validation JSON', 'stale_dataset', 'The graph catalog changed; refresh SHACL validation'],
+  preview: ['Expected update preview JSON', 'stale_dataset', 'The graph catalog changed; refresh preview version'],
   neighborhood: ['Expected neighborhood JSON', 'stale_dataset', 'The graph catalog changed; restart exploration from an IRI'],
   shortestPath: ['Expected shortest path JSON', 'stale_dataset', 'The graph catalog changed; restart from IRIs'],
 };
@@ -157,6 +158,12 @@ const shaclProblems = new Map([
   [503, new Set(['busy', 'audit_unavailable'])],
   [504, new Set(['timeout'])],
 ]);
+
+const previewProblems = new Map(shaclProblems);
+previewProblems.set(400, new Set(['update_preview_parameters','invalid_shacl','invalid_sparql','encoding','truncated','write_request_id']));
+previewProblems.set(411, new Set(['length_required']));
+previewProblems.set(413, new Set(['result_too_large','request_too_large']));
+previewProblems.set(415, new Set(['content_type']));
 
 const verificationProblems = new Map([
   [400, new Set(['verification_parameters', 'query_id'])],
@@ -214,8 +221,10 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
       const graphProblem = missingCandidate || (pinnedGraph && staleCandidate);
       const namedQueryProblem = queryId !== undefined && [400,409,503,504].includes(res.statusCode);
       const health = jsonService && (jsonKind === 'health' || jsonKind === 'datasetReady');
-      const shacl = jsonService && jsonKind === 'shacl';
-      const shaclProblem = shacl && shaclProblems.has(res.statusCode);
+      const preview = jsonService && jsonKind === 'preview';
+      const shacl = jsonService && (jsonKind === 'shacl' || preview);
+      const reportProblems = preview ? previewProblems : shaclProblems;
+      const shaclProblem = shacl && reportProblems.has(res.statusCode);
       const verification = jsonService && (jsonKind === 'verification' || jsonKind === 'receiptPreflight' || jsonKind === 'receiptSegmentStatus');
       const graphInfo = jsonService && jsonKind === 'graphInfo';
       const membership = jsonService && jsonKind === 'subclassMembership';
@@ -267,7 +276,7 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
           }
           const raw = !namedQueryProblem && (media === TSV || (graphDocument && !graphProblem));
           const text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: raw}).decode(Buffer.concat(parts));
-          const strictJson = activeReceipts || namedQueryProblem || inspection || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
+          const strictJson = activeReceipts || namedQueryProblem || inspection || preview || (['wal', 'checkpoint', 'health', 'datasetReady', 'shacl', 'receiptUsage', 'receiptLookup', 'activeQueries', 'queryCancel'].includes(jsonKind) && !staleCandidate && !shaclProblem);
           const decoded = raw ? text : strictJson ? parseOperatorJson(text) : JSON.parse(text);
           if (namedQueryProblem) {
             const codes = {400:['query_id'],409:['query_cancelled','duplicate_query'],503:['busy'],504:['timeout']};
@@ -284,8 +293,8 @@ function requestRead({port, timeoutMs, path, media, headers, method = 'POST', js
               : new TripleBitReadError('http_status','Unexpected HTTP status '+res.statusCode,res.statusCode));
           } else if (shaclProblem) {
             const code = isRecord(decoded) && decoded.code;
-            reject(shaclProblems.get(res.statusCode).has(code)
-              ? new TripleBitReadError(code, 'SHACL validation request failed: ' + code, res.statusCode)
+            reject(reportProblems.get(res.statusCode).has(code)
+              ? new TripleBitReadError(code, (preview ? 'Update preview failed: ' : 'SHACL validation request failed: ') + code, res.statusCode)
               : new TripleBitReadError('http_status', 'Unexpected HTTP status ' + res.statusCode, res.statusCode));
           } else if (staleCandidate) {
             const [, code, message] = localJson[pinnedGraph ? 'catalog' : jsonKind];
@@ -877,6 +886,53 @@ function decodeShaclReport(data, requested) {
     shapesGraph: data.shapes_graph, results: Object.freeze(findings)});
 }
 
+function updatePreviewParameters(sparql, options) {
+  if (!wireString(sparql) || !sparql.trim() || Buffer.byteLength(sparql,'utf8') > REPLY_LIMIT)
+    throw new TypeError('Expected a nonempty update of at most 1 MiB');
+  if (!isRecord(options) || Reflect.ownKeys(options).some(k=>!['version','dataGraph','shapesGraph'].includes(k)))
+    throw new TypeError('Expected update preview options');
+  const {version, dataGraph, shapesGraph} = options;
+  if (!catalogVersion(version)) throw new TypeError('Invalid catalog version');
+  if ((dataGraph === undefined) !== (shapesGraph === undefined) ||
+      shapesGraph !== undefined && ((dataGraph !== 'DEFAULT' && !checkpointIri(dataGraph))
+        || !checkpointIri(shapesGraph) || dataGraph === shapesGraph))
+    throw new TypeError('Expected distinct data and named shapes graphs, or neither');
+  const params = new URLSearchParams({version});
+  if (shapesGraph !== undefined) {
+    params.set('data',dataGraph); params.set('shapes',shapesGraph);
+  }
+  return {version, dataGraph:dataGraph === 'DEFAULT' ? null : dataGraph, shapesGraph, params};
+}
+
+function decodeUpdatePreview(data, requested) {
+  const invalid = () => new TripleBitReadError('response_format','Invalid update preview response',200);
+  if (!isRecord(data) || data.version !== requested.version) throw invalid();
+  if (data.status === 'rejected') {
+    const fields=['status','version','shacl_conforms','data_graph','shapes_graph','results'];
+    if (requested.shapesGraph === undefined || Object.keys(data).length !== fields.length ||
+        !fields.every(k=>own(data,k)) || data.shacl_conforms !== false || data.data_graph !== requested.dataGraph ||
+        data.shapes_graph !== requested.shapesGraph) throw invalid();
+    const report=decodeShaclReport({conforms:false,version:data.version,data_graph:data.data_graph,
+      shapes_graph:data.shapes_graph,results:data.results},requested);
+    return Object.freeze({status:'rejected',version:data.version,shaclConforms:false,report});
+  }
+  const checked = requested.shapesGraph !== undefined;
+  const fields=['status','version','staged_inserted','staged_deleted','registered_graphs','removed_graphs',
+    ...(checked?['shacl_conforms']:[])];
+  const u64=n=>typeof n==='bigint'&&n>=0n&&n<=18446744073709551615n;
+  if (data.status !== 'preview' || Object.keys(data).length !== fields.length || !fields.every(k=>own(data,k)) ||
+      !u64(data.staged_inserted) || !u64(data.staged_deleted) || checked && data.shacl_conforms!==true) throw invalid();
+  const graphs=terms=>{
+    if(!Array.isArray(terms)||!terms.every(checkpointIri)||new Set(terms).size!==terms.length) throw invalid();
+    return Object.freeze([...terms]);
+  };
+  const registeredGraphs=graphs(data.registered_graphs), removedGraphs=graphs(data.removed_graphs);
+  const removed=new Set(removedGraphs);
+  if(registeredGraphs.some(g=>removed.has(g))) throw invalid();
+  return Object.freeze({status:'preview',version:data.version,stagedInserted:data.staged_inserted,
+    stagedDeleted:data.staged_deleted,registeredGraphs,removedGraphs,shaclConforms:checked?true:null});
+}
+
 const explorationFields = ['graph', 'allGraphs', 'predicates', 'direction', 'maxHops', 'maxEdges', 'version'];
 
 function explorationTerm(input, allowBlank = false) {
@@ -1242,6 +1298,15 @@ export class TripleBitOperator {
     const result = await requestRead({...this.#address, path: '/v1/maintenance/validate?' + validation.params,
       media: JSON_MEDIA, headers, method: 'GET', jsonKind: 'shacl'});
     return decodeShaclReport(result, validation);
+  }
+
+  async previewUpdate(sparql, options) {
+    const preview = updatePreviewParameters(sparql, options);
+    const headers = {'Accept': JSON_MEDIA, Authorization: 'Bearer ' + this.#token,
+      'Content-Type': 'application/sparql-update; charset=utf-8', 'Content-Length': Buffer.byteLength(sparql,'utf8')};
+    const result = await requestRead({...this.#address,path:'/v1/maintenance/update-preview?'+preview.params,
+      media:JSON_MEDIA,headers,method:'POST',jsonKind:'preview'},sparql);
+    return decodeUpdatePreview(result,preview);
   }
 
   async checkpointPlan(options = {}) {
