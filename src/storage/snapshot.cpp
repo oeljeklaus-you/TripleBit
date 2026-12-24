@@ -3592,10 +3592,13 @@ std::optional<DatasetStore::RecordedWrite> lookup_receipt(const std::filesystem:
             active = receipt_page::lookup(root / receipt_filename(head, page->checksum), page->checksum,
                                           id, page->count, page->first, page->last);
     }
-    if (head.cold_segments.empty()) return active;
-    auto archived = receipt_archive::lookup_segments(root, head.cold_segments, id);
-    if (active && archived) invalid("duplicate active and cold receipt");
-    return active ? active : archived;
+    if (!head.cold_segments.empty()) {
+        auto archived = receipt_archive::lookup_segments(root, head.cold_segments, id);
+        if (active && archived) invalid("duplicate active and cold receipt");
+        if (!active) active = std::move(archived);
+    }
+    observe_recovery_stage(RecoveryStage::DatasetReceiptLookupComplete);
+    return active;
 }
 
 // Full integrity checks are required for backup, restore, explicit verification

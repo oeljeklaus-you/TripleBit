@@ -53,6 +53,7 @@ enum class RecoveryStage {
     DatasetGraphListWalStat,
     ShaclShapeRow,
     ShaclFocusCheck,
+    DatasetReceiptLookupComplete,
 };
 
 // An in-process test may stop its child at a precise publication boundary.
