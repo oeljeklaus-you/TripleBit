@@ -4174,6 +4174,8 @@ void managed_disk_replay_reuses_exact_term_ids() {
     DatasetStore::create(root, Dataset(build(base)));
     const auto pinned = DatasetStore::open_disk(root, budget);
     auto previous = long_term;
+    std::optional<Dataset> intermediate;
+    std::string intermediate_term;
     // More distinct spellings than cache slots; old/new terms alternate with
     // reused endpoints and a spelling that does not fit in the cache.
     for (unsigned i = 0; i < 75; ++i) {
@@ -4188,6 +4190,12 @@ void managed_disk_replay_reuses_exact_term_ids() {
         const auto delta = tx.commit();
         require(delta.deleted == 1 && delta.inserted == 1, "WAL replay resolves exact terms");
         previous = next;
+        if (i == 33) {
+            intermediate = DatasetStore::open_disk(root, budget);
+            intermediate_term = next;
+            require(intermediate->ask(parse("ASK { <urn:marker> <urn:p> " + next + " }")),
+                    "intermediate replay resolves exact spelling");
+        }
     }
     const auto query = parse("ASK { <urn:marker> <urn:p> " + long_term + " }");
     const auto old = parse("ASK { <urn:marker> <urn:p> <urn:marker:73> }");
@@ -4204,6 +4212,9 @@ void managed_disk_replay_reuses_exact_term_ids() {
     require(pinned.ask(query) && reopened.ask(query) && !reopened.ask(old) &&
             DatasetStore::verify(root) == 1 && dataset_contents(reopened) == dataset_contents(Dataset(build(base))),
             "long terms, checked lexical hits and misses, and pinned readers preserve exact state");
+    require(intermediate && intermediate->ask(parse("ASK { <urn:marker> <urn:p> " + intermediate_term + " }")) &&
+            !intermediate->ask(query) && !reopened.ask(parse("ASK { <urn:marker> <urn:p> " + intermediate_term + " }")),
+            "intermediate pinned WAL dictionary retains distinct lexical state across later commits");
     for (const auto& entry : std::filesystem::directory_iterator(root)) {
         if (entry.path().extension() != ".tb") continue;
         const auto snapshot = read(entry.path());
