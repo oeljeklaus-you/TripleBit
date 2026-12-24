@@ -111,6 +111,28 @@ class GraphAppendOutcomeUnknown(ServiceError):
         self.cause_code = cause_code
 
 
+class RecordedGraphAppendOutcomeUnknown(ServiceError):
+    """The bound append may have published; retry only the exact original request."""
+
+    def __init__(self, request_id: str, expected_version: str, status: int = 0,
+                 cause_code: str = "transport_error"):
+        super().__init__(status, "recorded_append_outcome_unknown",
+                         "recorded append result unknown; retry only the original ID, RDF and version",
+                         write_outcome="unknown")
+        self.request_id = request_id
+        self.expected_version = expected_version
+        self.cause_code = cause_code
+
+
+class RecordedGraphAppendRejected(ServiceError):
+    """This attempt was refused before publication, not evidence about prior attempts."""
+
+    def __init__(self, request_id: str, expected_version: str, status: int, code: str):
+        super().__init__(status, code, "recorded append rejected by the service", write_outcome="not_committed")
+        self.request_id = request_id
+        self.expected_version = expected_version
+
+
 _GRAPH_APPEND_MAX_BYTES = 64 * 1024
 _GRAPH_APPEND_REJECTIONS = frozenset({
     (400, "invalid_ground_batch"), (400, "encoding"), (400, "truncated"),
@@ -231,6 +253,81 @@ class WriteReceipt:
     committed_version: str
     inserted: int
     deleted: int
+
+
+_RECORDED_APPEND_PRE_DISPATCH = frozenset({
+    (400, "write_request_id"), (400, "write_catalog_version"), (401, "unauthenticated"),
+    (403, "forbidden"), (403, "host"), (403, "origin"), (404, "not_found"),
+    (503, "audit_unavailable"),
+})
+_RECORDED_APPEND_REFUSALS = frozenset({
+    (400, "invalid_ground_batch"), (400, "encoding"), (400, "truncated"),
+    (400, "write_request_id"), (400, "write_catalog_version"),
+    (404, "graph_unavailable"), (409, "write_request_conflict"), (409, "stale_write_catalog"),
+    (411, "length_required"), (413, "request_too_large"), (415, "content_type"),
+    (503, "busy"), (503, "storage_probe_unavailable"), (504, "timeout"),
+    (504, "write_admission_timeout"), (507, "storage_reserve"), (507, "receipt_capacity"),
+})
+
+
+def _recorded_bound_append_reply(response, request_id: str, expected_version: str) -> WriteReceipt:
+    status, headers = response.status, response.headers
+
+    def unknown(cause):
+        return RecordedGraphAppendOutcomeUnknown(request_id, expected_version, status, cause)
+
+    if headers.get_all("X-TripleBit-API-Version") != ["1"]:
+        raise unknown("version_mismatch")
+    if 300 <= status < 400:
+        raise unknown("redirect_refused")
+    if status != 200 and status < 400:
+        raise unknown("unexpected_status")
+    lengths = headers.get_all("Content-Length") or []
+    if (headers.get_all("Transfer-Encoding") or headers.get_all("Content-Encoding")
+            or headers.get_all("Location") or len(lengths) != 1
+            or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+            or int(lengths[0]) > 8192 or len(headers.get_all("Content-Type") or []) != 1
+            or headers.get_content_type() != "application/json"):
+        raise unknown("response_format")
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate recorded append field")
+            result[key] = value
+        return result
+
+    try:
+        body = response.read(int(lengths[0]) + 1)
+        if len(body) != int(lengths[0]):
+            raise ValueError("incomplete response")
+        obj = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
+        if type(obj) is not dict:
+            raise ValueError("invalid response")
+        if status == 200:
+            if (set(obj) != {"status", "request_id", "previous_version", "committed_version", "inserted", "deleted"}
+                    or obj["status"] != "committed" or obj["request_id"] != request_id
+                    or obj["previous_version"] != expected_version
+                    or type(obj["committed_version"]) is not str
+                    or not _CATALOG_VERSION.fullmatch(obj["committed_version"])
+                    or obj["committed_version"] == expected_version
+                    or type(obj["inserted"]) is not int or not 0 <= obj["inserted"] <= _GRAPH_APPEND_MAX_BYTES
+                    or type(obj["deleted"]) is not int or obj["deleted"] != 0):
+                raise ValueError("invalid append receipt")
+            return WriteReceipt(request_id, expected_version, obj["committed_version"], obj["inserted"], 0)
+        code, message = obj["code"], obj["message"]
+        if (type(code) is not str or type(message) is not str or not set(obj) <= {"code","message","write_outcome"}):
+            raise ValueError("invalid error fields")
+        outcome = obj.get("write_outcome")
+    except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+        raise unknown("response_format") from None
+    if ((status, code) in _RECORDED_APPEND_REFUSALS and outcome == "not_committed"
+            or (status, code) in _RECORDED_APPEND_PRE_DISPATCH and outcome in (None, "not_committed")):
+        raise RecordedGraphAppendRejected(request_id, expected_version, status, code)
+    if status in (503, 504) and code == "recorded_append_outcome_unknown":
+        raise unknown("recorded_append_outcome_unknown")
+    raise unknown("server_error" if status >= 500 else "unconfirmed_rejection")
 
 
 @dataclass(frozen=True)
@@ -502,6 +599,50 @@ class Client:
                 return _graph_append_reply(response)
         except (OSError, HTTPException, UnicodeError):
             raise GraphAppendOutcomeUnknown() from None
+        finally:
+            connection.close()
+
+    def append_bound_graph_recorded_at(self, rdf: str | bytes, *, request_id: str,
+                                       expected_version: str) -> WriteReceipt:
+        """Append ground RDF using the recorded-only bound graph route.
+
+        Persist the exact original bytes, request ID and operator-reviewed
+        version before dispatch. No graph selector, redirect, retry, or
+        fallback to the unrecorded route. The scoped credential cannot query
+        dataset-wide receipts; submit only the exact original request again
+        after an unknown outcome.
+        """
+        _validate_write_id(request_id)
+        if not isinstance(expected_version, str) or not _CATALOG_VERSION.fullmatch(expected_version):
+            raise ValueError("expected an original catalog version")
+        origin = self._auth_origin
+        if origin is None or self.endpoint != origin + "/v1/sparql":
+            raise ValueError("recorded bound graph append requires the original local API credential")
+        match = _AUTH_ORIGIN.fullmatch(origin)
+        if not match or match[1] != origin or int(match[2]) > 65535:
+            raise ValueError("recorded bound graph append requires http://127.0.0.1 with an explicit port")
+        if not isinstance(rdf, (str, bytes)):
+            raise TypeError("expected a UTF-8 N-Triples document as str or bytes")
+        if not 1 <= len(rdf) <= _GRAPH_APPEND_MAX_BYTES:
+            raise ValueError("recorded append requires 1..65536 UTF-8 bytes")
+        try:
+            body = rdf.encode("utf-8") if isinstance(rdf, str) else rdf
+            if len(body) > _GRAPH_APPEND_MAX_BYTES:
+                raise ValueError("recorded append requires 1..65536 UTF-8 bytes")
+            if isinstance(rdf, bytes):
+                body.decode("utf-8")
+        except UnicodeError:
+            raise ValueError("expected valid UTF-8 RDF") from None
+        headers = {"Content-Type": "application/n-triples", "Content-Length": str(len(body)),
+                   "Connection": "close", "Authorization": "Bearer " + self._token,
+                   "X-TripleBit-Write-ID": request_id, _WRITE_EXPECT_VERSION: expected_version}
+        connection = HTTPConnection("127.0.0.1", int(match[2]), timeout=self.timeout)
+        try:
+            connection.request("POST", "/v1/recorded-append-graph", body=body, headers=headers)
+            with connection.getresponse() as response:
+                return _recorded_bound_append_reply(response, request_id, expected_version)
+        except (OSError, HTTPException, UnicodeError):
+            raise RecordedGraphAppendOutcomeUnknown(request_id, expected_version) from None
         finally:
             connection.close()
 

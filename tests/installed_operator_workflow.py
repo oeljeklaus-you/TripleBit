@@ -631,6 +631,9 @@ if __name__ == "__main__":
                 subprocess.run([sys.executable, "-I",
                     str(Path(__file__).resolve().with_name("recorded_append_http.py")), str(binary)],
                     check=True, timeout=90)
+            subprocess.run([sys.executable, "-I",
+                str(Path(__file__).resolve().with_name("recorded_append_sdk.py")), str(binary)],
+                check=True, timeout=90)
         receipt_restore(binary, launcher, root)
     digest = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
     print(f"Clean operator workflow passed: {platform.system()} {platform.machine()} source={args.source} wheel SHA256={digest}")

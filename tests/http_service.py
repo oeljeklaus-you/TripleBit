@@ -10027,6 +10027,10 @@ if __name__ == "__main__":
         if sys.platform.startswith("linux"):
             from recorded_append_http import exercise as recorded_append_http
             recorded_append_http(args.binary.resolve(), Path(temp))
+        from recorded_append_sdk import bad_responses as recorded_append_bad_responses, real_replay as recorded_append_replay
+        recorded_append_bad_responses()
+        if sys.platform.startswith("linux"):
+            recorded_append_replay(args.binary.resolve(), Path(temp))
         fixed_catalog_readiness(args.binary.resolve(), Path(temp))
         readiness_sdk_bad_responses()
         managed_readiness(args.binary.resolve(), Path(temp))

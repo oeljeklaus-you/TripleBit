@@ -791,6 +791,35 @@ and original-request replay. Full installed HTTP/SDK and clean
 operator workflow also passed locally (optional multipart RDF parser
 unavailable); the installed workflow runs this test again on Linux.
 
+Python SDK callers can use the exact typed receipt without a graph selector:
+
+~~~python
+from triplebit_http import Client, RecordedGraphAppendRejected, RecordedGraphAppendOutcomeUnknown
+
+client = Client("http://127.0.0.1:7878", token=append_token)
+try:
+    receipt = client.append_bound_graph_recorded_at(
+        batch, request_id=original_id, expected_version=original_version)
+except RecordedGraphAppendOutcomeUnknown:
+    # Retain the exact original ID/body/version; resubmit only that request.
+    raise
+except RecordedGraphAppendRejected:
+    # The refusal applies to this attempt, not a potentially lost earlier one.
+    raise
+~~~
+
+A successful call returns a `WriteReceipt`. The SDK validates the UTF-8
+body and mandatory ID/version, connects directly to the pinned numeric
+loopback endpoint, makes exactly one POST, and rejects redirects,
+malformed or unverified acknowledgements. It never switches to the old
+unrecorded route or reads the global receipt catalog. The two typed
+exceptions preserve the external request ID and original version;
+the rejection code is allowlisted and raw peer text is not exposed.
+The source and freshly installed SDK tests verify malformed receipt
+and header handling, actual loss of a committed reply, exact recovery
+and credential isolation. The full installed HTTP/SDK and clean
+operator workflow passed locally.
+
 ### Optional authorization decision audit
 
 Run the local service with both `--auth-config` and
