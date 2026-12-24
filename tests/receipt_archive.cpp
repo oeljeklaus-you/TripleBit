@@ -144,6 +144,21 @@ int main() {
     write(manifest, manifest_bytes.substr(0, manifest_bytes.size()-1));
     reject([&] { (void)cold::read_manifest(temp.path, digest); }, "truncated manifest accepted");
     write(manifest, manifest_bytes);
+    // Rehash a structurally invalid final reference so the sparse parser
+    // cannot pass merely by rejecting the old digest. A lookup in the
+    // first leaf and an absent lookup must both validate the final ref.
+    const auto body_size = manifest_bytes.size() - triplebit::index_file::checksum_size;
+    const auto final_ref = body_size - cold::ref_bytes;
+    auto forged = manifest_bytes.substr(0, body_size);
+    forged[final_ref + 64] = 'G'; // invalid hex in unrelated leaf binding
+    const auto forged_digest = triplebit::index_file::sha256(forged);
+    forged.append(forged_digest);
+    write(cold::manifest_path(temp.path, forged_digest), forged);
+    reject([&] { (void)cold::read_manifest(temp.path, forged_digest); }, "forged invalid manifest accepted");
+    reject([&] { (void)cold::lookup(temp.path, forged_digest, id(0)); }, "early hit skipped invalid final ref");
+    reject([&] { (void)cold::lookup(temp.path, forged_digest, id(999999)); }, "absent lookup skipped invalid final ref");
+    std::vector<std::string> invalid_later{digest, forged_digest};
+    reject([&] { (void)cold::lookup_segments(temp.path, invalid_later, id(0)); }, "hit skipped invalid later segment");
 
     auto malformed = m; malformed.pages[1].first = malformed.pages[0].last;
     reject([&] { (void)cold::seal_manifest(malformed); }, "overlapping range accepted");

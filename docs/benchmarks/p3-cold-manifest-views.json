@@ -1,0 +1,277 @@
+{
+  "scope": "same sealed synthetic full-size cold manifest files, in-process point lookup; no committed graph transactions",
+  "source_baseline": "35ab2a8f5020d4e56bc040f72b555c9451e9b39f",
+  "order": [
+    "base1",
+    "candidate1",
+    "candidate2",
+    "base2"
+  ],
+  "fixture": {
+    "segments": 64,
+    "records_per_segment": 4096,
+    "total_records": 262144
+  },
+  "trials": {
+    "base1": [
+      {
+        "segments": 1,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.081412,
+        "p95_ms": 0.125446
+      },
+      {
+        "segments": 1,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.101711,
+        "p95_ms": 0.160852
+      },
+      {
+        "segments": 1,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.101491,
+        "p95_ms": 0.148088
+      },
+      {
+        "segments": 8,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.680376,
+        "p95_ms": 0.94406
+      },
+      {
+        "segments": 8,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.719941,
+        "p95_ms": 1.04687
+      },
+      {
+        "segments": 8,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.728656,
+        "p95_ms": 1.03942
+      },
+      {
+        "segments": 64,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 5.94596,
+        "p95_ms": 6.78238
+      },
+      {
+        "segments": 64,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 5.84179,
+        "p95_ms": 6.46569
+      },
+      {
+        "segments": 64,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 5.83139,
+        "p95_ms": 7.78961
+      }
+    ],
+    "candidate1": [
+      {
+        "segments": 1,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.070673,
+        "p95_ms": 0.092253
+      },
+      {
+        "segments": 1,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.089929,
+        "p95_ms": 0.125164
+      },
+      {
+        "segments": 1,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.090109,
+        "p95_ms": 0.113713
+      },
+      {
+        "segments": 8,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.584727,
+        "p95_ms": 0.675277
+      },
+      {
+        "segments": 8,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.606177,
+        "p95_ms": 0.706575
+      },
+      {
+        "segments": 8,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.607038,
+        "p95_ms": 0.684955
+      },
+      {
+        "segments": 64,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 4.7602,
+        "p95_ms": 5.4001
+      },
+      {
+        "segments": 64,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 4.80983,
+        "p95_ms": 5.47409
+      },
+      {
+        "segments": 64,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 4.93529,
+        "p95_ms": 6.26169
+      }
+    ],
+    "candidate2": [
+      {
+        "segments": 1,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.070703,
+        "p95_ms": 0.10115
+      },
+      {
+        "segments": 1,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.09026,
+        "p95_ms": 0.136396
+      },
+      {
+        "segments": 1,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.090379,
+        "p95_ms": 0.133581
+      },
+      {
+        "segments": 8,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.58633,
+        "p95_ms": 0.690785
+      },
+      {
+        "segments": 8,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.605676,
+        "p95_ms": 0.705313
+      },
+      {
+        "segments": 8,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.606357,
+        "p95_ms": 0.655429
+      },
+      {
+        "segments": 64,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 4.85192,
+        "p95_ms": 5.56266
+      },
+      {
+        "segments": 64,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 4.89316,
+        "p95_ms": 5.32478
+      },
+      {
+        "segments": 64,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 4.94595,
+        "p95_ms": 5.5446
+      }
+    ],
+    "base2": [
+      {
+        "segments": 1,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.081152,
+        "p95_ms": 0.102332
+      },
+      {
+        "segments": 1,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.10136,
+        "p95_ms": 0.143018
+      },
+      {
+        "segments": 1,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.10122,
+        "p95_ms": 0.162895
+      },
+      {
+        "segments": 8,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 0.67196,
+        "p95_ms": 0.760946
+      },
+      {
+        "segments": 8,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 0.701154,
+        "p95_ms": 0.870422
+      },
+      {
+        "segments": 8,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 0.697767,
+        "p95_ms": 0.84803
+      },
+      {
+        "segments": 64,
+        "op": "outside_absent",
+        "samples": 100,
+        "p50_ms": 5.63643,
+        "p95_ms": 6.105
+      },
+      {
+        "segments": 64,
+        "op": "interior_gap",
+        "samples": 100,
+        "p50_ms": 5.59679,
+        "p95_ms": 6.42979
+      },
+      {
+        "segments": 64,
+        "op": "spread_hit",
+        "samples": 100,
+        "p50_ms": 5.59066,
+        "p95_ms": 6.05976
+      }
+    ]
+  }
+}

@@ -56,17 +56,24 @@ inline fs::path leaf_path(const fs::path& root, std::string_view checksum) {
     return root / ("cold-receipt-leaf-" + std::string(checksum) + ".tbp");
 }
 
+inline void check_ref(std::string_view first, std::string_view last, std::string_view checksum,
+                      std::size_t count, std::string_view prior, std::size_t expected) {
+    if (!page::hex(first, 32) || !page::hex(last, 32) ||
+        !page::hex(checksum, index_file::checksum_size) || first <= prior ||
+        first > last || count != expected || ((first == last) != (count == 1))) invalid();
+}
+
+inline void check_manifest_header(std::string_view source, std::size_t count, std::size_t pages) {
+    if (!page::version(source) || count == 0 || count > max_entries ||
+        pages != (count + page::capacity - 1) / page::capacity) invalid();
+}
+
 inline void check_manifest(const Manifest& m) {
-    if (!page::version(m.source_version) || m.count == 0 || m.count > max_entries ||
-        m.pages.size() != (m.count + page::capacity - 1) / page::capacity) invalid();
+    check_manifest_header(m.source_version, m.count, m.pages.size());
     std::size_t total = 0;
     std::string_view prior;
     for (const auto& p : m.pages) {
-        const auto expected = std::min(page::capacity, m.count - total);
-        if (!page::hex(p.first, 32) || !page::hex(p.last, 32) ||
-            !page::hex(p.checksum, index_file::checksum_size) || p.first <= prior ||
-            p.first > p.last || p.count != expected ||
-            ((p.first == p.last) != (p.count == 1))) invalid();
+        check_ref(p.first, p.last, p.checksum, p.count, prior, std::min(page::capacity, m.count - total));
         total += p.count;
         prior = p.last;
     }
@@ -90,7 +97,16 @@ inline page::Blob seal_manifest(const Manifest& m) {
     return {std::move(bytes), std::move(digest)};
 }
 
-inline Manifest open_manifest(std::string_view bytes, std::string_view expected_digest) {
+struct RefView {
+    std::string_view first, last, checksum;
+    std::size_t count;
+};
+
+// Both materialized inspection and sparse lookup verify every manifest field.
+// Views are used only while the checked buffer is alive.
+template<class Header, class Visit>
+inline void scan_manifest(std::string_view bytes, std::string_view expected_digest,
+                          Header&& header, Visit&& visit) {
     if (!page::hex(expected_digest, index_file::checksum_size) ||
         bytes.size() > file_limit || bytes.size() < magic.size() + index_file::checksum_size)
         invalid();
@@ -98,24 +114,43 @@ inline Manifest open_manifest(std::string_view bytes, std::string_view expected_
     if (!body.starts_with(magic) || bytes.substr(body.size()) != expected_digest ||
         index_file::sha256(body) != expected_digest) invalid();
     index_file::IndexInput in{body.substr(magic.size()), "cold receipt manifest"};
-    Manifest m{in.term(), in.number(), {}};
-    const auto n = in.count(ref_bytes);
-    if (n > max_pages || in.pending.size() != n * ref_bytes) invalid();
     const auto take = [&](std::size_t length) {
         if (length > in.pending.size()) invalid();
-        std::string value(in.pending.substr(0, length));
+        auto value = in.pending.substr(0, length);
         in.pending.remove_prefix(length);
         return value;
     };
-    m.pages.reserve(n);
-    for (std::size_t i = 0; i < n; ++i)
-        m.pages.push_back({take(32), take(32), take(index_file::checksum_size), in.number()});
-    if (!in.pending.empty()) invalid();
-    check_manifest(m);
+    const auto source = take(in.number());
+    const auto count = in.number();
+    const auto n = in.count(ref_bytes);
+    if (n > max_pages || in.pending.size() != n * ref_bytes) invalid();
+    check_manifest_header(source, count, n);
+    header(source, count, n);
+    std::size_t total = 0;
+    std::string_view prior;
+    for (std::size_t i = 0; i < n; ++i) {
+        const RefView p{take(32), take(32), take(index_file::checksum_size), in.number()};
+        check_ref(p.first, p.last, p.checksum, p.count, prior, std::min(page::capacity, count - total));
+        visit(p);
+        total += p.count;
+        prior = p.last;
+    }
+    if (total != count || !in.pending.empty()) invalid();
+}
+
+inline Manifest open_manifest(std::string_view bytes, std::string_view expected_digest) {
+    Manifest m{};
+    scan_manifest(bytes, expected_digest,
+        [&](std::string_view source, std::size_t count, std::size_t n) {
+            m.source_version = source; m.count = count; m.pages.reserve(n);
+        }, [&](const RefView& p) {
+            m.pages.push_back({std::string(p.first), std::string(p.last), std::string(p.checksum), p.count});
+        });
     return m;
 }
 
-inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
+template<class Read>
+inline auto read_manifest_bytes(const fs::path& root, std::string_view digest, Read&& read) {
     auto path = manifest_path(root, digest);
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) index_file::index_io("open cold receipt manifest");
@@ -124,7 +159,7 @@ inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
     if (::fstat(fd, &info) != 0) index_file::index_io("stat cold receipt manifest");
     if (!S_ISREG(info.st_mode) || info.st_size <= 0 ||
         info.st_size > static_cast<off_t>(file_limit)) invalid();
-    std::array<char, file_limit + 1> bytes {};
+    std::array<char, file_limit + 1> bytes;
     std::size_t used = 0;
     while (used < bytes.size()) {
         const auto n = ::read(fd, bytes.data() + used, bytes.size() - used);
@@ -134,7 +169,13 @@ inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
         used += static_cast<std::size_t>(n);
     }
     if (used != static_cast<std::size_t>(info.st_size)) invalid();
-    return open_manifest(std::string_view(bytes.data(), used), digest);
+    return read(std::string_view(bytes.data(), used));
+}
+
+inline Manifest read_manifest(const fs::path& root, std::string_view digest) {
+    return read_manifest_bytes(root, digest, [&](std::string_view bytes) {
+        return open_manifest(bytes, digest);
+    });
 }
 
 inline std::vector<page::Entry> read_leaf(const fs::path& root, const Ref& ref) {
@@ -208,21 +249,22 @@ inline bool equal(const DatasetStore::RecordedWrite& a, const DatasetStore::Reco
         a.changes.inserted == b.changes.inserted;
 }
 
-inline std::optional<DatasetStore::RecordedWrite> lookup_verified_manifest(
-    const fs::path& root, const Manifest& m, std::string_view id) {
-    const auto it = std::lower_bound(m.pages.begin(), m.pages.end(), id,
-        [](const Ref& p, std::string_view key) { return p.last < key; });
-    if (it == m.pages.end() || it->first > id) return std::nullopt;
-    return page::lookup(leaf_path(root, it->checksum), it->checksum, id, it->count, it->first, it->last);
-}
-
-// A point lookup checks the referenced manifest and the selected leaf, not
-// unrelated leaves. Before admitting a segment to a catalog, verify_exact
-// must check every leaf. Missing/corrupt selected objects are errors.
+// Point lookup checks every manifest reference before opening its selected
+// leaf. Do not materialize unrelated references or return early on a hit:
+// malformed later references must still fail closed.
 inline std::optional<DatasetStore::RecordedWrite> lookup(
     const fs::path& root, std::string_view digest, std::string_view id) {
     if (!page::hex(id, 32)) invalid();
-    return lookup_verified_manifest(root, read_manifest(root, digest), id);
+    return read_manifest_bytes(root, digest, [&](std::string_view bytes) -> std::optional<DatasetStore::RecordedWrite> {
+        std::optional<RefView> selected;
+        scan_manifest(bytes, digest, [](std::string_view, std::size_t, std::size_t) {},
+            [&](const RefView& p) {
+                if (p.first <= id && id <= p.last) selected = p;
+            });
+        if (!selected) return std::nullopt;
+        const auto& p = *selected;
+        return page::lookup(leaf_path(root, p.checksum), p.checksum, id, p.count, p.first, p.last);
+    });
 }
 
 inline void verify_exact(const fs::path& root, std::string_view digest,
