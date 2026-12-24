@@ -4012,6 +4012,8 @@ void managed_disk_replay_reuses_exact_term_ids() {
     // reused endpoints and a spelling that does not fit in the cache.
     for (unsigned i = 0; i < 75; ++i) {
         const auto next = i == 74 ? long_term :
+            i == 1 ? std::string(R"("L\"ine\n\u4e2d"@en)") :
+            i == 3 ? std::string(R"("42"^^<http://www.w3.org/2001/XMLSchema#integer>)") :
             (i % 2 == 0 ? "<urn:dict:" : "<urn:marker:") + std::to_string(i) + ">";
         auto tx = DatasetStore::begin_graph_edits(root, budget);
         std::istringstream deletion(row(previous)), insertion(row(next));
@@ -4065,6 +4067,14 @@ void managed_disk_replay_reuses_exact_term_ids() {
         payload.back() ^= 1;
         write(entry.path(), payload);
         require_error([&] { DatasetStore::open_disk(root, budget); }, "cached replay still validates every WAL checksum");
+        const auto before = read(root / "HEAD");
+        require_error([&] {
+            auto tx = DatasetStore::begin_graph_edits(root, budget);
+            std::istringstream input(row("<urn:should-not-publish>"));
+            tx.apply("", input, Store::Edit::Insert);
+            tx.commit();
+        }, "managed writer rejects corrupt WAL before staging");
+        require(read(root / "HEAD") == before, "corrupt managed replay must not publish HEAD");
         return;
     }
     require(false, "expected managed WAL segment");
