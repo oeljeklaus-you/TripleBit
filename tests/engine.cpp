@@ -1192,6 +1192,21 @@ void select_subqueries() {
     check("SELECT REDUCED ?s { VALUES ?s { <b> <a> <a> <c> <c> } } ORDER BY ?s OFFSET 1 LIMIT 1", {{"<b>"}});
     check("SELECT * { VALUES ?hidden { <urn:outer> } { SELECT ?name { ?hidden <urn:name> ?name } } }",
           {{"<urn:outer>", "\"Alice\"@en"}, {"<urn:outer>", "\"Bob\""}});
+    // Only projected, always-bound variables may restrict a plain SELECT
+    // subquery. The hidden variable of the same spelling is independent.
+    check("SELECT ?s ?hidden { VALUES (?s ?hidden) { (<urn:a> <urn:outer>) (<urn:a> <urn:outer>) (<urn:absent> <urn:outer>) } "
+          "{ SELECT ?s { ?s <urn:name> ?hidden } } }",
+          {{"<urn:a>", "<urn:outer>"}, {"<urn:a>", "<urn:outer>"}});
+    check("SELECT ?s ?name { VALUES ?s { <urn:b> } { SELECT ?s ?name { ?s <urn:name> ?name } } }",
+          {{"<urn:b>", "\"Bob\""}});
+    check("SELECT ?s { VALUES ?s { <urn:b> } { SELECT ?s { ?s <urn:name> ?n } ORDER BY ?s LIMIT 1 } }", {});
+    check("SELECT ?s { VALUES ?s { <urn:a> } { SELECT ?s ?hidden { ?s <urn:name> ?n } } }", {{"<urn:a>"}});
+    check("SELECT ?s ?name { VALUES ?s { <urn:b> <urn:missing> } OPTIONAL "
+          "{ SELECT ?s ?name { ?s <urn:name> ?name } } }",
+          {{"<urn:b>", "\"Bob\""}, {"<urn:missing>", ""}});
+    const auto seeded = disk.profile(parse("SELECT ?s { VALUES ?s { <urn:b> <urn:missing> } "
+        "{ SELECT ?s { ?s <urn:name> ?n } } }"), [](const auto&) {});
+    require(seeded.output_rows==1 && seeded.algebra.scans.rows==1, "plain subquery uses only projected shared binding probe");
     check("SELECT ?x { VALUES ?x { 1 2 } { SELECT ?x { VALUES ?x { 1 2 3 } } ORDER BY DESC(?x) LIMIT 1 } }", {});
     check("SELECT ?x { { SELECT ?x { VALUES ?x { UNDEF UNDEF } } } VALUES ?x { <urn:a> } }",
           {{"<urn:a>"}, {"<urn:a>"}});

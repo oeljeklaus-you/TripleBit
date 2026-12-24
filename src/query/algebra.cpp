@@ -1486,6 +1486,40 @@ private:
         if (step.kind == Query::Step::Kind::Subquery) {
             bool done = false;
             const auto& inner = *step.subquery;
+            // A plain, bag-preserving SELECT subquery without modifiers
+            // may restrict probes by its *projected*, always-bound shared
+            // variables. Do not seed hidden locals, unbound projections,
+            // filters, expressions, DISTINCT, aggregation, ORDER/Slice,
+            // VALUES or correlation (which require independent evaluation).
+            if (!row.empty() && source.graph.on_disk() && !source.correlation &&
+                inner.form == Query::Form::Select && !inner.distinct && !inner.limit && inner.offset == 0 &&
+                inner.order.empty() && inner.aggregates.empty() && inner.group_by.empty() &&
+                inner.group_expressions.empty() && inner.having.empty() && !inner.trailing_values &&
+                inner.select_expressions.empty() && !inner.has_dataset_clause() &&
+                inner.group && !inner.group->has_anonymous && inner.group->filters.empty() &&
+                !inner.group->steps.empty() && plain_triples(*inner.group) && !inner.projection.empty() &&
+                std::all_of(inner.projection.begin(), inner.projection.end(), [&](const auto& name) {
+                    return std::any_of(inner.group->steps.begin(), inner.group->steps.end(), [&](const auto& step) {
+                        const auto matches = [&](const Query::Term& term) { return term.variable && term.text == name; };
+                        return matches(step.pattern.subject) || matches(step.pattern.predicate) || matches(step.pattern.object);
+                    });
+                })) {
+                Binding seed(memory_);
+                for (const auto& name : inner.projection)
+                    if (auto value = bound(row, name)) seed.try_emplace(name, *value);
+                if (!seed.empty()) {
+                    return group(source, *inner.group, seed, [&](const Binding& right) {
+                        Binding joined(row, memory_);
+                        for (const auto& name : inner.projection) {
+                            if (auto value = bound(right, name)) {
+                                auto [entry, inserted] = joined.try_emplace(name, *value);
+                                if (!inserted && entry->second != *value) return false;
+                            }
+                        }
+                        return proceed(joined);
+                    });
+                }
+            }
             // Evaluate the subquery independently, then join only its projected columns.
             algebra_rows({source.graph, source.scope}, inner, [&](const Store::Row& projected) {
                 Binding joined(row, memory_);
@@ -1545,7 +1579,15 @@ private:
             !step.group->has_anonymous && step.group->filters.empty() && step.group->steps.size() == 1;
         bool matched = false;
         Binding empty(memory_);
-        const auto& seed = (flat || union_seed) ? row : empty;
+        // The parser wraps a SELECT subquery in a single Group step.
+        // Pass the left row only through that transparent wrapper; the
+        // subquery itself chooses compatible projected seeds or evaluates
+        // independently before its ordinary join. No outer group filters.
+        const bool subquery_seed = source.graph.on_disk() && !source.correlation &&
+            !step.group->has_anonymous && step.group->filters.empty() &&
+            step.group->steps.size() == 1 &&
+            step.group->steps.front().kind == Query::Step::Kind::Subquery;
+        const auto& seed = (flat || union_seed || subquery_seed) ? row : empty;
         if (group(source, *step.group, seed, [&](const Binding& right) {
             auto match = clock_.measure(phase);
             if (reuse_seeded) {
