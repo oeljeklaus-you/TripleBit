@@ -1,0 +1,68 @@
+{
+  "arm": 0,
+  "mode": "candidate",
+  "binary_sha256": "5c7ab18c90cabe1f17c97b7d982d22754096827e4ebeea8f3dd342e1ef18af29",
+  "items_per_graph": 500000,
+  "writes_offered": 3600,
+  "receipt_limit": 4096,
+  "maintenance_passes": 64,
+  "write_interval_s": 0.05,
+  "read_rate_per_client": 8,
+  "reads_offered": 2880,
+  "initial_rdf_sha256": "4801e0060aed094f556da678dc4dcaccde49038b40dbc851611d485ca8559893",
+  "final_rdf_sha256": "05575829cf5172be3a261739fb6beb732f7015c528527ff59a82cae2be78df34",
+  "write_stats": {
+    "ok": 3600,
+    "missed": 0,
+    "busy": 0,
+    "conflict": 0,
+    "transport_loss": 0,
+    "latency": {
+      "p50_ms": 9.072,
+      "p95_ms": 15.202,
+      "p99_ms": 21.829
+    },
+    "service": {
+      "p50_ms": 8.93,
+      "p95_ms": 15.003,
+      "p99_ms": 20.552
+    }
+  },
+  "read_stats": {
+    "ok": 2880,
+    "missed": 0,
+    "busy": 0,
+    "conflict": 0,
+    "transport_loss": 0,
+    "latency": {
+      "p50_ms": 6.678,
+      "p95_ms": 11.487,
+      "p99_ms": 16.627
+    },
+    "service": {
+      "p50_ms": 6.534,
+      "p95_ms": 11.305,
+      "p99_ms": 16.294
+    }
+  },
+  "final_metrics": {
+    "triplebit_process_peak_rss_bytes": 26165248,
+    "triplebit_process_peak_rss_procfs_observed": 1,
+    "triplebit_child_peak_rss_bytes": 25661440,
+    "triplebit_managed_metadata_observed": 1,
+    "triplebit_managed_wal_segments": 130
+  },
+  "final_catalog_bytes": {
+    "logical": 249669304,
+    "allocated": 280219648
+  },
+  "receipt_usage": {
+    "version": "18358167539514960682-3667894105654410886",
+    "used": 3600,
+    "limit": 4096,
+    "remaining": 496
+  },
+  "maintenance_compacted": 64,
+  "raw_sha256": "4a2809c8ac6f0ef68a89b527158245055203ad2ba1511ace91cff2249e7be9c1",
+  "source_commit": "63bd8aab9f6a2c64f444042bf464c10cee0ae9f6"
+}
