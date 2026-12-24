@@ -72,6 +72,8 @@ def run(binary, launcher, ox, root, args):
     native(binary, "dataset-update", seeds["triplebit"], "-", data=(
         f"CREATE GRAPH {HOT}; CREATE GRAPH {EMPTY}; " + graph_update("INSERT", initial)).encode("ascii"))
     native(binary, "dataset-checkpoint", seeds["triplebit"], "--memory-mib", "64")
+    if args.receipt_limit != 1024:
+        native(binary, "dataset-write-receipt-limit", seeds["triplebit"], str(args.receipt_limit))
     source = root / "seed.nq"
     source.write_text("".join(f"{triple} {HOT} .\n" for triple in initial), encoding="ascii")
     native(ox, "load", "--location", seeds["oxigraph"], "--file", source)
@@ -207,7 +209,9 @@ def run(binary, launcher, ox, root, args):
                         latency.append(done-scheduled)
                         service_times.append(done-now)
                         dispatch.append(now-scheduled)
-                except BaseException:
+                except BaseException as exc:
+                    # Preserve the initiating client error before peers abort.
+                    print(f"{engine} {kind} client {index}: {exc!r}", file=sys.stderr, flush=True)
                     stop.set()
                     raise
                 assert offered==attempted+missed and attempted==len(latency)+busy+conflict+lost
@@ -259,6 +263,7 @@ def run(binary, launcher, ox, root, args):
         print(json.dumps({"type":"pair","trial":trial,"matched":matched and same,"same_rdf":same,"all_offers_completed":matched}),flush=True)
     print(json.dumps({"type":"final","items":args.items,"seconds":args.seconds,"readers":args.readers,
                       "read_rate":args.read_rate,"write_rate":args.write_rate,"threshold":args.threshold,
+                      "receipt_limit":args.receipt_limit,
                       "binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"oxigraph_sha256":OX_SHA}),flush=True)
 
 
@@ -273,9 +278,10 @@ if __name__=="__main__":
     p.add_argument("--read-rate",type=int,default=6)
     p.add_argument("--write-rate",type=int,default=2)
     p.add_argument("--threshold",type=int,default=32)
+    p.add_argument("--receipt-limit",type=int,choices=(1024,4096),default=1024)
     a=p.parse_args()
     assert min(a.items,a.seconds,a.readers,a.read_rate,a.write_rate,a.threshold)>0
-    assert a.seconds*a.write_rate<4096
+    assert a.seconds*a.write_rate<=a.receipt_limit, "offered writes exceed active receipt capacity"
     exe=a.oxigraph.resolve()
     require(exe,OX_SHA)
     with TemporaryDirectory(prefix="triplebit-reference-mixed-") as temp:
