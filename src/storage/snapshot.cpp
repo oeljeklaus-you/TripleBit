@@ -5497,6 +5497,11 @@ DatasetStore::VersionedHealth DatasetStore::health_versioned(
 
 DatasetStore::HealthReceiptUsage DatasetStore::health_with_receipt_usage(
     const std::filesystem::path& directory, std::optional<std::string_view> expected_version, std::stop_token stop) {
+    return health_with_receipt_headroom(directory, expected_version, stop).active;
+}
+
+DatasetStore::HealthReceiptHeadroom DatasetStore::health_with_receipt_headroom(
+    const std::filesystem::path& directory, std::optional<std::string_view> expected_version, std::stop_token stop) {
     detail::check_read_stop(stop);
     const auto root = std::filesystem::canonical(directory);
     const detail::DatasetReaderLock reader(root, detail::DatasetReaderLock::Mode::Reader, stop);
@@ -5512,7 +5517,8 @@ DatasetStore::HealthReceiptUsage DatasetStore::health_with_receipt_usage(
         result.wal_segments += entry.segments.size();
     }
     detail::check_read_stop(stop);
-    return {{head.id, result}, {std::move(head.id), head.receipt_count(), head.receipt_limit}};
+    return {{{head.id, result}, {std::move(head.id), head.receipt_count(), head.receipt_limit}},
+            head.cold_segments.size(), detail::receipt_archive::max_segments};
 }
 
 DatasetStore::GraphHealth DatasetStore::health_graph(const std::filesystem::path& directory,

@@ -1661,6 +1661,18 @@ def checked(binary, root):
     assert status == {"receipt_usage":rotated["receipt_usage"],"segment_ids":[report["segment_id"]],
                       "cold_usage":{"segments_used":1,"segments_limit":64,"segments_remaining":63,
                                     "archived_receipts":4096,"entries_per_segment_limit":4096}}
+    headroom = ("dataset-health", "full-receipt-live", "--with-receipt-headroom")
+    metadata = json.loads(run(*headroom))
+    assert metadata["receipt_usage"] == rotated["receipt_usage"]
+    assert metadata["cold_headroom"] == {"segments_used":1,"segments_limit":64,"segments_remaining":63,"verified":False}
+    assert metadata["version"] == rotated["receipt_usage"]["version"]
+    assert json.loads(run("dataset-health", "full-receipt-live", "--expect-version", metadata["version"],
+                          "--with-receipt-headroom", "--timeout-ms", "5000")) == metadata
+    assert not run("dataset-health","full-receipt-live","--expect-version",full_version["version"],
+                   "--with-receipt-headroom",code=4,error="dataset changed")
+    for flags in (("--with-receipt-usage","--with-receipt-headroom"),("--graph","DEFAULT","--with-receipt-headroom")):
+        assert not run("dataset-health","full-receipt-live",*flags,code=1)
+    assert "cold_headroom" not in json.loads(run("dataset-health","full-receipt-live","--with-receipt-usage"))
     assert json.loads(run("dataset-write-receipt", "full-receipt-live", format(4095,"032x")))["status"] == "committed"
     assert not run(*rotate, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt-segment-status", "full-receipt-live")) == status
@@ -1676,6 +1688,8 @@ def checked(binary, root):
     leaf_saved = leaf_path.read_bytes()
     leaf_path.write_bytes(b"damaged")
     try:
+        # HEAD counts explicitly do not verify cold leaf data.
+        assert json.loads(run(*headroom)) == metadata
         assert not run(*segment_status, "--expect-version", rotated["receipt_usage"]["version"], code=1,
                        error="receipt")
     finally:

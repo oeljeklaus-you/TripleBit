@@ -928,6 +928,15 @@ public:
     // The receipt usage is catalog metadata, not verification of receipt leaf files.
     static HealthReceiptUsage health_with_receipt_usage(const std::filesystem::path& directory,
         std::optional<std::string_view> expected_version, std::stop_token stop);
+    struct HealthReceiptHeadroom {
+        HealthReceiptUsage active;
+        std::size_t cold_segments_used, cold_segments_limit;
+    };
+    // Counts of cold segment references in the same catalog pin. This is
+    // admission capacity metadata, not a verification of archived receipts
+    // or proof that any rotation/compaction is authorized.
+    static HealthReceiptHeadroom health_with_receipt_headroom(const std::filesystem::path& directory,
+        std::optional<std::string_view> expected_version, std::stop_token stop);
     struct GraphHealth {
         std::string version, name;  // Empty name is the default graph.
         std::size_t wal_segments;

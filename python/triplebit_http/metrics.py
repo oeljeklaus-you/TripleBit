@@ -59,10 +59,11 @@ class _Histogram:
 
 
 class Metrics:
-    def __init__(self, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None):
+    def __init__(self, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None, recorded_cold_warning_segments=None):
         self._lock = Lock()
         self.recorded_min_free_bytes = recorded_min_free_bytes
         self.recorded_receipt_warning_slots = recorded_receipt_warning_slots
+        self.recorded_cold_warning_segments = recorded_cold_warning_segments
         self.recorded_storage_refusals = Counter()
         self.started = time.monotonic()
         self.requests = self.errors = self.spill = self.workspace_peak = 0
@@ -253,6 +254,15 @@ class Metrics:
                 metrics.append(("recorded_receipt_capacity_exhausted", "gauge", int(usage["remaining"] == 0)))
                 if warning_slots is not None:
                     metrics.append(("recorded_receipt_warning", "gauge", int(usage["remaining"] <= warning_slots)))
+        if receipt_capacity and self.recorded_cold_warning_segments is not None:
+            cold = managed_metadata.get("cold_headroom") if managed_metadata and managed_metadata["status"] == "ready" else None
+            threshold = self.recorded_cold_warning_segments
+            metrics.extend([("recorded_cold_segment_warning_threshold", "gauge", threshold),
+                            ("recorded_cold_segment_metadata_observed", "gauge", int(cold is not None))])
+            if cold is not None:
+                metrics.extend(("recorded_cold_" + name, "gauge", cold[name])
+                               for name in ("segments_used", "segments_limit", "segments_remaining"))
+                metrics.append(("recorded_cold_segment_warning", "gauge", int(cold["segments_remaining"] <= threshold)))
         metrics.append(("authorization_audit_enabled", "gauge", int(audit is not None)))
         if audit is not None:
             metrics.extend([

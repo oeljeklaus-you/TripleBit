@@ -655,6 +655,7 @@ class Endpoint(HTTPServer):
                  dataset_auto_wal_compact_timeout_ms=None, dataset_direct_graph_store=False,
                  request_header_timeout_ms=10000, dataset_reuse_named_reads=False,
                  dataset_verify_address_space_mib=None, recorded_min_free_bytes=None, recorded_receipt_warning_slots=None,
+                 recorded_cold_warning_segments=None,
                  dataset_auto_wal_publication_retry_ms=None, dataset_auto_wal_max_graphs_per_pass=None, dataset_auto_wal_allow_budget_skip=False, dataset_auto_wal_rotate_graphs=False):
         self.binary = str(Path(binary).resolve(strict=True))
         self.snapshot = Path(snapshot).resolve(strict=True)
@@ -726,6 +727,12 @@ class Endpoint(HTTPServer):
                     or not dataset_write_receipts or auth_policy is None
                     or not any(credential.role == "operator" for _, credential in auth_policy.credentials)):
                 raise ValueError("receipt warning requires authenticated recorded writes, an operator credential and 1..4096 slots")
+        if recorded_cold_warning_segments is not None:
+            if (type(recorded_cold_warning_segments) is not int or not 1 <= recorded_cold_warning_segments <= 64
+                    or not dataset_write_receipts or auth_policy is None
+                    or not any(credential.role == "operator" for _, credential in auth_policy.credentials)):
+                raise ValueError("cold receipt warning requires authenticated recorded writes, an operator credential and 1..64 segments")
+        self.recorded_cold_warning_segments = recorded_cold_warning_segments
         if recorded_min_free_bytes is not None:
             if not dataset_write_receipts or type(recorded_min_free_bytes) is not int or not 1 <= recorded_min_free_bytes <= 2**63 - 1:
                 raise ValueError("recorded storage reserve requires write receipts and 1..9223372036854775807 bytes")
@@ -766,7 +773,7 @@ class Endpoint(HTTPServer):
             memory_predicate = tuple(evidence_iri(p) for p in selected)
             if len(set(memory_predicate)) != len(memory_predicate):
                 raise ValueError("duplicate memory explorer predicates")
-        self.metrics = Metrics(self.recorded_min_free_bytes, recorded_receipt_warning_slots)
+        self.metrics = Metrics(self.recorded_min_free_bytes, recorded_receipt_warning_slots, recorded_cold_warning_segments)
         if type(request_header_timeout_ms) is not int or not 100 <= request_header_timeout_ms <= 60000:
             raise ValueError("request header timeout must be in 100..60000 ms")
         self.request_header_timeout_ms = request_header_timeout_ms
@@ -889,7 +896,8 @@ class Endpoint(HTTPServer):
         if self.fixed_catalog_readiness:
             command.extend(("--expect-version", self.fixed_catalog_version))
         if with_receipts:
-            command.append("--with-receipt-usage")
+            command.append("--with-receipt-headroom" if self.recorded_cold_warning_segments is not None
+                           else "--with-receipt-usage")
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=READINESS_TIMEOUT_SECONDS)
 
@@ -934,6 +942,17 @@ class Endpoint(HTTPServer):
                         or usage["remaining"] != max(0, usage["limit"] - usage["used"])):
                     return unavailable("probe_failed")
                 counts["receipt_usage"] = usage
+                if self.recorded_cold_warning_segments is not None:
+                    cold = result.get("cold_headroom")
+                    # A malformed/missing cold observation does not invalidate
+                    # independently valid active usage. Never report zero or
+                    # a healthy warning from an unobserved cold catalog.
+                    if (isinstance(cold, dict) and set(cold) == {"segments_used", "segments_limit", "segments_remaining", "verified"}
+                            and type(cold["segments_used"]) is int and 0 <= cold["segments_used"] <= 64
+                            and type(cold["segments_limit"]) is int and cold["segments_limit"] == 64
+                            and type(cold["segments_remaining"]) is int
+                            and cold["segments_remaining"] == 64-cold["segments_used"] and cold["verified"] is False):
+                        counts["cold_headroom"] = cold
             return 200, {"status": "ready", "check": "metadata", **counts}
         finally:
             self._readiness_lock.release()
@@ -2917,6 +2936,8 @@ def main():
                         help="refuse fresh recorded writes below N service-available bytes; exact receipt replay still works")
     parser.add_argument("--recorded-receipt-warning-slots", type=int, metavar="N",
                         help="operator metrics warning at or below N observed free receipt slots (1..4096); advisory only")
+    parser.add_argument("--recorded-cold-warning-segments", type=int, metavar="N",
+                        help="operator metadata warning at or below N free cold segment references (1..64); advisory only")
     parser.add_argument("--require-receipt-headroom", type=int, metavar="N",
                         help="refuse to start a recorded-write service unless N receipt slots are free")
     parser.add_argument("--expect-startup-version", metavar="TOKEN",
@@ -3006,6 +3027,9 @@ def main():
     if args.recorded_receipt_warning_slots is not None:
         if (not args.dataset_write_receipts or args.auth_config is None or not 1 <= args.recorded_receipt_warning_slots <= 4096):
             parser.error("--recorded-receipt-warning-slots requires authenticated --dataset-write-receipts and 1..4096 slots")
+    if args.recorded_cold_warning_segments is not None:
+        if (not args.dataset_write_receipts or args.auth_config is None or not 1 <= args.recorded_cold_warning_segments <= 64):
+            parser.error("--recorded-cold-warning-segments requires authenticated --dataset-write-receipts and 1..64 segments")
     if args.require_receipt_headroom is not None:
         if not args.dataset_write_receipts:
             parser.error("--require-receipt-headroom requires --dataset-write-receipts")
@@ -3092,11 +3116,12 @@ def main():
                                 request_header_timeout_ms=args.request_header_timeout_ms,
                                 dataset_verify_address_space_mib=args.dataset_verify_address_space_mib,
                                 recorded_min_free_bytes=args.recorded_min_free_bytes,
-                                recorded_receipt_warning_slots=args.recorded_receipt_warning_slots)
+                                recorded_receipt_warning_slots=args.recorded_receipt_warning_slots,
+                                recorded_cold_warning_segments=args.recorded_cold_warning_segments)
         except ValueError as error:
             if (args.fixed_catalog_version is None and args.dataset_auto_wal_compact_segments is None
                     and args.dataset_verify_address_space_mib is None and args.recorded_min_free_bytes is None
-                    and args.recorded_receipt_warning_slots is None):
+                    and args.recorded_receipt_warning_slots is None and args.recorded_cold_warning_segments is None):
                 raise
             parser.error(str(error))
         with endpoint as server:

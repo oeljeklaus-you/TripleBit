@@ -700,6 +700,39 @@ and the [four-cycle rehearsal](benchmarks/p3-receipt-rotation-multicycle.md)
 illustrate why the complete operation needs a measured window, but
 none provides a production outage bound.
 
+### Monitor remaining cold segment references
+
+For the same authenticated recorded-write profile, optionally configure
+`--recorded-cold-warning-segments N` (1–64). The existing throttled
+operator metrics probe reports the cold segment references in the same
+catalog version as active receipt usage. No extra native subprocess or
+full cold leaf verification is introduced. The warning is advisory, not
+a new write refusal, compaction or automatic rotation.
+
+The native read-only equivalent is:
+
+```sh
+triplebit dataset-health data --with-receipt-headroom
+```
+
+It reports `receipt_usage` plus `cold_headroom` with `segments_used`,
+`segments_limit`, `segments_remaining`, and `verified: false`.
+The existing `--with-receipt-usage` result is unchanged.
+`--expect-version TOKEN` and the trailing `--timeout-ms N` still apply.
+The result deliberately counts catalog references even if a cold leaf
+is missing. It contains no archived counts or IDs and must not be treated
+as evidence of archive integrity or permission to rotate; use
+`dataset-write-receipt-segment-status` for the full verification.
+
+A configured threshold is always reported. The flag is 1 when observed
+remaining references are at or below N; an omitted flag or
+`triplebit_recorded_cold_segment_metadata_observed == 0` means unknown.
+For an alert, choose enough remaining references for the planned maintenance
+window and workload; count peak *rotations*, not write receipts. At zero
+remaining references, plan maintenance from a verified status before the
+active ledger fills. Full cold generations may not be mergeable; never
+discard history simply to recover slots.
+
 Small cold generations increase lookup cost because every referenced manifest
 is verified even when the requested ID is absent. An explicit compaction
 operation combines compatible generations (up to 4,096 records per segment):

@@ -7002,7 +7002,74 @@ def recorded_receipt_capacity_metrics(binary, root):
     invalid=subprocess.run(command,capture_output=True,timeout=10,
                            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
     assert invalid.returncode==2 and b"receipt-warning-slots" in invalid.stderr, invalid.stderr
-    print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics, advisory warning")
+    # Opt-in cold HEAD reference warning uses the same metadata probe, not
+    # a full archive scan. It neither authorizes rotation nor exposes IDs.
+    prefix = "triplebit_recorded_cold_"
+    cold_profile = dict(profile, recorded_cold_warning_segments=63)
+    def cold_expected(used):
+        return {"segment_warning_threshold":63,"segment_metadata_observed":1,
+                "segments_used":used,"segments_limit":64,"segments_remaining":64-used,
+                "segment_warning":int(64-used<=63)}
+    cold_unknown={"segment_warning_threshold":63,"segment_metadata_observed":0}
+    with serving(binary,db,True,**cold_profile) as url:
+        assert scrape(url,"read",403) is None and scrape(url,"write",403) is None
+        assert scrape(url)==cold_expected(0) and scrape(url)==cold_unknown
+        token=health()["version"]
+        policy=json.loads(cli("dataset-write-receipt-policy",db,"--require-fenced","--expect-version",token))
+        pin=policy["receipt_usage"]["version"]
+        backup,candidate=root/"cold-warning-backup",root/"cold-warning-candidate"
+        cli("dataset-backup",db,backup,"--expect-version",pin)
+        archive=json.loads(cli("dataset-backup-verify",backup,"--with-archive-id"))["archive_id"]
+        args=(db,backup,candidate,"--expect-version",pin,"--expect-archive-id",archive)
+        segment=json.loads(cli("dataset-write-receipt-segment-stage",*args))["segment_id"]
+        cli("dataset-write-receipt-segment-verify",*args,"--expect-segment-id",segment)
+        rotated=json.loads(cli("dataset-write-receipt-rotate",*args,"--expect-segment-id",segment))
+        assert rotated["cold_segment_count"]==1
+        time.sleep(1.05)
+        assert scrape(url)==cold_expected(1)
+        # The warning remains advisory and does not interfere with a valid
+        # fresh fenced write. The native archived ID stays recoverable.
+        writer=Client(url,token=tokens["write"])
+        writer.update_recorded_at("INSERT DATA { <urn:cold-warning> <urn:p> <urn:o> }",
+                                  request_id="e"*32,expected_version=rotated["receipt_usage"]["version"])
+        assert writer.write_receipt_usage().used==1
+        time.sleep(1.05)
+        manifest=next(db.glob("cold-receipt-segment-*.tbr"));raw=manifest.read_bytes()
+        manifest.unlink()
+        try:
+            assert scrape(url)==cold_expected(1)  # metadata only, not proof of archive integrity
+            failed=subprocess.run([binary,"dataset-write-receipt-segment-status",db],capture_output=True,timeout=10)
+            assert failed.returncode!=0 and not failed.stdout
+        finally:manifest.write_bytes(raw)
+        before=(db/"HEAD").read_bytes()
+        time.sleep(1.05)
+        assert scrape(url)==cold_expected(1) and (db/"HEAD").read_bytes()==before
+        req=Request(url+"/v1/ready",headers={"Authorization":"Bearer "+tokens["operator"]})
+        assert "cold_headroom" not in json.load(urlopen(req,timeout=6))
+    class InvalidColdProbe(Endpoint):
+        def _metadata_probe(self,with_receipts=False):
+            response=super()._metadata_probe(with_receipts)
+            if with_receipts:
+                data=json.loads(response.stdout);data["cold_headroom"]["segments_remaining"]+=1
+                return subprocess.CompletedProcess(response.args,0,json.dumps(data).encode(),b"")
+            return response
+    with serving(binary,db,True,InvalidColdProbe,**cold_profile) as url:
+        assert scrape(url)==cold_unknown
+    for options in ({**profile,"recorded_cold_warning_segments":0},
+                   {**profile,"recorded_cold_warning_segments":65},
+                   {**profile,"recorded_cold_warning_segments":True},
+                   {**profile,"auth_policy":None,"recorded_cold_warning_segments":1},
+                   {**profile,"auth_policy":no_operator,"recorded_cold_warning_segments":1},
+                   {**profile,"dataset_write_receipts":False,"recorded_cold_warning_segments":1}):
+        try:
+            with Endpoint(binary,db,updates=True,**options):pass
+        except ValueError as error:
+            assert "cold receipt warning" in str(error),error
+        else:raise AssertionError("invalid cold warning configuration accepted")
+    invalid=subprocess.run([*command[:-2],"--recorded-cold-warning-segments","0"],capture_output=True,timeout=10,
+                           env={**os.environ,"PYTHONPATH":os.pathsep.join(sys.path)})
+    assert invalid.returncode==2 and b"cold-warning-segments" in invalid.stderr,invalid.stderr
+    print("Recorded receipt capacity: pinned metadata, quota change, replay, auth, no stale metrics, advisory active and cold warnings")
 
 
 def audit_capacity_metrics(binary, root):
