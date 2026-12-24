@@ -458,7 +458,12 @@ RSS, and an allocation or output failure around publication is not
 proof of non-commit. Inspect the durable receipt and retain the original
 request parameters. A retry with a larger limit and the same ID still
 uses the original catalog fence; if already committed it only retrieves
-the existing receipt.
+the existing receipt. With `--request-id`, optionally supply
+`--recorded-min-free-bytes N` (1..9223372036854775807). The native
+capacity check runs before a fresh attempt applies changes. A reserve
+refusal exits 5, a capacity-probe refusal exits 6, with no success
+receipt. An existing receipt is replayed without the fresh capacity
+check. Do not use this flag for an ordinary update or dry run.
 
 A request may update several graphs. Write targets include the default graph,
 a fixed GRAPH IRI, a WITH graph and a GRAPH variable bound by WHERE. An unqualified WHERE reads

@@ -849,7 +849,9 @@ The admission timeout covers lock admission, not the whole update or a
 publication deadline. The [local guarded CLI](query-language.md#sparql-update)
 accepts an optional Linux process address-space limit. A resource failure
 around publication may lose the successful reply; always inspect the
-recorded result rather than infer non-commit.
+recorded result rather than infer non-commit. The CLI also accepts
+`--recorded-min-free-bytes N` when a guarded request ID is supplied,
+using the same pre-application storage reserve as the embedded API.
 
 简体中文：只读命令仅检查指定图。普通托管事务可用 `--validate`，按最终暂存数据
 校验；发现违规时，整笔事务（包括其他图的修改）均不落盘。校验期间若有并发提交，

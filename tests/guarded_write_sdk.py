@@ -108,12 +108,14 @@ def check(binary, directory):
         return HTTPError(client.endpoint, status, "error", headers, BytesIO(json.dumps(doc).encode()))
     for status, code, outcome in ((504, "guarded_write_timeout", "unknown"), (500, "guarded_write_unknown", "unknown"),
                                   (503, "busy", "unknown"), (409, "stale_write_catalog", None),
+                                  (507, "storage_reserve", None), (503, "storage_probe_unavailable", "unknown"),
                                   (504, "write_admission_timeout", "bogus")):
         with patch.object(client._auth_opener, "open", side_effect=http_error(status, code, outcome)) as send:
             unknown(submit)
             assert send.call_count == 1
     for status, code, outcome in ((409, "stale_write_catalog", "not_committed"), (503, "busy", None),
-                                  (403, "forbidden", None)):
+                                  (403, "forbidden", None), (507, "storage_reserve", "not_committed"),
+                                  (503, "storage_probe_unavailable", "not_committed")):
         with patch.object(client._auth_opener, "open", side_effect=http_error(status, code, outcome)) as send:
             try:
                 submit()
@@ -160,6 +162,18 @@ def check(binary, directory):
             assert (exc.status, exc.code, exc.write_outcome) == (409, "stale_write_catalog", "not_committed")
         else:
             raise AssertionError("fresh old-version attempt accepted")
+    with serving(binary, db, True, recorded_min_free_bytes=2**63-1, **service) as url:
+        writer = Client(url, token=secret)
+        try:
+            writer.update_recorded_validated_at(body, **{**opts, "request_id": "d"*32,
+                "expected_version": receipt.committed_version})
+        except ServiceError as exc:
+            assert (exc.status, exc.code, exc.write_outcome) == (507, "storage_reserve", "not_committed")
+            assert not isinstance(exc, WriteOutcomeUnknown)
+        else:
+            raise AssertionError("guarded reserve bypassed")
+        assert writer.write_receipt("d"*32) is None
+        assert writer.update_recorded_validated_at(body, **opts) == receipt
     with serving(binary, db, True, timeout_ms=750, **service) as url:
         writer = Client(url, token=secret)
         with (db / "READERS").open("rb") as lock:

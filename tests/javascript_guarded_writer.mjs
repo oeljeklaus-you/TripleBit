@@ -55,12 +55,12 @@ if(mode==='wire') {
     ]) {response=malformed;const n=calls;await assert.rejects(invoke(),unknown(id,'response_format'));assert.equal(calls,n+1);}
     for(const [http,code,outcome] of [
       [504,'guarded_write_timeout','unknown'],[500,'guarded_write_unknown','unknown'],
-      [503,'busy','unknown'],[409,'stale_write_catalog',null],[504,'write_admission_timeout','invalid']
+      [503,'busy','unknown'],[409,'stale_write_catalog',null],[504,'write_admission_timeout','invalid'],[507,'storage_reserve',null],[503,'storage_probe_unavailable','unknown']
     ]) {
       status=http;response=JSON.stringify({code,message:token,write_outcome:outcome});const n=calls;
       await assert.rejects(invoke(),unknown(id));assert.equal(calls,n+1);
     }
-    for(const [http,code,outcome] of [[409,'stale_write_catalog','not_committed'],[503,'busy',null],[403,'forbidden',null]]) {
+    for(const [http,code,outcome] of [[409,'stale_write_catalog','not_committed'],[503,'busy',null],[403,'forbidden',null],[507,'storage_reserve','not_committed'],[503,'storage_probe_unavailable','not_committed']]) {
       status=http;response=JSON.stringify({code,message:token,write_outcome:outcome});const n=calls;
       await assert.rejects(invoke(),e=>rejected(code,http)(e)&&!e.message.includes(token));assert.equal(calls,n+1);
     }
@@ -90,6 +90,10 @@ if(mode==='wire') {
 }else if(mode==='recover'){
   const receipt=await reader.writeReceipt(lostId);assert.equal(receipt.previousVersion,version);
   assert.deepEqual(await writer.updateRecordedValidatedAt(lostBody,{...scope,requestId:lostId}),{status:'committed',...receipt});
+}else if(mode==='reserve'){
+  const pending='f'.repeat(32);
+  await assert.rejects(writer.updateRecordedValidatedAt(body,{...scope,requestId:pending}),rejected('storage_reserve',507));
+  assert.equal(await reader.writeReceipt(pending),null);
 }else if(mode==='timeout'){
   const pending='e'.repeat(32);
   await assert.rejects(writer.updateRecordedValidatedAt(body,{...scope,requestId:pending}),unknown(pending,'guarded_write_timeout'));

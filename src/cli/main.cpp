@@ -78,7 +78,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
-        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id>]] [--address-space-mib N (Linux, dry-run or guarded ID)]\n"
+        << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id> [--recorded-min-free-bytes N]]] [--address-space-mib N (Linux, dry-run or guarded ID)]\n"
         << "  triplebit dataset-transaction <dataset-dir> <script|-> [--timeout-ms <N>] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>']\n"
         << "  triplebit dataset-transaction <dataset-dir> <graph-edits-script|-> [--graph-memory-mib <N>] [--expect-version <token> [--with-receipt]]\n"
         << "    Graph-scoped scripts: BEGIN GRAPH EDITS; INSERT|DELETE DEFAULT|<iri> <local triples.nt>; COMMIT|ROLLBACK (one per line)\n"
@@ -586,6 +586,7 @@ struct ManagedWriteOptions {
     std::chrono::milliseconds timeout{};
     std::size_t graph_workspace = 0;
     std::size_t address_space_mib = 0;
+    std::uint64_t recorded_min_free_bytes = 0;
     std::optional<std::pair<std::string, std::string>> validation;
     std::optional<std::string_view> expected_version;
     std::optional<std::string_view> request_id;
@@ -619,6 +620,10 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
                 throw std::invalid_argument("--request-id requires 32 lowercase hexadecimal digits");
             options.request_id = id;
             i += 2;
+        } else if (!transaction && option == "--recorded-min-free-bytes" && !options.recorded_min_free_bytes && i + 1 < argc) {
+            options.recorded_min_free_bytes = number_option(argv[i + 1], std::numeric_limits<std::int64_t>::max(),
+                "expected --recorded-min-free-bytes in 1..9223372036854775807");
+            i += 2;
         } else if (!transaction && option == "--dry-run" && !options.dry_run) {
             options.dry_run = true;
             ++i;
@@ -650,6 +655,8 @@ ManagedWriteOptions managed_write_options(int argc, char** argv, bool transactio
         throw std::invalid_argument("--dry-run requires --expect-version");
     if (options.address_space_mib && !options.dry_run && !options.request_id)
         throw std::invalid_argument("--address-space-mib requires --dry-run or a guarded --request-id write");
+    if (options.recorded_min_free_bytes && !options.request_id)
+        throw std::invalid_argument("--recorded-min-free-bytes requires a guarded --request-id write");
     if (options.request_id && (!options.expected_version || !options.validation || options.dry_run || !options.documents.empty()))
         throw std::invalid_argument("--request-id requires --expect-version and --validate; no --dry-run or --load-source");
 
@@ -3538,7 +3545,7 @@ int main(int argc, char** argv) {
                             throw std::invalid_argument("guarded recorded request exceeds 1 MiB");
                         const auto& [data, shapes] = *options.validation;
                         const auto receipt = triplebit::DatasetStore::update_recorded_validated_at(
-                            argv[2], text, *options.request_id, *options.expected_version, data, shapes);
+                            argv[2], text, *options.request_id, *options.expected_version, data, shapes, {}, options.recorded_min_free_bytes);
                         json_write_receipt(std::cout, *options.request_id, receipt);
                         std::cout << '\n';
                         return;
@@ -3582,6 +3589,14 @@ int main(int argc, char** argv) {
                     const auto result = commit_managed(tx, options);
                     std::cerr << "deleted " << result.deleted << ", inserted " << result.inserted << " triples\n";
                 });
+            } catch (const triplebit::RecordedStorageReserve&) {
+                if (!options.request_id) throw;
+                std::cerr << "guarded recorded write refused: storage reserve reached\n";
+                return 5; // typed pre-application refusal, no receipt
+            } catch (const triplebit::RecordedStorageProbeUnavailable&) {
+                if (!options.request_id) throw;
+                std::cerr << "guarded recorded write refused: storage probe unavailable\n";
+                return 6; // typed pre-application refusal, no receipt
             } catch (const std::bad_alloc&) {
                 if (!options.address_space_mib) throw;
                 if (options.request_id)

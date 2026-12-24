@@ -1815,7 +1815,8 @@ function requestRecordedWrite({port, timeoutMs}, token, id, expectedVersion, bod
         if(guarded) {
           if((GUARDED_WRITE_REJECTIONS.has(status+':'+problem.code)&&
               (problem.write_outcome==null||explicitlyNotCommitted))||
-              (status===409&&problem.code==='stale_write_catalog'&&explicitlyNotCommitted))
+              (explicitlyNotCommitted&&((status===409&&problem.code==='stale_write_catalog')||
+                  (status===507&&problem.code==='storage_reserve')||(status===503&&problem.code==='storage_probe_unavailable'))))
             return finish(new RecordedWriteRejected(id,problem.code,status));
           return refuse(['guarded_write_timeout','guarded_write_unknown'].includes(problem.code)?problem.code:'unconfirmed_rejection');
         }

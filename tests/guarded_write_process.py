@@ -9,7 +9,7 @@ import time
 from tempfile import TemporaryDirectory
 
 from triplebit_http.guarded_write import (
-    GuardedWriteStale, GuardedWriteUnknown, decode_guarded_result, run_guarded_write,
+    GuardedWriteStale, GuardedWriteStorageRefused, GuardedWriteUnknown, decode_guarded_result, run_guarded_write,
 )
 
 
@@ -95,6 +95,18 @@ def main():
         require_unknown(lambda: decode_guarded_result(3, b"", b'{"conforms":true,"results":[]}', **opts))
         require_unknown(lambda: decode_guarded_result(4, b"secret", b"", **opts))
         require_unknown(lambda: decode_guarded_result(1, b"", b"secret", **opts))
+        for code, diagnostic, reason in (
+            (5, b"guarded recorded write refused: storage reserve reached\n", "reserve"),
+            (6, b"guarded recorded write refused: storage probe unavailable\n", "probe_unavailable"),
+        ):
+            try:
+                decode_guarded_result(code, b"", diagnostic, **opts)
+            except GuardedWriteStorageRefused as e:
+                assert e.reason == reason
+            else:
+                raise AssertionError("missing typed reserve refusal")
+            require_unknown(lambda: decode_guarded_result(code, b"secret", diagnostic, **opts))
+            require_unknown(lambda: decode_guarded_result(code, b"", b"secret", **opts))
 
         def executable(name, source):
             path = root / name

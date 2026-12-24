@@ -26,6 +26,13 @@ class GuardedWriteDeadline(GuardedWriteUnknown):
     """Deadline elapsed; publication may already have happened."""
 
 
+class GuardedWriteStorageRefused(RuntimeError):
+    """Native fresh-write reserve check refused before application."""
+    def __init__(self, reason):
+        super().__init__("guarded recorded storage refusal")
+        self.reason = reason
+
+
 class GuardedWriteStale(RuntimeError):
     """The fresh attempt was refused at the original catalog fence."""
 
@@ -42,6 +49,10 @@ def _object(pairs):
 def decode_guarded_result(code, stdout, stderr, *, request_id, version, data_graph, shapes_graph):
     if code == 4 and not stdout:
         raise GuardedWriteStale("guarded write version is stale")
+    if not stdout and code == 5 and stderr == b"guarded recorded write refused: storage reserve reached\n":
+        raise GuardedWriteStorageRefused("reserve")
+    if not stdout and code == 6 and stderr == b"guarded recorded write refused: storage probe unavailable\n":
+        raise GuardedWriteStorageRefused("probe_unavailable")
     try:
         if code == 0 and not stderr:
             doc = json.loads(stdout, object_pairs_hook=_object)
@@ -73,7 +84,7 @@ def decode_guarded_result(code, stdout, stderr, *, request_id, version, data_gra
     raise GuardedWriteUnknown("guarded write outcome unknown; inspect receipt")
 
 
-def run_guarded_write(binary, dataset, body, deadline, *, request_id, version, data_graph, shapes_graph, address_space_mib):
+def run_guarded_write(binary, dataset, body, deadline, *, request_id, version, data_graph, shapes_graph, address_space_mib, minimum_available_bytes=None):
     """Run only the explicit guarded CLI command, bound both result streams.
 
     The caller owns write/admission authorization. The publishing command
@@ -87,10 +98,14 @@ def run_guarded_write(binary, dataset, body, deadline, *, request_id, version, d
             or not isinstance(shapes_graph, str) or not valid_export_graph_iri(shapes_graph)
             or data_graph == shapes_graph or type(address_space_mib) is not int
             or not 32 <= address_space_mib <= 4096 or not isinstance(body, bytes)
-            or not 1 <= len(body) <= 1024 * 1024):
+            or not 1 <= len(body) <= 1024 * 1024
+            or minimum_available_bytes is not None and (type(minimum_available_bytes) is not int
+                or not 1 <= minimum_available_bytes <= 2**63 - 1)):
         raise ValueError("invalid guarded write parameters")
     args = ["--expect-version", version, "--validate", "DEFAULT" if data_graph is None else "<" + data_graph + ">",
             "<" + shapes_graph + ">", "--request-id", request_id, "--address-space-mib", str(address_space_mib)]
+    if minimum_available_bytes is not None:
+        args.extend(("--recorded-min-free-bytes", str(minimum_available_bytes)))
     child = None
 
     def remaining():

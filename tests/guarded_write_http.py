@@ -80,7 +80,7 @@ def check(binary, directory):
         {"auth_policy": None}, {"auth_policy": config("guarded-read-only-token.json", ["operator", "read"])},
         {"dataset": False}, {"updates": False}, {"dataset_coordinate_writes": False},
         {"dataset_write_receipts": False}, {"fixed_catalog_version": version},
-        {"recorded_min_free_bytes": 1}, {"service_base": "urn:base:"},
+        {"service_base": "urn:base:"},
         {"dataset_guarded_write_address_space_mib": 31}, {"dataset_guarded_write_address_space_mib": 4097},
     ):
         configured = {**opts, **limit, "updates": True, **changes}
@@ -222,7 +222,29 @@ else:
         assert (status, cache, saved["status"]) == (200, "no-store", "committed")
         assert saved == json.loads(cli("dataset-write-receipt", db, lost_id))
         assert saved["committed_version"] == observed.committed_version
+    # A configured native reserve applies to the guarded process as well.
+    # A receipt replay does not require fresh capacity.
+    reserve_id = "f" * 32
+    reserve_body = b"INSERT DATA { <urn:focus> <urn:p> <urn:reserve> }"
+    reserved_version = saved["committed_version"]
+    with serving(binary, db, True, **opts, **limit, recorded_min_free_bytes=2**63-1) as url:
+        status, cache, problem = request(url, body=reserve_body, ident=reserve_id, token=reserved_version)
+        assert (status, cache, problem["code"], problem["write_outcome"]) == (507, "no-store", "storage_reserve", "not_committed")
+        assert request(url, body=lost_body, ident=lost_id, token=receipt["committed_version"])[2] == saved
+        conn = HTTPConnection("127.0.0.1", urlsplit(url).port, timeout=10)
+        try:
+            conn.request("GET", "/v1/metrics", headers={"Authorization": "Bearer " + tokens["operator"]})
+            r = conn.getresponse(); assert r.status == 200
+            assert 'triplebit_recorded_storage_refusals_total{reason="reserve"} 1' in r.read().decode()
+        finally: conn.close()
+        assert json.loads(cli("dataset-write-receipt", db, reserve_id))["status"] == "not_observed"
+        assert json.loads(cli("dataset-list", db, "--json"))["version"] == reserved_version
+    with serving(binary, db, True, **opts, **limit, recorded_min_free_bytes=1) as url:
+        status, cache, resumed = request(url, body=reserve_body, ident=reserve_id, token=reserved_version)
+        assert (status, cache, resumed["status"]) == (200, "no-store", "committed")
+        assert resumed["previous_version"] == reserved_version and resumed["inserted"] == 1
     assert cli("dataset-export", db, "nquads").count("<urn:another>") == 1
+    assert cli("dataset-export", db, "nquads").count("<urn:reserve>") == 1
     cli("dataset-verify", db)
     print("Guarded recorded HTTP: profile and permissions, preview, rejection, exact replay, stale fence, killed before/after publication")
 

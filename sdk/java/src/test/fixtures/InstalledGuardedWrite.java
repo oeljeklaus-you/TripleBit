@@ -39,6 +39,12 @@ public class InstalledGuardedWrite {
                 require(prior.previousVersion().equals(version));
                 require(new GuardedWriteCommitted(prior).equals(client.updateRecordedValidatedAt(lostBody,lost,version,"DEFAULT","urn:rules")));
             }
+            case "reserve" -> {
+                String pending="f".repeat(32);
+                try { client.updateRecordedValidatedAt(good,pending,version,"DEFAULT","urn:rules"); throw new AssertionError("reserve bypassed"); }
+                catch(ServiceException e) { require(e.status()==507 && e.code().equals("storage_reserve")); }
+                require(client.writeReceipt(pending).isEmpty());
+            }
             case "timeout" -> {
                 String pending="e".repeat(32);
                 try { client.updateRecordedValidatedAt(good,pending,version,"DEFAULT","urn:rules"); throw new AssertionError("blocked write accepted"); }

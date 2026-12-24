@@ -23,7 +23,7 @@ from . import __version__
 from .auth import AuthPolicy, valid_export_graph_iri
 from .shacl import SHACL_REPORT_MAX_BYTES, decode_shacl_report
 from .update_preview import decode_update_preview
-from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteUnknown, run_guarded_write
+from .guarded_write import GuardedWriteDeadline, GuardedWriteStale, GuardedWriteStorageRefused, GuardedWriteUnknown, run_guarded_write
 from .verification import parse_verification_receipt
 from .graph_info import parse_graph_info
 from .subclass_membership import membership_graph, parse_subclass_membership, parse_domain_range_membership, parse_subproperty_membership, parse_equivalent_class_membership
@@ -721,8 +721,8 @@ class Endpoint(HTTPServer):
                     or auth_policy is None or auth_policy.graph_scoped or fixed_catalog_version is not None
                     or not any(credential.role == "write" for _, credential in auth_policy.credentials)):
                 raise ValueError("guarded recorded writes require authenticated unrestricted coordinated managed writes and receipts")
-            if recorded_min_free_bytes is not None or service_base is not None:
-                raise ValueError("guarded recorded writes do not support a service base or configured recorded storage reserve")
+            if service_base is not None:
+                raise ValueError("guarded recorded writes do not support a service base")
             # Older CLI packages have only the publishing-unaware preview
             # limit. Fail startup before enabling this write route.
             try:
@@ -732,6 +732,7 @@ class Endpoint(HTTPServer):
                 raise ValueError("native bounded guarded recorded write support is unavailable") from None
             if help_result.returncode or not any(line.startswith(b"  triplebit dataset-update ")
                     and b"--request-id" in line and b"dry-run or guarded ID" in line
+                    and (recorded_min_free_bytes is None or b"--recorded-min-free-bytes" in line)
                     for line in help_result.stdout.splitlines()):
                 raise ValueError("native bounded guarded recorded write support is unavailable")
         self.dataset_guarded_write_address_space_mib = dataset_guarded_write_address_space_mib
@@ -2906,9 +2907,17 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 doc = run_guarded_write(self.server.binary, self.server.snapshot, body, deadline,
                     request_id=ids[0], version=versions[0], data_graph=data, shapes_graph=shapes,
-                    address_space_mib=self.server.dataset_guarded_write_address_space_mib)
+                    address_space_mib=self.server.dataset_guarded_write_address_space_mib,
+                    minimum_available_bytes=self.server.recorded_min_free_bytes)
             except GuardedWriteStale:
                 raise Problem(409, "stale_write_catalog", "fresh attempt refused at the original catalog version; inspect receipt",
+                              write_outcome="not_committed") from None
+            except GuardedWriteStorageRefused as refusal:
+                self.server.metrics.recorded_storage_refusal(refusal.reason)
+                if refusal.reason == "reserve":
+                    raise Problem(507, "storage_reserve", "recorded write refused before application: storage reserve reached",
+                                  write_outcome="not_committed") from None
+                raise Problem(503, "storage_probe_unavailable", "recorded write refused before application: capacity unavailable",
                               write_outcome="not_committed") from None
             except GuardedWriteDeadline:
                 raise Problem(504, "guarded_write_timeout", "guarded write outcome unknown; inspect receipt",

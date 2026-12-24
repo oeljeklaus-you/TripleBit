@@ -1393,7 +1393,10 @@ class Client:
                 response_kind="guarded recorded write", expected_status=200, strict_document=True)
         except ServiceError as error:
             if ((error.status, error.code) in _GUARDED_WRITE_REJECTIONS and error.write_outcome in (None, "not_committed")
-                    or (error.status, error.code, error.write_outcome) == (409, "stale_write_catalog", "not_committed")):
+                    or (error.status, error.code, error.write_outcome) in (
+                        (409, "stale_write_catalog", "not_committed"),
+                        (507, "storage_reserve", "not_committed"),
+                        (503, "storage_probe_unavailable", "not_committed"))):
                 raise ServiceError(error.status, error.code, "guarded write rejected by the service",
                                    write_outcome="not_committed") from None
             cause = error.code if error.code in ("guarded_write_timeout", "guarded_write_unknown", "redirect_refused",

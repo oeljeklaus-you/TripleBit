@@ -93,14 +93,23 @@ class GuardedWriteTest {
             var stale = assertThrows(ServiceException.class, () -> client.updateRecordedValidatedAt(BODY, ID, VERSION, "DEFAULT", "urn:rules"));
             assertTrue(stale.confirmedPrecommitRefusal());
             assertFalse(stale.getMessage().contains(TOKEN));
-            assertEquals(9, seen.get());
-            assertEquals(9, valid.get());
+            for (String code : List.of("storage_reserve","storage_probe_unavailable")) {
+                status.set(code.equals("storage_reserve")?507:503);
+                response.set("{\"code\":\"" + code + "\",\"message\":\"" + TOKEN + "\"}");
+                assertThrows(WriteOutcomeUnknownException.class, () -> client.updateRecordedValidatedAt(BODY, ID, VERSION, "DEFAULT", "urn:rules"));
+                response.set("{\"code\":\"" + code + "\",\"message\":\"" + TOKEN + "\",\"write_outcome\":\"not_committed\"}");
+                var refused = assertThrows(ServiceException.class, () -> client.updateRecordedValidatedAt(BODY, ID, VERSION, "DEFAULT", "urn:rules"));
+                assertEquals(code, refused.code());
+                assertTrue(refused.confirmedPrecommitRefusal());
+            }
+            assertEquals(13, seen.get());
+            assertEquals(13, valid.get());
             assertThrows(IllegalArgumentException.class, () -> client.updateRecordedValidatedAt(BODY, ID, VERSION, "urn:rules", "urn:rules"));
             assertThrows(IllegalArgumentException.class, () -> client.updateRecordedValidatedAt(BODY, ID, "bad", "DEFAULT", "urn:rules"));
             assertThrows(IllegalArgumentException.class, () -> client.updateRecordedValidatedAt("\ud800", ID, VERSION, "DEFAULT", "urn:rules"));
             assertThrows(IllegalArgumentException.class, () -> client.updateRecordedValidatedAt("x".repeat(1048577), ID, VERSION, "DEFAULT", "urn:rules"));
             assertThrows(IllegalArgumentException.class, () -> new TripleBitClient(service).updateRecordedValidatedAt(BODY, ID, VERSION, "DEFAULT", "urn:rules"));
-            assertEquals(9, seen.get());
+            assertEquals(13, seen.get());
         } finally { origin.stop(0); }
     }
 }

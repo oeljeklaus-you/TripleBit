@@ -1022,8 +1022,9 @@ a writable managed dataset, `--dataset-coordinate-writes`,
 configuration with a **write** credential. The operator preview route
 does not give its operator permission to publish. The guarded route is
 disabled by default, unavailable for graph-scoped or fixed-version read
-takeover, and refuses startup with a service base or
-`--recorded-min-free-bytes` rather than bypassing the configured protection.
+takeover, and refuses startup with a service base. A configured
+`--recorded-min-free-bytes` is enforced by the guarded native child too;
+startup refuses an older native CLI without that option.
 Use a current native CLI that advertises the guarded process limit.
 
 After reviewing the same update against the original catalog and the
@@ -1061,6 +1062,11 @@ lock wait and the child process. The server never automatically retries.
 * HTTP 409 `stale_write_catalog` rejects the fresh attempt at its
   original version. `write_outcome: "not_committed"` applies only to
   that attempt, never a missing receipt on a restored history.
+* HTTP 507 `storage_reserve` or 503 `storage_probe_unavailable`,
+  with `write_outcome: "not_committed"`, is a typed native denial of a
+  fresh request before application. The original retained receipt
+  can still be replayed even below the reserve. The same storage
+  refusal counters cover these guarded attempts.
 * HTTP 504 `guarded_write_timeout` or 500 `guarded_write_unknown`
   after possible dispatch reports `write_outcome: "unknown"`. A killed
   process, allocation failure, changed request digest or invalid/oversized

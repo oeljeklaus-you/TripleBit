@@ -73,6 +73,10 @@ def check_guarded_writer(binary):
         with serving(binary, db, True, **options, timeout_ms=5000) as url:
             node("recover", url, before["version"])
             assert usage() == committed
+        with serving(binary, db, True, **options, recorded_min_free_bytes=2**63-1, timeout_ms=5000) as url:
+            node("reserve", url, committed["version"])
+            node("recover", url, before["version"])
+        assert usage() == committed
         with serving(binary, db, True, **options, timeout_ms=550) as url:
             with (db / "READERS").open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

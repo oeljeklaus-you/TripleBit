@@ -364,7 +364,10 @@ final class GraphCreationTransport {
             if (mode == Mode.GUARDED) {
                 if (GUARDED_REJECTIONS.contains(status + ":" + code)
                         && (outcome == null || "not_committed".equals(outcome))
-                        || status == 409 && "stale_write_catalog".equals(code) && "not_committed".equals(outcome))
+                        || "not_committed".equals(outcome) && (
+                        status == 409 && "stale_write_catalog".equals(code)
+                        || status == 507 && "storage_reserve".equals(code)
+                        || status == 503 && "storage_probe_unavailable".equals(code)))
                     throw new ServiceException(status, code, "Guarded recorded attempt rejected by the service", true);
                 throw unknown(Set.of("guarded_write_timeout","guarded_write_unknown").contains(code) ? code : "unconfirmed_rejection");
             }

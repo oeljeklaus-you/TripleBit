@@ -1512,6 +1512,10 @@ def checked(binary, root):
         (*recorded, "--dry-run"),
         (*recorded, "--load-source", "<urn:source>", "extra.nt"),
         (*recorded, "--request-id", "2" * 32),
+        (*implicit_guard, "--expect-version", preview_version, "--recorded-min-free-bytes", "1"),
+        (*recorded, "--recorded-min-free-bytes", "0"),
+        (*recorded, "--recorded-min-free-bytes", str(2**63)),
+        (*recorded, "--recorded-min-free-bytes", "1", "--recorded-min-free-bytes", "2"),
         (*implicit_guard, "--expect-version", preview_version, "--request-id", "A" * 32),
         ("dataset-transaction", "implicit-class-quality", "-", "--request-id", "1" * 32),
     ):
@@ -1544,6 +1548,12 @@ def checked(binary, root):
     assert not run(*recorded, data=preview_request + "\n", code=1, error="different digest")
     assert not run(*recorded[:-1], "2" * 32, data=preview_request, code=4, error="version is stale")
     assert json.loads(run("dataset-write-receipt", "implicit-class-quality", "2" * 32))["status"] == "not_observed"
+    reserve = str(2**63 - 1)
+    current_recorded = (*implicit_guard, "--expect-version", receipt["committed_version"], "--request-id", "3" * 32)
+    assert not run(*current_recorded, "--recorded-min-free-bytes", reserve, data=preview_request,
+                   code=5, error="storage reserve reached")
+    assert json.loads(run("dataset-write-receipt", "implicit-class-quality", "3" * 32))["status"] == "not_observed"
+    assert json.loads(run(*recorded, "--recorded-min-free-bytes", reserve, data=preview_request)) == receipt
     assert recorded_fingerprint() == published
     assert json.loads(run(*implicit_validation))["conforms"]
     assert run("dataset-query", "implicit-class-quality", "-", data="ASK { <urn:preview> <urn:reference> <urn:value> }") == "true\n"

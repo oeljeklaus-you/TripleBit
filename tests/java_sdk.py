@@ -126,6 +126,10 @@ def guarded_writes(binary, work, classpath, sdk, policy, tokens):
     with serving(binary, dataset, True, **profile, timeout_ms=5000) as url:
         check(url, "recover", before["version"])
         assert usage() == committed
+    with serving(binary, dataset, True, **profile, recorded_min_free_bytes=2**63-1, timeout_ms=5000) as url:
+        check(url, "reserve", committed["version"])
+        check(url, "recover", before["version"])
+    assert usage() == committed
     with serving(binary, dataset, True, **profile, timeout_ms=600) as url:
         with (dataset / "READERS").open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
