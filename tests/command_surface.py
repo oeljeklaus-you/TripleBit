@@ -2024,6 +2024,72 @@ def checked(binary, root):
     assert (root / "append-surface" / "HEAD").read_bytes() == append_head
     assert run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface") == a
 
+    # Durable ID append is not the old transient --with-receipt response.
+    append_body = "<urn:a> <urn:next> <urn:b> .\n"
+    version = json.loads(run("dataset-list", "append-surface", "--json"))["version"]
+    key, fresh = "a"*32, "b"*32
+    op = (*append, "--expect-version", version, "--request-id", key)
+    before = (root / "append-surface" / "HEAD").read_bytes()
+    for invalid in ("_:a <urn:p> <urn:b> .", "<urn:a> <urn:p> <urn:o> <urn:g> .", "", "x"*65537):
+        assert not run(*op, data=invalid, code=2, error="recorded ground append refused: invalid batch")
+    assert not run(*op, "--recorded-min-free-bytes", str(2**63-1), data=append_body, code=5,
+                   error="recorded ground append refused: storage reserve reached")
+    assert not run(*append, "--request-id", key, data=append_body, code=1, error="requires --expect-version")
+    assert not run(*op, "--with-receipt", data=append_body, code=1, error="no --dry-run or --with-receipt")
+    assert (root / "append-surface" / "HEAD").read_bytes() == before
+    assert json.loads(run("dataset-write-receipt", "append-surface", key))["status"] == "not_observed"
+    result = json.loads(run(*op, data=append_body))
+    assert result == {"status": "committed", "request_id": key, "previous_version": version,
+                      "committed_version": json.loads(run("dataset-list", "append-surface", "--json"))["version"],
+                      "inserted": 1, "deleted": 0}
+    committed = (root / "append-surface" / "HEAD").read_bytes()
+    assert json.loads(run(*op, data=append_body)) == result
+    assert json.loads(run(*op, "--recorded-min-free-bytes", str(2**63-1), data=append_body)) == result
+    assert json.loads(run("dataset-write-receipt", "append-surface", key)) == result
+    assert not run(*op, data=append_body + " ", code=7, error="recorded ground append refused: request ID conflict")
+    assert not run(*append, "--expect-version", version, "--request-id", fresh, data=append_body,
+                   code=4, error="recorded write catalog version is stale")
+    missing = ("dataset-append-graph", "append-surface", "urn:missing", "--graph-memory-mib", "1",
+               "--expect-version", result["committed_version"], "--request-id", fresh)
+    assert not run(*missing, data=append_body, code=8, error="recorded ground append refused: graph unavailable")
+    assert json.loads(run("dataset-write-receipt", "append-surface", fresh))["status"] == "not_observed"
+    assert (root / "append-surface" / "HEAD").read_bytes() == committed
+    assert sorted(run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface").splitlines()) == sorted((a+append_body).splitlines())
+    assert run("dataset-query", "append-surface", "-", data="ASK { <urn:a> <urn:next> <urn:b> }") == "false\n"
+    if sys.platform.startswith("linux"):
+        assert json.loads(run(*op, "--address-space-mib", "128", data=append_body)) == result
+
+    # Lose the native CLI acknowledgement after the durable graph/receipt
+    # publication, then recover the exact same receipt with original input.
+    lost_key = "c"*32
+    lost_args = (*append, "--expect-version", result["committed_version"], "--request-id", lost_key)
+    lost_body = '<urn:lost> <urn:label> "still committed" .\n'
+    child = subprocess.Popen([binary, *lost_args], cwd=root, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    child.stdout.close()
+    child.stdin.write(lost_body.encode("utf-8"))
+    child.stdin.close()
+    assert child.wait(timeout=30) != 0
+    child.stderr.close()
+    recovered = json.loads(run("dataset-write-receipt", "append-surface", lost_key))
+    assert recovered["status"] == "committed" and recovered["inserted"] == 1 and recovered["deleted"] == 0
+    lost_head = (root / "append-surface" / "HEAD").read_bytes()
+    assert json.loads(run(*lost_args, data=lost_body)) == recovered
+    assert (root / "append-surface" / "HEAD").read_bytes() == lost_head
+    assert lost_body in run("dataset-export", "append-surface", "turtle", "--graph", "urn:append-surface")
+
+    # Reuse the already independently restored full-capacity synthetic
+    # archive; this new target does not modify the existing test graph.
+    run("dataset-restore", "full-receipt-archive", "full-append-target", "--restore-receipt-limit", "4096")
+    run("dataset-update", "full-append-target", "-", data="CREATE GRAPH <urn:full>")
+    token = json.loads(run("dataset-list", "full-append-target", "--json"))["version"]
+    full_head = (root / "full-append-target" / "HEAD").read_bytes()
+    assert not run("dataset-append-graph", "full-append-target", "urn:full",
+                   "--graph-memory-mib", "1", "--expect-version", token, "--request-id", fresh,
+                   data=append_body, code=9, error="recorded ground append refused: receipt capacity reached")
+    assert (root / "full-append-target" / "HEAD").read_bytes() == full_head
+    assert json.loads(run("dataset-write-receipt", "full-append-target", fresh))["status"] == "not_observed"
+
     # Exercise all four advertised membership commands on the same pinned data.
     run("dataset-create", "membership")
     run("dataset-update", "membership", "-", data="""PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>

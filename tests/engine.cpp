@@ -8617,7 +8617,7 @@ void recorded_ground_append_is_atomic() {
     for (const auto* rdf : {"_:a <urn:p> <urn:o> .", "<urn:s> <urn:p> _:b .",
                             "INSERT DATA { <urn:x> <urn:p> <urn:o> }",
                             "<urn:x> <urn:p> <urn:o> <urn:other> .", ""}) {
-        require_error<std::invalid_argument>([&] { submit(rdf, bad, version); },
+        require_error<RecordedGroundAppendInvalid>([&] { submit(rdf, bad, version); },
                                               "invalid ground append rejected before publication");
     }
     for (const auto* graph : {"", "<relative>", "<urn:missing>"})
@@ -8646,11 +8646,11 @@ void recorded_ground_append_is_atomic() {
     const auto after = read(db / "HEAD");
     require(submit(batch, id, version, "<urn:bound>", std::numeric_limits<std::uint64_t>::max()).digest == saved->digest &&
             read(db / "HEAD") == after, "same exact request replays even at old version/low free space");
-    require_error<std::invalid_argument>([&] { submit(batch, id, saved->committed_version); },
+    require_error<RecordedWriteIdConflict>([&] { submit(batch, id, saved->committed_version); },
                                         "receipt binds exact original version");
-    require_error<std::invalid_argument>([&] { submit(batch, id, version, "<urn:other>"); },
+    require_error<RecordedWriteIdConflict>([&] { submit(batch, id, version, "<urn:other>"); },
                                         "receipt binds exact graph");
-    require_error<std::invalid_argument>([&] { submit(batch + " ", id, version); },
+    require_error<RecordedWriteIdConflict>([&] { submit(batch + " ", id, version); },
                                         "receipt binds exact raw body even when RDF is equal");
     require_error<StaleDatasetVersion>([&] { submit(batch, stale, version); },
                                         "fresh ID at a stale version refused");

@@ -4799,7 +4799,7 @@ DatasetStore::RecordedWrite DatasetStore::append_ground_recorded_at(
     std::chrono::milliseconds admission_timeout, std::uint64_t minimum_available_bytes) {
     constexpr std::size_t request_limit = 64 * 1024, canonical_limit = 256 * 1024;
     if (request.empty() || request.size() > request_limit || graph_workspace < detail::minimum_disk_budget)
-        throw std::invalid_argument("recorded ground append requires 1..65536 bytes and bounded graph workspace");
+        throw RecordedGroundAppendInvalid();
     if (expected_version.empty() || expected_version.size() > 41)
         throw std::invalid_argument("recorded ground append requires the original catalog version");
     if (graph.empty() || graph.size() > 2050 || detail::rdf_value(graph).kind != detail::RdfKind::Iri)
@@ -4826,7 +4826,7 @@ DatasetStore::RecordedWrite DatasetStore::append_ground_recorded_at(
             canonical.append(row[0]).append(" ").append(row[1]).append(" ").append(row[2]).append(" .\n");
         });
     } catch (const std::exception&) {
-        throw std::invalid_argument("expected bounded ground N-Triples without blank nodes");
+        throw RecordedGroundAppendInvalid();
     }
     std::string envelope("TripleBit:ground-append-recorded:v1");
     for (const auto field : {expected_version, graph, request})
@@ -4850,7 +4850,7 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
         throw std::invalid_argument("invalid write request ID or digest");
     const auto verify = [&](const std::optional<RecordedWrite>& prior) {
         if (prior && prior->digest != digest)
-            throw std::invalid_argument("write request ID is already bound to a different digest");
+            throw RecordedWriteIdConflict();
         return prior;
     };
     // Keep replay independent of the writer gate; release both read locks
@@ -4885,11 +4885,13 @@ DatasetStore::RecordedWrite DatasetStore::update_recorded_impl(
     // request that cannot acquire a receipt in that catalog. The publication
     // path still checks capacity against the current catalog under HEAD.
     if (tx.state_->head.receipt_count() >= tx.state_->head.receipt_limit)
-        throw std::length_error("managed write receipt capacity reached");
+        throw RecordedReceiptCapacity();
     if (append_graph.empty()) tx.apply_sparql_impl(request, {}, {}, {}, prefer_disk_data);
     else {
         // apply() checks the named graph in the exact pinned catalog, and
         // never creates it. A fresh receipt cannot cross a catalog change.
+        if (!tx.state_->head.graphs.contains(std::string(append_graph)))
+            throw RecordedAppendGraphUnavailable();
         tx.apply(append_graph, request, Store::Edit::Insert);
     }
     if (validation) {
@@ -7517,14 +7519,14 @@ Store::UpdateResult DatasetStore::Transaction::commit_impl(bool require_current_
     if (recorded) {
         if (const auto prior = detail::lookup_receipt(state->root, current, request_id)) {
             if (prior->digest != recorded->digest)
-                throw std::invalid_argument("write request ID is already bound to a different digest");
+                throw RecordedWriteIdConflict();
             *recorded = *prior;
             return recorded->changes;
         }
         if (current.require_fenced_receipts && !state->recorded_fence_checked)
             throw std::invalid_argument("recorded writes require the original catalog version");
         if (current.receipt_count() >= current.receipt_limit)
-            throw std::length_error("managed write receipt capacity reached");
+            throw RecordedReceiptCapacity();
     }
     if (current.id != state->head.id) {
         // A caller that supplied an exact version opted out of the disjoint

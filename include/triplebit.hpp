@@ -557,6 +557,21 @@ struct RecordedStorageProbeUnavailable : std::runtime_error {
     RecordedStorageProbeUnavailable() : std::runtime_error("recorded write storage capacity unavailable") {}
 };
 
+// Recorded-write conflicts and capacity refusals are pre-publication
+// outcomes for this attempt; neither describes an earlier lost response.
+struct RecordedWriteIdConflict : std::invalid_argument {
+    RecordedWriteIdConflict() : std::invalid_argument("write request ID is already bound to a different digest") {}
+};
+struct RecordedReceiptCapacity : std::length_error {
+    RecordedReceiptCapacity() : std::length_error("managed write receipt capacity reached") {}
+};
+struct RecordedGroundAppendInvalid : std::invalid_argument {
+    RecordedGroundAppendInvalid() : std::invalid_argument("expected bounded ground N-Triples without blank nodes") {}
+};
+struct RecordedAppendGraphUnavailable : std::invalid_argument {
+    RecordedAppendGraphUnavailable() : std::invalid_argument("recorded ground append graph unavailable") {}
+};
+
 class DatasetStore {
 public:
     class Transaction;

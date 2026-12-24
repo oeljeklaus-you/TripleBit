@@ -819,10 +819,37 @@ and separate-target backup restore. The engine suite, 71 public CLI
 checks, guarded HTTP/SDK and installed HTTP regression passed locally
 on the final source; optional multipart RDF parsing was unavailable.
 
-This API is for trusted local callers, not an authorization mechanism.
-The existing CLI and graph-append-only HTTP route are unchanged; a
-future transport must bind a credential's graph and principal identity
-to its retry namespace, not expose dataset-wide receipt lookup.
+The recorded CLI mode uses the same operation. Unlike the ephemeral
+`--with-receipt`, `--request-id` persists the receipt. Obtain and retain
+the original version and exact file; do not refresh the version on a retry.
+
+~~~sh
+bin/triplebit dataset-append-graph data urn:inventory --graph-memory-mib 1 \
+  --expect-version "$version" --request-id "$id" < batch.nt
+bin/triplebit dataset-write-receipt data "$id"
+~~~
+
+The ID is 32 lowercase hex characters. Success emits the normal recorded
+receipt JSON (inserted, deleted=0, previous and committed versions).
+Re-run the same command after uncertain output to obtain the original
+receipt. `--request-id` requires `--expect-version` and excludes
+`--dry-run` and `--with-receipt`. Optional `--timeout-ms` bounds admission
+(not publication), `--recorded-min-free-bytes` checks fresh write reserve,
+and on Linux `--address-space-mib` bounds the process address space.
+Typed refusal codes for this attempt are 2 invalid batch, 4 stale
+catalog, 5 reserve reached, 6 storage probe unavailable, 7 request ID
+conflict, 8 missing graph and 9 receipt capacity. Other failures
+(including interrupted output) are not proof of rollback. The CLI regression
+closes the acknowledgement pipe before publication, then verifies the
+committed receipt and identical replay. It also checks invalid batches,
+different IDs/versions, missing scope, reserve refusal and restored
+full receipt capacity without a catalog change. Final engine, 71 CLI,
+guarded HTTP/SDK and installed HTTP/SDK checks passed locally.
+
+This API and CLI are for trusted local callers, not an authorization mechanism.
+The existing graph-append-only HTTP route is unchanged; a future
+transport must bind a credential's graph and principal identity to its
+retry namespace, not expose dataset-wide receipt lookup.
 
 ## Query a managed dataset
 

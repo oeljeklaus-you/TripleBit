@@ -76,7 +76,7 @@ void usage(std::ostream& out) {
         << "  triplebit dataset-domain-range-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-subclass-membership <dataset-dir> '<data-iri>' '<schema-iri>' --graph-memory-mib <1..64> --timeout-ms <1..30000> [--expect-version <token>]\n"
         << "  triplebit dataset-query <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--format csv|xml|json|tsv] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>'] [--output <file>]\n"
-        << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt]]  (ground N-Triples on stdin)\n"
+        << "  triplebit dataset-append-graph <dataset-dir> <absolute-graph-IRI> --graph-memory-mib <N> [--expect-version <token> [--dry-run|--with-receipt|--request-id <id> [--timeout-ms N] [--recorded-min-free-bytes N] [--address-space-mib N]]]  (ground N-Triples on stdin)\n"
         << "  triplebit dataset-explain <dataset-dir> <query.rq|-> [--threads <1..64>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-profile <dataset-dir> <query.rq|-> [--threads <1..64>] [--timeout-ms <N>] [--graph-memory-mib <N>] [--expect-version <token>] [--graph DEFAULT|'<iri>']\n"
         << "  triplebit dataset-update <dataset-dir> <request.ru|-> [--expect-version <token> [--dry-run]] [--load-source '<iri>' <triples.nt>] [--validate DEFAULT|'<data-iri>' '<shapes-iri>' [--request-id <id> [--recorded-min-free-bytes N]]] [--address-space-mib N (Linux, dry-run or guarded ID)]\n"
@@ -1890,6 +1890,56 @@ int append_ground_graph(const char* directory, std::string_view name, std::size_
     return 0;
 }
 
+// The recorded path is intentionally separate from the older transient
+// --with-receipt response. Read at most one byte past the raw API cap.
+int append_recorded_ground_graph(const char* directory, std::string_view name, std::size_t workspace,
+                                 std::string_view expected, std::string_view request_id,
+                                 std::chrono::milliseconds timeout, std::uint64_t reserve,
+                                 std::size_t address_space_mib) {
+    if (name.empty() || name.size() > 2048 || triplebit::detail::iri_scheme(name).empty() ||
+        name.find_first_of("<>\"{}|^`\\") != name.npos ||
+        std::any_of(name.begin(), name.end(), [](unsigned char ch) { return ch <= 32 || ch == 127; }))
+        throw std::invalid_argument("expected an absolute named graph IRI");
+    if (address_space_mib) limit_verification_address_space(address_space_mib);
+    constexpr std::size_t limit = 64 * 1024;
+    std::string input(limit + 1, '\0');
+    std::cin.read(input.data(), static_cast<std::streamsize>(input.size()));
+    if (std::cin.bad() || (!std::cin.eof() && std::cin.fail()) ||
+        static_cast<std::size_t>(std::cin.gcount()) > limit || std::cin.gcount() == 0) {
+        std::cerr << "recorded ground append refused: invalid batch\n";
+        return 2;
+    }
+    input.resize(static_cast<std::size_t>(std::cin.gcount()));
+    try {
+        const auto saved = triplebit::DatasetStore::append_ground_recorded_at(
+            directory, input, "<" + std::string(name) + ">", request_id, expected,
+            workspace, timeout, reserve);
+        json_write_receipt(std::cout, request_id, saved);
+        std::cout << '\n';
+        std::cout.flush();
+        if (!std::cout) throw std::runtime_error("recorded append output unavailable; check the write receipt");
+        return 0;
+    } catch (const triplebit::RecordedGroundAppendInvalid&) {
+        std::cerr << "recorded ground append refused: invalid batch\n";
+        return 2;
+    } catch (const triplebit::RecordedStorageReserve&) {
+        std::cerr << "recorded ground append refused: storage reserve reached\n";
+        return 5;
+    } catch (const triplebit::RecordedStorageProbeUnavailable&) {
+        std::cerr << "recorded ground append refused: storage probe unavailable\n";
+        return 6;
+    } catch (const triplebit::RecordedWriteIdConflict&) {
+        std::cerr << "recorded ground append refused: request ID conflict\n";
+        return 7;
+    } catch (const triplebit::RecordedAppendGraphUnavailable&) {
+        std::cerr << "recorded ground append refused: graph unavailable\n";
+        return 8;
+    } catch (const triplebit::RecordedReceiptCapacity&) {
+        std::cerr << "recorded ground append refused: receipt capacity reached\n";
+        return 9;
+    }
+}
+
 void export_dataset_graph(std::string_view name, const triplebit::Store& graph,
                           std::string_view format, std::ostream& out, std::stop_token stop = {}) {
     if (format == "turtle" && !name.empty()) return;
@@ -2955,9 +3005,12 @@ int main(int argc, char** argv) {
         } else if (command == "dataset-append-graph" && argc >= 4) {
             constexpr std::size_t mib = 1024 * 1024;
             std::size_t workspace = 0;
-            std::optional<std::string_view> expected;
+            std::optional<std::string_view> expected, request_id;
+            std::chrono::milliseconds timeout{};
+            std::uint64_t reserve = 0;
+            std::size_t address_space_mib = 0;
             bool preview = false, with_receipt = false;
-            constexpr auto options = "expected --graph-memory-mib <N>, optional --expect-version <token> and --dry-run or --with-receipt";
+            constexpr auto options = "expected --graph-memory-mib <N>, optional --expect-version <token> and --dry-run, --with-receipt or --request-id";
             for (int i = 4; i < argc; ++i) {
                 const std::string_view flag = argv[i];
                 if (flag == "--dry-run") {
@@ -2977,9 +3030,30 @@ int main(int argc, char** argv) {
                                                      "expected a positive --graph-memory-mib value");
                 else if (flag == "--expect-version" && !expected && !value.empty() && !value.starts_with("--"))
                     expected = value;
+                else if (flag == "--request-id" && !request_id && value.size() == 32 &&
+                         value.find_first_not_of("0123456789abcdef") == value.npos)
+                    request_id = value;
+                else if (flag == "--timeout-ms" && !timeout.count()) {
+                    using namespace std::chrono;
+                    constexpr auto maximum = duration_cast<milliseconds>(steady_clock::duration::max() / 2).count();
+                    timeout = milliseconds(number_option(value, maximum, "expected a positive --timeout-ms value"));
+                } else if (flag == "--address-space-mib" && !address_space_mib)
+                    address_space_mib = number_option(value, std::numeric_limits<std::size_t>::max() / mib,
+                                                       "expected a positive --address-space-mib value");
+                else if (flag == "--recorded-min-free-bytes" && !reserve)
+                    reserve = number_option(value, std::numeric_limits<std::int64_t>::max(),
+                                            "expected --recorded-min-free-bytes in 1..9223372036854775807");
                 else throw std::invalid_argument(options);
             }
             if (!workspace) throw std::invalid_argument(options);
+            if ((timeout.count() || reserve || address_space_mib) && !request_id)
+                throw std::invalid_argument("recorded append options require --request-id");
+            if (request_id) {
+                if (!expected || preview || with_receipt)
+                    throw std::invalid_argument("--request-id requires --expect-version; no --dry-run or --with-receipt");
+                return append_recorded_ground_graph(argv[2], argv[3], workspace, *expected, *request_id,
+                                                    timeout, reserve, address_space_mib);
+            }
             if (preview && with_receipt) throw std::invalid_argument("--dry-run and --with-receipt are mutually exclusive");
             if (preview && !expected) throw std::invalid_argument("--dry-run requires --expect-version");
             if (with_receipt && !expected) throw std::invalid_argument("--with-receipt requires --expect-version");
