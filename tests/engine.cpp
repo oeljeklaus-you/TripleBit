@@ -3,6 +3,7 @@
 #include "sparql/syntax.hpp"
 #include "rdf/rdf_value.hpp"
 #include "storage/recovery_test.hpp"
+#include "storage/checksum.hpp"
 #include "storage/replay_term_cache.hpp"
 #include "storage/wal_dictionary.hpp"
 #include "storage/wal_changes.hpp"
@@ -40,6 +41,47 @@ using Triple = std::array<std::string, 3>;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+// The storage format uses reflected IEEE CRC-32, not CRC32C. Compare
+// against an independent bit-at-a-time reference, including unaligned
+// starts and chunk boundaries across the slicing table.
+void storage_crc_compatibility() {
+    using triplebit::detail::Checksum;
+    const auto reference = [](const std::uint8_t* data, std::size_t count) {
+        std::uint32_t crc = 0xffffffffU;
+        for (std::size_t i = 0; i < count; ++i) {
+            crc ^= data[i];
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320U : 0U);
+        }
+        return ~crc;
+    };
+    Checksum known;
+    known.update("123456789", 9);
+    require(known.value() == 0xcbf43926U, "IEEE CRC-32 known vector");
+    std::mt19937 random(12345);
+    std::vector<std::uint8_t> bytes(1024*1024);
+    for (auto& value : bytes) value = static_cast<std::uint8_t>(random());
+    for (std::size_t offset = 0; offset < 16; ++offset) {
+        for (std::size_t n = 0; n < 257; ++n) {
+            Checksum checksum;
+            checksum.update(bytes.data()+offset, n);
+            require(checksum.value() == reference(bytes.data()+offset,n), "CRC exact at unaligned offset and short size");
+        }
+    }
+    const auto expect = reference(bytes.data(),bytes.size());
+    for (unsigned round = 0; round < 32; ++round) {
+        Checksum checksum;
+        for (std::size_t offset = 0; offset < bytes.size();) {
+            const auto n = std::min<std::size_t>(bytes.size()-offset, 1+random()%32768);
+            checksum.update(bytes.data()+offset, n);
+            checksum.update(nullptr, 0);
+            offset += n;
+        }
+        require(checksum.value() == expect, "CRC exact under arbitrary chunking");
+    }
+    std::cout << "Portable IEEE CRC-32 matches scalar reference, known vector and arbitrary chunking\n";
 }
 
 template <class Error = std::runtime_error, class Function>
@@ -8864,6 +8906,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) throw std::invalid_argument("expected --w3c-update <request> <before> <after> [graph before after] ...");
+        storage_crc_compatibility();
         semantics();
         diagnostics();
         predicate_matrix();

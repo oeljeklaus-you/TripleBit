@@ -1,4 +1,5 @@
 #include "disk.hpp"
+#include "checksum.hpp"
 #include "dataset_backup.hpp"
 #include "dataset_vacuum.hpp"
 #include "common/external_sort.hpp"
@@ -56,32 +57,6 @@ constexpr std::uint64_t backup_flag = std::uint64_t{1} << 63;
 constexpr std::string_view disk_footer = "TBDISK04";
 constexpr std::size_t minimum_disk_budget = 65536;
 constexpr std::size_t minimum_build_budget = 128 * 1024;
-constexpr auto crc_table = [] {
-    std::array<std::uint32_t, 256> result{};
-    for (std::uint32_t i = 0; i < result.size(); ++i) {
-        auto value = i;
-        for (int bit = 0; bit < 8; ++bit) {
-            value = (value >> 1) ^ ((value & 1) != 0 ? 0xedb88320U : 0U);
-        }
-        result[i] = value;
-    }
-    return result;
-}();
-
-class Checksum {
-public:
-    void update(const void* data, std::size_t size) {
-        const auto* bytes = static_cast<const std::uint8_t*>(data);
-        for (std::size_t i = 0; i < size; ++i) {
-            state_ = (state_ >> 8) ^ crc_table[(state_ ^ bytes[i]) & 0xffU];
-        }
-    }
-
-    std::uint32_t value() const { return ~state_; }
-
-private:
-    std::uint32_t state_ = 0xffffffffU;
-};
 
 [[noreturn]] void io_error(const char* operation) {
     throw std::system_error(errno, std::generic_category(), operation);
